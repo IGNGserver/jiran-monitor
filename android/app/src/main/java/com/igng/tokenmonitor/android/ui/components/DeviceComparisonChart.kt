@@ -67,6 +67,7 @@ fun DeviceComparisonChart(
   showCost: Boolean = true
 ) {
   val colors = LocalFluentColors.current
+  val costFormatter = rememberCostFormatter()
   val shares = devicesToShares(devices, limit)
   if (shares.isEmpty()) return
   val maxTokens = shares.maxOf { it.tokens }.coerceAtLeast(1L)
@@ -87,68 +88,70 @@ fun DeviceComparisonChart(
         isLeader -> leaderColor
         else -> followerColor
       }
-      Row(
+      Column(
         Modifier
           .fillMaxWidth()
           .semantics {
             contentDescription =
               "${share.name}，今日 ${formatTokensShort(share.tokens)} token" +
                 if (share.stale) "，已离线" else ""
-          },
-        verticalAlignment = Alignment.CenterVertically
+          }
       ) {
-        StatusDot(active = !share.stale, size = 6.dp)
-        Spacer(Modifier.width(FluentSpacingDefaults.s))
-        Column(Modifier.weight(1f)) {
+        Row(
+          Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
           Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically
           ) {
+            StatusDot(active = !share.stale, size = 6.dp)
+            Spacer(Modifier.width(FluentSpacingDefaults.s))
             Text(
               share.name,
-              style = if (isLeader) FluentTypeRamp.title3 else FluentTypeRamp.body2,
+              style = if (isLeader) FluentTypeRamp.body1 else FluentTypeRamp.body2,
               fontWeight = if (isLeader) FontWeight.SemiBold else FontWeight.Normal,
               color = if (share.stale) colors.neutralForeground3 else colors.neutralForeground1,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
               modifier = Modifier.weight(1f, fill = false)
             )
+          }
+          Spacer(Modifier.width(FluentSpacingDefaults.s))
+          Text(
+            formatTokensShort(share.tokens),
+            style = FluentTypeRamp.caption1,
+            fontWeight = FontWeight.SemiBold,
+            color = if (share.stale) colors.neutralForeground3 else colors.neutralForeground2
+          )
+          if (showCost) {
             Spacer(Modifier.width(FluentSpacingDefaults.s))
             Text(
-              formatTokensShort(share.tokens),
-              style = FluentTypeRamp.caption1,
-              fontWeight = FontWeight.SemiBold,
-              color = if (share.stale) colors.neutralForeground3 else colors.neutralForeground2
-            )
-            if (showCost) {
-              Spacer(Modifier.width(FluentSpacingDefaults.s))
-              Text(
-                formatUsd(share.costUsd, compact = true),
-                style = FluentTypeRamp.caption2,
-                color = colors.neutralForeground3
-              )
-            }
-          }
-          Spacer(Modifier.height(FluentSpacingDefaults.xs))
-          // Inline track so the comparison bar is directly under its label.
-          androidx.compose.foundation.Canvas(
-            Modifier
-              .fillMaxWidth()
-              .height(4.dp)
-          ) {
-            val h = size.height
-            val r = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx(), 2.dp.toPx())
-            drawRoundRect(color = colors.neutralForeground3.copy(alpha = 0.18f), cornerRadius = r)
-            drawRoundRect(
-              color = barColor,
-              size = androidx.compose.ui.geometry.Size(
-                (size.width * fraction).coerceAtLeast(h),
-                h
-              ),
-              cornerRadius = r
+              costFormatter.format(share.costUsd, compact = true),
+              style = FluentTypeRamp.caption2,
+              color = colors.neutralForeground3
             )
           }
+        }
+        Spacer(Modifier.height(FluentSpacingDefaults.xs))
+        // Inline track so the comparison bar is directly under its label.
+        androidx.compose.foundation.Canvas(
+          Modifier
+            .fillMaxWidth()
+            .height(4.dp)
+        ) {
+          val h = size.height
+          val r = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx(), 2.dp.toPx())
+          drawRoundRect(color = colors.neutralForeground3.copy(alpha = 0.18f), cornerRadius = r)
+          drawRoundRect(
+            color = barColor,
+            size = androidx.compose.ui.geometry.Size(
+              (size.width * fraction).coerceAtLeast(h),
+              h
+            ),
+            cornerRadius = r
+          )
         }
       }
     }

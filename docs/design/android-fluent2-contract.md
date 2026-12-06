@@ -18,11 +18,11 @@ implementation is the one that drifts.
 | Section label | `FluentSection` / `SectionHeader` | bare `Text` |
 | Primary / secondary / tertiary / inline action | `FluentButton(variant = …)` | `Button`, `OutlinedButton`, `TextButton` |
 | Icon action | `FluentIconButton` | `IconButton` |
-| Boolean setting | `FluentToggle` | `Switch` |
+| Boolean setting | `FluentToggle` / `FluentCheckMark` | `Switch`, `Checkbox` |
 | Text entry | `FluentTextField` | `OutlinedTextField`, `TextField` |
 | Modal | `FluentDialog` | `AlertDialog` |
 | Busy | `FluentProgressRing` / `FluentProgressBar` | `CircularProgressIndicator` |
-| One-of-many filter or scope | `FluentTabStrip` / `FluentChoiceRow` | `FilterChip`, `Chip` |
+| One-of-many filter or scope | `FluentTabStrip` / `FluentSegmentedControl` / `FluentChoiceRow` | `FilterChip`, `Chip` |
 | Navigation | `FluentNavBar` / `FluentNavRail` | `NavigationBar`, `NavigationRail`, `NavigationDrawer` |
 | Page chrome | `FluentPageHeader` (root tabs) / `FluentTopBar` (drill-in) | `TopAppBar` |
 

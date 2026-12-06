@@ -48,6 +48,7 @@ import androidx.navigation.compose.rememberNavController
 import android.net.Uri
 import com.igng.tokenmonitor.android.ui.analytics.AnalyticsScreen
 import com.igng.tokenmonitor.android.ui.analytics.ClientDetailScreen
+import com.igng.tokenmonitor.android.ui.analytics.ModelCompareScreen
 import com.igng.tokenmonitor.android.ui.analytics.ModelDetailScreen
 import com.igng.tokenmonitor.android.ui.components.LocalDisplayFx
 import com.igng.tokenmonitor.android.ui.components.DisplayFx
@@ -240,7 +241,7 @@ fun TokenMonitorApp(
   // component all agree — and all of them are correct in split-screen.
   BoxWithConstraints(Modifier.fillMaxSize()) {
   val baseAdaptation = LocalFluentAdaptation.current
-  val adaptation = remember(maxWidth) { baseAdaptation.measuredAgainst(maxWidth) }
+  val adaptation = remember(maxWidth, baseAdaptation) { baseAdaptation.measuredAgainst(maxWidth) }
   val rail = !adaptation.isCompact
   CompositionLocalProvider(LocalFluentAdaptation provides adaptation) {
   // One currency for the whole tree: the preference plus the Hub's live rate block.
@@ -287,6 +288,7 @@ fun TokenMonitorApp(
             connectionViewModel = connectionViewModel,
             updateViewModel = updateViewModel,
             navigateHome = navigateHome,
+            selectDestination = selectDestination,
             initialDestination = initialDestination,
             onDestinationConsumed = onDestinationConsumed,
             modifier = hostModifier.contentWidthCapped()
@@ -306,6 +308,7 @@ fun TokenMonitorApp(
           connectionViewModel = connectionViewModel,
           updateViewModel = updateViewModel,
           navigateHome = navigateHome,
+          selectDestination = selectDestination,
           initialDestination = initialDestination,
           onDestinationConsumed = onDestinationConsumed,
           modifier = Modifier.contentWidthCapped()
@@ -365,6 +368,7 @@ private fun AppNavHost(
   connectionViewModel: ConnectionViewModel,
   updateViewModel: UpdateViewModel,
   navigateHome: () -> Unit,
+  selectDestination: (FluentDestination) -> Unit,
   initialDestination: String?,
   onDestinationConsumed: () -> Unit,
   modifier: Modifier = Modifier
@@ -432,11 +436,13 @@ private fun AppNavHost(
       OverviewScreen(
         state = hubState,
         onRefresh = hubViewModel::refreshAll,
-        onOpenAnalytics = { navController.navigate("analytics") },
-        onOpenDevices = { navController.navigate("devices") },
+        onOpenAnalytics = { selectDestination(FluentDestinations.all[1]) },
+        onOpenDevices = { selectDestination(FluentDestinations.all[2]) },
         onOpenSettings = { navController.navigate("settings") },
         onSelectPeriod = hubViewModel::setAnalyticsPeriod,
         onOpenLimits = { navController.navigate("status") },
+        onOpenClient = { id -> navController.navigate("client/${Uri.encode(id)}") },
+        onOpenModel = { id -> navController.navigate("model/${Uri.encode(id)}") },
         hubViewModel = hubViewModel
       )
     }
@@ -445,6 +451,16 @@ private fun AppNavHost(
     }
     composable("analytics/models") {
       AnalyticsScreen(state = hubState, viewModel = hubViewModel, navController = navController, initialTab = 1)
+    }
+    composable("models/compare") {
+      ModelCompareScreen(
+        state = hubState,
+        onBack = { navController.popBackStack() },
+        onRemoveModel = hubViewModel::toggleModelComparison,
+        onClearAll = hubViewModel::clearModelComparison,
+        onOpenModel = { id -> navController.navigate("model/${Uri.encode(id)}") },
+        onHome = navigateHome
+      )
     }
     composable("devices") {
       DevicesScreen(hubState.devices, navController, isLoading = hubState.isLoading)
@@ -456,6 +472,7 @@ private fun AppNavHost(
       SessionsScreen(
         state = hubState,
         onOpen = { key -> navController.navigate("session/${Uri.encode(key)}") },
+        onBack = { navController.popBackStack() },
         onHome = navigateHome,
         onEnsureSessions = { hubViewModel.refreshSessions() },
         onRetrySessions = { hubViewModel.refreshSessions() }
@@ -465,6 +482,7 @@ private fun AppNavHost(
       StatusScreen(
         stats = hubState.stats,
         onBack = { navController.popBackStack() },
+        onOpenDevice = { id -> navController.navigate("device/${Uri.encode(id)}") },
         onHome = navigateHome
       )
     }
@@ -534,6 +552,7 @@ private fun AppNavHost(
         state = hubState,
         key = Uri.decode(backStack.arguments?.getString("key").orEmpty()),
         onBack = { navController.popBackStack() },
+        onOpenModel = { id -> navController.navigate("model/${Uri.encode(id)}") },
         onHome = navigateHome
       )
     }
@@ -573,6 +592,7 @@ private fun AppNavHost(
         clientId = id,
         state = hubState,
         onBack = { navController.popBackStack() },
+        onOpenModel = { modelId -> navController.navigate("model/${Uri.encode(modelId)}") },
         onHome = navigateHome
       )
     }
@@ -583,6 +603,9 @@ private fun AppNavHost(
         state = hubState,
         onBack = { navController.popBackStack() },
         onOpenSession = { key -> navController.navigate("session/${Uri.encode(key)}") },
+        onOpenClient = { clientId -> navController.navigate("client/${Uri.encode(clientId)}") },
+        onToggleComparison = hubViewModel::toggleModelComparison,
+        onOpenCompare = { navController.navigate("models/compare") },
         onHome = navigateHome
       )
     }

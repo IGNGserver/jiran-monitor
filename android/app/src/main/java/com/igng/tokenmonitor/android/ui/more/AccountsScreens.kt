@@ -1,7 +1,9 @@
 package com.igng.tokenmonitor.android.ui.more
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,6 +13,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -22,15 +26,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.igng.tokenmonitor.android.data.model.HubAccountDto
-import com.igng.tokenmonitor.android.data.model.LimitsDto
 import com.igng.tokenmonitor.android.data.model.SubscriptionDto
 import com.igng.tokenmonitor.android.ui.HubUiState
 import com.igng.tokenmonitor.android.ui.HubViewModel
+import com.igng.tokenmonitor.android.ui.components.AccountLimitDetailsBody
 import com.igng.tokenmonitor.android.ui.components.AppCard
 import com.igng.tokenmonitor.android.ui.components.EmptyState
 import com.igng.tokenmonitor.android.ui.components.FluentButton
@@ -39,14 +44,18 @@ import com.igng.tokenmonitor.android.ui.components.FluentDialog
 import com.igng.tokenmonitor.android.ui.components.FluentIconButton
 import com.igng.tokenmonitor.android.ui.components.FluentIcons
 import com.igng.tokenmonitor.android.ui.components.FluentListRow
-import com.igng.tokenmonitor.android.ui.components.FluentPageHeader
+import com.igng.tokenmonitor.android.ui.components.FluentProgressRing
+import com.igng.tokenmonitor.android.ui.components.FluentSegmentedControl
 import com.igng.tokenmonitor.android.ui.components.FluentTextField
 import com.igng.tokenmonitor.android.ui.components.FluentToggle
-import com.igng.tokenmonitor.android.ui.components.LimitsSection
+import com.igng.tokenmonitor.android.ui.components.FluentTopBar
 import com.igng.tokenmonitor.android.ui.components.formatRelativeTime
 import com.igng.tokenmonitor.android.ui.components.limitAccountDisplayName
+import com.igng.tokenmonitor.android.ui.components.listGroupPosition
+import com.igng.tokenmonitor.android.ui.components.rememberScrolledFlag
 import com.igng.tokenmonitor.android.ui.haptics.HapticEvent
 import com.igng.tokenmonitor.android.ui.haptics.rememberAppHaptics
+import com.igng.tokenmonitor.android.ui.theme.FluentShapeDefaults
 import com.igng.tokenmonitor.android.ui.theme.FluentSpacingDefaults
 import com.igng.tokenmonitor.android.ui.theme.FluentTypeRamp
 import com.igng.tokenmonitor.android.ui.theme.LocalFluentColors
@@ -135,6 +144,8 @@ fun AccountsScreen(
 ) {
   val colors = LocalFluentColors.current
   val haptics = rememberAppHaptics()
+  val listState = rememberLazyListState()
+  val scrolled = rememberScrolledFlag(listState)
   val owner = state.authorization?.authenticated == true
   LaunchedEffect(owner, state.authorization?.capabilities?.hubAccounts) {
     if (owner && state.authorization?.capabilities?.hubAccounts != false) viewModel.refreshAccounts()
@@ -143,29 +154,39 @@ fun AccountsScreen(
   var creating by remember { mutableStateOf(false) }
 
   Column(Modifier.fillMaxSize()) {
-    FluentPageHeader(
+    FluentTopBar(
       title = "配额账号",
-      subtitle = if (owner) {
-        "Hub 托管的账号凭据与额度刷新"
-      } else {
-        "连接 Hub 后管理托管的账号凭据与额度刷新"
+      subtitle = if (owner) "Hub 托管凭据与额度刷新" else "连接 Hub 后管理托管凭据",
+      onBack = {
+        haptics.perform(HapticEvent.Tap)
+        onBack()
+      },
+      onHome = onHome,
+      scrolled = scrolled,
+      actions = {
+        FluentIconButton(
+          icon = FluentIcons.ArrowSync,
+          contentDescription = "刷新账号列表",
+          onClick = {
+            haptics.perform(HapticEvent.Refresh)
+            viewModel.refreshAccounts()
+          },
+          tint = colors.neutralForeground1
+        )
       }
     )
-    Row(
-      Modifier
-        .fillMaxWidth()
-        .padding(horizontal = FluentSpacingDefaults.l),
-      horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)
-    ) {
-      FluentButton(
-        label = "刷新列表",
-        onClick = {
-          haptics.perform(HapticEvent.Refresh)
-          viewModel.refreshAccounts()
-        },
-        variant = FluentButtonVariant.Outline
-      )
-      if (owner) {
+    if (owner) {
+      Row(
+        Modifier
+          .fillMaxWidth()
+          .padding(
+            start = FluentSpacingDefaults.l,
+            end = FluentSpacingDefaults.l,
+            top = FluentSpacingDefaults.m,
+            bottom = FluentSpacingDefaults.s
+          ),
+        horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)
+      ) {
         FluentButton(
           label = "添加账号",
           onClick = {
@@ -176,22 +197,28 @@ fun AccountsScreen(
         )
       }
     }
-    Spacer(Modifier.height(FluentSpacingDefaults.m))
     state.accountsError?.let { message ->
-      AppCard(modifier = Modifier.padding(horizontal = FluentSpacingDefaults.l)) {
+      AppCard(
+        modifier = Modifier.padding(
+          horizontal = FluentSpacingDefaults.l,
+          vertical = FluentSpacingDefaults.xs
+        )
+      ) {
         Text(
           message,
           style = FluentTypeRamp.body2,
           color = colors.errorForeground
         )
       }
-      Spacer(Modifier.height(FluentSpacingDefaults.m))
     }
     val accounts = state.accounts
     when {
-      state.accountsLoading && accounts.isEmpty() -> AppCard(
-        modifier = Modifier.padding(horizontal = FluentSpacingDefaults.l)
+      state.accountsLoading && accounts.isEmpty() -> Row(
+        Modifier.padding(FluentSpacingDefaults.l),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)
       ) {
+        FluentProgressRing(size = 18.dp, strokeWidth = 2.dp)
         Text("正在读取账号…", style = FluentTypeRamp.body2, color = colors.neutralForeground2)
       }
       accounts.isEmpty() -> EmptyState(
@@ -200,48 +227,48 @@ fun AccountsScreen(
           "添加一个账号后，Hub 会按它自己的节奏抓取额度，这个页面和「服务状态」都会显示结果。"
         } else {
           "请先连接 Hub 并登录。"
-        }
+        },
+        icon = FluentIcons.Wallet
       )
       else -> LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+        contentPadding = PaddingValues(
           start = FluentSpacingDefaults.l,
           end = FluentSpacingDefaults.l,
+          top = FluentSpacingDefaults.xs,
           bottom = FluentSpacingDefaults.xxxl
         ),
         verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.m)
       ) {
-        accounts.forEachIndexed { index, account ->
-          item(key = account.id) {
-              AccountCard(
-              account = account,
-                isOwner = owner,
-              onRefresh = {
-                haptics.perform(HapticEvent.Refresh)
-                viewModel.refreshAccountQuota(account.id)
-              },
-              onToggleEnabled = { enabled ->
-                haptics.perform(HapticEvent.Selection)
-                viewModel.saveAccount(
-                  accountId = account.id,
-                  provider = account.provider,
-                  name = account.name,
-                  label = account.label,
-                  enabled = enabled,
-                  credential = null
-                )
-              },
-              onEdit = {
-                haptics.perform(HapticEvent.Tap)
-                editing = account
-              },
-              onDelete = {
-                haptics.perform(HapticEvent.Error)
-                viewModel.deleteAccount(account.id)
-              },
-              dividerAbove = index > 0
-            )
-          }
+        itemsIndexed(accounts, key = { _, account -> account.id }) { _, account ->
+          AccountCard(
+            account = account,
+            isOwner = owner,
+            onRefresh = {
+              haptics.perform(HapticEvent.Refresh)
+              viewModel.refreshAccountQuota(account.id)
+            },
+            onToggleEnabled = { enabled ->
+              haptics.perform(HapticEvent.Selection)
+              viewModel.saveAccount(
+                accountId = account.id,
+                provider = account.provider,
+                name = account.name,
+                label = account.label,
+                enabled = enabled,
+                credential = null
+              )
+            },
+            onEdit = {
+              haptics.perform(HapticEvent.Tap)
+              editing = account
+            },
+            onDelete = {
+              haptics.perform(HapticEvent.Error)
+              viewModel.deleteAccount(account.id)
+            }
+          )
         }
       }
     }
@@ -285,8 +312,7 @@ private fun AccountCard(
   onRefresh: () -> Unit,
   onToggleEnabled: (Boolean) -> Unit,
   onEdit: () -> Unit,
-  onDelete: () -> Unit,
-  dividerAbove: Boolean
+  onDelete: () -> Unit
 ) {
   val colors = LocalFluentColors.current
   var confirmDelete by remember(account.id) { mutableStateOf(false) }
@@ -299,8 +325,6 @@ private fun AccountCard(
     )
   )
   val status = account.status?.lowercase()
-  // Status is spelled out as well as coloured: ok / unauthorized / rate-limited /
-  // stale / disabled each need a different fix, and a dot colour cannot say which.
   val statusLabel = when {
     !account.enabled -> "已禁用"
     status == "ok" -> "正常"
@@ -344,8 +368,7 @@ private fun AccountCard(
           )
         }
       },
-      contentPadding = 0.dp,
-      dividerAbove = dividerAbove
+      contentPadding = 0.dp
     )
     if (isOwner) {
       Spacer(Modifier.height(FluentSpacingDefaults.s))
@@ -382,12 +405,13 @@ private fun AccountCard(
     }
     account.limits?.let { provider ->
       Spacer(Modifier.height(FluentSpacingDefaults.m))
-      // The Hub stores one provider row per account, so wrap it in the
-      // single-provider `LimitsDto` shape `LimitsSection` renders.
-      LimitsSection(
-        limits = LimitsDto(providers = listOf(provider)),
-        title = "当前额度",
-        includeAllProviders = true
+      // Embedded inner surface instead of nesting a second FluentCardList inside AppCard.
+      AccountLimitDetailsBody(
+        provider = provider,
+        modifier = Modifier
+          .clip(FluentShapeDefaults.controlCorner)
+          .background(colors.neutralLayerInner)
+          .padding(FluentSpacingDefaults.m)
       )
     }
   }
@@ -618,6 +642,14 @@ private fun AccountProviderPicker(selected: String, onSelect: (String) -> Unit) 
 
 // ─── Subscription ledger ───────────────────────────────────────────────────
 
+private fun intervalLabelZh(interval: String): String = when (interval.lowercase()) {
+  "month" -> "按月"
+  "year", "annual" -> "按年"
+  "week" -> "按周"
+  "quarter" -> "按季"
+  else -> interval
+}
+
 @Composable
 fun SubscriptionsScreen(
   state: HubUiState,
@@ -627,107 +659,132 @@ fun SubscriptionsScreen(
 ) {
   val colors = LocalFluentColors.current
   val haptics = rememberAppHaptics()
+  val listState = rememberLazyListState()
+  val scrolled = rememberScrolledFlag(listState)
   var editing by remember { mutableStateOf<SubscriptionDto?>(null) }
   var creating by remember { mutableStateOf(false) }
   val monthly = remember(state.subscriptions) { monthlyEquivalent(state.subscriptions) }
 
   Column(Modifier.fillMaxSize()) {
-    FluentPageHeader(
+    FluentTopBar(
       title = "订阅",
-      subtitle = "手工记账的计划价，Hub 全局保存一份；金额是你输入的值，不从提供商读取"
-    )
-    AppCard(modifier = Modifier.padding(horizontal = FluentSpacingDefaults.l)) {
-      Text(
-        "月度折算",
-        style = FluentTypeRamp.title3,
-        color = colors.neutralForeground1
-      )
-      Spacer(Modifier.height(FluentSpacingDefaults.xs))
-      if (monthly.isEmpty()) {
-        Text("暂无记录。", style = FluentTypeRamp.caption1, color = colors.neutralForeground2)
-      } else {
-        monthly.forEach { (currency, total) ->
-          Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-          ) {
-            Text(currency, style = FluentTypeRamp.body2, color = colors.neutralForeground2)
-            Text(
-              "%.2f".format(total),
-              style = FluentTypeRamp.body2,
-              fontWeight = FontWeight.SemiBold,
-              color = colors.neutralForeground1
-            )
-          }
-        }
-      }
-      Spacer(Modifier.height(FluentSpacingDefaults.s))
-      Row(horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)) {
-        FluentButton(
-          label = "添加记录",
-          onClick = {
-            haptics.perform(HapticEvent.Tap)
-            creating = true
-          },
-          leadingIcon = FluentIcons.Add
-        )
-        FluentButton(
-          label = "刷新",
+      subtitle = "手工记账的计划价与月度折算",
+      onBack = {
+        haptics.perform(HapticEvent.Tap)
+        onBack()
+      },
+      onHome = onHome,
+      scrolled = scrolled,
+      actions = {
+        FluentIconButton(
+          icon = FluentIcons.ArrowSync,
+          contentDescription = "刷新订阅台账",
           onClick = {
             haptics.perform(HapticEvent.Refresh)
             viewModel.refreshSubscriptions()
           },
-          variant = FluentButtonVariant.Outline
+          tint = colors.neutralForeground1
         )
       }
-    }
-    state.subscriptionsError?.let { message ->
-      AppCard(modifier = Modifier.padding(horizontal = FluentSpacingDefaults.l)) {
-        Text(message, style = FluentTypeRamp.body2, color = colors.errorForeground)
-        Spacer(Modifier.height(FluentSpacingDefaults.s))
-        Text(
-          "如果提示版本冲突，说明另一个客户端刚改过台账；先刷新再看，不要重复保存。",
-          style = FluentTypeRamp.caption2,
-          color = colors.neutralForeground3
-        )
-      }
-    }
-    val rows = state.subscriptions
-    if (rows.isEmpty()) {
-      EmptyState(title = "还没有订阅记录", text = "计划价与自动续费周期由你自己录入。")
-    } else {
-      LazyColumn(
-        modifier = Modifier
-          .fillMaxSize()
-          .padding(horizontal = FluentSpacingDefaults.l),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(
-          bottom = FluentSpacingDefaults.xxxl
-        ),
-        verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.m)
-      ) {
-        rows.forEachIndexed { index, subscription ->
-          item(key = subscription.id) {
-            AppCard {
-              FluentListRow(
-                primary = subscription.plan?.ifBlank { null } ?: subscription.provider ?: "未命名",
-                secondary = listOfNotNull(
-                  subscription.provider,
-                  subscription.interval?.let { interval ->
-                    val count = subscription.intervalCount ?: 1
-                    if (count > 1) "$interval × $count" else interval
-                  },
-                  subscription.currency
-                ).joinToString(" · "),
-                trailingPrimary = subscription.amount?.let { "%.2f".format(it) } ?: "—",
-                tertiary = subscription.nextRenewalOverride
-                  ?.let { "下次续费 $it" }
-                  ?: subscription.startDate?.let { "起始 $it" },
-                onClick = { editing = subscription },
-                contentPadding = 0.dp,
-                dividerAbove = index > 0
-              )
+    )
+    LazyColumn(
+      state = listState,
+      modifier = Modifier.fillMaxSize(),
+      contentPadding = PaddingValues(
+        start = FluentSpacingDefaults.l,
+        end = FluentSpacingDefaults.l,
+        top = FluentSpacingDefaults.m,
+        bottom = FluentSpacingDefaults.xxxl
+      ),
+      verticalArrangement = Arrangement.spacedBy(0.dp)
+    ) {
+      item(key = "sub-summary") {
+        AppCard(modifier = Modifier.padding(bottom = FluentSpacingDefaults.m)) {
+          Text(
+            "月度折算",
+            style = FluentTypeRamp.title3,
+            color = colors.neutralForeground1
+          )
+          Spacer(Modifier.height(FluentSpacingDefaults.xs))
+          if (monthly.isEmpty()) {
+            Text("暂无记录。", style = FluentTypeRamp.caption1, color = colors.neutralForeground2)
+          } else {
+            Column(verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.xs)) {
+              monthly.forEach { (currency, total) ->
+                Row(
+                  Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                  Text(currency, style = FluentTypeRamp.body2, color = colors.neutralForeground2)
+                  Text(
+                    "%.2f".format(total),
+                    style = FluentTypeRamp.body2,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.neutralForeground1
+                  )
+                }
+              }
             }
           }
+          Spacer(Modifier.height(FluentSpacingDefaults.m))
+          FluentButton(
+            label = "添加记录",
+            onClick = {
+              haptics.perform(HapticEvent.Tap)
+              creating = true
+            },
+            leadingIcon = FluentIcons.Add
+          )
+        }
+      }
+      state.subscriptionsError?.let { message ->
+        item(key = "sub-error") {
+          AppCard(modifier = Modifier.padding(bottom = FluentSpacingDefaults.m)) {
+            Text(message, style = FluentTypeRamp.body2, color = colors.errorForeground)
+            Spacer(Modifier.height(FluentSpacingDefaults.xs))
+            Text(
+              "如果提示版本冲突，说明另一个客户端刚改过台账；请点右上角刷新后再看。",
+              style = FluentTypeRamp.caption2,
+              color = colors.neutralForeground3
+            )
+          }
+        }
+      }
+      val rows = state.subscriptions
+      if (rows.isEmpty()) {
+        item(key = "sub-empty") {
+          EmptyState(
+            title = "还没有订阅记录",
+            text = "计划价与自动续费周期由你自己录入，Hub 全局保存一份。",
+            icon = FluentIcons.Timeline
+          )
+        }
+      } else {
+        itemsIndexed(rows, key = { _, subscription -> subscription.id }) { index, subscription ->
+          FluentListRow(
+            primary = subscription.plan?.ifBlank { null } ?: subscription.provider ?: "未命名",
+            secondary = listOfNotNull(
+              subscription.provider,
+              subscription.interval?.let { interval ->
+                val count = subscription.intervalCount ?: 1
+                val label = intervalLabelZh(interval)
+                if (count > 1) "$label × $count" else label
+              },
+              subscription.currency
+            ).joinToString(" · "),
+            trailingPrimary = subscription.amount?.let { "%.2f".format(it) } ?: "—",
+            trailingSecondary = subscription.currency,
+            tertiary = subscription.nextRenewalOverride
+              ?.let { "下次续费 $it" }
+              ?: subscription.startDate?.let { "起始 $it" },
+            disclosure = true,
+            dividerAbove = index > 0,
+            groupPosition = listGroupPosition(index, rows.size),
+            onClick = {
+              haptics.perform(HapticEvent.Tap)
+              editing = subscription
+            }
+          )
         }
       }
     }
@@ -841,7 +898,13 @@ private fun SubscriptionEditorDialog(
     },
     dismissText = "取消"
   ) {
-    Column(verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.m)) {
+    Column(
+      Modifier
+        .heightIn(max = 440.dp)
+        .verticalScroll(rememberScrollState()),
+      verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.m)
+    ) {
+      val colors = LocalFluentColors.current
       FluentTextField(value = provider, onValueChange = { provider = it }, label = "提供商（可选）")
       FluentTextField(value = plan, onValueChange = { plan = it }, label = "计划名称")
       FluentTextField(
@@ -849,25 +912,25 @@ private fun SubscriptionEditorDialog(
         onValueChange = { amount = it },
         label = "金额",
         keyboardType = KeyboardType.Decimal,
-        errorText = if (parsed == null && amount.isNotEmpty()) "请输入非负数字。" else null
+        errorText = if (amount.isNotEmpty() && (parsed == null || parsed < 0.0)) "请输入非负数字。" else null
       )
-      Row(horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)) {
-        listOf("USD", "CNY", "TWD", "HKD").forEach { option ->
-          FluentButton(
-            label = option,
-            onClick = { currency = option },
-            variant = if (currency == option) FluentButtonVariant.Filled else FluentButtonVariant.Outline
-          )
-        }
+      val currencyOptions = listOf("USD", "CNY", "TWD", "HKD")
+      Column(verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.xs)) {
+        Text("币种", style = FluentTypeRamp.caption1, fontWeight = FontWeight.SemiBold, color = colors.neutralForeground2)
+        FluentSegmentedControl(
+          options = currencyOptions,
+          selectedIndex = currencyOptions.indexOf(currency).coerceAtLeast(0),
+          onSelect = { currency = currencyOptions[it] }
+        )
       }
-      Row(horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)) {
-        listOf("month", "year", "week", "quarter").forEach { option ->
-          FluentButton(
-            label = option,
-            onClick = { interval = option },
-            variant = if (interval == option) FluentButtonVariant.Filled else FluentButtonVariant.Outline
-          )
-        }
+      val intervalOptions = listOf("month" to "按月", "year" to "按年", "week" to "按周", "quarter" to "按季")
+      Column(verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.xs)) {
+        Text("周期", style = FluentTypeRamp.caption1, fontWeight = FontWeight.SemiBold, color = colors.neutralForeground2)
+        FluentSegmentedControl(
+          options = intervalOptions.map { it.second },
+          selectedIndex = intervalOptions.indexOfFirst { it.first == interval }.coerceAtLeast(0),
+          onSelect = { interval = intervalOptions[it].first }
+        )
       }
       FluentTextField(
         value = startDate,
@@ -876,17 +939,20 @@ private fun SubscriptionEditorDialog(
         placeholder = "2026-01-01"
       )
       FluentTextField(value = note, onValueChange = { note = it }, label = "备注（可选）")
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-          "自动续费",
-          style = FluentTypeRamp.body2,
-          color = LocalFluentColors.current.neutralForeground1,
-          modifier = Modifier.weight(1f)
-        )
-        FluentToggle(checked = autoRenew, onCheckedChange = { autoRenew = it }, label = "自动续费")
-      }
+      FluentListRow(
+        primary = "自动续费",
+        trailing = {
+          FluentToggle(checked = autoRenew, onCheckedChange = { autoRenew = it }, label = "自动续费")
+        },
+        contentPadding = 0.dp
+      )
       if (onDelete != null) {
-        FluentButton(label = "删除这条记录", onClick = onDelete, variant = FluentButtonVariant.Outline)
+        FluentButton(
+          label = "删除这条记录",
+          onClick = onDelete,
+          variant = FluentButtonVariant.Outline,
+          filledWidth = true
+        )
       }
     }
   }

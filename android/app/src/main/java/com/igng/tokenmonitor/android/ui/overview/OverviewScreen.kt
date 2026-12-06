@@ -1,13 +1,10 @@
 package com.igng.tokenmonitor.android.ui.overview
 
-import com.igng.tokenmonitor.android.ui.components.deviceCountsAsOnline
-import com.igng.tokenmonitor.android.ui.components.fleetOnlineCount
-import com.igng.tokenmonitor.android.ui.components.fleetSorted
-import com.igng.tokenmonitor.android.ui.components.FluentIcons
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.draw.shadow
-import androidx.compose.foundation.border
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,15 +15,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
-import androidx.compose.animation.core.animateFloatAsState
-import com.igng.tokenmonitor.android.ui.theme.FluentElevationDefaults
-import com.igng.tokenmonitor.android.ui.theme.fluentMotionEnabled
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,7 +33,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.zIndex
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -46,51 +42,54 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.igng.tokenmonitor.android.data.model.DeviceDto
+import com.igng.tokenmonitor.android.data.model.parseHistoryDate
 import com.igng.tokenmonitor.android.ui.AnalyticsPeriodKind
 import com.igng.tokenmonitor.android.ui.HubUiState
 import com.igng.tokenmonitor.android.ui.HubViewModel
 import com.igng.tokenmonitor.android.ui.PreferencesViewModel
 import com.igng.tokenmonitor.android.ui.ScopePeriod
-import com.igng.tokenmonitor.android.ui.components.DateTimeRangePickerDialog
-import com.igng.tokenmonitor.android.ui.components.ScopeRangeNotice
-import com.igng.tokenmonitor.android.ui.components.UrgentLimitAlertBar
-import com.igng.tokenmonitor.android.ui.components.findUrgentLimit
 import com.igng.tokenmonitor.android.ui.components.AppCard
 import com.igng.tokenmonitor.android.ui.components.CompactMetricCard
-import com.igng.tokenmonitor.android.ui.components.ContributionHeatmap
 import com.igng.tokenmonitor.android.ui.components.DailyTrendChart
+import com.igng.tokenmonitor.android.ui.components.DateTimeRangePickerDialog
 import com.igng.tokenmonitor.android.ui.components.DeviceComparisonChart
 import com.igng.tokenmonitor.android.ui.components.DonutChart
 import com.igng.tokenmonitor.android.ui.components.EmptyState
+import com.igng.tokenmonitor.android.ui.components.FluentIcons
 import com.igng.tokenmonitor.android.ui.components.FluentPageHeader
 import com.igng.tokenmonitor.android.ui.components.FluentProgressRing
+import com.igng.tokenmonitor.android.ui.components.FluentSegmentedControl
 import com.igng.tokenmonitor.android.ui.components.FluentTabStrip
-import com.igng.tokenmonitor.android.ui.components.HeatmapMetric
 import com.igng.tokenmonitor.android.ui.components.LimitsSection
 import com.igng.tokenmonitor.android.ui.components.MetricHeroCard
 import com.igng.tokenmonitor.android.ui.components.OverviewSkeleton
 import com.igng.tokenmonitor.android.ui.components.RealtimeStatusChip
+import com.igng.tokenmonitor.android.ui.components.ScopeRangeNotice
 import com.igng.tokenmonitor.android.ui.components.SectionHeader
 import com.igng.tokenmonitor.android.ui.components.ShareBarList
 import com.igng.tokenmonitor.android.ui.components.TrendMetric
 import com.igng.tokenmonitor.android.ui.components.TrendRange
+import com.igng.tokenmonitor.android.ui.components.UrgentLimitAlertBar
 import com.igng.tokenmonitor.android.ui.components.countActiveDays
+import com.igng.tokenmonitor.android.ui.components.deviceCountsAsOnline
+import com.igng.tokenmonitor.android.ui.components.findUrgentLimit
+import com.igng.tokenmonitor.android.ui.components.fleetOnlineCount
+import com.igng.tokenmonitor.android.ui.components.fleetSorted
 import com.igng.tokenmonitor.android.ui.components.formatTokensShort
-import com.igng.tokenmonitor.android.data.model.parseHistoryDate
 import com.igng.tokenmonitor.android.ui.components.takeRange
 import com.igng.tokenmonitor.android.ui.components.topShareEntries
 import com.igng.tokenmonitor.android.ui.haptics.HapticEvent
 import com.igng.tokenmonitor.android.ui.haptics.rememberAppHaptics
+import com.igng.tokenmonitor.android.ui.theme.FluentElevationDefaults
 import com.igng.tokenmonitor.android.ui.theme.FluentMotion
 import com.igng.tokenmonitor.android.ui.theme.FluentShapeDefaults
 import com.igng.tokenmonitor.android.ui.theme.FluentSpacingDefaults
 import com.igng.tokenmonitor.android.ui.theme.FluentTypeRamp
 import com.igng.tokenmonitor.android.ui.theme.LocalFluentColors
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
+import com.igng.tokenmonitor.android.ui.theme.fluentMotionEnabled
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
@@ -102,6 +101,8 @@ fun OverviewScreen(
   onOpenSettings: () -> Unit,
   onSelectPeriod: (AnalyticsPeriodKind) -> Unit = {},
   onOpenLimits: (() -> Unit)? = null,
+  onOpenClient: ((String) -> Unit)? = null,
+  onOpenModel: ((String) -> Unit)? = null,
   preferencesViewModel: PreferencesViewModel = hiltViewModel(),
   hubViewModel: HubViewModel = hiltViewModel()
 ) {
@@ -110,12 +111,12 @@ fun OverviewScreen(
   val haptics = rememberAppHaptics()
   val refreshState = rememberPullToRefreshState()
 
+  // Overview always reflects the full fleet summary; single-device filtering lives on Analytics.
+  val fleetScopeState = remember(state) {
+    if (state.deviceFilter != null) state.copy(deviceFilter = null) else state
+  }
   val periods = state.stats?.periods
-  // One resolver for both surfaces.  The overview used to prefer `customRangeResult` for
-  // every tab, so one fetched range silently replaced 今日/本月/全部 as well and two
-  // groups of tabs printed the identical figure while the analytics page — which gated on
-  // `needsRange` — showed different numbers for the same selection.
-  val activePeriod = ScopePeriod.resolve(state)
+  val activePeriod = ScopePeriod.resolve(fleetScopeState)
   val scopeIsRange = state.analyticsPeriod.needsRange
   val scopeIsLoading = scopeIsRange && state.customRangeLoading
   val scopeIsUnavailable = scopeIsRange && !state.customRangeLoading && activePeriod == null
@@ -126,49 +127,39 @@ fun OverviewScreen(
   } else {
     listOf("今日", "本月", "全部")
   }
-  val selectedPeriodIndex = when (state.analyticsPeriod) {
-    AnalyticsPeriodKind.Today -> 0
-    AnalyticsPeriodKind.Yesterday -> 1
-    AnalyticsPeriodKind.Week -> 2
-    AnalyticsPeriodKind.Month -> if (customSupported) 3 else 1
-    AnalyticsPeriodKind.AllTime -> if (customSupported) 4 else 2
-    AnalyticsPeriodKind.Custom -> 5
+  val periodKinds = if (customSupported) {
+    listOf(
+      AnalyticsPeriodKind.Today,
+      AnalyticsPeriodKind.Yesterday,
+      AnalyticsPeriodKind.Week,
+      AnalyticsPeriodKind.Month,
+      AnalyticsPeriodKind.AllTime,
+      AnalyticsPeriodKind.Custom
+    )
+  } else {
+    listOf(AnalyticsPeriodKind.Today, AnalyticsPeriodKind.Month, AnalyticsPeriodKind.AllTime)
   }
+  val selectedPeriodIndex = periodKinds.indexOf(state.analyticsPeriod).coerceAtLeast(0)
   var showPicker by rememberSaveable { mutableStateOf(false) }
 
   val clientShares = topShareEntries(
-      activePeriod?.clients.orEmpty(),
-      activePeriod?.clientCosts.orEmpty(),
-      activePeriod?.clientEstimated.orEmpty(),
-      activePeriod?.clientCredits.orEmpty(),
-      activePeriod?.clientMeasurements.orEmpty(),
-      limit = 6
-    )
-  val modelShares = topShareEntries(activePeriod?.models.orEmpty(), activePeriod?.modelCosts.orEmpty(), limit = 5)
+    activePeriod?.clients.orEmpty(),
+    activePeriod?.clientCosts.orEmpty(),
+    activePeriod?.clientEstimated.orEmpty(),
+    activePeriod?.clientCredits.orEmpty(),
+    activePeriod?.clientMeasurements.orEmpty(),
+    limit = 4
+  )
+  val modelShares = topShareEntries(activePeriod?.models.orEmpty(), activePeriod?.modelCosts.orEmpty(), limit = 3)
+  val secondarySlots = overviewSecondaryPeriods(state.analyticsPeriod, periods)
   val devices = fleetSorted(state.devices)
   val activeDevices = devices.filter { deviceCountsAsOnline(it.stale, it.clientStatus) }
-  val historySource = state.history ?: state.stats?.historyPreview
-  val historyDays = historySource?.daily.orEmpty().takeRange(TrendRange.Days7)
-  val historyDailyAll = historySource?.daily.orEmpty()
-  val summary = historySource?.summary
+  val fleetHistory = state.history.takeIf { state.historyIdentity.isEmpty() } ?: state.stats?.historyPreview
+  val historyDays = fleetHistory?.daily.orEmpty().takeRange(TrendRange.Days7)
+  val historyDailyAll = fleetHistory?.daily.orEmpty()
+  val summary = fleetHistory?.summary
   val urgentLimit = remember(state.stats?.limits) { findUrgentLimit(state.stats?.limits) }
 
-  // ─── One-shot screen entrance ─────────────────────────────────────────────
-  //
-  // The screen reveals itself once, when it first has data to show, and never again: an
-  // SSE frame, a scroll recycle or a returned tab must not re-run it, or the list the
-  // user is reading re-fades every few seconds.  `rememberSaveable` makes it a per-*visit*
-  // event, so a rotation does not make the user watch the entrance over again either.
-  //
-  // One clock for the whole list rather than one per item.  Per-item reveals are what the
-  // client used to do, and they are why a conditional block (the sync chip, an urgent-limit
-  // banner) re-grew on the frame that created it and displaced the content below it: a
-  // per-item effect cannot tell a new *list* from a new *row*.  A card that appears later
-  // simply appears, which is the honest reading — the data changed, the screen did not
-  // arrive again.
-  //
-  // Opacity only, never height.  Animating a LazyColumn item's size is what moves the
-  // scroll offset, and it is what made an unkeyed list lose the row the user was on.
   var revealed by rememberSaveable { mutableStateOf(false) }
   LaunchedEffect(state.stats != null) {
     if (state.stats != null) revealed = true
@@ -184,31 +175,14 @@ fun OverviewScreen(
   val entranceLayer = Modifier.graphicsLayer { alpha = entrance }
 
   var trendMetricIndex by rememberSaveable { mutableIntStateOf(0) }
-  val trendMetric = when (trendMetricIndex) {
-    1 -> TrendMetric.Cost
-    2 -> TrendMetric.Dual
-    else -> TrendMetric.Tokens
-  }
-  var activeDaysWindow by rememberSaveable { mutableStateOf("all") }
-  var heatmapMetric by rememberSaveable { mutableStateOf("cost") }
-  val heatMetric = if (heatmapMetric == "tokens") HeatmapMetric.Tokens else HeatmapMetric.Cost
-  val displayActiveDays = countActiveDays(historyDailyAll, activeDaysWindow)
+  val trendMetric = if (trendMetricIndex == 1) TrendMetric.Cost else TrendMetric.Tokens
   val summaryActiveDays = summary?.activeDays
-  val activeDaysValue = if (activeDaysWindow == "year") {
-    displayActiveDays.toString()
-  } else if (summaryActiveDays != null && summaryActiveDays.isFinite()) {
+  val activeDaysValue = if (summaryActiveDays != null && summaryActiveDays.isFinite()) {
     summaryActiveDays.toLong().toString()
   } else {
-    displayActiveDays.toString()
+    countActiveDays(historyDailyAll, "all").toString()
   }
 
-  // The pull gesture is kept — it is the platform convention for "refresh this
-  // screen" and Fluent has no argument against it.  What changed is the disc that
-  // answers it: the previous code used `androidx.compose.material.pullrefresh`
-  // (Material *2*), which reads `material2.MaterialTheme.colors` — a CompositionLocal
-  // this app never provides, because `TokenMonitorTheme` bridges Fluent into
-  // Material *3* only.  So the indicator had silently been falling back to Material
-  // 2's baseline palette: a white disc with a #6200EE arrow, in both themes.
   Box(
     Modifier
       .fillMaxSize()
@@ -221,16 +195,16 @@ fun OverviewScreen(
         }
       )
   ) {
-    // Fluent answers the gesture with a ProgressRing on a flyout surface, not
-    // Material's circular-arrow disc: `PullToRefreshDefaults.Indicator` is the
-    // Material affordance and its shape/colour cannot be retokenised.
     FluentRefreshIndicator(
       state = refreshState,
       refreshing = state.isRefreshing,
-      modifier = Modifier.align(Alignment.TopCenter).zIndex(1f)
+      modifier = Modifier
+        .align(Alignment.TopCenter)
+        .statusBarsPadding()
+        .zIndex(1f)
     )
     when {
-      state.isLoading && state.stats == null -> Column {
+      state.isLoading && state.stats == null -> Column(Modifier.statusBarsPadding()) {
         Row(
           Modifier.padding(horizontal = FluentSpacingDefaults.l, vertical = FluentSpacingDefaults.s),
           verticalAlignment = Alignment.CenterVertically,
@@ -242,13 +216,15 @@ fun OverviewScreen(
         OverviewSkeleton()
       }
       state.stats == null && !state.isLoading -> {
-        EmptyState(
-          title = "暂无数据",
-          text = "尚未连接到 Hub 或暂无数据。",
-          icon = FluentIcons.LinkDismiss,
-          actionLabel = "打开设置",
-          onAction = onOpenSettings
-        )
+        Box(Modifier.fillMaxSize().statusBarsPadding(), contentAlignment = Alignment.Center) {
+          EmptyState(
+            title = "暂无数据",
+            text = "尚未连接到 Hub 或暂无数据。",
+            icon = FluentIcons.LinkDismiss,
+            actionLabel = "打开设置",
+            onAction = onOpenSettings
+          )
+        }
       }
       else -> {
         LazyColumn(
@@ -266,13 +242,6 @@ fun OverviewScreen(
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)
                 ) {
-                  // "Syncing" used to be a list item, which inserted a row above the
-                  // content on every refresh — including the one `setForeground`
-                  // triggers on each resume — and shifted whatever the user was
-                  // reading. As header chrome it is visible, honest and inert, and it
-                  // is *always composed* (only its alpha animates) so the frame that
-                  // flips `isRefreshing` cannot change the header's measured height
-                  // and push the list below it.
                   val syncingAlpha by animateFloatAsState(
                     targetValue = if (state.isRefreshing) 1f else 0f,
                     animationSpec = tween(FluentMotion.fast),
@@ -315,23 +284,13 @@ fun OverviewScreen(
               selectedIndex = selectedPeriodIndex,
               onSelect = { index ->
                 haptics.perform(HapticEvent.Selection)
-                val kinds = if (customSupported) {
-                  listOf(
-                    AnalyticsPeriodKind.Today,
-                    AnalyticsPeriodKind.Yesterday,
-                    AnalyticsPeriodKind.Week,
-                    AnalyticsPeriodKind.Month,
-                    AnalyticsPeriodKind.AllTime,
-                    AnalyticsPeriodKind.Custom
-                  )
-                } else {
-                  listOf(AnalyticsPeriodKind.Today, AnalyticsPeriodKind.Month, AnalyticsPeriodKind.AllTime)
-                }
-                val kind = kinds.getOrElse(index) { AnalyticsPeriodKind.Today }
+                val kind = periodKinds.getOrElse(index) { AnalyticsPeriodKind.Today }
                 if (kind == AnalyticsPeriodKind.Custom) showPicker = true
                 onSelectPeriod(kind)
               },
-              contentPadding = FluentSpacingDefaults.l
+              modifier = entranceLayer,
+              contentPadding = FluentSpacingDefaults.l,
+              showTrack = true
             )
           }
 
@@ -350,7 +309,7 @@ fun OverviewScreen(
               AnalyticsPeriodKind.Yesterday -> state.customRange?.label ?: "昨日"
               else -> null
             }
-            Column(Modifier.padding(horizontal = FluentSpacingDefaults.l)) {
+            Column(entranceLayer.padding(horizontal = FluentSpacingDefaults.l)) {
               MetricHeroCard(
                 title = periodTitle,
                 subtitle = periodSubtitle,
@@ -359,8 +318,8 @@ fun OverviewScreen(
                   {
                     DonutChart(
                       entries = clientShares,
-                      chartSize = 140.dp,
-                      strokeWidth = 16.dp,
+                      chartSize = 108.dp,
+                      strokeWidth = 14.dp,
                       showLegend = false,
                       centerPrimary = null,
                       centerSecondary = null
@@ -368,9 +327,6 @@ fun OverviewScreen(
                   }
                 } else null
               )
-              // The window label already sits in the hero's own subtitle, so this only
-              // carries what the card cannot say: which source answered, and the fact
-              // that a range tab has no answer yet instead of a bare zero.
               ScopeRangeNotice(
                 windowLabel = null,
                 sourceLabel = scopeSourceLabel,
@@ -385,6 +341,8 @@ fun OverviewScreen(
             LimitsSection(
               state.stats?.limits,
               maxAccounts = prefs.homeLimitAccountCount,
+              prioritizeUrgent = true,
+              onFooterAction = onOpenLimits,
               modifier = entranceLayer.padding(horizontal = FluentSpacingDefaults.l)
             )
           }
@@ -395,16 +353,13 @@ fun OverviewScreen(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)
               ) {
-                CompactMetricCard(
-                  title = "本月",
-                  period = periods?.month,
-                  modifier = Modifier.weight(1f)
-                )
-                CompactMetricCard(
-                  title = "全部",
-                  period = periods?.allTime,
-                  modifier = Modifier.weight(1f)
-                )
+                secondarySlots.forEach { slot ->
+                  CompactMetricCard(
+                    title = slot.label,
+                    period = slot.period,
+                    modifier = Modifier.weight(1f)
+                  )
+                }
               }
               if (summary != null) {
                 Spacer(Modifier.height(FluentSpacingDefaults.m))
@@ -416,17 +371,6 @@ fun OverviewScreen(
                   SummaryStat("连胜", "${summary.currentStreak.toLong()} 天", Modifier.weight(1f))
                   SummaryStat("峰值日", formatTokensShort(summary.peakDayTokens.toLong()), Modifier.weight(1f))
                 }
-                // The window selector belongs to the figure it changes, so it
-                // lives inside this card rather than floating beneath it.
-                Spacer(Modifier.height(FluentSpacingDefaults.m))
-                FluentTabStrip(
-                  options = listOf("全部活跃天", "近一年"),
-                  selectedIndex = if (activeDaysWindow == "year") 1 else 0,
-                  onSelect = { index ->
-                    haptics.perform(HapticEvent.Selection)
-                    activeDaysWindow = if (index == 1) "year" else "all"
-                  }
-                )
               }
             }
           }
@@ -436,13 +380,22 @@ fun OverviewScreen(
               AppCard(modifier = entranceLayer.padding(horizontal = FluentSpacingDefaults.l)) {
                 SectionHeader(
                   title = "周期构成",
-                  subtitle = "客户端与模型",
-                  actionLabel = "分析",
+                  subtitle = "热门客户端与模型 · 点击查看详情",
+                  actionLabel = "全部分析",
                   onAction = onOpenAnalytics
                 )
                 if (clientShares.isNotEmpty()) {
                   Spacer(Modifier.height(FluentSpacingDefaults.m))
-                  ShareBarList(clientShares)
+                  ShareBarList(
+                    entries = clientShares,
+                    brandClients = true,
+                    onEntryClick = onOpenClient?.let { open ->
+                      { entry ->
+                        haptics.perform(HapticEvent.Tap)
+                        open(entry.key)
+                      }
+                    }
+                  )
                 }
                 if (modelShares.isNotEmpty()) {
                   Spacer(Modifier.height(FluentSpacingDefaults.l))
@@ -453,7 +406,16 @@ fun OverviewScreen(
                     color = colors.neutralForeground3
                   )
                   Spacer(Modifier.height(FluentSpacingDefaults.xs))
-                  ShareBarList(modelShares, brandClients = false)
+                  ShareBarList(
+                    entries = modelShares,
+                    brandClients = false,
+                    onEntryClick = onOpenModel?.let { open ->
+                      { entry ->
+                        haptics.perform(HapticEvent.Tap)
+                        open(entry.key)
+                      }
+                    }
+                  )
                 }
               }
             }
@@ -464,17 +426,13 @@ fun OverviewScreen(
               AppCard(modifier = entranceLayer.padding(horizontal = FluentSpacingDefaults.l)) {
                 SectionHeader(
                   title = "近 7 日趋势",
-                  subtitle = when (trendMetric) {
-                    TrendMetric.Cost -> "按日费用"
-                    TrendMetric.Dual -> "Token + 费用"
-                    else -> "按日 Token 用量"
-                  },
-                  actionLabel = "分析",
+                  subtitle = if (trendMetric == TrendMetric.Cost) "按日费用" else "按日 Token 用量",
+                  actionLabel = "完整趋势",
                   onAction = onOpenAnalytics
                 )
                 Spacer(Modifier.height(FluentSpacingDefaults.s))
-                FluentTabStrip(
-                  options = listOf("Token", "费用", "对比"),
+                FluentSegmentedControl(
+                  options = listOf("Token", "费用"),
                   selectedIndex = trendMetricIndex,
                   onSelect = { index ->
                     haptics.perform(HapticEvent.Selection)
@@ -487,28 +445,6 @@ fun OverviewScreen(
             }
           }
 
-          if (historyDailyAll.isNotEmpty()) {
-            item(key = "ov-heatmap") {
-              AppCard(modifier = entranceLayer.padding(horizontal = FluentSpacingDefaults.l)) {
-                SectionHeader(
-                  title = "贡献热力图",
-                  subtitle = "近 90 天",
-                  actionLabel = "分析",
-                  onAction = onOpenAnalytics
-                )
-                Spacer(Modifier.height(FluentSpacingDefaults.s))
-                ContributionHeatmap(
-                  daily = historyDailyAll,
-                  metric = heatMetric,
-                  onMetricChange = { next ->
-                    haptics.perform(HapticEvent.Selection)
-                    heatmapMetric = if (next == HeatmapMetric.Tokens) "tokens" else "cost"
-                  }
-                )
-              }
-            }
-          }
-
           if (activeDevices.isNotEmpty()) {
             item(key = "ov-devices") {
               AppCard(
@@ -516,13 +452,13 @@ fun OverviewScreen(
                 onClick = onOpenDevices
               ) {
                 SectionHeader(
-                  title = "设备对比",
+                  title = "设备概览",
                   subtitle = "${fleetOnlineCount(devices)}/${devices.size} 在线 · 今日 Token",
                   actionLabel = "全部",
                   onAction = onOpenDevices
                 )
                 Spacer(Modifier.height(FluentSpacingDefaults.m))
-                DeviceComparisonChart(devices = activeDevices, limit = 5, showCost = true)
+                DeviceComparisonChart(devices = activeDevices, limit = 4, showCost = true)
               }
             }
           }
@@ -541,15 +477,12 @@ fun OverviewScreen(
       initialStartDate = state.customRange?.startDate?.let { parseHistoryDate(it) },
       initialEndDate = state.customRange?.endDate?.let { parseHistoryDate(it) },
       initialStartHour = state.customRange?.startHour,
-      initialEndHour = state.customRange?.endHour
+      initialEndHour = state.customRange?.endHour,
+      fleetTimeZone = state.fleetTimeZone
     )
   }
 }
 
-/**
- * Fluent stat read-out.  A quiet bg2 tile with an uppercase micro-label over the
- * value — the label is deliberately lower-contrast so the number wins.
- */
 @Composable
 private fun SummaryStat(
   label: String,
@@ -588,17 +521,6 @@ private fun SummaryStat(
   }
 }
 
-/**
- * The refresh affordance that answers [Modifier.pullToRefresh].
- *
- * The gesture itself is Material 3's, and deliberately so: "drag the list down to
- * refresh" is a platform convention Fluent has no competing answer for.  What is
- * ours is everything you can see — a `surfaceFlyout` pill at `level8` with a
- * [FluentProgressRing] inside, sliding on `state.distanceFraction`.  Material's own
- * `Indicator` paints a circular-arrow disc whose shape and colour are not
- * retokenisable, which is the same class of bug that made the old Material 2
- * spinner render a white disc with a #6200EE arrow in dark mode.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FluentRefreshIndicator(
@@ -608,8 +530,6 @@ private fun FluentRefreshIndicator(
 ) {
   val colors = LocalFluentColors.current
   val motion = fluentMotionEnabled()
-  // A fixed travel distance rather than Material's positional threshold: the
-  // gesture is the library's, the reveal curve is ours.
   val travel = 64.dp
   val revealed = if (motion) state.distanceFraction else 0f
   val offsetY by animateFloatAsState(

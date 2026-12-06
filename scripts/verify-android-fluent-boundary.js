@@ -124,9 +124,12 @@ const BASELINE = {
     'consumes the event instead, which costs the in-app preview, and registered at the root it ' +
     'costs the system back-to-home animation too. See the predictive-back rules in ' +
     'docs/design/android-fluent2-contract.md.' },
+  directFormatUsdInUi: { cap: 0, why: 'UI screens and charts must format costs through ' +
+    'rememberCostFormatter() (LocalDisplayFx) so non-USD currencies stay consistent on every ' +
+    'surface; formatUsd() belongs only inside Formatters.kt as the USD/fallback implementation.' },
   // Floors, not caps: accessibility must not regress either.
-  selectionSemantics: { floor: 15, why: 'selected / role state must be announced, not painted.' },
-  focusSemantics: { floor: 16, why: 'Fluent treats focus as a first-class state; these rise as ' +
+  selectionSemantics: { floor: 28, why: 'selected / role state must be announced, not painted.' },
+  focusSemantics: { floor: 28, why: 'Fluent treats focus as a first-class state; these rise as ' +
     'the custom clickables adopt FluentFocusRing.' }
 };
 
@@ -163,7 +166,7 @@ function measureSpacing(file, source) {
   const code = source
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/(^|\s)\/\/[^\n]*/g, '$1');
-  const callRe = /\.(?:padding|paddingFromBaseline|contentPadding)\(|Spacer\(\s*Modifier\.(?:height|width)\(/;
+  const callRe = /\.(?:padding|paddingFromBaseline|contentPadding)\(|Spacer\(\s*Modifier\.(?:height|width)\(|Arrangement\.spacedBy\(/;
   const literalRe = /([0-9]+(?:\.[0-9]+)?)\.dp/g;
   let bad = 0;
   for (const line of code.split('\n')) {
@@ -191,6 +194,7 @@ function measure() {
     hexInTheme: 0,
     offGridSpacing: 0,
     backHandlerCalls: 0,
+    directFormatUsdInUi: 0,
     selectionSemantics: 0,
     focusSemantics: 0
   };
@@ -229,6 +233,11 @@ function measure() {
       source,
       /(?<![A-Za-z0-9_])(?:BackHandler|PredictiveBackHandler)\s*\(/g
     );
+    if (!rel.endsWith('Formatters.kt')) {
+      const directUsd = countInCode(source, /(?<![A-Za-z0-9_])formatUsd\s*\(/g);
+      totals.directFormatUsdInUi += directUsd;
+      if (directUsd) note(file, 'directFormatUsdInUi', rel);
+    }
     totals.selectionSemantics += countInCode(
       source,
       /(?:\.selectable|\.toggleable)\(|Role\.(?:Tab|Button|Switch|Checkbox|RadioButton)/g

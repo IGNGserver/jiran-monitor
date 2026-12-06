@@ -10,21 +10,25 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.igng.tokenmonitor.android.data.model.FleetCalendar
 import com.igng.tokenmonitor.android.data.model.HistoryDayDto
 import com.igng.tokenmonitor.android.data.model.parseHistoryDate
 import com.igng.tokenmonitor.android.ui.theme.FluentShapeDefaults
@@ -120,9 +124,11 @@ fun ContributionHeatmap(
   metric: HeatmapMetric,
   modifier: Modifier = Modifier,
   dayCount: Int = 90,
+  fleetTimeZone: String? = null,
   onMetricChange: ((HeatmapMetric) -> Unit)? = null
 ) {
   val colors = LocalFluentColors.current
+  val costFormatter = rememberCostFormatter()
   val days = remember(daily, dayCount) { historyDailyForHeatmap(daily, dayCount) }
   val values = remember(days, metric) { days.map { heatmapValue(it, metric) } }
   val maxValue = remember(values) { max(1.0, values.maxOrNull() ?: 1.0) }
@@ -132,9 +138,11 @@ fun ContributionHeatmap(
   val levelColors = remember(seriesHue, colors.neutralForeground3) {
     listOf(colors.neutralForeground3.copy(alpha = 0.10f)) + HeatmapAlphaSteps.map { seriesHue.copy(alpha = it) }
   }
-  val cell = FluentSpacingDefaults.m
+  val cell = 14.dp
   val gap = FluentSpacingDefaults.xxs
-  val labelStyle = FluentTypeRamp.caption2
+  val labelStyle = remember {
+    FluentTypeRamp.caption2.copy(platformStyle = PlatformTextStyle(includeFontPadding = false))
+  }
   val labelColor = colors.neutralForeground3
 
   // The week starts where the user's calendar says it does.  This is a *grid*, so it
@@ -187,27 +195,34 @@ fun ContributionHeatmap(
     }
   }
 
-  // The device's local day, so the ring lands on the cell the user calls "today"; the
-  // window above is built from the same zone.
-  val todayKey = remember { LocalDate.now().toString() }
+  // Use the fleet calendar so the "today" ring matches Hub day bucketing.
+  val todayKey = remember(fleetTimeZone, days.lastOrNull()?.date) {
+    FleetCalendar.today(fleetTimeZone).toString()
+  }
   val metricName = if (metric == HeatmapMetric.Cost) "按费用" else "按 Token"
   val peakIndex = values.indexOf(values.maxOrNull() ?: 0.0)
   val peakLabel = if (peakIndex >= 0) {
     val peak = values[peakIndex]
-    if (metric == HeatmapMetric.Cost) formatUsd(peak) else formatTokensShort(peak.toLong())
+    if (metric == HeatmapMetric.Cost) costFormatter.format(peak) else formatTokensShort(peak.toLong())
   } else {
     "—"
   }
   val scroll = rememberScrollState()
+  // Start on the most recent week (right edge) rather than 90 days ago.
+  LaunchedEffect(days.size, scroll.maxValue) {
+    if (scroll.maxValue > 0 && scroll.value == 0) {
+      scroll.scrollTo(scroll.maxValue)
+    }
+  }
 
   Column(modifier = modifier.fillMaxWidth()) {
     if (onMetricChange != null) {
       val options = remember {
         listOf(HeatmapMetric.Tokens to "Token", HeatmapMetric.Cost to "费用")
       }
-      FluentTabStrip(
+      FluentSegmentedControl(
         options = options.map { it.second },
-        selectedIndex = options.indexOfFirst { it.first == metric },
+        selectedIndex = options.indexOfFirst { it.first == metric }.coerceAtLeast(0),
         onSelect = { index -> onMetricChange(options[index].first) }
       )
       Spacer(Modifier.height(FluentSpacingDefaults.s))
@@ -217,44 +232,58 @@ fun ContributionHeatmap(
       Text(
         "暂无历史热力图数据",
         style = FluentTypeRamp.caption1,
-        color = colors.neutralForeground2,
-        modifier = Modifier.padding(horizontal = FluentSpacingDefaults.l)
+        color = colors.neutralForeground2
       )
     } else {
-      Row(
-        Modifier
-          .fillMaxWidth()
-          .horizontalScroll(scroll)
-      ) {
-        // Month row + weekday gutter share the cell pitch so both stay aligned.
-        val slotWidth = cell + gap
+      val slotWidth = cell + gap
+      val totalGridWidth = if (weeks > 0) slotWidth * weeks - gap else 0.dp
+      Row(Modifier.fillMaxWidth()) {
+        // Keep weekday labels pinned at the leading edge while the grid scrolls horizontally.
         Column {
           Spacer(Modifier.height(FluentSpacingDefaults.l))
           Column(
-            modifier = Modifier.width(FluentSpacingDefaults.xl),
+            modifier = Modifier.width(FluentSpacingDefaults.l),
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(gap)
           ) {
             for (dow in 0..6) {
               val label = rowLabels[dow]
-              if (label == null) Spacer(Modifier.height(cell)) else Text(
-                label,
-                style = labelStyle,
-                color = labelColor,
-                maxLines = 1,
-                modifier = Modifier.height(cell)
-              )
+              Box(
+                Modifier.height(cell),
+                contentAlignment = Alignment.CenterEnd
+              ) {
+                if (label != null) {
+                  Text(label, style = labelStyle, color = labelColor, maxLines = 1)
+                }
+              }
             }
           }
         }
-        Spacer(Modifier.width(gap))
-        Column {
-          Row(Modifier.height(FluentSpacingDefaults.l)) {
-            monthLabels.forEach { label ->
-              Box(Modifier.width(slotWidth)) {
-                if (label != null) {
-                  Text("${label}月", style = labelStyle, color = labelColor, maxLines = 1)
-                }
+        Spacer(Modifier.width(FluentSpacingDefaults.xs))
+        Column(
+          Modifier
+            .weight(1f)
+            .horizontalScroll(scroll)
+        ) {
+          // Position each month header freely over its starting week so two-digit months
+          // ("10月" / "11月" / "12月") never get clipped to a single 14 dp column.
+          Box(
+            Modifier
+              .width(totalGridWidth + FluentSpacingDefaults.xl)
+              .height(FluentSpacingDefaults.l),
+            contentAlignment = Alignment.CenterStart
+          ) {
+            var lastPlacedWeek = -3
+            monthLabels.forEachIndexed { weekIndex, label ->
+              if (label != null && weekIndex - lastPlacedWeek >= 2) {
+                lastPlacedWeek = weekIndex
+                Text(
+                  "${label}月",
+                  style = labelStyle,
+                  color = labelColor,
+                  maxLines = 1,
+                  modifier = Modifier.offset(x = slotWidth * weekIndex)
+                )
               }
             }
           }
@@ -310,7 +339,7 @@ fun ContributionHeatmap(
           modifier = Modifier.weight(1f)
         )
         Spacer(Modifier.width(FluentSpacingDefaults.s))
-        HeatmapRampLegend(levelColors = levelColors, cell = cell, gap = gap, textColor = labelColor)
+        HeatmapRampLegend(levelColors = levelColors, cell = 10.dp, gap = gap, textColor = labelColor)
       }
     }
   }

@@ -36,8 +36,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import com.igng.tokenmonitor.android.ui.theme.LocalFluentAdaptation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -113,10 +116,11 @@ fun AppCard(
 
   if (onClick != null) {
     Box(
-      surface.hoverable(interaction).clickable(
-        interactionSource = interaction,
-        indication = null,
-        onClick = onClick
+      surface.fluentClickable(
+        interaction = interaction,
+        onClick = onClick,
+        role = Role.Button,
+        focusShape = shape
       )
     ) { body() }
   } else {
@@ -206,24 +210,23 @@ fun MetricHeroCard(
       }
     }
     Spacer(Modifier.height(FluentSpacingDefaults.xs))
-    Row(
-      Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically
-    ) {
-      Column(Modifier.weight(1f)) {
+    val stackTrailing = trailing != null && LocalFluentAdaptation.current.isLargeFont
+    val metricsBlock: @Composable (Modifier) -> Unit = { colMod ->
+      Column(colMod) {
         Text(
           formatTokensShort(period?.totalTokens ?: 0L),
           style = FluentTypeRamp.largeTitle,
           color = colors.neutralForeground1,
-          maxLines = 1
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.height(FluentSpacingDefaults.xxs))
         Text(
           formatTokens(period?.totalTokens ?: 0L),
           style = FluentTypeRamp.caption1,
           color = colors.neutralForeground3,
-          maxLines = 1
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.height(FluentSpacingDefaults.s))
         Text(
@@ -231,12 +234,26 @@ fun MetricHeroCard(
           style = FluentTypeRamp.title3,
           color = colors.brandForeground1,
           fontWeight = FontWeight.SemiBold,
-          maxLines = 1
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
         )
       }
-      if (trailing != null) {
-        Spacer(Modifier.width(FluentSpacingDefaults.m))
-        Box(contentAlignment = Alignment.Center) { trailing() }
+    }
+    if (stackTrailing) {
+      metricsBlock(Modifier.fillMaxWidth())
+      Spacer(Modifier.height(FluentSpacingDefaults.m))
+      Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { trailing?.invoke() }
+    } else {
+      Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        metricsBlock(Modifier.weight(1f))
+        if (trailing != null) {
+          Spacer(Modifier.width(FluentSpacingDefaults.m))
+          Box(contentAlignment = Alignment.Center) { trailing() }
+        }
       }
     }
   }
@@ -273,12 +290,16 @@ fun CompactMetricCard(
     Text(
       formatTokensShort(period?.totalTokens ?: 0L),
       style = FluentTypeRamp.title2,
-      color = colors.neutralForeground1
+      color = colors.neutralForeground1,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis
     )
     Text(
       cost.format(period?.costUsd ?: 0.0, compact = true),
       style = FluentTypeRamp.caption1,
-      color = colors.neutralForeground2
+      color = colors.neutralForeground2,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis
     )
   }
 }
@@ -441,7 +462,6 @@ fun ScopeRangeNotice(
 ) {
   if (windowLabel == null && sourceLabel == null && !loading && !unavailable) return
   val colors = LocalFluentColors.current
-  val interaction = remember { MutableInteractionSource() }
   Column(
     modifier
       .fillMaxWidth()
@@ -480,15 +500,10 @@ fun ScopeRangeNotice(
           color = colors.neutralForeground3,
           modifier = Modifier.weight(1f, fill = false)
         )
-        Text(
-          "重试",
-          style = FluentTypeRamp.caption1,
-          fontWeight = FontWeight.SemiBold,
-          color = colors.brandForeground1,
-          modifier = Modifier
-            .clip(FluentShapeDefaults.controlCorner)
-            .clickable(interactionSource = interaction, indication = null, onClick = onRetry)
-            .padding(horizontal = FluentSpacingDefaults.xs, vertical = FluentSpacingDefaults.xxs)
+        FluentButton(
+          label = "重试",
+          onClick = onRetry,
+          variant = FluentButtonVariant.Quiet
         )
       }
     }

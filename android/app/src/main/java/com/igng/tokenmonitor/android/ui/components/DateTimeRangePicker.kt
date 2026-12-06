@@ -2,8 +2,12 @@ package com.igng.tokenmonitor.android.ui.components
 
 import com.igng.tokenmonitor.android.ui.components.FluentIcons
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import com.igng.tokenmonitor.android.data.model.FleetCalendar
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -102,11 +106,13 @@ fun DateTimeRangePickerDialog(
   initialStartDate: LocalDate? = null,
   initialEndDate: LocalDate? = null,
   initialStartHour: Int? = null,
-  initialEndHour: Int? = null
+  initialEndHour: Int? = null,
+  fleetTimeZone: String? = null
 ) {
   val now = LocalDateTime.now()
-  val startSeed = initialStartDate ?: now.toLocalDate()
-  val endSeed = initialEndDate ?: now.toLocalDate()
+  val fleetToday = remember(fleetTimeZone) { FleetCalendar.today(fleetTimeZone) }
+  val startSeed = initialStartDate ?: fleetToday
+  val endSeed = initialEndDate ?: fleetToday
   val haptics = rememberAppHaptics()
   val colors = LocalFluentColors.current
 
@@ -161,6 +167,7 @@ fun DateTimeRangePickerDialog(
       Column(
         Modifier
           .fillMaxWidth()
+          .weight(1f, fill = false)
           .verticalScroll(rememberScrollState())
           .padding(
             start = FluentSpacingDefaults.l,
@@ -191,6 +198,7 @@ fun DateTimeRangePickerDialog(
           month = visibleMonth,
           startDate = startDate,
           endDate = endDate,
+          todayDate = fleetToday,
           onMonthChange = { visibleMonth = it },
           onDayClick = { day ->
             haptics.perform(HapticEvent.Selection)
@@ -270,8 +278,8 @@ fun DateTimeRangePickerDialog(
         }
       }
 
-      // Hairline + command bar: Fluent docks the commands on the surface edge,
-      // right-aligned, primary ahead of secondary.
+      // Hairline + command bar: match FluentDialog's [dismiss][confirm] order across
+      // the whole app so muscle memory never flips between two modals.
       Box(
         Modifier
           .fillMaxWidth()
@@ -282,14 +290,20 @@ fun DateTimeRangePickerDialog(
         Modifier
           .fillMaxWidth()
           .padding(
-            start = FluentSpacingDefaults.s,
-            end = FluentSpacingDefaults.s,
-            top = FluentSpacingDefaults.xxs,
-            bottom = FluentSpacingDefaults.xs
+            horizontal = FluentSpacingDefaults.m,
+            vertical = FluentSpacingDefaults.s
           ),
-        horizontalArrangement = Arrangement.End,
+        horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s, Alignment.End),
         verticalAlignment = Alignment.CenterVertically
       ) {
+        FluentButton(
+          label = "取消",
+          onClick = {
+            haptics.perform(HapticEvent.Tap)
+            onDismiss()
+          },
+          variant = FluentButtonVariant.Subtle
+        )
         FluentButton(
           label = "确定",
           onClick = {
@@ -304,15 +318,6 @@ fun DateTimeRangePickerDialog(
             onConfirm(startDate, endDate, startHour, endHour)
           }
         )
-        Spacer(Modifier.width(FluentSpacingDefaults.xxs))
-        FluentButton(
-          label = "取消",
-          onClick = {
-            haptics.perform(HapticEvent.Tap)
-            onDismiss()
-          },
-          variant = FluentButtonVariant.Subtle
-        )
       }
     }
   }
@@ -323,6 +328,7 @@ private fun RangeCalendar(
   month: YearMonth,
   startDate: LocalDate,
   endDate: LocalDate,
+  todayDate: LocalDate,
   onMonthChange: (YearMonth) -> Unit,
   onDayClick: (LocalDate) -> Unit
 ) {
@@ -450,7 +456,7 @@ private fun RangeCalendar(
               val isStart = date == rangeStart
               val isEnd = date == rangeEnd
               val isEndpoint = isStart || isEnd
-              val today = date == LocalDate.now()
+              val today = date == todayDate
               val multiDay = rangeStart != rangeEnd
               val stripColor = colors.brandBackground.copy(alpha = 0.12f)
 
@@ -628,16 +634,27 @@ private fun HourRail(
         for (hour in 0..23) {
           item(key = "hour-$hour") {
             val selected = hour == value
+            val hourInteraction = remember(hour) { MutableInteractionSource() }
+            val pressed by hourInteraction.collectIsPressedAsState()
             Box(
               modifier = Modifier
                 .fillMaxWidth()
                 .height(itemHeight)
-                .clickable {
+                .clip(FluentShapeDefaults.controlCorner)
+                .background(if (pressed) colors.subtleBackgroundPressed else Color.Transparent)
+                .selectable(
+                  selected = selected,
+                  role = Role.RadioButton,
+                  interactionSource = hourInteraction,
+                  indication = null
+                ) {
                   onValueChange(hour)
                   scope.launch {
                     listState.animateScrollToItem(listIndexForHour(hour))
                   }
-                },
+                }
+                .then(Modifier.fluentFocusRing(hourInteraction, FluentShapeDefaults.controlCorner))
+                .semantics { contentDescription = "$label %02d 点".format(hour) },
               contentAlignment = Alignment.Center
             ) {
               Text(

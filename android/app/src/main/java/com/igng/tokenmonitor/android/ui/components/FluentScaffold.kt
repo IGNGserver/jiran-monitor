@@ -1,16 +1,13 @@
 package com.igng.tokenmonitor.android.ui.components
 
 import com.igng.tokenmonitor.android.ui.components.FluentIcons
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,15 +39,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -162,10 +168,6 @@ fun FluentTopBar(
       .fillMaxWidth()
       .background(colors.neutralBackground1)
       .statusBarsPadding()
-      .then(
-        if (scrolledNow) Modifier.border(0.5.dp, colors.neutralStroke2)
-        else Modifier
-      )
   ) {
     val scale = LocalFluentAdaptation.current.mediaScale
     Row(
@@ -221,14 +223,13 @@ fun FluentTopBar(
         actions()
       }
     }
-    // A 0-height border above draws nothing; keep an explicit hairline slot so
-    // the bar height is stable whether or not content has scrolled.  Painting is
-    // conditional so this slot never doubles the scrolled hairline above.
+    // Fixed 0.5 dp bottom hairline slot so toggling `scrolled` never shifts the
+    // bar's measured height or paints stray strokes on the top/left/right edges.
     Box(
       Modifier
         .fillMaxWidth()
-        .height(if (scrolledNow) 0.5.dp else 0.dp)
-        .background(colors.neutralStroke2)
+        .height(0.5.dp)
+        .background(if (scrolledNow) colors.neutralStroke2 else Color.Transparent)
     )
   }
 }
@@ -268,6 +269,17 @@ fun rememberScrolledFlag(listState: LazyListState): () -> Boolean {
  * chevron.  Everything that was previously hand-rolled per screen goes through
  * here so row rhythm stays uniform.
  */
+/** Position of a virtualized row inside a grouped Fluent card surface. */
+enum class ListGroupPosition { Single, First, Middle, Last }
+
+/** Compute the group slot for [index] in a list of [count] virtualized rows. */
+fun listGroupPosition(index: Int, count: Int): ListGroupPosition = when {
+  count <= 1 -> ListGroupPosition.Single
+  index <= 0 -> ListGroupPosition.First
+  index >= count - 1 -> ListGroupPosition.Last
+  else -> ListGroupPosition.Middle
+}
+
 @Composable
 fun FluentListRow(
   primary: String,
@@ -290,32 +302,89 @@ fun FluentListRow(
    */
   containerShape: Shape? = null,
   /** Draw the group hairline for a [containerShape] row. Ignored when the shape is null. */
-  containerBorder: Boolean = false
+  containerBorder: Boolean = false,
+  /**
+   * Preferred virtualized-group specifier: derives both corner shape and pixel-exact
+   * outer edges (top/left/right on [ListGroupPosition.First], left/right on
+   * [ListGroupPosition.Middle], left/right/bottom on [ListGroupPosition.Last], full
+   * outline on [ListGroupPosition.Single]) without stacking double interior strokes.
+   */
+  groupPosition: ListGroupPosition? = null
 ) {
   val colors = LocalFluentColors.current
   val interaction = remember { MutableInteractionSource() }
   val pressed by interaction.collectIsPressedAsState()
   val hovered = onClick != null && rememberFluentHover(interaction)
+  val strokeColor = colors.neutralStroke3
 
-  val containerFill = if (containerShape != null) colors.surfaceCard else Color.Transparent
-  val container = if (containerShape == null) {
+  val effectiveShape: Shape? = when (groupPosition) {
+    ListGroupPosition.Single -> FluentShapeDefaults.cardCorner
+    ListGroupPosition.First -> listGroupShape(0, 2)
+    ListGroupPosition.Middle -> RectangleShape
+    ListGroupPosition.Last -> listGroupShape(1, 2)
+    null -> containerShape
+  }
+  val containerFill = if (effectiveShape != null) colors.surfaceCard else Color.Transparent
+
+  val groupBorderModifier = when (groupPosition) {
+    ListGroupPosition.Single -> Modifier.border(0.5.dp, strokeColor, FluentShapeDefaults.cardCorner)
+    ListGroupPosition.First -> Modifier.drawWithContent {
+      drawContent()
+      val strokePx = 0.5.dp.toPx()
+      val half = strokePx / 2f
+      val r = 8.dp.toPx()
+      drawRoundRect(
+        color = strokeColor,
+        topLeft = Offset(half, half),
+        size = Size(size.width - strokePx, size.height + r),
+        cornerRadius = CornerRadius(r, r),
+        style = Stroke(width = strokePx)
+      )
+    }
+    ListGroupPosition.Middle -> Modifier.drawWithContent {
+      drawContent()
+      val strokePx = 0.5.dp.toPx()
+      val half = strokePx / 2f
+      drawLine(strokeColor, Offset(half, 0f), Offset(half, size.height), strokeWidth = strokePx)
+      drawLine(
+        strokeColor,
+        Offset(size.width - half, 0f),
+        Offset(size.width - half, size.height),
+        strokeWidth = strokePx
+      )
+    }
+    ListGroupPosition.Last -> Modifier.drawWithContent {
+      drawContent()
+      val strokePx = 0.5.dp.toPx()
+      val half = strokePx / 2f
+      val r = 8.dp.toPx()
+      drawRoundRect(
+        color = strokeColor,
+        topLeft = Offset(half, -r),
+        size = Size(size.width - strokePx, size.height + r - half),
+        cornerRadius = CornerRadius(r, r),
+        style = Stroke(width = strokePx)
+      )
+    }
+    null -> if (effectiveShape != null && containerBorder) {
+      Modifier.border(0.5.dp, strokeColor, effectiveShape)
+    } else {
+      Modifier
+    }
+  }
+
+  val container = if (effectiveShape == null) {
     Modifier
   } else {
     Modifier
-      .clip(containerShape)
+      .clip(effectiveShape)
       .background(containerFill)
-      .then(
-        if (containerBorder) {
-          Modifier.border(0.5.dp, colors.neutralStroke3, containerShape)
-        } else {
-          Modifier
-        }
-      )
+      .then(groupBorderModifier)
   }
 
   val row: @Composable () -> Unit = {
     Row(
-      modifier
+      Modifier
         .fillMaxWidth()
         .background(
           when {
@@ -362,7 +431,7 @@ fun FluentListRow(
           )
         }
       }
-      if (trailingPrimary != null || trailingSecondary != null || trailing != null) {
+      if (trailingPrimary != null || trailingSecondary != null) {
         Spacer(Modifier.width(FluentSpacingDefaults.m))
         Column(horizontalAlignment = Alignment.End) {
           if (trailingPrimary != null) {
@@ -381,8 +450,11 @@ fun FluentListRow(
               maxLines = 1
             )
           }
-          trailing?.invoke()
         }
+      }
+      if (trailing != null) {
+        Spacer(Modifier.width(FluentSpacingDefaults.s))
+        trailing()
       }
       if (disclosure) {
         Spacer(Modifier.width(FluentSpacingDefaults.xs))
@@ -391,19 +463,20 @@ fun FluentListRow(
     }
   }
 
+  val focusShape = effectiveShape ?: FluentShapeDefaults.controlCorner
   Box(
-    Modifier.then(
-      if (onClick != null) {
-        Modifier
-          .hoverable(interaction)
-          .clickable(
-            interactionSource = interaction,
-            indication = null,
-            role = androidx.compose.ui.semantics.Role.Button,
-            onClick = onClick
+    modifier
+      .then(container)
+      .then(
+        if (onClick != null) {
+          Modifier.fluentClickable(
+            interaction = interaction,
+            onClick = onClick,
+            role = Role.Button,
+            focusShape = focusShape
           )
-      } else Modifier
-    ).then(container)
+        } else Modifier
+      )
   ) {
     Column(Modifier.fillMaxWidth()) {
       if (dividerAbove) {
@@ -495,20 +568,46 @@ fun FluentTabStrip(
    * the container decides now; screens that put the strip on the page pass
    * [FluentSpacingDefaults.l].
    */
-  contentPadding: Dp = 0.dp
+  contentPadding: Dp = 0.dp,
+  /** Draw a 0.5 dp Fluent tab-list baseline under the strip (used for page-level tabs). */
+  showTrack: Boolean = false
 ) {
-  Row(
-    modifier
-      .fillMaxWidth()
-      .horizontalScroll(rememberTabStripScrollState())
-      .padding(horizontal = contentPadding),
-    horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.xl)
-  ) {
-    options.forEachIndexed { index, label ->
-      FluentTab(
-        label = label,
-        selected = index == selectedIndex,
-        onClick = { onSelect(index) }
+  val colors = LocalFluentColors.current
+  val scrollState = rememberTabStripScrollState()
+  val tabBounds = remember { mutableStateMapOf<Int, Pair<Int, Int>>() }
+  val motion = fluentMotionEnabled()
+  LaunchedEffect(selectedIndex, tabBounds[selectedIndex]) {
+    val bounds = tabBounds[selectedIndex] ?: return@LaunchedEffect
+    val target = (bounds.first - bounds.second).coerceIn(0, scrollState.maxValue)
+    if (scrollState.maxValue > 0) {
+      if (motion) scrollState.animateScrollTo(target) else scrollState.scrollTo(target)
+    }
+  }
+  Column(modifier.fillMaxWidth()) {
+    Row(
+      Modifier
+        .fillMaxWidth()
+        .horizontalScroll(scrollState)
+        .padding(horizontal = contentPadding),
+      horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.l)
+    ) {
+      options.forEachIndexed { index, label ->
+        FluentTab(
+          label = label,
+          selected = index == selectedIndex,
+          onClick = { onSelect(index) },
+          modifier = Modifier.onGloballyPositioned { coords ->
+            tabBounds[index] = coords.positionInParent().x.toInt() to coords.size.width
+          }
+        )
+      }
+    }
+    if (showTrack) {
+      Box(
+        Modifier
+          .fillMaxWidth()
+          .height(0.5.dp)
+          .background(colors.neutralStroke3)
       )
     }
   }
@@ -518,7 +617,8 @@ fun FluentTabStrip(
 private fun FluentTab(
   label: String,
   selected: Boolean,
-  onClick: () -> Unit
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier
 ) {
   val colors = LocalFluentColors.current
   val interaction = remember { MutableInteractionSource() }
@@ -535,8 +635,13 @@ private fun FluentTab(
     animationSpec = tween(FluentMotion.faster),
     label = "tabFg"
   )
+  val indicatorProgress by animateFloatAsState(
+    targetValue = if (selected) 1f else 0f,
+    animationSpec = tween(FluentMotion.faster, easing = FluentMotion.standard),
+    label = "tabIndicator"
+  )
   Column(
-    Modifier
+    modifier
       // `selectable(role = Tab)` rather than `clickable`: the underline and the
       // semibold weight were the only thing carrying which tab was on, so the state
       // existed purely as paint.  This also gives the strip arrow-key traversal for
@@ -562,7 +667,7 @@ private fun FluentTab(
         when {
           pressed -> colors.subtleBackgroundPressed
           hovered -> colors.subtleBackgroundHover
-          else -> androidx.compose.ui.graphics.Color.Transparent
+          else -> Color.Transparent
         }
       )
       .padding(
@@ -571,19 +676,24 @@ private fun FluentTab(
         top = FluentSpacingDefaults.s,
         bottom = FluentSpacingDefaults.xs
       ),
-    horizontalAlignment = Alignment.CenterHorizontally
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.Center
   ) {
-    Text(label, style = FluentTypeRamp.body1, fontWeight = weight, color = fg)
+    Text(label, style = FluentTypeRamp.body1, fontWeight = weight, color = fg, maxLines = 1)
     Spacer(Modifier.height(FluentSpacingDefaults.xs))
-    AnimatedVisibility(visible = selected, enter = fadeIn(tween(FluentMotion.faster)), exit = fadeOut(tween(FluentMotion.faster))) {
-      Box(
-        Modifier
-          .width(20.dp)
-          .height(2.5.dp)
-          .clip(RoundedCornerShape(2.dp))
-          .background(colors.brandForeground1)
-      )
-    }
+    // Keep the 2.5 dp underline slot permanently allocated so switching selection
+    // never shifts the text baseline between selected and unselected tabs.
+    Box(
+      Modifier
+        .width(20.dp)
+        .height(2.5.dp)
+        .graphicsLayer {
+          alpha = indicatorProgress
+          scaleX = 0.4f + 0.6f * indicatorProgress
+        }
+        .clip(RoundedCornerShape(2.dp))
+        .background(colors.brandForeground1)
+    )
   }
 }
 

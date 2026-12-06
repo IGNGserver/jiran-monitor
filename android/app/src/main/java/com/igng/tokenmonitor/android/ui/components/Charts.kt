@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -127,13 +128,18 @@ fun DonutChart(
           start += fullSweep * grow
         }
       }
-      Column(horizontalAlignment = Alignment.CenterHorizontally) {
+      val innerHole = (chartSize - strokeWidth * 2 - FluentSpacingDefaults.m).coerceAtLeast(48.dp)
+      Column(
+        modifier = Modifier.widthIn(max = innerHole),
+        horizontalAlignment = Alignment.CenterHorizontally
+      ) {
         if (centerPrimary != null) {
           Text(
             centerPrimary,
             style = FluentTypeRamp.title2,
             color = colors.neutralForeground1,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
           )
         }
         if (centerSecondary != null) {
@@ -142,7 +148,8 @@ fun DonutChart(
             centerSecondary,
             style = FluentTypeRamp.caption2,
             color = colors.neutralForeground3,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
           )
         }
       }
@@ -195,9 +202,10 @@ fun ShareBarList(
   modifier: Modifier = Modifier,
   showCost: Boolean = true,
   brandClients: Boolean = true,
+  totalOverride: Long? = null,
   onEntryClick: ((ShareEntry) -> Unit)? = null
 ) {
-  val total = entries.sumOf { it.tokens }.coerceAtLeast(1L)
+  val total = (totalOverride ?: entries.sumOf { it.tokens }).coerceAtLeast(1L)
   val palette = FluentChartPalette
   Column(
     modifier = modifier.fillMaxWidth(),
@@ -212,7 +220,7 @@ fun ShareBarList(
         tokens = entry.tokens,
         costUsd = entry.costUsd,
         credits = entry.credits,
-        fraction = entry.tokens.toFloat() / total.toFloat(),
+        fraction = (entry.tokens.toFloat() / total.toFloat()).coerceIn(0f, 1f),
         color = color,
         showCost = showCost,
         leading = if (brandClients) {
@@ -236,19 +244,30 @@ fun ShareBarRow(
   credits: Double? = null,
   showCost: Boolean = true,
   leading: (@Composable () -> Unit)? = null,
+  trailingAccessory: (@Composable () -> Unit)? = null,
   onClick: (() -> Unit)? = null
 ) {
   val colors = LocalFluentColors.current
   val cost = rememberCostFormatter()
   val interaction = remember { MutableInteractionSource() }
   val pressed by interaction.collectIsPressedAsState()
+  val hovered = onClick != null && rememberFluentHover(interaction)
 
   val body: @Composable () -> Unit = {
     Column(
       Modifier
         .fillMaxWidth()
-        .background(if (onClick != null && pressed) colors.subtleBackgroundPressed else Color.Transparent)
-        .padding(vertical = FluentSpacingDefaults.xs),
+        .background(
+          when {
+            onClick != null && pressed -> colors.subtleBackgroundPressed
+            hovered -> colors.subtleBackgroundHover
+            else -> Color.Transparent
+          }
+        )
+        .padding(
+          horizontal = if (onClick != null) FluentSpacingDefaults.xs else 0.dp,
+          vertical = FluentSpacingDefaults.xs
+        ),
       verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.xs)
     ) {
       Row(
@@ -303,6 +322,13 @@ fun ShareBarRow(
             color = colors.neutralForeground3
           )
         }
+        if (trailingAccessory != null) {
+          Spacer(Modifier.width(FluentSpacingDefaults.xs))
+          trailingAccessory()
+        } else if (onClick != null) {
+          Spacer(Modifier.width(FluentSpacingDefaults.xxs))
+          DisclosureChevron()
+        }
       }
       ShareProgressBar(fraction = fraction, color = color)
     }
@@ -314,15 +340,16 @@ fun ShareBarRow(
         .fillMaxWidth()
         .heightIn(min = FluentTouchMin)
         .clip(FluentShapeDefaults.controlCorner)
-        .clickable(
-          interactionSource = interaction,
-          indication = null,
+        .fluentClickable(
+          interaction = interaction,
+          onClick = onClick,
           role = Role.Button,
-          onClick = onClick
+          focusShape = FluentShapeDefaults.controlCorner
         )
     } else {
       Modifier.fillMaxWidth()
-    }
+    },
+    contentAlignment = Alignment.CenterStart
   ) { body() }
 }
 

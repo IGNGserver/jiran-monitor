@@ -35,6 +35,7 @@ import com.igng.tokenmonitor.android.ui.components.FluentButton
 import com.igng.tokenmonitor.android.ui.components.FluentButtonVariant
 import com.igng.tokenmonitor.android.ui.components.FluentChoiceRow
 import com.igng.tokenmonitor.android.ui.components.FluentIcons
+import com.igng.tokenmonitor.android.ui.components.FluentListRow
 import com.igng.tokenmonitor.android.ui.components.FluentSection
 import com.igng.tokenmonitor.android.ui.components.FluentToggle
 import com.igng.tokenmonitor.android.ui.components.FluentTopBar
@@ -83,6 +84,13 @@ private val widgetCards = listOf(
     "今日用量、趋势、额度和在线设备一屏全览。",
     "4×4",
     FluentIcons.BoardSplit
+  ),
+  WidgetCard(
+    WidgetKind.Models,
+    "热门模型",
+    "今日 Token 用量最高的模型与费用。",
+    "4×2",
+    FluentIcons.ChartMultiple
   )
 )
 
@@ -220,33 +228,23 @@ fun WidgetsScreen(
               style = FluentTypeRamp.caption2,
               color = colors.neutralForeground3
             )
-            Spacer(Modifier.height(FluentSpacingDefaults.l))
-            Row(
-              Modifier.fillMaxWidth(),
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              Column(Modifier.weight(1f)) {
-                Text(
-                  "隐藏费用",
-                  style = FluentTypeRamp.body1,
-                  fontWeight = FontWeight.SemiBold,
-                  color = colors.neutralForeground1
-                )
-                Text(
-                  "只显示 token，金额显示为 ••••。",
-                  style = FluentTypeRamp.caption2,
-                  color = colors.neutralForeground3
+            Spacer(Modifier.height(FluentSpacingDefaults.m))
+            FluentListRow(
+              primary = "隐藏费用",
+              secondary = "只显示 token，金额显示为 ••••。",
+              dividerAbove = true,
+              contentPadding = 0.dp,
+              trailing = {
+                FluentToggle(
+                  checked = prefs.widgetHideCost,
+                  onCheckedChange = {
+                    haptics.perform(HapticEvent.Tap)
+                    preferencesViewModel.setWidgetHideCost(it)
+                  },
+                  label = "隐藏费用"
                 )
               }
-              FluentToggle(
-                checked = prefs.widgetHideCost,
-                onCheckedChange = {
-                  haptics.perform(HapticEvent.Tap)
-                  preferencesViewModel.setWidgetHideCost(it)
-                },
-                label = "隐藏费用"
-              )
-            }
+            )
           }
         }
       }
