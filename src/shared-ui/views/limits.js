@@ -10,6 +10,7 @@ import {
 import {
   ALL_PROVIDERS_OPTION_VALUE,
   clientLabel,
+  limitAttentionLevel,
   limitCards,
   limitRemainingTone,
   statusRows
@@ -21,6 +22,13 @@ const emptyHtml = (key) => viewHelper('emptyHtml')(key);
 const panel = (...args) => viewHelper('panel')(...args);
 const viewStats = (...args) => viewHelper('viewStats')(...args);
 const usageMetricCard = (...args) => viewHelper('usageMetricCard')(...args);
+const uiIcon = (name) => {
+  try {
+    return viewHelper('uiIcon')(name);
+  } catch {
+    return '';
+  }
+};
 
 export function localizeWindowLabel(window) {
   if (window?.kind === 'balanceUsd') return tr('limits.balanceUsd');
@@ -246,9 +254,14 @@ export function renderLimits() {
       };
       return rank(a) - rank(b) || String(a.name).localeCompare(String(b.name));
     });
-  const healthy = cards.filter((card) => !card.stale && String(card.status).toLowerCase() === 'ok').length;
+  const hasMeteredWindow = (card) => (
+    Array.isArray(card.windows) && card.windows.some((w) => w.remaining != null && w.showMeter !== false)
+  );
+  const isLowQuota = (card) => hasMeteredWindow(card) && card.lowestRemaining != null && card.lowestRemaining < 20;
+  const needsAttention = (card) => limitAttentionLevel(card) !== 'none' || isLowQuota(card);
   const stale = cards.filter((card) => card.stale).length;
-  const attention = cards.filter((card) => !card.stale && !['ok', 'disabled'].includes(String(card.status).toLowerCase())).length;
+  const attention = cards.filter((card) => !card.stale && needsAttention(card)).length;
+  const healthy = cards.filter((card) => !card.stale && String(card.status).toLowerCase() === 'ok' && !isLowQuota(card)).length;
   const healthSummary = `<div class="usage-metric-strip limit-health-strip">
     ${usageMetricCard(tr('limits.healthy'), healthy, '', healthy > 0 ? 'is-healthy' : '')}
     ${usageMetricCard(tr('limits.attention'), attention, '', attention > 0 ? 'is-attention' : '')}
@@ -274,9 +287,25 @@ export function renderLimits() {
       <span class="panel-meta tiny">${tr('limits.accountsCount', { count: cards.length })}</span>
       ${refreshAction}
     </div>`;
-  const healthPanel = appState().prefs.limitTab === 'health' ? renderStatus() : '';
+  if (appState().prefs.limitTab === 'health') {
+    return `${healthSummary}${renderStatus()}`;
+  }
+  const attentionCards = cards.filter(needsAttention);
+  const regularCards = cards.filter((card) => !needsAttention(card));
+  const hasCritical = attentionCards.some((card) => (
+    limitAttentionLevel(card) === 'critical' || isLowQuota(card)
+  ));
+  const attentionSection = attentionCards.length
+    ? `<section class="panel limits-attention-panel${hasCritical ? ' is-critical' : ''}">
+        <header class="limits-attention-head">
+          <div class="limits-attention-title">${uiIcon('warning')}<h2>${escapeHtml(tr('limits.attentionSection'))}</h2></div>
+          <span class="muted tiny">${escapeHtml(tr('limits.accountsCount', { count: attentionCards.length }))}</span>
+        </header>
+        ${renderLimitCards(attentionCards, { compact: true })}
+      </section>`
+    : '';
   const grouped = new Map();
-  cards.forEach((card) => {
+  regularCards.forEach((card) => {
     const key = String(card.provider || 'other');
     if (!grouped.has(key)) grouped.set(key, []);
     grouped.get(key).push(card);
@@ -286,7 +315,7 @@ export function renderLimits() {
       <header class="provider-limit-head"><div class="row-main">${toolIconHtml(provider)}<h2>${escapeHtml(clientLabel(provider))}</h2></div><span class="muted tiny">${tr('limits.accountsCount', { count: rows.length })}</span></header>
       ${renderLimitCards(rows, { compact: true, hideProvider: true })}
     </section>`).join('');
-  return `${healthSummary}${healthPanel}${filter}${providerGroups ? `<div class="provider-limit-groups">${providerGroups}</div>` : emptyHtml('empty.limits')}`;
+  return `${healthSummary}${filter}${attentionSection}${providerGroups ? `<div class="provider-limit-groups">${providerGroups}</div>` : (!attentionCards.length ? emptyHtml('empty.limits') : '')}`;
 }
 
 export function renderStatus() {

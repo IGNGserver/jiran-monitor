@@ -4,59 +4,130 @@ import { tr, escapeHtml, appState, viewHelper } from '../core/viewContext.js';
 
 const activePeriod = (...args) => viewHelper('activePeriod')(...args);
 const viewStats = (...args) => viewHelper('viewStats')(...args);
+const uiIcon = (name) => {
+  try {
+    return viewHelper('uiIcon')(name);
+  } catch {
+    return '';
+  }
+};
 
-function optionsFor(period, dimension) {
+function optionsFromHistory(daily = [], dimension) {
+  const keys = new Set();
+  const mapKey = dimension === 'model' ? 'perModel' : 'perClient';
+  for (const day of daily || []) {
+    for (const key of Object.keys(day?.[mapKey] || {})) {
+      if (key) keys.add(key);
+    }
+  }
+  return [...keys];
+}
+
+function optionsFor(period, dimension, historyDailyRows = null) {
+  if (Array.isArray(historyDailyRows)) {
+    if (dimension === 'project') return [];
+    return optionsFromHistory(historyDailyRows, dimension);
+  }
   if (dimension === 'client') return Object.keys(period?.clients || {});
   if (dimension === 'model') return Object.keys(period?.models || {});
   return Object.entries(period?.projects || {}).map(([key, project]) => [key, project?.projectLabel || project?.name || key]);
 }
 
 function filterSelect(dimension, selected, options, disabled) {
-  const normalized = options.map((item) => Array.isArray(item) ? item : [item, dimension === 'client' ? clientLabel(item) : item])
+  const list = [...options];
+  if (selected && !list.some((item) => (Array.isArray(item) ? item[0] : item) === selected)) {
+    list.push(selected);
+  }
+  const normalized = list.map((item) => Array.isArray(item) ? item : [item, dimension === 'client' ? clientLabel(item) : item])
     .sort((a, b) => String(a[1]).localeCompare(String(b[1])));
   const label = tr(`analysis.${dimension}`);
-  return `<label class="field inline-field analysis-filter-field"><span>${escapeHtml(label)}</span><fluent-dropdown data-analysis-filter="${dimension}" ${disabled ? 'disabled' : ''}><fluent-listbox>
+  return `<label class="field analysis-filter-field"><span>${escapeHtml(label)}</span><fluent-dropdown data-analysis-filter="${dimension}" ${disabled ? 'disabled' : ''}><fluent-listbox>
     <fluent-option value=""${selected ? '' : ' selected'}>${escapeHtml(tr('analysis.all', { dimension: label }))}</fluent-option>
     ${normalized.map(([value, text]) => `<fluent-option value="${escapeHtml(value)}"${value === selected ? ' selected' : ''}>${escapeHtml(text)}</fluent-option>`).join('')}
   </fluent-listbox></fluent-dropdown></label>`;
 }
 
-export function renderAnalysisScopeBar() {
+export function renderAnalysisFilterTrigger({ includeProject = true } = {}) {
+  const filters = analysisFilters(appState().prefs);
+  const activeCount = Object.entries(filters)
+    .filter(([dimension, value]) => Boolean(value) && (includeProject || dimension !== 'project'))
+    .length;
+  const open = Boolean(appState().analysisFilterOpen);
+  return `<fluent-button appearance="${activeCount || open ? 'primary' : 'secondary'}" type="button" class="filter-trigger-btn" data-analysis-toggle aria-expanded="${open ? 'true' : 'false'}" aria-controls="analysis-filter-panel">${uiIcon('filter')}<span>${escapeHtml(tr('analysis.filters'))}${activeCount ? ` · ${activeCount}` : ''}</span></fluent-button>`;
+}
+
+export function renderAnalysisScopeBar({
+  compact = false,
+  hideWhenIdle = false,
+  showTrigger = true,
+  includeProject = true,
+  historyDailyRows = null
+} = {}) {
   const prefs = appState().prefs;
   const filters = analysisFilters(prefs);
-  const rawPeriod = activePeriod({ applyAnalysis: false });
-  const filtered = activePeriod();
-  const custom = Boolean(appState().customPeriod);
-  const active = Object.entries(filters).filter(([, value]) => value);
+  const isHistoryMode = Array.isArray(historyDailyRows);
+  const rawPeriod = isHistoryMode ? null : activePeriod({ applyAnalysis: false });
+  const filtered = isHistoryMode ? null : activePeriod();
+  const custom = Boolean(appState().customPeriod) && !isHistoryMode;
+  const active = Object.entries(filters).filter(([, value]) => Boolean(value));
+  const open = Boolean(appState().analysisFilterOpen);
   const saved = Array.isArray(prefs.savedAnalysisViews) ? prefs.savedAnalysisViews : [];
+
+  const hasNotices = (custom && hasAnalysisFilters(prefs))
+    || filtered?.analysisProvenance === 'partial-joint'
+    || filtered?.analysisProvenance === 'session-derived';
+
+  if (hideWhenIdle && !active.length && !open && !hasNotices) {
+    return '';
+  }
+
   const chips = active.map(([dimension, value]) => {
     const project = rawPeriod?.projects?.[value];
     const label = dimension === 'client' ? clientLabel(value) : dimension === 'project' ? (project?.projectLabel || value) : value;
-    return `<button type="button" class="analysis-chip" data-clear-analysis="${dimension}" title="${escapeHtml(tr('analysis.removeFilter'))}"><span>${escapeHtml(tr(`analysis.${dimension}`))}: ${escapeHtml(label)}</span><span aria-hidden="true">×</span></button>`;
+    return `<button type="button" class="analysis-chip" data-clear-analysis="${dimension}" title="${escapeHtml(tr('analysis.removeFilter'))}"><span>${escapeHtml(tr(`analysis.${dimension}`))}: ${escapeHtml(label)}</span>${uiIcon('close')}</button>`;
   }).join('');
-  const scopeCount = Object.keys(filtered?.models || {}).length;
-  const savedOptions = saved.map((view) => `<fluent-option value="${escapeHtml(view.id)}">${escapeHtml(view.name)}</fluent-option>`).join('');
-  return `<section class="analysis-scope${active.length ? ' has-filters' : ''}" aria-label="${escapeHtml(tr('analysis.title'))}">
-    <div class="analysis-scope-summary">
-      <fluent-button appearance="${active.length ? 'primary' : 'secondary'}" type="button" data-analysis-toggle aria-expanded="${appState().analysisFilterOpen ? 'true' : 'false'}" aria-controls="analysis-filter-panel">${escapeHtml(tr('analysis.filters'))}${active.length ? ` · ${active.length}` : ''}</fluent-button>
-      <div class="analysis-chips">${chips}${active.length ? `<button type="button" class="analysis-clear" data-clear-analysis="all">${escapeHtml(tr('analysis.clear'))}</button>` : `<span class="muted tiny">${escapeHtml(tr('analysis.scopeHint'))}</span>`}</div>
-      <span class="analysis-result-count muted tiny">${escapeHtml(tr('analysis.modelCount', { count: scopeCount }))}</span>
-    </div>
+
+  const scopeCount = isHistoryMode
+    ? optionsFromHistory(historyDailyRows, 'model').length
+    : Object.keys(filtered?.models || {}).length;
+
+  const savedViewsHtml = saved.length
+    ? `<div class="analysis-saved-chips">${saved.map((view) => `
+        <span class="saved-view-pill">
+          <button type="button" class="saved-view-apply" data-apply-saved-view="${escapeHtml(view.id)}">${escapeHtml(view.name)}</button>
+          <button type="button" class="saved-view-delete" data-delete-saved-view="${escapeHtml(view.id)}" aria-label="${escapeHtml(tr('analysis.deleteSavedView'))}" title="${escapeHtml(tr('analysis.deleteSavedView'))}">${uiIcon('close')}</button>
+        </span>
+      `).join('')}</div>`
+    : '';
+
+  const showSummaryRow = showTrigger || active.length > 0;
+  const summaryHtml = showSummaryRow ? `<div class="analysis-scope-summary">
+      ${showTrigger ? renderAnalysisFilterTrigger({ includeProject }) : ''}
+      <div class="analysis-chips">${chips}${active.length ? `<button type="button" class="analysis-clear" data-clear-analysis="all">${escapeHtml(tr('analysis.clear'))}</button>` : (showTrigger ? `<span class="muted tiny">${escapeHtml(tr('analysis.scopeHint'))}</span>` : '')}</div>
+      ${showTrigger || active.length ? `<span class="analysis-result-count muted tiny">${escapeHtml(tr('analysis.modelCount', { count: scopeCount }))}</span>` : ''}
+    </div>` : '';
+
+  const hintText = isHistoryMode
+    ? tr('analysis.trendsScopeHint')
+    : (custom ? tr('analysis.customDisabled') : tr('analysis.snapshotHint'));
+
+  return `<section class="analysis-scope${compact ? ' is-compact' : ''}${active.length ? ' has-filters' : ''}" aria-label="${escapeHtml(tr('analysis.title'))}">
+    ${summaryHtml}
     ${custom && hasAnalysisFilters(prefs) ? `<div class="notice warn analysis-scope-notice">${escapeHtml(tr('analysis.rangeLocalOnly'))}</div>` : ''}
     ${filtered?.analysisProvenance === 'partial-joint' ? `<div class="notice warn analysis-scope-notice">${escapeHtml(tr('analysis.noJointData'))}</div>` : ''}
     ${filtered?.analysisProvenance === 'session-derived' ? `<div class="notice analysis-scope-notice">${escapeHtml(tr('analysis.sessionDerived'))}</div>` : ''}
-    <div id="analysis-filter-panel" class="analysis-filter-panel${appState().analysisFilterOpen ? '' : ' hidden'}">
-      <div class="analysis-filter-grid">
-        ${filterSelect('client', filters.client, optionsFor(rawPeriod, 'client'), custom)}
-        ${filterSelect('model', filters.model, optionsFor(rawPeriod, 'model'), custom)}
-        ${filterSelect('project', filters.project, optionsFor(rawPeriod, 'project'), custom)}
+    <div id="analysis-filter-panel" class="analysis-filter-panel${open ? '' : ' hidden'}">
+      <div class="analysis-filter-grid${includeProject ? '' : ' cols-2'}">
+        ${filterSelect('client', filters.client, optionsFor(rawPeriod, 'client', historyDailyRows), custom)}
+        ${filterSelect('model', filters.model, optionsFor(rawPeriod, 'model', historyDailyRows), custom)}
+        ${includeProject ? filterSelect('project', filters.project, optionsFor(rawPeriod, 'project', historyDailyRows), custom) : ''}
       </div>
       <div class="analysis-saved-row">
-        <label class="field inline-field"><span>${escapeHtml(tr('analysis.savedViews'))}</span><fluent-dropdown data-saved-analysis-view ${saved.length ? '' : 'disabled'}><fluent-listbox><fluent-option value="">${escapeHtml(tr('analysis.chooseSaved'))}</fluent-option>${savedOptions}</fluent-listbox></fluent-dropdown></label>
         <fluent-button appearance="secondary" type="button" data-save-analysis-view>${escapeHtml(tr('analysis.saveView'))}</fluent-button>
         ${active.length ? `<fluent-button appearance="transparent" type="button" data-clear-analysis="all">${escapeHtml(tr('analysis.clear'))}</fluent-button>` : ''}
       </div>
-      <div class="muted tiny">${escapeHtml(custom ? tr('analysis.customDisabled') : tr('analysis.snapshotHint'))}</div>
+      ${savedViewsHtml}
+      <div class="muted tiny" style="margin-top:8px">${escapeHtml(hintText)}</div>
     </div>
   </section>`;
 }

@@ -26,7 +26,17 @@ const ANALYSIS_ZH_CN = {
   'analysis.openSession': '打开会话详情',
   'analysis.historyProjectUnavailable': '此数据源未保存逐日项目历史；项目筛选仅适用于当前快照。',
   'analysis.historyPartial': '部分日期早于客户端×模型历史事实记录。这些日期属于未知并会被排除，而不是零。',
-  'analysis.historyActiveTimeUnavailable': '活跃时长无法按客户端或模型归因。筛选趋势时请选择 token 或成本。'
+  'analysis.historyActiveTimeUnavailable': '活跃时长无法按客户端或模型归因。筛选趋势时请选择 token 或成本。',
+  'analysis.compareModels': '比较模型', 'analysis.exitCompare': '退出比较',
+  'analysis.startCompare': '开始对比 ({count})', 'analysis.clearCompare': '清空已选',
+  'analysis.compareSelected': '已选 {count} / 4 个模型', 'analysis.compareNeedTwo': '请至少选择 2 个模型进行对比。',
+  'analysis.moreColumns': '详细列', 'analysis.compactColumns': '精简列',
+  'analysis.deleteSavedView': '删除已保存视图', 'analysis.viewDeleted': '已删除分析视图',
+  'analysis.trendsScopeHint': '基于当前趋势时间窗口内的历史数据筛选。',
+  'analysis.isolateSeriesHint': '点击排行项可单独聚焦该系列，再次点击恢复全部。',
+  'analysis.showAllSeries': '显示全部系列',
+  'limits.attentionSection': '需要关注', 'limits.attentionSummary': '{count} 个账号需要处理',
+  'devices.filteredNotice': '当前仅显示顶部筛选器选中的设备。', 'devices.showAllDevices': '查看全部设备'
 };
 const ANALYSIS_ZH_TW = {
   'data.unavailable': '目前資料來源不提供此指標', 'analysis.title': '分析範圍', 'analysis.filters': '篩選',
@@ -56,7 +66,17 @@ const ANALYSIS_ZH_TW = {
   'analysis.openSession': '開啟工作階段詳情',
   'analysis.historyProjectUnavailable': '此資料來源未保存逐日專案歷史；專案篩選僅適用於目前快照。',
   'analysis.historyPartial': '部分日期早於用戶端×模型歷史事實記錄。這些日期屬於未知並會排除，而非零。',
-  'analysis.historyActiveTimeUnavailable': '活躍時長無法按用戶端或模型歸因。篩選趨勢時請選擇 token 或成本。'
+  'analysis.historyActiveTimeUnavailable': '活躍時長無法按用戶端或模型歸因。篩選趨勢時請選擇 token 或成本。',
+  'analysis.compareModels': '比較模型', 'analysis.exitCompare': '退出比較',
+  'analysis.startCompare': '開始對比 ({count})', 'analysis.clearCompare': '清空已選',
+  'analysis.compareSelected': '已選 {count} / 4 個模型', 'analysis.compareNeedTwo': '請至少選擇 2 個模型進行對比。',
+  'analysis.moreColumns': '詳細欄', 'analysis.compactColumns': '精簡欄',
+  'analysis.deleteSavedView': '刪除已儲存檢視', 'analysis.viewDeleted': '已刪除分析檢視',
+  'analysis.trendsScopeHint': '依目前趨勢時間範圍內的歷史資料篩選。',
+  'analysis.isolateSeriesHint': '點擊排行項可單獨聚焦該系列，再次點擊恢復全部。',
+  'analysis.showAllSeries': '顯示全部系列',
+  'limits.attentionSection': '需要關注', 'limits.attentionSummary': '{count} 個帳號需要處理',
+  'devices.filteredNotice': '目前僅顯示頂部篩選器選中的裝置。', 'devices.showAllDevices': '查看全部裝置'
 };
 const ANALYSIS_JA = {
   'data.unavailable': 'このデータソースでは利用できません', 'analysis.title': '分析範囲', 'analysis.filters': 'フィルター',
@@ -86,7 +106,17 @@ const ANALYSIS_JA = {
   'analysis.openSession': 'セッション詳細を開く',
   'analysis.historyProjectUnavailable': 'このソースには日別プロジェクト履歴がありません。プロジェクトフィルターは現在のスナップショットにのみ適用されます。',
   'analysis.historyPartial': '一部の日付にはクライアント×モデル履歴がありません。不明な日を除外しており、ゼロではありません。',
-  'analysis.historyActiveTimeUnavailable': 'アクティブ時間はクライアントやモデルに帰属できません。フィルター時は token またはコストを選んでください。'
+  'analysis.historyActiveTimeUnavailable': 'アクティブ時間はクライアントやモデルに帰属できません。フィルター時は token またはコストを選んでください。',
+  'analysis.compareModels': 'モデルを比較', 'analysis.exitCompare': '比較を終了',
+  'analysis.startCompare': '比較する ({count})', 'analysis.clearCompare': '選択をクリア',
+  'analysis.compareSelected': '{count} / 4 モデル選択中', 'analysis.compareNeedTwo': '比較するには 2 つ以上のモデルを選択してください。',
+  'analysis.moreColumns': '詳細列', 'analysis.compactColumns': '簡易列',
+  'analysis.deleteSavedView': '保存したビューを削除', 'analysis.viewDeleted': '保存したビューを削除しました',
+  'analysis.trendsScopeHint': '選択中のトレンド期間のデータから絞り込みます。',
+  'analysis.isolateSeriesHint': '項目をクリックするとその系列のみ強調表示します。再クリックで解除します。',
+  'analysis.showAllSeries': 'すべて表示',
+  'limits.attentionSection': '要確認', 'limits.attentionSummary': '{count} 件のアカウントに確認が必要です',
+  'devices.filteredNotice': '上部フィルターで選択したデバイスのみ表示しています。', 'devices.showAllDevices': 'すべてのデバイスを表示'
 };
 const ANALYSIS_KO = {
   'data.unavailable': '이 데이터 소스에서는 사용할 수 없습니다', 'analysis.title': '분석 범위', 'analysis.filters': '필터',
@@ -116,7 +146,17 @@ const ANALYSIS_KO = {
   'analysis.openSession': '세션 세부 정보 열기',
   'analysis.historyProjectUnavailable': '이 소스에는 일별 프로젝트 기록이 없습니다. 프로젝트 필터는 현재 스냅샷에만 적용됩니다.',
   'analysis.historyPartial': '일부 날짜에는 클라이언트×모델 기록이 없습니다. 알 수 없는 날짜는 제외하며 0이 아닙니다.',
-  'analysis.historyActiveTimeUnavailable': '활동 시간은 클라이언트나 모델에 귀속할 수 없습니다. 필터링된 추세에서는 token 또는 비용을 선택하세요.'
+  'analysis.historyActiveTimeUnavailable': '활동 시간은 클라이언트나 모델에 귀속할 수 없습니다. 필터링된 추세에서는 token 또는 비용을 선택하세요.',
+  'analysis.compareModels': '모델 비교', 'analysis.exitCompare': '비교 종료',
+  'analysis.startCompare': '비교 ({count})', 'analysis.clearCompare': '선택 해제',
+  'analysis.compareSelected': '{count} / 4개 선택됨', 'analysis.compareNeedTwo': '비교할 모델을 2개 이상 선택하세요.',
+  'analysis.moreColumns': '상세 열', 'analysis.compactColumns': '간략히',
+  'analysis.deleteSavedView': '저장된 보기 삭제', 'analysis.viewDeleted': '저장된 보기를 삭제했습니다',
+  'analysis.trendsScopeHint': '선택한 추세 기간의 기록 데이터로 필터링합니다.',
+  'analysis.isolateSeriesHint': '항목을 클릭하면 해당 시리즈만 강조합니다. 다시 클릭하면 해제됩니다.',
+  'analysis.showAllSeries': '모두 표시',
+  'limits.attentionSection': '주의 필요', 'limits.attentionSummary': '계정 {count}개 확인 필요',
+  'devices.filteredNotice': '상단 필터에서 선택한 디바이스만 표시합니다.', 'devices.showAllDevices': '모든 디바이스 보기'
 };
 
 const MESSAGES = {
@@ -178,6 +218,23 @@ const MESSAGES = {
     'analysis.historyProjectUnavailable': 'Daily project history is not preserved by this source; project filters apply to the current snapshot only.',
     'analysis.historyPartial': 'Some days predate client×model history facts. Those days are unknown and excluded, not zero.',
     'analysis.historyActiveTimeUnavailable': 'Active time cannot be attributed by client or model. Choose tokens or cost for a filtered trend.',
+    'analysis.compareModels': 'Compare models',
+    'analysis.exitCompare': 'Done',
+    'analysis.startCompare': 'Compare ({count})',
+    'analysis.clearCompare': 'Clear selection',
+    'analysis.compareSelected': '{count} / 4 selected',
+    'analysis.compareNeedTwo': 'Select at least 2 models to compare.',
+    'analysis.moreColumns': 'More columns',
+    'analysis.compactColumns': 'Compact view',
+    'analysis.deleteSavedView': 'Delete saved view',
+    'analysis.viewDeleted': 'Saved view deleted',
+    'analysis.trendsScopeHint': 'Filtered from the selected trend range.',
+    'analysis.isolateSeriesHint': 'Click a series to isolate it; click again to show all.',
+    'analysis.showAllSeries': 'Show all series',
+    'limits.attentionSection': 'Needs attention',
+    'limits.attentionSummary': '{count} accounts need attention',
+    'devices.filteredNotice': 'Showing only the device selected in the top filter.',
+    'devices.showAllDevices': 'Show all devices',
     'nav.skip': 'Skip to content',
     'nav.subscriptions': 'Subscriptions',
     'nav.pricing': 'Pricing',

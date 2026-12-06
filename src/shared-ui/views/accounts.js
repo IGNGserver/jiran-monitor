@@ -79,7 +79,7 @@ export function renderAccounts() {
   const summary = `
     <div class="summary-chip"><span class="summary-label">${escapeHtml(tr('status.accounts'))}</span><strong>${records.length}</strong></div>
     <div class="summary-chip"><span class="summary-label">${escapeHtml(tr('accounts.statusOk'))}</span><strong>${healthyCount}</strong></div>
-    ${errorCount ? `<div class="summary-chip"><span class="summary-label">${escapeHtml(tr('accounts.statusError'))}</span><strong style="color:var(--warn, #e06c75)">${errorCount}</strong></div>` : ''}
+    ${errorCount ? `<div class="summary-chip"><span class="summary-label">${escapeHtml(tr('accounts.statusError'))}</span><strong style="color:var(--bad)">${errorCount}</strong></div>` : ''}
     ${disabledCount ? `<div class="summary-chip"><span class="summary-label">${escapeHtml(tr('accounts.statusDisabled'))}</span><strong>${disabledCount}</strong></div>` : ''}
   `;
 
@@ -111,7 +111,7 @@ export function renderAccounts() {
           : ''
       ].filter(Boolean);
 
-      const errorDetail = record.lastErrorMessage ? `<div class="row-sub row-error" style="color:var(--warn, #e06c75);margin-top:4px;">${escapeHtml(record.lastErrorMessage)}</div>` : '';
+      const errorDetail = record.lastErrorMessage ? `<div class="row-sub row-error" style="color:var(--bad);margin-top:4px;">${escapeHtml(record.lastErrorMessage)}</div>` : '';
 
       const needsAttention = !isOk && !isDisabled && !isRefreshing;
       return `<article class="account-row${record.id === appState().accountEditId && appState().accountDrawerOpen ? ' is-editing' : ''}" role="row">
@@ -121,7 +121,7 @@ export function renderAccounts() {
         <div class="account-updated" role="cell" data-label="${escapeHtml(tr('accounts.columnRefresh'))}">${record.lastSuccessAt ? escapeHtml(formatRelative(record.lastSuccessAt, appState().locale)) : '—'}</div>
         ${canManage ? `<div class="account-row-actions" role="cell">
           ${needsAttention ? `<fluent-button appearance="secondary" type="button" class="account-primary-action" data-account-edit="${escapeHtml(record.id)}">${tr('actions.edit')}</fluent-button>` : ''}
-          <details class="row-action-menu"><summary aria-label="${escapeHtml(tr('actions.more'))}" data-management-focus="account-${escapeHtml(record.id)}">•••</summary><div class="row-action-popover">
+          <details class="row-action-menu"><summary aria-label="${escapeHtml(tr('actions.more'))}" data-management-focus="account-${escapeHtml(record.id)}">${uiIcon('moreHorizontal')}</summary><div class="row-action-popover">
             <fluent-button appearance="transparent" type="button" data-account-refresh="${escapeHtml(record.id)}" ${appState().accountsSaving ? 'disabled' : ''}>${tr('accounts.refresh')}</fluent-button>
             <fluent-button appearance="transparent" type="button" data-account-toggle="${escapeHtml(record.id)}" ${appState().accountsSaving ? 'disabled' : ''}>${record.enabled === false ? tr('accounts.enabled') : tr('accounts.statusDisabled')}</fluent-button>
             <fluent-button appearance="transparent" type="button" data-account-edit="${escapeHtml(record.id)}">${tr('actions.edit')}</fluent-button>

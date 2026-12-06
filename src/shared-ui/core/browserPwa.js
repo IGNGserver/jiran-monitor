@@ -32,7 +32,7 @@ export function setupBrowserPwa({ translate, hasDraft, canInstall, install, conf
       if (dirty && !await confirmUpdate(translate('pwa.updateDraft'))) return;
       if (!waiting || waiting.state !== 'installed') return;
       requestedUpdate = true;
-      notice?.querySelectorAll('button').forEach((button) => { button.disabled = true; });
+      notice?.querySelectorAll('button, fluent-button').forEach((button) => { button.disabled = true; });
       waiting.postMessage({ type: 'ACTIVATE_UPDATE' });
     }
     if (event.target.closest('[data-pwa-later]') && notice) notice.hidden = true;

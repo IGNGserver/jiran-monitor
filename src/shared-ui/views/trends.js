@@ -11,7 +11,7 @@ import {
 } from '../core/format.js';
 import { ALL_DEVICES_OPTION_VALUE, clientLabel, deviceOptionValue, heatmapValue, historyDaily } from '../core/data.js';
 import { filterHistoryForAnalysis, hasAnalysisFilters, topNWithOther } from '../core/analysis.js';
-import { renderAnalysisScopeBar } from './analysis.js';
+import { renderAnalysisScopeBar, renderAnalysisFilterTrigger } from './analysis.js';
 import {
   tr,
   escapeHtml,
@@ -99,6 +99,12 @@ function unavailableMetric(daily, metric) {
     ? `<div class="page-notice" role="note">${escapeHtml(tr('data.unavailable'))}</div>` : '';
 }
 
+function formatAxisTick(value, metric) {
+  if (metric === 'cost') return formatCost(value, appState().prefs.currency);
+  if (metric === 'activeTime') return formatDuration(value);
+  return formatCompact(value);
+}
+
 export function renderSparkline(daily, metric = 'tokens') {
   if (!daily.length) return emptyHtml('empty.history');
   const unavailable = unavailableMetric(daily, metric);
@@ -106,7 +112,7 @@ export function renderSparkline(daily, metric = 'tokens') {
   const valueMetric = metric === 'cost' ? 'cost' : 'tokens';
   const width = 720;
   const height = 240;
-  const pad = { top: 18, right: 16, bottom: 32, left: 52 };
+  const pad = { top: 18, right: 16, bottom: 32, left: 58 };
   const values = daily.map((day) => Number(day[valueMetric] || 0));
   const minimum = valueMetric === 'cost' ? 0.0001 : 1;
   const { top, ticks } = yAxisScale(Math.max(minimum, ...values), 4, minimum);
@@ -137,7 +143,7 @@ export function renderSparkline(daily, metric = 'tokens') {
   return `
     <div class="chart-wrap">
       <svg class="chart-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="Usage trend">
-        ${renderYAxis({ pad, width, height, top, ticks, formatTick: (value) => formatTrendValue(value, valueMetric) })}
+        ${renderYAxis({ pad, width, height, top, ticks, formatTick: (value) => formatAxisTick(value, valueMetric) })}
         <line class="axis-base" x1="${pad.left}" y1="${height - pad.bottom}" x2="${width - pad.right}" y2="${height - pad.bottom}" />
         ${bars}
         ${labels}
@@ -217,7 +223,7 @@ export function renderStackedBars(daily, stackBy, metric = 'tokens') {
   }
   const width = 760;
   const height = 280;
-  const pad = { top: 18, right: 16, bottom: 36, left: 52 };
+  const pad = { top: 18, right: 16, bottom: 36, left: 58 };
   const seriesKeys = new Map();
   for (const day of daily) {
     const map = stackBy === 'model' ? (day.perModel || {}) : (day.perClient || {});
@@ -227,7 +233,11 @@ export function renderStackedBars(daily, stackBy, metric = 'tokens') {
     }
   }
   let topKeys = [...seriesKeys.entries()]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .sort((a, b) => {
+      if (a[0] === '__other__') return 1;
+      if (b[0] === '__other__') return -1;
+      return b[1] - a[1] || a[0].localeCompare(b[0]);
+    })
     .slice(0, collapsed.totalKeys > 8 ? 9 : 8)
     .map(([key]) => key);
   const useTotalsFallback = topKeys.length === 0;
@@ -248,8 +258,26 @@ export function renderStackedBars(daily, stackBy, metric = 'tokens') {
   const { top, ticks } = yAxisScale(Math.max(...dayTotals, minimum), 4, minimum);
   const slot = (width - pad.left - pad.right) / Math.max(1, daily.length);
   const barW = Math.max(4, slot - 4);
-  const palette = ['--chart-series-1', '--chart-series-2', '--chart-series-3', '--chart-series-4', '--chart-series-5'];
-  const colorMap = Object.fromEntries(topKeys.map((key, index) => [key, useTotalsFallback ? 'var(--accent)' : `var(${palette[index % palette.length]})`]));
+  const palette = [
+    '--chart-series-1',
+    '--chart-series-2',
+    '--chart-series-3',
+    '--chart-series-4',
+    '--chart-series-5',
+    '--chart-series-6',
+    '--chart-series-7',
+    '--chart-series-8'
+  ];
+  let paletteIndex = 0;
+  const colorMap = Object.fromEntries(topKeys.map((key) => {
+    if (useTotalsFallback) return [key, 'var(--accent)'];
+    if (key === '__other__') return [key, 'var(--chart-series-other)'];
+    const token = palette[paletteIndex % palette.length];
+    paletteIndex += 1;
+    return [key, `var(${token})`];
+  }));
+  const requestedIsolate = String(appState().trendsIsolatedSeries || '');
+  const activeIsolated = !useTotalsFallback && requestedIsolate && topKeys.includes(requestedIsolate) ? requestedIsolate : '';
 
   const bars = daily.map((day, index) => {
     const map = useTotalsFallback
@@ -268,7 +296,8 @@ export function renderStackedBars(daily, stackBy, metric = 'tokens') {
         ? tr('stats.tokens')
         : trendSeriesLabel(stackBy, key);
       tipLines.push(`${label}: ${formatTrendValue(amount, metric)}`);
-      barsForDay.push(`<rect class="bar-seg chart-hit" x="${x}" y="${y}" width="${barW}" height="${h}" fill="${colorMap[key]}" data-tip="${escapeHtml(tipText([day.date || '', `${label}: ${formatTrendValue(amount, metric)}`]))}"></rect>`);
+      const isDimmed = Boolean(activeIsolated && key !== activeIsolated);
+      barsForDay.push(`<rect class="bar-seg chart-hit${isDimmed ? ' is-dimmed' : ''}" x="${x}" y="${y}" width="${barW}" height="${h}" fill="${colorMap[key]}"${isDimmed ? ' opacity="0.2"' : ''} data-series-key="${escapeHtml(key)}" data-tip="${escapeHtml(tipText([day.date || '', `${label}: ${formatTrendValue(amount, metric)}`]))}"></rect>`);
     }
     const total = dayTotals[index];
     const totalTip = tipText([
@@ -290,17 +319,22 @@ export function renderStackedBars(daily, stackBy, metric = 'tokens') {
     return `<text class="axis-label" x="${x}" y="${height - 12}" text-anchor="middle">${escapeHtml(String(day.date || '').slice(5))}</text>`;
   }).join('');
 
+  const legendTotal = topKeys.reduce((sum, seriesKey) => sum + (seriesKeys.get(seriesKey) || 0), 0);
   const legend = topKeys.map((key, index) => {
     const amount = seriesKeys.get(key) || 0;
-    const total = topKeys.reduce((sum, seriesKey) => sum + (seriesKeys.get(seriesKey) || 0), 0);
-    const percent = total ? Math.round((amount / total) * 100) : 0;
+    const percent = legendTotal ? Math.round((amount / legendTotal) * 100) : 0;
+    const isIsolated = activeIsolated === key;
+    const isDimmed = Boolean(activeIsolated && !isIsolated);
+    const label = useTotalsFallback ? tr('stats.tokens') : trendSeriesLabel(stackBy, key);
     return `
-      <li class="trend-rank-row">
-        <span class="trend-rank-index">${index + 1}</span>
-        <span class="swatch" style="background:${colorMap[key]}"></span>
-        <span class="trend-rank-name">${escapeHtml(useTotalsFallback ? tr('stats.tokens') : trendSeriesLabel(stackBy, key))}</span>
-        <span class="trend-rank-value">${escapeHtml(formatTrendValue(amount, metric))}</span>
-        <span class="trend-rank-share">${percent}%</span>
+      <li class="trend-rank-item">
+        <button type="button" class="trend-rank-row${isIsolated ? ' is-isolated' : isDimmed ? ' is-dimmed' : ''}"${useTotalsFallback ? ' disabled' : ` data-isolate-series="${escapeHtml(key)}" aria-pressed="${isIsolated ? 'true' : 'false'}"`}>
+          <span class="trend-rank-index">${index + 1}</span>
+          <span class="swatch" style="background:${colorMap[key]}"></span>
+          <span class="trend-rank-name" title="${escapeHtml(label)}">${escapeHtml(label)}</span>
+          <span class="trend-rank-value">${escapeHtml(formatTrendValue(amount, metric))}</span>
+          <span class="trend-rank-share">${percent}%</span>
+        </button>
       </li>
     `;
   }).join('');
@@ -309,14 +343,18 @@ export function renderStackedBars(daily, stackBy, metric = 'tokens') {
     <div class="trend-chart-layout">
       <div class="chart-wrap trend-plot">
         <svg class="chart-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="Stacked usage">
-          ${renderYAxis({ pad, width, height, top, ticks, formatTick: (value) => formatTrendValue(value, metric) })}
+          ${renderYAxis({ pad, width, height, top, ticks, formatTick: (value) => formatAxisTick(value, metric) })}
           <line class="axis-base" x1="${pad.left}" y1="${height - pad.bottom}" x2="${width - pad.right}" y2="${height - pad.bottom}" />
           ${bars}
           ${labels}
         </svg>
       </div>
       <aside class="trend-ranking" aria-label="${escapeHtml(stackBy === 'model' ? tr('nav.model') : tr('nav.tool'))}">
-        <h3>${escapeHtml(stackBy === 'model' ? tr('nav.model') : tr('nav.tool'))}</h3>
+        <div class="trend-ranking-head">
+          <h3>${escapeHtml(stackBy === 'model' ? tr('nav.model') : tr('nav.tool'))}</h3>
+          ${activeIsolated ? `<fluent-button appearance="transparent" type="button" data-clear-isolate-series>${escapeHtml(tr('analysis.showAllSeries'))}</fluent-button>` : ''}
+        </div>
+        ${!useTotalsFallback && topKeys.length > 1 ? `<p class="trend-ranking-hint">${escapeHtml(tr('analysis.isolateSeriesHint'))}</p>` : ''}
         <ol>${legend || `<li>${emptyHtml('empty.history')}</li>`}</ol>
       </aside>
     </div>
@@ -384,11 +422,13 @@ export function renderTrends() {
   const historyError = appState().historyError
     && appState().historyErrorDeviceId === deviceId;
   const history = historySource();
+  const rangeLimit = appState().prefs.trendsRange === 'all' ? 0 : appState().prefs.trendsRange;
+  const unfilteredRangeDaily = historyLoading || historyError ? [] : historyDaily(history, rangeLimit);
   const historyAnalysis = filterHistoryForAnalysis(history, appState().prefs, { custom: Boolean(appState().customPeriod) });
   const scopedHistory = { ...history, daily: historyAnalysis.daily };
   const daily = historyLoading || historyError
     ? []
-    : historyDaily(scopedHistory, appState().prefs.trendsRange === 'all' ? 0 : appState().prefs.trendsRange);
+    : historyDaily(scopedHistory, rangeLimit);
   const hasHistory = daily.length > 0 && historyAnalysis.available;
   const trendMetric = ['tokens', 'cost', 'activeTime'].includes(appState().prefs.trendsMetric) ? appState().prefs.trendsMetric : 'tokens';
   const activeTimeUnavailable = trendMetric === 'activeTime' && !historyAnalysis.activeTimeAvailable;
@@ -428,16 +468,17 @@ export function renderTrends() {
     ? `<div class="page-notice" role="note">${escapeHtml(tr('analysis.historyPartial'))}</div>`
     : '';
   return `
-    ${renderAnalysisScopeBar()}
-    ${renderHistoryScopeNotice()}
-    ${historyFilterNotice}
-    ${trendSummary}
     <div class="trends-toolbar" role="group" aria-label="${tr('nav.trends')}">
       <label class="field trends-device-filter"><span>${escapeHtml(tr('trends.device'))}</span><fluent-dropdown data-trends-device aria-label="${escapeHtml(tr('trends.device'))}" title="${escapeHtml(selectedDevice?.hostname || selectedDevice?.deviceId || tr('filters.allDevices'))}"><fluent-listbox>${deviceOptions}</fluent-listbox></fluent-dropdown></label>
       ${trendSelect('trendsRange', tr('trends.range'), appState().prefs.trendsRange, ['7', '30', '90', '365', 'all'].map((range) => [range, range === 'all' ? tr('trends.range.all') : tr('trends.range.days', { count: range })]))}
       ${trendSelect('trendsMetric', tr('trends.metric'), trendMetric, [['tokens', tr('stats.tokens')], ['cost', tr('stats.cost')], ['activeTime', tr('home.activeTime')]])}
       ${trendSelect('trendsStack', tr('trends.stack'), appState().prefs.trendsStack === 'model' ? 'model' : 'client', [['client', tr('trends.stack.client')], ['model', tr('trends.stack.model')]])}
+      ${renderAnalysisFilterTrigger({ includeProject: false })}
     </div>
+    ${renderAnalysisScopeBar({ compact: true, hideWhenIdle: true, showTrigger: false, includeProject: false, historyDailyRows: unfilteredRangeDaily })}
+    ${renderHistoryScopeNotice()}
+    ${historyFilterNotice}
+    ${trendSummary}
     ${panel(tr('nav.trends'), historyContent, hasHistory ? `${daily[0].date} – ${daily.at(-1).date}` : selectedDevice?.hostname || '')}
     ${hasHistory && !activeTimeUnavailable ? renderTrendBreakdownTable(daily, appState().prefs.trendsStack === 'model' ? 'model' : 'client', trendMetric) : ''}
   `;

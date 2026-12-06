@@ -119,7 +119,15 @@ const UI_ICON_PATHS = Object.freeze({
   check: '<path d="m5 12 4 4L19 6"/>',
   chevronDown: '<path d="m6 9 6 6 6-6"/>',
   arrowUpRight: '<path d="M7 17 17 7M8 7h9v9"/>',
-  moreHorizontal: '<circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/><circle cx="5" cy="12" r="1.5"/>'
+  moreHorizontal: '<circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/><circle cx="5" cy="12" r="1.5"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
+  compare: '<rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/>',
+  columns: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/>',
+  download: '<path d="M12 4v11M8 11l4 4 4-4M4 19h16"/>',
+  sortAsc: '<path d="m7 14 5-5 5 5"/>',
+  sortDesc: '<path d="m7 10 5 5 5-5"/>'
 });
 
 function uiIcon(name) {
@@ -464,6 +472,12 @@ const state = {
   oauthLoading: false,
   limitProvider: '',
   analysisFilterOpen: false,
+  modelCompareMode: false,
+  modelCompareDrawerOpen: false,
+  modelShowAllColumns: false,
+  trendsIsolatedSeries: '',
+  searchComposing: false,
+  searchRenderDebounce: null,
   loading: true,
   error: null,
   customRange: null,
@@ -1318,7 +1332,12 @@ function rememberManagementOpener(element) {
 }
 
 function closeManagementDrawer(kind) {
-  const stateKey = ({ account: 'accountDrawerOpen', subscription: 'subscriptionDrawerOpen', pricing: 'pricingDrawerOpen' })[kind];
+  const stateKey = ({
+    account: 'accountDrawerOpen',
+    subscription: 'subscriptionDrawerOpen',
+    pricing: 'pricingDrawerOpen',
+    compare: 'modelCompareDrawerOpen'
+  })[kind];
   if (!stateKey) return;
   state[stateKey] = false;
   render();
@@ -1909,7 +1928,7 @@ function renderSubscriptions() {
           <div class="row-copy"><div class="row-name">${escapeHtml(record.provider || tr('subscriptions.untitled'))}</div><div class="row-sub">${escapeHtml(detail || tr('subscriptions.noDetails'))}</div></div>
         </div>
         <div class="row-metrics"><div class="row-value">${escapeHtml(formatSubscriptionMoney(recordAmount, record.currency))}</div><div class="row-cost">${escapeHtml(record.currency || 'USD')}</div></div>
-        ${canManage ? `<details class="row-action-menu"><summary aria-label="${escapeHtml(tr('actions.more'))}" data-management-focus="subscription-${escapeHtml(record.id)}">•••</summary><div class="row-action-popover"><fluent-button appearance="transparent" type="button" data-subscription-edit="${escapeHtml(record.id)}">${tr('actions.edit')}</fluent-button><fluent-button appearance="transparent" type="button" class="danger-btn" data-subscription-delete="${escapeHtml(record.id)}">${tr('actions.delete')}</fluent-button></div></details>` : ''}
+        ${canManage ? `<details class="row-action-menu"><summary aria-label="${escapeHtml(tr('actions.more'))}" data-management-focus="subscription-${escapeHtml(record.id)}">${uiIcon('moreHorizontal')}</summary><div class="row-action-popover"><fluent-button appearance="transparent" type="button" data-subscription-edit="${escapeHtml(record.id)}">${tr('actions.edit')}</fluent-button><fluent-button appearance="transparent" type="button" class="danger-btn" data-subscription-delete="${escapeHtml(record.id)}">${tr('actions.delete')}</fluent-button></div></details>` : ''}
       </article>`;
     }).join('')}</div>`
     : emptyHtml('subscriptions.empty');
@@ -1945,7 +1964,7 @@ function renderSubscriptions() {
         </aside>
       </div>`
     : '';
-  return `${renderCompletenessNotice(viewStats(), state.prefs.period)}${conflictNotice}<div class="settings-section-toolbar">${addAction}</div><div class="summary-grid subscription-summary">${summary}</div>${list}${management}`;
+  return `${conflictNotice}<div class="settings-section-toolbar">${addAction}</div><div class="summary-grid subscription-summary">${summary}</div>${list}${management}`;
 }
 
 function renderPricing() {
@@ -1962,7 +1981,7 @@ function renderPricing() {
           <span class="pricing-value" role="cell" data-label="${escapeHtml(tr('pricing.output'))}">${formatPrice(entry.outputPricePerMillion)}</span>
           <span class="pricing-value" role="cell" data-label="${escapeHtml(tr('pricing.cacheRead'))}">${formatPrice(entry.cacheReadPricePerMillion)}</span>
           <span class="pricing-value" role="cell" data-label="${escapeHtml(tr('pricing.cacheWrite'))}">${formatPrice(entry.cacheWritePricePerMillion)}</span>
-          <details class="row-action-menu" role="cell"><summary aria-label="${escapeHtml(tr('actions.more'))}" data-management-focus="pricing-${escapeHtml(entry.model)}">•••</summary><div class="row-action-popover"><fluent-button appearance="transparent" type="button" data-pricing-edit="${escapeHtml(entry.model)}">${tr('actions.edit')}</fluent-button><fluent-button appearance="transparent" type="button" data-pricing-upstream="${escapeHtml(entry.model)}">${tr('pricing.fetch')}</fluent-button></div></details>
+          <details class="row-action-menu" role="cell"><summary aria-label="${escapeHtml(tr('actions.more'))}" data-management-focus="pricing-${escapeHtml(entry.model)}">${uiIcon('moreHorizontal')}</summary><div class="row-action-popover"><fluent-button appearance="transparent" type="button" data-pricing-edit="${escapeHtml(entry.model)}">${tr('actions.edit')}</fluent-button><fluent-button appearance="transparent" type="button" data-pricing-upstream="${escapeHtml(entry.model)}">${tr('pricing.fetch')}</fluent-button></div></details>
         </div>`).join('')}
       </div>`
     : emptyHtml('pricing.empty');
@@ -1994,7 +2013,7 @@ function pricingForm(entry) {
       <label class="field"><span>${tr('pricing.cacheRead')}</span><input name="cacheReadPricePerMillion" type="number" min="0" step="any" required value="${value('cacheReadPricePerMillion')}" /></label>
       <label class="field"><span>${tr('pricing.cacheWrite')}</span><input name="cacheWritePricePerMillion" type="number" min="0" step="any" required value="${value('cacheWritePricePerMillion')}" /></label>
     </div>
-    <div class="drawer-actions"><fluent-button appearance="primary" type="submit" class="primary-btn"${state.pricingSaving ? ' disabled' : ''}>${state.pricingSaving ? tr('actions.saving') : tr('actions.save')}</fluent-button></div>
+    <div class="drawer-actions management-form-actions"><fluent-button appearance="transparent" type="button" class="ghost-btn" data-close-management-drawer>${tr('actions.cancel')}</fluent-button><fluent-button appearance="primary" type="submit" class="primary-btn"${state.pricingSaving ? ' disabled' : ''}>${state.pricingSaving ? tr('actions.saving') : tr('actions.save')}</fluent-button></div>
   </form>`;
 }
 
@@ -2159,6 +2178,7 @@ function queueDeferredRender() {
  * that stays open.
  */
 function hasOpenTransientInteraction() {
+  if (state?.searchComposing) return true;
   const content = els?.content;
   if (!content?.querySelector) return false;
   if (content.querySelector('fluent-dropdown fluent-listbox:popover-open')) return true;
@@ -3082,7 +3102,7 @@ async function promptForValue(message, defaultValue = '') {
     backdrop.setAttribute('role', 'presentation');
 
     const dialog = document.createElement('form');
-    dialog.className = 'card inline-prompt';
+    dialog.className = 'inline-prompt';
     dialog.setAttribute('role', 'dialog');
     dialog.setAttribute('aria-modal', 'true');
     dialog.addEventListener('submit', (event) => {
@@ -3102,12 +3122,14 @@ async function promptForValue(message, defaultValue = '') {
 
     const actions = document.createElement('div');
     actions.className = 'drawer-actions';
-    const cancel = document.createElement('button');
+    const cancel = document.createElement('fluent-button');
+    cancel.setAttribute('appearance', 'transparent');
     cancel.type = 'button';
     cancel.className = 'ghost-btn';
     cancel.textContent = tr('actions.cancel');
     cancel.addEventListener('click', () => finish(null));
-    const submit = document.createElement('button');
+    const submit = document.createElement('fluent-button');
+    submit.setAttribute('appearance', 'primary');
     submit.type = 'submit';
     submit.className = 'primary-btn';
     submit.textContent = tr('actions.save');
@@ -3115,10 +3137,18 @@ async function promptForValue(message, defaultValue = '') {
     dialog.append(title, input, actions);
     backdrop.append(dialog);
 
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        finish(null);
+      }
+    };
     const finish = (value) => {
+      window.removeEventListener('keydown', onKeyDown, true);
       backdrop.remove();
       resolve(value);
     };
+    window.addEventListener('keydown', onKeyDown, true);
     backdrop.addEventListener('click', (event) => {
       if (event.target === backdrop) finish(null);
     });
@@ -3152,6 +3182,17 @@ async function saveCurrentAnalysisView() {
   savePrefs({ savedAnalysisViews: state.prefs.savedAnalysisViews });
   render();
   showToast(tr('analysis.viewSaved'));
+}
+
+function deleteSavedAnalysisView(id) {
+  if (!id) return;
+  const views = Array.isArray(state.prefs.savedAnalysisViews) ? state.prefs.savedAnalysisViews : [];
+  const next = views.filter((view) => view.id !== id);
+  if (next.length === views.length) return;
+  state.prefs.savedAnalysisViews = next;
+  savePrefs({ savedAnalysisViews: next });
+  render();
+  showToast(tr('analysis.viewDeleted'));
 }
 
 async function applySavedAnalysisView(id) {
@@ -3642,6 +3683,8 @@ function switchView(viewId, { updateHistory = true, replace = false, tab = '', s
   state.accountDrawerOpen = false;
   state.subscriptionDrawerOpen = false;
   state.pricingDrawerOpen = false;
+  state.modelCompareDrawerOpen = false;
+  if (validView !== 'trends') state.trendsIsolatedSeries = '';
   if (validView !== 'settings') state.hubSecretDraft = '';
   const changed = state.prefs.view !== validView
     || (validView === 'usage' && state.prefs.usageTab !== usageTab)
@@ -3674,6 +3717,7 @@ function switchView(viewId, { updateHistory = true, replace = false, tab = '', s
   if (validView === 'settings' && managementSection === 'accounts') void loadAccounts().then(() => render({ quiet: true }));
   if (validView === 'settings') void loadSessions();
   if (validView === 'trends' || validView === 'overview') {
+    if (changed || updateHistory) render();
     void ensureHistory().then(() => render({ quiet: true }));
     return;
   }
@@ -3691,7 +3735,24 @@ function bindEvents() {
   for (const eventName of DEFERRED_RENDER_EVENTS) {
     document.addEventListener(eventName, renderDeferred, true);
   }
-  document.addEventListener('toggle', () => queueMicrotask(renderDeferred), true);
+  document.addEventListener('pointerdown', (event) => {
+    const insideMenu = event.target?.closest?.('details.row-action-menu');
+    document.querySelectorAll('details.row-action-menu[open]').forEach((menu) => {
+      if (menu !== insideMenu) menu.open = false;
+    });
+  });
+  document.addEventListener('toggle', (event) => {
+    const target = event.target;
+    if (target?.matches?.('details.row-action-menu') && target.open) {
+      document.querySelectorAll('details.row-action-menu[open]').forEach((other) => {
+        if (other !== target) other.open = false;
+      });
+      const summary = target.querySelector(':scope > summary');
+      const rect = summary?.getBoundingClientRect?.();
+      target.classList.toggle('open-up', Boolean(rect && rect.bottom + 180 > window.innerHeight));
+    }
+    queueMicrotask(renderDeferred);
+  }, true);
   window.addEventListener('popstate', () => {
     const route = routeFromLocation();
     switchView(route.view, {
@@ -3824,11 +3885,16 @@ function bindEvents() {
     }
     const usageTab = event.target.closest('[data-usage-tab]');
     if (usageTab) {
-      state.prefs.usageTab = ['tools', 'models', 'projects', 'sessions'].includes(usageTab.dataset.usageTab)
+      const nextTab = ['tools', 'models', 'projects', 'sessions'].includes(usageTab.dataset.usageTab)
         ? usageTab.dataset.usageTab
         : 'tools';
-      savePrefs({ usageTab: state.prefs.usageTab });
-      switchView('usage', { tab: state.prefs.usageTab });
+      const clearedDetail = Boolean(state.prefs.selectedModelId || state.prefs.selectedSessionId);
+      state.prefs.usageTab = nextTab;
+      state.prefs.selectedModelId = '';
+      state.prefs.selectedSessionId = '';
+      savePrefs({ usageTab: nextTab, selectedModelId: '', selectedSessionId: '' });
+      switchView('usage', { tab: nextTab });
+      if (clearedDetail) render();
       return;
     }
     const managementTab = event.target.closest('[data-management-tab]');
@@ -3866,12 +3932,82 @@ function bindEvents() {
       void saveCurrentAnalysisView().catch((error) => showToast(error?.message || tr('error.generic')));
       return;
     }
+    const applySavedView = event.target.closest('[data-apply-saved-view]');
+    if (applySavedView) {
+      void applySavedAnalysisView(applySavedView.dataset.applySavedView || '').catch((error) => showToast(error?.message || tr('error.generic')));
+      return;
+    }
+    const deleteSavedView = event.target.closest('[data-delete-saved-view]');
+    if (deleteSavedView) {
+      deleteSavedAnalysisView(deleteSavedView.dataset.deleteSavedView || '');
+      return;
+    }
+    const toggleCompareMode = event.target.closest('[data-toggle-compare-mode]');
+    if (toggleCompareMode) {
+      state.modelCompareMode = !state.modelCompareMode;
+      if (!state.modelCompareMode) state.modelCompareDrawerOpen = false;
+      render();
+      return;
+    }
+    const openCompareDrawer = event.target.closest('[data-open-compare-drawer]');
+    if (openCompareDrawer) {
+      const availableModels = activePeriod({ applyAnalysis: false })?.models || {};
+      const validCompare = (Array.isArray(state.prefs.modelCompare) ? state.prefs.modelCompare : [])
+        .filter((item) => Object.prototype.hasOwnProperty.call(availableModels, item));
+      if (validCompare.length !== (state.prefs.modelCompare || []).length) {
+        state.prefs.modelCompare = validCompare;
+        savePrefs({ modelCompare: validCompare });
+      }
+      if (validCompare.length < 2) {
+        showToast(tr('analysis.compareNeedTwo'));
+        return;
+      }
+      state.modelCompareDrawerOpen = true;
+      render();
+      return;
+    }
+    const clearCompare = event.target.closest('[data-clear-compare]');
+    if (clearCompare) {
+      state.prefs.modelCompare = [];
+      state.modelCompareDrawerOpen = false;
+      savePrefs({ modelCompare: [] });
+      render();
+      return;
+    }
+    const toggleModelColumns = event.target.closest('[data-toggle-model-columns]');
+    if (toggleModelColumns) {
+      state.modelShowAllColumns = !state.modelShowAllColumns;
+      render();
+      return;
+    }
+    const isolateSeries = event.target.closest('[data-isolate-series]');
+    if (isolateSeries) {
+      const key = isolateSeries.dataset.isolateSeries || '';
+      state.trendsIsolatedSeries = state.trendsIsolatedSeries === key ? '' : key;
+      render();
+      return;
+    }
+    const clearIsolateSeries = event.target.closest('[data-clear-isolate-series]');
+    if (clearIsolateSeries) {
+      state.trendsIsolatedSeries = '';
+      render();
+      return;
+    }
+    const clearDeviceFilter = event.target.closest('[data-clear-device-filter]');
+    if (clearDeviceFilter) {
+      state.prefs.deviceFilter = '';
+      savePrefs({ deviceFilter: '' });
+      animateDataUpdate();
+      render();
+      return;
+    }
     const selectModel = event.target.closest('[data-select-model]');
     if (selectModel) {
       state.prefs.selectedModelId = selectModel.dataset.selectModel || '';
       state.prefs.selectedSessionId = '';
       state.prefs.analysisModel = '';
       state.prefs.usageTab = 'models';
+      state.modelCompareDrawerOpen = false;
       savePrefs({ selectedModelId: state.prefs.selectedModelId, selectedSessionId: '', analysisModel: '', usageTab: 'models' });
       switchView('usage', { tab: 'models' });
       return;
@@ -3887,12 +4023,22 @@ function bindEvents() {
     const compareModel = event.target.closest('[data-compare-model]');
     if (compareModel) {
       const key = compareModel.dataset.compareModel || '';
-      const current = Array.isArray(state.prefs.modelCompare) ? state.prefs.modelCompare : [];
-      if (current.includes(key)) state.prefs.modelCompare = current.filter((item) => item !== key);
-      else if (current.length >= 4) {
+      const availableModels = activePeriod({ applyAnalysis: false })?.models || {};
+      const current = (Array.isArray(state.prefs.modelCompare) ? state.prefs.modelCompare : [])
+        .filter((item) => Object.prototype.hasOwnProperty.call(availableModels, item));
+      if (current.includes(key)) {
+        state.prefs.modelCompare = current.filter((item) => item !== key);
+        if (state.prefs.modelCompare.length < 2) state.modelCompareDrawerOpen = false;
+      } else if (current.length >= 4) {
+        event.preventDefault();
+        if (compareModel.type === 'checkbox') compareModel.checked = false;
         showToast(tr('analysis.compareLimit'));
+        render();
         return;
-      } else state.prefs.modelCompare = [...current, key];
+      } else {
+        state.prefs.modelCompare = [...current, key];
+        state.modelCompareMode = true;
+      }
       savePrefs({ modelCompare: state.prefs.modelCompare });
       render();
       return;
@@ -4267,29 +4413,54 @@ function bindEvents() {
     }
   });
 
+  const applyUsageSearchInput = (target, { immediate = false } = {}) => {
+    const modelSearch = target?.closest?.('[data-model-search]');
+    const usageSearch = target?.closest?.('[data-usage-search]');
+    if (!modelSearch && !usageSearch) return;
+    const key = modelSearch ? 'modelQuery' : usageSearch.dataset.usageSearch === 'sessions' ? 'sessionQuery' : 'projectQuery';
+    state.prefs[key] = String(target.value || '').slice(0, 256);
+    savePrefs({ [key]: state.prefs[key] });
+    if (!modelSearch && usageSearch.dataset.usageSearch === 'sessions') {
+      state.sessionAnalytics.stale = true;
+      clearTimeout(state.sessionQueryDebounce);
+      state.sessionQueryDebounce = setTimeout(() => {
+        state.sessionQueryDebounce = null;
+        state.sessionAnalytics.key = '';
+        render();
+      }, 300);
+      return;
+    }
+    if (modelSearch) syncUrlForView('usage', { replace: true });
+    clearTimeout(state.searchRenderDebounce);
+    if (immediate || !state.prefs[key]) {
+      state.searchRenderDebounce = null;
+      render();
+    } else {
+      state.searchRenderDebounce = setTimeout(() => {
+        state.searchRenderDebounce = null;
+        if (!state.searchComposing) render();
+      }, 120);
+    }
+  };
+
+  els.content.addEventListener('compositionstart', (event) => {
+    if (event.target?.closest?.('[data-model-search], [data-usage-search]')) {
+      state.searchComposing = true;
+    }
+  });
+  els.content.addEventListener('compositionend', (event) => {
+    if (!state.searchComposing) return;
+    state.searchComposing = false;
+    applyUsageSearchInput(event.target, { immediate: true });
+  });
+
   els.content.addEventListener('input', (event) => {
     const remoteSecretInput = event.target.closest?.('[data-hub-secret-input]');
     if (remoteSecretInput) state.hubSecretDraft = String(remoteSecretInput.value ?? '');
     rememberFormDraft(event.target);
     syncWebSettingsFormState(event.target.closest('[data-web-settings-form]'));
-    const modelSearch = event.target.closest?.('[data-model-search]');
-    const usageSearch = event.target.closest?.('[data-usage-search]');
-    if (modelSearch || usageSearch) {
-      const key = modelSearch ? 'modelQuery' : usageSearch.dataset.usageSearch === 'sessions' ? 'sessionQuery' : 'projectQuery';
-      state.prefs[key] = String(event.target.value || '').slice(0, 256);
-      savePrefs({ [key]: state.prefs[key] });
-      if (!modelSearch && usageSearch.dataset.usageSearch === 'sessions') {
-        state.sessionAnalytics.stale = true;
-        clearTimeout(state.sessionQueryDebounce);
-        state.sessionQueryDebounce = setTimeout(() => {
-          state.sessionQueryDebounce = null;
-          state.sessionAnalytics.key = '';
-          render();
-        }, 300);
-      }
-      if (modelSearch) syncUrlForView('usage', { replace: true });
-      render();
-    }
+    if (event.isComposing || state.searchComposing) return;
+    applyUsageSearchInput(event.target);
   });
 
   // A section-rail click on the Management page persists the choice and keeps
@@ -4355,6 +4526,7 @@ function bindEvents() {
       const value = String(trendsSetting.value || '');
       if (!allowedValues?.includes(value)) return;
       state.prefs[setting] = value;
+      if (setting === 'trendsStack') state.trendsIsolatedSeries = '';
       savePrefs({ [setting]: value });
       animateDataUpdate();
       render();
@@ -4497,12 +4669,27 @@ function bindEvents() {
       // Keep the painted document: the manual refresh updates it in place
       // instead of collapsing the page while `/api/history` answers.
       state.historyStale = true;
-      await ensureHistory();
-      await Promise.all([
-        loadSubscriptions({ force: true }),
-        loadPricing({ force: true }),
-        loadAccounts({ force: true })
-      ]);
+      const refreshTasks = [];
+      if (['overview', 'trends'].includes(state.prefs.view) || state.history) {
+        refreshTasks.push(ensureHistory({ force: true }));
+      }
+      const caps = state.authorization?.capabilities || state.health?.capabilities || {};
+      const hubManagement = managementSections().length > 0;
+      const owner = state.authorization?.authenticated === true;
+      if (hubManagement) {
+        const onSettings = state.prefs.view === 'settings';
+        if (caps.subscriptions !== false && (state.subscriptions || (onSettings && state.prefs.managementSection === 'consumption' && state.prefs.managementTab === 'subscriptions'))) {
+          refreshTasks.push(loadSubscriptions({ force: true }));
+        }
+        if (caps.pricing !== false && owner && (state.pricing || (onSettings && state.prefs.managementSection === 'consumption' && state.prefs.managementTab === 'pricing'))) {
+          refreshTasks.push(loadPricing({ force: true }));
+        }
+        if (caps.hubAccounts !== false && (state.accounts || (onSettings && state.prefs.managementSection === 'accounts'))) {
+          refreshTasks.push(loadAccounts({ force: true }));
+        }
+      }
+      await Promise.allSettled(refreshTasks);
+      render({ quiet: true });
       showToast(tr('toast.refreshed'));
     } catch (error) {
       if (error.status === 401) showAuth(true);
@@ -4542,6 +4729,13 @@ function bindEvents() {
       // before this handler starts closing page-level overlays under it.
       const openPopover = els.content.querySelector('fluent-dropdown fluent-listbox:popover-open');
       if (openPopover) return;
+      const openRowMenu = els.content.querySelector('details.row-action-menu[open]');
+      if (openRowMenu) {
+        event.preventDefault();
+        openRowMenu.open = false;
+        openRowMenu.querySelector(':scope > summary')?.focus({ preventScroll: true });
+        return;
+      }
       const managementDrawer = els.content.querySelector('.management-drawer:not(.hidden)');
       if (managementDrawer) {
         event.preventDefault();
