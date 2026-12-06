@@ -1,6 +1,8 @@
 package com.igng.tokenmonitor.android.ui.analytics
 
+import com.igng.tokenmonitor.android.data.model.DeviceDto
 import com.igng.tokenmonitor.android.data.model.PeriodDto
+import com.igng.tokenmonitor.android.ui.AnalyticsPeriodKind
 import com.igng.tokenmonitor.android.ui.NormalizedSessionRow
 
 enum class ModelSort { Tokens, Cost, Input, Output, Name }
@@ -29,7 +31,47 @@ data class ModelAnalyticsRow(
   val sessionCostUsd: Double?,
   val sessionCostEstimated: Boolean = false,
   val isOther: Boolean = false
-)
+) {
+  /** Effective cost per million tokens (USD), matching the shared web workspace. */
+  val costPerMillionUsd: Double?
+    get() = if (costUsd != null && tokens > 0L) (costUsd / tokens.toDouble()) * 1_000_000.0 else null
+
+  /** Cache read share of total input (`tokens - output`), null when components are unavailable. */
+  val cacheHitPercent: Double?
+    get() {
+      val cacheRead = cacheReadTokens ?: return null
+      val output = outputTokens ?: return null
+      val totalInput = tokens - output
+      if (totalInput <= 0L || cacheRead < 0L || cacheRead > totalInput) return null
+      return (cacheRead.toDouble() / totalInput.toDouble()) * 100.0
+    }
+}
+
+/**
+ * Resolves per-device snapshot periods for [buildModelRows] so device counts stay
+ * populated even when session rows have not been loaded yet.
+ */
+fun devicePeriodsForKind(
+  devices: List<DeviceDto>,
+  deviceDetails: Map<String, DeviceDto>,
+  kind: AnalyticsPeriodKind,
+  deviceFilter: String? = null
+): List<Pair<String, PeriodDto>> {
+  if (kind.needsRange) return emptyList()
+  return devices.mapNotNull { device ->
+    val id = device.deviceId?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+    if (deviceFilter != null && id != deviceFilter) return@mapNotNull null
+    val resolved = deviceDetails[id] ?: device
+    val period = when (kind) {
+      AnalyticsPeriodKind.Today -> resolved.periods.today
+      AnalyticsPeriodKind.Month -> resolved.periods.month
+      AnalyticsPeriodKind.AllTime -> resolved.periods.allTime
+      else -> return@mapNotNull null
+    }
+    val label = resolved.hostname?.takeIf { it.isNotBlank() } ?: id
+    label to period
+  }
+}
 
 private fun component(
   name: String,

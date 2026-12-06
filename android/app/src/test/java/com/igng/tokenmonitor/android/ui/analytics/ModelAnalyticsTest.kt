@@ -1,7 +1,10 @@
 package com.igng.tokenmonitor.android.ui.analytics
 
+import com.igng.tokenmonitor.android.data.model.DeviceDto
 import com.igng.tokenmonitor.android.data.model.PeriodDto
+import com.igng.tokenmonitor.android.data.model.PeriodsDto
 import com.igng.tokenmonitor.android.data.model.SessionDto
+import com.igng.tokenmonitor.android.ui.AnalyticsPeriodKind
 import com.igng.tokenmonitor.android.ui.NormalizedSessionRow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -100,5 +103,44 @@ class ModelAnalyticsTest {
     assertEquals(50L, other.tokens)
     assertNull(other.costUsd)
     assertNull(other.inputTokens)
+  }
+
+  @Test
+  fun `derived comparison metrics and devicePeriodsForKind agree with web rules`() {
+    val row = buildModelRows(
+      PeriodDto(
+        models = mapOf("claude" to 1_000_000L),
+        modelCosts = mapOf("claude" to 12.0),
+        modelOutputs = mapOf("claude" to 200_000L),
+        modelCacheReads = mapOf("claude" to 400_000L),
+        modelCacheWrites = mapOf("claude" to 100_000L)
+      )
+    ).single()
+
+    assertEquals(12.0, row.costPerMillionUsd!!, 0.001)
+    // totalInput = 1_000_000 - 200_000 = 800_000; cacheRead = 400_000 -> 50%
+    assertEquals(50.0, row.cacheHitPercent!!, 0.001)
+
+    val devices = listOf(
+      DeviceDto(
+        deviceId = "d1",
+        hostname = "macbook",
+        periods = PeriodsDto(today = PeriodDto(models = mapOf("claude" to 500L)))
+      ),
+      DeviceDto(
+        deviceId = "d2",
+        hostname = "workstation",
+        periods = PeriodsDto(today = PeriodDto(models = mapOf("claude" to 500L)))
+      )
+    )
+    val pairs = devicePeriodsForKind(devices, emptyMap(), AnalyticsPeriodKind.Today)
+    assertEquals(2, pairs.size)
+    val enriched = buildModelRows(
+      PeriodDto(models = mapOf("claude" to 1_000L)),
+      devicePeriods = pairs
+    ).single()
+    assertEquals(setOf("macbook", "workstation"), enriched.devices)
+    assertEquals(1, devicePeriodsForKind(devices, emptyMap(), AnalyticsPeriodKind.Today, deviceFilter = "d1").size)
+    assertTrue(devicePeriodsForKind(devices, emptyMap(), AnalyticsPeriodKind.Week).isEmpty())
   }
 }

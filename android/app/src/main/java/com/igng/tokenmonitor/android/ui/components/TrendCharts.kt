@@ -90,6 +90,7 @@ private fun DailyTrendChartInner(
   useLine: Boolean
 ) {
   val colors = LocalFluentColors.current
+  val costFormatter = rememberCostFormatter()
   val values = days.map {
     when (metric) {
       TrendMetric.Cost -> it.cost.toFloat()
@@ -138,7 +139,7 @@ private fun DailyTrendChartInner(
       chart = if (useLine) line else column,
       chartModelProducer = modelProducer,
       startAxis = rememberStartAxis(
-        valueFormatter = { value, _ -> formatAxis(metric, value) },
+        valueFormatter = { value, _ -> formatAxis(metric, value, costFormatter) },
         itemPlacer = remember { AxisItemPlacer.Vertical.default(maxItemCount = 4) }
       ),
       bottomAxis = rememberBottomAxis(
@@ -161,7 +162,7 @@ private fun DailyTrendChartInner(
     Text(
       buildString {
         append("峰值 ")
-        append(formatAxis(metric, peak))
+        append(formatAxis(metric, peak, costFormatter))
         if (!peakLabel.isNullOrBlank()) {
           append(" · ")
           append(peakLabel)
@@ -275,6 +276,7 @@ private fun MonthlySingle(
   modifier: Modifier
 ) {
   val colors = LocalFluentColors.current
+  val costFormatter = rememberCostFormatter()
   val values = months.map {
     when (metric) {
       TrendMetric.Cost -> it.cost.toFloat()
@@ -308,7 +310,7 @@ private fun MonthlySingle(
       ),
       chartModelProducer = modelProducer,
       startAxis = rememberStartAxis(
-        valueFormatter = { value, _ -> formatAxis(metric, value) },
+        valueFormatter = { value, _ -> formatAxis(metric, value, costFormatter) },
         itemPlacer = remember { AxisItemPlacer.Vertical.default(maxItemCount = 4) }
       ),
       bottomAxis = rememberBottomAxis(
@@ -327,7 +329,7 @@ private fun MonthlySingle(
     Text(
       buildString {
         append("峰值 ")
-        append(formatAxis(metric, peak))
+        append(formatAxis(metric, peak, costFormatter))
         if (!peakLabel.isNullOrBlank()) {
           append(" · ")
           append(peakLabel)
@@ -339,9 +341,9 @@ private fun MonthlySingle(
   }
 }
 
-private fun formatAxis(metric: TrendMetric, value: Float): String {
+private fun formatAxis(metric: TrendMetric, value: Float, costFormatter: CostFormatter): String {
   return when (metric) {
-    TrendMetric.Cost -> formatUsd(value.toDouble(), compact = true)
+    TrendMetric.Cost -> costFormatter.format(value.toDouble(), compact = true)
     TrendMetric.ActiveTime -> formatActiveHours(value.toDouble())
     else -> formatTokensShort(value.toLong())
   }
@@ -371,6 +373,80 @@ private fun shortMonthLabel(month: String): String {
 
 enum class TrendStackMode { Client, Model }
 
+internal const val STACK_OTHER_KEY = "其他"
+
+internal data class StackedDayColumn(
+  val date: String,
+  val segments: Map<String, Double>,
+  val total: Double
+)
+
+internal data class StackedSeriesData(
+  val keys: List<String>,
+  val totalsByKey: Map<String, Double>,
+  val columns: List<StackedDayColumn>,
+  val maxDayTotal: Double
+)
+
+/**
+ * Pure Top-N + Other aggregation for stacked daily trends so the tail is never
+ * silently dropped and stacked column heights agree with true daily totals.
+ */
+internal fun buildStackedDailySeries(
+  days: List<HistoryDayDto>,
+  stackMode: TrendStackMode,
+  maxKeys: Int = 6
+): StackedSeriesData {
+  val safeMax = maxKeys.coerceAtLeast(1)
+  val totals = linkedMapOf<String, Double>()
+  for (day in days) {
+    val map = if (stackMode == TrendStackMode.Model) day.perModel else day.perClient
+    for ((key, value) in map) {
+      if (value.tokens > 0.0) {
+        totals[key] = (totals[key] ?: 0.0) + value.tokens
+      }
+    }
+  }
+  val ranked = totals.entries.sortedByDescending { it.value }.map { it.key }
+  val hasOther = ranked.size > safeMax
+  val headKeys = if (hasOther) ranked.take(safeMax) else ranked
+  val headSet = headKeys.toSet()
+  val finalKeys = if (hasOther) headKeys + STACK_OTHER_KEY else headKeys
+  val totalsByKey = linkedMapOf<String, Double>()
+  headKeys.forEach { key -> totalsByKey[key] = totals[key] ?: 0.0 }
+  if (hasOther) {
+    totalsByKey[STACK_OTHER_KEY] = ranked.drop(safeMax).sumOf { totals[it] ?: 0.0 }
+  }
+  val columns = days.map { day ->
+    val map = if (stackMode == TrendStackMode.Model) day.perModel else day.perClient
+    val segments = linkedMapOf<String, Double>()
+    var otherDay = 0.0
+    for ((key, value) in map) {
+      val v = value.tokens.coerceAtLeast(0.0)
+      if (v <= 0.0) continue
+      if (key in headSet) {
+        segments[key] = (segments[key] ?: 0.0) + v
+      } else {
+        otherDay += v
+      }
+    }
+    if (otherDay > 0.0) segments[STACK_OTHER_KEY] = otherDay
+    val stackedSum = segments.values.sum()
+    StackedDayColumn(
+      date = day.date,
+      segments = segments,
+      total = max(stackedSum, day.tokens)
+    )
+  }
+  val maxDayTotal = columns.maxOfOrNull { it.total }?.coerceAtLeast(1.0) ?: 1.0
+  return StackedSeriesData(
+    keys = finalKeys,
+    totalsByKey = totalsByKey,
+    columns = columns,
+    maxDayTotal = maxDayTotal
+  )
+}
+
 @Composable
 fun StackedDailyTrendChart(
   days: List<HistoryDayDto>,
@@ -385,7 +461,7 @@ fun StackedDailyTrendChart(
   }
   if (!hasBreakdown) {
     Text(
-      "完整历史尚未包含 client/model 堆叠（将回退到总量趋势）。连接 Hub 后会自动拉取 /api/history。",
+      "完整历史尚未包含客户端 / 模型堆叠数据。连接 Hub 拉取 /api/history 后会自动展示。",
       style = FluentTypeRamp.caption1,
       color = colors.neutralForeground3,
       modifier = modifier
@@ -393,56 +469,78 @@ fun StackedDailyTrendChart(
     return
   }
 
-  val totals = linkedMapOf<String, Double>()
-  for (day in days) {
-    val map = if (stackMode == TrendStackMode.Model) day.perModel else day.perClient
-    for ((key, value) in map) {
-      totals[key] = (totals[key] ?: 0.0) + value.tokens
-    }
+  val series = remember(days, stackMode, maxKeys) {
+    buildStackedDailySeries(days, stackMode, maxKeys)
   }
-  val topKeys = totals.entries.sortedByDescending { it.value }.take(maxKeys).map { it.key }
-  if (topKeys.isEmpty()) return
+  if (series.keys.isEmpty()) return
   val stackPalette = FluentChartPalette
-  val colorMap = topKeys.mapIndexed { index, key -> key to stackPalette[index % stackPalette.size] }.toMap()
-  val maxTotal = days.maxOf { day ->
-    val map = if (stackMode == TrendStackMode.Model) day.perModel else day.perClient
-    topKeys.sumOf { key -> map[key]?.tokens ?: 0.0 }.coerceAtLeast(day.tokens)
-  }.coerceAtLeast(1.0)
+  val otherColor = colors.neutralStroke2
+  val colorMap = series.keys.mapIndexed { index, key ->
+    val resolved = when {
+      key == STACK_OTHER_KEY -> otherColor
+      stackMode == TrendStackMode.Client -> ClientBranding.color(key)
+      else -> stackPalette[index % stackPalette.size]
+    }
+    key to resolved
+  }.toMap()
   val grow = animateGrowProgress(
     // The reveal answers "did the set of stacked series change", so it is keyed on the
     // series identity — a refresh that only moves a number must interpolate in place.
-    resetKey = "${stackMode}:${topKeys.joinToString(",")}",
+    resetKey = "${stackMode}:${series.keys.joinToString(",")}",
     durationMillis = FluentMotion.slower
   )
 
   Column(
     modifier = modifier.fillMaxWidth(),
-    verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.m)
+    verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)
   ) {
-    Text(
-      if (stackMode == TrendStackMode.Model) "按模型堆叠" else "按客户端堆叠",
-      style = FluentTypeRamp.title3,
-      color = colors.neutralForeground1
-    )
+    Row(
+      Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Text(
+        "日峰值 ${formatTokensShort(series.maxDayTotal.toLong())}",
+        style = FluentTypeRamp.caption2,
+        color = colors.neutralForeground3
+      )
+      Text(
+        "${shortDayLabel(days.first().date)} – ${shortDayLabel(days.last().date)}",
+        style = FluentTypeRamp.caption2,
+        color = colors.neutralForeground3
+      )
+    }
     Canvas(
       modifier = Modifier
         .fillMaxWidth()
         .height(160.dp)
     ) {
-      val barCount = days.size.coerceAtLeast(1)
+      val barCount = series.columns.size.coerceAtLeast(1)
       val slot = size.width / barCount
       val barW = (slot * 0.62f).coerceAtLeast(2f)
       // Fluent stacks with a 1px separator per boundary so segment counts stay
       // readable without a legend lookup.
-      val gap = if (topKeys.size > 1) 1f else 0f
-      days.forEachIndexed { index, day ->
-        val map = if (stackMode == TrendStackMode.Model) day.perModel else day.perClient
+      val gap = if (series.keys.size > 1) 1f else 0f
+      // Subtle baseline & midpoint guide so column height reads cleanly.
+      drawLine(
+        color = colors.neutralStroke3,
+        start = Offset(0f, size.height),
+        end = Offset(size.width, size.height),
+        strokeWidth = 1f
+      )
+      drawLine(
+        color = colors.neutralStroke3.copy(alpha = 0.5f),
+        start = Offset(0f, size.height / 2f),
+        end = Offset(size.width, size.height / 2f),
+        strokeWidth = 1f
+      )
+      series.columns.forEachIndexed { index, column ->
         var y = size.height
         val x = index * slot + (slot - barW) / 2f
-        for (key in topKeys) {
-          val tokens = map[key]?.tokens ?: 0.0
+        for (key in series.keys) {
+          val tokens = column.segments[key] ?: 0.0
           if (tokens <= 0.0) continue
-          val h = (((tokens / maxTotal) * size.height).toFloat() * grow - gap)
+          val h = (((tokens / series.maxDayTotal) * size.height).toFloat() * grow - gap)
             .coerceAtLeast(0f)
           if (h <= 0f) continue
           y -= h + gap
@@ -455,8 +553,26 @@ fun StackedDailyTrendChart(
         }
       }
     }
+    if (days.size >= 2) {
+      Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+      ) {
+        Text(shortDayLabel(days.first().date), style = FluentTypeRamp.caption2, color = colors.neutralForeground3)
+        if (days.size >= 5) {
+          Text(shortDayLabel(days[days.size / 2].date), style = FluentTypeRamp.caption2, color = colors.neutralForeground3)
+        }
+        Text(shortDayLabel(days.last().date), style = FluentTypeRamp.caption2, color = colors.neutralForeground3)
+      }
+    }
+    Spacer(Modifier.height(FluentSpacingDefaults.xs))
     Column(verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.xs)) {
-      topKeys.forEach { key ->
+      series.keys.forEach { key ->
+        val displayLabel = if (stackMode == TrendStackMode.Client && key != STACK_OTHER_KEY) {
+          ClientBranding.label(key)
+        } else {
+          key
+        }
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)
@@ -468,7 +584,7 @@ fun StackedDailyTrendChart(
               .background(colorMap.getValue(key))
           )
           Text(
-            key,
+            displayLabel,
             style = FluentTypeRamp.caption1,
             color = colors.neutralForeground1,
             maxLines = 1,
@@ -476,23 +592,13 @@ fun StackedDailyTrendChart(
             modifier = Modifier.weight(1f)
           )
           Text(
-            formatCompact(totals[key] ?: 0.0),
+            formatTokensShort((series.totalsByKey[key] ?: 0.0).toLong()),
             style = FluentTypeRamp.caption1,
             color = colors.neutralForeground3
           )
         }
       }
     }
-  }
-}
-
-private fun formatCompact(value: Double): String {
-  val n = value
-  return when {
-    n >= 1_000_000_000 -> String.format("%.1fB", n / 1_000_000_000.0)
-    n >= 1_000_000 -> String.format("%.1fM", n / 1_000_000.0)
-    n >= 1_000 -> String.format("%.1fK", n / 1_000.0)
-    else -> n.toLong().toString()
   }
 }
 

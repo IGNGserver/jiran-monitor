@@ -12,6 +12,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -424,6 +426,15 @@ fun FluentToggle(
   Box(
     modifier
       .defaultMinSize(minWidth = FluentTouchMin, minHeight = FluentTouchMin)
+      .clip(FluentShapeDefaults.controlCorner)
+      .toggleable(
+        value = checked,
+        enabled = enabled,
+        role = Role.Switch,
+        interactionSource = interaction,
+        indication = null,
+        onValueChange = onCheckedChange
+      )
       .semantics { label?.let { contentDescription = it } },
     contentAlignment = Alignment.Center
   ) {
@@ -437,16 +448,6 @@ fun FluentToggle(
           else Modifier.border(1.dp, colors.neutralStroke1, trackShape)
         )
         .background(track)
-        // Applied to the track, but the parent Box is the min-size target, so the
-        // whole 48 dp square is live.
-        .toggleable(
-          value = checked,
-          enabled = enabled,
-          role = Role.Switch,
-          interactionSource = interaction,
-          indication = null,
-          onValueChange = onCheckedChange
-        )
         .then(Modifier.fluentFocusRing(interaction, trackShape))
     ) {
       Box(
@@ -480,7 +481,8 @@ fun FluentTextField(
   supportingText: String? = null,
   errorText: String? = null,
   placeholder: String? = null,
-  keyboardType: KeyboardType = KeyboardType.Text
+  keyboardType: KeyboardType = KeyboardType.Text,
+  clearable: Boolean = false
 ) {
   val colors = LocalFluentColors.current
   val interaction = remember { MutableInteractionSource() }
@@ -488,47 +490,96 @@ fun FluentTextField(
   val shape = FluentShapeDefaults.controlCorner
   val borderColor = when {
     errorText != null -> colors.errorStroke
-    focused -> colors.brandStroke
     !enabled -> colors.neutralStrokeDisabled
     else -> colors.neutralStroke1
   }
+  val accentStroke = if (errorText != null) colors.errorStroke else colors.brandStroke
   Column(modifier.fillMaxWidth()) {
-    Text(
-      label,
-      style = FluentTypeRamp.caption1,
-      fontWeight = FontWeight.SemiBold,
-      color = if (enabled) colors.neutralForeground2 else colors.neutralForegroundDisabled
-    )
-    Spacer(Modifier.height(FluentSpacingDefaults.xs))
+    if (label.isNotEmpty()) {
+      Text(
+        label,
+        style = FluentTypeRamp.caption1,
+        fontWeight = FontWeight.SemiBold,
+        color = if (enabled) colors.neutralForeground2 else colors.neutralForegroundDisabled
+      )
+      Spacer(Modifier.height(FluentSpacingDefaults.xs))
+    }
     Box(
       Modifier
         .fillMaxWidth()
-        .defaultMinSize(minHeight = 40.dp)
+        .defaultMinSize(minHeight = FluentTouchMin)
         .clip(shape)
         .background(if (enabled) colors.surfaceCard else colors.neutralBackgroundDisabled)
-        .border(if (focused) 2.dp else 1.dp, borderColor, shape)
-        .then(Modifier.fluentFocusRing(interaction, shape))
-        .padding(horizontal = FluentSpacingDefaults.m, vertical = FluentSpacingDefaults.s)
+        .border(1.dp, borderColor, shape)
     ) {
-      BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
-        enabled = enabled && !readOnly,
-        singleLine = singleLine,
-        visualTransformation =
-          if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        textStyle = TextStyle(color = colors.neutralForeground1),
-        cursorBrush = SolidColor(colors.brandForeground1),
-        decorationBox = { inner ->
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            if (placeholder != null && value.isEmpty()) {
-              Text(placeholder, style = FluentTypeRamp.body1, color = colors.neutralForeground4)
+      Row(
+        Modifier
+          .fillMaxWidth()
+          .defaultMinSize(minHeight = FluentTouchMin)
+          .padding(
+            start = FluentSpacingDefaults.m,
+            end = if (clearable && value.isNotEmpty() && enabled && !readOnly) {
+              FluentSpacingDefaults.xs
+            } else {
+              FluentSpacingDefaults.m
+            },
+            top = FluentSpacingDefaults.s,
+            bottom = FluentSpacingDefaults.s
+          ),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        BasicTextField(
+          value = value,
+          onValueChange = onValueChange,
+          enabled = enabled && !readOnly,
+          singleLine = singleLine,
+          interactionSource = interaction,
+          visualTransformation =
+            if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
+          keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+          textStyle = FluentTypeRamp.body1.copy(
+            color = if (enabled) colors.neutralForeground1 else colors.neutralForegroundDisabled
+          ),
+          cursorBrush = SolidColor(colors.brandForeground1),
+          modifier = Modifier.weight(1f),
+          decorationBox = { inner ->
+            Box(
+              Modifier.fillMaxWidth(),
+              contentAlignment = Alignment.CenterStart
+            ) {
+              if (placeholder != null && value.isEmpty()) {
+                Text(
+                  placeholder,
+                  style = FluentTypeRamp.body1,
+                  color = colors.neutralForeground4,
+                  maxLines = if (singleLine) 1 else Int.MAX_VALUE,
+                  overflow = TextOverflow.Ellipsis
+                )
+              }
+              inner()
             }
-            Box(Modifier.weight(1f)) { inner() }
           }
+        )
+        if (clearable && value.isNotEmpty() && enabled && !readOnly) {
+          FluentIconButton(
+            icon = FluentIcons.Dismiss,
+            contentDescription = "清除输入",
+            onClick = { onValueChange("") },
+            tint = colors.neutralForeground3,
+            targetSize = 36.dp,
+            iconSize = 16.dp
+          )
         }
-      )
+      }
+      if (focused && enabled) {
+        Box(
+          Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .height(2.dp)
+            .background(accentStroke)
+        )
+      }
     }
     val message = errorText ?: supportingText
     if (message != null) {
@@ -571,6 +622,7 @@ fun FluentDialog(
       Modifier
         .fillMaxSize()
         .background(colors.scrim.copy(alpha = 0.6f))
+        .imePadding()
         .clickable(
           interactionSource = remember { MutableInteractionSource() },
           indication = null,
@@ -610,13 +662,15 @@ fun FluentDialog(
           Text(subtitle, style = FluentTypeRamp.caption1, color = colors.neutralForeground2)
         }
         Spacer(Modifier.height(FluentSpacingDefaults.l))
-        Column(Modifier.fillMaxWidth()) { body() }
+        Column(
+          Modifier
+            .fillMaxWidth()
+            .weight(1f, fill = false)
+        ) { body() }
         if (confirmText != null || dismissText != null) {
-          Spacer(Modifier.height(FluentSpacingDefaults.xl))
+          Spacer(Modifier.height(FluentSpacingDefaults.l))
           Row(
-            Modifier
-              .fillMaxWidth()
-              .imePadding(),
+            Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s, Alignment.End)
           ) {
             if (dismissText != null) {
@@ -626,8 +680,12 @@ fun FluentDialog(
                 variant = FluentButtonVariant.Subtle
               )
             }
-            if (confirmText != null && onConfirm != null) {
-              FluentButton(label = confirmText, onClick = onConfirm)
+            if (confirmText != null) {
+              FluentButton(
+                label = confirmText,
+                onClick = { onConfirm?.invoke() },
+                enabled = onConfirm != null
+              )
             }
           }
         }
@@ -865,6 +923,187 @@ fun FluentChoiceRow(
           .height(20.dp)
           .background(colors.brandStroke)
       )
+    }
+  }
+}
+
+/**
+ * In-card segmented control for secondary mode/metric/sort switches.
+ *
+ * Visually distinct from top-level underline [FluentTabStrip] so nested controls inside
+ * a card never stack three identical underline bars on one mobile screen.
+ */
+@Composable
+fun FluentSegmentedControl(
+  options: List<String>,
+  selectedIndex: Int,
+  onSelect: (Int) -> Unit,
+  modifier: Modifier = Modifier,
+  scrollable: Boolean = options.size > 4
+) {
+  val colors = LocalFluentColors.current
+  val trackShape = FluentShapeDefaults.controlCorner
+  val containerMod = modifier
+    .fillMaxWidth()
+    .clip(trackShape)
+    .background(colors.neutralLayerInner)
+    .border(0.5.dp, colors.neutralStroke3, trackShape)
+    .padding(FluentSpacingDefaults.xxs)
+
+  if (scrollable) {
+    Row(
+      containerMod.horizontalScroll(rememberScrollState()),
+      horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.xxs),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      options.forEachIndexed { index, label ->
+        FluentSegmentItem(
+          label = label,
+          selected = index == selectedIndex,
+          onClick = { onSelect(index) }
+        )
+      }
+    }
+  } else {
+    Row(
+      containerMod,
+      horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.xxs),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      options.forEachIndexed { index, label ->
+        FluentSegmentItem(
+          label = label,
+          selected = index == selectedIndex,
+          onClick = { onSelect(index) },
+          modifier = Modifier.weight(1f)
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun FluentSegmentItem(
+  label: String,
+  selected: Boolean,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier
+) {
+  val colors = LocalFluentColors.current
+  val interaction = remember { MutableInteractionSource() }
+  val pressed by interaction.collectIsPressedAsState()
+  val hovered = rememberFluentHover(interaction)
+  val shape = FluentShapeDefaults.controlCorner
+  val bg by animateColorAsState(
+    targetValue = when {
+      selected -> colors.surfaceCard
+      pressed -> colors.subtleBackgroundPressed
+      hovered -> colors.subtleBackgroundHover
+      else -> Color.Transparent
+    },
+    animationSpec = tween(FluentMotion.faster),
+    label = "segmentBg"
+  )
+  val fg by animateColorAsState(
+    targetValue = if (selected) colors.brandForeground1 else colors.neutralForeground2,
+    animationSpec = tween(FluentMotion.faster),
+    label = "segmentFg"
+  )
+  Box(
+    modifier
+      .defaultMinSize(minHeight = 40.dp)
+      .clip(shape)
+      .background(bg)
+      .then(
+        if (selected) Modifier.border(0.5.dp, colors.neutralStroke2, shape)
+        else Modifier
+      )
+      .hoverable(interaction)
+      .selectable(
+        selected = selected,
+        role = Role.Tab,
+        interactionSource = interaction,
+        indication = null,
+        onClick = onClick
+      )
+      .then(Modifier.fluentFocusRing(interaction, shape))
+      .padding(horizontal = FluentSpacingDefaults.m, vertical = FluentSpacingDefaults.s),
+    contentAlignment = Alignment.Center
+  ) {
+    Text(
+      label,
+      style = FluentTypeRamp.caption1,
+      fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+      color = fg,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis
+    )
+  }
+}
+
+/**
+ * Fluent 2 checkbox indicator (20 dp box inside a 48 dp touch floor when interactive).
+ * Pass [onCheckedChange] = null when the enclosing row owns the toggle gesture.
+ */
+@Composable
+fun FluentCheckMark(
+  checked: Boolean,
+  modifier: Modifier = Modifier,
+  enabled: Boolean = true,
+  label: String? = null,
+  onCheckedChange: ((Boolean) -> Unit)? = null
+) {
+  val colors = LocalFluentColors.current
+  val shape = FluentShapeDefaults.controlCorner
+  val interaction = remember { MutableInteractionSource() }
+  val fill by animateColorAsState(
+    targetValue = when {
+      !enabled && checked -> colors.brandBackgroundDisabled
+      checked -> colors.brandBackground
+      else -> Color.Transparent
+    },
+    animationSpec = tween(FluentMotion.faster),
+    label = "checkFill"
+  )
+  val borderColor = when {
+    !enabled -> colors.neutralStrokeDisabled
+    checked -> colors.brandBackground
+    else -> colors.neutralStroke1
+  }
+  val boxModifier = if (onCheckedChange != null) {
+    modifier
+      .defaultMinSize(minWidth = FluentTouchMin, minHeight = FluentTouchMin)
+      .clip(shape)
+      .toggleable(
+        value = checked,
+        enabled = enabled,
+        role = Role.Checkbox,
+        interactionSource = interaction,
+        indication = null,
+        onValueChange = onCheckedChange
+      )
+      .semantics { label?.let { contentDescription = it } }
+  } else {
+    modifier
+  }
+  Box(boxModifier, contentAlignment = Alignment.Center) {
+    Box(
+      Modifier
+        .size(20.dp)
+        .clip(shape)
+        .background(fill)
+        .border(1.5.dp, borderColor, shape)
+        .then(if (onCheckedChange != null) Modifier.fluentFocusRing(interaction, shape) else Modifier),
+      contentAlignment = Alignment.Center
+    ) {
+      if (checked) {
+        Icon(
+          painter = painterResource(FluentIcons.Checkmark),
+          contentDescription = null,
+          tint = if (enabled) colors.foregroundOnAccent else colors.neutralForegroundDisabled,
+          modifier = Modifier.size(14.dp)
+        )
+      }
     }
   }
 }

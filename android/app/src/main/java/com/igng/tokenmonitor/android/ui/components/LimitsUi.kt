@@ -12,12 +12,14 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -42,6 +44,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -198,6 +201,39 @@ internal fun groupAntigravityWindows(windows: List<LimitWindowDto>): GroupedLimi
   )
 }
 
+/**
+ * Orders limit accounts by urgency so alert/status views always surface broken
+ * credentials and nearly-spent windows first. Pure and Compose-free for JVM tests.
+ */
+internal fun sortLimitProvidersByUrgency(providers: List<LimitProviderDto>): List<LimitProviderDto> {
+  fun priority(provider: LimitProviderDto): Pair<Int, Double> {
+    val status = provider.status?.trim()?.lowercase(Locale.US)
+    if (status == "unauthorized") return 0 to -1.0
+    if (status == "unavailable" || status == "error" || status == "ratelimited" || status == "sourceratelimited") {
+      return 1 to -1.0
+    }
+    if (status == "notconfigured") return 7 to 101.0
+    val used = meteredLimitWindows(provider).mapNotNull { windowUsedPercent(it) }.maxOrNull()
+    val remaining = used?.let { (100.0 - it).coerceIn(0.0, 100.0) }
+    return when {
+      remaining == null -> 6 to 101.0
+      remaining <= 0.0 -> 2 to remaining
+      remaining < 20.0 -> 3 to remaining
+      remaining < 50.0 -> 4 to remaining
+      else -> 5 to remaining
+    }
+  }
+  return providers.withIndex()
+    .sortedWith(
+      compareBy<IndexedValue<LimitProviderDto>>(
+        { priority(it.value).first },
+        { priority(it.value).second },
+        { it.index }
+      )
+    )
+    .map { it.value }
+}
+
 fun findUrgentLimit(limits: LimitsDto?): Pair<LimitProviderDto, Double>? {
   val providers = limits?.providers.orEmpty()
   // First priority: check for abnormal account/credential statuses
@@ -237,12 +273,17 @@ fun UrgentLimitAlertBar(
   modifier: Modifier = Modifier
 ) {
   val colors = LocalFluentColors.current
+  val interaction = remember { MutableInteractionSource() }
+  val pressed by interaction.collectIsPressedAsState()
+  val hovered = rememberFluentHover(interaction)
   val isUnauthorized = remainingPercent == -1.0
   val isFetchError = remainingPercent == -2.0
   val isExhausted = remainingPercent == 0.0
   val isDanger = isUnauthorized || isExhausted
   val bg = if (isDanger) colors.errorBackground else colors.warningBackground
-  val fg = if (isDanger) colors.errorForeground else colors.warningForeground
+  // Subtle status surfaces require the `*_OnSubtle` foreground aliases to maintain
+  // >= 4.5:1 WCAG AA contrast in light mode (base `warningForeground` is only 2.83:1).
+  val fg = if (isDanger) colors.errorForegroundOnSubtle else colors.warningForegroundOnSubtle
   val text = when {
     isUnauthorized -> "${providerDisplayName(provider.provider)} 凭证已过期，无法获取额度"
     isFetchError -> {
@@ -260,10 +301,22 @@ fun UrgentLimitAlertBar(
   Row(
     modifier
       .fillMaxWidth()
+      .defaultMinSize(minHeight = FluentTouchMin)
       .clip(FluentShapeDefaults.cardCorner)
-      .background(bg)
+      .background(
+        when {
+          pressed -> colors.subtleBackgroundPressed
+          hovered -> colors.subtleBackgroundHover
+          else -> bg
+        }
+      )
       .border(0.5.dp, fg.copy(alpha = 0.35f), FluentShapeDefaults.cardCorner)
-      .clickable(onClick = onClick)
+      .fluentClickable(
+        interaction = interaction,
+        onClick = onClick,
+        role = Role.Button,
+        focusShape = FluentShapeDefaults.cardCorner
+      )
       .padding(horizontal = FluentSpacingDefaults.l, vertical = FluentSpacingDefaults.s),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.SpaceBetween
@@ -284,16 +337,20 @@ fun UrgentLimitAlertBar(
         style = FluentTypeRamp.caption1,
         fontWeight = FontWeight.SemiBold,
         color = fg,
-        maxLines = 1,
+        maxLines = 2,
         overflow = TextOverflow.Ellipsis
       )
     }
-    Text(
-      "查看",
-      style = FluentTypeRamp.caption2,
-      fontWeight = FontWeight.SemiBold,
-      color = fg
-    )
+    Spacer(Modifier.width(FluentSpacingDefaults.s))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Text(
+        "查看",
+        style = FluentTypeRamp.caption1,
+        fontWeight = FontWeight.SemiBold,
+        color = fg
+      )
+      DisclosureChevron(tintOverride = fg)
+    }
   }
 }
 
@@ -311,7 +368,10 @@ fun LimitsSection(
   modifier: Modifier = Modifier,
   title: String = "AI 工具限额",
   includeAllProviders: Boolean = false,
-  maxAccounts: Int? = null
+  maxAccounts: Int? = null,
+  prioritizeUrgent: Boolean = false,
+  footerActionLabel: String? = null,
+  onFooterAction: (() -> Unit)? = null
 ) {
   val raw = limits?.providers.orEmpty()
   val filtered = if (includeAllProviders) {
@@ -325,7 +385,8 @@ fun LimitsSection(
         !provider.status.isNullOrBlank()
     }
   }
-  val providers = if (maxAccounts != null) filtered.take(maxAccounts.coerceIn(1, 12)) else filtered
+  val ordered = if (prioritizeUrgent) sortLimitProvidersByUrgency(filtered) else filtered
+  val providers = if (maxAccounts != null) ordered.take(maxAccounts.coerceIn(1, 12)) else ordered
   if (providers.isEmpty()) return
 
   // Row expansion is presentation-only state, so it survives refresh frames.  A lone
@@ -384,6 +445,14 @@ fun LimitsSection(
         }
       )
     }
+    if (onFooterAction != null && (footerActionLabel != null || ordered.size > providers.size)) {
+      FluentListRow(
+        primary = footerActionLabel ?: "查看全部 ${ordered.size} 个账号",
+        dividerAbove = true,
+        disclosure = true,
+        onClick = onFooterAction
+      )
+    }
   }
 }
 
@@ -403,18 +472,15 @@ private fun LimitAccountRow(
   val meta = buildList {
     add(providerDisplayName(provider.provider))
     limitPlanLabel(provider).takeIf { it.isNotBlank() }?.let { add(it) }
-    provider.source?.takeIf { it.isNotBlank() }?.let { add(it.uppercase(Locale.US)) }
     provider.accountEmail
       ?.takeIf { it.isNotBlank() && it != displayName }
       ?.let { add(it) }
-    provider.status?.takeIf { it.isNotBlank() }?.let { add(it) }
   }.joinToString(" · ")
 
   // `showMeter == false` means the account deliberately hides the window;
   // `windowUsedPercent == null` means the provider never told us.  Those are
   // different facts and stay different here.
   val meterWindows = meteredLimitWindows(provider)
-  val unavailableWindows = provider.windows.filter { it.showMeter && windowUsedPercent(it) == null }
   val headlineUsed = meterWindows.mapNotNull { windowUsedPercent(it) }.maxOrNull()
   val headlineRemaining = headlineUsed?.let { (100.0 - it).coerceIn(0.0, 100.0) }
   val status = limitStatus(headlineRemaining, provider.status)
@@ -449,8 +515,9 @@ private fun LimitAccountRow(
         animationSpec = tween(FluentMotion.normal, easing = FluentMotion.standard)
       ) + fadeOut(tween(FluentMotion.fast, easing = FluentMotion.accelerate))
     ) {
-      Column(
-        Modifier
+      AccountLimitDetailsBody(
+        provider = provider,
+        modifier = Modifier
           .fillMaxWidth()
           .background(colors.neutralLayerInner)
           .padding(
@@ -458,63 +525,83 @@ private fun LimitAccountRow(
             end = FluentSpacingDefaults.l,
             top = FluentSpacingDefaults.s,
             bottom = FluentSpacingDefaults.m
-          ),
-        verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.m)
-      ) {
-        balanceLines.forEach { line ->
-          Text(
-            line,
-            style = FluentTypeRamp.caption1,
-            color = colors.neutralForeground2
           )
-        }
+      )
+    }
+  }
+}
 
-        // Every metered window is rendered, not just the first three: an account
-        // with more cadences than that used to hide the rest behind the fold.
-        val groupedWindows = if (provider.provider.trim().equals("antigravity", ignoreCase = true)) {
-          groupAntigravityWindows(meterWindows)
-        } else {
-          null
-        }
-        if (groupedWindows != null) {
-          groupedWindows.groups.forEach { group ->
-            LimitWindowGroupBlock(group.title, group.items)
-          }
-          groupedWindows.ungrouped.forEach { window ->
-            LimitWindowBar(window)
-          }
-        } else {
-          meterWindows.forEach { window ->
-            LimitWindowBar(window)
-          }
-        }
+/**
+ * Embedded quota breakdown for a single account without an enclosing card surface,
+ * shared by [LimitAccountRow] and [com.igng.tokenmonitor.android.ui.more.AccountsScreen]
+ * so account cards never nest a second card inside themselves.
+ */
+@Composable
+fun AccountLimitDetailsBody(
+  provider: LimitProviderDto,
+  modifier: Modifier = Modifier
+) {
+  val colors = LocalFluentColors.current
+  val meterWindows = meteredLimitWindows(provider)
+  val unavailableWindows = provider.windows.filter { it.showMeter && windowUsedPercent(it) == null }
+  val balanceLines = limitBalanceLines(provider)
 
-        val unavailableLabels = unavailableWindows
-          .map { window -> window.label?.takeIf { it.isNotBlank() } ?: windowKindLabel(window.kind) }
-          .distinct()
-          .joinToString("、")
-        if (unavailableLabels.isNotBlank()) {
-          Text(
-            "$unavailableLabels · 未知",
-            style = FluentTypeRamp.caption1,
-            color = colors.neutralForeground3
-          )
-        }
+  Column(
+    modifier = modifier.fillMaxWidth(),
+    verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.m)
+  ) {
+    balanceLines.forEach { line ->
+      Text(
+        line,
+        style = FluentTypeRamp.caption1,
+        color = colors.neutralForeground2
+      )
+    }
 
-        provider.windows
-          .mapNotNull { window -> window.detail?.takeIf { it.isNotBlank() } }
-          .distinct()
-          .forEach { detail ->
-            Text(
-              detail,
-              style = FluentTypeRamp.caption2,
-              color = colors.neutralForeground2,
-              maxLines = 2,
-              overflow = TextOverflow.Ellipsis
-            )
-          }
+    // Every metered window is rendered, not just the first three: an account
+    // with more cadences than that used to hide the rest behind the fold.
+    val groupedWindows = if (provider.provider.trim().equals("antigravity", ignoreCase = true)) {
+      groupAntigravityWindows(meterWindows)
+    } else {
+      null
+    }
+    if (groupedWindows != null) {
+      groupedWindows.groups.forEach { group ->
+        LimitWindowGroupBlock(group.title, group.items)
+      }
+      groupedWindows.ungrouped.forEach { window ->
+        LimitWindowBar(window)
+      }
+    } else {
+      meterWindows.forEach { window ->
+        LimitWindowBar(window)
       }
     }
+
+    val unavailableLabels = unavailableWindows
+      .map { window -> window.label?.takeIf { it.isNotBlank() } ?: windowKindLabel(window.kind) }
+      .distinct()
+      .joinToString("、")
+    if (unavailableLabels.isNotBlank()) {
+      Text(
+        "$unavailableLabels · 未知",
+        style = FluentTypeRamp.caption1,
+        color = colors.neutralForeground3
+      )
+    }
+
+    provider.windows
+      .mapNotNull { window -> window.detail?.takeIf { it.isNotBlank() } }
+      .distinct()
+      .forEach { detail ->
+        Text(
+          detail,
+          style = FluentTypeRamp.caption2,
+          color = colors.neutralForeground2,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis
+        )
+      }
   }
 }
 
@@ -696,6 +783,7 @@ private fun limitStatus(remainingPercent: Double?, providerStatus: String? = nul
     return LimitStatus(
       label = "凭证失效",
       accent = colors.errorForeground,
+      onSubtle = colors.errorForegroundOnSubtle,
       tint = colors.errorBackground
     )
   }
@@ -703,6 +791,7 @@ private fun limitStatus(remainingPercent: Double?, providerStatus: String? = nul
     return LimitStatus(
       label = "限流中",
       accent = colors.warningForeground,
+      onSubtle = colors.warningForegroundOnSubtle,
       tint = colors.warningBackground
     )
   }
@@ -710,6 +799,7 @@ private fun limitStatus(remainingPercent: Double?, providerStatus: String? = nul
     return LimitStatus(
       label = "获取失败",
       accent = colors.warningForeground,
+      onSubtle = colors.warningForegroundOnSubtle,
       tint = colors.warningBackground
     )
   }
@@ -717,35 +807,41 @@ private fun limitStatus(remainingPercent: Double?, providerStatus: String? = nul
     return LimitStatus(
       label = "未配置",
       accent = colors.neutralForeground3,
-      tint = colors.neutralForeground3.copy(alpha = 0.18f)
+      onSubtle = colors.neutralForeground2,
+      tint = colors.neutralForeground3.copy(alpha = 0.14f)
     )
   }
   return when (limitRemainingTone(remainingPercent)) {
     LimitRemainingTone.Unknown -> LimitStatus(
       label = "未知",
       accent = colors.neutralForeground3,
-      tint = colors.neutralForeground3.copy(alpha = 0.18f)
+      onSubtle = colors.neutralForeground2,
+      tint = colors.neutralForeground3.copy(alpha = 0.14f)
     )
     LimitRemainingTone.Ok -> LimitStatus(
       label = "充裕",
       accent = colors.successForeground,
+      onSubtle = colors.successForegroundOnSubtle,
       tint = colors.successBackground
     )
     LimitRemainingTone.Warn -> LimitStatus(
       label = "接近上限",
       accent = colors.warningForeground,
+      onSubtle = colors.warningForegroundOnSubtle,
       tint = colors.warningBackground
     )
     LimitRemainingTone.Critical -> if ((remainingPercent ?: 0.0) <= 0.0) {
       LimitStatus(
         label = "已用尽",
         accent = colors.errorForeground,
+        onSubtle = colors.errorForegroundOnSubtle,
         tint = colors.errorBackground
       )
     } else {
       LimitStatus(
         label = "即将用尽",
         accent = colors.warningForeground,
+        onSubtle = colors.warningForegroundOnSubtle,
         tint = colors.warningBackground
       )
     }
@@ -755,16 +851,17 @@ private fun limitStatus(remainingPercent: Double?, providerStatus: String? = nul
 private class LimitStatus(
   val label: String,
   val accent: Color,
+  val onSubtle: Color,
   val tint: Color
 )
 
 /** Tinted badge carrying the status *word* next to its colour. */
 @Composable
 private fun LimitStatusChip(status: LimitStatus, modifier: Modifier = Modifier) {
-  val accent by animateColorAsState(
-    targetValue = status.accent,
+  val fg by animateColorAsState(
+    targetValue = status.onSubtle,
     animationSpec = tween(FluentMotion.normal, easing = FluentMotion.standard),
-    label = "limitChipAccent"
+    label = "limitChipFg"
   )
   val tint by animateColorAsState(
     targetValue = status.tint,
@@ -775,7 +872,7 @@ private fun LimitStatusChip(status: LimitStatus, modifier: Modifier = Modifier) 
     modifier
       .clip(FluentShapeDefaults.controlCorner)
       .background(tint)
-      .border(0.5.dp, accent.copy(alpha = 0.35f), FluentShapeDefaults.controlCorner)
+      .border(0.5.dp, fg.copy(alpha = 0.35f), FluentShapeDefaults.controlCorner)
       .padding(horizontal = FluentSpacingDefaults.s, vertical = FluentSpacingDefaults.xxs),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.xs)
@@ -784,13 +881,13 @@ private fun LimitStatusChip(status: LimitStatus, modifier: Modifier = Modifier) 
       Modifier
         .size(6.dp)
         .clip(FluentShapeDefaults.smallCorner)
-        .background(accent)
+        .background(fg)
     )
     Text(
       status.label,
       style = FluentTypeRamp.caption2,
       fontWeight = FontWeight.SemiBold,
-      color = accent,
+      color = fg,
       maxLines = 1
     )
   }
