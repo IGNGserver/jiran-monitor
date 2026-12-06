@@ -6,7 +6,7 @@ import {
   relatedSessions,
   analysisFilters
 } from '../core/analysis.js';
-import { clientLabel, tokenMetricsForRow } from '../core/data.js';
+import { clientLabel, modelColor, tokenMetricsForRow } from '../core/data.js';
 import { formatCost, formatNumber, formatRelative } from '../core/format.js';
 import { tr, escapeHtml, appState, viewHelper } from '../core/viewContext.js';
 import { historySource, renderSparkline } from './trends.js';
@@ -17,68 +17,196 @@ const activePeriod = (...args) => viewHelper('activePeriod')(...args);
 const viewStats = (...args) => viewHelper('viewStats')(...args);
 const renderTokenMix = (...args) => viewHelper('renderTokenMix')(...args);
 const emptyHtml = (key) => viewHelper('emptyHtml')(key);
+const uiIcon = (name) => {
+  try {
+    return viewHelper('uiIcon')(name);
+  } catch {
+    return '';
+  }
+};
 
 const currency = () => appState().prefs.currency;
 const cost = (value, estimated = false) => value === null || value === undefined ? '—' : `${estimated ? '~' : ''}${formatCost(value, currency())}`;
 const percent = (value) => Number.isFinite(value) ? `${value >= 0 ? '+' : ''}${value.toFixed(1)}%` : '—';
 const rate = (value) => Number.isFinite(value) ? `${formatNumber(value, { maximumFractionDigits: 1 })}%` : '—';
 
-function modelTitle(model, { select = false } = {}) {
-  const title = select
-    ? `<button type="button" class="model-link" data-select-model="${escapeHtml(model)}"><strong title="${escapeHtml(model)}">${escapeHtml(model)}</strong></button>`
-    : `<strong title="${escapeHtml(model)}">${escapeHtml(model)}</strong>`;
-  return `<div class="model-identity">${title}<button type="button" class="copy-model" data-copy-model="${escapeHtml(model)}" aria-label="${escapeHtml(tr('analysis.copyModel'))}">⧉</button></div>`;
-}
-
-function comparisonTable(rows) {
-  const selected = Array.isArray(appState().prefs.modelCompare) ? appState().prefs.modelCompare : [];
-  const compared = selected.map((key) => rows.find((row) => row.key === key) || modelAnalyticsRows(activePeriod({ applyAnalysis: false })).find((row) => row.key === key)).filter(Boolean);
-  if (!compared.length) return '';
-  return panel(tr('analysis.compareTitle'), `<div class="table-scroll"><table class="data-table model-compare-table"><thead><tr><th>${escapeHtml(tr('analysis.model'))}</th><th>${escapeHtml(tr('stats.tokens'))}</th><th>${escapeHtml(tr('stats.cost'))}</th><th>${escapeHtml(tr('usage.output'))}</th><th>${escapeHtml(tr('usage.cacheRate'))}</th><th>${escapeHtml(tr('analysis.costPerMillion'))}</th><th><span class="sr-only">${escapeHtml(tr('actions.close'))}</span></th></tr></thead><tbody>${compared.map((row) => `<tr><td>${modelTitle(row.key)}</td><td>${formatNumber(row.tokens)}</td><td>${escapeHtml(cost(row.cost, row.costEstimated))}</td><td>${ownMetric(activePeriod(), 'modelOutputs', row.key) ? formatNumber(row.outputTokens) : '—'}</td><td>${rate(row.cacheHitPercent)}</td><td>${row.costPerMillion === null ? '—' : escapeHtml(cost(row.costPerMillion, row.costEstimated))}</td><td><button type="button" class="icon-text-btn" data-compare-model="${escapeHtml(row.key)}" aria-label="${escapeHtml(tr('analysis.removeCompare'))}">×</button></td></tr>`).join('')}</tbody></table></div>`, tr('analysis.compareHint'));
-}
-
 function ownMetric(period, field, key) {
   if (period?.metricAvailability?.components === false || period?.metricAvailability?.modelComponents === false) return false;
   return Boolean(period?.[field] && Object.prototype.hasOwnProperty.call(period[field], key));
 }
 
-function modelTable(rows) {
-  const compare = Array.isArray(appState().prefs.modelCompare) ? appState().prefs.modelCompare : [];
-  const ariaSort = (sort, direction = 'descending') => ` aria-sort="${appState().prefs.modelSort === sort ? direction : 'none'}"`;
-  return `<div class="table-scroll"><table class="data-table model-workspace-table"><caption class="sr-only">${escapeHtml(tr('usage.tabs.models'))}</caption><thead><tr>
-    <th scope="col"><span class="sr-only">${escapeHtml(tr('analysis.compare'))}</span></th>
-    <th scope="col"${ariaSort('name-asc', 'ascending')}><button type="button" class="table-sort${appState().prefs.modelSort === 'name-asc' ? ' active' : ''}" data-model-sort="name-asc">${escapeHtml(tr('analysis.model'))}${appState().prefs.modelSort === 'name-asc' ? ' ↑' : ''}</button></th>
-    ${[['tokens-desc', 'stats.tokens'], ['cost-desc', 'stats.cost'], ['output-desc', 'usage.output'], ['cache-desc', 'usage.cacheRead']].map(([sort, key]) => `<th scope="col"${ariaSort(sort)}><button type="button" class="table-sort${appState().prefs.modelSort === sort ? ' active' : ''}" data-model-sort="${sort}">${escapeHtml(tr(key))}${appState().prefs.modelSort === sort ? ' ↓' : ''}</button></th>`).join('')}
-    <th scope="col">${escapeHtml(tr('usage.cacheRate'))}</th><th scope="col">${escapeHtml(tr('analysis.costPerMillion'))}</th><th scope="col">${escapeHtml(tr('analysis.clients'))}</th>
+function modelTitle(model, { select = false, swatch = false } = {}) {
+  const dot = swatch ? `<span class="swatch" style="background:${modelColor(model)}"></span>` : '';
+  const title = select
+    ? `<button type="button" class="model-link" data-select-model="${escapeHtml(model)}">${dot}<strong title="${escapeHtml(model)}">${escapeHtml(model)}</strong></button>`
+    : `${dot}<strong title="${escapeHtml(model)}">${escapeHtml(model)}</strong>`;
+  return `<div class="model-identity">${title}<button type="button" class="copy-model" data-copy-model="${escapeHtml(model)}" aria-label="${escapeHtml(tr('analysis.copyModel'))}" title="${escapeHtml(tr('analysis.copyModel'))}">${uiIcon('copy')}</button></div>`;
+}
+
+function validComparedRows(rows, period) {
+  const selected = Array.isArray(appState().prefs.modelCompare) ? appState().prefs.modelCompare : [];
+  if (!selected.length) return [];
+  const rawPeriod = activePeriod({ applyAnalysis: false });
+  const fallbackRows = modelAnalyticsRows(rawPeriod);
+  const seen = new Set();
+  const out = [];
+  for (const key of selected) {
+    if (seen.has(key)) continue;
+    const match = rows.find((row) => row.key === key);
+    if (match) {
+      seen.add(key);
+      out.push({ row: match, sourcePeriod: period });
+      continue;
+    }
+    const fallback = fallbackRows.find((row) => row.key === key);
+    if (fallback) {
+      seen.add(key);
+      out.push({ row: fallback, sourcePeriod: rawPeriod });
+    }
+  }
+  return out;
+}
+
+function renderCompareBar(compared) {
+  if (!appState().modelCompareMode || appState().modelCompareDrawerOpen) return '';
+  const count = compared.length;
+  const chips = compared.map(({ row }) => `
+    <button type="button" class="analysis-chip" data-compare-model="${escapeHtml(row.key)}" title="${escapeHtml(tr('analysis.removeCompare'))}">
+      <span>${escapeHtml(row.key)}</span>${uiIcon('close')}
+    </button>
+  `).join('');
+  return `<div class="model-compare-bar" role="region" aria-label="${escapeHtml(tr('analysis.compareTitle'))}">
+    <div class="model-compare-bar-items">
+      <span class="muted tiny">${escapeHtml(tr('analysis.compareSelected', { count }))}</span>
+      ${chips}
+    </div>
+    <div class="model-compare-bar-actions">
+      ${count ? `<fluent-button appearance="transparent" type="button" data-clear-compare>${escapeHtml(tr('analysis.clearCompare'))}</fluent-button>` : ''}
+      <fluent-button appearance="primary" type="button" data-open-compare-drawer ${count < 2 ? 'disabled' : ''}>${escapeHtml(tr('analysis.startCompare', { count }))}</fluent-button>
+    </div>
+  </div>`;
+}
+
+function renderComparisonDrawer(compared) {
+  const open = Boolean(appState().modelCompareDrawerOpen) && compared.length >= 2;
+  if (!open) return '';
+  const maxTokens = Math.max(...compared.map(({ row }) => row.tokens || 0));
+  const maxCache = Math.max(...compared.map(({ row }) => (Number.isFinite(row.cacheHitPercent) ? row.cacheHitPercent : -1)));
+  const validRates = compared.map(({ row }) => row.costPerMillion).filter((v) => Number.isFinite(v) && v > 0);
+  const minRate = validRates.length ? Math.min(...validRates) : null;
+
+  const body = `
+    <p class="muted tiny model-compare-summary-note">${escapeHtml(tr('analysis.compareHint'))}</p>
+    <div class="table-scroll">
+      <table class="data-table model-compare-table">
+        <thead>
+          <tr>
+            <th scope="col" class="col-primary">${escapeHtml(tr('analysis.model'))}</th>
+            <th scope="col" class="col-num">${escapeHtml(tr('stats.tokens'))}</th>
+            <th scope="col" class="col-num">${escapeHtml(tr('stats.cost'))}</th>
+            <th scope="col" class="col-num">${escapeHtml(tr('usage.output'))}</th>
+            <th scope="col" class="col-num">${escapeHtml(tr('usage.cacheRate'))}</th>
+            <th scope="col" class="col-num">${escapeHtml(tr('analysis.costPerMillion'))}</th>
+            <th scope="col" class="col-num">${escapeHtml(tr('analysis.clients'))}</th>
+            <th scope="col" class="col-action"><span class="sr-only">${escapeHtml(tr('actions.close'))}</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          ${compared.map(({ row, sourcePeriod }) => {
+            const bestTokens = maxTokens > 0 && row.tokens === maxTokens;
+            const bestCache = maxCache > 0 && row.cacheHitPercent === maxCache;
+            const bestRate = minRate !== null && row.costPerMillion === minRate;
+            return `<tr>
+              <td class="col-primary">${modelTitle(row.key, { swatch: true })}</td>
+              <td class="col-num${bestTokens ? ' is-best' : ''}">${formatNumber(row.tokens)}</td>
+              <td class="col-num">${escapeHtml(cost(row.cost, row.costEstimated))}</td>
+              <td class="col-num">${ownMetric(sourcePeriod, 'modelOutputs', row.key) ? formatNumber(row.outputTokens) : '—'}</td>
+              <td class="col-num${bestCache ? ' is-best' : ''}">${rate(row.cacheHitPercent)}</td>
+              <td class="col-num${bestRate ? ' is-best' : ''}">${row.costPerMillion === null ? '—' : escapeHtml(cost(row.costPerMillion, row.costEstimated))}</td>
+              <td class="col-num">${formatNumber(row.clients)}</td>
+              <td class="col-action"><button type="button" class="icon-text-btn" data-compare-model="${escapeHtml(row.key)}" aria-label="${escapeHtml(tr('analysis.removeCompare'))}" title="${escapeHtml(tr('analysis.removeCompare'))}">${uiIcon('close')}</button></td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+    <div class="drawer-actions management-form-actions">
+      <fluent-button appearance="transparent" type="button" data-clear-compare>${escapeHtml(tr('analysis.clearCompare'))}</fluent-button>
+      <fluent-button appearance="primary" type="button" data-close-management-drawer>${escapeHtml(tr('actions.close'))}</fluent-button>
+    </div>
+  `;
+
+  return `<div class="drawer management-drawer model-compare-drawer" data-management-drawer="compare" aria-hidden="false">
+    <div class="drawer-backdrop" data-close-management-drawer></div>
+    <aside class="drawer-panel management-drawer-panel" role="dialog" aria-modal="true" aria-labelledby="model-compare-title" tabindex="-1">
+      <header class="drawer-head">
+        <div>
+          <h2 id="model-compare-title">${escapeHtml(tr('analysis.compareTitle'))}</h2>
+          <p class="muted tiny">${escapeHtml(tr('analysis.compareSelected', { count: compared.length }))}</p>
+        </div>
+        <fluent-button appearance="transparent" icon-only type="button" class="icon-btn" data-close-management-drawer aria-label="${escapeHtml(tr('actions.close'))}">${uiIcon('close')}</fluent-button>
+      </header>
+      <div class="drawer-body">${body}</div>
+    </aside>
+  </div>`;
+}
+
+function sortHeader(sortKey, labelKey, { direction = 'descending', colClass = 'col-num' } = {}) {
+  const activeSort = appState().prefs.modelSort || 'tokens-desc';
+  const isActive = activeSort === sortKey;
+  const icon = isActive ? uiIcon(direction === 'ascending' ? 'sortAsc' : 'sortDesc') : '';
+  return `<th scope="col" aria-sort="${isActive ? direction : 'none'}" class="${colClass}"><button type="button" class="table-sort${isActive ? ' active' : ''}" data-model-sort="${sortKey}"><span>${escapeHtml(tr(labelKey))}</span>${icon}</button></th>`;
+}
+
+function modelTable(rows, period, compared) {
+  const compareMode = Boolean(appState().modelCompareMode);
+  const expanded = Boolean(appState().modelShowAllColumns);
+  const comparedKeys = new Set(compared.map(({ row }) => row.key));
+  const atLimit = comparedKeys.size >= 4;
+  const totalTokens = Math.max(1, rows.reduce((sum, row) => sum + (row.tokens || 0), 0));
+
+  return `<div class="table-scroll"><table class="data-table model-workspace-table${expanded ? ' is-expanded' : ''}"><caption class="sr-only">${escapeHtml(tr('usage.tabs.models'))}</caption><thead><tr>
+    ${compareMode ? `<th scope="col" class="col-check"><span class="sr-only">${escapeHtml(tr('analysis.compare'))}</span></th>` : ''}
+    ${sortHeader('name-asc', 'analysis.model', { direction: 'ascending', colClass: 'col-primary' })}
+    ${sortHeader('tokens-desc', 'stats.tokens')}
+    ${sortHeader('cost-desc', 'stats.cost')}
+    <th scope="col" class="col-num">${escapeHtml(tr('usage.cacheRate'))}</th>
+    ${sortHeader('output-desc', 'usage.output')}
+    ${expanded ? `${sortHeader('cache-desc', 'usage.cacheRead')}<th scope="col" class="col-num">${escapeHtml(tr('analysis.costPerMillion'))}</th><th scope="col" class="col-num">${escapeHtml(tr('analysis.clients'))}</th>` : ''}
   </tr></thead><tbody>${rows.map((row) => {
-    const selected = compare.includes(row.key);
+    const selected = comparedKeys.has(row.key);
+    const sharePct = Math.round(((row.tokens || 0) / totalTokens) * 100);
+    const barWidth = Math.max(2, Math.min(100, sharePct));
+    const color = modelColor(row.key);
     return `<tr class="model-data-row${selected ? ' is-compared' : ''}">
-      <td><input type="checkbox" data-compare-model="${escapeHtml(row.key)}" ${selected ? 'checked' : ''} aria-label="${escapeHtml(tr('analysis.compareModel', { model: row.key }))}" /></td>
-      <td>${modelTitle(row.key, { select: true })}</td>
-      <td data-label="${escapeHtml(tr('stats.tokens'))}">${formatNumber(row.tokens)}</td>
-      <td data-label="${escapeHtml(tr('stats.cost'))}">${escapeHtml(cost(row.cost, row.costEstimated))}</td>
-      <td data-label="${escapeHtml(tr('usage.output'))}">${ownMetric(activePeriod(), 'modelOutputs', row.key) ? formatNumber(row.outputTokens) : '—'}</td>
-      <td data-label="${escapeHtml(tr('usage.cacheRead'))}">${ownMetric(activePeriod(), 'modelCacheReads', row.key) ? formatNumber(row.cacheReadTokens) : '—'}</td>
-      <td data-label="${escapeHtml(tr('usage.cacheRate'))}">${rate(row.cacheHitPercent)}</td>
-      <td data-label="${escapeHtml(tr('analysis.costPerMillion'))}">${row.costPerMillion === null ? '—' : escapeHtml(cost(row.costPerMillion, row.costEstimated))}</td>
-      <td data-label="${escapeHtml(tr('analysis.clients'))}">${formatNumber(row.clients)}</td>
+      ${compareMode ? `<td class="col-check"><input type="checkbox" data-compare-model="${escapeHtml(row.key)}" ${selected ? 'checked' : ''} ${!selected && atLimit ? 'disabled' : ''} aria-label="${escapeHtml(tr('analysis.compareModel', { model: row.key }))}" /></td>` : ''}
+      <td class="col-primary"><div class="model-primary-cell">${modelTitle(row.key, { select: true, swatch: true })}<div class="model-share-track"><span style="width:${barWidth}%;background:${color}"></span></div></div></td>
+      <td class="col-num" data-label="${escapeHtml(tr('stats.tokens'))}">${formatNumber(row.tokens)}<span class="model-num-sub">${sharePct}%</span></td>
+      <td class="col-num" data-label="${escapeHtml(tr('stats.cost'))}">${escapeHtml(cost(row.cost, row.costEstimated))}</td>
+      <td class="col-num" data-label="${escapeHtml(tr('usage.cacheRate'))}">${rate(row.cacheHitPercent)}</td>
+      <td class="col-num" data-label="${escapeHtml(tr('usage.output'))}">${ownMetric(period, 'modelOutputs', row.key) ? formatNumber(row.outputTokens) : '—'}</td>
+      ${expanded ? `<td class="col-num" data-label="${escapeHtml(tr('usage.cacheRead'))}">${ownMetric(period, 'modelCacheReads', row.key) ? formatNumber(row.cacheReadTokens) : '—'}</td>
+      <td class="col-num" data-label="${escapeHtml(tr('analysis.costPerMillion'))}">${row.costPerMillion === null ? '—' : escapeHtml(cost(row.costPerMillion, row.costEstimated))}</td>
+      <td class="col-num" data-label="${escapeHtml(tr('analysis.clients'))}">${formatNumber(row.clients)}</td>` : ''}
     </tr>`;
   }).join('')}</tbody></table></div>`;
 }
 
-function renderModelTrend(comparison) {
+function renderModelTrend(comparison, modelName = '') {
   if (comparison?.available === false) return panel(tr('analysis.modelTrend'), `<p class="muted">${escapeHtml(tr('analysis.historyProjectUnavailable'))}</p>`);
   const daily = (comparison?.daily || []).slice(-30);
   if (!daily.length) return '';
   const partial = comparison.partial ? `<div class="page-notice" role="note">${escapeHtml(tr('analysis.historyPartial'))}</div>` : '';
-  return `${partial}${panel(tr('analysis.modelTrend'), renderSparkline(daily, appState().prefs.trendsMetric === 'cost' ? 'cost' : 'tokens'), tr('trends.range.days', { count: daily.length }))}`;
+  const meta = [modelName, tr('trends.range.days', { count: daily.length })].filter(Boolean).join(' · ');
+  return `${partial}${panel(tr('analysis.modelTrend'), renderSparkline(daily, appState().prefs.trendsMetric === 'cost' ? 'cost' : 'tokens'), meta)}`;
 }
 
 function renderModelDetail(period) {
   const model = String(appState().prefs.selectedModelId || '');
   const rows = modelAnalyticsRows(period);
   const row = rows.find((item) => item.key === model) || modelAnalyticsRows(activePeriod({ applyAnalysis: false })).find((item) => item.key === model);
-  if (!row) return `<button type="button" class="ghost-btn" data-close-model>← ${escapeHtml(tr('usage.tabs.models'))}</button>${emptyHtml('empty.models')}`;
+  const backBtn = `<fluent-button appearance="transparent" type="button" class="model-detail-back" data-close-model>${uiIcon('back')}<span>${escapeHtml(tr('usage.tabs.models'))}</span></fluent-button>`;
+  if (!row) return `${backBtn}${emptyHtml('empty.models')}`;
   const metrics = tokenMetricsForRow(period, 'model', model, row.tokens);
   const filters = analysisFilters(appState().prefs);
   const comparison = modelHistoryComparison(historySource(), model, filters);
@@ -99,8 +227,19 @@ function renderModelDetail(period) {
     relatedProjects.set(key, currentProject);
   }
   const compared = Array.isArray(appState().prefs.modelCompare) ? appState().prefs.modelCompare : [];
+  const notes = [
+    comparison ? tr('analysis.comparisonWindow', { days: comparison.days, previous: comparison.previousDays }) : '',
+    row.costEstimated ? tr('analysis.allocatedCost') : ''
+  ].filter(Boolean);
+
   return `<section class="model-detail-view">
-    <div class="model-detail-header"><div><button type="button" class="ghost-btn" data-close-model>← ${escapeHtml(tr('usage.tabs.models'))}</button><h2>${modelTitle(model)}</h2><p class="muted">${escapeHtml(tr('analysis.detailHint'))}</p></div><div class="page-commands"><fluent-button appearance="secondary" type="button" data-compare-model="${escapeHtml(model)}">${escapeHtml(compared.includes(model) ? tr('analysis.removeCompare') : tr('analysis.addCompare'))}</fluent-button><fluent-button appearance="transparent" type="button" data-jump-view="settings" data-jump-section="consumption" data-jump-usage-tab="pricing" data-pricing-model="${escapeHtml(model)}">${escapeHtml(tr('nav.pricing'))}</fluent-button></div></div>
+    <div class="model-detail-header">
+      <div>${backBtn}<h2>${modelTitle(model, { swatch: true })}</h2><p class="muted">${escapeHtml(tr('analysis.detailHint'))}</p></div>
+      <div class="page-commands">
+        <fluent-button appearance="secondary" type="button" data-compare-model="${escapeHtml(model)}">${uiIcon('compare')}<span>${escapeHtml(compared.includes(model) ? tr('analysis.removeCompare') : tr('analysis.addCompare'))}</span></fluent-button>
+        <fluent-button appearance="transparent" type="button" data-jump-view="settings" data-jump-section="consumption" data-jump-usage-tab="pricing" data-pricing-model="${escapeHtml(model)}">${escapeHtml(tr('nav.pricing'))}</fluent-button>
+      </div>
+    </div>
     <div class="usage-metric-strip model-detail-metrics">
       ${usageMetricCard(tr('stats.tokens'), formatNumber(row.tokens), comparison ? tr('analysis.previousPeriod', { value: percent(comparison.tokenChange) }) : '')}
       ${usageMetricCard(tr('stats.cost'), cost(row.cost, row.costEstimated), comparison ? tr('analysis.previousPeriod', { value: percent(comparison.costChange) }) : '')}
@@ -109,10 +248,9 @@ function renderModelDetail(period) {
       ${usageMetricCard(tr('analysis.costPerMillion'), row.costPerMillion === null ? '—' : cost(row.costPerMillion, row.costEstimated), tr('analysis.effectiveRate'))}
       ${usageMetricCard(tr('analysis.sessions'), formatNumber(row.sessions), tr('analysis.clientsCount', { count: row.clients }))}
     </div>
-    ${comparison ? `<div class="notice model-comparison-note">${escapeHtml(tr('analysis.comparisonWindow', { days: comparison.days, previous: comparison.previousDays }))}</div>` : ''}
-    ${row.costEstimated ? `<div class="notice model-comparison-note">${escapeHtml(tr('analysis.allocatedCost'))}</div>` : ''}
+    ${notes.length ? `<div class="notice model-comparison-note">${escapeHtml(notes.join(' · '))}</div>` : ''}
     <div class="model-detail-grid">
-      <div>${panel(tr('usage.breakdown'), renderTokenMix(metrics))}${renderModelTrend(comparison)}</div>
+      <div>${panel(tr('usage.breakdown'), renderTokenMix(metrics))}${renderModelTrend(comparison, model)}</div>
       <div>${panel(tr('analysis.clients'), clients.length ? `<div class="model-source-list">${clients.map((client) => `<button type="button" class="model-source-row" data-filter-client="${escapeHtml(client.key)}"><span>${escapeHtml(clientLabel(client.key))}</span><strong>${formatNumber(client.tokens)}</strong><span>${escapeHtml(cost(client.cost, client.costEstimated))}</span></button>`).join('')}</div>` : `<p class="muted">${escapeHtml(tr('analysis.noJointData'))}</p>`)}
       ${panel(tr('home.devices'), !deviceDistributionAvailable ? `<p class="muted">${escapeHtml(tr('analysis.deviceRangeUnavailable'))}</p>` : devices.length ? `<div class="model-source-list">${devices.map((device) => `<button type="button" class="model-source-row" data-jump-view="devices" data-jump-device="${escapeHtml(device.key)}"><span>${escapeHtml(device.name)}</span><strong>${formatNumber(device.tokens)}</strong><span>${escapeHtml(cost(device.cost, device.costEstimated))}</span></button>`).join('')}</div>` : `<p class="muted">${escapeHtml(tr('data.unavailable'))}</p>`)}</div>
     </div>
@@ -127,15 +265,21 @@ export function renderModelWorkspace(period = activePeriod()) {
   if (appState().prefs.selectedModelId) return renderModelDetail(period);
   const prefs = appState().prefs;
   const rows = modelAnalyticsRows(period, { query: prefs.modelQuery, sort: prefs.modelSort });
+  const compared = validComparedRows(rows, period);
+  const compareMode = Boolean(appState().modelCompareMode);
+  const expanded = Boolean(appState().modelShowAllColumns);
+
   const controls = `<div class="toolbar-row view-toolbar model-toolbar">
     <label class="field model-search-field"><span class="sr-only">${escapeHtml(tr('analysis.searchModels'))}</span><input id="modelSearch" data-model-search type="search" value="${escapeHtml(prefs.modelQuery || '')}" placeholder="${escapeHtml(tr('analysis.searchModels'))}" autocomplete="off" /></label>
-    <label class="field inline-field"><span>${escapeHtml(tr('analysis.sort'))}</span><fluent-dropdown data-model-sort-select><fluent-listbox>${[['tokens-desc', 'stats.tokens'], ['cost-desc', 'stats.cost'], ['output-desc', 'usage.output'], ['cache-desc', 'usage.cacheRead'], ['name-asc', 'analysis.model']].map(([value, key]) => `<fluent-option value="${value}"${prefs.modelSort === value || (!prefs.modelSort && value === 'tokens-desc') ? ' selected' : ''}>${escapeHtml(tr(key))}</fluent-option>`).join('')}</fluent-listbox></fluent-dropdown></label>
-    <fluent-button appearance="secondary" type="button" data-export-models ${rows.length ? '' : 'disabled'}>${escapeHtml(tr('analysis.exportCsv'))}</fluent-button>
-    <span class="muted tiny">${escapeHtml(tr('analysis.results', { count: rows.length }))}</span>
+    <div class="model-toolbar-actions">
+      <label class="field inline-field model-sort-mobile"><span>${escapeHtml(tr('analysis.sort'))}</span><fluent-dropdown data-model-sort-select><fluent-listbox>${[['tokens-desc', 'stats.tokens'], ['cost-desc', 'stats.cost'], ['output-desc', 'usage.output'], ['cache-desc', 'usage.cacheRead'], ['name-asc', 'analysis.model']].map(([value, key]) => `<fluent-option value="${value}"${prefs.modelSort === value || (!prefs.modelSort && value === 'tokens-desc') ? ' selected' : ''}>${escapeHtml(tr(key))}</fluent-option>`).join('')}</fluent-listbox></fluent-dropdown></label>
+      <fluent-button appearance="${compareMode ? 'primary' : 'secondary'}" type="button" data-toggle-compare-mode ${rows.length < 2 && !compareMode ? 'disabled' : ''}>${uiIcon('compare')}<span>${escapeHtml(compareMode ? tr('analysis.exitCompare') : `${tr('analysis.compareModels')}${compared.length ? ` · ${compared.length}` : ''}`)}</span></fluent-button>
+      <fluent-button appearance="transparent" type="button" data-toggle-model-columns ${rows.length ? '' : 'disabled'}>${uiIcon('columns')}<span>${escapeHtml(expanded ? tr('analysis.compactColumns') : tr('analysis.moreColumns'))}</span></fluent-button>
+      <fluent-button appearance="transparent" type="button" data-export-models ${rows.length ? '' : 'disabled'}>${uiIcon('download')}<span>${escapeHtml(tr('analysis.exportCsv'))}</span></fluent-button>
+    </div>
   </div>`;
-  const topModel = rows[0]?.key;
-  const topComparison = topModel ? modelHistoryComparison(historySource(), topModel, analysisFilters(prefs)) : null;
-  return `${controls}${rows.some((row) => row.costEstimated) ? `<div class="notice model-comparison-note">${escapeHtml(tr('analysis.allocatedCost'))}</div>` : ''}${comparisonTable(rows)}${topModel ? renderModelTrend(topComparison) : ''}${rows.length ? panel(tr('usage.tabs.models'), modelTable(rows), tr('analysis.rankingHint')) : emptyHtml('empty.models')}`;
+
+  return `${controls}${rows.some((row) => row.costEstimated) ? `<div class="notice model-comparison-note">${escapeHtml(tr('analysis.allocatedCost'))}</div>` : ''}${rows.length ? panel(tr('usage.tabs.models'), modelTable(rows, period, compared), tr('analysis.results', { count: rows.length })) : emptyHtml('empty.models')}${renderCompareBar(compared)}${renderComparisonDrawer(compared)}`;
 }
 
 export function modelRowsForExport() {

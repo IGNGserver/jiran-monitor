@@ -48,9 +48,27 @@ export function renderHome() {
     const scoped = filterPeriodByAnalysis(row.raw?.periods?.[devicePeriod] || {}, appState().prefs);
     return { ...row, value: Number(scoped.totalTokens || 0), cost: Number(scoped.costUsd || 0) };
   }).sort((a, b) => b.value - a.value).slice(0, 5);
-  const limits = limitCards(stats, appState().locale)
+  const hasMeteredWindow = (card) => (
+    Array.isArray(card.windows) && card.windows.some((w) => w.remaining != null && w.showMeter !== false)
+  );
+  const isLowQuota = (card) => hasMeteredWindow(card) && card.lowestRemaining != null && card.lowestRemaining < 20;
+  const allLimits = limitCards(stats, appState().locale);
+  const attentionLimits = allLimits.filter((card) => (
+    limitAttentionLevel(card) !== 'none' || isLowQuota(card)
+  ));
+  const hasCriticalAttention = attentionLimits.some((card) => (
+    limitAttentionLevel(card) === 'critical' || isLowQuota(card)
+  ));
+  const limits = allLimits
+    .slice()
     .sort((a, b) => {
-      const rank = (card) => card.stale ? 1 : String(card.status || '').toLowerCase() === 'ok' ? 3 : 0;
+      const rank = (card) => {
+        const level = limitAttentionLevel(card);
+        if (level === 'critical' || isLowQuota(card)) return 0;
+        if (level === 'warn' || card.stale) return 1;
+        if (hasMeteredWindow(card) && card.lowestRemaining != null && card.lowestRemaining < 50) return 2;
+        return 3;
+      };
       return rank(a) - rank(b) || String(a.name || '').localeCompare(String(b.name || ''));
     })
     .slice(0, clampHomeLimitAccountCount(appState().prefs.homeLimitAccountCount, 3));
@@ -152,11 +170,14 @@ export function renderHome() {
     : emptyHtml('empty.usage');
 
   // Limits: graphical cards with progress bars and remaining tone
+  const attentionBanner = attentionLimits.length
+    ? `<div class="home-attention-bar${hasCriticalAttention ? ' is-critical' : ''}" role="status"><span class="home-attention-bar-copy">${uiIcon('warning')}<span>${escapeHtml(tr('limits.attentionSummary', { count: attentionLimits.length }))}</span></span></div>`
+    : '';
   const limitsBody = limits.length
-    ? `<div class="home-limits-grid">${limits.map((card) => {
+    ? `${attentionBanner}<div class="home-limits-grid">${limits.map((card) => {
         const attention = limitAttentionLevel(card);
         const isAbnormal = attention !== 'none';
-        const remaining = card.lowestRemaining;
+        const remaining = hasMeteredWindow(card) ? card.lowestRemaining : null;
         const tone = isAbnormal
           ? (attention === 'critical' ? 'critical' : 'warn')
           : (remaining == null ? 'unknown' : limitRemainingTone(remaining));
@@ -201,7 +222,12 @@ export function renderHome() {
         <div class="home-pill"><span class="home-pill-label">${tr('home.peakDay')}:</span><span class="home-pill-val">${formatCompact(summary?.peakDayTokens || 0)}</span></div>
         ${activeTime > 0 ? `<div class="home-pill"><span class="home-pill-label">${tr('home.activeTime')}:</span><span class="home-pill-val">${formatDuration(activeTime)}</span></div>` : ''}`}
       </div>
-      ${viewAllAction('trends')}
+      <div class="home-sparkline-controls">
+        <fluent-radio-group class="seg" name="activeDaysWindow" data-selection="activeDaysWindow" value="${activeDaysWindow}" orientation="horizontal" aria-label="${tr('home.activeDaysWindow')}">
+          ${segButtons([['all', tr('home.activeDaysWindow.all')], ['year', tr('home.activeDaysWindow.year')]], activeDaysWindow, 'active-days-window')}
+        </fluent-radio-group>
+        ${viewAllAction('trends')}
+      </div>
     </div>
   ` : '';
 
@@ -225,16 +251,13 @@ export function renderHome() {
         <fluent-radio-group class="seg" name="heatmapMetric" data-selection="heatmapMetric" value="${heatMetric}" orientation="horizontal" aria-label="${tr('home.heatmapMetric')}">
           ${segButtons([['tokens', tr('stats.tokens')], ['cost', tr('stats.cost')]], heatMetric, 'heatmap-metric')}
         </fluent-radio-group>
-        <fluent-radio-group class="seg" name="activeDaysWindow" data-selection="activeDaysWindow" value="${activeDaysWindow}" orientation="horizontal" aria-label="${tr('home.activeDaysWindow')}">
-          ${segButtons([['all', tr('home.activeDaysWindow.all')], ['year', tr('home.activeDaysWindow.year')]], activeDaysWindow, 'active-days-window')}
-        </fluent-radio-group>
       </div>
       ${renderHeatmap(heatDaily, heatMetric)}
     `
     : emptyHtml('empty.history');
 
   return `
-    ${renderAnalysisScopeBar()}
+    ${renderAnalysisScopeBar({ compact: true, hideWhenIdle: true, showTrigger: false })}
     ${completeness}
     ${renderHistoryScopeNotice()}
     <div class="overview-workspace">

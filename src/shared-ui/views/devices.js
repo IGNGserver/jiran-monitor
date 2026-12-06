@@ -25,6 +25,13 @@ const emptyHtml = (key) => viewHelper('emptyHtml')(key);
 const viewStats = (...args) => viewHelper('viewStats')(...args);
 const renderTokenMix = (...args) => viewHelper('renderTokenMix')(...args);
 const shareBarHtml = (...args) => viewHelper('shareBarHtml')(...args);
+const uiIcon = (name) => {
+  try {
+    return viewHelper('uiIcon')(name);
+  } catch {
+    return '';
+  }
+};
 
 
 
@@ -79,8 +86,13 @@ export function renderDevices() {
   const customRangeNotice = appState().customPeriod
     ? `<div class="notice" role="status">${escapeHtml(tr('devices.customRangeNotice'))}</div>`
     : '';
+  const activeDeviceFilter = String(appState().prefs.deviceFilter || '').trim();
+  const deviceFilterNotice = activeDeviceFilter
+    ? `<div class="notice devices-filter-notice" role="status"><span>${escapeHtml(tr('devices.filteredNotice', { device: selected.name || activeDeviceFilter }))}</span><fluent-button appearance="transparent" type="button" data-clear-device-filter>${escapeHtml(tr('devices.showAllDevices'))}</fluent-button></div>`
+    : '';
 
   return `
+    ${deviceFilterNotice}
     ${customRangeNotice}
     ${fleetSummary}
     <div class="grid-2 devices-layout">
@@ -91,7 +103,7 @@ export function renderDevices() {
             const lastSeen = formatRelative(row.updatedAt, appState().locale);
             const platform = row.platformDisplay || devicePlatformLabel(row.platform, row.osName, row.osVersion);
     const actions = appState().authorization?.authenticated === true
-              ? `<details class="row-action-menu"><summary aria-label="${escapeHtml(tr('actions.more'))}" data-management-focus="device-${escapeHtml(row.key)}">•••</summary><div class="row-action-popover"><fluent-button appearance="transparent" type="button" data-rename-device="${escapeHtml(row.key)}">${tr('devices.rename')}</fluent-button><fluent-button appearance="transparent" type="button" class="danger-btn" data-delete-device="${escapeHtml(row.key)}">${tr('devices.delete')}</fluent-button></div></details>`
+              ? `<details class="row-action-menu"><summary aria-label="${escapeHtml(tr('actions.more'))}" data-management-focus="device-${escapeHtml(row.key)}">${uiIcon('moreHorizontal')}</summary><div class="row-action-popover"><fluent-button appearance="transparent" type="button" data-rename-device="${escapeHtml(row.key)}">${tr('devices.rename')}</fluent-button><fluent-button appearance="transparent" type="button" class="danger-btn" data-delete-device="${escapeHtml(row.key)}">${tr('devices.delete')}</fluent-button></div></details>`
               : '';
             return `<article class="device-list-row${row.key === selected.key ? ' selected' : ''}" role="listitem">
               <button type="button" class="device-row-select" data-select-device="${escapeHtml(row.key)}" aria-current="${row.key === selected.key ? 'true' : 'false'}" title="${escapeHtml(row.name)}">

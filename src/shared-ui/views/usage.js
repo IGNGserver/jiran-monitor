@@ -20,7 +20,7 @@ import {
 } from '../core/data.js';
 import { tr, escapeHtml, appState, toolIconHtml, viewHelper } from '../core/viewContext.js';
 import { renderListView, usageMetricCard } from './rows.js';
-import { renderAnalysisScopeBar } from './analysis.js';
+import { renderAnalysisScopeBar, renderAnalysisFilterTrigger } from './analysis.js';
 import { renderModelWorkspace } from './models.js';
 
 const panel = (...args) => viewHelper('panel')(...args);
@@ -95,8 +95,8 @@ export function renderUsageMetricStrip(period) {
   const cacheRate = !componentsAvailable || metrics.cacheHitPercent == null ? '—' : `${Math.round(metrics.cacheHitPercent)}%`;
   return `<div class="usage-metric-strip">
     ${usageMetricCard(tr('stats.tokens'), formatNumber(metrics.totalTokens), `${counts.tools} ${tr('usage.tabs.tools').toLowerCase()} · ${counts.models} ${tr('usage.tabs.models').toLowerCase()}`)}
-    ${usageMetricCard(tr('usage.input'), componentsAvailable ? formatNumber(metrics.inputTokens) : '—', componentsAvailable ? `${formatNumber(metrics.uncachedInputTokens)} ${tr('usage.uncached').toLowerCase()}` : tr('data.unavailable'))}
-    ${usageMetricCard(tr('usage.output'), componentsAvailable ? formatNumber(metrics.outputTokens) : '—')}
+    ${usageMetricCard(tr('stats.cost'), formatCost(period.costUsd || 0, appState().prefs.currency))}
+    ${usageMetricCard(tr('usage.output'), componentsAvailable ? formatNumber(metrics.outputTokens) : '—', componentsAvailable ? `${formatNumber(metrics.inputTokens)} ${tr('usage.input').toLowerCase()}` : tr('data.unavailable'))}
     ${usageMetricCard(tr('usage.cacheRate'), cacheRate, componentsAvailable ? `${formatNumber(metrics.cacheReadTokens)} ${tr('usage.cacheRead').toLowerCase()}` : tr('data.unavailable'))}
   </div>`;
 }
@@ -179,9 +179,20 @@ export function renderUsageProjects(period) {
 function renderSessionDetail(sessionData, key, period) {
   const row = sessionData.rows.find((item) => item.key === key)
     || (period?.sessions?.[key] ? sessionRows({ ...period, sessions: { [key]: period.sessions[key] } }).rows[0] : null);
-  if (!row) return `<button type="button" class="ghost-btn" data-close-session>← ${escapeHtml(tr('usage.tabs.sessions'))}</button>${emptyHtml('empty.sessions')}`;
+  const backBtn = `<fluent-button appearance="transparent" type="button" class="model-detail-back" data-close-session>${uiIcon('back')}<span>${escapeHtml(tr('usage.tabs.sessions'))}</span></fluent-button>`;
+  if (!row) return `${backBtn}${emptyHtml('empty.sessions')}`;
   const models = mapRows(row.raw?.models || {}, row.raw?.modelCosts || {}, { kind: 'model' });
-  return `<section class="session-detail-view"><button type="button" class="ghost-btn" data-close-session>← ${escapeHtml(tr('usage.tabs.sessions'))}</button><div class="session-detail-heading"><h2>${escapeHtml(row.name)}</h2><span class="muted">${escapeHtml(row.key)}</span></div>${renderUsageMetricRows([row], { kind: 'session', showIcon: true })}<div class="session-facts"><span>${escapeHtml(tr('analysis.client'))}: <strong>${escapeHtml(clientLabel(row.client))}</strong></span><span>${escapeHtml(tr('analysis.project'))}: <strong>${escapeHtml(row.raw?.projectLabel || row.raw?.project || '—')}</strong></span><span>${escapeHtml(tr('analysis.recent'))}: <strong>${escapeHtml(formatRelative(row.lastUsedAt, appState().locale))}</strong></span></div>${panel(tr('usage.tabs.models'), renderUsageMetricRows(models, { kind: 'model' }))}</section>`;
+  const cacheRate = row.metrics?.cacheHitPercent != null ? `${Math.round(row.metrics.cacheHitPercent)}%` : '—';
+  const summaryStrip = `<div class="usage-metric-strip">
+    ${usageMetricCard(tr('stats.tokens'), formatNumber(row.value))}
+    ${usageMetricCard(tr('stats.cost'), formatCost(row.cost, appState().prefs.currency))}
+    ${usageMetricCard(tr('usage.output'), row.metrics ? formatNumber(row.metrics.outputTokens || 0) : '—')}
+    ${usageMetricCard(tr('usage.cacheRate'), cacheRate)}
+  </div>`;
+  const breakdownPanel = row.metrics && row.metrics.totalTokens > 0
+    ? panel(tr('usage.breakdown'), renderTokenMix(row.metrics))
+    : '';
+  return `<section class="session-detail-view">${backBtn}<div class="session-detail-heading"><h2>${escapeHtml(row.name)}</h2><span class="muted">${escapeHtml(row.key)}</span></div>${summaryStrip}<div class="session-facts"><span>${escapeHtml(tr('analysis.client'))}: <strong>${escapeHtml(clientLabel(row.client))}</strong></span><span>${escapeHtml(tr('analysis.project'))}: <strong>${escapeHtml(row.raw?.projectLabel || row.raw?.project || '—')}</strong></span><span>${escapeHtml(tr('analysis.recent'))}: <strong>${escapeHtml(formatRelative(row.lastUsedAt, appState().locale))}</strong></span></div>${breakdownPanel}${panel(tr('usage.tabs.models'), renderUsageMetricRows(models, { kind: 'model' }))}</section>`;
 }
 
 export function renderUsageSessions(period) {
@@ -226,5 +237,5 @@ export function renderUsage() {
       : tab === 'projects'
         ? renderUsageProjects(period)
         : renderUsageSessions(period);
-  return `${renderAnalysisScopeBar()}<section class="page-intro usage-page-intro">${renderUsageSubnav()}</section><section class="usage-tabpanel" id="usage-tabpanel" role="tabpanel" aria-labelledby="usage-tab-${tab}" tabindex="0">${renderHistoryScopeNotice()}${renderUsageMetricStrip(period)}${body}</section>`;
+  return `<header class="usage-header-bar">${renderUsageSubnav()}${renderAnalysisFilterTrigger()}</header>${renderAnalysisScopeBar({ compact: true, hideWhenIdle: true, showTrigger: false })}<section class="usage-tabpanel" id="usage-tabpanel" role="tabpanel" aria-labelledby="usage-tab-${tab}" tabindex="0">${renderHistoryScopeNotice()}${renderUsageMetricStrip(period)}${body}</section>`;
 }

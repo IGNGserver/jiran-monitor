@@ -1,0 +1,371 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { configureViewContext } = require('../../src/shared-ui/core/viewContext.js');
+const { renderModelWorkspace } = require('../../src/shared-ui/views/models.js');
+const { renderAnalysisScopeBar, renderAnalysisFilterTrigger } = require('../../src/shared-ui/views/analysis.js');
+const { renderHome } = require('../../src/shared-ui/views/home.js');
+const { renderUsage, renderUsageSessions } = require('../../src/shared-ui/views/usage.js');
+const { renderTrends, renderStackedBars } = require('../../src/shared-ui/views/trends.js');
+const { renderLimits } = require('../../src/shared-ui/views/limits.js');
+const { renderDevices } = require('../../src/shared-ui/views/devices.js');
+const { renderAccounts } = require('../../src/shared-ui/views/accounts.js');
+
+const REPO_ROOT = path.join(__dirname, '..', '..');
+
+const escapeHtml = (value) => String(value ?? '')
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;');
+
+const tr = (key, params = {}) => Object.entries(params).reduce(
+  (text, [name, value]) => text.replaceAll(`{${name}}`, String(value)),
+  key
+);
+
+function samplePeriod() {
+  return {
+    totalTokens: 1000,
+    costUsd: 12.5,
+    inputTokens: 600,
+    outputTokens: 200,
+    cacheReadTokens: 150,
+    cacheWriteTokens: 50,
+    clients: { claude: 700, codex: 300 },
+    clientCosts: { claude: 8.5, codex: 4.0 },
+    models: { 'claude-sonnet': 500, 'gpt-5': 300, 'gemini-2.5': 120, 'deepseek-r1': 50, 'qwen-3': 30 },
+    modelCosts: { 'claude-sonnet': 6, 'gpt-5': 4, 'gemini-2.5': 1.5, 'deepseek-r1': 0.7, 'qwen-3': 0.3 },
+    modelOutputs: { 'claude-sonnet': 100, 'gpt-5': 60, 'gemini-2.5': 25, 'deepseek-r1': 10, 'qwen-3': 5 },
+    modelCacheReads: { 'claude-sonnet': 120, 'gpt-5': 20, 'gemini-2.5': 10, 'deepseek-r1': 0, 'qwen-3': 0 },
+    modelCacheWrites: { 'claude-sonnet': 30, 'gpt-5': 15, 'gemini-2.5': 5, 'deepseek-r1': 0, 'qwen-3': 0 },
+    clientModels: { claude: { 'claude-sonnet': 500, 'gemini-2.5': 120, 'deepseek-r1': 50, 'qwen-3': 30 }, codex: { 'gpt-5': 300 } },
+    clientModelCosts: { claude: { 'claude-sonnet': 6, 'gemini-2.5': 1.5, 'deepseek-r1': 0.7, 'qwen-3': 0.3 }, codex: { 'gpt-5': 4 } },
+    projects: { p1: { label: 'Jiran', totalTokens: 1000, costUsd: 12.5 } },
+    sessions: {
+      'dev1:claude:s1': {
+        sessionId: 's1',
+        deviceId: 'dev1',
+        client: 'claude',
+        projectLabel: 'Jiran',
+        totalTokens: 500,
+        costUsd: 6,
+        inputTokens: 300,
+        outputTokens: 100,
+        cacheReadTokens: 80,
+        cacheWriteTokens: 20,
+        models: { 'claude-sonnet': 500 },
+        modelCosts: { 'claude-sonnet': 6 },
+        lastUsedAt: '2026-12-06T10:00:00.000Z'
+      }
+    }
+  };
+}
+
+function sampleHistory() {
+  return {
+    summary: { activeDays: 14, currentStreak: 5, peakDayTokens: 2400, activeTimeMs: 3600000 },
+    daily: [
+      {
+        date: '2026-12-05',
+        tokens: 800,
+        cost: 8,
+        activeTimeMs: 1800000,
+        perClient: { claude: { tokens: 500, cost: 5 }, codex: { tokens: 300, cost: 3 } },
+        perModel: {
+          m1: { tokens: 200, cost: 2 }, m2: { tokens: 150, cost: 1.5 }, m3: { tokens: 120, cost: 1.2 },
+          m4: { tokens: 100, cost: 1 }, m5: { tokens: 80, cost: 0.8 }, m6: { tokens: 60, cost: 0.6 },
+          m7: { tokens: 40, cost: 0.4 }, m8: { tokens: 30, cost: 0.3 }, m9: { tokens: 20, cost: 0.2 }
+        }
+      },
+      {
+        date: '2026-12-06',
+        tokens: 1200,
+        cost: 12,
+        activeTimeMs: 2400000,
+        perClient: { claude: { tokens: 700, cost: 7 }, opencode: { tokens: 500, cost: 5 } },
+        perModel: {
+          m1: { tokens: 400, cost: 4 }, m2: { tokens: 300, cost: 3 }, m3: { tokens: 200, cost: 2 },
+          m4: { tokens: 100, cost: 1 }, m5: { tokens: 60, cost: 0.6 }, m6: { tokens: 50, cost: 0.5 },
+          m7: { tokens: 40, cost: 0.4 }, m8: { tokens: 30, cost: 0.3 }, m9: { tokens: 20, cost: 0.2 }
+        }
+      }
+    ]
+  };
+}
+
+function sampleStats(period = samplePeriod()) {
+  return {
+    devices: [
+      {
+        deviceId: 'dev1',
+        hostname: 'workstation',
+        platform: 'linux',
+        updatedAt: '2026-12-06T11:00:00.000Z',
+        receivedAt: '2026-12-06T11:00:00.000Z',
+        stale: false,
+        periods: { today: period, month: period, allTime: period }
+      }
+    ],
+    limits: {
+      providers: [
+        {
+          id: 'acc-healthy',
+          provider: 'claude',
+          accountLabel: 'Claude Pro',
+          status: 'ok',
+          stale: false,
+          updatedAt: '2026-12-06T11:00:00.000Z',
+          windows: [{ kind: 'session', remainingPercent: 82 }]
+        },
+        {
+          id: 'acc-low',
+          provider: 'codex',
+          accountLabel: 'Codex Work',
+          status: 'ok',
+          stale: false,
+          updatedAt: '2026-12-06T11:00:00.000Z',
+          windows: [{ kind: 'session', remainingPercent: 12 }]
+        },
+        {
+          id: 'acc-err',
+          provider: 'deepseek',
+          accountLabel: 'DeepSeek API',
+          status: 'unauthorized',
+          stale: false,
+          updatedAt: '2026-12-06T11:00:00.000Z',
+          windows: []
+        }
+      ]
+    },
+    periods: { today: period, month: period, allTime: period }
+  };
+}
+
+function setupContext(overrides = {}) {
+  const period = overrides.period || samplePeriod();
+  const stats = overrides.stats || sampleStats(period);
+  const history = overrides.history === undefined ? sampleHistory() : overrides.history;
+  const state = {
+    locale: 'en',
+    stats,
+    history,
+    historyDeviceId: '',
+    historyLoading: false,
+    historyError: null,
+    customPeriod: null,
+    analysisFilterOpen: false,
+    modelCompareMode: false,
+    modelCompareDrawerOpen: false,
+    modelShowAllColumns: false,
+    trendsIsolatedSeries: '',
+    limitProvider: '',
+    limitsRefreshing: false,
+    authorization: { authenticated: true, capabilities: { hubAccounts: true, desktopSettings: false } },
+    accounts: [
+      { id: 'a1', provider: 'deepseek', name: 'DS', status: 'error', enabled: true, lastErrorMessage: 'Invalid key' }
+    ],
+    accountsLoading: false,
+    accountsError: null,
+    accountsSaving: false,
+    accountDrawerOpen: false,
+    accountEditId: '',
+    prefs: {
+      period: 'today',
+      usageTab: 'models',
+      limitTab: 'limits',
+      currency: 'USD',
+      deviceFilter: '',
+      analysisClient: '',
+      analysisModel: '',
+      analysisProject: '',
+      savedAnalysisViews: [],
+      modelQuery: '',
+      modelSort: 'tokens-desc',
+      modelCompare: [],
+      selectedModelId: '',
+      selectedSessionId: '',
+      trendsRange: '30',
+      trendsMetric: 'tokens',
+      trendsStack: 'model',
+      heatmapMetric: 'cost',
+      activeDaysWindow: 'all',
+      homeLimitAccountCount: 3,
+      ...(overrides.prefs || {})
+    },
+    ...overrides.state
+  };
+
+  configureViewContext({
+    state,
+    tr,
+    escapeHtml,
+    toolIconHtml: (id) => `<span class="icon-${escapeHtml(id)}"></span>`,
+    activePeriod: () => period,
+    viewStats: () => stats,
+    panel: (title, body, meta = '', action = '') => `<section class="panel"><h2>${title}</h2>${meta}${action}${body}</section>`,
+    emptyHtml: (key) => `<div class="empty">${key}</div>`,
+    loadingHtml: () => '<div class="loading"></div>',
+    managementError: () => '<div class="error"></div>',
+    renderTokenMix: () => '<div class="token-mix"></div>',
+    shareBarHtml: () => '<div class="share-bars"></div>',
+    renderListView: () => '<div class="list-empty"></div>',
+    renderCompletenessNotice: () => '',
+    renderHistoryScopeNotice: () => '',
+    toolRows: () => [{ key: 'claude', name: 'Claude', value: 700, cost: 8.5, color: 'var(--chart-series-1)' }],
+    usageMetricCard: (label, value, sub = '', tone = '') => `<div class="usage-metric-card ${tone}"><span>${label}</span><strong>${value}</strong><span>${sub}</span></div>`,
+    formatDuration: (ms) => `${Math.round(ms / 60000)}m`,
+    trendValue: (entry, metric) => Number(metric === 'cost' ? entry?.cost : metric === 'activeTime' ? entry?.activeTimeMs : entry?.tokens) || 0,
+    formatTrendValue: (val, metric) => metric === 'cost' ? `$${val}` : String(val),
+    uiIcon: (name) => `<svg data-icon="${name}"></svg>`,
+    segButtons: (items, current, prefix) => items.map(([val, label]) => `<fluent-radio data-${prefix}="${val}" value="${val}"${val === current ? ' checked' : ''}>${label}</fluent-radio>`).join('')
+  });
+  return { state, period, stats };
+}
+
+test('model workspace defaults to compact 5 columns without checkboxes or ghost chart, and reveals compare drawer on demand', () => {
+  const { state, period } = setupContext();
+
+  const compactHtml = renderModelWorkspace(period);
+  assert.doesNotMatch(compactHtml, /type="checkbox" data-compare-model/, 'checkboxes hidden until compare mode is enabled');
+  assert.doesNotMatch(compactHtml, /analysis\.modelTrend/, 'ghost top-1 model trend removed from list view');
+  assert.doesNotMatch(compactHtml, /analysis\.costPerMillion/, 'secondary detail columns hidden by default');
+  assert.match(compactHtml, /data-toggle-compare-mode/);
+  assert.match(compactHtml, /data-toggle-model-columns/);
+  assert.doesNotMatch(compactHtml, /model-compare-bar/);
+
+  state.modelShowAllColumns = true;
+  const expandedHtml = renderModelWorkspace(period);
+  assert.match(expandedHtml, /analysis\.costPerMillion/);
+  assert.match(expandedHtml, /usage\.cacheRead/);
+  assert.match(expandedHtml, /analysis\.clients/);
+
+  state.modelCompareMode = true;
+  state.prefs.modelCompare = ['claude-sonnet', 'gpt-5', 'gemini-2.5', 'deepseek-r1'];
+  const compareModeHtml = renderModelWorkspace(period);
+  assert.match(compareModeHtml, /type="checkbox" data-compare-model="claude-sonnet" checked/);
+  assert.match(compareModeHtml, /data-compare-model="qwen-3"\s+disabled/, '5th model checkbox disabled at 4-model cap');
+  assert.match(compareModeHtml, /class="model-compare-bar"/);
+  assert.match(compareModeHtml, /data-open-compare-drawer/);
+
+  state.modelCompareDrawerOpen = true;
+  const drawerHtml = renderModelWorkspace(period);
+  assert.match(drawerHtml, /data-management-drawer="compare"/);
+  assert.match(drawerHtml, /class="data-table model-compare-table"/);
+  assert.match(drawerHtml, /class="col-num is-best"/);
+
+  state.prefs.selectedModelId = 'claude-sonnet';
+  const detailHtml = renderModelWorkspace(period);
+  assert.match(detailHtml, /<fluent-button[^>]*class="model-detail-back" data-close-model/);
+  assert.doesNotMatch(detailHtml, /<button[^>]*class="ghost-btn"/);
+  assert.match(detailHtml, /analysis\.modelTrend/, 'model detail still renders its own 30-day trend');
+});
+
+test('analysis scope bar hides when idle and derives Trends options from historyDailyRows without project filter', () => {
+  const { state } = setupContext();
+  assert.equal(renderAnalysisScopeBar({ compact: true, hideWhenIdle: true, showTrigger: false }), '');
+  assert.match(renderAnalysisFilterTrigger({ includeProject: false }), /data-analysis-toggle/);
+
+  state.analysisFilterOpen = true;
+  const trendsScopeHtml = renderAnalysisScopeBar({
+    compact: true,
+    hideWhenIdle: true,
+    showTrigger: false,
+    includeProject: false,
+    historyDailyRows: sampleHistory().daily
+  });
+  assert.match(trendsScopeHtml, /analysis-filter-grid cols-2/);
+  assert.doesNotMatch(trendsScopeHtml, /data-analysis-filter="project"/);
+  assert.match(trendsScopeHtml, /value="opencode"/, 'client list comes from trends history rows');
+  assert.match(trendsScopeHtml, /value="m9"/, 'model list comes from trends history rows');
+  assert.match(trendsScopeHtml, /analysis\.trendsScopeHint/);
+});
+
+test('overview hides idle filter bar, places activeDaysWindow in sparkline header, and surfaces critical quota bar', () => {
+  setupContext();
+  const html = renderHome();
+  assert.doesNotMatch(html, /class="analysis-scope/, 'overview omits idle filter box');
+  assert.match(html, /class="home-sparkline-controls"[\s\S]*name="activeDaysWindow"/);
+  assert.match(html, /class="home-attention-bar is-critical"/);
+  assert.match(html, /limits\.attentionSummary/);
+});
+
+test('usage view merges tabs + filter trigger, shows Cost as 2nd KPI, and session detail avoids recursive open button', () => {
+  const { state } = setupContext({ prefs: { usageTab: 'tools' } });
+  const usageHtml = renderUsage();
+  assert.match(usageHtml, /<header class="usage-header-bar">/);
+  assert.match(usageHtml, /data-analysis-toggle/);
+  assert.doesNotMatch(usageHtml, /class="analysis-scope/);
+  assert.ok(usageHtml.indexOf('stats.cost') > -1 && usageHtml.indexOf('stats.cost') < usageHtml.indexOf('usage.output'));
+
+  state.prefs.selectedSessionId = 'dev1:claude:s1';
+  const sessionDetail = renderUsageSessions(samplePeriod());
+  assert.match(sessionDetail, /<fluent-button[^>]*class="model-detail-back" data-close-session/);
+  assert.doesNotMatch(sessionDetail, /<button[^>]*class="ghost-btn"/);
+  assert.doesNotMatch(sessionDetail, /data-select-session="dev1:claude:s1"/, 'no recursive open-session button inside detail view');
+});
+
+test('trends places toolbar above summary, assigns 8 distinct colors + neutral other, and supports series isolation', () => {
+  const { state } = setupContext();
+  const html = renderTrends();
+  assert.ok(html.indexOf('class="trends-toolbar"') < html.indexOf('trend-summary'), 'controls appear before the summary they control');
+  assert.match(html, /var\(--chart-series-8\)/);
+  assert.match(html, /var\(--chart-series-other\)/);
+  assert.match(html, /data-isolate-series="m1"/);
+
+  state.trendsIsolatedSeries = 'm1';
+  const isolatedHtml = renderStackedBars(sampleHistory().daily, 'model', 'tokens');
+  assert.match(isolatedHtml, /class="trend-rank-row is-isolated" data-isolate-series="m1"/);
+  assert.match(isolatedHtml, /class="trend-rank-row is-dimmed" data-isolate-series="m2"/);
+  assert.match(isolatedHtml, /class="bar-seg chart-hit is-dimmed"/);
+  assert.match(isolatedHtml, /data-clear-isolate-series/);
+});
+
+test('limits promotes critical/error accounts into an attention section without duplicating them and cleans up /status', () => {
+  const { state } = setupContext();
+  const html = renderLimits();
+  assert.match(html, /class="panel limits-attention-panel is-critical"/);
+  assert.match(html, /limits\.attentionSection/);
+  // Codex Work (<20%) and DeepSeek API (unauthorized) appear once in attention panel, not repeated in provider groups.
+  assert.equal((html.match(/Codex Work/g) || []).length, 1);
+  assert.equal((html.match(/DeepSeek API/g) || []).length, 1);
+  assert.equal((html.match(/Claude Pro/g) || []).length, 1);
+
+  state.prefs.limitTab = 'health';
+  const statusHtml = renderLimits();
+  assert.match(statusHtml, /nav\.status/);
+  assert.doesNotMatch(statusHtml, /class="provider-limit-groups"/, 'health route does not duplicate provider limit groups');
+});
+
+test('devices, accounts, CSS tokens, HTML shell, and app.js interactive guards are aligned with Fluent 2', () => {
+  setupContext({ prefs: { deviceFilter: 'dev1' } });
+  const devicesHtml = renderDevices();
+  assert.doesNotMatch(devicesHtml, /•••/);
+  assert.match(devicesHtml, /data-icon="moreHorizontal"/);
+  assert.match(devicesHtml, /class="notice devices-filter-notice"/);
+  assert.match(devicesHtml, /data-clear-device-filter/);
+
+  const accountsHtml = renderAccounts();
+  assert.doesNotMatch(accountsHtml, /•••/);
+  assert.doesNotMatch(accountsHtml, /#e06c75/);
+  assert.match(accountsHtml, /var\(--bad\)/);
+
+  const css = fs.readFileSync(path.join(REPO_ROOT, 'src/shared-ui/styles/app.css'), 'utf8');
+  assert.match(css, /\.limit-window \.meter\.meter-critical/);
+  assert.doesNotMatch(css, /var\(--ok\)/);
+  assert.doesNotMatch(css, /#e5a50a/);
+  assert.doesNotMatch(css, /#e06c75/);
+  assert.match(css, /\.settings-form \.drawer-actions\s*\{[^}]*bottom:\s*0;/);
+
+  const html = fs.readFileSync(path.join(REPO_ROOT, 'src/hub/web/index.html'), 'utf8');
+  assert.doesNotMatch(html, /<button[^>]*data-pwa-/);
+
+  const appSource = fs.readFileSync(path.join(REPO_ROOT, 'src/shared-ui/app.js'), 'utf8');
+  assert.match(appSource, /state\.searchComposing/);
+  assert.match(appSource, /compositionstart/);
+  assert.match(appSource, /row-action-menu\[open\]/);
+  assert.match(appSource, /open-up/);
+});
