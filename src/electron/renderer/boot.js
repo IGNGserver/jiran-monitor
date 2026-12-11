@@ -38,6 +38,44 @@ function applyWindowSurfaceClass(surface) {
   body.dataset.windowSurface = valid;
 }
 
+function observeLiquidGlassSidebar() {
+  const body = document.body;
+  if (!body.classList.contains('is-mac')) return () => {};
+  const sidebar = document.getElementById('navigationPane');
+  const compact = window.matchMedia('(max-width: 860px)');
+  const opaque = window.matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)');
+  let lastLayout;
+  let revision = 0;
+
+  function reportLayout() {
+    const liquid = body.dataset.windowSurface === 'liquid-glass';
+    let bounds = null;
+    if (liquid && !compact.matches && !opaque.matches) {
+      const { x, y, width, height } = sidebar.getBoundingClientRect();
+      const radius = Number.parseFloat(getComputedStyle(sidebar).borderTopLeftRadius);
+      bounds = { x, y, width, height, radius };
+    } else {
+      body.removeAttribute('data-native-glass-sidebar');
+    }
+
+    const layout = JSON.stringify(bounds);
+    if (layout === lastLayout) return;
+    const request = ++revision;
+    lastLayout = layout;
+    if (!liquid) return;
+    bridge.setLiquidGlassSidebar(bounds).then((attached) => {
+      if (request === revision) body.toggleAttribute('data-native-glass-sidebar', attached);
+    }).catch(() => {
+      if (request === revision) body.removeAttribute('data-native-glass-sidebar');
+    });
+  }
+
+  new ResizeObserver(reportLayout).observe(sidebar);
+  compact.addEventListener('change', reportLayout);
+  opaque.addEventListener('change', reportLayout);
+  return reportLayout;
+}
+
 try {
   const urlParams = new URLSearchParams(window.location.search);
   const initialPlatform = urlParams.get('platform');
@@ -58,9 +96,12 @@ try {
   // unavailable during an early packaged launch.
 }
 
+const reportGlassLayout = observeLiquidGlassSidebar();
+reportGlassLayout();
 bridge.onSettingsPush?.((settings) => {
   if (settings?.effectiveWindowSurface) {
     applyWindowSurfaceClass(settings.effectiveWindowSurface);
+    reportGlassLayout();
   }
 });
 

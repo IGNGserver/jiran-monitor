@@ -12,6 +12,8 @@ const {
   clearMacosMinimizeBacking
 } = require('../../src/electron/macosGlassNative');
 
+const SIDEBAR = { x: 8, y: 10, width: 224, height: 352, radius: 20 };
+
 function createMockObjcHarness(options = {}) {
   const NATIVE_VIEW = 0x1001n;
   const NATIVE_WINDOW = 0x2001n;
@@ -145,6 +147,7 @@ function createMockObjcHarness(options = {}) {
             }
             if (name === 'window' && recv === NATIVE_VIEW) return NATIVE_WINDOW;
             if (name === 'contentView' && recv === NATIVE_WINDOW) return CONTENT_VIEW;
+            if (name === 'isFlipped' && recv === CONTENT_VIEW) return options.flipped === true;
             if (name === 'vibrantView' && recv === NATIVE_WINDOW) return hasVibrantView ? VIBRANT_VIEW : 0n;
             if (name === 'subviews' && recv === CONTENT_VIEW) return 0x3100n;
             if (name === 'count' && recv === 0x3100n) return 0n;
@@ -295,13 +298,13 @@ function createMockObjcHarness(options = {}) {
   };
 }
 
-test('liquid glass bridge configures regular style, transparent window backing, nil relativeTo, and window corner radius', () => {
-  const harness = createMockObjcHarness({ windowCornerRadius: 16 });
+test('liquid glass is limited to the zoomed sidebar beneath the renderer', () => {
+  const harness = createMockObjcHarness();
   const api = createMacosGlassApi(harness.koffi);
-  const win = harness.makeWindow({ fullScreen: false });
+  const win = harness.makeWindow();
 
   assert.equal(api.supported, true);
-  assert.equal(applyMacosGlass(win, 'liquid-glass', { platform: 'darwin', api }), true);
+  assert.equal(applyMacosGlass(win, 'liquid-glass', { platform: 'darwin', api, sidebar: SIDEBAR, zoomFactor: 1.5 }), true);
 
   const call = (name) => harness.calls.find(([entry]) => entry === name);
   const { CONTENT_VIEW, GLASS_VIEW, NATIVE_WINDOW, CLEAR_COLOR } = harness.constants;
@@ -316,29 +319,31 @@ test('liquid glass bridge configures regular style, transparent window backing, 
     0
   ]);
   assert.deepEqual(call('setStyle:'), ['setStyle:', GLASS_VIEW, 0]);
-  assert.deepEqual(call('setCornerRadius:'), ['setCornerRadius:', GLASS_VIEW, 16]);
-  assert.equal(call('setEffectIsInteractive:'), undefined, 'must not call removed UIGlassEffect selector');
+  assert.deepEqual(call('setFrame:'), ['setFrame:', GLASS_VIEW, {
+    origin: { x: 12, y: 197 }, size: { width: 336, height: 528 }
+  }]);
+  assert.deepEqual(call('setCornerRadius:'), ['setCornerRadius:', GLASS_VIEW, 30]);
+  assert.deepEqual(call('setAutoresizingMask:'), ['setAutoresizingMask:', GLASS_VIEW, 1n << 4n]);
 });
 
-test('liquid glass zeroes cornerRadius in fullscreen and cleans up safely when window closes without redundant listeners', () => {
-  const harness = createMockObjcHarness({ windowCornerRadius: 18 });
+test('the sidebar keeps its rounded shape on resize and reuses its native view', () => {
+  const harness = createMockObjcHarness({ flipped: true });
   const api = createMacosGlassApi(harness.koffi);
-  let fullScreen = true;
   const win = harness.makeWindow();
-  win.isFullScreen = () => fullScreen;
+  const options = { platform: 'darwin', api, sidebar: SIDEBAR };
+  const { GLASS_VIEW } = harness.constants;
 
-  assert.equal(applyMacosGlass(win, 'liquid-glass', { platform: 'darwin', api }), true);
-  let cornerCalls = harness.calls.filter(([name]) => name === 'setCornerRadius:');
-  assert.equal(cornerCalls.at(-1)[2], 0, 'fullscreen removes rounded mask on glass view');
-
-  fullScreen = false;
-  assert.equal(applyMacosGlass(win, 'liquid-glass', { platform: 'darwin', api }), true);
-  cornerCalls = harness.calls.filter(([name]) => name === 'setCornerRadius:');
-  assert.equal(cornerCalls.at(-1)[2], 18, 'leaving fullscreen restores window corner radius');
+  assert.equal(applyMacosGlass(win, 'liquid-glass', options), true);
+  assert.equal(applyMacosGlass(win, 'liquid-glass', { ...options, sidebar: { ...SIDEBAR, height: 580 } }), true);
+  assert.deepEqual(harness.calls.filter(([name]) => name === 'setFrame:').at(-1), ['setFrame:', GLASS_VIEW, {
+    origin: { x: 8, y: 10 }, size: { width: 224, height: 580 }
+  }]);
+  assert.deepEqual(harness.calls.filter(([name]) => name === 'setCornerRadius:').at(-1), ['setCornerRadius:', GLASS_VIEW, 20]);
+  assert.equal(harness.calls.filter(([name]) => name === 'addSubview:positioned:relativeTo:').length, 1);
 
   // Toggling vibrancy <-> liquid-glass repeatedly must not stack closed listeners.
   assert.equal(clearMacosGlass(win, { platform: 'darwin', api }), true);
-  assert.equal(applyMacosGlass(win, 'liquid-glass', { platform: 'darwin', api }), true);
+  assert.equal(applyMacosGlass(win, 'liquid-glass', options), true);
   assert.equal(win.closedListenerCount(), 1);
   assert.equal(harness.getReleased(), 1);
 
@@ -350,6 +355,17 @@ test('liquid glass zeroes cornerRadius in fullscreen and cleans up safely when w
   assert.equal(clearMacosGlass(win, { platform: 'darwin', api }), false);
 });
 
+test('invalid sidebar geometry never installs a native view', () => {
+  const harness = createMockObjcHarness();
+  const api = createMacosGlassApi(harness.koffi);
+  const win = harness.makeWindow();
+
+  for (const sidebar of [null, {}, { ...SIDEBAR, width: -1 }, { ...SIDEBAR, y: 750 }, { ...SIDEBAR, radius: Infinity }]) {
+    assert.equal(applyMacosGlass(win, 'liquid-glass', { platform: 'darwin', api, sidebar }), false);
+  }
+  assert.equal(harness.getGlassSuperview(), 0n);
+});
+
 test('minimize backing hides NSGlassEffectView and inserts solid backing across Light and Dark themes', () => {
   const harness = createMockObjcHarness({ enableMinimizeBridge: true, windowCornerRadius: 16 });
   const api = createMacosGlassApi(harness.koffi);
@@ -358,7 +374,7 @@ test('minimize backing hides NSGlassEffectView and inserts solid backing across 
 
   let surfaceHex = '#f5f5f5';
   let restoreCalls = 0;
-  assert.equal(applyMacosGlass(win, 'liquid-glass', { platform: 'darwin', api }), true);
+  assert.equal(applyMacosGlass(win, 'liquid-glass', { platform: 'darwin', api, sidebar: SIDEBAR }), true);
   assert.equal(syncMacosMinimizeBacking(win, {
     platform: 'darwin',
     api,
@@ -443,7 +459,7 @@ test('closing a minimized window releases views and observer without touching de
   const api = createMacosGlassApi(harness.koffi);
   const win = harness.makeWindow();
 
-  assert.equal(applyMacosGlass(win, 'liquid-glass', { platform: 'darwin', api }), true);
+  assert.equal(applyMacosGlass(win, 'liquid-glass', { platform: 'darwin', api, sidebar: SIDEBAR }), true);
   assert.equal(syncMacosMinimizeBacking(win, {
     platform: 'darwin',
     api,
@@ -463,4 +479,22 @@ test('closing a minimized window releases views and observer without touching de
   assert.equal(clearMacosGlass(win, { platform: 'darwin', api }), false);
   assert.equal(clearMacosMinimizeBacking(win, { platform: 'darwin', api }), false);
   assert.equal(restoreMacosMinimizeBacking(win, { platform: 'darwin', api }), false);
+});
+
+test('restoring a window does not touch a sidebar removed while minimized', () => {
+  const harness = createMockObjcHarness({ enableMinimizeBridge: true });
+  const api = createMacosGlassApi(harness.koffi);
+  const win = harness.makeWindow();
+  const options = { platform: 'darwin', api };
+
+  assert.equal(applyMacosGlass(win, 'liquid-glass', { ...options, sidebar: SIDEBAR }), true);
+  assert.equal(syncMacosMinimizeBacking(win, options), true);
+  harness.postWindowNotification('NSWindowWillMiniaturizeNotification');
+  assert.equal(clearMacosGlass(win, { ...options, keepMinimizeBacking: true }), true);
+
+  const afterRemoval = harness.calls.length;
+  harness.postWindowNotification('NSWindowDidDeminiaturizeNotification');
+  assert.ok(harness.calls.slice(afterRemoval).every(([, view]) => view !== harness.constants.GLASS_VIEW));
+  assert.equal(harness.getReleased(), 1);
+  assert.equal(harness.getBackingStats().superview, 0n);
 });

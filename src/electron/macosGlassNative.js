@@ -112,6 +112,7 @@ function createMacosGlassApi(koffi) {
   const selContentView = selector('contentView');
   const selSuperview = selector('superview');
   const selBounds = selector('bounds');
+  const selIsFlipped = selector('isFlipped');
   const selAlloc = selector('alloc');
   const selInitWithFrame = selector('initWithFrame:');
   const selAddSubviewPositionedRelativeTo = selector('addSubview:positioned:relativeTo:');
@@ -193,12 +194,15 @@ function createMacosGlassApi(koffi) {
     const glassView = glassViews.get(key);
     if (!glassView) return false;
     glassViews.delete(key);
+    const minimizeState = minimizeStates.get(key);
+    if (minimizeState) {
+      minimizeState.hiddenViews = minimizeState.hiddenViews.filter((view) => view !== glassView);
+    }
     try { sendVoid(glassView, selRemoveFromSuperview); } catch (_) {}
     // alloc/init handed us an owned (+1) reference that this map keeps for as
     // long as the glass is shown — it is what keeps the pointer valid if the
     // window's content view goes away first. Give it back once the view is out
-    // of the hierarchy; without this every material switch leaked one
-    // window-sized NSGlassEffectView.
+    // of the hierarchy so material switches also release the native view.
     try { sendVoid(glassView, selRelease); } catch (_) {}
     return true;
   }
@@ -224,14 +228,30 @@ function createMacosGlassApi(koffi) {
     return DEFAULT_WINDOW_CORNER_RADIUS;
   }
 
-  function applyGlass(nativeView, options = {}) {
-    if (!nativeView || !liquidGlassClass) return false;
+  function applyGlass(nativeView, { sidebar, zoomFactor = 1 } = {}) {
+    if (!nativeView || !liquidGlassClass || !sidebar || !Number.isFinite(zoomFactor) || zoomFactor <= 0) return false;
+    const { x, y, width, height, radius } = sidebar;
+    if (![x, y, width, height, radius].every(Number.isFinite) || x < 0 || y < 0 || radius < 0) return false;
     const nativeWindow = sendPtr(nativeView, selWindow);
     const contentView = nativeWindow && sendPtr(nativeWindow, selContentView);
     if (!nativeWindow || !contentView) return false;
 
-    ensureWindowTransparentBacking(nativeWindow);
-    const frame = contentBounds(contentView);
+    // Chromium reports CSS pixels from the top left. AppKit uses points in
+    // the content view's coordinate system, which may start at the bottom.
+    const bounds = contentBounds(contentView);
+    const left = x * zoomFactor;
+    const top = y * zoomFactor;
+    const frameWidth = Math.min(width * zoomFactor, bounds.size.width - left);
+    const frameHeight = Math.min(height * zoomFactor, bounds.size.height - top);
+    if (frameWidth <= 0 || frameHeight <= 0) return false;
+    const flipped = sendBool(contentView, selIsFlipped);
+    const frame = {
+      origin: {
+        x: bounds.origin.x + left,
+        y: bounds.origin.y + (flipped ? top : bounds.size.height - top - frameHeight)
+      },
+      size: { width: frameWidth, height: frameHeight }
+    };
     const key = pointerKey(nativeWindow);
     let glassView = glassViews.get(key);
     if (glassView && responds(glassView, selSuperview) && sendPtr(glassView, selSuperview) !== contentView) {
@@ -239,6 +259,7 @@ function createMacosGlassApi(koffi) {
       glassView = 0;
     }
     if (!glassView) {
+      ensureWindowTransparentBacking(nativeWindow);
       glassView = sendPtr(liquidGlassClass, selAlloc);
       glassView = glassView && sendPtrRect(glassView, selInitWithFrame, frame);
       if (!glassView) return false;
@@ -246,13 +267,16 @@ function createMacosGlassApi(koffi) {
       // Electron's native handle on macOS is BridgedContentView (= contentView),
       // so pass nil (0) for relativeTo to insert below all contentView subviews.
       sendVoidPtrInt64Ptr(contentView, selAddSubviewPositionedRelativeTo, glassView, NS_WINDOW_BELOW, 0);
+      sendVoidUint64(glassView, selSetAutoresizingMask, NS_VIEW_HEIGHT_SIZABLE);
+      if (responds(glassView, selSetStyle)) sendVoidInt64(glassView, selSetStyle, NS_GLASS_EFFECT_STYLE_REGULAR);
+      const minimizeState = minimizeStates.get(key);
+      if (minimizeState?.suppressed) hideViewsForMinimize(minimizeState, [glassView]);
     }
 
     sendVoidRect(glassView, selSetFrame, frame);
-    sendVoidUint64(glassView, selSetAutoresizingMask, NS_VIEW_WIDTH_SIZABLE | NS_VIEW_HEIGHT_SIZABLE);
-    if (responds(glassView, selSetStyle)) sendVoidInt64(glassView, selSetStyle, NS_GLASS_EFFECT_STYLE_REGULAR);
     if (responds(glassView, selSetCornerRadius)) {
-      sendVoidDouble(glassView, selSetCornerRadius, resolveWindowCornerRadius(nativeWindow, options.fullScreen === true));
+      const cornerRadius = Math.min(radius * zoomFactor, frameWidth / 2, frameHeight / 2);
+      sendVoidDouble(glassView, selSetCornerRadius, cornerRadius);
     }
     return true;
   }
@@ -662,7 +686,8 @@ function applyMacosGlass(win, style, options = {}) {
     const normalizedStyle = modeApi.normalizeMacosGlassStyle(style);
     const nativeView = nativeHandleValue(win);
     const ok = api.apply(nativeView, normalizedStyle, {
-      fullScreen: options.fullScreen ?? Boolean(win.isFullScreen?.())
+      sidebar: options.sidebar,
+      zoomFactor: options.zoomFactor
     }) === true;
     if (ok && normalizedStyle === modeApi.MACOS_GLASS_LIQUID) {
       const key = typeof api.windowKeyFor === 'function' ? api.windowKeyFor(nativeView) : null;

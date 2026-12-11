@@ -3,10 +3,7 @@
 // Window materials are drawn by the OS under the web contents, so a CSS
 // backdrop-filter on a persistent surface usually blurs nothing visible but
 // costs a render surface and a blur pass per element per frame. Transient
-// overlays (drawers, popovers) sit over page content and may blur; the three
-// persistent blurs below were measured to change pixels (they sit over another
-// translucent layer) and are kept on purpose. Adding a persistent blur means
-// showing it is visible first.
+// overlays and the Liquid Glass filter bar can sample the page under them.
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -18,7 +15,7 @@ const css = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'electron', 
 const VISIBLE_PERSISTENT_BLURS = Object.freeze([
   'body[data-window-surface="transparent"] .sidebar',
   'body[data-window-surface="vibrancy"] .desktop-sync-status',
-  'body[data-window-surface="liquid-glass"] .desktop-sync-status'
+  'body[data-window-surface="liquid-glass"] .scope-commandbar'
 ]);
 
 function rules(text) {
@@ -43,15 +40,15 @@ test('material modes blur only transient overlays', () => {
 });
 
 test('the blurs that are visible are still there', () => {
+  const styles = rules(css);
   for (const selector of VISIBLE_PERSISTENT_BLURS) {
-    const rule = rules(css).find((entry) => entry.selector === selector);
-    assert.ok(rule, `${selector} exists`);
-    assert.match(rule.body, /backdrop-filter:\s*blur\(/, `${selector} keeps its blur`);
+    assert.ok(styles.some((rule) => rule.selector === selector && /backdrop-filter:\s*blur\(/.test(rule.body)),
+      `${selector} keeps its blur`);
   }
 });
 
-test('every material mode still tints its persistent surfaces', () => {
-  for (const surface of ['mica', 'acrylic', 'transparent', 'vibrancy', 'liquid-glass']) {
+test('whole-window materials tint their persistent surfaces', () => {
+  for (const surface of ['mica', 'acrylic', 'transparent', 'vibrancy']) {
     for (const part of ['.sidebar', '.panel', '.hero', '.scope-commandbar']) {
       const rule = rules(css).find((entry) => entry.selector === `body[data-window-surface="${surface}"] ${part}`);
       assert.ok(rule, `${surface} ${part} rule exists`);
@@ -60,4 +57,16 @@ test('every material mode still tints its persistent surfaces', () => {
     const strippedBreakdownRule = rules(css).find((entry) => entry.selector === `body[data-window-surface="${surface}"] .overview-breakdowns .panel`);
     assert.equal(strippedBreakdownRule, undefined, `${surface} must not strip glass card containers from overview breakdown panels`);
   }
+});
+
+test('Liquid Glass limits translucency to the native sidebar and sticky filter bar', () => {
+  const liquid = rules(css).filter(({ selector }) => selector.includes('[data-window-surface="liquid-glass"]'));
+  const readingSurface = liquid.find(({ selector }) => selector.endsWith(' .main'));
+  assert.match(readingSurface.body, /background:\s*var\(--liquid-canvas\)/);
+  assert.ok(liquid.every(({ selector }) => !/\.(hero|panel|desktop-sync-status)\b/.test(selector)));
+  const translucentSidebar = liquid.find(({ selector }) => selector.endsWith(' .sidebar') && selector.includes('[data-native-glass-sidebar]'));
+  assert.match(translucentSidebar.body, /background:\s*color-mix/);
+  const toolbars = liquid.filter(({ selector }) => selector.endsWith(' .scope-commandbar'));
+  assert.ok(toolbars.some(({ body }) => /position:\s*sticky/.test(body) && /backdrop-filter:\s*blur/.test(body)));
+  assert.ok(toolbars.some(({ body }) => /background:\s*var\(--bg-elevated\)/.test(body) && /backdrop-filter:\s*none/.test(body)));
 });

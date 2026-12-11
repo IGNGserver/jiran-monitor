@@ -1070,7 +1070,8 @@ function applyNativeMaterialToWindow(win, source = settings) {
   const enabled = nativeBlurEnabled(source);
   if (process.platform === 'darwin') {
     const style = enabled ? macosGlassStyleFor(source) : null;
-    if (style === MACOS_GLASS_LIQUID && applyMacosGlass(win, style)) {
+    if (style === MACOS_GLASS_LIQUID) {
+      // The renderer reports the sidebar once its layout is available.
       if (typeof win.setVibrancy === 'function') win.setVibrancy(null);
       syncMacosMinimizeBacking(win, macosMinimizeBackingOptions(win, source));
       return;
@@ -4199,6 +4200,16 @@ app.whenReady().then(() => {
   });
   ipcMain.on('window:viewState', (_event, patch) => {
     updateRendererViewState(patch);
+  });
+  ipcMain.handle('window:liquidGlassSidebar', (event, sidebar) => {
+    const win = mainWindow;
+    if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents
+      || event.senderFrame !== win.webContents.mainFrame || effectiveWindowSurface() !== MACOS_GLASS_LIQUID) return false;
+    if (sidebar === null) {
+      clearMacosGlass(win, { keepMinimizeBacking: true });
+      return false;
+    }
+    return applyMacosGlass(win, MACOS_GLASS_LIQUID, { sidebar, zoomFactor: win.webContents.getZoomFactor() });
   });
   ipcMain.handle('stats:getCustomRange', (_event, rangeInput) => fetchCustomRangeStats(rangeInput));
 

@@ -86,6 +86,7 @@ contextBridge.exposeInMainWorld('tokenMonitor', {
 
   getSettings: () => ipcRenderer.invoke('settings:get'),
   updateSettings: (patch) => ipcRenderer.invoke('settings:update', patch),
+  setLiquidGlassSidebar: (bounds) => ipcRenderer.invoke('window:liquidGlassSidebar', bounds),
   lookupModelPricing: (modelId) => ipcRenderer.invoke('pricing:lookup', modelId),
   previewAppearance: (patch) => ipcRenderer.invoke('appearance:preview', patch),
   getCustomRangeStats: (range) => ipcRenderer.invoke('stats:getCustomRange', range),
