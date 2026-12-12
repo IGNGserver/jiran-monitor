@@ -25,6 +25,10 @@ body[data-design="macos"] {
   --line-strong: light-dark(#3c3c433b, #ebebf53d);
   --accent: light-dark(#0066cc, #66b2ff);
   --accent-soft: color-mix(in srgb, var(--mac-system-accent) 14%, transparent);
+  /* Small status labels must stay legible on both cards and tinted badges. */
+  --good: light-dark(#106238, #76df9c);
+  --warn: light-dark(#874508, #ffd17b);
+  --bad: light-dark(#b42320, #ff928c);
   --mac-track: light-dark(#7676801f, #76768047);
   --mac-selection: light-dark(white, #626266);
   --mac-lift: 0 1px 3px #00000012, 0 0 0 0.5px #0000000a;
@@ -458,10 +462,10 @@ body[data-design="macos"] {
     color: var(--muted);
     background: var(--mac-track);
   }
-  & .badge.ok { color: light-dark(#167043, #76df9c); background: light-dark(#34c75920, #30d15829); }
-  & .badge.warn { color: light-dark(#8f5100, #ffd17b); background: #ff9f0a22; }
+  & .badge.ok { color: var(--good); background: light-dark(#34c75920, #30d15829); }
+  & .badge.warn { color: var(--warn); background: #ff9f0a22; }
   & :is(.badge.bad, .badge.error) { color: var(--bad); background: #ff453a20; }
-  & .device-stale-notice { border: none; background: #ff9f0a16; color: light-dark(#86510f, #ffd591); }
+  & .device-stale-notice { border: none; background: #ff9f0a16; color: var(--warn); }
   & .device-detail-breakdowns { gap: 14px; }
   & .empty-card { background: var(--mac-group); }
   & .data-table th { font-weight: 500; letter-spacing: normal; text-transform: none; }
@@ -716,10 +720,44 @@ body[data-design="macos"] {
   /* The sticky slot keeps its space at the end of the table even when
      AppKit is drawing the controls. Keep the renderer usable on its own. */
   & .model-compare-results { display: flow-root; }
-  & .table-scroll:has(> .model-workspace-table) { container-type: inline-size; }
+  & .table-scroll:has(> :is(.model-workspace-table, .model-compare-table)) {
+    container: model-table / inline-size scroll-state;
+  }
+  /* Keep identity and selection in view when reading the last metrics.
+     Leave the width scrollable if there is no room for two values. */
+  @container model-table (480px <= width < 1040px) {
+    & :is(.model-workspace-table, .model-compare-table) {
+      --pinned-check: 0px;
+      --pinned-name: clamp(184px, 33cqi, 226px);
+      &:has(.col-check) { --pinned-check: 44px; }
+      & :is(.col-check, .col-primary) {
+        position: sticky;
+        inset-inline-start: 0;
+        z-index: 1;
+      }
+      & .col-check { min-width: var(--pinned-check); }
+      & .col-primary {
+        inset-inline-start: var(--pinned-check);
+        width: var(--pinned-name);
+        min-width: var(--pinned-name);
+        max-width: var(--pinned-name);
+      }
+      & :is(.col-num, .col-action) button {
+        scroll-margin-inline: calc(var(--pinned-check) + var(--pinned-name) + 8px) 6px;
+      }
+      & tbody tr:is(:nth-child(even), :hover) { --row-tint: var(--mac-group); }
+      & tbody tr.is-compared { --row-tint: var(--accent-soft); }
+      & td:is(.col-check, .col-primary) {
+        background: linear-gradient(var(--row-tint, transparent) 0 0) var(--bg-elevated);
+      }
+    }
+    @container model-table scroll-state(scrollable: left) {
+      & .col-primary { box-shadow: inset -1px 0 var(--line-strong); }
+    }
+  }
   @container (width < 700px) {
     & .model-workspace-table:not(.is-expanded) :is(th, td) { padding-inline: 7px; }
-    & .model-workspace-table:not(.is-expanded) .col-primary { min-width: 180px; }
+    & .model-workspace-table:not(.is-expanded) .col-primary { min-width: var(--pinned-name, 180px); }
   }
   & .model-compare-bar {
     bottom: 14px;
@@ -1017,6 +1055,10 @@ html[data-motion="reduce"] body[data-design="macos"] fluent-switch::part(checked
 
 @media (prefers-contrast: more), (forced-colors: active) {
   body[data-design="macos"] {
+    --good: light-dark(#064725, #a9ffca);
+    --warn: light-dark(#653000, #ffe0a9);
+    --bad: light-dark(#851318, #ffc4bf);
+    --muted: light-dark(#424247, #dedee4);
     --line: var(--muted);
     --mac-divider: var(--muted);
     --mac-focus: Highlight;

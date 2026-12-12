@@ -22,6 +22,14 @@ export function installMacWorkspace() {
   }
   arrange();
   wide.addEventListener('change', arrange);
+  // Chromium can focus an off-screen sort button underneath a sticky name.
+  // Honor its scroll margin without moving the reading pane or the drawer.
+  document.addEventListener('focusin', event => {
+    const button = event.target.closest?.('.model-workspace-table .table-sort, .model-compare-table .icon-text-btn');
+    if (button?.matches(':focus-visible')) {
+      button.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
+    }
+  });
   main.addEventListener('scroll', () => {
     pane.toggleAttribute('data-scrolled', main.scrollTop > 0);
   }, { passive: true });
