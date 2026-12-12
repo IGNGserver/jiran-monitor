@@ -1,0 +1,5 @@
+# Maintainer ownership. GitHub requests review from these accounts on every PR;
+# whether a review is required before merging is controlled by branch protection
+# (the required status check is the `verify` job in .github/workflows/ci.yml).
+# Keep this list in sync with `## Collaboration and release authority` in AGENTS.md.
+* @IGNGserver @huihiya

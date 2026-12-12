@@ -1,5 +1,5 @@
 > 设备级规范：`~/.qoder/coder-rules/global-rules.md`（本机所有 harness 已引入）。以下 6 行是模式判定，正文为仓库自有约定；冲突时安全条款以设备级为准。
-Collaboration: solo
+Collaboration: collaborative
 Baseline: main
 Default branch: main
 Release: tag + Actions（`.github/workflows/` 4 个，含各平台 dist、website 与 verify:deb）
@@ -8,7 +8,7 @@ Worktree: `~/项目/.wt/token记录系统/<slug>`
 
 ## 补充
 - 本文件是架构与约定的权威文档：改动架构约定必须同步更新本文件。`CLAUDE.md` 已用 `@AGENTS.md` 引用本文件，不要再往它里面写内容。
-- 历史里有 19 个外部作者邮箱，来自导入的上游历史，不代表有外部协作者：仍是 solo。
+- 历史里有 19 个外部作者邮箱，来自导入的上游历史，不等于外部协作者；当前是两名维护者的协作仓库，协作者与发布权限见 `## Collaboration and release authority`。
 - 本机 8G 内存、仓库在 NAS 共享上：多 worktree 并行时依赖与产物走共享目录，不要各存一份。
 - 文档面：README 只有 `README.md`（英文）与 `README.zh-CN.md`（简中）两份，逐工具一行的矩阵在
   `docs/supported-tools.md`，其余文档一律英文。界面语言（en/zh-CN/zh-TW/ja/ko）与文档语言是两件
@@ -195,6 +195,15 @@ The Administration navigation group has one destination: the view whose id is `s
 ### Stale devices
 
 A device is "stale" if `Date.now() - receivedAt > staleAfterMs` (default 10 min). Stale devices still appear in `/api/stats` with `stale: true`, and the renderer greys them out — this is intentional, not a bug.
+
+## Collaboration and release authority
+
+This repository has two maintainers (`Collaboration: collaborative`): `@IGNGserver` (owner) and `@huihiya` (maintain). Both may push branches, open and merge pull requests, and publish releases. Neither pushes to `main` directly: branch protection requires a PR with the aggregated `verify` CI check green, linear history and resolved review conversations.
+
+- `.github/CODEOWNERS` requests both maintainers on every PR. Either maintainer may self-merge their own PR once CI is green and the description records the validation that actually ran; changes to release plumbing (`VERSION`, `package.json`, `.github/workflows/`, signing/build configs), the sync/wire contract or credentials should get the other maintainer's review first.
+- Release authority is shared. Either maintainer may cut a release by the policy above: `VERSION`/`package.json`/lock in sync, one note file per version under `.github/release-notes/`, a `v<version>` tag, and a prerelease unless a formal release is explicitly requested. Fetch and compare the latest tag first so two maintainers cannot publish the same version; publishing never happens automatically on merge.
+- `verify` is the verification of record for pull requests and covers the Android and Compose jobs too. The full platform build matrix runs in Actions; never build release artifacts on a developer machine or the NAS volume.
+- Adding collaborators or changing repository security settings requires the owner's explicit approval. Keep this section and `.github/CODEOWNERS` in sync when the maintainer list changes.
 
 ## Conventions
 
