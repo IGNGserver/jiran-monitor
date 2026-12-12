@@ -245,6 +245,7 @@ function createMockObjcHarness(options = {}) {
                 'setStyle:',
                 'setBorderShape:',
                 'setRole:',
+                'jiranShowSelection:',
                 'setEffectIsInteractive:',
                 'setCornerRadius:',
                 'setMasksToBounds:',
@@ -493,6 +494,8 @@ test('the glass period control tracks the scrolled slot and dispatches the visib
   const calls = name => harness.calls.filter(([method]) => method === name);
   assert.deepEqual(calls('setRole:').at(-1), ['setRole:', SEGMENTS, 1]);
   assert.deepEqual(calls('setSelectedSegment:').at(-1), ['setSelectedSegment:', SEGMENTS, 1]);
+  assert.deepEqual(calls('jiranShowSelection:').at(-1), ['jiranShowSelection:', SEGMENTS, 1]);
+  assert.deepEqual(calls('setMotionEnabled:').at(-1), ['setMotionEnabled:', SEGMENTS, true]);
   harness.selectSegment(0);
   const scrolled = { ...layout, y: 44, selected: 'today', interactive: false };
   api.syncToolbarControl(NATIVE_VIEW, 'periods', scrolled, 1.25, select);
@@ -501,6 +504,8 @@ test('the glass period control tracks the scrolled slot and dispatches the visib
     origin: { x: 300, y: 635 }, size: { width: 400, height: 50 }
   }]);
   assert.deepEqual(calls('setEffectIsInteractive:').at(-1), ['setEffectIsInteractive:', PERIOD_GLASS, false]);
+  assert.deepEqual(calls('setMotionEnabled:').at(-1), ['setMotionEnabled:', SEGMENTS, false]);
+  assert.deepEqual(calls('jiranShowSelection:').at(-1), ['jiranShowSelection:', SEGMENTS, 0]);
   harness.selectSegment(1);
   assert.equal(api.syncToolbarControl(NATIVE_VIEW, 'periods', null, 1, select), false);
   harness.selectSegment(0);

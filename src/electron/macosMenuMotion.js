@@ -451,25 +451,31 @@ function createMenuMotion({
     const size = contentBounds(popView).size;
     if (!size.width || !size.height) return null;
     const center = { x: anchor.origin.x + anchor.size.width / 2, y: anchor.origin.y + anchor.size.height / 2 };
-    const screenPt = convertScreen(sourceWin, selector('convertPointToScreen:'),
-      convertViewPoint(sourceContent, selector('convertPoint:toView:'), center, 0));
-    const local = convertViewPoint(popView, selector('convertPoint:fromView:'),
-      convertScreen(popWin, selector('convertPointFromScreen:'), screenPt), 0);
-    const pivot = point(popLayer, selector('anchorPoint'));
-    const origin = { x: local.x - size.width * pivot.x, y: local.y - size.height * pivot.y };
     // Start the glass at the button's actual dimensions, including the
     // narrow calendar trigger. Scale and position share a spring per axis.
     const startScale = {
       x: Math.max(.06, Math.min(.7, anchor.size.width / size.width)),
-      y: Math.max(.16, Math.min(.6, anchor.size.height / size.height))
+      y: Math.max(.06, Math.min(.6, anchor.size.height / size.height))
     };
     const timing = (...values) => curve(objcGetClass('CAMediaTimingFunction'), selector('functionWithControlPoints::::'), ...values);
     const expand = [.24, .62, .27, 1];
-    const settle = [.32, 0, .36, 1];
-    const collapse = [.28, 0, .36, 1];
+    // Return the *center* of the scaled surface to the trigger, including
+    // layers with a zero anchorPoint. A second panel can move the first.
+    function triggerOffset() {
+      const screenPt = convertScreen(sourceWin, selector('convertPointToScreen:'),
+        convertViewPoint(sourceContent, selector('convertPoint:toView:'), center, 0));
+      const local = convertViewPoint(popView, selector('convertPoint:fromView:'),
+        convertScreen(popWin, selector('convertPointFromScreen:'), screenPt), 0);
+      const pivot = point(popLayer, selector('anchorPoint'));
+      return {
+        x: local.x - size.width * (pivot.x + (.5 - pivot.x) * startScale.x),
+        y: local.y - size.height * (pivot.y + (.5 - pivot.y) * startScale.y)
+      };
+    }
+    const collapse = [.35, .02, .18, 1];
     const transaction = objcGetClass('CATransaction');
     const retain = target => target && sendPtr(target, selector('retain'));
-    const retained = [popLayer, contentLayer].map(retain);
+    const retained = [popLayer, contentLayer, sourceContent, sourceWin].map(retain);
     const installed = new Map();
     const key = path => string('jiran.popover.' + path);
     function update(body) {
@@ -510,6 +516,7 @@ function createMenuMotion({
       return sendDouble(value, selector('doubleValue'));
     }
     update(() => {
+      const origin = triggerOffset();
       for (const axis of ['x', 'y']) {
         const frequency = axis === 'x' ? 19 : 23;
         animateValue(popLayer, 'transform.scale.' + axis, startScale[axis], 1, springDuration, frequency);
@@ -528,12 +535,15 @@ function createMenuMotion({
         const shown = sendPtr(popLayer, selector('presentationLayer')) || popLayer;
         const pos = point(popLayer, selector('position'));
         const offset = point(shown, selector('position'));
+        const origin = triggerOffset();
         for (const axis of ['x', 'y']) {
-          animateValue(popLayer, 'transform.scale.' + axis, current(popLayer, 'transform.scale.' + axis), startScale[axis], .17, collapse, true);
-          animateValue(popLayer, 'position.' + axis, offset[axis] - pos[axis], origin[axis], .17, collapse, true);
+          animateValue(popLayer, 'transform.scale.' + axis, current(popLayer, 'transform.scale.' + axis), startScale[axis], .32, collapse, true);
+          animateValue(popLayer, 'position.' + axis, offset[axis] - pos[axis], origin[axis], .32, collapse, true);
         }
-        animateValue(popLayer, 'opacity', current(popLayer, 'opacity'), 0, .15, settle, true);
-        animateValue(contentLayer, 'opacity', current(contentLayer, 'opacity'), 0, .075, settle, true);
+        // Clear the fields first. Keep the refracting rim visible until it
+        // reaches the trigger, then let the button take over.
+        animateValue(contentLayer, 'opacity', current(contentLayer, 'opacity'), 0, .105, [.25, 0, .4, 1], true);
+        animateValue(popLayer, 'opacity', current(popLayer, 'opacity'), 0, .32, [.82, 0, .92, .15], true);
       });
     }
     function restore() {

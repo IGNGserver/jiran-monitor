@@ -781,7 +781,8 @@ function createMacosGlassApi(koffi) {
   }
 
   function createSegmentGroup(content, frame, bridge, items, label) {
-    const control = sendPtr(sendPtr(objcGetClass('NSSegmentedControl'), selAlloc), selInit);
+    const segmentClass = (loadMenuKit() && objcGetClass('JiranSegments')) || objcGetClass('NSSegmentedControl');
+    const control = sendPtr(sendPtr(segmentClass, selAlloc), selInit);
     if (!control) return null;
     sendPtr(control, selector('autorelease'));
     sendVoidInt64(control, selector('setSegmentCount:'), items.length);
@@ -986,6 +987,10 @@ function createMacosGlassApi(koffi) {
     }
     if (Number(sendUint64(control, selector('selectedSegment'))) !== index) {
       sendVoidInt64(control, selector('setSelectedSegment:'), index);
+    }
+    if (responds(control, selector('jiranShowSelection:'))) {
+      sendVoidBool(control, selector('setMotionEnabled:'), interactive === true);
+      sendVoidInt64(control, selector('jiranShowSelection:'), index);
     }
     bridge.actionHandlers.set(pointerKey(control), () => {
       const item = items[Number(sendUint64(control, selector('selectedSegment')))];

@@ -68,9 +68,12 @@ body[data-design="macos"] {
   }
   & .sidebar .nav-ico { display: none; }
   & .nav-group-label {
-    font-size: 11px;
+    padding: 0 10px 8px;
+    font-size: 15px;
+    line-height: 20px;
     letter-spacing: 0;
-    font-weight: 600;
+    font-weight: 650;
+    color: var(--muted);
   }
   & .nav-btn.active, & .settings-section-link[aria-current] {
     color: var(--text);
@@ -108,7 +111,6 @@ body[data-design="macos"] {
   & .page-meta { color: var(--muted); }
   & .nav-btn { padding: 6px 10px; min-height: 32px; font-size: 13px; }
   & .nav-btn:hover:not(.active) { background: var(--mac-group); }
-  & .nav-group-label { padding: 0 10px 4px; }
   & .nav { gap: 18px; }
   & .brand { gap: 10px; }
   & .brand-copy span { font-size: 11px; }
@@ -616,6 +618,26 @@ body[data-design="macos"] {
     font-weight: 600;
   }
   & .page-tabs fluent-tab { min-height: 30px; padding-inline: 16px; }
+  & :is(.seg, .period-tabs, .mode-toggle-group, .page-tabs) [data-segment-lift] {
+    isolation: isolate;
+    background: transparent !important;
+    box-shadow: none !important;
+    transition: none !important;
+  }
+  & :is(.seg, .period-tabs, .mode-toggle-group, .page-tabs):has([data-segment-lift="free"]) {
+    overflow: visible;
+  }
+  & .mac-segment-lens {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: 999px;
+    background: linear-gradient(160deg, #ffffff40, transparent 45%, #ffffff14),
+      color-mix(in srgb, var(--text) 8%, transparent);
+    backdrop-filter: blur(.4px) saturate(140%);
+    box-shadow: var(--mac-glint), inset 0 0 0 .75px #ffffff70, 0 2px 6px #0002;
+    pointer-events: none;
+  }
   & tm-tablist.page-tabs::after, & .page-tabs fluent-tab::before, & .page-tabs fluent-tab::after { content: none; }
   & .period-tabs .choice-option { border-radius: 20px; }
 

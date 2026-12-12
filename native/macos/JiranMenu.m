@@ -271,6 +271,141 @@ void JiranEndMenu(void *handle) {
     [session finish];
 }
 
+// The Tabs control still owns the labels, hit testing, tracking, selection
+// and accessibility. The lens only exists during a change of selection.
+API_AVAILABLE(macos(26.0))
+@interface JiranSegmentLens : NSGlassEffectView
+@end
+@implementation JiranSegmentLens
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+- (BOOL)isAccessibilityElement { return NO; }
+@end
+
+API_AVAILABLE(macos(26.0))
+@interface JiranSegments : NSSegmentedControl
+@property(nonatomic, weak) NSGlassEffectView *track;
+@property(nonatomic, strong) JiranSegmentLens *lens;
+@property(nonatomic) NSInteger lastSegment;
+@property(nonatomic) BOOL motionEnabled;
+@end
+
+@implementation JiranSegments
+- (void)jiranConfigureGlass:(NSGlassEffectView *)glass {
+    self.track = glass;
+    glass.style = NSGlassEffectViewStyleRegular;
+    self.segmentDistribution = NSSegmentDistributionFillEqually;
+    self.lastSegment = -1;
+}
+
+- (void)removeLens {
+    [self.lens removeFromSuperview];
+    self.lens = nil;
+}
+
+- (void)viewWillMoveToWindow:(NSWindow *)window {
+    if (window != self.window) [self removeLens];
+    [super viewWillMoveToWindow:window];
+}
+
+// Also called by the renderer for arrow keys and programmatic tab changes.
+// No minimum press time: a trackpad tap gets the same lift as a key press.
+- (void)jiranShowSelection:(NSInteger)index {
+    NSInteger from = self.lastSegment;
+    self.lastSegment = index;
+    NSWorkspace *workspace = NSWorkspace.sharedWorkspace;
+    NSView *host = self.track.superview;
+    if (!self.motionEnabled || workspace.accessibilityDisplayShouldReduceMotion ||
+        workspace.accessibilityDisplayShouldIncreaseContrast || workspace.accessibilityDisplayShouldReduceTransparency ||
+        !host || from < 0 || index < 0 || self.segmentCount < 2) {
+        [self removeLens];
+        return;
+    }
+    if (from == index) return;
+    NSRect track = self.track.frame;
+    CGFloat stride = (NSWidth(track) - 4) / self.segmentCount;
+    CGFloat h = NSHeight(track) - 10, w = stride - 5;
+    if (w < 12 || h < 8) return;
+    if (self.userInterfaceLayoutDirection == NSUserInterfaceLayoutDirectionRightToLeft) {
+        from = self.segmentCount - 1 - from;
+        index = self.segmentCount - 1 - index;
+    }
+
+    // Place the transient glass above the bezel so the raised rim isn't
+    // clipped by the track. Retarget from the visible state on rapid taps.
+    NSRect frame = NSMakeRect(NSMinX(track) + 4.5, NSMidY(track) - h / 2, w, h);
+    CATransform3D start = CATransform3DMakeTranslation(from * stride, 0, 0);
+    if (self.lens.layer.presentationLayer && NSEqualRects(frame, self.lens.frame)) {
+        start = self.lens.layer.presentationLayer.transform;
+    }
+    [self removeLens];
+    JiranSegmentLens *lens = [[JiranSegmentLens alloc] initWithFrame:frame];
+    self.lens = lens;
+    lens.style = NSGlassEffectViewStyleClear;
+    lens.cornerRadius = h / 2;
+    lens.wantsLayer = YES;
+    lens.layer.shadowOpacity = .17;
+    lens.layer.shadowRadius = 4;
+    lens.layer.shadowOffset = CGSizeMake(0, -2);
+    [host addSubview:lens positioned:NSWindowAbove relativeTo:self.track];
+
+    CGPoint pivot = lens.layer.anchorPoint;
+    CGFloat dx = (index - from) * stride;
+    CGFloat x0 = start.m41 - (.5 - pivot.x) * w * (1 - start.m11);
+    CGFloat x1 = index * stride;
+    NSValue *(^pose)(CGFloat, CGFloat, CGFloat) = ^(CGFloat x, CGFloat sx, CGFloat sy) {
+        CGAffineTransform matrix = CGAffineTransformMake(sx, 0, 0, sy,
+            x + (.5 - pivot.x) * w * (1 - sx), (.5 - pivot.y) * h * (1 - sy));
+        return [NSValue valueWithCATransform3D:CATransform3DMakeAffineTransform(matrix)];
+    };
+    CAKeyframeAnimation *flight = [CAKeyframeAnimation animationWithKeyPath:@"transform"];
+    flight.values = @[[NSValue valueWithCATransform3D:start],
+        pose(x0 + (x1 - x0) * .08, 1.17, 1.34),
+        pose(x0 + (x1 - x0) * .54, 1.32, 1.38),
+        pose(x1 + copysign(2.0, dx), 1.12, 1.24),
+        pose(x1, .98, .97), pose(x1, 1, 1)];
+    flight.keyTimes = @[@0, @.19, @.43, @.71, @.9, @1];
+    flight.calculationMode = kCAAnimationCubic;
+    CAKeyframeAnimation *fade = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+    fade.values = @[@.55, @1, @1, @0];
+    fade.keyTimes = @[@0, @.12, @.75, @1];
+    CAAnimationGroup *group = [CAAnimationGroup animation];
+    flight.duration = fade.duration = group.duration = .4;
+    group.animations = @[flight, fade];
+    __weak JiranSegments *weakSelf = self;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [CATransaction setCompletionBlock:^{
+        if (weakSelf.lens == lens) [weakSelf removeLens];
+    }];
+    lens.layer.opacity = 0;
+    [lens.layer addAnimation:group forKey:@"jiran.segment.selection"];
+    [CATransaction commit];
+}
+
+- (void)keyDown:(NSEvent *)event {
+    NSEventModifierFlags modifiers = NSEventModifierFlagCommand | NSEventModifierFlagControl |
+        NSEventModifierFlagOption | NSEventModifierFlagShift;
+    if (!self.enabled || (event.modifierFlags & modifiers) ||
+        (event.keyCode != 123 && event.keyCode != 124)) {
+        [super keyDown:event];
+        return;
+    }
+    NSInteger step = event.keyCode == 124 ? 1 : -1;
+    if (self.userInterfaceLayoutDirection == NSUserInterfaceLayoutDirectionRightToLeft) step = -step;
+    for (NSInteger i = self.selectedSegment + step; i >= 0 && i < self.segmentCount; i += step) {
+        if (![self isEnabledForSegment:i]) continue;
+        self.selectedSegment = i;
+        [self sendAction:self.action to:self.target];
+        break;
+    }
+}
+
+- (BOOL)sendAction:(SEL)action to:(id)target {
+    [self jiranShowSelection:self.selectedSegment];
+    return [super sendAction:action to:target];
+}
+@end
+
 // Keep NSSwitch as the actual responder, including its VoiceOver action,
 // keyboard handling and click/drag thresholds. A separate glass thumb rides
 // over the track, so the system's opaque knob never covers the lens.
@@ -559,16 +694,33 @@ API_AVAILABLE(macos(26.0))
     if (self.monitor) [NSEvent removeMonitor:self.monitor];
     self.monitor = nil;
     self.panel.ignoresMouseEvents = YES;
+    // Include the original button in the transparent panel when the
+    // calendar displaced the filter. Keep the glass at its current location.
+    NSWindow *owner = self.panel.parentWindow;
+    if (self.animates && owner) {
+        NSRect frame = self.panel.frame;
+        NSRect home = { .origin = NSMakePoint(NSMinX(owner.frame) + self.restingOrigin.x,
+                                               NSMinY(owner.frame) + self.restingOrigin.y),
+                        .size = frame.size };
+        NSRect flight = NSUnionRect(frame, home);
+        if (!NSEqualRects(frame, flight)) {
+            NSRect glass = self.surface.frame;
+            [self.panel setFrame:flight display:NO];
+            self.surface.frame = NSOffsetRect(glass, NSMinX(frame) - NSMinX(flight),
+                                             NSMinY(frame) - NSMinY(flight));
+        }
+    }
     [NSNotificationCenter.defaultCenter postNotificationName:@"JiranGlassPopoverWillClose" object:self];
     if (self.animates && self.isShown) {
         if (@available(macOS 26.0, *)) {
             NSGlassEffectView *glass = (NSGlassEffectView *)self.surface;
             [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
-                context.duration = .16;
+                context.duration = .27;
+                context.timingFunction = [CAMediaTimingFunction functionWithControlPoints:.23 :0 :.25 :1];
                 glass.animator.cornerRadius = NSHeight(glass.bounds) / 2;
             } completionHandler:nil];
         }
-        [self performSelector:@selector(finish) withObject:nil afterDelay:.18];
+        [self performSelector:@selector(finish) withObject:nil afterDelay:.34];
     } else [self finish];
 }
 

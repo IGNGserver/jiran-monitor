@@ -21,6 +21,7 @@ export function installMacWorkspace() {
     }
   }
   arrange();
+  installSegmentMotion();
   wide.addEventListener('change', arrange);
   // Chromium can focus an off-screen sort button underneath a sticky name.
   // Honor its scroll margin without moving the reading pane or the drawer.
@@ -43,6 +44,59 @@ const choices = {
   heatmap: 'fluent-radio-group[name="heatmapMetric"]',
   sync: 'fluent-radio-group[name="hubMode"]'
 };
+// Compact windows and Vibrancy retain the shared radio groups and tabs.
+// Measure before activation because a tab change can replace the whole group.
+function installSegmentMotion() {
+  const groups = [...Object.values(choices), '.usage-header-bar .page-tabs'];
+  const selected = '.choice-option.selected, .mode-toggle.selected, [data-usage-tab].active';
+  const reduced = matchMedia('(prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)');
+  const flights = new Map();
+  function begin(event) {
+    if (event.type === 'keydown' && !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' ', 'Enter'].includes(event.key)) return;
+    if (reduced.matches || document.documentElement.dataset.motion === 'reduce') return;
+    const group = event.target.closest?.('fluent-radio-group, .page-tabs');
+    if (!group || getComputedStyle(group).visibility !== 'visible') return;
+    const selector = groups.find(query => group.matches(query));
+    const old = selector && group.querySelector(selected);
+    if (!old) return;
+    const moving = group.querySelector('.mac-segment-lens');
+    const before = (moving || old).getBoundingClientRect();
+    const index = [...group.children].indexOf(old);
+    requestAnimationFrame(() => {
+      const next = document.querySelector(selector);
+      const item = next?.querySelector(selected);
+      if (!item || [...next.children].indexOf(item) === index || getComputedStyle(item).visibility !== 'visible') return;
+      const after = item.getBoundingClientRect();
+      if (!after.width || !after.height || Math.abs(before.y - after.y) > after.height) return;
+      const dx = before.x + before.width / 2 - after.x - after.width / 2;
+      const scale = before.width / after.width;
+      const lift = before.height / after.height;
+      flights.get(selector)?.cancel();
+      item.setAttribute('data-segment-lift', next.scrollWidth <= next.clientWidth ? 'free' : 'contained');
+      const lens = document.createElement('span');
+      lens.className = 'mac-segment-lens';
+      lens.setAttribute('aria-hidden', 'true');
+      item.append(lens);
+      const flight = lens.animate([
+        { transform: 'translateX(' + dx + 'px) scale(' + scale + ', ' + lift + ')', opacity: .75 },
+        { transform: 'translateX(' + dx * .92 + 'px) scale(1.17, 1.3)', offset: .19, easing: 'ease-in' },
+        { transform: 'translateX(' + dx * .46 + 'px) scale(1.28, 1.34)', offset: .43, easing: 'ease-out' },
+        { transform: 'translateX(' + -Math.sign(dx) * 2 + 'px) scale(1.1, 1.18)', offset: .71 },
+        { transform: 'scale(.98)', offset: .9 },
+        { transform: 'none', opacity: 1 }
+      ], { duration: 400 });
+      flights.set(selector, flight);
+      flight.onfinish = flight.oncancel = () => {
+        lens.remove();
+        if (flights.get(selector) === flight) flights.delete(selector);
+        if (!item.querySelector('.mac-segment-lens')) item.removeAttribute('data-segment-lift');
+      };
+    });
+  }
+  document.addEventListener('click', begin, true);
+  document.addEventListener('keydown', begin, true);
+}
+
 const popups = {
   provider: '[data-limit-provider]',
   usagesort: '[data-usage-list-sort]',

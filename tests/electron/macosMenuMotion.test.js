@@ -9,6 +9,7 @@ test('the date surface grows from the calendar button and returns there on early
     anchorPoint: { x: 0, y: 0 }, position: { x: 40, y: 40 },
     presentationLayer: { position: { x: 180, y: 132 }, 'transform.scale.x': .6, 'transform.scale.y': .8, opacity: .9 }
   };
+  let panelX = 600;
   const surface = { layer };
   const form = { window: {}, layer: { opacity: .3 } };
   const source = { window: {} };
@@ -26,7 +27,7 @@ test('the date surface grows from the calendar button and returns there on early
     optionalObjcFunc: (_, type) => {
       if (type === 'void') return (obj, method, value, key) => animations.set(key, value);
       if (type === 'point') return (obj, method, p) => {
-        if (obj === surface) return { x: p.x - 600, y: p.y - 200 };
+        if (obj === surface) return { x: p.x - panelX, y: p.y - 200 };
         return p || obj[method];
       };
       return (obj, key, v) => key === 'valueForKeyPath:' ? obj[v] : obj === 'NSNumber' ? v : {};
@@ -40,12 +41,16 @@ test('the date surface grows from the calendar button and returns there on early
   };
   assert.deepEqual(endpoints('transform.scale.x'), [38 / 358, 1]);
   assert.deepEqual(endpoints('transform.scale.y'), [38 / 168, 1]);
-  assert.deepEqual(endpoints('position.x'), [339, 0]);
-  assert.deepEqual(endpoints('position.y'), [193, 0]);
+  assert.deepEqual(endpoints('position.x'), [320, 0]);
+  assert.deepEqual(endpoints('position.y'), [174, 0]);
+  panelX -= 396; // Filter moved aside while the calendar opened.
   session.close();
-  assert.deepEqual(endpoints('position.x'), [140, 339]);
-  assert.deepEqual(endpoints('position.y'), [92, 193]);
+  assert.deepEqual(endpoints('position.x'), [140, 716]);
+  assert.deepEqual(endpoints('position.y'), [92, 174]);
   assert.deepEqual(endpoints('transform.scale.x'), [.6, 38 / 358]);
+  const flight = animations.get('jiran.popover.position.x');
+  assert.ok(flight['setDuration:'] >= .28);
+  assert.equal(flight['setRemovedOnCompletion:'], false);
   session.restore();
   assert.equal(animations.size, 0);
 });
