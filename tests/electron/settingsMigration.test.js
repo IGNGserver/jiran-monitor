@@ -23,7 +23,7 @@ const main = fs.readFileSync(path.join(root, 'src', 'electron', 'main.js'), 'utf
 // their behaviour as code constants instead (src/shared/collectorConfig.js).
 const RETAINED_KEYS = [
   'hubMode', 'hubUrl', 'secret', 'allowInsecureHubHttp', 'deviceId',
-  'theme', 'systemGlass', 'macosGlassStyle', 'windowsBackdrop', 'reduceMotion',
+  'theme', 'windowSurface', 'reduceMotion',
   'language', 'currency', 'currencyRates',
   'heatmapMetric', 'homeActiveDaysWindow', 'homeLimitAccountCount',
   'startAtLogin', 'closeToTray', 'startHidden', 'collectionPaused', 'updateChannel',
@@ -39,6 +39,7 @@ function retiredKeysFromMain() {
 }
 
 const DROPPED_KEYS = [
+  'systemGlass', 'macosGlassStyle', 'windowsBackdrop',
   'windowBehavior', 'alwaysOnTop', 'floatingBubbleEnabled', 'floatingBubbleTrigger',
   'floatingBubbleContent', 'floatingBubbleCustomLayout', 'floatingBubbleBounds',
   'showTrayIcon', 'trayMode', 'startInTray', 'trayContent',
@@ -100,10 +101,10 @@ test('no settings key survives without a writer', () => {
   // can still change. A key with no control is how a half-retired feature keeps
   // narrowing collection behind the app's back.
   const writers = new Set([
-    // settingsDesktop form controls (plus the folded window-material dropdown).
+    // settingsDesktop form controls (plus the interface style dropdown).
     'language', 'windowSurface', 'reduceMotion', 'startAtLogin', 'startHidden',
     'closeToTray', 'updateChannel', 'hubMode', 'hubUrl', 'allowInsecureHubHttp', 'deviceId',
-    'systemGlass', 'windowsBackdrop', 'secret',
+    'secret',
     // shared-UI preferences persisted through the prefs bridge. On the desktop
     // host there is no 偏好 section, so 显示 carries the theme and currency
     // controls and these keys keep a writer on both surfaces.
@@ -111,9 +112,7 @@ test('no settings key survives without a writer', () => {
     // the tray item and the in-app zoom gesture.
     'collectionPaused', 'zoomFactor',
     // operator-editable FX overrides and main-process runtime state.
-    'currencyRates', 'windowBounds', 'lastViewState', 'lastPostedDeviceId', 'appUpdate',
-    // platform-detected default the window code reads.
-    'macosGlassStyle'
+    'currencyRates', 'windowBounds', 'lastViewState', 'lastPostedDeviceId', 'appUpdate'
   ]);
   const block = defaultSettingsBlock();
   const declared = [...block.matchAll(/^\s{4}([A-Za-z]+):/gm)].map((match) => match[1]);
@@ -121,14 +120,9 @@ test('no settings key survives without a writer', () => {
   assert.deepEqual(ownerless, [], `settings with no writer: ${ownerless.join(', ')}`);
 });
 
-test('the glass preference is normalized to a boolean on both paths', () => {
-  // Every consumer reads `systemGlass === false`, but the settings control stored
-  // its option string ('system' / 'off'), which made the switch a no-op and left
-  // already-upgraded profiles holding a string. Both entry points must normalize.
-  assert.match(main, /merged\.systemGlass = parseBoolean\(merged\.systemGlass, true\)/,
-    'a stored glass string must normalize on read');
-  assert.match(main, /systemGlass: parseBoolean\(patch\.systemGlass \?\? settings\.systemGlass, true\)/,
-    'the settings:update path must normalize the glass value');
+test('the legacy appearance is migrated before retired keys are stripped', () => {
+  assert.match(main, /merged\.windowSurface = appearance\(\)\.read\(saved\)/);
+  assert.match(main, /windowSurface: appearance\(\)\.resolve\(patch\.windowSurface/);
 });
 
 test('the update channel is normalized on both the read and write paths', () => {
@@ -216,14 +210,13 @@ test('every user-facing setting of the redesigned surface has a control', () => 
     'deviceId', 'hubMode', 'hubUrl', 'allowInsecureHubHttp'
   ];
   // Fields are produced by checkbox()/dropdownField()/textField(), so a key
-  // appears as the first argument of one of those helpers (the surface control
-  // is the one folded key, handled through settingsPatchForSurface).
+  // appears as the first argument of one of those helpers.
   const missing = controllable.filter((key) => (
     !new RegExp(`(?:checkbox|dropdownField|textField|numberField)\\('${key}'`).test(view)
     && !view.includes(`name="${key}"`)
   ));
   assert.deepEqual(missing, [], `retained settings with no control: ${missing.join(', ')}`);
-  assert.match(view, /settingsPatchForSurface/, 'the window-material folding must be present');
+  assert.match(view, /patch\.windowSurface = surface\.value/, 'the style selector must write its own key');
 
   // Preferences the shared UI persists through its prefs bridge. The ordering /
   // hidden-set keys and the JSON colour/rate maps left the GUI with the redesign

@@ -1,0 +1,18 @@
+/* Vibrancy shows through the navigation pane only. The reading area and
+   the gutters around the inset sidebar stay opaque. */
+@media (width > 860px) and (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
+  body[data-window-surface="vibrancy"] .app {
+    background: transparent;
+    overflow: hidden;
+  }
+  body[data-window-surface="vibrancy"] .app .sidebar {
+    background: color-mix(in srgb, var(--mac-sidebar) 60%, transparent);
+    /* Paint the inset corners without covering the adjacent reading pane. */
+    box-shadow: 0 0 0 32px var(--bg);
+    clip-path: inset(-8px 0 -8px -8px);
+  }
+  body[data-window-surface="vibrancy"] .sidebar .nav-btn.active {
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--mac-navigation-tint) 20%, var(--mac-sidebar));
+  }
+}

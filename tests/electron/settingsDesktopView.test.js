@@ -2,14 +2,13 @@
 
 // The desktop settings surface is deliberately small: 显示 / 行为 / 连接.
 // These tests pin the mapping from form field to settings key, because a
-// renamed `name` attribute would silently stop persisting a choice. They also
-// pin the window-material folding: the single dropdown stores the legacy
-// (systemGlass, windowsBackdrop) pair the window code reads.
+// renamed field cannot silently stop persisting a choice.
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
+const { windowAppearance } = require('../../src/electron/windowAppearance');
 const { installDom } = require('../helpers/domShim');
 
 const viewPath = path.join(__dirname, '..', '..', 'src', 'shared-ui', 'views', 'settingsDesktop.js');
@@ -43,8 +42,6 @@ function loadView(state = {}) {
     return {
       renderDesktopSettings,
       readDesktopSettingsPatch,
-      surfaceValueFromSettings,
-      settingsPatchForSurface,
       appUpdateToastText,
       appUpdateInstallErrorText
     };`);
@@ -53,7 +50,7 @@ function loadView(state = {}) {
 
 test('the three groups render and no legacy group remains', () => {
   const { renderDesktopSettings } = loadView();
-  const html = renderDesktopSettings({ hubMode: 'client' }, { platform: 'win32', loginItemSupported: true });
+  const html = renderDesktopSettings({ hubMode: 'client' }, { platform: 'win32', loginItemSupported: true, windowSurfaces: ['regular', 'mica'] });
   for (const id of ['display', 'behaviour', 'connection']) {
     assert.ok(html.includes(`data-desktop-group="${id}"`), `the ${id} group exists`);
   }
@@ -66,7 +63,7 @@ test('every retained settings key has a form control', () => {
   const { renderDesktopSettings } = loadView();
   const html = renderDesktopSettings({
     hubUrl: '', hubMode: 'client', deviceId: 'box'
-  }, { platform: 'win32', loginItemSupported: true });
+  }, { platform: 'win32', loginItemSupported: true, windowSurfaces: ['regular', 'mica'] });
 
   const required = [
     'language', 'theme', 'currency', 'windowSurface', 'reduceMotion',
@@ -82,7 +79,7 @@ test('every retained settings key has a form control', () => {
 
 test('device ID is blank by default and connection errors have a persistent recovery surface', () => {
   const { renderDesktopSettings } = loadView();
-  const html = renderDesktopSettings({ hubMode: 'client', deviceId: '' }, { platform: 'win32', loginItemSupported: true });
+  const html = renderDesktopSettings({ hubMode: 'client', deviceId: '' }, { platform: 'win32', loginItemSupported: true, windowSurfaces: ['regular', 'mica'] });
   assert.match(html, /name="deviceId"[^>]*value=""/);
   assert.match(html, /name="deviceId"[^>]*placeholder="desktop\.settings\.deviceIdHint"/);
   assert.match(html, /data-desktop-connection-error/);
@@ -98,7 +95,7 @@ test('every desktop switch emits a real checked state for the Fluent component',
     startHidden: false,
     closeToTray: true,
     allowInsecureHubHttp: true
-  }, { platform: 'win32', loginItemSupported: true });
+  }, { platform: 'win32', loginItemSupported: true, windowSurfaces: ['regular', 'mica'] });
   assert.match(html, /id="desktop-setting-startAtLogin"[^>]*checked/);
   assert.match(html, /id="desktop-setting-closeToTray"[^>]*checked/);
   assert.match(html, /id="desktop-setting-allowInsecureHubHttp"[^>]*checked/);
@@ -118,49 +115,23 @@ test('hub-owned fields are offered only in hub mode', () => {
   assert.ok(local.includes('name="hubMode"'), 'the mode toggle itself always shows');
 });
 
-test('the window material folds into the legacy (systemGlass, windowsBackdrop) pair', () => {
-  const { settingsPatchForSurface, surfaceValueFromSettings } = loadView();
-  assert.deepEqual(settingsPatchForSurface('regular'), { systemGlass: false });
-  assert.deepEqual(settingsPatchForSurface('transparent'), { systemGlass: true, windowsBackdrop: 'transparent' });
-  assert.deepEqual(settingsPatchForSurface('acrylic'), { systemGlass: true, windowsBackdrop: 'acrylic' });
-  assert.deepEqual(settingsPatchForSurface('mica'), { systemGlass: true, windowsBackdrop: 'mica' });
-
-  assert.equal(surfaceValueFromSettings({ systemGlass: false }, { platform: 'win32' }), 'regular');
-  assert.equal(surfaceValueFromSettings({ systemGlass: true, windowsBackdrop: 'mica' }, { platform: 'win32' }), 'mica');
-  assert.equal(surfaceValueFromSettings({ systemGlass: true, windowsBackdrop: 'acrylic' }, { platform: 'win32' }), 'acrylic');
-  assert.equal(surfaceValueFromSettings({ systemGlass: true, windowsBackdrop: 'transparent' }, { platform: 'win32' }), 'transparent');
-  assert.equal(surfaceValueFromSettings({ systemGlass: true, windowsBackdrop: 'mica' }, { platform: 'darwin' }), 'transparent',
-    'a material another platform cannot apply reads as plain transparency');
-  assert.equal(surfaceValueFromSettings({ systemGlass: true, macosGlassStyle: 'liquid-glass' }, { platform: 'darwin', macosGlassLiquidAvailable: true }), 'liquid-glass');
-  assert.equal(surfaceValueFromSettings({ systemGlass: true, macosGlassStyle: 'liquid-glass' }, { platform: 'darwin', macosGlassLiquidAvailable: false }), 'vibrancy');
-  assert.equal(surfaceValueFromSettings({ systemGlass: true, macosGlassStyle: 'vibrancy' }, { platform: 'darwin' }), 'vibrancy');
-  assert.deepEqual(settingsPatchForSurface('liquid-glass'), { systemGlass: true, macosGlassStyle: 'liquid-glass' });
-  assert.deepEqual(settingsPatchForSurface('vibrancy'), { systemGlass: true, macosGlassStyle: 'vibrancy' });
-});
-
-test('acrylic and mica are offered only on Windows, while liquid and frosted glass are offered on macOS', () => {
+test('the interface style dropdown follows the host and hides single-choice menus', () => {
   const { renderDesktopSettings } = loadView();
-  const win = renderDesktopSettings({}, { platform: 'win32' });
-  assert.ok(win.includes('value="acrylic"'), 'Windows offers acrylic');
-  assert.ok(win.includes('value="mica"'), 'Windows offers mica');
-  assert.ok(!win.includes('value="liquid-glass"'), 'Windows does not offer liquid glass');
-  assert.ok(!win.includes('value="vibrancy"'), 'Windows does not offer vibrancy');
-
-  const macModern = renderDesktopSettings({}, { platform: 'darwin', macosGlassLiquidAvailable: true });
-  assert.ok(!macModern.includes('value="acrylic"'), 'macOS does not offer acrylic');
-  assert.ok(!macModern.includes('value="mica"'), 'macOS does not offer mica');
-  assert.ok(macModern.includes('value="vibrancy"'), 'macOS offers frosted glass / vibrancy');
-  assert.ok(macModern.includes('value="liquid-glass"'), 'macOS 26+ offers liquid glass');
-
-  const macLegacy = renderDesktopSettings({}, { platform: 'darwin', macosGlassLiquidAvailable: false });
-  assert.ok(macLegacy.includes('value="vibrancy"'), 'legacy macOS offers frosted glass');
-  assert.ok(!macLegacy.includes('value="liquid-glass"'), 'legacy macOS does not offer liquid glass');
-
-  const linux = renderDesktopSettings({}, { platform: 'linux' });
-  assert.ok(!linux.includes('value="acrylic"'), 'Linux does not offer acrylic');
-  assert.ok(!linux.includes('value="mica"'), 'Linux does not offer mica');
-  assert.ok(!linux.includes('value="liquid-glass"'), 'Linux does not offer liquid glass');
-  assert.ok(!linux.includes('value="vibrancy"'), 'Linux does not offer vibrancy');
+  for (const context of [
+    { platform: 'linux' },
+    { platform: 'win32', osRelease: '10.0.22621' },
+    { platform: 'win32', osRelease: '10.0.19045' },
+    { platform: 'darwin', osRelease: '25.1', liquidSupported: true },
+    { platform: 'darwin', osRelease: '24.6' }
+  ]) {
+    const { options, read } = windowAppearance(context);
+    const html = renderDesktopSettings({ windowSurface: read() }, { windowSurfaces: options });
+    assert.equal(html.includes('name="windowSurface"'), options.length > 1);
+    for (const id of ['regular', 'transparent', 'acrylic', 'mica', 'vibrancy', 'liquid-glass']) {
+      assert.equal(html.includes('value="' + id + '"'), options.length > 1 && options.includes(id));
+    }
+    if (options.length > 1) assert.ok(html.includes('value="' + read() + '" selected'));
+  }
 });
 
 test('start at login is hidden when the platform has no login item', () => {
@@ -207,8 +178,7 @@ test('reading the form back produces the right value types', () => {
   assert.equal(patch.reduceMotion, 'on');
   assert.equal(patch.theme, 'dark', 'the appearance keys the Hub keeps in 偏好 persist here');
   assert.equal(patch.currency, 'CNY');
-  assert.equal(patch.systemGlass, false, 'the surface control unfolds to the legacy pair');
-  assert.equal(patch.windowsBackdrop, undefined, 'regular carries no material');
+  assert.equal(patch.windowSurface, 'regular');
 });
 
 test('the surface control round-trips through the dropdown', () => {
@@ -217,9 +187,10 @@ test('the surface control round-trips through the dropdown', () => {
     querySelector: (selector) => (selector === '[name="windowSurface"]' ? { value } : null),
     querySelectorAll: () => []
   });
-  assert.equal(readDesktopSettingsPatch(formFor('mica')).windowsBackdrop, 'mica');
-  assert.equal(readDesktopSettingsPatch(formFor('mica')).systemGlass, true);
-  assert.equal(readDesktopSettingsPatch(formFor('regular')).systemGlass, false);
+  for (const value of ['regular', 'acrylic', 'mica', 'vibrancy', 'liquid-glass']) {
+    assert.equal(readDesktopSettingsPatch(formFor(value)).windowSurface, value);
+  }
+  assert.equal(readDesktopSettingsPatch(formFor('')).windowSurface, undefined);
 });
 
 test('the update panel shows the channel and only offers an install that can work', () => {
@@ -288,7 +259,7 @@ test('desktop switch rows use clickable labels, mode toggles carry selected stat
       downloaded: false, installSupported: true
     }
   });
-  const html = renderDesktopSettings({ hubMode: 'client' }, { platform: 'win32', loginItemSupported: true });
+  const html = renderDesktopSettings({ hubMode: 'client' }, { platform: 'win32', loginItemSupported: true, windowSurfaces: ['regular', 'mica'] });
   assert.match(html, /<label class="desktop-setting-switch-row" for="desktop-setting-startAtLogin">\s*<span class="desktop-setting-switch-copy">/);
   for (const [, inner] of html.matchAll(/<label class="desktop-setting-switch-row"[^>]*>([\s\S]*?)<\/label>/g)) {
     assert.doesNotMatch(inner, /<div/, 'switch row labels must contain only phrasing elements');

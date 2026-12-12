@@ -1,0 +1,120 @@
+/* Windows NavigationView. Keep the title strip and pane on one material,
+   with a separate reading surface below the system caption buttons. */
+body[data-design="windows"] {
+  --fontFamilyBase: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font: var(--fontFamilyBase);
+  --sidebar-width: clamp(212px, 19vw, 268px);
+  --borderRadiusMedium: 4px;
+  --borderRadiusLarge: 6px;
+  --borderRadiusXLarge: 8px;
+  --radius: 8px;
+  --radius-sm: 4px;
+  --win-indicator: var(--system-accent, var(--colorBrandBackground));
+  font-family: var(--font);
+
+  & .desktop-window-strip { gap: 8px; padding-left: 14px; }
+  & .desktop-window-title { font-weight: 600; }
+  & .desktop-window-context { font-size: 12px; }
+  &[data-window-inactive] .desktop-window-strip { opacity: .75; }
+  & .sidebar {
+    border: 0;
+    gap: 18px;
+    padding-inline: 8px;
+    padding-top: calc(46px + var(--safe-top));
+    overflow-y: auto;
+  }
+  /* The title strip already identifies the app and current connection. */
+  & .brand { display: none; }
+  & .nav { gap: 16px; }
+  & .nav-group { gap: 2px; }
+  & .nav-group-label { padding: 6px 12px; font-size: 12px; font-weight: 600; }
+  & .nav-btn { min-height: 36px; border-radius: 4px; padding: 7px 12px; gap: 12px; }
+  & .nav-btn:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+  & .nav-btn.active, & .settings-section-link[aria-current] {
+    color: var(--text);
+    background: color-mix(in srgb, var(--text) 8%, transparent);
+    font-weight: 600;
+    box-shadow: none;
+  }
+  & .nav-btn.active::before {
+    top: calc(50% - 8px);
+    height: 16px;
+    width: 3px;
+    background: var(--win-indicator);
+  }
+  & .nav-btn.active .nav-ico { color: currentColor; }
+  & .sidebar-foot { margin-inline: 4px; padding: 12px 4px 0; }
+  & .desktop-sync-status { border-radius: 8px; }
+  & .main {
+    align-self: end;
+    width: 100%;
+    height: calc(100% - 36px);
+    padding: 22px clamp(20px, 3vw, 48px) 36px;
+    border: 1px solid var(--line);
+    border-right: 0;
+    border-bottom: 0;
+    border-top-left-radius: 10px;
+  }
+  & .page-title {
+    font-family: "Segoe UI Variable Display", var(--font);
+    font-size: 28px;
+    font-weight: 600;
+    line-height: 36px;
+    letter-spacing: normal;
+  }
+  & :is(.panel, .hero, .scope-commandbar, .desktop-settings-group) { border-radius: 8px; }
+  & :is(.choice-option, .settings-section-link, .ghost-btn, .primary-btn) { border-radius: 4px; }
+  & .scope-commandbar { padding: 6px 10px; margin-bottom: 16px; }
+  & .period-tabs .choice-option {
+    position: relative;
+    min-height: 32px;
+    padding-inline: 12px;
+    color: var(--text);
+    border: 0;
+  }
+  & .period-tabs .choice-option fluent-radio { position: absolute; inset: 0; opacity: 0; }
+  & .period-tabs .choice-option:has(fluent-radio:focus-visible) {
+    outline: 2px solid var(--colorStrokeFocus2);
+    outline-offset: -2px;
+  }
+  & .period-tabs .choice-option.selected {
+    background: color-mix(in srgb, var(--text) 6%, transparent);
+    font-weight: 600;
+  }
+  & .period-tabs .choice-option.selected::after {
+    content: "";
+    position: absolute;
+    inset: auto calc(50% - 8px) 0;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--win-indicator);
+  }
+  & .desktop-settings-body { gap: 0; }
+  & .desktop-settings-body > :is(.field, .desktop-setting-switch-row) {
+    padding-block: 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  & .desktop-settings-body > :last-child { border-bottom: 0; }
+  @media (width > 960px) {
+    & .desktop-settings-body > label.field:has(> fluent-dropdown) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(160px, 48%);
+      align-items: center;
+      gap: 16px;
+    }
+    & .desktop-settings-body > label.field > fluent-dropdown { width: 100%; }
+  }
+}
+
+@media (width <= 860px) {
+  body[data-design="windows"] .app .sidebar { background: var(--bg-elevated); }
+  body[data-design="windows"] .main { border-radius: 0; }
+}
+
+@media (forced-colors: active) {
+  body[data-design="windows"] .nav-btn.active::before,
+  body[data-design="windows"] .period-tabs .choice-option.selected::after {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+}

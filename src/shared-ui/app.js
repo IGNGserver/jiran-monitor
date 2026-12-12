@@ -64,8 +64,7 @@ import { renderDevices } from './views/devices.js';
 import {
   appUpdateInstallErrorText,
   appUpdateToastText,
-  readDesktopSettingsPatch,
-  surfaceValueFromSettings
+  readDesktopSettingsPatch
 } from './views/settingsDesktop.js';
 import { managementSections, normalizeManagementSection, renderSettingsPage } from './views/settings.js';
 import { submitTransfer } from './views/transfer.js';
@@ -472,7 +471,7 @@ const state = {
   oauthLoading: false,
   limitProvider: '',
   analysisFilterOpen: false,
-  anchoredFilters: document.body.classList.contains('is-mac'),
+  anchoredFilters: document.body.dataset.design === 'macos',
   modelCompareMode: false,
   modelCompareDrawerOpen: false,
   modelShowAllColumns: false,
@@ -981,7 +980,7 @@ function openRange(open) {
   }
   if (nextOpen && !wasOpen) {
     els.content.querySelector('#analysis-filter-panel:popover-open')?.hidePopover();
-    state.overlayFocus.range = document.body.classList.contains('is-mac') ? els.customRangeBtn : document.activeElement;
+    state.overlayFocus.range = document.body.dataset.design === 'macos' ? els.customRangeBtn : document.activeElement;
   }
   els.rangePopover.classList.toggle('hidden', !nextOpen);
   els.rangePopover.setAttribute('aria-hidden', nextOpen ? 'false' : 'true');
@@ -4893,13 +4892,13 @@ async function loadDesktopSettings() {
   }
 }
 
-function desktopSettingControlValue(name, settings = {}, info = {}) {
+function desktopSettingControlValue(name, settings = {}) {
   switch (name) {
     case 'startAtLogin': return settings.startAtLogin === true;
     case 'startHidden': return settings.startHidden !== false;
     case 'closeToTray': return settings.closeToTray !== false;
     case 'allowInsecureHubHttp': return settings.allowInsecureHubHttp === true;
-    case 'windowSurface': return surfaceValueFromSettings(settings, info);
+    case 'windowSurface': return settings.windowSurface || 'regular';
     case 'language': return settings.language || 'auto';
     case 'theme': return settings.theme || 'system';
     case 'currency': return settings.currency || 'USD';
@@ -4929,14 +4928,13 @@ function clearDesktopSettingDraft(form) {
 function syncDesktopSettingsControls() {
   if (!els.content?.querySelectorAll) return;
   const settings = state.desktopSettings || {};
-  const info = state.desktopInfo || {};
   const active = document?.activeElement;
   for (const scope of els.content.querySelectorAll('[data-desktop-settings]')) {
     const draft = state.formDrafts?.get(draftKeyForForm(scope));
     for (const control of scope.querySelectorAll('[name]')) {
       const name = String(control.name || '').trim();
       if (!name) continue;
-      const expected = desktopSettingControlValue(name, settings, info);
+      const expected = desktopSettingControlValue(name, settings);
       if (expected === undefined) continue;
       if (control.matches('fluent-switch, fluent-checkbox')) {
         if (Boolean(control.checked) !== expected) control.checked = expected;

@@ -63,7 +63,7 @@ test('the main window uses native controls with an inset title bar on macOS', ()
   assert.match(main, /platform:\s*process\.platform/, 'loadWindowFile passes platform synchronously for first paint');
   assert.match(main, /win\.setVibrancy\(enabled \? 'under-window' : null\)/, 'vibrancy uses adaptive under-window material rather than HUD');
   assert.doesNotMatch(main, /setVisualEffectState\(/, 'dead BrowserWindow.setVisualEffectState calls are removed');
-  assert.match(main, /const macosTransparencyChanged = process\.platform === 'darwin'[\s\S]*previousNativeMaterial !== nextNativeMaterial/, 'macOS rebuilds window when toggling opaque vs glass surface');
+  assert.match(main, /previousRuntimeSettings\.windowSurface !== settings\.windowSurface\) \{\s*rebuildWindow\(\)/, 'material changes must detach previous native views');
   assert.match(main, /createWindow\(bounds,\s*\{\s*waitForContent:\s*true,\s*inactive:\s*!wasFocused\s*\}\)/, 'rebuildWindow waits for content before revealing');
   assert.match(main, /win\.once\('closed',\s*\(\)\s*=>\s*\{\s*clearMacosGlass\(win\);/, 'closing window cleans up macOS glass view');
   assert.match(main, /syncMacosMinimizeBacking\(win,\s*macosMinimizeBackingOptions\(win,\s*source\)\)/, 'macOS material updates wire solid minimize backing for glass and vibrancy');
