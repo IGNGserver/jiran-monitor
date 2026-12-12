@@ -64,6 +64,6 @@ PATH="$HOME/.local/bin:$PATH" wt done token记录系统 <task-slug>
 
 ## 集成与部署
 
-`main` 受分支保护：必须经 PR，且 CI 检查通过（solo 模式验证通过后 Agent 可自行合并）。
+`main` 受分支保护：必须经 PR，且聚合的 `verify` CI 检查通过、历史线性、评审对话已解决；`collaborative` 模式下合并由人决定，Agent 不得代合并他人的 PR。
 合并后 `.github/workflows/website.yml` 会自动构建并部署到 Cloudflare Pages，不再需要手动上传
 artifact。部署与回滚细节见 [`HOSTING.md`](HOSTING.md)。

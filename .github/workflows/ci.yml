@@ -7,8 +7,11 @@ on:
   push:
     branches: [main]
     paths: ['src/**', 'scripts/**', 'tests/**', 'android/**', 'migrations/**', 'docs/**', 'README*.md', 'AGENTS.md', 'package*.json', 'Dockerfile', 'docker-compose*.yml', 'docker-entrypoint.sh', '.dockerignore', 'product-scope.json', 'eslint.config.js', '.github/workflows/ci.yml']
+  # `verify` is the required status check for branch protection, so pull requests
+  # must never be filtered out here: a workflow that never runs would leave that
+  # check waiting forever. The `push` filter stays because post-merge CI is only
+  # informative.
   pull_request:
-    paths: ['src/**', 'scripts/**', 'tests/**', 'android/**', 'migrations/**', 'docs/**', 'README*.md', 'AGENTS.md', 'package*.json', 'Dockerfile', 'docker-compose*.yml', 'docker-entrypoint.sh', '.dockerignore', 'product-scope.json', 'eslint.config.js', '.github/workflows/ci.yml']
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -200,3 +203,34 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run verify:android
+
+  # The single required status check for branch protection. Requiring one stable
+  # context means renaming a matrix entry or adding a job cannot silently drop
+  # the gate; every job above must succeed (`skipped` is tolerated because an
+  # event may legitimately leave a job unrun).
+  verify:
+    name: verify
+    needs: [test, hub-integration, compose-smoke, android]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every gating job to pass
+        shell: bash
+        env:
+          TEST_RESULT: ${{ needs['test'].result }}
+          HUB_RESULT: ${{ needs['hub-integration'].result }}
+          COMPOSE_RESULT: ${{ needs['compose-smoke'].result }}
+          ANDROID_RESULT: ${{ needs['android'].result }}
+        run: |
+          set -euo pipefail
+          failed=0
+          for entry in "test:$TEST_RESULT" "hub-integration:$HUB_RESULT" "compose-smoke:$COMPOSE_RESULT" "android:$ANDROID_RESULT"; do
+            job="${entry%%:*}"
+            result="${entry#*:}"
+            case "$result" in
+              success|skipped) ;;
+              *) echo "gating job $job finished with: $result" >&2; failed=1 ;;
+            esac
+          done
+          exit "$failed"
