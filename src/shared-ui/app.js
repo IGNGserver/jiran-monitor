@@ -120,6 +120,7 @@ const UI_ICON_PATHS = Object.freeze({
   moreHorizontal: '<circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/><circle cx="5" cy="12" r="1.5"/>',
   copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
   filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
+  search: '<circle cx="10" cy="10" r="7"/><path d="m15.2 15.2 5.8 5.8"/>',
   compare: '<rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/>',
   columns: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/>',
@@ -3942,6 +3943,16 @@ function bindEvents() {
     const deleteSavedView = event.target.closest('[data-delete-saved-view]');
     if (deleteSavedView) {
       deleteSavedAnalysisView(deleteSavedView.dataset.deleteSavedView || '');
+      return;
+    }
+    const suggestion = event.target.closest('[data-model-suggestion]');
+    if (suggestion) {
+      const input = els.content.querySelector('[data-model-search]');
+      if (!input) return;
+      const model = suggestion.dataset.modelSuggestion;
+      input.value = input.value === model ? '' : model;
+      applyUsageSearchInput(input, { immediate: true });
+      els.content.querySelector('[data-model-search]')?.focus({ preventScroll: true });
       return;
     }
     const toggleCompareMode = event.target.closest('[data-toggle-compare-mode]');

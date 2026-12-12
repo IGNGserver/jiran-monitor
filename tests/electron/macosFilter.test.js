@@ -41,19 +41,25 @@ test('only valid Usage or Trends fields and bounded menus reach AppKit', () => {
 
 test('native selections keep duplicate labels distinct, update live and route saved actions by index', () => {
   const controls = [];
+  let bounds;
   const menus = [];
   const changes = [];
   const closed = [];
   const identity = x => x;
   const noop = () => {};
   const show = createFilterPresenter({
-    present: (_win, _view, _request, _anchor, _size, build) => build({
-      add: (control, _rect, action) => { controls.push({ control, action }); return control; },
-      trackMenu: menu => menus.push(menu),
-      close: (...args) => closed.push(args), label: noop, frame: noop, string: identity, autorelease: identity, alloc: () => ({})
-    }),
+    present: (_win, _view, _request, _anchor, size, build) => {
+      bounds = size;
+      build({
+        add: (control, rect, action) => { controls.push({ control, rect, action }); return control; },
+        trackMenu: menu => menus.push(menu),
+        close: (...args) => closed.push(args), label: () => ({}), frame: (x, y, width, height) => ({ x, y, width, height }),
+        string: identity, autorelease: identity, alloc: () => ({})
+      });
+    },
     selector: identity, objcGetClass: identity, sendPtr: identity, sendPtrRect: identity,
-    sendPtrTriple: noop, sendVoidPtr: noop, sendVoidInt64: noop, sendUint64: c => c.selection,
+    sendPtrTriple: noop, sendVoidPtr: noop,
+    sendVoidInt64: (c, method, value) => { c[method] = value; }, sendUint64: c => c.selection,
     sendVoidBool: (c, method, value) => { if (method === 'setEnabled:') c.enabled = value; }
   });
   const item = request();
@@ -61,6 +67,15 @@ test('native selections keep duplicate labels distinct, update live and route sa
   show({}, {}, item, (...args) => changes.push(args));
   const [clear, , , client, model, , apply, remove] = controls;
   assert.equal(menus.length, item.fields.length + 2);
+  assert.ok(bounds.filter);
+  for (const [i, { rect, control }] of controls.entries()) {
+    assert.ok(rect.x >= 0 && rect.y >= 0 && rect.x + rect.width <= bounds.width && rect.y + rect.height <= bounds.height);
+    assert.equal(control['setControlSize:'], i < 3 ? 3 : 4);
+    for (const { rect: other } of controls.slice(0, i)) {
+      assert.ok(rect.x >= other.x + other.width || other.x >= rect.x + rect.width ||
+        rect.y >= other.y + other.height || other.y >= rect.y + rect.height, 'native controls do not overlap');
+    }
+  }
   assert.equal(clear.control.enabled, false);
   client.control.selection = 2;
   client.action();

@@ -41,6 +41,8 @@ function createMockObjcHarness(options = {}) {
   const OBSERVER_INSTANCE = 0x9008n;
 
   const REFRESH_BUTTON = 0x9101n;
+  const SWITCH_CLASS = 0x9301n;
+  const SWITCH = 0x9302n;
   const SEGMENTS_CLASS = 0x9201n;
   const SEGMENTS = 0x9202n;
   const PERIOD_GLASS = 0x9203n;
@@ -110,6 +112,7 @@ function createMockObjcHarness(options = {}) {
             if (name === 'NSView') return NSVIEW_CLASS;
             if (name === 'NSVisualEffectView') return VEV_CLASS;
             if (name === 'NSImage' || name === 'NSButton') return 0x9110n;
+            if (name === 'NSSwitch') return SWITCH_CLASS;
             if (name === 'NSSegmentedControl') return SEGMENTS_CLASS;
             if (name === 'NSTitlebarAccessoryViewController') return ACCESSORY_CLASS;
             if (name === 'NSString') return NSSTRING_CLASS;
@@ -159,6 +162,8 @@ function createMockObjcHarness(options = {}) {
             if (isStructReturn && name === 'bounds' && recv === REFRESH_BUTTON) return refreshBounds;
             if (name === 'imageWithSystemSymbolName:accessibilityDescription:') return 0x9120n;
             if (name === 'buttonWithImage:target:action:') return REFRESH_BUTTON;
+            if (name === 'alloc' && recv === SWITCH_CLASS) return SWITCH;
+            if (name === 'initWithFrame:' && recv === SWITCH) return SWITCH;
             if (name === 'alloc' && recv === SEGMENTS_CLASS) return SEGMENTS;
             if (name === 'init' && recv === SEGMENTS) return SEGMENTS;
             if (name === 'setSelectedSegment:' && recv === SEGMENTS) selectedSegment = args[0];
@@ -302,7 +307,7 @@ function createMockObjcHarness(options = {}) {
       CONTENT_VIEW,
       GLASS_VIEW,
       PERIOD_GLASS,
-      SEGMENTS,
+      SWITCH, SEGMENTS,
       BACKING_VIEW,
       BACKING_LAYER,
       VIBRANT_VIEW,
@@ -369,6 +374,26 @@ test('date anchors account for zoom and content coordinates and reject malformed
   assert.equal(rangeAnchor(request, bounds, 1.5, true).origin.y, 32);
   for (const patch of [{ x: 500 }, { y: -1 }, { locale: 'unknown' }, { width: 0 }, { to: NaN }, { from: 1e18 }]) {
     assert.equal(rangeAnchor({ ...request, ...patch }, bounds, 1.5, false), null);
+  }
+});
+
+test('all native settings switches retain a single glass host as state or motion changes', () => {
+  for (const slot of ['login', 'hidden', 'tray', 'insecure']) {
+    const harness = createMockObjcHarness({ enableMinimizeBridge: true });
+    const api = createMacosGlassApi(harness.koffi);
+    const { NATIVE_VIEW, PERIOD_GLASS, SWITCH } = harness.constants;
+    api.apply(NATIVE_VIEW, 'liquid-glass', { sidebar: SIDEBAR });
+    const layout = { x: 640, y: 110, width: 40, height: 22, label: slot, checked: true, interactive: true };
+    const calls = method => harness.calls.filter(([name]) => name === method);
+    assert.ok(api.syncToolbarControl(NATIVE_VIEW, slot, layout, 1, () => {}));
+    assert.deepEqual(calls('setContentView:').at(-1), ['setContentView:', PERIOD_GLASS, SWITCH]);
+    assert.deepEqual(calls('setCornerRadius:').at(-1), ['setCornerRadius:', PERIOD_GLASS, 11]);
+    assert.deepEqual(calls('setState:').at(-1), ['setState:', SWITCH, 1]);
+    assert.deepEqual(calls('setEffectIsInteractive:').at(-1), ['setEffectIsInteractive:', PERIOD_GLASS, true]);
+    api.syncToolbarControl(NATIVE_VIEW, slot, { ...layout, checked: false, interactive: false }, 1, () => {});
+    assert.equal(calls('setContentView:').length, 1);
+    assert.deepEqual(calls('setEffectIsInteractive:').at(-1), ['setEffectIsInteractive:', PERIOD_GLASS, false]);
+    api.syncToolbarControl(NATIVE_VIEW, slot, null, 1, () => {});
   }
 });
 

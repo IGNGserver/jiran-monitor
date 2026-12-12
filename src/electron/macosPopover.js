@@ -20,7 +20,7 @@ function popoverAnchor(request, bounds, zoom, flipped, maxWidth) {
 function createPopoverHost({
   objcGetClass, selector, optionalObjcFunc, sendPtr, sendPtrStr, sendPtrRect, sendVoid, sendVoidPtr,
   sendVoidInt64, sendVoidBool, sendVoidRect, sendBool, contentBounds, getObserverBridge, pointerKey,
-  beginMenuMotion, beginPopoverMotion
+  beginMenuMotion, beginPopoverMotion, filterPopoverClass
 }) {
   const ptr = 'uintptr_t';
   const sendObject = optionalObjcFunc('objc_msgSend', ptr, [ptr, ptr, ptr]);
@@ -93,10 +93,14 @@ function createPopoverHost({
       sendVoidPtr(field, selector('setStringValue:'), string(text));
       return add(field, rect);
     }
-    const popover = sendPtr(alloc('NSPopover'), selector('init'));
+    const filterClass = size.filter && filterPopoverClass?.();
+    const popover = sendPtr(filterClass ? sendPtr(filterClass, selector('alloc')) : alloc('NSPopover'), selector('init'));
+    const notice = event => filterClass ? 'JiranFilter' + event : 'NSPopover' + event + 'Notification';
     sendVoidPtr(popover, selector('setContentViewController:'), vc);
-    sendVoidInt64(popover, selector('setBehavior:'), 1); // NSPopoverBehaviorTransient
-    if (request.reduceMotion === true) sendVoidBool(popover, selector('setAnimates:'), false);
+    if (!filterClass) sendVoidInt64(popover, selector('setBehavior:'), 1); // NSPopoverBehaviorTransient
+    const still = request.reduceMotion === true || sendBool(sendPtr(objcGetClass('NSWorkspace'),
+      selector('sharedWorkspace')), selector('accessibilityDisplayShouldReduceMotion'));
+    sendVoidBool(popover, selector('setAnimates:'), !still);
     let result = { action: 'cancel' };
     let finished = false;
     let closing = false;
@@ -145,16 +149,17 @@ function createPopoverHost({
       const stopWatching = bridge.watchTracking(popover, shown => {
         if (shown) {
           clearTimeout(checkShown);
-          if (!motion && beginPopoverMotion) motion = beginPopoverMotion(request.reduceMotion, root, content, anchor);
+          if (!motion && beginPopoverMotion) motion = beginPopoverMotion(still, root, content, anchor,
+            filterClass ? sendPtr(popover, selector('surface')) : null);
         } else {
           finish();
         }
       }, [
-        ['NSPopoverWillShowNotification', 'jiranMenuOpened:'],
-        ['NSPopoverDidCloseNotification', 'jiranMenuClosed:']
+        [notice('WillShow'), 'jiranMenuOpened:'],
+        [notice('DidClose'), 'jiranMenuClosed:']
       ]);
       const stopClosing = bridge.watchTracking(popover, () => motion?.close(), [
-        ['NSPopoverWillCloseNotification', 'jiranMenuClosed:']
+        [notice('WillClose'), 'jiranMenuClosed:']
       ]);
       active.set(win, { cancel, getAnchor });
       for (const event of ['hide', 'closed', 'resize']) win.once(event, cancel);

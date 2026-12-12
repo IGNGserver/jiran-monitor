@@ -261,6 +261,22 @@ function renderModelDetail(period) {
   </section>`;
 }
 
+// Rank before applying the text query so suggestions stay put as the user types.
+function frequentModels(period, query) {
+  const models = Object.entries(period?.models || {})
+    .filter(([name, tokens]) => name.trim() && name.length <= 256 && Number.isFinite(tokens) && tokens > 0)
+    .sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
+    .slice(0, 3);
+  if (!models.length) return '';
+  return `<div class="model-suggestions" role="group" aria-labelledby="frequentModels">
+    <span id="frequentModels">${escapeHtml(tr('analysis.frequentModels'))}</span>
+    ${models.map(([model]) => {
+      const name = escapeHtml(model);
+      return `<button type="button" data-model-suggestion="${name}" aria-pressed="${model === query}" title="${name}"><span class="swatch" style="background:${modelColor(model)}"></span><span>${name}</span></button>`;
+    }).join('')}
+  </div>`;
+}
+
 export function renderModelWorkspace(period = activePeriod()) {
   if (appState().prefs.selectedModelId) return renderModelDetail(period);
   const prefs = appState().prefs;
@@ -269,14 +285,16 @@ export function renderModelWorkspace(period = activePeriod()) {
   const compareMode = Boolean(appState().modelCompareMode);
   const expanded = Boolean(appState().modelShowAllColumns);
 
+  const mac = appState().anchoredFilters;
   const controls = `<div class="toolbar-row view-toolbar model-toolbar">
-    <label class="field model-search-field"><span class="sr-only">${escapeHtml(tr('analysis.searchModels'))}</span><input id="modelSearch" data-model-search type="search" value="${escapeHtml(prefs.modelQuery || '')}" placeholder="${escapeHtml(tr('analysis.searchModels'))}" autocomplete="off" /></label>
+    <label class="field model-search-field"><span class="sr-only">${escapeHtml(tr('analysis.searchModels'))}</span>${mac ? uiIcon('search') : ''}<input id="modelSearch" data-model-search type="search" value="${escapeHtml(prefs.modelQuery || '')}" placeholder="${escapeHtml(tr('analysis.searchModels'))}" autocomplete="off" /></label>
     <div class="model-toolbar-actions">
       <label class="field inline-field model-sort-mobile"><span>${escapeHtml(tr('analysis.sort'))}</span><fluent-dropdown data-model-sort-select><fluent-listbox>${[['tokens-desc', 'stats.tokens'], ['cost-desc', 'stats.cost'], ['output-desc', 'usage.output'], ['cache-desc', 'usage.cacheRead'], ['name-asc', 'analysis.model']].map(([value, key]) => `<fluent-option value="${value}"${prefs.modelSort === value || (!prefs.modelSort && value === 'tokens-desc') ? ' selected' : ''}>${escapeHtml(tr(key))}</fluent-option>`).join('')}</fluent-listbox></fluent-dropdown></label>
-      <fluent-button appearance="${compareMode ? 'primary' : 'secondary'}" type="button" data-toggle-compare-mode ${rows.length < 2 && !compareMode ? 'disabled' : ''}>${uiIcon('compare')}<span>${escapeHtml(compareMode ? tr('analysis.exitCompare') : `${tr('analysis.compareModels')}${compared.length ? ` · ${compared.length}` : ''}`)}</span></fluent-button>
+      <fluent-button appearance="${compareMode ? 'primary' : mac ? 'transparent' : 'secondary'}" type="button" aria-pressed="${compareMode}" data-toggle-compare-mode ${rows.length < 2 && !compareMode ? 'disabled' : ''}>${uiIcon('compare')}<span>${escapeHtml(compareMode ? tr('analysis.exitCompare') : `${tr('analysis.compareModels')}${compared.length ? ` · ${compared.length}` : ''}`)}</span></fluent-button>
       <fluent-button appearance="transparent" type="button" data-toggle-model-columns ${rows.length ? '' : 'disabled'}>${uiIcon('columns')}<span>${escapeHtml(expanded ? tr('analysis.compactColumns') : tr('analysis.moreColumns'))}</span></fluent-button>
       <fluent-button appearance="transparent" type="button" data-export-models ${rows.length ? '' : 'disabled'}>${uiIcon('download')}<span>${escapeHtml(tr('analysis.exportCsv'))}</span></fluent-button>
     </div>
+    ${mac ? frequentModels(period, prefs.modelQuery) : ''}
   </div>`;
 
   return `${controls}${rows.some((row) => row.costEstimated) ? `<div class="notice model-comparison-note">${escapeHtml(tr('analysis.allocatedCost'))}</div>` : ''}${rows.length ? panel(tr('usage.tabs.models'), modelTable(rows, period, compared), tr('analysis.results', { count: rows.length })) : emptyHtml('empty.models')}${renderCompareBar(compared)}${renderComparisonDrawer(compared)}`;

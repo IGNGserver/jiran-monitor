@@ -63,10 +63,12 @@ test('Liquid Glass keeps the reading surface opaque and scope controls outside i
   const readingSurface = liquid.find(({ selector }) => selector.endsWith(' .main'));
   assert.match(readingSurface.body, /background:\s*var\(--liquid-canvas\)/);
   assert.ok(liquid.every(({ selector }) => !/\.(hero|panel|desktop-sync-status)\b/.test(selector)));
-  const translucentSidebar = liquid.find(({ selector }) => selector.endsWith(' .sidebar') && selector.includes('[data-native-glass-sidebar]'));
-  assert.match(translucentSidebar.body, /background:\s*color-mix/);
+  assert.ok(!liquid.some(rule => rule.selector.includes('[data-native-glass-sidebar]') && /transparent/.test(rule.body)));
   assert.ok(!liquid.some(rule => rule.selector.endsWith(' .scope-commandbar') && /position:\s*sticky/.test(rule.body)));
   const mac = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/macos.css'), 'utf8');
+  assert.match(mac, /--mac-sidebar:\s*light-dark\(#[0-9a-f]{6}, #[0-9a-f]{6}\)/i);
+  assert.match(mac, /\.app \.sidebar\s*\{[^}]*background:\s*var\(--mac-sidebar\)[^}]*backdrop-filter:\s*none/);
+  assert.match(mac, /\.app\s*\{\s*background:\s*var\(--bg\)/);
   assert.match(mac, /\.mac-workspace > \.scope-commandbar\s*\{[^}]*grid-row:\s*2/);
   assert.match(mac, /\.mac-workspace \.main\s*\{[^}]*grid-row:\s*3[^}]*overflow-y:\s*auto/);
 });

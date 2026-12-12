@@ -502,11 +502,6 @@ body[data-window-surface="liquid-glass"] {
   --font: -apple-system, BlinkMacSystemFont, var(--fontFamilyBase);
   font-family: var(--font);
   --liquid-canvas: var(--bg);
-  --liquid-sidebar-tint: 42%;
-}
-
-html[data-theme="dark"] body[data-window-surface="liquid-glass"] {
-  --liquid-sidebar-tint: 36%;
 }
 
 body[data-window-surface="liquid-glass"] .app {
@@ -551,11 +546,6 @@ body[data-window-surface="liquid-glass"] .nav-btn.active::before {
     border: 0;
     border-inline-end: 1px solid var(--line);
     border-radius: 0;
-  }
-
-  body[data-window-surface="liquid-glass"][data-native-glass-sidebar] .sidebar {
-    border-color: transparent;
-    background: color-mix(in srgb, var(--bg-elevated) var(--liquid-sidebar-tint), transparent);
   }
 
   body[data-native-glass-refresh] #refreshBtn {

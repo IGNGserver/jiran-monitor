@@ -629,7 +629,7 @@ function createMacosGlassApi(koffi) {
     }
   }
 
-  function beginPopoverMotion(reduceMotion, root, content, anchor) {
+  function beginPopoverMotion(reduceMotion, root, content, anchor, surface) {
     if (reduceMotion || !liquidGlassClass) return null;
     try {
       const workspace = sendPtr(objcGetClass('NSWorkspace'), selector('sharedWorkspace'));
@@ -641,7 +641,7 @@ function createMacosGlassApi(koffi) {
         sendBool, sendBoolPtr, sendUint64, sendVoidDouble, sendVoidBool, contentBounds,
         sendDouble, sendVoid, sendVoidRect, watchFade: getObserverBridge()?.watchFade
       });
-      return animateMenu.popover(root, content, anchor);
+      return animateMenu.popover(root, content, anchor, surface);
     } catch (_) {
       return null;
     }
@@ -732,14 +732,23 @@ function createMacosGlassApi(koffi) {
     sendVoid(entry.view, selRelease);
   }
 
+  function attachGlassControl(content, frame, control, items, label) {
+    const glass = sendPtrRect(sendPtr(liquidGlassClass, selAlloc), selInitWithFrame, frame);
+    if (!glass) return null;
+    sendVoidInt64(glass, selSetStyle, NS_GLASS_EFFECT_STYLE_REGULAR);
+    sendVoidPtr(glass, selector('setContentView:'), control);
+    sendVoidPtrInt64Ptr(content, selAddSubviewPositionedRelativeTo, glass, 1, 0);
+    return { view: glass, control, items, label };
+  }
+
   function createSwitch(content, frame, bridge, label) {
     const control = sendPtrRect(sendPtr(objcGetClass('NSSwitch'), selAlloc), selInitWithFrame, frame);
     if (!control) return null;
+    sendPtr(control, selector('autorelease'));
     sendVoidPtr(control, selector('setAccessibilityLabel:'), sendPtrStr(nsStringClass, selStringWithUTF8String, label));
     sendVoidPtr(control, selector('setTarget:'), bridge.target);
     sendVoidPtr(control, selector('setAction:'), selector('jiranAction:'));
-    sendVoidPtrInt64Ptr(content, selAddSubviewPositionedRelativeTo, control, 1, 0);
-    return { view: control, control, items: [], label };
+    return attachGlassControl(content, frame, control, [], label);
   }
 
   function createSegmentGroup(content, frame, bridge, items, label) {
@@ -759,12 +768,7 @@ function createMacosGlassApi(koffi) {
     });
     sendVoidPtr(control, selector('setTarget:'), bridge.target);
     sendVoidPtr(control, selector('setAction:'), selector('jiranAction:'));
-    const glass = sendPtrRect(sendPtr(liquidGlassClass, selAlloc), selInitWithFrame, frame);
-    if (!glass) return null;
-    sendVoidInt64(glass, selSetStyle, NS_GLASS_EFFECT_STYLE_REGULAR);
-    sendVoidPtr(glass, selector('setContentView:'), control);
-    sendVoidPtrInt64Ptr(content, selAddSubviewPositionedRelativeTo, glass, 1, 0);
-    return { view: glass, control, items, label };
+    return attachGlassControl(content, frame, control, items, label);
   }
 
   function createPopupPicker(content, frame, bridge, items, label) {
@@ -810,27 +814,6 @@ function createMacosGlassApi(koffi) {
     }
     sendVoidPtr(control, selector('setAccessibilityLabel:'), title);
     sendVoidPtr(control, selector('setToolTip:'), title);
-    if (slot === 'filter' && liquidGlassClass) {
-      sendVoidBool(control, selector('setBordered:'), false);
-      const glass = sendPtrRect(sendPtr(liquidGlassClass, selAlloc), selInitWithFrame, frame);
-      const host = glass && sendPtrRect(sendPtr(objcGetClass('NSView'), selAlloc), selInitWithFrame,
-        { origin: { x: 0, y: 0 }, size: frame.size });
-      if (glass && host) {
-        sendPtr(host, selector('autorelease'));
-        sendVoidRect(control, selSetFrame,
-          { origin: { x: 6, y: 0 }, size: { width: Math.max(1, frame.size.width - 12), height: frame.size.height } });
-        sendVoidInt64(control, selector('setAutoresizingMask:'), 18);
-        sendVoidPtr(host, selector('addSubview:'), control);
-        sendVoidInt64(glass, selSetStyle, NS_GLASS_EFFECT_STYLE_REGULAR);
-        sendVoidDouble(glass, selSetCornerRadius, frame.size.height / 2);
-        if (responds(glass, selector('setEffectIsInteractive:'))) {
-          sendVoidBool(glass, selector('setEffectIsInteractive:'), true);
-        }
-        sendVoidPtr(glass, selector('setContentView:'), host);
-        sendVoidPtrInt64Ptr(content, selAddSubviewPositionedRelativeTo, glass, 1, 0);
-        return { view: glass, control, items: [], label, active };
-      }
-    }
     sendVoidRect(control, selSetFrame, frame);
     sendPtr(control, selector('retain'));
     sendVoidPtrInt64Ptr(content, selAddSubviewPositionedRelativeTo, control, 1, 0);
@@ -921,6 +904,12 @@ function createMacosGlassApi(koffi) {
       entry.controlSize = controlSize;
     }
     sendVoidRect(view, selSetFrame, frame);
+    if (segmented || switchSlots.includes(slot)) {
+      sendVoidDouble(view, selSetCornerRadius, height / 2);
+      if (responds(view, selector('setEffectIsInteractive:'))) {
+        sendVoidBool(view, selector('setEffectIsInteractive:'), interactive === true);
+      }
+    }
     if (switchSlots.includes(slot)) {
       const checked = () => Number(sendUint64(control, selector('state'))) === 1;
       if (checked() !== layout.checked) sendVoidInt64(control, selector('setState:'), layout.checked ? 1 : 0);
@@ -943,19 +932,8 @@ function createMacosGlassApi(koffi) {
       return true;
     }
     if (!segmented) {
-      if (view !== control) {
-        sendVoidDouble(view, selSetCornerRadius, height / 2);
-        if (responds(view, selector('setEffectIsInteractive:'))) {
-          sendVoidBool(view, selector('setEffectIsInteractive:'), interactive === true);
-        }
-      }
       bridge.actionHandlers.set(pointerKey(control), () => onSelect(null));
       return true;
-    }
-    const glass = view;
-    sendVoidDouble(glass, selSetCornerRadius, height / 2);
-    if (responds(glass, selector('setEffectIsInteractive:'))) {
-      sendVoidBool(glass, selector('setEffectIsInteractive:'), interactive === true);
     }
     if (Number(sendUint64(control, selector('selectedSegment'))) !== index) {
       sendVoidInt64(control, selector('setSelectedSegment:'), index);
@@ -1083,7 +1061,13 @@ function createMacosGlassApi(koffi) {
     host ??= require('./macosPopover').createPopoverHost({
       objcGetClass, selector, optionalObjcFunc, sendPtr, sendPtrStr, sendPtrRect, sendVoid, sendVoidPtr,
       sendVoidInt64, sendVoidBool, sendVoidRect, sendBool, contentBounds, getObserverBridge, pointerKey,
-      beginMenuMotion, beginPopoverMotion
+      beginMenuMotion, beginPopoverMotion,
+      filterPopoverClass: () => {
+        const workspace = sendPtr(objcGetClass('NSWorkspace'), selector('sharedWorkspace'));
+        if (!liquidGlassClass || sendBool(workspace, selector('accessibilityDisplayShouldReduceTransparency'))
+          || sendBool(workspace, selector('accessibilityDisplayShouldIncreaseContrast')) || !loadMenuKit()) return 0;
+        return objcGetClass('JiranFilterPopover');
+      }
     });
     return host;
   }

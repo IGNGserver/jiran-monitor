@@ -162,7 +162,7 @@ export function installGlassToolbar(bridge, controlsAvailable) {
       const control = toggle(slot);
       if (!visible(control)) continue;
       const label = document.getElementById(control.getAttribute('aria-labelledby'));
-      add(slot, control, { label: label?.textContent.trim(), checked: control.checked });
+      add(slot, control, { label: label?.textContent.trim(), checked: control.checked, interactive });
     }
     for (const slot of Object.keys(choices)) {
       const control = groupFor(slot);

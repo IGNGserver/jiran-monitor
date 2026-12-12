@@ -223,6 +223,22 @@ function setupContext(overrides = {}) {
   return { state, period, stats };
 }
 
+test('Mac model shortcuts reflect the top three positive totals independent of text search and sort', () => {
+  const { state, period } = setupContext();
+  assert.doesNotMatch(renderModelWorkspace(period), /data-model-suggestion/);
+  state.anchoredFilters = true;
+  state.prefs.modelQuery = 'gpt-5';
+  state.prefs.modelSort = 'name-asc';
+  const html = renderModelWorkspace(period);
+  const suggestions = markup => [...markup.matchAll(/data-model-suggestion="([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(suggestions(html), ['claude-sonnet', 'gpt-5', 'gemini-2.5']);
+  assert.match(html, /data-model-suggestion="gpt-5" aria-pressed="true"/);
+  assert.match(html, /appearance="transparent"[^>]+aria-pressed="false" data-toggle-compare-mode/);
+  state.prefs.modelQuery = '';
+  assert.deepEqual(suggestions(renderModelWorkspace({ models: { 'a<b': 3, unused: 0 } })), ['a&lt;b']);
+  assert.doesNotMatch(renderModelWorkspace({ models: {} }), /model-suggestions/);
+});
+
 test('model workspace defaults to compact 5 columns without checkboxes or ghost chart, and reveals compare drawer on demand', () => {
   const { state, period } = setupContext();
 

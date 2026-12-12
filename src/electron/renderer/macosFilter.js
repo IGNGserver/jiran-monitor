@@ -1,4 +1,4 @@
-// Use a transient AppKit popover for the multi-field editor. Only display
+// Use a transient AppKit panel for the multi-field editor. Only display
 // titles cross IPC. Match live changes against the current shared fields
 // because applying a choice replaces the content subtree.
 export function installMacFilter(bridge, content) {

@@ -270,3 +270,141 @@ void JiranEndMenu(void *handle) {
     JiranMenu *session = (__bridge_transfer JiranMenu *)handle;
     [session finish];
 }
+
+// A filter contains live controls, so it needs a key panel rather than NSMenu
+// tracking. Keep presentation and dismissal on the same run loop as NSPopover.
+@interface JiranFilterPanel : NSPanel
+@end
+@implementation JiranFilterPanel
+- (BOOL)canBecomeKeyWindow { return YES; }
+@end
+
+@interface JiranFilterPopover : NSObject
+@property(nonatomic, strong) NSViewController *contentViewController;
+@property(nonatomic, strong) JiranFilterPanel *panel;
+@property(nonatomic, strong) NSView *surface;
+@property(nonatomic, strong) id monitor;
+@property(nonatomic) BOOL animates, closing;
+@end
+
+@implementation JiranFilterPopover
+- (BOOL)isShown { return self.panel.visible; }
+
+- (void)clearLens {
+    CALayer *layer = self.contentViewController.view.layer;
+    if (layer.filters.count == 1 && [[layer.filters.firstObject name] isEqualToString:@"jiranLens"]) {
+        layer.filters = nil;
+    }
+}
+
+- (void)finish {
+    [self.panel.parentWindow removeChildWindow:self.panel];
+    [self.panel orderOut:nil];
+    [NSNotificationCenter.defaultCenter postNotificationName:@"JiranFilterDidClose" object:self];
+    self.panel = nil;
+    self.surface = nil;
+}
+
+- (void)close {
+    if (self.closing) return;
+    self.closing = YES;
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+    if (self.monitor) [NSEvent removeMonitor:self.monitor];
+    self.monitor = nil;
+    self.panel.ignoresMouseEvents = YES;
+    [NSNotificationCenter.defaultCenter postNotificationName:@"JiranFilterWillClose" object:self];
+    if (self.animates && self.isShown) {
+        [self performSelector:@selector(finish) withObject:nil afterDelay:.18];
+    } else [self finish];
+}
+
+- (void)dismiss:(NSNotification *)notification { [self close]; }
+
+- (void)showRelativeToRect:(NSRect)anchor ofView:(NSView *)view preferredEdge:(NSRectEdge)edge {
+    NSWindow *parent = view.window;
+    if (self.closing || !parent.visible || !parent.screen) return;
+    if (@available(macOS 26.0, *)) {
+        NSRect button = [parent convertRectToScreen:[view convertRect:anchor toView:nil]];
+        NSView *form = self.contentViewController.view;
+        NSSize size = form.frame.size;
+        NSRect screen = NSInsetRect(parent.screen.visibleFrame, 8, 8);
+        CGFloat x = NSMaxX(button) - size.width;
+        CGFloat y = NSMinY(button) - 6 - size.height;
+        if (y < NSMinY(screen)) y = NSMaxY(button) + 6;
+        x = MAX(NSMinX(screen), MIN(x, NSMaxX(screen) - size.width));
+        y = MAX(NSMinY(screen), MIN(y, NSMaxY(screen) - size.height));
+        // Leave room for the spring overshoot and the flight to the button.
+        NSRect rect = NSMakeRect(round(x), round(y), size.width, size.height);
+        NSRect bounds = NSInsetRect(NSUnionRect(rect, button), -40, -40);
+        JiranFilterPanel *panel = [[JiranFilterPanel alloc] initWithContentRect:bounds
+            styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
+        self.panel = panel;
+        panel.opaque = NO;
+        panel.backgroundColor = NSColor.clearColor;
+        panel.hasShadow = NO;
+        panel.releasedWhenClosed = NO;
+        panel.hidesOnDeactivate = NO;
+        panel.appearance = parent.effectiveAppearance;
+        panel.contentView.wantsLayer = YES;
+        NSGlassEffectView *glass = [[NSGlassEffectView alloc] initWithFrame:
+            NSOffsetRect(rect, -bounds.origin.x, -bounds.origin.y)];
+        glass.style = NSGlassEffectViewStyleRegular;
+        glass.cornerRadius = self.animates ? MIN(size.width, size.height) / 2 : 18;
+        glass.wantsLayer = YES;
+        glass.layer.shadowColor = NSColor.blackColor.CGColor;
+        glass.layer.shadowOpacity = .16;
+        glass.layer.shadowRadius = 13;
+        glass.layer.shadowOffset = CGSizeMake(0, -4);
+        form.wantsLayer = YES;
+        glass.contentView = form;
+        self.surface = glass;
+        [panel.contentView addSubview:glass];
+        [parent addChildWindow:panel ordered:NSWindowAbove];
+        [panel.contentView layoutSubtreeIfNeeded];
+        [NSNotificationCenter.defaultCenter postNotificationName:@"JiranFilterWillShow" object:self];
+        if (self.animates) {
+            // Use the menu's curved shoulder while the controls come into focus.
+            [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
+                context.duration = .36;
+                context.timingFunction = [CAMediaTimingFunction functionWithControlPoints:.64 :0 :.36 :1];
+                glass.animator.cornerRadius = 18;
+            } completionHandler:nil];
+            CIFilter *lens = rimLens(size, 1);
+            if (lens && !form.layer.filters.count) {
+                form.layer.filters = @[lens];
+                CABasicAnimation *bend = [CABasicAnimation animationWithKeyPath:@"filters.jiranLens.inputScale"];
+                bend.fromValue = @40;
+                bend.toValue = @0;
+                bend.duration = .34;
+                bend.timingFunction = [CAMediaTimingFunction functionWithControlPoints:.42 :0 :.3 :1];
+                [form.layer addAnimation:bend forKey:@"jiran.filter.lens"];
+                [self performSelector:@selector(clearLens) withObject:nil afterDelay:.36];
+            }
+        }
+        [panel makeKeyAndOrderFront:nil];
+        [panel recalculateKeyViewLoop];
+        NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+        [center addObserver:self selector:@selector(dismiss:) name:NSApplicationDidResignActiveNotification object:NSApp];
+        [center addObserver:self selector:@selector(dismiss:) name:NSWindowWillCloseNotification object:parent];
+        [center addObserver:self selector:@selector(dismiss:) name:NSWindowWillMiniaturizeNotification object:parent];
+        __weak JiranFilterPopover *weakSelf = self;
+        self.monitor = [NSEvent addLocalMonitorForEventsMatchingMask:
+            NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown | NSEventMaskKeyDown
+            handler:^NSEvent *(NSEvent *event) {
+                JiranFilterPopover *host = weakSelf;
+                // NSMenu owns clicks and Escape while a field is tracking.
+                if (!host || [NSRunLoop.currentRunLoop.currentMode isEqualToString:NSEventTrackingRunLoopMode]) return event;
+                if (event.type == NSEventTypeKeyDown) {
+                    if (event.window == host.panel && event.keyCode == 53) {
+                        [host close];
+                        return nil;
+                    }
+                } else if (event.window != host.panel ||
+                    !NSPointInRect([host.surface convertPoint:event.locationInWindow fromView:nil], host.surface.bounds)) {
+                    [host close];
+                }
+                return event;
+            }];
+    }
+}
+@end

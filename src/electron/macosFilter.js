@@ -31,17 +31,22 @@ function createFilterPresenter({
     if (!validFilter(request)) return null;
     const { fields, saved, locale } = request;
     const tr = key => t(locale, 'analysis.' + key);
-    const height = 118 + fields.length * 36 + (saved.length ? 36 : 0);
-    return present(win, nativeView, request, filterAnchor, { width: 368, height }, controls => {
+    const height = 132 + fields.length * 46 + (saved.length ? 46 : 0);
+    return present(win, nativeView, request, filterAnchor, { width: 384, height, filter: true }, controls => {
       const { add, label, close, string, frame, alloc, autorelease } = controls;
+      const glass = Boolean(objcGetClass('NSGlassEffectView'));
       function button(title, rect, action) {
         const button = autorelease(sendPtrRect(alloc('NSButton'), selector('initWithFrame:'), rect));
-        sendVoidInt64(button, selector('setBezelStyle:'), 1);
+        sendVoidInt64(button, selector('setBezelStyle:'), glass ? 16 : 1);
+        sendVoidInt64(button, selector('setControlSize:'), 3);
+        if (glass) sendVoidInt64(button, selector('setBorderShape:'), 1);
         sendVoidPtr(button, selector('setTitle:'), string(title));
         return add(button, rect, action);
       }
       function picker(title, titles, rect, selected, choose) {
         const control = autorelease(sendPtrRect(alloc('NSPopUpButton'), selector('initWithFrame:'), rect));
+        sendVoidBool(control, selector('setBordered:'), true);
+        sendVoidInt64(control, selector('setControlSize:'), glass ? 4 : 3);
         const menu = sendPtr(control, selector('menu'));
         controls.trackMenu(menu, control);
         const empty = string('');
@@ -57,19 +62,19 @@ function createFilterPresenter({
           if (index >= 0 && index < titles.length) choose(index);
         });
       }
-      const clear = button(tr('clear'), frame(12, 10, 110, 32), () => close('clear'));
-      button(tr('saveView'), frame(126, 10, 144, 32), () => close('save'));
-      const done = button(t(locale, 'actions.close'), frame(274, 10, 82, 32), () => close('cancel'));
+      const clear = button(tr('clear'), frame(16, 14, 110, 34), () => close('clear'));
+      button(tr('saveView'), frame(132, 14, 144, 34), () => close('save'));
+      const done = button(t(locale, 'actions.close'), frame(282, 14, 86, 34), () => close('cancel'));
       sendVoidPtr(done, selector('setKeyEquivalent:'), string('\x1b'));
       const selected = fields.map(field => field.selected);
       const updateClear = () => sendVoidBool(clear, selector('setEnabled:'),
         selected.some(Boolean) || (fields.length === 2 && request.projectActive));
       updateClear();
       fields.forEach((field, i) => {
-        const y = height - 44 - i * 36;
+        const y = height - 54 - i * 46;
         const title = tr(field.name);
-        label(title, frame(18, y + 4, 83, 20));
-        const control = picker(title, field.items, frame(102, y, 252, 28), field.selected, index => {
+        label(title, frame(18, y + 9, 83, 20));
+        const control = picker(title, field.items, frame(102, y, 266, 38), field.selected, index => {
           if (field.disabled || selected[i] === index) return;
           selected[i] = index;
           updateClear();
@@ -80,13 +85,13 @@ function createFilterPresenter({
       if (saved.length) {
         for (const [i, action] of ['apply', 'delete'].entries()) {
           const title = tr(i ? 'deleteSavedView' : 'savedViews');
-          picker(title, [title, ...saved], frame(12 + i * 174, 94, 170, 28), 0, index => {
+          picker(title, [title, ...saved], frame(16 + i * 180, 112, 172, 38), 0, index => {
             if (index) close(action, { index: index - 1 });
           });
         }
       }
       const hint = tr(fields.length === 2 ? 'trendsScopeHint' : fields[0].disabled ? 'customDisabled' : 'snapshotHint');
-      const note = label(hint, frame(18, 42, 332, 50));
+      const note = label(hint, frame(18, 54, 348, 52));
       sendVoidBool(note, selector('setUsesSingleLineMode:'), false);
       sendVoidInt64(note, selector('setLineBreakMode:'), 0);
       sendVoidPtr(note, selector('setTextColor:'), sendPtr(objcGetClass('NSColor'), selector('secondaryLabelColor')));
