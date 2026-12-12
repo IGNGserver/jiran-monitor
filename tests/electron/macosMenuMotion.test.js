@@ -45,20 +45,25 @@ test('only a visible popup glass layer gets temporary motion, with no window or 
   assert.ok(animations[0].animation['setFromValue:'] < 1);
 });
 
-test('a partially opened menu returns to its source without changing native corners or replaying the reveal', () => {
-  const labels = { opacity: .45 };
+test('spring reveal keeps text legible and an interrupted return restores the native rim', () => {
+  const labels = { opacity: .45, anchorPoint: { x: 0, y: 0 } };
   const layer = {
     anchorPoint: { x: 0, y: 0 }, position: { x: 20, y: 40 },
-    presentationLayer: { position: { x: 35, y: 30 }, 'transform.scale.x': .71 }
+    presentationLayer: { position: { x: 35, y: 30 }, 'transform.scale.x': .71, 'transform.scale.y': .9 }
   };
-  const view = { contentView: { layer: labels } };
+  const view = { cornerRadius: 12, animator: {}, contentView: { layer: labels } };
   const parent = { level: 101 };
   const win = { level: 101, parentWindow: parent, contentView: view, isVisible: true };
   const animations = new Map();
   const identity = value => value;
-  const get = (target, method) => method === 'retain' ? target : target[method];
+  const get = (target, method) => {
+    if (method === 'array') return [];
+    if (method === 'currentContext') return {};
+    return method === 'retain' ? target : target[method];
+  };
   const set = (target, method, value) => {
     if (target === 'CATransaction') return;
+    if (method === 'addObject:') return target.push(value);
     if (method === 'removeAnimationForKey:') target.animations?.delete(value);
     else target[method] = value;
   };
@@ -67,9 +72,9 @@ test('a partially opened menu returns to its source without changing native corn
   let removed = 0;
   layer.animations = animations;
   const animate = createMenuMotion({
-    NSPoint: 'point', selector: identity, objcGetClass: identity, sendPtr: get,
+    NSPoint: 'point', selector: identity, objcGetClass: name => name === 'CIFilter' ? null : name, sendPtr: get,
     sendPtrStr: (_, __, text) => text, sendBool: get, sendBoolPtr: v => v === view, sendUint64: get,
-    sendVoidDouble: set, sendVoidPtr: set, sendVoidBool: set, sendDouble: identity,
+    sendVoidDouble: set, sendVoidPtr: set, sendVoidBool: set, sendDouble: (target, method) => method === 'doubleValue' ? target : target[method],
     sendVoid(target, method) {
       if (target === win && method === 'displayIfNeeded') view.layer = layer;
     },
@@ -92,19 +97,33 @@ test('a partially opened menu returns to its source without changing native corn
   });
   const restore = animate(win, { x: 50, y: 90 }, null, () => returned++);
   const value = (path, field) => animations.get('jiran.menu.' + path)[field];
-  assert.equal(value('transform.scale', 'setToValue:'), 1);
+  assert.equal(view['setCornerRadius:'], 50);
+  assert.equal(view.animator['setCornerRadius:'], 12);
+  const stiffness = axis => value('transform.scale.' + axis, 'setStiffness:');
+  assert.ok(stiffness('y') > stiffness('x'));
+  for (const axis of ['x', 'y']) {
+    assert.equal(value('transform.scale.' + axis, 'setToValue:'), 1);
+    assert.equal(value('position.' + axis, 'setStiffness:'), stiffness(axis));
+    const damping = value('transform.scale.' + axis, 'setDamping:');
+    assert.ok(damping > 0 && damping < 2 * Math.sqrt(stiffness(axis)));
+    const scales = labels.animations.get('jiran.menu.transform.scale.' + axis)['setValues:'];
+    assert.ok(scales[0] > 1);
+    assert.equal(scales.at(-1), 1);
+  }
   fade();
   assert.equal(returned, 1);
-  assert.equal(value('transform.scale', 'setFromValue:'), .71);
+  assert.equal(value('transform.scale.x', 'setFromValue:'), .71);
+  assert.equal(value('transform.scale.y', 'setFromValue:'), .9);
   assert.equal(value('position.x', 'setFromValue:'), 15);
   assert.equal(value('position.y', 'setFromValue:'), -10);
-  const end = value('transform.scale', 'setToValue:');
+  const end = value('transform.scale.x', 'setToValue:');
   assert.ok(end > 0 && end < .71);
   assert.equal(value('position.x', 'setToValue:') + end * 100, 50);
-  assert.equal(value('position.y', 'setToValue:') + end * 50, 90);
+  assert.equal(value('position.y', 'setToValue:') + value('transform.scale.y', 'setToValue:') * 50, 90);
   assert.equal(labels.animations.get('jiran.menu.opacity')['setToValue:'], 0);
-  assert.equal(view['setCornerRadius:'], undefined);
+  assert.equal(view.animator['setCornerRadius:'], 50);
   restore();
+  assert.equal(view['setCornerRadius:'], 12);
   restore();
   assert.equal(removed, 1);
   assert.equal(animations.size + labels.animations.size, 0);

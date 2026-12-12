@@ -675,19 +675,23 @@ body.is-mac {
   html:not([data-motion="reduce"]) body.is-mac {
     & .row-action-menu::details-content { transition: content-visibility 155ms allow-discrete; }
     & :is(fluent-listbox[popover], .row-action-popover) {
-      transition: scale 280ms cubic-bezier(.24,.62,.27,1.035), opacity 105ms ease-out,
+      transition: scale 360ms linear(0, .33 12%, .82 28%, 1.045 55%, 1 100%), opacity 155ms ease-out,
+        border-radius 315ms cubic-bezier(.48,0,.32,1),
         display 155ms allow-discrete, overlay 155ms allow-discrete;
     }
     & :is(fluent-listbox[popover]:not(:popover-open), .row-action-menu:not([open]) .row-action-popover) {
       pointer-events: none;
       opacity: 0;
-      scale: .4;
-      transition-duration: 155ms, 140ms, 155ms, 155ms;
+      scale: .32;
+      border-radius: 42px;
+      transition-timing-function: cubic-bezier(.28,0,.36,1), ease-out, ease-out, linear, linear;
+      transition-duration: 155ms, 140ms, 120ms, 155ms, 155ms;
     }
     @starting-style {
       & :is(fluent-listbox[popover]:popover-open, .row-action-menu[open] .row-action-popover) {
         opacity: 0;
-        scale: .4;
+        scale: .32;
+        border-radius: 42px;
       }
     }
   }
