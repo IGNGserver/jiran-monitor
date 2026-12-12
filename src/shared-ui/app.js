@@ -1356,6 +1356,7 @@ const IDENTITY_ATTRIBUTES = [
   'data-select-device',
   'data-model-sort',
   'data-model-sort-select',
+  'data-isolate-series',
   'data-compare-model',
   'data-toggle-compare-mode',
   'data-toggle-model-columns',

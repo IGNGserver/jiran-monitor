@@ -2021,6 +2021,8 @@ const PAGE_MESSAGES = {
     'usage.tabs.models': 'Models',
     'usage.tabs.projects': 'Projects',
     'usage.tabs.sessions': 'Sessions',
+    'usage.toolCount': '{count} tools',
+    'usage.modelCount': '{count} models',
     'usage.input': 'Input',
     'usage.output': 'Output',
     'usage.cacheRead': 'Cache read',
@@ -2246,6 +2248,8 @@ const PAGE_MESSAGES = {
     'usage.tabs.models': '模型',
     'usage.tabs.projects': '项目',
     'usage.tabs.sessions': '会话',
+    'usage.toolCount': '{count} 个工具',
+    'usage.modelCount': '{count} 个模型',
     'usage.input': '输入',
     'usage.output': '输出',
     'usage.cacheRead': '缓存读取',
@@ -2471,6 +2475,8 @@ const PAGE_MESSAGES = {
     'usage.tabs.models': '模型',
     'usage.tabs.projects': '專案',
     'usage.tabs.sessions': '工作階段',
+    'usage.toolCount': '{count} 個工具',
+    'usage.modelCount': '{count} 個模型',
     'usage.input': '輸入',
     'usage.output': '輸出',
     'usage.cacheRead': '快取讀取',
@@ -2696,6 +2702,8 @@ const PAGE_MESSAGES = {
     'usage.tabs.models': 'モデル',
     'usage.tabs.projects': 'プロジェクト',
     'usage.tabs.sessions': 'セッション',
+    'usage.toolCount': 'ツール {count} 件',
+    'usage.modelCount': 'モデル {count} 件',
     'usage.input': '入力',
     'usage.output': '出力',
     'usage.cacheRead': 'キャッシュ読込',
@@ -2921,6 +2929,8 @@ const PAGE_MESSAGES = {
     'usage.tabs.models': '모델',
     'usage.tabs.projects': '프로젝트',
     'usage.tabs.sessions': '세션',
+    'usage.toolCount': '도구 {count}개',
+    'usage.modelCount': '모델 {count}개',
     'usage.input': '입력',
     'usage.output': '출력',
     'usage.cacheRead': '캐시 읽기',
@@ -3205,9 +3215,25 @@ export function resolveLocale(preference = 'auto', preferredLanguages = null) {
   return 'en';
 }
 
+// English count labels vary by number. The other bundled languages keep
+// their own word order and counters in the locale catalog.
+const ENGLISH_SINGULAR = {
+  'usage.toolCount': '{count} tool',
+  'usage.modelCount': '{count} model',
+  'analysis.modelCount': '{count} model in scope',
+  'analysis.clientsCount': '{count} client',
+  'analysis.results': '{count} result',
+  'limits.accountsCount': '{count} account',
+  'limits.attentionSummary': '{count} account needs attention',
+  'data.sessionsOmitted': 'Details for {count} session were omitted.',
+  'data.projectsOmitted': 'Details for {count} project were omitted.',
+  'trends.range.days': '{count} day'
+};
+
 export function t(locale, key, params = {}) {
   const table = MESSAGES[locale] || MESSAGES.en;
-  let text = table[key] || MESSAGES.en[key] || key;
+  const singular = table === MESSAGES.en && Number(params.count) === 1 && Object.hasOwn(ENGLISH_SINGULAR, key);
+  let text = singular ? ENGLISH_SINGULAR[key] : table[key] || MESSAGES.en[key] || key;
   for (const [name, value] of Object.entries(params)) {
     text = text.replaceAll(`{${name}}`, String(value));
   }

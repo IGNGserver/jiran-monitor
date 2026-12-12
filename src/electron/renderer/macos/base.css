@@ -321,9 +321,30 @@ body[data-design="macos"] {
   & .data-table tbody tr:nth-child(even) { background: var(--mac-group); }
   & :is(.trend-rank-row.is-isolated, .model-source-row:hover) { background: var(--accent-soft); }
   & .home-limits-grid { gap: 0; }
+  & .home-limit-head { flex-wrap: wrap; row-gap: 4px; }
+  & .home-limit-identity { flex-basis: min(134px, 100%); }
+  & .home-limit-trail { margin-inline-start: auto; }
+  & :is(.home-limit-name, .home-limit-sub, .trend-rank-name) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+  & .home-limit-sub { font-size: 12px; font-weight: 400; line-height: 1.4; }
+  & .trend-ranking-hint { font-size: 12px; line-height: 1.4; }
+  & .panel:has(> .trend-chart-layout) { container: trend-panel / inline-size; }
+  & .trend-chart-layout { grid-template-columns: minmax(0, 1.95fr) minmax(284px, 1fr); }
+  & .trend-rank-item { min-width: 0; }
+  & .trend-rank-row { min-height: 34px; }
+  & .trend-rank-row.is-dimmed { opacity: 1; color: var(--muted); }
+  & .trend-rank-row.is-dimmed .swatch { opacity: .5; }
+  & .chart-wrap { container-type: inline-size; }
+  @container (width < 720px) {
+    & .chart-svg:not(.chart-svg-heat) .axis-label { font-size: 13px; }
+  }
   & .model-detail-header > div:first-child { min-width: 0; }
   & .model-detail-header > .page-commands { flex-shrink: 0; flex-wrap: wrap; max-width: 100%; }
   & .model-detail-header .page-commands fluent-button { white-space: nowrap; }
+  & .model-detail-view { container: model-detail / inline-size; }
   & .model-detail-grid {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px), 1fr));
     gap: var(--mac-gap);
@@ -332,6 +353,11 @@ body[data-design="macos"] {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--mac-gap);
+  }
+  /* Allow 520 points for the chart plus the panel insets. */
+  & .model-detail-grid:has(.chart-wrap) { grid-template-columns: minmax(0, 1fr); }
+  @container model-detail (width >= 910px) {
+    & .model-detail-grid:has(.chart-wrap) { grid-template-columns: minmax(566px, 1.45fr) minmax(0, 1fr); }
   }
   & .model-source-list, & .model-session-list { gap: 0; }
   & .model-source-list { container-type: inline-size; }
@@ -923,10 +949,21 @@ body[data-design="macos"] {
      the device picker when the compact scrollport is shorter than its contents. */
   body[data-design="macos"] .main > :is(.topbar, .scope-commandbar, .content) { flex-shrink: 0; }
   body[data-design="macos"] .settings-section-nav { border-right: 0; }
+}
+/* Keep the entire time axis visible when the sidebar leaves too little
+   room for the plot and a useful series list side by side. */
+@container trend-panel (width < 840px) {
+  body[data-design="macos"] .trend-chart-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  body[data-design="macos"] .trend-plot .chart-svg { height: clamp(188px, 38cqi, 280px); }
   body[data-design="macos"] .trend-ranking {
+    padding: 14px 0 0;
     border-left: 0;
     border-top: 3px solid transparent;
     border-image: linear-gradient(transparent, var(--mac-divider), transparent) 100% 0 0;
+  }
+  body[data-design="macos"] .trend-ranking ol {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+    column-gap: 16px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
