@@ -735,7 +735,8 @@ function createMacosGlassApi(koffi) {
   function attachGlassControl(content, frame, control, items, label) {
     const glass = sendPtrRect(sendPtr(liquidGlassClass, selAlloc), selInitWithFrame, frame);
     if (!glass) return null;
-    sendVoidInt64(glass, selSetStyle, NS_GLASS_EFFECT_STYLE_REGULAR);
+    if (responds(control, selector('jiranConfigureGlass:'))) sendVoidPtr(control, selector('jiranConfigureGlass:'), glass);
+    else sendVoidInt64(glass, selSetStyle, NS_GLASS_EFFECT_STYLE_REGULAR);
     const presentation = responds(control, selector('jiranPresentation'))
       ? sendPtr(control, selector('jiranPresentation')) : control;
     sendVoidPtr(glass, selector('setContentView:'), presentation);
@@ -1110,11 +1111,11 @@ function createMacosGlassApi(koffi) {
       objcGetClass, selector, optionalObjcFunc, sendPtr, sendPtrStr, sendPtrRect, sendVoid, sendVoidPtr,
       sendVoidInt64, sendVoidBool, sendVoidRect, sendBool, contentBounds, getObserverBridge, pointerKey,
       beginMenuMotion, beginPopoverMotion,
-      filterPopoverClass: () => {
+      glassPopoverClass: () => {
         const workspace = sendPtr(objcGetClass('NSWorkspace'), selector('sharedWorkspace'));
         if (!liquidGlassClass || sendBool(workspace, selector('accessibilityDisplayShouldReduceTransparency'))
           || sendBool(workspace, selector('accessibilityDisplayShouldIncreaseContrast')) || !loadMenuKit()) return 0;
-        return objcGetClass('JiranFilterPopover');
+        return objcGetClass('JiranGlassPopover');
       }
     });
     return host;

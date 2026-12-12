@@ -20,7 +20,7 @@ function popoverAnchor(request, bounds, zoom, flipped, maxWidth) {
 function createPopoverHost({
   objcGetClass, selector, optionalObjcFunc, sendPtr, sendPtrStr, sendPtrRect, sendVoid, sendVoidPtr,
   sendVoidInt64, sendVoidBool, sendVoidRect, sendBool, contentBounds, getObserverBridge, pointerKey,
-  beginMenuMotion, beginPopoverMotion, filterPopoverClass
+  beginMenuMotion, beginPopoverMotion, glassPopoverClass
 }) {
   const ptr = 'uintptr_t';
   const sendObject = optionalObjcFunc('objc_msgSend', ptr, [ptr, ptr, ptr]);
@@ -98,13 +98,16 @@ function createPopoverHost({
       sendVoidPtr(field, selector('setStringValue:'), string(text));
       return add(field, rect);
     }
-    const filterClass = size.filter && filterPopoverClass?.();
-    const popover = sendPtr(filterClass ? sendPtr(filterClass, selector('alloc')) : alloc('NSPopover'), selector('init'));
-    const notice = event => filterClass ? 'JiranFilter' + event : 'NSPopover' + event + 'Notification';
-    sendVoidPtr(popover, selector('setContentViewController:'), vc);
-    if (!filterClass) sendVoidInt64(popover, selector('setBehavior:'), 1); // NSPopoverBehaviorTransient
     const still = request.reduceMotion === true || sendBool(sendPtr(objcGetClass('NSWorkspace'),
       selector('sharedWorkspace')), selector('accessibilityDisplayShouldReduceMotion'));
+    // Date pickers need their own key window while the filter stays usable.
+    // Use the system transient popover for reduced-motion dates.
+    const panelClass = (size.filter || !still) && glassPopoverClass?.();
+    const popover = sendPtr(panelClass ? sendPtr(panelClass, selector('alloc')) : alloc('NSPopover'), selector('init'));
+    const notice = event => panelClass ? 'JiranGlassPopover' + event : 'NSPopover' + event + 'Notification';
+    sendVoidPtr(popover, selector('setContentViewController:'), vc);
+    if (panelClass) sendVoidBool(popover, selector('setDateEditor:'), active === dates);
+    else sendVoidInt64(popover, selector('setBehavior:'), 1); // NSPopoverBehaviorTransient
     sendVoidBool(popover, selector('setAnimates:'), !still);
     let result = { action: 'cancel' };
     let finished = false;
@@ -159,9 +162,8 @@ function createPopoverHost({
       const stopWatching = bridge.watchTracking(popover, shown => {
         if (shown) {
           clearTimeout(checkShown);
-          // NSPopover already moves its arrow, material and fields together.
-          // Only the custom filter panel needs a separate layer transition.
-          if (filterClass && !motion) {
+          // Start before the child window is ordered front, once per session.
+          if (panelClass && !motion) {
             motion = beginPopoverMotion?.(still, root, content, anchor, sendPtr(popover, selector('surface')));
           }
         } else {
@@ -171,12 +173,12 @@ function createPopoverHost({
         [notice('WillShow'), 'jiranMenuOpened:'],
         [notice('DidClose'), 'jiranMenuClosed:']
       ]);
-      const stopClosing = filterClass ? bridge.watchTracking(popover, () => motion?.close(), [
+      const stopClosing = panelClass ? bridge.watchTracking(popover, () => motion?.close(), [
         [notice('WillClose'), 'jiranMenuClosed:']
       ]) : null;
       active.set(win, {
         cancel, id: request.id, update,
-        calendar: filterClass ? open => sendVoidBool(popover, selector('setCalendarOpen:'), open) : null
+        calendar: panelClass && active === filters ? open => sendVoidBool(popover, selector('setCalendarOpen:'), open) : null
       });
       if (active === dates) filters.get(win)?.calendar?.(true);
       for (const event of ['hide', 'closed', 'resize']) win.once(event, cancel);

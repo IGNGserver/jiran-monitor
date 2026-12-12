@@ -408,6 +408,26 @@ API_AVAILABLE(macos(26.0))
 @end
 
 @implementation JiranCompareBar
+- (void)jiranConfigureGlass:(NSGlassEffectView *)glass {
+    // Clear lets AppKit refract live table glyphs along the capsule rim.
+    glass.style = NSGlassEffectViewStyleClear;
+    glass.wantsLayer = YES;
+    glass.layer.shadowColor = NSColor.blackColor.CGColor;
+    glass.layer.shadowOpacity = .15;
+    glass.layer.shadowRadius = 9;
+    glass.layer.shadowOffset = CGSizeMake(0, -3);
+}
+
+// Quiet the scrolling rows directly behind the labels, leaving the rim clear.
+- (void)drawRect:(NSRect)dirtyRect {
+    NSColor *base = NSColor.windowBackgroundColor;
+    NSColor *edge = [base colorWithAlphaComponent:0];
+    NSColor *center = [base colorWithAlphaComponent:.62];
+    NSGradient *shade = [[NSGradient alloc] initWithColorsAndLocations:
+        edge, .08, center, .38, center, .62, edge, .92, nil];
+    [shade drawInRect:self.bounds angle:90];
+}
+
 - (void)activate:(NSButton *)sender {
     self.actionIndex = sender.tag;
     [NSApp sendAction:self.action to:self.target from:self];
@@ -480,24 +500,24 @@ API_AVAILABLE(macos(26.0))
 }
 @end
 
-// Mouse interaction leaves the main toolbar active. Keyboard navigation can
-// still move into the child panel explicitly.
-@interface JiranFilterPanel : NSPanel
+// Filters leave the main toolbar active on click. The date editor needs
+// a key panel so typing immediately edits the first date field.
+@interface JiranGlassPanel : NSPanel
 @end
-@implementation JiranFilterPanel
+@implementation JiranGlassPanel
 - (BOOL)canBecomeKeyWindow { return YES; }
 @end
 
-@interface JiranFilterPopover : NSObject
+@interface JiranGlassPopover : NSObject
 @property(nonatomic, strong) NSViewController *contentViewController;
-@property(nonatomic, strong) JiranFilterPanel *panel;
+@property(nonatomic, strong) JiranGlassPanel *panel;
 @property(nonatomic, strong) NSView *surface;
 @property(nonatomic, strong) id monitor;
-@property(nonatomic) BOOL animates, closing;
+@property(nonatomic) BOOL animates, closing, dateEditor;
 @property(nonatomic) NSPoint restingOrigin;
 @end
 
-@implementation JiranFilterPopover
+@implementation JiranGlassPopover
 - (BOOL)isShown { return self.panel.visible; }
 
 - (void)setCalendarOpen:(BOOL)open {
@@ -508,7 +528,7 @@ API_AVAILABLE(macos(26.0))
     origin.y += owner.origin.y;
     if (open) {
         // The date editor is 358pt wide and anchored at the same trailing
-        // edge. Reserve space for its arrow, padding and shadow.
+        // edge. Reserve space for its padding and shadow.
         NSRect screen = self.panel.screen.visibleFrame;
         CGFloat left = origin.x - 396;
         if (left + NSMinX(self.surface.frame) >= NSMinX(screen)) origin.x = left;
@@ -527,7 +547,7 @@ API_AVAILABLE(macos(26.0))
 - (void)finish {
     [self.panel.parentWindow removeChildWindow:self.panel];
     [self.panel orderOut:nil];
-    [NSNotificationCenter.defaultCenter postNotificationName:@"JiranFilterDidClose" object:self];
+    [NSNotificationCenter.defaultCenter postNotificationName:@"JiranGlassPopoverDidClose" object:self];
     self.panel = nil;
     self.surface = nil;
 }
@@ -539,8 +559,15 @@ API_AVAILABLE(macos(26.0))
     if (self.monitor) [NSEvent removeMonitor:self.monitor];
     self.monitor = nil;
     self.panel.ignoresMouseEvents = YES;
-    [NSNotificationCenter.defaultCenter postNotificationName:@"JiranFilterWillClose" object:self];
+    [NSNotificationCenter.defaultCenter postNotificationName:@"JiranGlassPopoverWillClose" object:self];
     if (self.animates && self.isShown) {
+        if (@available(macOS 26.0, *)) {
+            NSGlassEffectView *glass = (NSGlassEffectView *)self.surface;
+            [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
+                context.duration = .16;
+                glass.animator.cornerRadius = NSHeight(glass.bounds) / 2;
+            } completionHandler:nil];
+        }
         [self performSelector:@selector(finish) withObject:nil afterDelay:.18];
     } else [self finish];
 }
@@ -564,12 +591,12 @@ API_AVAILABLE(macos(26.0))
         // Leave room for the spring overshoot and the flight to the button.
         NSRect rect = NSMakeRect(round(x), round(y), size.width, size.height);
         NSRect bounds = NSInsetRect(NSUnionRect(rect, button), -40, -40);
-        JiranFilterPanel *panel = [[JiranFilterPanel alloc] initWithContentRect:bounds
+        JiranGlassPanel *panel = [[JiranGlassPanel alloc] initWithContentRect:bounds
             styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
         self.panel = panel;
         self.restingOrigin = NSMakePoint(NSMinX(bounds) - NSMinX(parent.frame),
                                          NSMinY(bounds) - NSMinY(parent.frame));
-        panel.becomesKeyOnlyIfNeeded = YES;
+        panel.becomesKeyOnlyIfNeeded = !self.dateEditor;
         panel.opaque = NO;
         panel.backgroundColor = NSColor.clearColor;
         panel.hasShadow = NO;
@@ -592,7 +619,7 @@ API_AVAILABLE(macos(26.0))
         [panel.contentView addSubview:glass];
         [parent addChildWindow:panel ordered:NSWindowAbove];
         [panel.contentView layoutSubtreeIfNeeded];
-        [NSNotificationCenter.defaultCenter postNotificationName:@"JiranFilterWillShow" object:self];
+        [NSNotificationCenter.defaultCenter postNotificationName:@"JiranGlassPopoverWillShow" object:self];
         if (self.animates) {
             // Use the menu's curved shoulder while the controls come into focus.
             [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
@@ -608,21 +635,30 @@ API_AVAILABLE(macos(26.0))
                 bend.toValue = @0;
                 bend.duration = .34;
                 bend.timingFunction = [CAMediaTimingFunction functionWithControlPoints:.42 :0 :.3 :1];
-                [form.layer addAnimation:bend forKey:@"jiran.filter.lens"];
+                [form.layer addAnimation:bend forKey:@"jiran.popover.lens"];
                 [self performSelector:@selector(clearLens) withObject:nil afterDelay:.36];
             }
         }
         [panel orderFront:nil];
         [panel recalculateKeyViewLoop];
+        if (self.dateEditor) {
+            [panel makeKeyWindow];
+            for (NSView *field in form.subviews) {
+                if ([field isKindOfClass:NSDatePicker.class]) {
+                    [panel makeFirstResponder:field];
+                    break;
+                }
+            }
+        }
         NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
         [center addObserver:self selector:@selector(dismiss:) name:NSApplicationDidResignActiveNotification object:NSApp];
         [center addObserver:self selector:@selector(dismiss:) name:NSWindowWillCloseNotification object:parent];
         [center addObserver:self selector:@selector(dismiss:) name:NSWindowWillMiniaturizeNotification object:parent];
-        __weak JiranFilterPopover *weakSelf = self;
+        __weak JiranGlassPopover *weakSelf = self;
         self.monitor = [NSEvent addLocalMonitorForEventsMatchingMask:
             NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown | NSEventMaskKeyDown
             handler:^NSEvent *(NSEvent *event) {
-                JiranFilterPopover *host = weakSelf;
+                JiranGlassPopover *host = weakSelf;
                 // NSMenu owns clicks and Escape while a field is tracking.
                 if (!host || [NSRunLoop.currentRunLoop.currentMode isEqualToString:NSEventTrackingRunLoopMode]) return event;
                 NSWindow *owner = host.panel.parentWindow;
@@ -639,7 +675,7 @@ API_AVAILABLE(macos(26.0))
                     }
                 } else if (event.window == owner) {
                     // Scope and Usage controls above the filter stay live.
-                    if (event.locationInWindow.y < NSMinY(toolbarButton)) [host close];
+                    if (host.dateEditor || event.locationInWindow.y < NSMinY(toolbarButton)) [host close];
                 } else if (!NSPointInRect([host.surface convertPoint:event.locationInWindow fromView:nil], host.surface.bounds)) {
                     [host close];
                 }

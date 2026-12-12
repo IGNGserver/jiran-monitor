@@ -4,6 +4,52 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { menuOrigin, createMenuMotion } = require('../../src/electron/macosMenuMotion');
 
+test('the date surface grows from the calendar button and returns there on early dismissal', () => {
+  const layer = {
+    anchorPoint: { x: 0, y: 0 }, position: { x: 40, y: 40 },
+    presentationLayer: { position: { x: 180, y: 132 }, 'transform.scale.x': .6, 'transform.scale.y': .8, opacity: .9 }
+  };
+  const surface = { layer };
+  const form = { window: {}, layer: { opacity: .3 } };
+  const source = { window: {} };
+  const identity = x => x;
+  const animations = new Map();
+  const set = (obj, key, value) => {
+    if (key === 'removeAnimationForKey:') animations.delete(value);
+    else if (obj !== 'CATransaction') obj[key] = value;
+  };
+  const motion = createMenuMotion({
+    selector: identity, objcGetClass: identity, NSPoint: 'point', sendPtrStr: (_, __, s) => s,
+    sendPtr: (o, key) => key === 'retain' ? o : o[key], sendDouble: identity, sendVoid() {},
+    sendVoidDouble: set, sendVoidPtr: set, sendVoidBool: set,
+    contentBounds: () => ({ size: { width: 358, height: 168 } }),
+    optionalObjcFunc: (_, type) => {
+      if (type === 'void') return (obj, method, value, key) => animations.set(key, value);
+      if (type === 'point') return (obj, method, p) => {
+        if (obj === surface) return { x: p.x - 600, y: p.y - 200 };
+        return p || obj[method];
+      };
+      return (obj, key, v) => key === 'valueForKeyPath:' ? obj[v] : obj === 'NSNumber' ? v : {};
+    }
+  });
+  const anchor = { origin: { x: 920, y: 374 }, size: { width: 38, height: 38 } };
+  const session = motion.popover(form, source, anchor, surface);
+  const endpoints = path => {
+    const anim = animations.get('jiran.popover.' + path);
+    return [anim['setFromValue:'], anim['setToValue:']];
+  };
+  assert.deepEqual(endpoints('transform.scale.x'), [38 / 358, 1]);
+  assert.deepEqual(endpoints('transform.scale.y'), [38 / 168, 1]);
+  assert.deepEqual(endpoints('position.x'), [339, 0]);
+  assert.deepEqual(endpoints('position.y'), [193, 0]);
+  session.close();
+  assert.deepEqual(endpoints('position.x'), [140, 339]);
+  assert.deepEqual(endpoints('position.y'), [92, 193]);
+  assert.deepEqual(endpoints('transform.scale.x'), [.6, 38 / 358]);
+  session.restore();
+  assert.equal(animations.size, 0);
+});
+
 test('menu scaling stays anchored to the press or the top edge for keyboard navigation', () => {
   const size = { width: 180, height: 80 };
   const anchor = { x: .5, y: .5 };

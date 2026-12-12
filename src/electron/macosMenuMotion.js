@@ -436,11 +436,10 @@ function createMenuMotion({
       throw error;
     }
   }
-  function popover(root, sourceContent, anchor, surface) {
+  function popover(root, sourceContent, anchor, popView) {
     if (!point || !sendObjectDouble || !object || !sendVoidPair || !curve || !root || !sourceContent || !anchor) return null;
     const popWin = sendPtr(root, selector('window'));
     const sourceWin = sendPtr(sourceContent, selector('window'));
-    const popView = surface || (popWin && sendPtr(popWin, selector('contentView')));
     if (!popWin || !sourceWin || !popView || !convertViewPoint || !convertScreen) return null;
     const layerSel = selector('layer');
     for (const target of [popView, root]) {
@@ -458,8 +457,10 @@ function createMenuMotion({
       convertScreen(popWin, selector('convertPointFromScreen:'), screenPt), 0);
     const pivot = point(popLayer, selector('anchorPoint'));
     const origin = { x: local.x - size.width * pivot.x, y: local.y - size.height * pivot.y };
+    // Start the glass at the button's actual dimensions, including the
+    // narrow calendar trigger. Scale and position share a spring per axis.
     const startScale = {
-      x: Math.max(.22, Math.min(.7, anchor.size.width / size.width)),
+      x: Math.max(.06, Math.min(.7, anchor.size.width / size.width)),
       y: Math.max(.16, Math.min(.6, anchor.size.height / size.height))
     };
     const timing = (...values) => curve(objcGetClass('CAMediaTimingFunction'), selector('functionWithControlPoints::::'), ...values);
@@ -508,33 +509,15 @@ function createMenuMotion({
       const value = object(shown, selector('valueForKeyPath:'), string(path));
       return sendDouble(value, selector('doubleValue'));
     }
-    let blurFilters;
-    const ownsBlur = () => blurFilters && sendPtr(contentLayer, selector('filters')) === blurFilters;
-    const blurPath = 'filters.jiranPopoverFocus.inputRadius';
     update(() => {
       for (const axis of ['x', 'y']) {
-        const frequency = surface ? (axis === 'x' ? 20 : 27) : 22;
-        const duration = surface ? springDuration : .40;
-        animateValue(popLayer, 'transform.scale.' + axis, startScale[axis], 1, duration, frequency);
-        animateValue(popLayer, 'position.' + axis, origin[axis], 0, duration, frequency);
+        const frequency = axis === 'x' ? 19 : 23;
+        animateValue(popLayer, 'transform.scale.' + axis, startScale[axis], 1, springDuration, frequency);
+        animateValue(popLayer, 'position.' + axis, origin[axis], 0, springDuration, frequency);
       }
       animateValue(popLayer, 'opacity', .55, 1, .11, expand);
-      animateValue(contentLayer, 'opacity', .2, 1, .16, [.48, 0, .45, 1]);
-      const filters = objcGetClass('CIFilter');
-      if (!surface && filters && !Number(sendUint64(sendPtr(contentLayer, selector('filters')), selector('count')))) {
-        const filter = object(filters, selector('filterWithName:'), string('CIGaussianBlur'));
-        if (filter) {
-          sendVoidPtr(filter, selector('setName:'), string('jiranPopoverFocus'));
-          sendVoidPair(filter, selector('setValue:forKey:'), number(0), string('inputRadius'));
-          const array = object(objcGetClass('NSArray'), selector('arrayWithObject:'), filter);
-          sendVoidPtr(contentLayer, selector('setFilters:'), array);
-          blurFilters = sendPtr(contentLayer, selector('filters'));
-          if (blurFilters) {
-            retained.push(retain(blurFilters));
-            animateValue(contentLayer, blurPath, 7, 0, .22, [.55, 0, .38, 1]);
-          }
-        }
-      }
+      // Reveal fields after the glass has room for readable text.
+      animateValue(contentLayer, 'opacity', 0, 1, .21, [.65, 0, .43, 1]);
     });
     let closed = false;
     let restored = false;
@@ -557,7 +540,6 @@ function createMenuMotion({
       if (restored) return;
       restored = true;
       update(() => {
-        if (ownsBlur()) sendVoidPtr(contentLayer, selector('setFilters:'), 0);
         for (const [target, paths] of installed) {
           for (const path of paths) sendVoidPtr(target, selector('removeAnimationForKey:'), key(path));
         }
