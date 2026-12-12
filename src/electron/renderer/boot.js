@@ -9,9 +9,6 @@
 import { createIpcTransport } from '../../shared-ui/transport/ipcTransport.js';
 import { configureTransport } from '../../shared-ui/transport/index.js';
 import { configureIconBase } from '../../shared-ui/core/data.js';
-import { installGlassToolbar, installMacWorkspace } from './macosToolbar.js';
-import { installMacPanels } from './macosPanels.js';
-import { installMacPopups } from './macosPopups.js';
 
 const bridge = window.tokenMonitor;
 if (!bridge) {
@@ -33,17 +30,25 @@ function applyPlatformClass(platform) {
   document.body.classList.add(`is-${normalized}`);
 }
 
-function applyWindowSurfaceClass(surface) {
-  const target = document.documentElement;
-  const body = document.body;
-  const valid = ['regular', 'transparent', 'acrylic', 'mica', 'vibrancy', 'liquid-glass'].includes(surface) ? surface : 'regular';
-  target.dataset.windowSurface = valid;
-  body.dataset.windowSurface = valid;
+function loadStyle(file) {
+  return new Promise((resolve, reject) => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = file;
+    link.onload = resolve;
+    link.onerror = () => reject(new Error('Cannot load ' + file));
+    document.head.append(link);
+  });
 }
 
-function observeLiquidGlassSidebar() {
+function designFor(platform, surface) {
+  if (platform === 'win32' && ['acrylic', 'mica'].includes(surface)) return 'windows';
+  if (platform === 'darwin' && ['vibrancy', 'liquid-glass'].includes(surface)) return 'macos';
+  return 'fluent';
+}
+
+function observeLiquidGlassSidebar(installGlassToolbar) {
   const body = document.body;
-  if (!body.classList.contains('is-mac')) return () => {};
   const sidebar = document.getElementById('navigationPane');
   const compact = window.matchMedia('(max-width: 860px)');
   const opaque = window.matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)');
@@ -109,48 +114,56 @@ function observeLiquidGlassSidebar() {
   return reportLayout;
 }
 
-function applyMacAppearance(appearance) {
+function applySystemAppearance(appearance) {
   if (!appearance) return;
   document.body.toggleAttribute('data-window-inactive', !appearance.active);
   if (/^[0-9a-f]{8}$/i.test(appearance.accent)) {
-    document.body.style.setProperty('--mac-system-accent', `#${appearance.accent.slice(0, 6)}`);
+    document.body.style.setProperty('--system-accent', `#${appearance.accent.slice(0, 6)}`);
   }
 }
 
+// A material change creates a fresh BrowserWindow. Keep the retiring window's
+// controls and styles intact until the replacement has finished its first paint.
+const urlParams = new URLSearchParams(location.search);
+applyPlatformClass(urlParams.get('platform'));
+let info;
 try {
-  const urlParams = new URLSearchParams(window.location.search);
-  const initialPlatform = urlParams.get('platform');
-  if (initialPlatform) {
-    applyPlatformClass(initialPlatform);
-  }
-  const initialSurface = urlParams.get('windowSurface');
-  if (initialSurface) {
-    applyWindowSurfaceClass(initialSurface);
-  }
-  const info = await bridge.getAppInfo?.();
-  if (info?.platform) applyPlatformClass(info.platform);
-  applyMacAppearance(info?.macAppearance);
-  if (info?.effectiveWindowSurface) {
-    applyWindowSurfaceClass(info.effectiveWindowSurface);
-  }
-} catch (_) {
-  // Platform classes are cosmetic; the shared UI still boots if app info is
-  // unavailable during an early packaged launch.
+  info = await bridge.getAppInfo?.();
+} catch {
+  // The main process also supplies the initial platform and surface in the URL.
 }
+const platform = info?.platform || urlParams.get('platform');
+const surface = info?.effectiveWindowSurface || urlParams.get('windowSurface');
+applyPlatformClass(platform);
+let design = designFor(platform, surface);
+if (design !== 'fluent') {
+  try {
+    await Promise.all([loadStyle(design + '/base.css'), loadStyle(design + '/' + surface + '.css')]);
+  } catch (error) {
+    console.warn(error);
+    design = 'fluent';
+  }
+}
+document.body.dataset.design = design;
+document.body.dataset.windowSurface = document.documentElement.dataset.windowSurface =
+  design === 'fluent' ? 'regular' : surface;
 
-if (document.body.classList.contains('is-mac')) {
-  bridge.onMacAppearance?.(applyMacAppearance);
+if (design !== 'fluent') {
+  applySystemAppearance(info?.systemAppearance);
+  bridge.onSystemAppearance?.(applySystemAppearance);
+}
+if (design === 'macos') {
+  const { installGlassToolbar, installMacWorkspace } = await import('./macosToolbar.js');
+  const { installMacPanels } = await import('./macosPanels.js');
+  const { installMacPopups } = await import('./macosPopups.js');
   installMacWorkspace();
   installMacPanels(bridge);
   installMacPopups(bridge);
-}
-const reportGlassLayout = observeLiquidGlassSidebar();
-reportGlassLayout();
-bridge.onSettingsPush?.((settings) => {
-  if (settings?.effectiveWindowSurface) {
-    applyWindowSurfaceClass(settings.effectiveWindowSurface);
+  if (surface === 'liquid-glass') {
+    const reportGlassLayout = observeLiquidGlassSidebar(installGlassToolbar);
     reportGlassLayout();
+    bridge.onSettingsPush?.(reportGlassLayout);
   }
-});
+}
 
 await import('../../shared-ui/app.js');

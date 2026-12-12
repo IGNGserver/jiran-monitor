@@ -1,0 +1,30 @@
+body[data-window-surface="acrylic"] .sidebar {
+  background: color-mix(in srgb, var(--colorNeutralBackground3) 45%, transparent);
+}
+
+body[data-window-surface="acrylic"] .main {
+  background: color-mix(in srgb, var(--colorNeutralBackground3) 60%, transparent);
+}
+
+body[data-window-surface="acrylic"] .scope-commandbar {
+  background: color-mix(in srgb, var(--colorNeutralBackground1) 82%, transparent);
+  border-color: color-mix(in srgb, var(--colorNeutralStroke1) 75%, transparent);
+  box-shadow: var(--shadow2);
+}
+
+body[data-window-surface="acrylic"] .hero {
+  background: color-mix(in srgb, var(--colorNeutralBackground1) 82%, transparent);
+  border-color: color-mix(in srgb, var(--colorNeutralStroke1) 75%, transparent);
+  box-shadow: var(--shadow2);
+}
+
+body[data-window-surface="acrylic"] .panel {
+  background: color-mix(in srgb, var(--colorNeutralBackground1) 86%, transparent);
+  border-color: color-mix(in srgb, var(--colorNeutralStroke1) 80%, transparent);
+  box-shadow: var(--shadow2);
+}
+
+body[data-window-surface="acrylic"] .desktop-sync-status {
+  background: color-mix(in srgb, var(--colorNeutralBackground1) 82%, transparent);
+  border-color: color-mix(in srgb, var(--colorNeutralStroke1) 75%, transparent);
+}

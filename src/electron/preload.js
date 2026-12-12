@@ -135,10 +135,10 @@ contextBridge.exposeInMainWorld('tokenMonitor', {
     ipcRenderer.on('view:open', listener);
     return () => ipcRenderer.removeListener('view:open', listener);
   },
-  onMacAppearance: (callback) => {
+  onSystemAppearance: (callback) => {
     const listener = (_event, appearance) => callback(appearance);
-    ipcRenderer.on('window:macAppearance', listener);
-    return () => ipcRenderer.removeListener('window:macAppearance', listener);
+    ipcRenderer.on('window:systemAppearance', listener);
+    return () => ipcRenderer.removeListener('window:systemAppearance', listener);
   },
   getAppInfo: () => ipcRenderer.invoke('app:getInfo'),
   copyText: (text) => ipcRenderer.invoke('clipboard:write', text),

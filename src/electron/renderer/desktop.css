@@ -337,12 +337,12 @@ body.is-mac fluent-button, body.is-mac fluent-text-input { -webkit-app-region: n
    ========================================================================== */
 
 /* 1. Base Reset & Pass-through for translucent/material window modes */
-html:is([data-window-surface="transparent"], [data-window-surface="acrylic"], [data-window-surface="mica"], [data-window-surface="vibrancy"], [data-window-surface="liquid-glass"]),
-body:is([data-window-surface="transparent"], [data-window-surface="acrylic"], [data-window-surface="mica"], [data-window-surface="vibrancy"], [data-window-surface="liquid-glass"]) {
+html:is([data-window-surface="acrylic"], [data-window-surface="mica"], [data-window-surface="vibrancy"], [data-window-surface="liquid-glass"]),
+body:is([data-window-surface="acrylic"], [data-window-surface="mica"], [data-window-surface="vibrancy"], [data-window-surface="liquid-glass"]) {
   background: transparent !important;
 }
 
-body:is([data-window-surface="transparent"], [data-window-surface="acrylic"], [data-window-surface="mica"], [data-window-surface="vibrancy"], [data-window-surface="liquid-glass"]) .desktop-window-strip {
+body:is([data-window-surface="acrylic"], [data-window-surface="mica"], [data-window-surface="vibrancy"], [data-window-surface="liquid-glass"]) .desktop-window-strip {
   background: transparent;
   backdrop-filter: none;
 }
@@ -355,225 +355,23 @@ body:is([data-window-surface="transparent"], [data-window-surface="acrylic"], [d
    per frame (re-run on every scroll and data refresh). The few persistent
    blurs that sample page content are pinned by desktopMaterialCss.test.js. */
 
-/* 2. Mica Material (Windows 11) - Natural canvas texture with elevated content */
-body[data-window-surface="mica"] .sidebar {
-  background: color-mix(in srgb, var(--colorNeutralBackground2) 65%, transparent);
-}
-
-body[data-window-surface="mica"] .main {
-  background: transparent;
-}
-
-body[data-window-surface="mica"] .scope-commandbar {
-  background: color-mix(in srgb, var(--colorNeutralBackground1) 75%, transparent);
-  border-color: color-mix(in srgb, var(--colorNeutralStroke1) 70%, transparent);
-  box-shadow: var(--shadow4);
-}
-
-body[data-window-surface="mica"] .hero {
-  background: color-mix(in srgb, var(--colorNeutralBackground1) 75%, transparent);
-  border-color: color-mix(in srgb, var(--colorNeutralStroke1) 70%, transparent);
-  box-shadow: var(--shadow4);
-}
-
-body[data-window-surface="mica"] .panel {
-  background: color-mix(in srgb, var(--colorNeutralBackground1) 80%, transparent);
-  border-color: color-mix(in srgb, var(--colorNeutralStroke1) 75%, transparent);
-  box-shadow: var(--shadow4);
-}
-
-body[data-window-surface="mica"] .desktop-sync-status {
-  background: color-mix(in srgb, var(--colorNeutralBackground1) 75%, transparent);
-  border-color: color-mix(in srgb, var(--colorNeutralStroke1) 70%, transparent);
-}
-
-/* 3. Acrylic Material (Windows 10/11) - Rich translucent blur with soft tint */
-body[data-window-surface="acrylic"] .sidebar {
-  background: color-mix(in srgb, var(--colorNeutralBackground3) 50%, transparent);
-}
-
-body[data-window-surface="acrylic"] .main {
-  background: color-mix(in srgb, var(--colorNeutralBackground3) 30%, transparent);
-}
-
-body[data-window-surface="acrylic"] .scope-commandbar {
-  background: color-mix(in srgb, var(--colorNeutralBackground1) 82%, transparent);
-  border-color: color-mix(in srgb, var(--colorNeutralStroke1) 75%, transparent);
-  box-shadow: var(--shadow8);
-}
-
-body[data-window-surface="acrylic"] .hero {
-  background: color-mix(in srgb, var(--colorNeutralBackground1) 82%, transparent);
-  border-color: color-mix(in srgb, var(--colorNeutralStroke1) 75%, transparent);
-  box-shadow: var(--shadow8);
-}
-
-body[data-window-surface="acrylic"] .panel {
-  background: color-mix(in srgb, var(--colorNeutralBackground1) 86%, transparent);
-  border-color: color-mix(in srgb, var(--colorNeutralStroke1) 80%, transparent);
-  box-shadow: var(--shadow8);
-}
-
-body[data-window-surface="acrylic"] .desktop-sync-status {
-  background: color-mix(in srgb, var(--colorNeutralBackground1) 82%, transparent);
-  border-color: color-mix(in srgb, var(--colorNeutralStroke1) 75%, transparent);
-}
-
-/* 4. Cross-Platform Transparent Material - Finely tuned glass algorithm */
-body[data-window-surface="transparent"] {
-  background: transparent !important;
-}
-
-body[data-window-surface="transparent"] .app {
-  background: color-mix(in srgb, var(--colorNeutralBackground3) 78%, transparent);
-}
-
-body[data-window-surface="transparent"] .sidebar {
-  background: color-mix(in srgb, var(--colorNeutralBackground2) 70%, transparent);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border-right: 1px solid color-mix(in srgb, var(--colorNeutralStroke1) 60%, transparent);
-}
-
-body[data-window-surface="transparent"] .main {
-  background: transparent;
-}
-
-body[data-window-surface="transparent"] .scope-commandbar {
-  background: color-mix(in srgb, var(--colorNeutralBackground1) 84%, transparent);
-  border-color: color-mix(in srgb, var(--colorNeutralStroke1) 70%, transparent);
-  box-shadow: var(--shadow4);
-}
-
-body[data-window-surface="transparent"] .hero {
-  background: color-mix(in srgb, var(--colorNeutralBackground1) 84%, transparent);
-  border-color: color-mix(in srgb, var(--colorNeutralStroke1) 70%, transparent);
-  box-shadow: var(--shadow4);
-}
-
-body[data-window-surface="transparent"] .panel {
-  background: color-mix(in srgb, var(--colorNeutralBackground1) 88%, transparent);
-  border-color: color-mix(in srgb, var(--colorNeutralStroke1) 75%, transparent);
-  box-shadow: var(--shadow4);
-}
-
-body[data-window-surface="transparent"] .desktop-sync-status {
-  background: color-mix(in srgb, var(--colorNeutralBackground1) 84%, transparent);
-  border-color: color-mix(in srgb, var(--colorNeutralStroke1) 70%, transparent);
-}
-
-/* 5. macOS Frosted Glass (Vibrancy) - Classic Deep Diffusion Glass */
-body[data-window-surface="vibrancy"] .sidebar {
-  background: color-mix(in srgb, var(--colorNeutralBackground2) 68%, transparent);
-  border-right: 1px solid color-mix(in srgb, var(--colorNeutralStroke1) 50%, transparent);
-}
-
-body[data-window-surface="vibrancy"] .main {
-  background: transparent;
-}
-
-body[data-window-surface="vibrancy"] .scope-commandbar {
-  background: color-mix(in srgb, var(--colorNeutralBackground1) 78%, transparent);
-  border-color: color-mix(in srgb, var(--colorNeutralStroke1) 65%, transparent);
-  box-shadow: var(--shadow4);
-}
-
-body[data-window-surface="vibrancy"] .hero {
-  background: color-mix(in srgb, var(--colorNeutralBackground1) 80%, transparent);
-  border-color: color-mix(in srgb, var(--colorNeutralStroke1) 70%, transparent);
-  box-shadow: var(--shadow4);
-}
-
-body[data-window-surface="vibrancy"] .panel {
-  background: color-mix(in srgb, var(--colorNeutralBackground1) 86%, transparent);
-  border-color: color-mix(in srgb, var(--colorNeutralStroke1) 75%, transparent);
-  box-shadow: var(--shadow4);
-}
-
-body[data-window-surface="vibrancy"] .desktop-sync-status {
-  background: color-mix(in srgb, var(--colorNeutralBackground1) 80%, transparent);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border-color: color-mix(in srgb, var(--colorNeutralStroke1) 65%, transparent);
-}
-
-/* 6. macOS Liquid Glass: navigation floats above a solid reading surface. */
-body[data-window-surface="liquid-glass"] {
-  --font: -apple-system, BlinkMacSystemFont, var(--fontFamilyBase);
-  font-family: var(--font);
-  --liquid-canvas: var(--bg);
-}
-
-body[data-window-surface="liquid-glass"] .app {
-  grid-template-rows: minmax(0, 1fr);
-}
-
-body[data-window-surface="liquid-glass"] .main {
-  width: 100%;
-  min-height: 0;
-  background: var(--liquid-canvas);
-}
-
-body[data-window-surface="liquid-glass"] .sidebar {
-  background: var(--bg-soft);
-  border: 1px solid var(--line);
-  gap: 20px;
-}
-
-body[data-window-surface="liquid-glass"] .sidebar :is(.brand-copy span, .nav-group-label, .stream-status, .stream-status-detail) {
-  color: color-mix(in srgb, var(--text) 78%, var(--colorNeutralForeground3));
-}
-
-body[data-window-surface="liquid-glass"] .nav-btn {
-  border-radius: 10px;
-}
-
-body[data-window-surface="liquid-glass"] .nav-btn.active {
-  font-weight: 600;
-  color: var(--text);
-  background: color-mix(in srgb, var(--text) 10%, transparent);
-}
-
-body[data-window-surface="liquid-glass"] .nav-btn.active::before {
-  content: none;
-}
-
-@media (width > 860px) {
-  body[data-window-surface="liquid-glass"] .sidebar {
-    margin: 0;
-    height: auto;
-    padding: calc(47px + var(--safe-top)) 12px 12px;
-    border: 0;
-    border-inline-end: 1px solid var(--line);
-    border-radius: 0;
-  }
-
-  body[data-native-glass-refresh] #refreshBtn {
-    display: none;
-  }
-
-  body[data-native-glass-activity] fluent-radio-group[name="activeDaysWindow"],
-  body[data-native-glass-heatmap] fluent-radio-group[name="heatmapMetric"],
-  body[data-native-glass-sync] fluent-radio-group[name="hubMode"],
-  body[data-native-glass-login] fluent-switch[name="startAtLogin"],
-  body[data-native-glass-hidden] fluent-switch[name="startHidden"],
-  body[data-native-glass-tray] fluent-switch[name="closeToTray"],
-  body[data-native-glass-insecure] fluent-switch[name="allowInsecureHubHttp"],
-  body[data-native-glass-periods] #periodTabs,
-  body[data-native-glass-usage] .usage-header-bar .page-tabs,
-  body[data-native-glass-calendar] #customRangeBtn,
-  body[data-native-glass-filter] .usage-header-bar .filter-trigger-btn,
-  body[data-native-glass-device] #deviceFilter {
-    visibility: hidden;
-  }
-}
-
 /* Transient popovers & drawers in translucent modes maintain higher contrast */
-body:is([data-window-surface="transparent"], [data-window-surface="acrylic"], [data-window-surface="mica"], [data-window-surface="vibrancy"]) .drawer-panel,
-body:is([data-window-surface="transparent"], [data-window-surface="acrylic"], [data-window-surface="mica"], [data-window-surface="vibrancy"]) .popover-card {
+body:is([data-window-surface="acrylic"], [data-window-surface="mica"], [data-window-surface="vibrancy"]) .drawer-panel,
+body:is([data-window-surface="acrylic"], [data-window-surface="mica"], [data-window-surface="vibrancy"]) .popover-card {
   background: color-mix(in srgb, var(--colorNeutralBackground1) 94%, transparent);
   backdrop-filter: blur(32px);
   -webkit-backdrop-filter: blur(32px);
   border: 1px solid var(--colorNeutralStroke1);
   box-shadow: var(--shadow64);
+}
+
+/* Never depend on seeing through the window to read controls or data. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  body:is([data-design="windows"], [data-design="macos"]) .app {
+    background: var(--bg);
+  }
+  body:is([data-design="windows"], [data-design="macos"]) :is(.desktop-sync-status, .popover-card, .drawer-panel) {
+    backdrop-filter: none;
+    background: var(--bg-elevated);
+  }
 }
