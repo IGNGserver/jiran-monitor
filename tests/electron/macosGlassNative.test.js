@@ -377,8 +377,31 @@ test('date anchors account for zoom and content coordinates and reject malformed
   }
 });
 
-test('all native switches retain a single glass host as state or motion changes', () => {
-  for (const slot of ['login', 'hidden', 'tray', 'insecure', 'compare']) {
+test('Compare Models uses one native mini switch without a second glass track', () => {
+  const harness = createMockObjcHarness({ enableMinimizeBridge: true });
+  const api = createMacosGlassApi(harness.koffi);
+  const { NATIVE_VIEW, CONTENT_VIEW, SWITCH } = harness.constants;
+  api.apply(NATIVE_VIEW, 'liquid-glass', { sidebar: SIDEBAR });
+  const layout = { x: 640, y: 110, width: 36, height: 16, label: 'Compare Models', checked: true };
+  const sync = (changes, zoom = 1) => api.syncToolbarControl(NATIVE_VIEW, 'compare', { ...layout, ...changes }, zoom, () => {});
+  const calls = method => harness.calls.filter(([name]) => name === method);
+  assert.ok(sync({}));
+  const attach = calls('addSubview:positioned:relativeTo:').at(-1);
+  assert.deepEqual(attach.slice(1, 3), [CONTENT_VIEW, SWITCH]);
+  const size = calls('setControlSize:').at(-1);
+  assert.deepEqual(size, ['setControlSize:', SWITCH, 2]);
+  assert.ok(harness.calls.indexOf(size) < harness.calls.indexOf(attach));
+  assert.deepEqual(calls('setState:').at(-1), ['setState:', SWITCH, 1]);
+  assert.ok(sync({ checked: false, disabled: true }));
+  assert.deepEqual(calls('setEnabled:').at(-1), ['setEnabled:', SWITCH, false]);
+  assert.equal(calls('setContentView:').length, 0);
+  assert.equal(calls('addSubview:positioned:relativeTo:').filter(call => call[2] === SWITCH).length, 1);
+  assert.equal(sync({}, 0.8), false);
+  assert.deepEqual(calls('release').at(-1), ['release', SWITCH]);
+});
+
+test('native settings switches retain a single glass host as state or motion changes', () => {
+  for (const slot of ['login', 'hidden', 'tray', 'insecure']) {
     const harness = createMockObjcHarness({ enableMinimizeBridge: true });
     const api = createMacosGlassApi(harness.koffi);
     const { NATIVE_VIEW, PERIOD_GLASS, SWITCH } = harness.constants;

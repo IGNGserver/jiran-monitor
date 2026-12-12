@@ -159,8 +159,11 @@ function createPopoverHost({
       const stopWatching = bridge.watchTracking(popover, shown => {
         if (shown) {
           clearTimeout(checkShown);
-          if (!motion && beginPopoverMotion) motion = beginPopoverMotion(still, root, content, anchor,
-            filterClass ? sendPtr(popover, selector('surface')) : null);
+          // NSPopover already moves its arrow, material and fields together.
+          // Only the custom filter panel needs a separate layer transition.
+          if (filterClass && !motion) {
+            motion = beginPopoverMotion?.(still, root, content, anchor, sendPtr(popover, selector('surface')));
+          }
         } else {
           finish();
         }
@@ -168,9 +171,9 @@ function createPopoverHost({
         [notice('WillShow'), 'jiranMenuOpened:'],
         [notice('DidClose'), 'jiranMenuClosed:']
       ]);
-      const stopClosing = bridge.watchTracking(popover, () => motion?.close(), [
+      const stopClosing = filterClass ? bridge.watchTracking(popover, () => motion?.close(), [
         [notice('WillClose'), 'jiranMenuClosed:']
-      ]);
+      ]) : null;
       active.set(win, {
         cancel, id: request.id, update,
         calendar: filterClass ? open => sendVoidBool(popover, selector('setCalendarOpen:'), open) : null

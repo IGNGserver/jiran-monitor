@@ -743,14 +743,22 @@ function createMacosGlassApi(koffi) {
     return { view: glass, control, items, label };
   }
 
-  function createSwitch(content, frame, bridge, label) {
-    const switchClass = (loadMenuKit() && objcGetClass('JiranGlassSwitch')) || objcGetClass('NSSwitch');
+  function createSwitch(content, frame, bridge, label, slot, controlSize) {
+    // Comparison uses the complete system switch. A second glass track or
+    // thumb would obscure AppKit's native pressed and dragging states.
+    const switchClass = (slot !== 'compare' && loadMenuKit() && objcGetClass('JiranGlassSwitch')) || objcGetClass('NSSwitch');
     const control = sendPtrRect(sendPtr(switchClass, selAlloc), selInitWithFrame, frame);
     if (!control) return null;
-    sendPtr(control, selector('autorelease'));
     sendVoidPtr(control, selector('setAccessibilityLabel:'), sendPtrStr(nsStringClass, selStringWithUTF8String, label));
     sendVoidPtr(control, selector('setTarget:'), bridge.target);
     sendVoidPtr(control, selector('setAction:'), selector('jiranAction:'));
+    if (slot === 'compare') {
+      // AppKit resolves the switch artwork when it joins the window.
+      sendVoidInt64(control, selector('setControlSize:'), controlSize);
+      sendVoidPtrInt64Ptr(content, selAddSubviewPositionedRelativeTo, control, 1, 0);
+      return { view: control, control, items: [], label, controlSize };
+    }
+    sendPtr(control, selector('autorelease'));
     return attachGlassControl(content, frame, control, [], label);
   }
 
@@ -841,7 +849,11 @@ function createMacosGlassApi(koffi) {
     const top = Math.round(layout.y * zoom);
     const width = Math.round(layout.width * zoom);
     const height = Math.round(layout.height * zoom);
-    if (index < 0 || left < 0 || top < 0 || width <= 0 || height <= 0
+    // Use the mini (36 × 16), small or regular switch that fits the
+    // measured slot. Below mini, keep the zoomed renderer control.
+    const compareSize = width >= 54 && height >= 24 ? 0 : width >= 44 && height >= 20 ? 1 : 2;
+    if (slot === 'compare' && (width < 36 || height < 16)
+      || index < 0 || left < 0 || top < 0 || width <= 0 || height <= 0
       || left + width > bounds.size.width || top + height > bounds.size.height) {
       removeToolbarControl(key, slot);
       return false;
@@ -856,10 +868,11 @@ function createMacosGlassApi(koffi) {
     const id = key + ':' + slot;
     let entry = toolbarControls.get(id);
     if (!entry || entry.label !== label || entry.active !== active || entry.items.length !== items.length
+      || (slot === 'compare' && entry.controlSize !== compareSize)
       || items.some((item, i) => item.value !== entry.items[i].value || item.title !== entry.items[i].title)) {
       removeToolbarControl(key, slot);
       if (segmented) entry = createSegmentGroup(content, frame, bridge, items, label);
-      else if (switchSlots.includes(slot)) entry = createSwitch(content, frame, bridge, label);
+      else if (switchSlots.includes(slot)) entry = createSwitch(content, frame, bridge, label, slot, compareSize);
       else if (popupSlots.includes(slot)) entry = createPopupPicker(content, frame, bridge, items, label);
       else entry = createToolbarButton(content, frame, bridge, slot, label, active);
       if (!entry) return false;
@@ -897,17 +910,19 @@ function createMacosGlassApi(koffi) {
     const { view, control } = entry;
     // Scrolling the tool panel also reports the fixed chrome. Avoid native
     // layout and selection writes for controls whose frame and state match.
-    const frameKey = [frame.origin.x, frame.origin.y, width, height, index, interactive, layout.checked].join('/');
+    const frameKey = [frame.origin.x, frame.origin.y, width, height, index, interactive, layout.checked, layout.disabled].join('/');
     if (entry.frameKey === frameKey) return true;
     entry.frameKey = frameKey;
     // Use standard AppKit sizes as the user zooms the desktop.
-    const controlSize = height >= (entry.menu ? 36 : 38) ? 4 : height >= 32 ? 3 : 0;
+    const controlSize = slot === 'compare' ? compareSize : height >= (entry.menu ? 36 : 38) ? 4 : height >= 32 ? 3 : 0;
     if (entry.controlSize !== controlSize) {
       sendVoidInt64(control, selector('setControlSize:'), controlSize);
       entry.controlSize = controlSize;
     }
     sendVoidRect(view, selSetFrame, frame);
-    if (segmented || switchSlots.includes(slot)) {
+    if (slot === 'compare') {
+      sendVoidBool(control, selector('setEnabled:'), !layout.disabled);
+    } else if (segmented || switchSlots.includes(slot)) {
       sendVoidDouble(view, selSetCornerRadius, height / 2);
       if (responds(view, selector('setEffectIsInteractive:'))) {
         sendVoidBool(view, selector('setEffectIsInteractive:'), interactive === true);
@@ -1249,7 +1264,8 @@ function validateToolbarSlot(slot, layout) {
     || typeof layout.label !== 'string' || !layout.label || layout.label.length > 512) return null;
   if (layout.height > 46) return null;
   if (switchSlots.includes(slot)) {
-    return layout.items === undefined && typeof layout.checked === 'boolean' && layout.width <= 64 ? layout : null;
+    return layout.items === undefined && typeof layout.checked === 'boolean' && layout.width <= 64
+      && (layout.disabled === undefined || (slot === 'compare' && typeof layout.disabled === 'boolean')) ? layout : null;
   }
   const allowed = segmentValues[slot];
   if (popupSlots.includes(slot)) {

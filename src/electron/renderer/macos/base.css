@@ -358,6 +358,7 @@ body[data-design="macos"] {
   }
   & .panel-head { margin-bottom: 14px; }
   & .hero { margin-bottom: var(--mac-gap); }
+  & .usage-tabpanel > .notice + .usage-metric-strip { margin-block-start: var(--mac-gap); }
   & .usage-tabpanel > .usage-metric-strip { margin-bottom: var(--mac-gap); }
   & .usage-metric-card {
     justify-content: flex-start;
@@ -644,9 +645,19 @@ body[data-design="macos"] {
   }
   & .model-toolbar-actions .mode-toggle-group { flex-wrap: nowrap; }
   & .model-toolbar-actions .mode-toggle { flex: 1 0 auto; white-space: nowrap; }
-  & .model-compare-toggle fluent-switch { width: 36px; height: 18px; }
-  & .model-compare-toggle fluent-switch::part(checked-indicator) { width: 20px; height: 14px; }
-  & .model-compare-toggle fluent-switch:state(checked)::part(checked-indicator) { margin-inline-start: calc(100% - 20px); }
+  & .model-compare-toggle fluent-switch {
+    width: 36px;
+    height: 16px;
+    padding: 1.5px;
+    box-shadow: none;
+  }
+  & .model-compare-toggle fluent-switch::part(checked-indicator) {
+    width: 21px;
+    height: 13px;
+    background: #fffffff5;
+    box-shadow: 0 1px 2px #00000020;
+  }
+  & .model-compare-toggle fluent-switch:state(checked)::part(checked-indicator) { margin-inline-start: calc(100% - 21px); }
   & .model-toolbar-actions fluent-button[appearance="transparent"] {
     color: var(--text);
     font-weight: 500;

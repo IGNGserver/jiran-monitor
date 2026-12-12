@@ -149,8 +149,8 @@ export function installGlassToolbar(bridge, controlsAvailable) {
     const viewport = main.getBoundingClientRect();
     const bar = usageBar();
     const readingTop = Math.max(viewport.top, bar?.getBoundingClientRect().bottom ?? viewport.top);
-    function visible(control) {
-      if (!control || control.disabled || control.closest('[inert], [hidden], .hidden') || control.matches(':focus-within')) return false;
+    function visible(control, includeDisabled = false) {
+      if (!control || (!includeDisabled && control.disabled) || control.closest('[inert], [hidden], .hidden') || control.matches(':focus-within')) return false;
       const bounds = control.getBoundingClientRect();
       return bounds.height > 0 && bounds.top >= readingTop && bounds.bottom <= Math.min(innerHeight, viewport.bottom)
         && bounds.left >= viewport.left && bounds.right <= viewport.right;
@@ -161,9 +161,10 @@ export function installGlassToolbar(bridge, controlsAvailable) {
     }
     for (const slot of Object.keys(switches)) {
       const control = toggle(slot);
-      if (!visible(control)) continue;
+      if (!visible(control, slot === 'compare')) continue;
       const label = document.getElementById(control.getAttribute('aria-labelledby'));
-      add(slot, control, { label: label?.textContent.trim(), checked: control.checked, interactive });
+      add(slot, control, { label: label?.textContent.trim(), checked: control.checked, interactive,
+        ...(slot === 'compare' ? { disabled: Boolean(control.disabled) } : {}) });
     }
     for (const slot of Object.keys(choices)) {
       const control = groupFor(slot);
