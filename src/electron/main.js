@@ -4234,7 +4234,7 @@ app.whenReady().then(() => {
     const win = mainWindow;
     if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents
       || event.senderFrame !== win.webContents.mainFrame || !win.isFocused()) return null;
-    return showMacPopup(require('electron').Menu, win, request);
+    return showMacPopup(require('electron').Menu, win, request, loadMacosGlassApi()?.beginMenuMotion);
   });
   ipcMain.handle('window:glassToolbar', (event, layouts) => {
     const win = mainWindow;

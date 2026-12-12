@@ -339,20 +339,24 @@ test('only unmodified Return and keypad Enter submit the native range editor', (
 });
 
 test('chart and sync pane selectors use the same glass tabs as the reporting period', () => {
-  for (const [slot, values] of Object.entries({ activity: ['all', 'year'], heatmap: ['tokens', 'cost'], sync: ['local', 'client'] })) {
+  for (const [slot, values] of Object.entries({ periods: ['today', 'month'], activity: ['all', 'year'], heatmap: ['tokens', 'cost'], sync: ['local', 'client'] })) {
     const harness = createMockObjcHarness({ enableMinimizeBridge: true });
     const api = createMacosGlassApi(harness.koffi);
     const { NATIVE_VIEW, PERIOD_GLASS, SEGMENTS } = harness.constants;
     api.apply(NATIVE_VIEW, 'liquid-glass', { sidebar: SIDEBAR });
-    const layout = { x: 330, y: 212, width: 155, height: 34, label: slot, selected: values[0],
+    const layout = { x: 330, y: 212, width: 155, height: 38, label: slot, selected: values[0],
       interactive: true, items: values.map(value => ({ value, title: value })) };
     const selected = [];
     assert.ok(api.syncToolbarControl(NATIVE_VIEW, slot, layout, 1, value => selected.push(value)));
     const last = name => harness.calls.filter(([method]) => method === name).at(-1);
+    assert.deepEqual(last('setControlSize:'), ['setControlSize:', SEGMENTS, 4]);
+    assert.deepEqual(last('setCornerRadius:'), ['setCornerRadius:', PERIOD_GLASS, 19]);
     assert.deepEqual(last('setRole:'), ['setRole:', SEGMENTS, 1]);
     assert.deepEqual(last('setContentView:'), ['setContentView:', PERIOD_GLASS, SEGMENTS]);
     harness.selectSegment(1);
     assert.deepEqual(selected, [values[1]]);
+    assert.ok(api.syncToolbarControl(NATIVE_VIEW, slot, { ...layout, selected: values[1] }, 1, () => {}));
+    assert.equal(harness.calls.filter(([method]) => method === 'setContentView:').length, 1);
     api.syncToolbarControl(NATIVE_VIEW, slot, null, 1, () => {});
   }
 });
@@ -388,12 +392,13 @@ test('toolbar layout distinguishes Usage tabs from periods and permits duplicate
     items: [{ value: 'tools', title: 'Tools' }, { value: 'models', title: 'Models' }]
   };
   assert.equal(validateToolbarSlot('usage', layout), layout);
+  assert.equal(validateToolbarSlot('tools', { ...layout, items: undefined, radius: 16 }), null);
   assert.equal(validateToolbarSlot('periods', layout), null);
   assert.equal(validateToolbarSlot('filter', layout), null);
   const devices = { ...layout, selected: 'dev-b', items: [
     { value: 'dev-a', title: 'Mac' }, { value: 'dev-b', title: 'Mac' }
   ] };
-  for (const slot of ['device', 'provider', 'trenddevice', 'trendrange', 'trendmetric', 'trendstack',
+  for (const slot of ['device', 'provider', 'usagesort', 'modelsort', 'trenddevice', 'trendrange', 'trendmetric', 'trendstack',
     'language', 'theme', 'currency', 'surface', 'motion', 'channel']) {
     assert.equal(validateToolbarSlot(slot, devices), devices);
     assert.equal(validateToolbarSlot(slot, { ...devices, items: [] }), null);

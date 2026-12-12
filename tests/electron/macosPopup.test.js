@@ -43,3 +43,21 @@ test('unsupported menus fall back to the shared control', () => {
     assert.equal(showMacPopup(null, win, { ...request, ...invalid }), null);
   }
 });
+
+test('menu motion observes the opening only while the system menu is showing', async () => {
+  const { EventEmitter } = require('node:events');
+  const calls = [];
+  const menu = new EventEmitter();
+  menu.popup = options => {
+    assert.deepEqual(calls, []);
+    menu.emit('menu-will-show');
+    menu.emit('menu-will-close');
+    options.callback();
+  };
+  const begin = reduce => {
+    calls.push(reduce);
+    return () => calls.push('stop');
+  };
+  await showMacPopup({ buildFromTemplate: () => menu }, win, { ...request, reduceMotion: true }, begin);
+  assert.deepEqual(calls, [true, 'stop']);
+});

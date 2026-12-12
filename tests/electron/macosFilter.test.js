@@ -41,6 +41,7 @@ test('only valid Usage or Trends fields and bounded menus reach AppKit', () => {
 
 test('native selections keep duplicate labels distinct, update live and route saved actions by index', () => {
   const controls = [];
+  const menus = [];
   const changes = [];
   const closed = [];
   const identity = x => x;
@@ -48,6 +49,7 @@ test('native selections keep duplicate labels distinct, update live and route sa
   const show = createFilterPresenter({
     present: (_win, _view, _request, _anchor, _size, build) => build({
       add: (control, _rect, action) => { controls.push({ control, action }); return control; },
+      trackMenu: menu => menus.push(menu),
       close: (...args) => closed.push(args), label: noop, frame: noop, string: identity, autorelease: identity, alloc: () => ({})
     }),
     selector: identity, objcGetClass: identity, sendPtr: identity, sendPtrRect: identity,
@@ -58,6 +60,7 @@ test('native selections keep duplicate labels distinct, update live and route sa
   item.fields[1].disabled = true;
   show({}, {}, item, (...args) => changes.push(args));
   const [clear, , , client, model, , apply, remove] = controls;
+  assert.equal(menus.length, item.fields.length + 2);
   assert.equal(clear.control.enabled, false);
   client.control.selection = 2;
   client.action();

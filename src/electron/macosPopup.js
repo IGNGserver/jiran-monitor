@@ -2,7 +2,7 @@
 
 // The renderer owns values and commands. Never pass arbitrary template fields
 // (especially roles, accelerators or submenus) through to the application menu.
-function showMacPopup(Menu, win, request) {
+function showMacPopup(Menu, win, request, beginMenuMotion) {
   const { x, y, items, selected } = request || {};
   if (!Array.isArray(items) || !items.length || items.length > 512
     || !items.every(item => typeof item?.label === 'string' && item.label.length > 0
@@ -20,6 +20,12 @@ function showMacPopup(Menu, win, request) {
       ...(selected >= 0 ? { type: 'checkbox', checked: index === selected } : {}),
       click: () => resolve(index)
     })));
+    if (beginMenuMotion) {
+      menu.once('menu-will-show', () => {
+        const stop = beginMenuMotion(request.reduceMotion === true);
+        if (stop) menu.once('menu-will-close', stop);
+      });
+    }
     menu.popup({
       window: win, x: position(x, width), y: position(y, height),
       ...(selected >= 0 ? { positioningItem: selected } : {}),

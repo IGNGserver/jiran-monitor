@@ -19,7 +19,7 @@ function popoverAnchor(request, bounds, zoom, flipped, maxWidth) {
 // Date and filter share a single transient presentation per window.
 function createPopoverHost({
   objcGetClass, selector, optionalObjcFunc, sendPtr, sendPtrStr, sendPtrRect, sendVoid, sendVoidPtr,
-  sendVoidInt64, sendVoidBool, sendVoidRect, sendBool, contentBounds, getObserverBridge, pointerKey
+  sendVoidInt64, sendVoidBool, sendVoidRect, sendBool, contentBounds, getObserverBridge, pointerKey, beginMenuMotion
 }) {
   const ptr = 'uintptr_t';
   const sendObject = optionalObjcFunc('objc_msgSend', ptr, [ptr, ptr, ptr]);
@@ -63,6 +63,16 @@ function createPopoverHost({
     const vc = autorelease(sendPtr(alloc('NSViewController'), selector('init')));
     sendVoidPtr(vc, selector('setView:'), root);
     const handlers = [];
+    const menuObservers = [];
+    function trackMenu(menu) {
+      if (request.reduceMotion) return;
+      let stop;
+      const unwatch = bridge.watchTracking(menu, open => {
+        if (open) stop = beginMenuMotion(false);
+        else stop?.();
+      });
+      menuObservers.push(() => { unwatch(); stop?.(); });
+    }
     function add(control, rect, action) {
       sendVoidRect(control, selector('setFrame:'), rect);
       sendVoidPtr(root, selector('addSubview:'), control);
@@ -98,8 +108,9 @@ function createPopoverHost({
     }
     let cleanup;
     try {
-      cleanup = build({ add, label, close, string, frame, alloc, autorelease });
+      cleanup = build({ add, label, close, trackMenu, string, frame, alloc, autorelease });
     } catch (_) {
+      for (const stop of menuObservers) stop();
       for (const key of handlers) bridge.actionHandlers.delete(key);
       sendVoid(popover, selector('release'));
       return null;
@@ -119,6 +130,7 @@ function createPopoverHost({
         }
         // Never release an AppKit sender inside its action/notification.
         setImmediate(() => {
+          for (const stop of menuObservers) stop();
           stopWatching();
           sendVoid(popover, selector('release'));
         });

@@ -20,6 +20,7 @@ export function installMacPopups(bridge) {
     control.setAttribute('aria-expanded', 'true');
     try {
       const index = await bridge.showWindowPopup({
+        reduceMotion: document.documentElement.dataset.motion === 'reduce',
         items, selected, x: rect.left, y: selected >= 0 ? rect.top : rect.bottom + 3
       }).catch(() => null);
       if (!trigger.isConnected || trigger.closest('[inert]') || trigger.disabled) return;

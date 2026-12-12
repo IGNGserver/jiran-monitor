@@ -70,3 +70,14 @@ test('Liquid Glass keeps the reading surface opaque and scope controls outside i
   assert.match(mac, /\.mac-workspace > \.scope-commandbar\s*\{[^}]*grid-row:\s*2/);
   assert.match(mac, /\.mac-workspace \.main\s*\{[^}]*grid-row:\s*3[^}]*overflow-y:\s*auto/);
 });
+
+test('Mac chart and sync tracks follow the date track and the tool panel never opens the canvas', () => {
+  const mac = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/macos.css'), 'utf8');
+  assert.doesNotMatch(mac, /data-native-glass-tools|--tool-material-/);
+  const tracks = mac.match(/\.mac-workspace :is\(([^)]*\.period-tabs[^)]*)\)\s*\{([^}]*)\}/);
+  assert.ok(tracks);
+  for (const group of ['.seg', '.mode-toggle-group', '.usage-header-bar .page-tabs']) {
+    assert.ok(tracks[1].includes(group));
+  }
+  assert.match(tracks[2], /min-height:\s*var\(--mac-control\)/);
+});

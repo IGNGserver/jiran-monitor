@@ -111,7 +111,7 @@ test('a quiet render is deferred while a dropdown popover is open, then replayed
   assert.equal(handle.renderPending(), false);
 });
 
-for (const marker of ['data-popup-open', 'data-filter-open']) {
+for (const marker of ['data-popup-open', 'data-toolbar-menu-open', 'data-filter-open']) {
   test(marker + ' holds background refresh until dismissal', () => {
     const handle = loadRender();
     let tracking = true;

@@ -148,6 +148,8 @@ body.is-mac {
      of the scrollport. AppKit owns both title and arrows while attached. */
   &[data-native-glass-filter] .trends-toolbar .filter-trigger-btn { visibility: hidden; }
   &[data-native-glass-device] #deviceFilter,
+  &[data-native-glass-usagesort] fluent-dropdown[data-usage-list-sort],
+  &[data-native-glass-modelsort] fluent-dropdown[data-model-sort-select],
   &[data-native-glass-provider] fluent-dropdown[data-limit-provider],
   &[data-native-glass-trenddevice] fluent-dropdown[data-trends-device],
   &[data-native-glass-trendrange] fluent-dropdown[data-trends-setting="trendsRange"],
@@ -186,37 +188,6 @@ body.is-mac {
   & .mac-workspace .main:has(.usage-header-bar) { scroll-padding-top: 60px; }
   & .mac-workspace .content { gap: var(--mac-gap); }
 
-  /* The solid canvas surrounds one rounded opening over the measured native
-     material. Only the tool picker can sample it. Popups and the title keep
-     their own stacking contexts, and web rows retain normal hit testing. */
-  &[data-native-glass-tools] .mac-workspace {
-    position: relative;
-    isolation: isolate;
-    overflow: clip;
-    background: transparent;
-  }
-  &[data-native-glass-tools] .mac-workspace::before {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    pointer-events: none;
-    left: var(--tool-material-x, 0);
-    top: var(--tool-material-y, 0);
-    width: var(--tool-material-width, 0);
-    height: var(--tool-material-height, 0);
-    border-radius: var(--tool-material-top-radius, 0) var(--tool-material-top-radius, 0) var(--tool-material-bottom-radius, 0) var(--tool-material-bottom-radius, 0);
-    box-shadow: 0 0 0 200vmax var(--bg);
-  }
-  &[data-native-glass-tools] .mac-workspace .main { background: transparent; }
-  &[data-native-glass-tools] .tool-picker {
-    background: color-mix(in srgb, var(--bg-elevated) 27%, transparent);
-    border-color: light-dark(#ffffff70, #ffffff28);
-    box-shadow: 0 3px 12px #0000000b;
-  }
-  &[data-native-glass-tools] .tool-picker .tool-select-row[aria-pressed="true"] {
-    background: color-mix(in srgb, var(--mac-selection) 66%, transparent);
-    box-shadow: var(--mac-lift);
-  }
   & .mac-workspace .usage-header-bar {
     position: sticky;
     top: 0;
@@ -247,8 +218,15 @@ body.is-mac {
   }
   & .mac-workspace[data-scrolled]:not(:has(.usage-header-bar))::after,
   & .mac-workspace[data-scrolled] .usage-header-bar::after { opacity: 1; }
-  & .mac-workspace :is(.usage-header-bar .page-tabs, .period-tabs) { border-radius: 22px; }
-  & .mac-workspace :is(.period-tabs .choice-option, .usage-header-bar .page-tab) {
+  /* AppKit derives its control size and glass radius from this measured
+     slot. A smaller chart track also shrinks the native selection. */
+  & .mac-workspace :is(.period-tabs, .seg, .mode-toggle-group, .usage-header-bar .page-tabs) {
+    box-sizing: border-box;
+    min-height: var(--mac-control);
+    padding: 3px;
+    border-radius: 22px;
+  }
+  & .mac-workspace :is(.period-tabs .choice-option, .seg .choice-option, fluent-radio-group .mode-toggle, .usage-header-bar .page-tab) {
     min-height: calc(var(--mac-control) - 6px);
     border-radius: 18px;
     padding-inline: 14px;

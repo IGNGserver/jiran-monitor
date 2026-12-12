@@ -6,6 +6,7 @@
 // macOS versions simply fall back to Electron's documented vibrancy material.
 
 const modeApi = require('./macosGlassMode');
+const { createMenuMotion } = require('./macosMenuMotion');
 
 let macosGlassApi = null;
 const OBSERVER_CLASS_NAME = 'JiranWindowMinimizeObserver';
@@ -53,7 +54,7 @@ function pointerKey(value) {
 
 function createMacosGlassApi(koffi) {
   const objc = koffi.load('/usr/lib/libobjc.A.dylib');
-  const { NSRect } = getRectStructTypes(koffi);
+  const { NSRect, NSPoint } = getRectStructTypes(koffi);
 
   const objcGetClass = objc.func('objc_getClass', 'uintptr_t', ['str']);
   const selRegisterName = objc.func('sel_registerName', 'uintptr_t', ['str']);
@@ -435,12 +436,17 @@ function createMacosGlassApi(koffi) {
         const addedAction = classAddMethod(obsCls, selector('jiranAction:'), koffi.address(dispatch.onAction), 'v@:@');
         dispatch.onTracking = koffi.register((_self, cmd, notification) => {
           const menu = sendPtr(notification, selObject);
+          if (cmd === selector('jiranMenuSurface:')) {
+            dispatch.surface?.(menu);
+            return;
+          }
           dispatch.menuHandlers.get(pointerKey(menu))?.(cmd === selector('jiranMenuOpened:'));
         }, handlerPtrType);
         const trackingImp = koffi.address(dispatch.onTracking);
         const addedOpen = classAddMethod(obsCls, selector('jiranMenuOpened:'), trackingImp, 'v@:@');
         const addedClose = classAddMethod(obsCls, selector('jiranMenuClosed:'), trackingImp, 'v@:@');
-        if (!addedWill || !addedDid || !addedAction || !addedOpen || !addedClose) return null;
+        const addedSurface = classAddMethod(obsCls, selector('jiranMenuSurface:'), trackingImp, 'v@:@');
+        if (!addedSurface || !addedWill || !addedDid || !addedAction || !addedOpen || !addedClose) return null;
         objcRegisterClassPair(obsCls);
       }
 
@@ -456,6 +462,28 @@ function createMacosGlassApi(koffi) {
     return {
       target: dispatch.observer,
       actionHandlers: dispatch.actionHandlers,
+      // NSMenu begins tracking before AppKit orders its glass on screen.
+      // Listen for just the first visible surface, never for the app lifetime.
+      watchSurface(animate) {
+        dispatch.endSurface?.();
+        const observer = sendPtr(sendPtr(objcGetClass(OBSERVER_CLASS_NAME), selAlloc), selInit);
+        if (!observer) return;
+        const name = sendPtrStr(nsStringClass, selStringWithUTF8String, 'NSWindowDidChangeOcclusionStateNotification');
+        const stop = () => {
+          if (dispatch.endSurface !== stop) return;
+          clearTimeout(timer);
+          dispatch.surface = dispatch.endSurface = null;
+          sendVoidPtr(center, selRemoveObserver, observer);
+          sendPtr(observer, selector('autorelease'));
+        };
+        const timer = setTimeout(stop, 450);
+        dispatch.endSurface = stop;
+        dispatch.surface = win => {
+          try { if (animate(win)) stop(); } catch (_) { stop(); }
+        };
+        sendVoidPtrPtrPtrPtr(center, selAddObserverSelectorNameObject, observer, selector('jiranMenuSurface:'), name, 0);
+        return stop;
+      },
       watchTracking(menu, handler, notifications = [
         ['NSMenuDidBeginTrackingNotification', 'jiranMenuOpened:'],
         ['NSMenuDidEndTrackingNotification', 'jiranMenuClosed:']
@@ -498,6 +526,22 @@ function createMacosGlassApi(koffi) {
 
   let observerBridge = null;
   let observerBridgeInitialized = false;
+  let animateMenu;
+  function beginMenuMotion(reduceMotion) {
+    if (reduceMotion || !liquidGlassClass) return;
+    try {
+      const workspace = sendPtr(objcGetClass('NSWorkspace'), selector('sharedWorkspace'));
+      if (sendBool(workspace, selector('accessibilityDisplayShouldReduceMotion'))
+        || sendBool(workspace, selector('accessibilityDisplayShouldReduceTransparency'))
+        || sendBool(workspace, selector('accessibilityDisplayShouldIncreaseContrast'))) return;
+      animateMenu ??= createMenuMotion({
+        NSPoint, optionalObjcFunc, selector, objcGetClass, sendPtr, sendPtrStr, sendVoidPtr,
+        sendBool, sendBoolPtr, sendUint64, sendVoidDouble, sendVoidBool, contentBounds
+      });
+      return getObserverBridge()?.watchSurface(animateMenu);
+    } catch (_) { /* Leave tracking and presentation entirely to AppKit. */ }
+  }
+
   function getObserverBridge() {
     if (!observerBridgeInitialized) {
       observerBridgeInitialized = true;
@@ -618,16 +662,6 @@ function createMacosGlassApi(koffi) {
     return { view: glass, control, items, label };
   }
 
-  // The text, icons and focusable rows of the tool navigator are painted by
-  // Chromium. Its AppKit backing sits underneath WebContents, like the sidebar.
-  function createToolMaterial(content, frame, label) {
-    const view = sendPtrRect(sendPtr(liquidGlassClass, selAlloc), selInitWithFrame, frame);
-    if (!view) return null;
-    sendVoidInt64(view, selSetStyle, NS_GLASS_EFFECT_STYLE_REGULAR);
-    sendVoidPtrInt64Ptr(content, selAddSubviewPositionedRelativeTo, view, NS_WINDOW_BELOW, 0);
-    return { view, label, items: [] };
-  }
-
   function createPopupPicker(content, frame, bridge, items, label) {
     const menu = sendPtr(sendPtr(objcGetClass('NSMenu'), selAlloc), selInit);
     if (!menu) return null;
@@ -715,36 +749,35 @@ function createMacosGlassApi(koffi) {
       removeToolbarControl(key, slot);
       if (segmented) entry = createSegmentGroup(content, frame, bridge, items, label);
       else if (switchSlots.includes(slot)) entry = createSwitch(content, frame, bridge, label);
-      else if (slot === 'tools') entry = createToolMaterial(content, frame, label);
       else if (popupSlots.includes(slot)) entry = createPopupPicker(content, frame, bridge, items, label);
       else entry = createToolbarButton(content, frame, bridge, slot, label, active);
       if (!entry) return false;
       toolbarControls.set(id, entry);
       if (entry.menu && onTracking) {
         let tracking = false;
+        let stopMotion;
         const unwatch = bridge.watchTracking(entry.menu, open => {
           tracking = open;
+          if (open) stopMotion = beginMenuMotion(entry.reduceMotion);
+          else stopMotion?.();
           onTracking(open);
         });
         entry.stopTracking = () => {
           unwatch();
+          stopMotion?.();
           if (tracking) onTracking(false);
         };
       }
       const state = minimizeStates.get(key);
       if (state?.suppressed) hideViewsForMinimize(state, [entry.view]);
     }
+    if (entry.menu) entry.reduceMotion = layout.reduceMotion === true;
     const { view, control } = entry;
     // Scrolling the tool panel also reports the fixed chrome. Avoid native
     // layout and selection writes for controls whose frame and state match.
-    const frameKey = [frame.origin.x, frame.origin.y, width, height, index, interactive, layout.radius, layout.checked].join('/');
+    const frameKey = [frame.origin.x, frame.origin.y, width, height, index, interactive, layout.checked].join('/');
     if (entry.frameKey === frameKey) return true;
     entry.frameKey = frameKey;
-    if (slot === 'tools') {
-      sendVoidRect(view, selSetFrame, frame);
-      sendVoidDouble(view, selSetCornerRadius, layout.radius * zoom);
-      return true;
-    }
     // Use standard AppKit sizes as the user zooms the desktop.
     const controlSize = height >= 38 ? 4 : height >= 32 ? 3 : 0;
     if (entry.controlSize !== controlSize) {
@@ -906,13 +939,14 @@ function createMacosGlassApi(koffi) {
   function popoverHost() {
     host ??= require('./macosPopover').createPopoverHost({
       objcGetClass, selector, optionalObjcFunc, sendPtr, sendPtrStr, sendPtrRect, sendVoid, sendVoidPtr,
-      sendVoidInt64, sendVoidBool, sendVoidRect, sendBool, contentBounds, getObserverBridge, pointerKey
+      sendVoidInt64, sendVoidBool, sendVoidRect, sendBool, contentBounds, getObserverBridge, pointerKey, beginMenuMotion
     });
     return host;
   }
   let presentRange;
   let presentFilter;
   return {
+    beginMenuMotion,
     showRange(win, request) {
       presentRange ??= require('./macosRange').createRangePresenter({
         present: popoverHost(), koffi, objcGetClass, selector, optionalObjcFunc, sendPtr, sendPtrRect, sendVoidPtr,
@@ -1069,19 +1103,15 @@ const segmentValues = {
   sync: ['local', 'client']
 };
 const popupSlots = [
-  'device', 'provider', 'trenddevice', 'trendrange', 'trendmetric', 'trendstack',
+  'device', 'provider', 'usagesort', 'modelsort', 'trenddevice', 'trendrange', 'trendmetric', 'trendstack',
   'language', 'theme', 'currency', 'surface', 'motion', 'channel'
 ];
-const toolbarSlots = [...Object.keys(segmentValues), ...switchSlots, ...popupSlots, 'calendar', 'filter', 'tools'];
+const toolbarSlots = [...Object.keys(segmentValues), ...switchSlots, ...popupSlots, 'calendar', 'filter'];
 
 function validateToolbarSlot(slot, layout) {
   if (!toolbarSlots.includes(slot) || !layout || ![layout.x, layout.y, layout.width, layout.height].every(Number.isFinite)
     || layout.height <= 0 || layout.width <= 0
     || typeof layout.label !== 'string' || !layout.label || layout.label.length > 512) return null;
-  if (slot === 'tools') {
-    return layout.items === undefined && Number.isFinite(layout.radius) && layout.radius >= 0
-      && layout.radius <= 32 ? layout : null;
-  }
   if (layout.height > 46) return null;
   if (switchSlots.includes(slot)) {
     return layout.items === undefined && typeof layout.checked === 'boolean' && layout.width <= 64 ? layout : null;
