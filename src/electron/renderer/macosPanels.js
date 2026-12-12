@@ -1,6 +1,7 @@
 // Place both panels using the actual toolbar slot, including when AppKit
 // draws that slot above WebContents. Coordinates stay in renderer CSS pixels.
 import { toDatetimeLocalValue } from '../../shared-ui/core/format.js';
+import { installMacFilter } from './macosFilter.js';
 import { installRangeCalendar } from './rangeCalendar.js';
 
 function place(panel, anchor) {
@@ -15,6 +16,7 @@ function place(panel, anchor) {
   panel.style.left = x + 'px';
   panel.style.top = Math.max(margin, Math.min(y, innerHeight - height - margin)) + 'px';
   const origin = Math.max(12, Math.min(width - 12, rect.left + rect.width / 2 - x));
+  panel.style.setProperty('--panel-return', above ? '4px' : '-4px');
   panel.style.transformOrigin = origin + 'px ' + (above ? 'bottom' : 'top');
 }
 
@@ -28,6 +30,7 @@ export function installMacPanels(bridge) {
   card.append(progress);
   const calendarButton = document.getElementById('customRangeBtn');
   const content = document.getElementById('content');
+  installMacFilter(bridge, content);
   const filterButton = () => content.querySelector('[data-analysis-toggle]');
   const updateCalendar = installRangeCalendar(range);
   let openFilter;

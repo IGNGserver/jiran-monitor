@@ -4222,6 +4222,14 @@ app.whenReady().then(() => {
       || event.senderFrame !== win.webContents.mainFrame || (request && !win.isFocused())) return null;
     return loadMacosGlassApi()?.showRange?.(win, request) ?? null;
   });
+  ipcMain.handle('window:filter', (event, request) => {
+    const win = mainWindow;
+    if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents
+      || event.senderFrame !== win.webContents.mainFrame || (request && !win.isFocused())) return null;
+    return loadMacosGlassApi()?.showFilter?.(win, request, (id, field, index) => {
+      if (!win.isDestroyed()) win.webContents.send('window:filterSelection', id, field, index);
+    }) ?? null;
+  });
   ipcMain.handle('window:popup', (event, request) => {
     const win = mainWindow;
     if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents

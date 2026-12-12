@@ -902,14 +902,30 @@ function createMacosGlassApi(koffi) {
     return true;
   }
 
+  let host;
+  function popoverHost() {
+    host ??= require('./macosPopover').createPopoverHost({
+      objcGetClass, selector, optionalObjcFunc, sendPtr, sendPtrStr, sendPtrRect, sendVoid, sendVoidPtr,
+      sendVoidInt64, sendVoidBool, sendVoidRect, sendBool, contentBounds, getObserverBridge, pointerKey
+    });
+    return host;
+  }
   let presentRange;
+  let presentFilter;
   return {
     showRange(win, request) {
       presentRange ??= require('./macosRange').createRangePresenter({
-        koffi, objcGetClass, selector, optionalObjcFunc, sendPtr, sendPtrStr, sendPtrRect, sendVoid, sendVoidPtr,
-        sendVoidInt64, sendVoidBool, sendVoidRect, sendDouble, sendBool, contentBounds, getObserverBridge, pointerKey
+        present: popoverHost(), koffi, objcGetClass, selector, optionalObjcFunc, sendPtr, sendPtrRect, sendVoidPtr,
+        sendVoidInt64, sendVoidBool, sendDouble, sendBool, pointerKey
       });
       return presentRange(win, nativeHandleValue(win), request);
+    },
+    showFilter(win, request, onSelection) {
+      presentFilter ??= require('./macosFilter').createFilterPresenter({
+        present: popoverHost(), selector, objcGetClass, sendPtr, sendPtrRect, sendPtrTriple,
+        sendVoidPtr, sendVoidInt64, sendVoidBool, sendUint64
+      });
+      return presentFilter(win, nativeHandleValue(win), request, onSelection);
     },
     syncRefreshAccessory,
     syncToolbarControl,

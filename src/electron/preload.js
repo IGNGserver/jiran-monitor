@@ -88,6 +88,10 @@ contextBridge.exposeInMainWorld('tokenMonitor', {
   updateSettings: (patch) => ipcRenderer.invoke('settings:update', patch),
   setLiquidGlassSidebar: (bounds, refreshEnabled) => ipcRenderer.invoke('window:liquidGlassSidebar', bounds, refreshEnabled),
   setGlassToolbar: layouts => ipcRenderer.invoke('window:glassToolbar', layouts),
+  showFilter: request => ipcRenderer.invoke('window:filter', request),
+  onFilterSelection: callback => {
+    ipcRenderer.on('window:filterSelection', (_event, id, field, index) => callback(id, field, index));
+  },
   showRange: request => ipcRenderer.invoke('window:range', request),
   showWindowPopup: request => ipcRenderer.invoke('window:popup', request),
   onDeviceMenuTracking: callback => { ipcRenderer.on('window:deviceMenuTracking', (_event, open) => callback(open)); },

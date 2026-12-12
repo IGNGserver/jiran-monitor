@@ -111,17 +111,19 @@ test('a quiet render is deferred while a dropdown popover is open, then replayed
   assert.equal(handle.renderPending(), false);
 });
 
-test('native popups hold background refresh until dismissal', () => {
-  const handle = loadRender();
-  let tracking = true;
-  handle.context.els.app = { hasAttribute: name => name === 'data-popup-open' && tracking };
-  handle.stats(7);
-  handle.context.render({ quiet: true });
-  assert.equal(handle.writes(), 0);
-  tracking = false;
-  handle.context.renderDeferred();
-  assert.equal(handle.html(), '7');
-});
+for (const marker of ['data-popup-open', 'data-filter-open']) {
+  test(marker + ' holds background refresh until dismissal', () => {
+    const handle = loadRender();
+    let tracking = true;
+    handle.context.els.app = { hasAttribute: name => name === marker && tracking };
+    handle.stats(7);
+    handle.context.render({ quiet: true });
+    assert.equal(handle.writes(), 0);
+    tracking = false;
+    handle.context.renderDeferred();
+    assert.equal(handle.html(), '7');
+  });
+}
 
 test('a user-driven render is never deferred by an open control', () => {
   // The click that opened the popover also triggers a render; deferring it would

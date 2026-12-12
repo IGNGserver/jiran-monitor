@@ -420,7 +420,11 @@ body.is-mac {
     border: none;
     border-radius: 50%;
   }
-  & .row-action-menu > summary:is(:hover, [data-menu-open]) { background: var(--line-strong); }
+  & .row-action-menu > summary:hover { background: var(--line-strong); }
+  & .row-action-menu > summary[data-menu-open] { background: var(--mac-selection); color: var(--accent); }
+  & :is(.row-action-menu > summary, button.filter-trigger-btn, fluent-dropdown) {
+    transition: background-color 115ms ease-out, border-color 115ms ease-out, color 115ms ease-out;
+  }
   & .usage-table-row .usage-row-chevron { transform: rotate(-90deg); }
   & .usage-table-row[open] .usage-row-chevron { transform: none; }
   & .device-status-details > summary { list-style: none; }
@@ -667,6 +671,9 @@ body.is-mac {
   & .summary-chip { box-shadow: none; }
 }
 @media (width <= 860px) {
+  /* The wrapped scope row must reserve space for the calendar as well as
+     the device picker when the compact scrollport is shorter than its contents. */
+  body.is-mac .main > :is(.topbar, .scope-commandbar, .content) { flex-shrink: 0; }
   body.is-mac .settings-section-nav { border-right: 0; }
   body.is-mac .trend-ranking {
     border-left: 0;
@@ -749,13 +756,13 @@ body.is-mac {
     background: color-mix(in srgb, var(--bg-elevated) 90%, transparent);
     backdrop-filter: blur(22px) saturate(1.25);
     box-shadow: 0 10px 32px #00000024, 0 1px 4px #00000012;
-    transition: opacity 125ms ease-out, transform 145ms ease-out, display 145ms allow-discrete, overlay 145ms allow-discrete;
+    transition: opacity 120ms ease-out, transform 180ms cubic-bezier(.2,.8,.25,1), display 180ms allow-discrete, overlay 180ms allow-discrete;
   }
   & #rangePopover { transition: opacity 145ms ease-out, display 145ms allow-discrete; }
   & #rangePopover.hidden { pointer-events: none; }
   & #rangePopover.hidden .popover-card, & #analysis-filter-panel[popover]:not(:popover-open) {
     opacity: 0;
-    transform: scale(.965);
+    transform: translateY(var(--panel-return, -4px)) scale(.91);
   }
   & #analysis-filter-panel[popover][data-resumed] { transition-duration: 0s; }
   & #analysis-filter-panel[popover] .analysis-filter-grid { grid-template-columns: 1fr; gap: 10px; }
@@ -807,7 +814,7 @@ body.is-mac {
 @starting-style {
   body.is-mac #analysis-filter-panel:popover-open:not([data-resumed]), body.is-mac #rangePopover:not(.hidden) .popover-card {
     opacity: 0;
-    transform: scale(.965);
+    transform: translateY(var(--panel-return, -4px)) scale(.91);
   }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {

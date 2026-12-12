@@ -26,9 +26,9 @@ export function installMacPopups(bridge) {
       if (index === null) {
         fallback = true;
         reopen();
-      } else if (index === -1) {
+      } else if (index === -1 || index === selected) {
         control.focus({ preventScroll: true });
-      } else if (index !== selected && nodes[index]?.isConnected && !nodes[index].disabled) {
+      } else if (nodes[index]?.isConnected && !nodes[index].disabled) {
         choose(nodes[index]);
       }
     } finally {

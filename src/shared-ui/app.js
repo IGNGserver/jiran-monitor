@@ -2161,7 +2161,7 @@ function queueDeferredRender() {
  */
 function hasOpenTransientInteraction() {
   if (state?.searchComposing) return true;
-  if (els.app?.hasAttribute?.('data-popup-open')) return true;
+  if (els.app?.hasAttribute?.('data-popup-open') || els.app?.hasAttribute?.('data-filter-open')) return true;
   const content = els?.content;
   if (!content?.querySelector) return false;
   if (content.querySelector('#analysis-filter-panel:popover-open')) return true;

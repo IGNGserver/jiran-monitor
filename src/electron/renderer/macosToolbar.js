@@ -68,6 +68,7 @@ export function installGlassToolbar(bridge, controlsAvailable) {
 
   bridge.onToolbarAction((slot, value) => {
     if (!controlsAvailable() || !body.hasAttribute('data-native-glass-' + slot)) return;
+    if (slot !== 'filter') content.querySelector('#analysis-filter-panel:popover-open')?.hidePopover();
     if (Object.hasOwn(switches, slot)) {
       const control = toggle(slot);
       if (control && !control.disabled && control.checked !== value) control.click();
@@ -99,13 +100,17 @@ export function installGlassToolbar(bridge, controlsAvailable) {
 
   function layouts() {
     const next = {};
-    if (!body.hasAttribute('data-native-glass-sidebar') || !controlsAvailable()
-      || document.querySelector('fluent-listbox:popover-open')) return next;
+    if (!body.hasAttribute('data-native-glass-sidebar') || !controlsAvailable()) return next;
+    // AppKit popovers and menus stack above the toolbar. For a renderer
+    // fallback, retire only slots actually covered by its top-layer panel.
+    const covers = [...document.querySelectorAll('fluent-listbox:popover-open, #analysis-filter-panel:popover-open, .row-action-menu[open] .row-action-popover')]
+      .map(node => node.getBoundingClientRect());
     const preference = document.documentElement.dataset.motion;
     const interactive = preference === 'full' || (preference !== 'reduce' && !motion.matches);
     function add(slot, element, details) {
       if (!element || !details.label || element.matches(':focus-visible')) return;
       const { x, y, width, height } = element.getBoundingClientRect();
+      if (covers.some(r => r.left < x + width && r.right > x && r.top < y + height && r.bottom > y)) return;
       if (height > 0 && height <= 46 && width > 0 && element.scrollWidth <= element.clientWidth + 1) {
         next[slot] = { x, y, width, height, ...details };
       }

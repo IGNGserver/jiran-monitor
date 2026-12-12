@@ -1,24 +1,13 @@
 'use strict';
 
+const { popoverAnchor } = require('./macosPopover');
 const { t } = require('../shared-ui/core/i18n.js');
 
 // Only the anchor and the two editable instants cross IPC. AppKit owns the
 // popover's focus loop, calendar overlay, positioning and dismissal.
 function rangeAnchor(request, bounds, zoom, flipped) {
-  if (!request || ![request.from, request.to, request.x, request.y, request.width, request.height, zoom].every(Number.isFinite)
-    || ![request.from, request.to].every(ms => ms >= -62135596800000 && ms < 253402300800000)
-    || !['en', 'zh-CN', 'zh-TW', 'ja', 'ko'].includes(request.locale)
-    || request.width <= 0 || request.width > 128 || request.height <= 0 || request.height > 64
-    || request.x < 0 || request.y < 0 || zoom <= 0) return null;
-  const x = request.x * zoom;
-  const y = request.y * zoom;
-  const width = request.width * zoom;
-  const height = request.height * zoom;
-  if (x + width > bounds.size.width || y + height > bounds.size.height) return null;
-  return {
-    origin: { x: bounds.origin.x + x, y: bounds.origin.y + (flipped ? y : bounds.size.height - y - height) },
-    size: { width, height }
-  };
+  if (![request?.from, request?.to].every(ms => Number.isFinite(ms) && ms >= -62135596800000 && ms < 253402300800000)) return null;
+  return popoverAnchor(request, bounds, zoom, flipped, 128);
 }
 
 // Restrict Return handling to our own picker instances. Keep arrows, Tab,
@@ -28,19 +17,12 @@ function isRangeReturn(code, modifiers) {
 }
 
 function createRangePresenter({
-  koffi, objcGetClass, selector, optionalObjcFunc, sendPtr, sendPtrStr, sendPtrRect, sendVoid, sendVoidPtr,
-  sendVoidInt64, sendVoidBool, sendVoidRect, sendDouble, sendBool, contentBounds, getObserverBridge, pointerKey
+  present, koffi, objcGetClass, selector, optionalObjcFunc, sendPtr, sendPtrRect, sendVoidPtr,
+  sendVoidInt64, sendVoidBool, sendDouble, sendBool, pointerKey
 }) {
   const sendDate = optionalObjcFunc('objc_msgSend', 'uintptr_t', ['uintptr_t', 'uintptr_t', 'double']);
   const ptr = 'uintptr_t';
   const sendObject = optionalObjcFunc('objc_msgSend', ptr, [ptr, ptr, ptr]);
-  const setArgument = optionalObjcFunc('objc_msgSend', 'void', [ptr, ptr, 'void *', 'int64_t']);
-  const later = optionalObjcFunc('objc_msgSend', 'void', [ptr, ptr, ptr, ptr, 'double']);
-  const string = text => sendPtrStr(objcGetClass('NSString'), selector('stringWithUTF8String:'), text);
-  const frame = (x, y, width, height) => ({ origin: { x, y }, size: { width, height } });
-  const alloc = name => sendPtr(objcGetClass(name), selector('alloc'));
-  const autorelease = object => sendPtr(object, selector('autorelease'));
-  const active = new WeakMap();
   const pickerClass = objcGetClass('NSDatePicker');
   const className = 'JiranRangeDatePicker';
   const actions = new Map();
@@ -49,7 +31,7 @@ function createRangePresenter({
   const addMethod = optionalObjcFunc('class_addMethod', 'bool', [ptr, ptr, ptr, 'str']);
   const forward = optionalObjcFunc('objc_msgSendSuper', 'void', ['void *', ptr, ptr]);
   const keyCode = optionalObjcFunc('objc_msgSend', 'uint16_t', [ptr, ptr]);
-  if (!pickerClass || !subclass || !register || !addMethod || !forward || !keyCode) return () => null;
+  if (!sendDate || !sendObject || !pickerClass || !subclass || !register || !addMethod || !forward || !keyCode) return () => null;
   const rangePicker = subclass(pickerClass, className, 0);
   if (!rangePicker) return () => null;
   const keyDown = koffi.register((self, cmd, event) => {
@@ -66,59 +48,10 @@ function createRangePresenter({
   }
   register(rangePicker);
 
-  // Ordering a popover changes the Electron window's first responder. Run
-  // that operation on the next Cocoa run-loop turn so Electron never
-  // re-enters V8 on the FFI call stack. NSInvocation copies the arguments.
-  function queueShow(popover, anchor, content, edge) {
-    const method = selector('showRelativeToRect:ofView:preferredEdge:');
-    const signature = sendObject(popover, selector('methodSignatureForSelector:'), method);
-    const call = sendObject(objcGetClass('NSInvocation'), selector('invocationWithMethodSignature:'), signature);
-    sendVoidPtr(call, selector('setTarget:'), popover);
-    sendVoidPtr(call, selector('setSelector:'), method);
-    const rect = new Float64Array([anchor.origin.x, anchor.origin.y, anchor.size.width, anchor.size.height]);
-    const set = selector('setArgument:atIndex:');
-    setArgument(call, set, rect, 2);
-    setArgument(call, set, new BigUint64Array([BigInt(content)]), 3);
-    setArgument(call, set, new BigUint64Array([BigInt(edge)]), 4);
-    sendVoid(call, selector('retainArguments'));
-    later(call, selector('performSelector:withObject:afterDelay:'), selector('invoke'), 0, 0);
-  }
-
-  return function present(win, nativeView, request) {
-    active.get(win)?.();
-    const bridge = getObserverBridge();
-    if (!request || !later || !setArgument || !sendObject || !sendDate || !bridge || !nativeView) return null;
-    const content = sendPtr(sendPtr(nativeView, selector('window')), selector('contentView'));
-    if (!content || !sendPtr(content, selector('window'))) return null;
-    const flipped = sendBool(content, selector('isFlipped'));
-    const anchor = rangeAnchor(request, contentBounds(content), win.webContents.getZoomFactor(), flipped);
-    if (!anchor) return null;
+  return (win, nativeView, request) => present(win, nativeView, request, rangeAnchor, { width: 358, height: 168 }, controls => {
+    const { add, label, close, string, frame, alloc, autorelease } = controls;
     const tr = key => t(request.locale, key);
-    const root = autorelease(sendPtrRect(alloc('NSView'), selector('initWithFrame:'), frame(0, 0, 358, 168)));
-    const vc = autorelease(sendPtr(alloc('NSViewController'), selector('init')));
-    sendVoidPtr(vc, selector('setView:'), root);
     const locale = sendObject(objcGetClass('NSLocale'), selector('localeWithLocaleIdentifier:'), string(request.locale));
-    const handlers = [];
-    function add(control, rect, action) {
-      sendVoidRect(control, selector('setFrame:'), rect);
-      sendVoidPtr(root, selector('addSubview:'), control);
-      if (action) {
-        sendVoidPtr(control, selector('setTarget:'), bridge.target);
-        sendVoidPtr(control, selector('setAction:'), selector('jiranAction:'));
-        const key = pointerKey(control);
-        handlers.push(key);
-        bridge.actionHandlers.set(key, action);
-      }
-      return control;
-    }
-    function label(text, rect) {
-      const field = autorelease(sendPtrRect(alloc('NSTextField'), selector('initWithFrame:'), rect));
-      for (const property of ['setBezeled:', 'setDrawsBackground:', 'setEditable:', 'setSelectable:']) {
-        sendVoidBool(field, selector(property), false);
-      }
-      sendVoidPtr(field, selector('setStringValue:'), string(text));
-      return add(field, rect);
-    }
     function picker(key, ms, y) {
       const text = tr(key);
       label(text, frame(16, y + 4, 72, 20));
@@ -159,62 +92,13 @@ function createRangePresenter({
     const summary = label('', frame(16, 51, 326, 21));
     button('range.clear', 12, () => close('clear'));
     button('actions.cancel', 159, () => close('cancel'), '\x1b');
-    const submit = () => { if (validate()) close('apply'); };
+    const submit = () => { if (validate()) close('apply', { from: read(from), to: read(to) }); };
     for (const control of [from, to]) actions.set(pointerKey(control), submit);
     const apply = button('range.apply', 254, submit, '\r');
     validate();
 
-    const popover = sendPtr(alloc('NSPopover'), selector('init'));
-    sendVoidPtr(popover, selector('setContentViewController:'), vc);
-    sendVoidInt64(popover, selector('setBehavior:'), 1); // NSPopoverBehaviorTransient
-    if (request.reduceMotion === true) sendVoidBool(popover, selector('setAnimates:'), false);
-    let result = { action: 'cancel' };
-    let finished = false;
-    let closing = false;
-    function close(action) {
-      if (finished || closing) return;
-      closing = true;
-      result = action === 'apply' ? { action, from: read(from), to: read(to) } : { action };
-      later(popover, selector('performSelector:withObject:afterDelay:'), selector('close'), 0, 0);
-    }
-    const cancel = () => close('cancel');
-    return new Promise(resolve => {
-      let checkShown;
-      function finish() {
-        if (finished) return;
-        finished = true;
-        clearTimeout(checkShown);
-        if (active.get(win) === cancel) active.delete(win);
-        for (const event of ['hide', 'closed', 'resize']) win.removeListener(event, cancel);
-        for (const key of handlers) {
-          bridge.actionHandlers.delete(key);
-          actions.delete(key);
-        }
-        // Never release an AppKit sender inside its action/notification.
-        setImmediate(() => {
-          stopWatching();
-          sendVoid(popover, selector('release'));
-        });
-        resolve(result);
-      }
-      const stopWatching = bridge.watchTracking(popover, finish, [['NSPopoverDidCloseNotification', 'jiranMenuClosed:']]);
-      active.set(win, cancel);
-      for (const event of ['hide', 'closed', 'resize']) win.once(event, cancel);
-      try {
-        queueShow(popover, anchor, content, flipped ? 3 : 1);
-        // An anchor can disappear during the run-loop turn. AppKit does
-        // not send a did-close notification if presentation never began.
-        checkShown = setTimeout(() => {
-          if (finished || closing || sendBool(popover, selector('isShown'))) return;
-          result = null;
-          finish();
-        }, 500);
-        return;
-      } catch (_) { /* Resume the shared form below. */ }
-      result = null;
-      finish();
-    });
-  };
+    return key => actions.delete(key);
+  });
 }
 
 module.exports = { createRangePresenter, rangeAnchor, isRangeReturn };

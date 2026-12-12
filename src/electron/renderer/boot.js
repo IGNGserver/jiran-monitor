@@ -49,7 +49,7 @@ function observeLiquidGlassSidebar() {
   const opaque = window.matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)');
   const refresh = document.getElementById('refreshBtn');
   function controlsAvailable() {
-    if (refresh.closest('[inert]') || document.querySelector('#analysis-filter-panel:popover-open')) return false;
+    if (refresh.closest('[inert]')) return false;
     // A closing dialog remains painted during its exit transition.
     return Array.from(document.querySelectorAll('[aria-modal="true"]'))
       .every(dialog => dialog.matches('#rangePopover[data-native-pending]') ||
@@ -93,9 +93,6 @@ function observeLiquidGlassSidebar() {
     });
   }
 
-  document.addEventListener('toggle', event => {
-    if (event.target.id === 'analysis-filter-panel') reportLayout();
-  }, true);
   const observer = new MutationObserver(reportLayout);
   observer.observe(body, { childList: true });
   observer.observe(refresh, { attributes: true, attributeFilter: ['disabled', 'aria-busy'] });
