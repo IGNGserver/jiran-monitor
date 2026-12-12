@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { rangeAnchor } = require('../../src/electron/macosRange');
+const { rangeAnchor, isRangeReturn } = require('../../src/electron/macosRange');
 
 const {
   createMacosGlassApi,
@@ -331,6 +331,32 @@ function createMockObjcHarness(options = {}) {
   };
 }
 
+test('only unmodified Return and keypad Enter submit the native range editor', () => {
+  assert.equal(isRangeReturn(36, 0), true);
+  assert.equal(isRangeReturn(76, 1 << 21), true);
+  for (const key of [48, 53, 123, 124, 125, 126]) assert.equal(isRangeReturn(key, 0), false);
+  for (const bit of [17, 18, 19, 20]) assert.equal(isRangeReturn(36, 1 << bit), false);
+});
+
+test('chart and sync pane selectors use the same glass tabs as the reporting period', () => {
+  for (const [slot, values] of Object.entries({ activity: ['all', 'year'], heatmap: ['tokens', 'cost'], sync: ['local', 'client'] })) {
+    const harness = createMockObjcHarness({ enableMinimizeBridge: true });
+    const api = createMacosGlassApi(harness.koffi);
+    const { NATIVE_VIEW, PERIOD_GLASS, SEGMENTS } = harness.constants;
+    api.apply(NATIVE_VIEW, 'liquid-glass', { sidebar: SIDEBAR });
+    const layout = { x: 330, y: 212, width: 155, height: 34, label: slot, selected: values[0],
+      interactive: true, items: values.map(value => ({ value, title: value })) };
+    const selected = [];
+    assert.ok(api.syncToolbarControl(NATIVE_VIEW, slot, layout, 1, value => selected.push(value)));
+    const last = name => harness.calls.filter(([method]) => method === name).at(-1);
+    assert.deepEqual(last('setRole:'), ['setRole:', SEGMENTS, 1]);
+    assert.deepEqual(last('setContentView:'), ['setContentView:', PERIOD_GLASS, SEGMENTS]);
+    harness.selectSegment(1);
+    assert.deepEqual(selected, [values[1]]);
+    api.syncToolbarControl(NATIVE_VIEW, slot, null, 1, () => {});
+  }
+});
+
 test('date anchors account for zoom and content coordinates and reject malformed requests', () => {
   const bounds = { origin: { x: 3, y: 2 }, size: { width: 720, height: 500 } };
   const request = { from: 0, to: 60000, locale: 'zh-CN', x: 420, y: 20, width: 36, height: 36 };
@@ -367,7 +393,12 @@ test('toolbar layout distinguishes Usage tabs from periods and permits duplicate
   const devices = { ...layout, selected: 'dev-b', items: [
     { value: 'dev-a', title: 'Mac' }, { value: 'dev-b', title: 'Mac' }
   ] };
-  assert.equal(validateToolbarSlot('device', devices), devices);
+  for (const slot of ['device', 'provider', 'trenddevice', 'trendrange', 'trendmetric', 'trendstack',
+    'language', 'theme', 'currency', 'surface', 'motion', 'channel']) {
+    assert.equal(validateToolbarSlot(slot, devices), devices);
+    assert.equal(validateToolbarSlot(slot, { ...devices, items: [] }), null);
+    assert.equal(validateToolbarSlot(slot, { ...devices, items: Array(513).fill(devices.items[1]) }), null);
+  }
   assert.equal(validateToolbarSlot('device', { ...devices, selected: 'removed' }), null);
   assert.equal(validateToolbarSlot('usage', { ...layout, height: 80 }), null);
 });

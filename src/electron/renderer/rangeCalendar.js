@@ -94,7 +94,8 @@ export function installRangeCalendar(range) {
         event.preventDefault();
         grid.querySelector('[tabindex="0"]').focus({ preventScroll: true });
       }
-      if (event.key === 'Enter' && !event.isComposing) {
+      if (event.key === 'Enter' && !event.isComposing && !event.repeat &&
+        !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
         event.preventDefault();
         range.querySelector('#rangeApply').click();
       }

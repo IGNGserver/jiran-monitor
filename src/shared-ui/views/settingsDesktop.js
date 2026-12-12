@@ -230,7 +230,8 @@ export function renderDesktopSettings(settings = {}, info = {}) {
   const displayRows = [];
   displayRows.push(dropdownField('language', 'settings.language', LANGUAGE_OPTIONS,
     settings.language || 'auto', { id: 'desktopLanguageInput' }));
-  displayRows.push(dropdownField('theme', 'settings.theme', THEME_OPTIONS,
+  const themes = THEME_OPTIONS.map(([value]) => [value, tr('settings.theme.' + value)]);
+  displayRows.push(dropdownField('theme', 'settings.theme', themes,
     settings.theme || 'system'));
   displayRows.push(dropdownField('currency', 'settings.currency', CURRENCY_OPTIONS,
     settings.currency || 'USD'));

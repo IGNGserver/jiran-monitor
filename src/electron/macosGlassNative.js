@@ -593,15 +593,16 @@ function createMacosGlassApi(koffi) {
     return { view: control, control, items: [], label };
   }
 
-  function createSegmentGroup(content, frame, bridge, items, label, slot) {
+  function createSegmentGroup(content, frame, bridge, items, label) {
     const control = sendPtr(sendPtr(objcGetClass('NSSegmentedControl'), selAlloc), selInit);
     if (!control) return null;
     sendPtr(control, selector('autorelease'));
     sendVoidInt64(control, selector('setSegmentCount:'), items.length);
     sendVoidInt64(control, selector('setBorderShape:'), 1);
     if (responds(control, selector('setRole:'))) {
-      // AppKit 27 distinguishes navigation tabs from a choice of values.
-      sendVoidInt64(control, selector('setRole:'), slot === 'usage' || slot === 'periods' ? 1 : 2);
+      // Each group switches the visible page, chart or settings pane.
+      // The Tabs role lets AppKit animate its neutral glass selection.
+      sendVoidInt64(control, selector('setRole:'), 1); // NSSegmentedControlRoleTabs
     }
     sendVoidPtr(control, selector('setAccessibilityLabel:'), sendPtrStr(nsStringClass, selStringWithUTF8String, label));
     items.forEach(({ title }, index) => {
@@ -611,6 +612,7 @@ function createMacosGlassApi(koffi) {
     sendVoidPtr(control, selector('setAction:'), selector('jiranAction:'));
     const glass = sendPtrRect(sendPtr(liquidGlassClass, selAlloc), selInitWithFrame, frame);
     if (!glass) return null;
+    sendVoidInt64(glass, selSetStyle, NS_GLASS_EFFECT_STYLE_REGULAR);
     sendVoidPtr(glass, selector('setContentView:'), control);
     sendVoidPtrInt64Ptr(content, selAddSubviewPositionedRelativeTo, glass, 1, 0);
     return { view: glass, control, items, label };
@@ -626,7 +628,7 @@ function createMacosGlassApi(koffi) {
     return { view, label, items: [] };
   }
 
-  function createDevicePicker(content, frame, bridge, items, label) {
+  function createPopupPicker(content, frame, bridge, items, label) {
     const menu = sendPtr(sendPtr(objcGetClass('NSMenu'), selAlloc), selInit);
     if (!menu) return null;
     sendPtr(menu, selector('autorelease'));
@@ -640,7 +642,7 @@ function createMacosGlassApi(koffi) {
       menu, bridge.target, selector('jiranAction:'));
     if (!control) return null;
     // AppKit draws the title, arrows and menu. The renderer supplies the same
-    // adaptive field background for the native and compact device pickers.
+    // adaptive field background for native and compact pickers.
     sendVoidBool(control, selector('setBordered:'), false);
     sendVoidPtr(control, selector('setAccessibilityLabel:'), sendPtrStr(nsStringClass, selStringWithUTF8String, label));
     sendVoidInt64(sendPtr(control, selector('cell')), selector('setLineBreakMode:'), 4);
@@ -711,10 +713,10 @@ function createMacosGlassApi(koffi) {
     if (!entry || entry.label !== label || entry.active !== active || entry.items.length !== items.length
       || items.some((item, i) => item.value !== entry.items[i].value || item.title !== entry.items[i].title)) {
       removeToolbarControl(key, slot);
-      if (segmented) entry = createSegmentGroup(content, frame, bridge, items, label, slot);
+      if (segmented) entry = createSegmentGroup(content, frame, bridge, items, label);
       else if (switchSlots.includes(slot)) entry = createSwitch(content, frame, bridge, label);
       else if (slot === 'tools') entry = createToolMaterial(content, frame, label);
-      else if (slot === 'device') entry = createDevicePicker(content, frame, bridge, items, label);
+      else if (popupSlots.includes(slot)) entry = createPopupPicker(content, frame, bridge, items, label);
       else entry = createToolbarButton(content, frame, bridge, slot, label, active);
       if (!entry) return false;
       toolbarControls.set(id, entry);
@@ -904,7 +906,7 @@ function createMacosGlassApi(koffi) {
   return {
     showRange(win, request) {
       presentRange ??= require('./macosRange').createRangePresenter({
-        objcGetClass, selector, optionalObjcFunc, sendPtr, sendPtrStr, sendPtrRect, sendVoid, sendVoidPtr,
+        koffi, objcGetClass, selector, optionalObjcFunc, sendPtr, sendPtrStr, sendPtrRect, sendVoid, sendVoidPtr,
         sendVoidInt64, sendVoidBool, sendVoidRect, sendDouble, sendBool, contentBounds, getObserverBridge, pointerKey
       });
       return presentRange(win, nativeHandleValue(win), request);
@@ -1050,7 +1052,11 @@ const segmentValues = {
   heatmap: ['tokens', 'cost'],
   sync: ['local', 'client']
 };
-const toolbarSlots = [...Object.keys(segmentValues), ...switchSlots, 'device', 'calendar', 'filter', 'tools'];
+const popupSlots = [
+  'device', 'provider', 'trenddevice', 'trendrange', 'trendmetric', 'trendstack',
+  'language', 'theme', 'currency', 'surface', 'motion', 'channel'
+];
+const toolbarSlots = [...Object.keys(segmentValues), ...switchSlots, ...popupSlots, 'calendar', 'filter', 'tools'];
 
 function validateToolbarSlot(slot, layout) {
   if (!toolbarSlots.includes(slot) || !layout || ![layout.x, layout.y, layout.width, layout.height].every(Number.isFinite)
@@ -1065,7 +1071,7 @@ function validateToolbarSlot(slot, layout) {
     return layout.items === undefined && typeof layout.checked === 'boolean' && layout.width <= 64 ? layout : null;
   }
   const allowed = segmentValues[slot];
-  if (slot === 'device') {
+  if (popupSlots.includes(slot)) {
     const { items } = layout;
     return Array.isArray(items) && items.length > 0 && items.length <= 512
       && items.every(item => typeof item?.value === 'string' && item.value.length <= 512

@@ -144,16 +144,33 @@ body.is-mac {
     --borderRadiusMedium: var(--mac-inset);
     min-height: var(--mac-control);
   }
-  &[data-native-glass-device] #deviceFilter::before {
-    content: "";
-    position: absolute;
-    inset: -1px;
-    visibility: visible;
-    pointer-events: none;
-    border-radius: inherit;
-    background: var(--bg-elevated);
-    border: 1px solid var(--line);
-    box-shadow: var(--mac-lift);
+  /* Keep the same bezel when an AppKit menu button moves in and out
+     of the scrollport. AppKit owns both title and arrows while attached. */
+  &[data-native-glass-filter] .trends-toolbar .filter-trigger-btn { visibility: hidden; }
+  &[data-native-glass-device] #deviceFilter,
+  &[data-native-glass-provider] fluent-dropdown[data-limit-provider],
+  &[data-native-glass-trenddevice] fluent-dropdown[data-trends-device],
+  &[data-native-glass-trendrange] fluent-dropdown[data-trends-setting="trendsRange"],
+  &[data-native-glass-trendmetric] fluent-dropdown[data-trends-setting="trendsMetric"],
+  &[data-native-glass-trendstack] fluent-dropdown[data-trends-setting="trendsStack"],
+  &[data-native-glass-language] fluent-dropdown[name="language"],
+  &[data-native-glass-theme] fluent-dropdown[name="theme"],
+  &[data-native-glass-currency] fluent-dropdown[name="currency"],
+  &[data-native-glass-surface] fluent-dropdown[name="windowSurface"],
+  &[data-native-glass-motion] fluent-dropdown[name="reduceMotion"],
+  &[data-native-glass-channel] fluent-dropdown[name="updateChannel"] {
+    visibility: hidden;
+    &::before {
+      content: "";
+      position: absolute;
+      inset: -1px;
+      visibility: visible;
+      pointer-events: none;
+      border-radius: inherit;
+      background: var(--bg-elevated);
+      border: 1px solid var(--line);
+      box-shadow: var(--mac-lift);
+    }
   }
   & .mac-workspace .main {
     grid-column: 1;

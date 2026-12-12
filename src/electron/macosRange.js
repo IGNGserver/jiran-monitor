@@ -21,8 +21,14 @@ function rangeAnchor(request, bounds, zoom, flipped) {
   };
 }
 
+// Restrict Return handling to our own picker instances. Keep arrows, Tab,
+// escape, accessibility shortcuts and ordinary editing in NSDatePicker.
+function isRangeReturn(code, modifiers) {
+  return (code === 36 || code === 76) && (modifiers & 0x1e0000) === 0;
+}
+
 function createRangePresenter({
-  objcGetClass, selector, optionalObjcFunc, sendPtr, sendPtrStr, sendPtrRect, sendVoid, sendVoidPtr,
+  koffi, objcGetClass, selector, optionalObjcFunc, sendPtr, sendPtrStr, sendPtrRect, sendVoid, sendVoidPtr,
   sendVoidInt64, sendVoidBool, sendVoidRect, sendDouble, sendBool, contentBounds, getObserverBridge, pointerKey
 }) {
   const sendDate = optionalObjcFunc('objc_msgSend', 'uintptr_t', ['uintptr_t', 'uintptr_t', 'double']);
@@ -35,6 +41,30 @@ function createRangePresenter({
   const alloc = name => sendPtr(objcGetClass(name), selector('alloc'));
   const autorelease = object => sendPtr(object, selector('autorelease'));
   const active = new WeakMap();
+  const pickerClass = objcGetClass('NSDatePicker');
+  const className = 'JiranRangeDatePicker';
+  const actions = new Map();
+  const subclass = optionalObjcFunc('objc_allocateClassPair', ptr, [ptr, 'str', 'size_t']);
+  const register = optionalObjcFunc('objc_registerClassPair', 'void', [ptr]);
+  const addMethod = optionalObjcFunc('class_addMethod', 'bool', [ptr, ptr, ptr, 'str']);
+  const forward = optionalObjcFunc('objc_msgSendSuper', 'void', ['void *', ptr, ptr]);
+  const keyCode = optionalObjcFunc('objc_msgSend', 'uint16_t', [ptr, ptr]);
+  if (!pickerClass || !subclass || !register || !addMethod || !forward || !keyCode) return () => null;
+  const rangePicker = subclass(pickerClass, className, 0);
+  if (!rangePicker) return () => null;
+  const keyDown = koffi.register((self, cmd, event) => {
+    const submit = actions.get(pointerKey(self));
+    if (submit && isRangeReturn(keyCode(event, selector('keyCode')), Number(sendPtr(event, selector('modifierFlags'))))) {
+      if (!sendBool(event, selector('isARepeat'))) submit();
+      return;
+    }
+    forward(new BigUint64Array([BigInt(self), BigInt(pickerClass)]), cmd, event);
+  }, koffi.pointer(koffi.proto('void (uintptr_t, uintptr_t, uintptr_t)')));
+  if (!addMethod(rangePicker, selector('keyDown:'), koffi.address(keyDown), 'v@:@')) {
+    koffi.unregister(keyDown);
+    return () => null;
+  }
+  register(rangePicker);
 
   // Ordering a popover changes the Electron window's first responder. Run
   // that operation on the next Cocoa run-loop turn so Electron never
@@ -93,7 +123,7 @@ function createRangePresenter({
       const text = tr(key);
       label(text, frame(16, y + 4, 72, 20));
       const rect = frame(92, y, 248, 28);
-      const control = autorelease(sendPtrRect(alloc('NSDatePicker'), selector('initWithFrame:'), rect));
+      const control = autorelease(sendPtrRect(alloc(className), selector('initWithFrame:'), rect));
       sendVoidInt64(control, selector('setDatePickerStyle:'), 0); // Text field and stepper
       sendVoidInt64(control, selector('setDatePickerElements:'), 0x00e0 | 0x000c); // YMD + hour, minute
       sendVoidPtr(control, selector('setLocale:'), locale);
@@ -129,7 +159,9 @@ function createRangePresenter({
     const summary = label('', frame(16, 51, 326, 21));
     button('range.clear', 12, () => close('clear'));
     button('actions.cancel', 159, () => close('cancel'), '\x1b');
-    const apply = button('range.apply', 254, () => { if (validate()) close('apply'); }, '\r');
+    const submit = () => { if (validate()) close('apply'); };
+    for (const control of [from, to]) actions.set(pointerKey(control), submit);
+    const apply = button('range.apply', 254, submit, '\r');
     validate();
 
     const popover = sendPtr(alloc('NSPopover'), selector('init'));
@@ -154,7 +186,10 @@ function createRangePresenter({
         clearTimeout(checkShown);
         if (active.get(win) === cancel) active.delete(win);
         for (const event of ['hide', 'closed', 'resize']) win.removeListener(event, cancel);
-        for (const key of handlers) bridge.actionHandlers.delete(key);
+        for (const key of handlers) {
+          bridge.actionHandlers.delete(key);
+          actions.delete(key);
+        }
         // Never release an AppKit sender inside its action/notification.
         setImmediate(() => {
           stopWatching();
@@ -182,4 +217,4 @@ function createRangePresenter({
   };
 }
 
-module.exports = { createRangePresenter, rangeAnchor };
+module.exports = { createRangePresenter, rangeAnchor, isRangeReturn };

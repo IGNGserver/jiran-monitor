@@ -29,7 +29,20 @@ export function installMacWorkspace() {
 
 const switches = { login: 'startAtLogin', hidden: 'startHidden', tray: 'closeToTray', insecure: 'allowInsecureHubHttp' };
 const choices = { activity: 'activeDaysWindow', heatmap: 'heatmapMetric', sync: 'hubMode' };
-const slots = ['periods', 'usage', 'device', 'calendar', 'filter', 'tools', ...Object.keys(switches), ...Object.keys(choices)];
+const popups = {
+  provider: '[data-limit-provider]',
+  trenddevice: '[data-trends-device]',
+  trendrange: '[data-trends-setting="trendsRange"]',
+  trendmetric: '[data-trends-setting="trendsMetric"]',
+  trendstack: '[data-trends-setting="trendsStack"]',
+  language: '[name="language"]',
+  theme: '[name="theme"]',
+  currency: '[name="currency"]',
+  surface: '[name="windowSurface"]',
+  motion: '[name="reduceMotion"]',
+  channel: '[name="updateChannel"]'
+};
+const slots = ['periods', 'usage', 'device', 'calendar', 'filter', 'tools', ...Object.keys(switches), ...Object.keys(choices), ...Object.keys(popups)];
 
 export function installGlassToolbar(bridge, controlsAvailable) {
   const body = document.body;
@@ -42,6 +55,8 @@ export function installGlassToolbar(bridge, controlsAvailable) {
   const main = document.querySelector('.main');
   const toggle = slot => content.querySelector('fluent-switch[name="' + switches[slot] + '"]');
   const groupFor = slot => content.querySelector('fluent-radio-group[name="' + choices[slot] + '"]');
+  const popup = slot => slot === 'device' ? device : content.querySelector('fluent-dropdown' + popups[slot]);
+  const filterButton = () => content.querySelector('.usage-header-bar [data-analysis-toggle], .trends-toolbar [data-analysis-toggle]');
   let lastRequest = '{}';
   let observedHeader;
   let observedPicker;
@@ -65,13 +80,16 @@ export function installGlassToolbar(bridge, controlsAvailable) {
     } else if (slot === 'usage') {
       const tabs = usageBar()?.querySelectorAll('[data-usage-tab]') || [];
       Array.from(tabs).find(item => item.dataset.usageTab === value)?.click();
-    } else if (slot === 'device') {
-      const index = device.enabledOptions.findIndex(option => option.value === value);
-      if (index >= 0 && device.value !== value) device.selectOption(index, true);
+    } else if (slot === 'device' || Object.hasOwn(popups, slot)) {
+      const field = popup(slot);
+      if (!field || field.disabled || field.closest('[hidden], .hidden, [inert]')) return;
+      const index = field.enabledOptions.findIndex(option => option.value === value);
+      if (index >= 0 && field.value !== value) field.selectOption(index, true);
+      requestAnimationFrame(report);
     } else if (slot === 'calendar') {
       calendar.click();
     } else if (slot === 'filter') {
-      usageBar()?.querySelector('[data-analysis-toggle]')?.click();
+      filterButton()?.click();
     } else if (slot === 'periods') {
       const radio = [...periods.querySelectorAll('fluent-radio')].find(item => item.value === value);
       if (value === 'custom' && radio) calendar.click();
@@ -92,6 +110,17 @@ export function installGlassToolbar(bridge, controlsAvailable) {
         next[slot] = { x, y, width, height, ...details };
       }
     }
+    function addPopup(slot, field) {
+      const options = [...field.querySelectorAll('fluent-option')];
+      // Preserve disabled items, complex lists and custom inputs in the
+      // existing menu path rather than presenting an incomplete menu.
+      if (field.multiple || field.isCombobox || options.some(option => option.hidden || option.disabled)) return;
+      add(slot, field, {
+        label: field.getAttribute('aria-label') || field.closest('label')?.querySelector('span')?.textContent.trim(),
+        items: options.map(option => ({ value: option.value, title: option.textContent.trim() })),
+        selected: field.value
+      });
+    }
     if (!periods.classList.contains('hidden')) {
       add('periods', periods, {
         items: [...periods.querySelectorAll('fluent-radio')].map(item => ({
@@ -99,12 +128,7 @@ export function installGlassToolbar(bridge, controlsAvailable) {
         })),
         selected: periods.getAttribute('value'), label: periods.getAttribute('aria-label'), interactive
       });
-      const options = [...device.querySelectorAll('fluent-option')];
-      add('device', device, {
-        label: device.closest('label').querySelector('span').textContent.trim(),
-        items: options.map(option => ({ value: option.value, title: option.textContent.trim() })),
-        selected: device.value
-      });
+      addPopup('device', device);
       add('calendar', calendar, { label: calendar.getAttribute('aria-label') });
     }
     // Never float a scrolling control over the fixed header, a clipped
@@ -115,6 +139,10 @@ export function installGlassToolbar(bridge, controlsAvailable) {
       const bounds = control.getBoundingClientRect();
       return bounds.height > 0 && bounds.top >= viewport.top && bounds.bottom <= Math.min(innerHeight, viewport.bottom)
         && bounds.left >= viewport.left && bounds.right <= viewport.right;
+    }
+    for (const slot of Object.keys(popups)) {
+      const field = popup(slot);
+      if (visible(field)) addPopup(slot, field);
     }
     for (const slot of Object.keys(switches)) {
       const control = toggle(slot);
@@ -141,8 +169,10 @@ export function installGlassToolbar(bridge, controlsAvailable) {
         selected: tabs.find(tab => tab.classList.contains('active'))?.dataset.usageTab,
         label: group.getAttribute('aria-label'), interactive
       });
-      const filter = bar.querySelector('[data-analysis-toggle]');
-      if (filter) add('filter', filter, { label: filter.textContent.trim(), active: filter.hasAttribute('data-active') });
+    }
+    const filter = filterButton();
+    if (filter && (bar || visible(filter))) {
+      add('filter', filter, { label: filter.textContent.trim(), active: filter.hasAttribute('data-active') });
     }
     const pane = document.querySelector('.mac-workspace');
     if (observedPicker && pane && bar) {
@@ -201,18 +231,18 @@ export function installGlassToolbar(bridge, controlsAvailable) {
   observer.observe(periods, { attributes: true, attributeFilter: ['value', 'class'], childList: true });
   observer.observe(device, { childList: true, subtree: true, attributes: true, attributeFilter: ['title', 'selected'] });
   sizes.observe(content);
-  observer.observe(content, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'checked', 'disabled'] });
+  observer.observe(content, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'checked', 'disabled', 'selected'] });
   content.addEventListener('change', () => requestAnimationFrame(report));
   observer.observe(body, { attributes: true, attributeFilter: ['data-native-glass-sidebar'] });
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion'] });
   main.addEventListener('scroll', () => {
-    if (observedPicker || content.querySelector('fluent-switch, fluent-radio-group')) report();
+    if (observedPicker || content.querySelector('fluent-switch, fluent-radio-group, fluent-dropdown, [data-analysis-toggle]')) report();
   }, { passive: true });
   window.addEventListener('resize', report);
   document.addEventListener('toggle', report, true);
   for (const type of ['focusin', 'focusout']) {
     document.addEventListener(type, event => {
-      if (event.target.closest?.('#customRangeBtn, [data-analysis-toggle], fluent-switch, fluent-radio-group')) requestAnimationFrame(report);
+      if (event.target.closest?.('#customRangeBtn, [data-analysis-toggle], fluent-switch, fluent-radio-group, fluent-dropdown')) requestAnimationFrame(report);
     });
   }
   motion.addEventListener('change', report);
