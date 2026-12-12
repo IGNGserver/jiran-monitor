@@ -1,7 +1,6 @@
 'use strict';
 
 const popupLevel = 101; // NSPopUpMenuWindowLevel
-const visible = 2; // NSWindowOcclusionStateVisible
 
 // Grow the presentation layer around the press without moving the hit targets.
 // A keyboard-opened menu may have the pointer on another screen.
@@ -16,7 +15,7 @@ function menuOrigin(size, point, anchor, flipped) {
 function createMenuMotion({
   NSPoint, optionalObjcFunc, selector, objcGetClass, sendPtr, sendPtrStr, sendVoidPtr,
   sendBool, sendBoolPtr, sendUint64, sendVoidDouble, sendVoidBool, contentBounds,
-  sendDouble, sendVoidInt64, sendVoid
+  sendDouble, sendVoid, watchFade
 }) {
   const ptr = 'uintptr_t';
   const point = optionalObjcFunc('objc_msgSend', NSPoint, [ptr, ptr]);
@@ -27,13 +26,13 @@ function createMenuMotion({
   const string = text => sendPtrStr(objcGetClass('NSString'), selector('stringWithUTF8String:'), text);
   const number = n => sendObjectDouble(objcGetClass('NSNumber'), selector('numberWithDouble:'), n);
 
-  const convertToWindow = optionalObjcFunc('objc_msgSend', NSPoint, [ptr, ptr, NSPoint, ptr]);
+  const convertViewPoint = optionalObjcFunc('objc_msgSend', NSPoint, [ptr, ptr, NSPoint, ptr]);
   const convertScreen = optionalObjcFunc('objc_msgSend', NSPoint, [ptr, ptr, NSPoint]);
 
   // Capture the source before AppKit starts its tracking loop. A menu can
   // open above its control, on a second screen or with the pointer elsewhere.
   function anchor(view, local) {
-    if (!view || !convertToWindow || !convertScreen) return;
+    if (!view || !convertViewPoint || !convertScreen) return;
     const win = sendPtr(view, selector('window'));
     if (!win) return;
     const { origin, size } = contentBounds(view);
@@ -42,85 +41,98 @@ function createMenuMotion({
       center.x = origin.x + local.x;
       center.y = origin.y + (sendBool(view, selector('isFlipped')) ? local.y : size.height - local.y);
     }
-    const base = convertToWindow(view, selector('convertPoint:toView:'), center, 0);
+    const base = convertViewPoint(view, selector('convertPoint:toView:'), center, 0);
     return convertScreen(win, selector('convertPointToScreen:'), base);
   }
 
   // Only operate on an existing public glass content view belonging to a
   // popup-level window. No private window classes or view hierarchy walks.
-  function animate(win, source, trigger) {
+  function animate(win, source, trigger, onReturn) {
     if (!point || !sendObjectDouble || !object || !sendVoidPair || !curve || !win) return false;
     const level = selector('level');
     if (Number(sendUint64(win, level)) !== popupLevel
       || Number(sendUint64(sendPtr(win, selector('parentWindow')), level)) !== popupLevel
-      || !(Number(sendUint64(win, selector('occlusionState'))) & visible)) return false;
+      || !sendBool(win, selector('isVisible'))) return false;
     const view = sendPtr(win, selector('contentView'));
     if (!sendBoolPtr(view, selector('isKindOfClass:'), objcGetClass('NSGlassEffectView'))) return false;
-    const layer = sendPtr(view, selector('layer'));
+    // Some tracking loops start before AppKit has prepared the backing
+    // layer. Finish pending layout in this turn rather than animate late.
+    const layerSelector = selector('layer');
+    if (!sendPtr(view, layerSelector)) {
+      sendVoid(view, selector('layoutSubtreeIfNeeded'));
+      if (!sendPtr(view, layerSelector)) sendVoid(win, selector('displayIfNeeded'));
+    }
+    const layer = sendPtr(view, layerSelector);
     if (!layer) return false;
     const size = contentBounds(view).size;
     if (!size.width || !size.height) return false;
-    const location = source
+    const base = source
       ? convertScreen(win, selector('convertPointFromScreen:'), source)
       : point(win, selector('mouseLocationOutsideOfEventStream'));
-    if (source) {
-      location.x = Math.max(0, Math.min(size.width, location.x));
-      location.y = Math.max(0, Math.min(size.height, location.y));
-    }
-    const origin = menuOrigin(size, location, point(layer, selector('anchorPoint')), sendBool(view, selector('isFlipped')));
+    const flipped = sendBool(view, selector('isFlipped'));
+    // The glass window includes a shadow margin. Express the source in
+    // the glass view itself, even for a menu that opens above its trigger.
+    const local = source ? convertViewPoint(view, selector('convertPoint:fromView:'), base, 0) : base;
+    const { width, height } = size;
+    const pivot = point(layer, selector('anchorPoint'));
+    const origin = source
+      ? { x: local.x - width * pivot.x, y: local.y - height * pivot.y }
+      : menuOrigin(size, local, pivot, flipped);
     const timing = (...values) => curve(objcGetClass('CAMediaTimingFunction'), selector('functionWithControlPoints::::'), ...values);
-    const expand = timing(.28, .58, .31, 1.13);
-    function animateValue(target, path, from, to, duration, ease, additive = false) {
+    // A dismissal runs in a later autorelease pool. Keep only coordinates.
+    const expand = [.24, .62, .27, 1.035];
+    const settle = [.32, 0, .36, 1];
+    const collapse = [.25, .08, .32, 1];
+    const key = path => string('jiran.menu.' + path);
+    function animateValue(target, path, from, to, duration, ease, hold = false) {
       const animation = object(objcGetClass('CABasicAnimation'), selector('animationWithKeyPath:'), string(path));
-      sendVoidPtr(animation, selector('setFromValue:'), path === 'filters' ? from : number(from));
-      sendVoidPtr(animation, selector('setToValue:'), path === 'filters' ? to : number(to));
-      sendVoidPtr(animation, selector('setTimingFunction:'), ease);
+      sendVoidPtr(animation, selector('setFromValue:'), number(from));
+      sendVoidPtr(animation, selector('setToValue:'), number(to));
+      sendVoidPtr(animation, selector('setTimingFunction:'), timing(...ease));
       sendVoidDouble(animation, selector('setDuration:'), duration);
-      if (additive) sendVoidBool(animation, selector('setAdditive:'), true);
-      sendVoidPair(target, selector('addAnimation:forKey:'), animation, string('jiran.menu.' + path));
+      if (path.startsWith('position.')) sendVoidBool(animation, selector('setAdditive:'), true);
+      if (hold) {
+        sendVoidBool(animation, selector('setRemovedOnCompletion:'), false);
+        sendVoidPtr(animation, selector('setFillMode:'), string('forwards'));
+      }
+      sendVoidPair(target, selector('addAnimation:forKey:'), animation, key(path));
     }
 
-    // A filter is presentation-only. Never install one on the backing
-    // glass or replace filters already owned by the system.
-    function softenReveal(target) {
-      const filterClass = objcGetClass('CIFilter');
-      if (!filterClass || Number(sendUint64(sendPtr(target, selector('filters')), selector('count')))) return;
-      function gaussian(radius) {
-        const filter = object(filterClass, selector('filterWithName:'), string('CIGaussianBlur'));
-        if (!filter) return null;
-        sendVoidPair(filter, selector('setValue:forKey:'), number(radius), string('inputRadius'));
-        return object(objcGetClass('NSArray'), selector('arrayWithObject:'), filter);
-      }
-      const blurred = gaussian(4);
-      const sharp = gaussian(0);
-      if (blurred && sharp) animateValue(target, 'filters', blurred, sharp, .19, timing(.35, 0, .26, 1));
-    }
     const content = sendPtr(view, selector('contentView'));
     const labels = content && sendPtr(content, selector('layer'));
-    const { width, height } = size;
-    // Don't stretch long scrolling menus across the screen or squeeze a
-    // single-layer menu's labels. Use a short, uniform reveal in both cases.
-    if (!labels || labels === layer || height > 440 || width > 520) {
-      const scale = Math.max(.82, 1 - 64 / Math.max(width, height));
-      animateValue(layer, 'transform.scale', scale, 1, .21, expand);
-      animateValue(layer, 'position.x', origin.x * (1 - scale), 0, .21, expand, true);
-      animateValue(layer, 'position.y', origin.y * (1 - scale), 0, .21, expand, true);
-      animateValue(layer, 'opacity', .35, 1, .12, expand);
+    const compact = labels && labels !== layer && width <= 520 && height <= 440;
+    const extent = Math.max(width, height);
+    const scale = compact ? Math.max(.22, Math.min(.62, 74 / extent)) : Math.max(.85, 1 - 60 / extent);
+    // Center the compact end of the animation on the actual button, even
+    // when AppKit positions the checked row at one edge of the menu.
+    function displacement(factor) {
+      if (!source || !compact) return { x: origin.x * (1 - factor), y: origin.y * (1 - factor) };
+      return {
+        x: origin.x - (.5 - pivot.x) * width * factor,
+        y: origin.y - (.5 - pivot.y) * height * factor
+      };
+    }
+    // AppKit owns the glass material, its shadow and the concentric inset
+    // of the selection. A single transform keeps those radii in proportion.
+    function open() {
+      const duration = compact ? .28 : .18;
+      const start = displacement(scale);
+      animateValue(layer, 'transform.scale', scale, 1, duration, expand);
+      animateValue(layer, 'position.x', start.x, 0, duration, expand);
+      animateValue(layer, 'position.y', start.y, 0, duration, expand);
+      animateValue(layer, 'opacity', .48, 1, .105, expand);
+      if (compact) animateValue(labels, 'opacity', .04, 1, .155, settle);
+    }
+    if (!watchFade || !source) {
+      open();
       return true;
     }
 
-    // The glass and its hosted menu share one presentation transform. The
-    // shorter axis fills first, then the capsule relaxes into the menu rim.
     const transaction = objcGetClass('CATransaction');
-    const oldRadius = sendDouble(view, selector('cornerRadius'));
-    const oldStyle = Number(sendUint64(view, selector('style')));
-    const oldTint = sendPtr(sendPtr(view, selector('tintColor')), selector('retain'));
-    const neutral = sendPtr(objcGetClass('NSColor'), selector('windowBackgroundColor'));
-    const tint = sendObjectDouble(neutral, selector('colorWithAlphaComponent:'), .035);
-    const radius = Math.min(width / 2, height / 2, Math.max(oldRadius, 17));
-    // Menu tracking can outlive the toolbar slot that opened it.
-    const button = trigger && sendPtr(sendPtr(trigger, selector('layer')), selector('retain'));
-    const retained = sendPtr(view, selector('retain'));
+    const retain = target => target && sendPtr(target, selector('retain'));
+    const button = trigger && sendPtr(trigger, selector('layer'));
+    const parent = sendPtr(win, selector('parentWindow'));
+    const retained = [layer, compact && labels, button].filter(Boolean).map(retain);
     function update(body) {
       sendVoid(transaction, selector('begin'));
       try {
@@ -130,47 +142,51 @@ function createMenuMotion({
         sendVoid(transaction, selector('commit'));
       }
     }
-    function restore() {
+    function current(target, path) {
+      const shown = sendPtr(target, selector('presentationLayer')) || target;
+      const value = object(shown, selector('valueForKeyPath:'), string(path));
+      return sendDouble(value, selector('doubleValue'));
+    }
+    // The native fade is already running. Never delay item dispatch,
+    // order the window back in or replay the menu as a screenshot.
+    function close() {
+      onReturn?.();
       update(() => {
-        if (button) sendVoidPtr(button, selector('removeAnimationForKey:'), string('jiran.menu.opacity'));
-        sendVoidPtr(view, selector('setTintColor:'), oldTint);
-        sendVoidDouble(view, selector('setCornerRadius:'), oldRadius);
-        if (oldStyle !== 0) sendVoidInt64(view, selector('setStyle:'), oldStyle);
+        const shown = sendPtr(layer, selector('presentationLayer')) || layer;
+        const position = point(layer, selector('position'));
+        const offset = point(shown, selector('position'));
+        const end = compact ? Math.max(.12, Math.min(.38, 48 / extent)) : .78;
+        const destination = displacement(end);
+        const duration = .155;
+        animateValue(layer, 'transform.scale', current(layer, 'transform.scale.x'), end, duration, collapse, true);
+        animateValue(layer, 'position.x', offset.x - position.x, destination.x, duration, collapse, true);
+        animateValue(layer, 'position.y', offset.y - position.y, destination.y, duration, collapse, true);
+        if (compact) animateValue(labels, 'opacity', current(labels, 'opacity'), 0, .085, settle, true);
+        if (button) animateValue(button, 'opacity', current(button, 'opacity'), 1, .135, settle);
       });
-      if (button) sendVoid(button, selector('release'));
-      sendVoid(oldTint, selector('release'));
-      sendPtr(retained, selector('autorelease'));
+    }
+
+    let unwatch;
+    let restored = false;
+    function restore() {
+      if (restored) return;
+      restored = true;
+      unwatch?.();
+      update(() => {
+        for (const path of ['transform.scale', 'position.x', 'position.y', 'opacity']) {
+          sendVoidPtr(layer, selector('removeAnimationForKey:'), key(path));
+        }
+        if (compact) sendVoidPtr(labels, selector('removeAnimationForKey:'), key('opacity'));
+        if (button) sendVoidPtr(button, selector('removeAnimationForKey:'), key('opacity'));
+      });
+      for (const target of retained) sendPtr(target, selector('autorelease'));
     }
     try {
+      unwatch = watchFade(parent, close);
       update(() => {
-        if (oldStyle !== 0) sendVoidInt64(view, selector('setStyle:'), 0); // Regular
-        sendVoidPtr(view, selector('setTintColor:'), tint);
-        sendVoidDouble(view, selector('setCornerRadius:'), Math.min(width / 2, height / 2, 54));
-        const sx = Math.min(.83, Math.max(.23, 64 / width));
-        const sy = Math.min(.86, Math.max(.28, 36 / height));
-        const rise = timing(.17, .76, .31, 1.07);
-        animateValue(layer, 'transform.scale.x', sx, 1, .32, expand);
-        animateValue(layer, 'transform.scale.y', sy, 1, .27, rise);
-        animateValue(layer, 'position.x', origin.x * (1 - sx), 0, .32, expand, true);
-        animateValue(layer, 'position.y', origin.y * (1 - sy), 0, .27, rise, true);
-        animateValue(layer, 'opacity', .15, 1, .15, timing(.26, .15, .34, 1));
-        if (button) animateValue(button, 'opacity', 0, 1, .24, timing(.84, 0, .95, .05));
-        softenReveal(labels);
-        animateValue(labels, 'opacity', 0, 1, .21, timing(.52, 0, .38, 1));
-        animateValue(labels, 'transform.scale', 1.045, 1, .20, timing(.32, 0, .29, 1));
+        open();
+        if (button && unwatch) animateValue(button, 'opacity', 1, 0, .07, expand, true);
       });
-      // Animate the glass itself. Clipping its outer layer would cut off
-      // the system shadow and leave a rectangular edge after the transition.
-      const context = objcGetClass('NSAnimationContext');
-      sendVoid(context, selector('beginGrouping'));
-      try {
-        const group = sendPtr(context, selector('currentContext'));
-        sendVoidDouble(group, selector('setDuration:'), .28);
-        sendVoidPtr(group, selector('setTimingFunction:'), timing(.38, 0, .28, 1));
-        sendVoidDouble(sendPtr(view, selector('animator')), selector('setCornerRadius:'), radius);
-      } finally {
-        sendVoid(context, selector('endGrouping'));
-      }
       return restore;
     } catch (error) {
       restore();

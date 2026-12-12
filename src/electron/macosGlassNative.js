@@ -77,6 +77,7 @@ function createMacosGlassApi(koffi) {
     ? objc.func('objc_msgSend_stret', 'void', [koffi.out(koffi.pointer(NSRect)), 'uintptr_t', 'uintptr_t'])
     : null;
   const sendVoid = objc.func('objc_msgSend', 'void', ['uintptr_t', 'uintptr_t']);
+  const sendVoidPair = objc.func('objc_msgSend', 'void', ['uintptr_t', 'uintptr_t', 'uintptr_t', 'uintptr_t']);
   const sendVoidPtr = objc.func('objc_msgSend', 'void', ['uintptr_t', 'uintptr_t', 'uintptr_t']);
   const sendVoidPtrInt64 = objc.func('objc_msgSend', 'void', ['uintptr_t', 'uintptr_t', 'uintptr_t', 'int64_t']);
   const sendVoidPtrInt64Ptr = objc.func('objc_msgSend', 'void', ['uintptr_t', 'uintptr_t', 'uintptr_t', 'int64_t', 'uintptr_t']);
@@ -410,6 +411,7 @@ function createMacosGlassApi(koffi) {
         didHandlers: new Map(),
         actionHandlers: new Map(),
         menuHandlers: new Map(),
+        fadeHandlers: new Map(),
         onWillCb: null,
         onDidCb: null
       };
@@ -436,17 +438,27 @@ function createMacosGlassApi(koffi) {
         const addedAction = classAddMethod(obsCls, selector('jiranAction:'), koffi.address(dispatch.onAction), 'v@:@');
         dispatch.onTracking = koffi.register((_self, cmd, notification) => {
           const menu = sendPtr(notification, selObject);
-          if (cmd === selector('jiranMenuSurface:')) {
-            dispatch.surface?.(menu);
-            return;
-          }
           dispatch.menuHandlers.get(pointerKey(menu))?.(cmd === selector('jiranMenuOpened:'));
         }, handlerPtrType);
+        // NSMenuDidEndTracking arrives after the menu has disappeared.
+        // Follow the first decrease of the menu window's public alphaValue.
+        const fadeProto = koffi.proto('void (uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t)');
+        dispatch.onFade = koffi.register((observer, _cmd, _key, win) => {
+          const key = pointerKey(observer);
+          const close = dispatch.fadeHandlers.get(key);
+          if (!close) return;
+          try {
+            if (sendDouble(win, selector('alphaValue')) >= .999) return;
+            dispatch.fadeHandlers.delete(key);
+            close();
+          } catch (_) { /* Native dismissal proceeds on its own. */ }
+        }, koffi.pointer(fadeProto));
+        dispatch.canWatchFade = classAddMethod(obsCls, selector('observeValueForKeyPath:ofObject:change:context:'),
+          koffi.address(dispatch.onFade), 'v@:@@@^v');
         const trackingImp = koffi.address(dispatch.onTracking);
         const addedOpen = classAddMethod(obsCls, selector('jiranMenuOpened:'), trackingImp, 'v@:@');
         const addedClose = classAddMethod(obsCls, selector('jiranMenuClosed:'), trackingImp, 'v@:@');
-        const addedSurface = classAddMethod(obsCls, selector('jiranMenuSurface:'), trackingImp, 'v@:@');
-        if (!addedSurface || !addedWill || !addedDid || !addedAction || !addedOpen || !addedClose) return null;
+        if (!addedWill || !addedDid || !addedAction || !addedOpen || !addedClose) return null;
         objcRegisterClassPair(obsCls);
       }
 
@@ -462,26 +474,61 @@ function createMacosGlassApi(koffi) {
     return {
       target: dispatch.observer,
       actionHandlers: dispatch.actionHandlers,
-      // NSMenu begins tracking before AppKit orders its glass on screen.
-      // Listen for just the first visible surface, never for the app lifetime.
-      watchSurface(animate) {
-        dispatch.endSurface?.();
+      watchFade(win, close) {
+        if (!dispatch.canWatchFade || !win) return;
         const observer = sendPtr(sendPtr(objcGetClass(OBSERVER_CLASS_NAME), selAlloc), selInit);
         if (!observer) return;
-        const name = sendPtrStr(nsStringClass, selStringWithUTF8String, 'NSWindowDidChangeOcclusionStateNotification');
+        const key = pointerKey(observer);
+        const path = sendPtrStr(nsStringClass, selStringWithUTF8String, 'alphaValue');
+        sendPtr(win, selector('retain'));
+        dispatch.fadeHandlers.set(key, close);
+        sendVoidPtrPtrPtrPtr(win, selector('addObserver:forKeyPath:options:context:'), observer, path, 0, observer);
+        return () => {
+          dispatch.fadeHandlers.delete(key);
+          const name = sendPtrStr(nsStringClass, selStringWithUTF8String, 'alphaValue');
+          sendVoidPair(win, selector('removeObserver:forKeyPath:'), observer, name);
+          sendVoid(observer, selRelease);
+          sendPtr(win, selector('autorelease'));
+        };
+      },
+      // Schedule once on the first menu tracking turn. Waiting for the
+      // occlusion notification shows a full-size frame before the reveal.
+      watchSurface(animate) {
+        const schedule = optionalObjcFunc('objc_msgSend', 'void',
+          ['uintptr_t', 'uintptr_t', 'uintptr_t', 'uintptr_t', 'double', 'uintptr_t']);
+        const array = optionalObjcFunc('objc_msgSend', 'uintptr_t', ['uintptr_t', 'uintptr_t', 'uintptr_t']);
+        if (!schedule || !array) return;
+        const mode = sendPtrStr(nsStringClass, selStringWithUTF8String, 'NSEventTrackingRunLoopMode');
+        const modes = array(objcGetClass('NSArray'), selector('arrayWithObject:'), mode);
+        const token = sendPtr(objcGetClass('NSObject'), selector('new'));
+        if (!token) return;
+        const key = pointerKey(token);
+        // The run loop releases the token after firing. Its address can
+        // then be reused by a different control before menu dismissal.
         const stop = () => {
-          if (dispatch.endSurface !== stop) return;
-          clearTimeout(timer);
-          dispatch.surface = dispatch.endSurface = null;
-          sendVoidPtr(center, selRemoveObserver, observer);
-          sendPtr(observer, selector('autorelease'));
+          if (dispatch.actionHandlers.get(key) === prepare) dispatch.actionHandlers.delete(key);
         };
-        const timer = setTimeout(stop, 450);
-        dispatch.endSurface = stop;
-        dispatch.surface = win => {
-          try { if (animate(win)) stop(); } catch (_) { stop(); }
-        };
-        sendVoidPtrPtrPtrPtr(center, selAddObserverSelectorNameObject, observer, selector('jiranMenuSurface:'), name, 0);
+        function prepare() {
+          stop();
+          try {
+            const app = sendPtr(objcGetClass('NSApplication'), selector('sharedApplication'));
+            const windows = sendPtr(app, selector('windows'));
+            const count = Number(sendUint64(windows, selCount));
+            for (let i = 0; i < count; i++) {
+              if (animate(sendPtrUint64(windows, selObjectAtIndex, BigInt(i)))) break;
+            }
+          } catch (_) { /* Leave an incompatible menu to AppKit. */ }
+        }
+        dispatch.actionHandlers.set(key, prepare);
+        try {
+          schedule(dispatch.observer, selector('performSelector:withObject:afterDelay:inModes:'),
+            selector('jiranAction:'), token, 0, modes);
+        } catch (error) {
+          stop();
+          throw error;
+        } finally {
+          sendVoid(token, selRelease);
+        }
         return stop;
       },
       watchTracking(menu, handler, notifications = [
@@ -527,7 +574,7 @@ function createMacosGlassApi(koffi) {
   let observerBridge = null;
   let observerBridgeInitialized = false;
   let animateMenu;
-  function beginMenuMotion(reduceMotion, source) {
+  function beginMenuMotion(reduceMotion, source, onReturn) {
     if (reduceMotion || !liquidGlassClass) return;
     try {
       const workspace = sendPtr(objcGetClass('NSWorkspace'), selector('sharedWorkspace'));
@@ -537,12 +584,12 @@ function createMacosGlassApi(koffi) {
       animateMenu ??= createMenuMotion({
         NSPoint, optionalObjcFunc, selector, objcGetClass, sendPtr, sendPtrStr, sendVoidPtr,
         sendBool, sendBoolPtr, sendUint64, sendVoidDouble, sendVoidBool, contentBounds,
-        sendDouble, sendVoidInt64, sendVoid
+        sendDouble, sendVoid, watchFade: getObserverBridge()?.watchFade
       });
       const anchor = animateMenu.anchor(source?.win ? nativeHandleValue(source.win) : source, source?.point);
       let restore;
       const stop = getObserverBridge()?.watchSurface(win => {
-        const result = animateMenu(win, anchor, source?.win ? null : source);
+        const result = animateMenu(win, anchor, source?.win ? null : source, onReturn);
         if (typeof result === 'function') restore = result;
         return result;
       });
@@ -771,9 +818,16 @@ function createMacosGlassApi(koffi) {
         const unwatch = bridge.watchTracking(entry.menu, open => {
           if (tracking === open) return;
           tracking = open;
-          if (open) stopMotion = beginMenuMotion(entry.reduceMotion, entry.control);
-          else stopMotion?.();
-          onTracking(open, slot);
+          // A null slot restores the bezel while quiet refreshes remain
+          // deferred until AppKit finishes dispatching the selection.
+          if (open) {
+            stopMotion = beginMenuMotion(entry.reduceMotion, entry.control, () => onTracking(true, null));
+            onTracking(true, stopMotion ? slot : null);
+          } else {
+            stopMotion?.();
+            stopMotion = null;
+            onTracking(false, slot);
+          }
         });
         entry.stopTracking = () => {
           unwatch();
