@@ -983,9 +983,9 @@ body[data-design="macos"] {
   & .summary-chip { box-shadow: none; }
 }
 @media (width <= 860px) {
-  /* The wrapped scope row must reserve space for the calendar as well as
-     the device picker when the compact scrollport is shorter than its contents. */
-  body[data-design="macos"] .main > :is(.topbar, .scope-commandbar, .content) { flex-shrink: 0; }
+  /* On short windows the overview totals and wrapped scope controls must
+     scroll with the content. Otherwise overflow:hidden collapses the totals. */
+  body[data-design="macos"] .main > :is(.topbar, .scope-commandbar, .hero, .content) { flex-shrink: 0; }
   body[data-design="macos"] .settings-section-nav { border-right: 0; }
 }
 /* Keep the entire time axis visible when the sidebar leaves too little

@@ -59,6 +59,14 @@ test('macOS keeps a solid canvas and limits vibrancy to the navigation pane', ()
   assert.match(mac, /\.mac-workspace \.main\s*\{[^}]*grid-row:\s*3[^}]*overflow-y:\s*auto/);
 });
 
+test('compact Mac windows keep the overview totals and toolbar above long content', () => {
+  const mac = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/macos/base.css'), 'utf8');
+  const fixed = rules(mac).filter(rule => rule.selector.includes('.main >') && /flex-shrink:\s*0\b/.test(rule.body));
+  for (const region of ['.scope-commandbar', '.hero', '.content']) {
+    assert.ok(fixed.some(rule => rule.selector.includes(region)), region + ' must retain its height');
+  }
+});
+
 test('Mac chart and sync tracks follow the date track and the tool panel never opens the canvas', () => {
   const mac = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/macos/base.css'), 'utf8');
   assert.doesNotMatch(mac, /data-native-glass-tools|--tool-material-/);
