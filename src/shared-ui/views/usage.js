@@ -3,6 +3,7 @@
 // Extracted from app.js so a view can be read and tested on its own. Renders from
 // the app's shared state; anything host-specific goes through transport/.
 
+import { panel, sectionHeading } from './sections.js';
 import {
   formatCost,
   formatCredits,
@@ -12,24 +13,22 @@ import {
 import {
   clientLabel,
   mapRows,
-  modelColor,
+  modelsForTool,
   periodActivityCounts,
   periodTokenMetrics,
   projectRows,
   sessionRows
 } from '../core/data.js';
 import { tr, escapeHtml, appState, toolIconHtml, viewHelper } from '../core/viewContext.js';
-import { renderListView, usageMetricCard } from './rows.js';
+import { renderListView, shareBarHtml, usageMetricCard } from './rows.js';
 import { renderAnalysisScopeBar, renderAnalysisFilterTrigger } from './analysis.js';
 import { renderModelWorkspace } from './models.js';
 
-const panel = (...args) => viewHelper('panel')(...args);
 const viewStats = (...args) => viewHelper('viewStats')(...args);
 const activePeriod = (...args) => viewHelper('activePeriod')(...args);
 const uiIcon = (...args) => viewHelper('uiIcon')(...args);
 const toolRows = (...args) => viewHelper('toolRows')(...args);
 const emptyHtml = (key) => viewHelper('emptyHtml')(key);
-const shareBarHtml = (...args) => viewHelper('shareBarHtml')(...args);
 const renderHistoryScopeNotice = (...args) => viewHelper('renderHistoryScopeNotice')(...args);
 
 export function renderTools() {
@@ -38,12 +37,7 @@ export function renderTools() {
   if (!tools.length) return emptyHtml('empty.usage');
   const selectedId = appState().prefs.selectedToolId || tools[0].key;
   const selected = tools.find((row) => row.key === selectedId) || tools[0];
-  const modelMap = period?.clientModels?.[selected.key] || {};
-  const modelCostMap = period?.clientModelCosts?.[selected.key] || {};
-  const models = mapRows(modelMap, modelCostMap, {
-    labelFor: (key) => key,
-    colorFor: (key) => modelColor(key)
-  });
+  const models = modelsForTool(period, selected);
   const toolList = tools.map((row) => {
     const active = row.key === selected.key;
     const credits = formatCredits(row.credits);
@@ -68,15 +62,12 @@ export function renderTools() {
 
   return `
     <div class="grid-2 tools-layout">
-      <section class="panel">
-        <div class="panel-head"><h2 class="panel-title">${tr('nav.tool')}</h2></div>
+      <section class="panel tool-picker">
+        ${sectionHeading(tr('nav.tool'))}
         <div class="tool-select-list" role="group" aria-label="${escapeHtml(tr('nav.tool'))}">${toolList}</div>
       </section>
       <section class="panel">
-        <div class="panel-head">
-          <h2 class="panel-title">${escapeHtml(selected.name)}</h2>
-          <div class="panel-meta tiny">${tr('tools.models')}</div>
-        </div>
+        ${sectionHeading(selected.name, { meta: tr('tools.models') })}
         ${selected.metrics ? `<div class="usage-detail-label">${escapeHtml(tr('usage.breakdown'))}</div>${renderTokenMix(selected.metrics)}` : ''}
         ${selected.estimated ? `<div class="usage-measurement-note tiny">${escapeHtml(tr('usage.estimatedHint'))}</div>` : ''}
         <div class="usage-detail-label usage-detail-label-spaced">${escapeHtml(tr('usage.tabs.models'))}</div>
@@ -116,7 +107,7 @@ export function renderTokenMix(metrics = {}) {
   return `<div class="token-mix" aria-label="${escapeHtml(tr('usage.breakdown'))}">
     ${visible.map(([label, value, color]) => {
       const amount = Number(value || 0);
-      const percent = Math.max(2, Math.min(100, (amount / total) * 100));
+      const percent = Math.min(100, (amount / total) * 100);
       return `<div class="token-mix-row"><div class="token-mix-head"><span>${escapeHtml(label)}</span><strong>${formatNumber(amount)}</strong></div><div class="share-meter"><span style="width:${percent}%;background:${color}"></span></div></div>`;
     }).join('')}
   </div>`;

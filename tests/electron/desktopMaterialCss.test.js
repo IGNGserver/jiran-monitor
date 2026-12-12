@@ -3,7 +3,7 @@
 // Window materials are drawn by the OS under the web contents, so a CSS
 // backdrop-filter on a persistent surface usually blurs nothing visible but
 // costs a render surface and a blur pass per element per frame. Transient
-// overlays and the Liquid Glass filter bar can sample the page under them.
+// overlays can sample the page beneath them.
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -14,8 +14,7 @@ const css = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'electron', 
 
 const VISIBLE_PERSISTENT_BLURS = Object.freeze([
   'body[data-window-surface="transparent"] .sidebar',
-  'body[data-window-surface="vibrancy"] .desktop-sync-status',
-  'body[data-window-surface="liquid-glass"] .scope-commandbar'
+  'body[data-window-surface="vibrancy"] .desktop-sync-status'
 ]);
 
 function rules(text) {
@@ -59,14 +58,15 @@ test('whole-window materials tint their persistent surfaces', () => {
   }
 });
 
-test('Liquid Glass limits translucency to the native sidebar and sticky filter bar', () => {
+test('Liquid Glass keeps the reading surface opaque and scope controls outside its scrollport', () => {
   const liquid = rules(css).filter(({ selector }) => selector.includes('[data-window-surface="liquid-glass"]'));
   const readingSurface = liquid.find(({ selector }) => selector.endsWith(' .main'));
   assert.match(readingSurface.body, /background:\s*var\(--liquid-canvas\)/);
   assert.ok(liquid.every(({ selector }) => !/\.(hero|panel|desktop-sync-status)\b/.test(selector)));
   const translucentSidebar = liquid.find(({ selector }) => selector.endsWith(' .sidebar') && selector.includes('[data-native-glass-sidebar]'));
   assert.match(translucentSidebar.body, /background:\s*color-mix/);
-  const toolbars = liquid.filter(({ selector }) => selector.endsWith(' .scope-commandbar'));
-  assert.ok(toolbars.some(({ body }) => /position:\s*sticky/.test(body) && /backdrop-filter:\s*blur/.test(body)));
-  assert.ok(toolbars.some(({ body }) => /background:\s*var\(--bg-elevated\)/.test(body) && /backdrop-filter:\s*none/.test(body)));
+  assert.ok(!liquid.some(rule => rule.selector.endsWith(' .scope-commandbar') && /position:\s*sticky/.test(rule.body)));
+  const mac = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/macos.css'), 'utf8');
+  assert.match(mac, /\.mac-workspace > \.scope-commandbar\s*\{[^}]*grid-row:\s*2/);
+  assert.match(mac, /\.mac-workspace \.main\s*\{[^}]*grid-row:\s*3[^}]*overflow-y:\s*auto/);
 });

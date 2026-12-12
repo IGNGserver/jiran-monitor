@@ -4,10 +4,13 @@
 // renders from the app's shared state and never reaches for host APIs — anything
 // environment-specific goes through transport/.
 
+import { panel } from './sections.js';
+import { usageMetricCard } from './rows.js';
 import {
   formatCompact,
   formatCost,
-  formatNumber
+  formatNumber,
+  formatSharePercent
 } from '../core/format.js';
 import { ALL_DEVICES_OPTION_VALUE, clientLabel, deviceOptionValue, heatmapValue, historyDaily } from '../core/data.js';
 import { filterHistoryForAnalysis, hasAnalysisFilters, topNWithOther } from '../core/analysis.js';
@@ -23,8 +26,6 @@ import {
 // scope keeps the extracted render code byte-identical to what it replaced,
 // instead of threading a context object through every helper.
 const emptyHtml = (key) => viewHelper('emptyHtml')(key);
-const panel = (...args) => viewHelper('panel')(...args);
-const usageMetricCard = (...args) => viewHelper('usageMetricCard')(...args);
 const formatDuration = (...args) => viewHelper('formatDuration')(...args);
 const trendValue = (...args) => viewHelper('trendValue')(...args);
 const formatTrendValue = (...args) => viewHelper('formatTrendValue')(...args);
@@ -322,7 +323,7 @@ export function renderStackedBars(daily, stackBy, metric = 'tokens') {
   const legendTotal = topKeys.reduce((sum, seriesKey) => sum + (seriesKeys.get(seriesKey) || 0), 0);
   const legend = topKeys.map((key, index) => {
     const amount = seriesKeys.get(key) || 0;
-    const percent = legendTotal ? Math.round((amount / legendTotal) * 100) : 0;
+    const percent = legendTotal ? (amount / legendTotal) * 100 : 0;
     const isIsolated = activeIsolated === key;
     const isDimmed = Boolean(activeIsolated && !isIsolated);
     const label = useTotalsFallback ? tr('stats.tokens') : trendSeriesLabel(stackBy, key);
@@ -333,7 +334,7 @@ export function renderStackedBars(daily, stackBy, metric = 'tokens') {
           <span class="swatch" style="background:${colorMap[key]}"></span>
           <span class="trend-rank-name" title="${escapeHtml(label)}">${escapeHtml(label)}</span>
           <span class="trend-rank-value">${escapeHtml(formatTrendValue(amount, metric))}</span>
-          <span class="trend-rank-share">${percent}%</span>
+          <span class="trend-rank-share">${escapeHtml(formatSharePercent(percent))}</span>
         </button>
       </li>
     `;
@@ -394,13 +395,13 @@ function renderTrendBreakdownTable(daily, stackBy, metric) {
   const title = tr('trends.tableTitle', { group: label });
   const rowHtml = rows.map(([key, row]) => {
     const value = trendValue(row, metric);
-    const share = totalMetric > 0 ? Math.round((value / totalMetric) * 100) : 0;
+    const share = totalMetric > 0 ? (value / totalMetric) * 100 : 0;
     const name = key ? trendSeriesLabel(stackBy, key) : tr('trends.allUsage');
     return '<tr><th scope="row">' + escapeHtml(name)
       + '</th><td>' + escapeHtml(formatNumber(row.tokens))
       + '</td><td>' + escapeHtml(formatCost(row.cost, appState().prefs.currency))
       + '</td><td>' + (row.activeTimeMs == null ? '—' : escapeHtml(formatDuration(row.activeTimeMs)))
-      + '</td><td>' + share + '%</td></tr>';
+      + '</td><td>' + escapeHtml(formatSharePercent(share)) + '</td></tr>';
   }).join('');
   const body = '<div class="trends-table-wrap" tabindex="0" aria-label="' + escapeHtml(title) + '">'
     + '<table class="trends-breakdown-table"><thead><tr>'

@@ -18,7 +18,8 @@ const ROOT = path.resolve(__dirname, '..');
 const STYLESHEETS = [
   'src/shared-ui/styles/fluent-tokens.css',
   'src/shared-ui/styles/app.css',
-  'src/electron/renderer/desktop.css'
+  'src/electron/renderer/desktop.css',
+  'src/electron/renderer/macos.css'
 ];
 
 // Tokens the runtime sets from JS (themePresets.js / the web theme script) or on
@@ -38,7 +39,8 @@ function stripComments(text) {
 // against the union of both rather than against itself alone.
 const LAYER_BASE = Object.freeze({
   'src/shared-ui/styles/app.css': ['src/shared-ui/styles/fluent-tokens.css'],
-  'src/electron/renderer/desktop.css': ['src/shared-ui/styles/app.css', 'src/shared-ui/styles/fluent-tokens.css']
+  'src/electron/renderer/desktop.css': ['src/shared-ui/styles/app.css', 'src/shared-ui/styles/fluent-tokens.css'],
+  'src/electron/renderer/macos.css': ['src/electron/renderer/desktop.css', 'src/shared-ui/styles/app.css', 'src/shared-ui/styles/fluent-tokens.css']
 });
 
 function collectDefinitions(css, seed = new Set()) {

@@ -9,6 +9,7 @@
     <title>Jiran</title>
     <link rel="stylesheet" href="../../shared-ui/styles/app.css" />
     <link rel="stylesheet" href="desktop.css" />
+    <link rel="stylesheet" href="macos.css" />
   </head>
   <body>
     <!--
@@ -62,6 +63,7 @@
             <div>
               <h1 id="pageTitle" class="page-title">Home</h1>
               <p id="pageMeta" class="page-meta">—</p>
+              <p id="desktopScopeMeta" class="desktop-scope-meta"></p>
             </div>
           </div>
           <div class="page-commands"><fluent-button appearance="transparent" icon-only type="button" id="refreshBtn" class="icon-btn" title="Refresh" aria-label="Refresh"><span class="ui-icon-slot" data-ui-icon="refresh"></span></fluent-button><fluent-button appearance="transparent" icon-only type="button" id="settingsOpenTop" class="icon-btn mobile-only" title="Settings" aria-label="Settings" data-i18n-aria="nav.settings"><span class="ui-icon-slot" data-ui-icon="settings"></span></fluent-button></div>
@@ -184,7 +186,7 @@
             <span data-i18n="range.to">To</span>
             <input id="rangeTo" type="datetime-local" />
           </label>
-          <p id="rangeError" class="form-error hidden"></p>
+          <p id="rangeError" class="form-error hidden" role="alert"></p>
           <div class="drawer-actions">
             <fluent-button appearance="primary" type="button" id="rangeApply" class="primary-btn" data-i18n="range.apply">Apply</fluent-button>
             <fluent-button appearance="transparent" type="button" id="rangeClear" class="ghost-btn" data-i18n="range.clear">Clear</fluent-button>

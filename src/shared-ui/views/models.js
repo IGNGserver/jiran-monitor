@@ -1,3 +1,5 @@
+import { usageMetricCard } from './rows.js';
+import { panel } from './sections.js';
 import {
   modelAnalyticsRows,
   modelClientRows,
@@ -10,9 +12,7 @@ import { clientLabel, modelColor, tokenMetricsForRow } from '../core/data.js';
 import { formatCost, formatNumber, formatRelative } from '../core/format.js';
 import { tr, escapeHtml, appState, viewHelper } from '../core/viewContext.js';
 import { historySource, renderSparkline } from './trends.js';
-import { usageMetricCard } from './rows.js';
 
-const panel = (...args) => viewHelper('panel')(...args);
 const activePeriod = (...args) => viewHelper('activePeriod')(...args);
 const viewStats = (...args) => viewHelper('viewStats')(...args);
 const renderTokenMix = (...args) => viewHelper('renderTokenMix')(...args);

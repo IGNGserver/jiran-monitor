@@ -157,10 +157,8 @@ test('model table has sibling actions, sortable headers, and client-scoped devic
     escapeHtml: (value) => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
     activePeriod: () => current,
     viewStats: () => stats,
-    panel: (title, body) => `<section>${title}${body}</section>`,
     emptyHtml: () => '',
-    renderTokenMix: () => '',
-    usageMetricCard: () => ''
+    renderTokenMix: () => ''
   });
   const html = renderModelWorkspace(current);
   assert.match(html, /<th scope="col" aria-sort="descending"/);

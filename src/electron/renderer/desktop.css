@@ -33,6 +33,7 @@ body {
    the native minimize/maximize/close buttons sit over its right edge. Keeping
    the strip in the app surface makes the native chrome share the same color and
    material as the product instead of looking like a second window. */
+.desktop-scope-meta,
 .desktop-window-strip {
   display: none;
 }
@@ -500,17 +501,12 @@ body[data-window-surface="vibrancy"] .desktop-sync-status {
 body[data-window-surface="liquid-glass"] {
   --font: -apple-system, BlinkMacSystemFont, var(--fontFamilyBase);
   font-family: var(--font);
-  --liquid-canvas: color-mix(in srgb, var(--bg) 97%, var(--accent));
-  --liquid-sidebar-tint: 62%;
-  --liquid-toolbar-tint: 76%;
-  --liquid-toolbar-edge: color-mix(in srgb, var(--line-strong) 62%, transparent);
-  --liquid-toolbar-highlight: rgb(255 255 255 / 75%);
+  --liquid-canvas: var(--bg);
+  --liquid-sidebar-tint: 42%;
 }
 
 html[data-theme="dark"] body[data-window-surface="liquid-glass"] {
-  --liquid-sidebar-tint: 67%;
-  --liquid-toolbar-tint: 83%;
-  --liquid-toolbar-highlight: rgb(255 255 255 / 9%);
+  --liquid-sidebar-tint: 36%;
 }
 
 body[data-window-surface="liquid-glass"] .app {
@@ -521,12 +517,6 @@ body[data-window-surface="liquid-glass"] .main {
   width: 100%;
   min-height: 0;
   background: var(--liquid-canvas);
-}
-
-body[data-window-surface="liquid-glass"] .page-title {
-  font-size: 30px;
-  font-weight: 700;
-  letter-spacing: -0.025em;
 }
 
 body[data-window-surface="liquid-glass"] .sidebar {
@@ -544,60 +534,23 @@ body[data-window-surface="liquid-glass"] .nav-btn {
 }
 
 body[data-window-surface="liquid-glass"] .nav-btn.active {
-  font-weight: 650;
+  font-weight: 600;
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
 }
 
 body[data-window-surface="liquid-glass"] .nav-btn.active::before {
   content: none;
 }
 
-body[data-window-surface="liquid-glass"] .scope-commandbar {
-  border-radius: 17px;
-  background: var(--bg-elevated);
-}
-
-body[data-window-surface="liquid-glass"] .scope-commandbar fluent-dropdown {
-  --borderRadiusMedium: 8px;
-}
-
-body[data-window-surface="liquid-glass"] .period-tabs {
-  padding: 3px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--text) 7%, transparent);
-}
-
-body[data-window-surface="liquid-glass"] .period-tabs .choice-option {
-  position: relative;
-  justify-content: center;
-  border-radius: 8px;
-}
-
-body[data-window-surface="liquid-glass"] .period-tabs fluent-radio {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-}
-
-body[data-window-surface="liquid-glass"] .period-tabs .choice-option:has(fluent-radio:focus-visible) {
-  outline: 2px solid var(--colorStrokeFocus2);
-  outline-offset: -2px;
-}
-
-body[data-window-surface="liquid-glass"] .period-tabs .choice-option.selected {
-  color: var(--text);
-  border-color: var(--line);
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow2);
-}
-
 @media (width > 860px) {
   body[data-window-surface="liquid-glass"] .sidebar {
-    margin: 8px 0 8px 8px;
+    margin: 0;
     height: auto;
-    padding: calc(39px + var(--safe-top)) 11px 10px;
-    border-radius: 20px;
-    /* Fill the margin around the native glass without painting over it. */
-    box-shadow: 0 0 0 22px var(--liquid-canvas);
+    padding: calc(47px + var(--safe-top)) 12px 12px;
+    border: 0;
+    border-inline-end: 1px solid var(--line);
+    border-radius: 0;
   }
 
   body[data-window-surface="liquid-glass"][data-native-glass-sidebar] .sidebar {
@@ -605,40 +558,23 @@ body[data-window-surface="liquid-glass"] .period-tabs .choice-option.selected {
     background: color-mix(in srgb, var(--bg-elevated) var(--liquid-sidebar-tint), transparent);
   }
 
-  body[data-window-surface="liquid-glass"] .main {
-    scroll-padding-top: 84px;
+  body[data-native-glass-refresh] #refreshBtn {
+    display: none;
   }
 
-  body[data-window-surface="liquid-glass"] .scope-commandbar {
-    position: sticky;
-    top: 10px;
-    z-index: 8;
-    border-color: var(--liquid-toolbar-edge);
-    background: color-mix(in srgb, var(--bg-elevated) var(--liquid-toolbar-tint), transparent);
-    box-shadow: var(--shadow8), inset 0 1px 0 var(--liquid-toolbar-highlight);
-    backdrop-filter: blur(20px) saturate(1.25);
-  }
-
-  body[data-window-surface="liquid-glass"] .scope-commandbar::before {
-    content: '';
-    position: absolute;
-    pointer-events: none;
-    inset: -11px 0 auto;
-    height: 10px;
-    background: linear-gradient(var(--liquid-canvas), transparent);
-  }
-}
-
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
-  body[data-window-surface="liquid-glass"] .scope-commandbar {
-    background: var(--bg-elevated);
-    border-color: var(--line-strong);
-    box-shadow: none;
-    backdrop-filter: none;
-  }
-
-  body[data-window-surface="liquid-glass"] .scope-commandbar::before {
-    background: none;
+  body[data-native-glass-activity] fluent-radio-group[name="activeDaysWindow"],
+  body[data-native-glass-heatmap] fluent-radio-group[name="heatmapMetric"],
+  body[data-native-glass-sync] fluent-radio-group[name="hubMode"],
+  body[data-native-glass-login] fluent-switch[name="startAtLogin"],
+  body[data-native-glass-hidden] fluent-switch[name="startHidden"],
+  body[data-native-glass-tray] fluent-switch[name="closeToTray"],
+  body[data-native-glass-insecure] fluent-switch[name="allowInsecureHubHttp"],
+  body[data-native-glass-periods] #periodTabs,
+  body[data-native-glass-usage] .usage-header-bar .page-tabs,
+  body[data-native-glass-calendar] #customRangeBtn,
+  body[data-native-glass-filter] .usage-header-bar .filter-trigger-btn,
+  body[data-native-glass-device] #deviceFilter {
+    visibility: hidden;
   }
 }
 
