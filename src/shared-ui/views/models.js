@@ -71,7 +71,7 @@ function renderCompareBar(compared) {
   if (!appState().modelCompareMode || appState().modelCompareDrawerOpen) return '';
   const count = compared.length;
   const chips = compared.map(({ row }) => `
-    <button type="button" class="analysis-chip" data-compare-model="${escapeHtml(row.key)}" title="${escapeHtml(tr('analysis.removeCompare'))}">
+    <button type="button" class="analysis-chip" data-compare-model="${escapeHtml(row.key)}" aria-label="${escapeHtml(tr('analysis.removeCompare'))} · ${escapeHtml(row.key)}" title="${escapeHtml(tr('analysis.removeCompare'))}">
       <span>${escapeHtml(row.key)}</span>${uiIcon('close')}
     </button>
   `).join('');
@@ -124,7 +124,7 @@ function renderComparisonDrawer(compared) {
               <td class="col-num${bestCache ? ' is-best' : ''}">${rate(row.cacheHitPercent)}</td>
               <td class="col-num${bestRate ? ' is-best' : ''}">${row.costPerMillion === null ? '—' : escapeHtml(cost(row.costPerMillion, row.costEstimated))}</td>
               <td class="col-num">${formatNumber(row.clients)}</td>
-              <td class="col-action"><button type="button" class="icon-text-btn" data-compare-model="${escapeHtml(row.key)}" aria-label="${escapeHtml(tr('analysis.removeCompare'))}" title="${escapeHtml(tr('analysis.removeCompare'))}">${uiIcon('close')}</button></td>
+              <td class="col-action"><button type="button" class="icon-text-btn" data-compare-model="${escapeHtml(row.key)}" aria-label="${escapeHtml(tr('analysis.removeCompare'))} · ${escapeHtml(row.key)}" title="${escapeHtml(tr('analysis.removeCompare'))}">${uiIcon('close')}</button></td>
             </tr>`;
           }).join('')}
         </tbody>

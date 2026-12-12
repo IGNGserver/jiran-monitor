@@ -308,7 +308,12 @@ body[data-design="macos"] {
   & .panel-meta { font-size: 12px; font-weight: 400; overflow-wrap: anywhere; }
   & .panel-head > .panel-meta { margin-inline-start: auto; }
   & :is(.hero, .usage-metric-strip) { box-shadow: none; }
-  & :is(.hero-card, .usage-metric-card) { border-inline: 0; }
+  /* Clip the outside hairlines at the group edge. Internal separators then
+     follow the grid even when the cards reflow into two or three rows. */
+  & :is(.hero-card, .usage-metric-card) {
+    border-inline: 0;
+    box-shadow: -1px 0 0 var(--mac-divider), 0 -1px 0 var(--mac-divider);
+  }
   & :is(.model-source-row, .trend-rank-row, .home-interactive-row, .home-limit-card):focus-visible {
     outline: 2px solid var(--mac-focus);
     outline-offset: -2px;
@@ -316,8 +321,31 @@ body[data-design="macos"] {
   & .data-table tbody tr:nth-child(even) { background: var(--mac-group); }
   & :is(.trend-rank-row.is-isolated, .model-source-row:hover) { background: var(--accent-soft); }
   & .home-limits-grid { gap: 0; }
+  & .model-detail-header > div:first-child { min-width: 0; }
+  & .model-detail-header > .page-commands { flex-shrink: 0; flex-wrap: wrap; max-width: 100%; }
+  & .model-detail-header .page-commands fluent-button { white-space: nowrap; }
+  & .model-detail-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px), 1fr));
+    gap: var(--mac-gap);
+  }
+  & .model-detail-grid > div:not(.panel) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--mac-gap);
+  }
   & .model-source-list, & .model-session-list { gap: 0; }
-  & .model-source-row { border-radius: 0; }
+  & .model-source-list { container-type: inline-size; }
+  & .model-source-row { font-variant-numeric: tabular-nums; }
+  & .model-source-row > span:first-child,
+  & .home-interactive-row[data-jump-device] .row-name,
+  & .device-row-select .row-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  @container (width < 340px) {
+    & .model-source-row { grid-template-columns: 1fr auto; row-gap: 3px; }
+    & .model-source-row > span:first-child { grid-column: 1 / -1; }
+  }
   & .provider-limit-groups { gap: var(--mac-gap); }
   & .panel:has(> .limit-list) { container-type: inline-size; }
   & .provider-limit-group { padding-bottom: 0; }
@@ -346,22 +374,36 @@ body[data-design="macos"] {
   & .hero { margin-bottom: var(--mac-gap); }
   & .usage-tabpanel > .notice + .usage-metric-strip { margin-block-start: var(--mac-gap); }
   & .usage-tabpanel > .usage-metric-strip { margin-bottom: var(--mac-gap); }
+  /* Measure the reading column after the sidebar and gutters. Twelve tracks
+     allow complete rows for groups of three, four and six metrics. */
+  & .usage-metric-strip {
+    container: metrics / inline-size;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
   & .usage-metric-card {
+    container-type: inline-size;
+    grid-column: span 3;
     justify-content: flex-start;
-    padding: 16px 20px;
+    padding: 16px clamp(14px, 2cqi, 20px);
     gap: 5px;
-    box-shadow: none;
-    position: relative;
+    overflow-wrap: anywhere;
   }
-  & :is(.usage-metric-card, .hero-card) + :is(.usage-metric-card, .hero-card)::before {
-    content: "";
-    position: absolute;
-    inset: 17px auto 17px 0;
-    width: 5px;
-    background: linear-gradient(90deg, transparent, var(--mac-divider), transparent);
-    mask-image: linear-gradient(transparent, black 20%, black 80%, transparent);
+  & .usage-metric-card strong { font-size: clamp(17px, 12cqi, 24px); }
+  & .usage-metric-card .row-sub { white-space: normal; text-wrap: pretty; }
+  & .model-detail-metrics > .usage-metric-card { grid-column: span 2; }
+  @container metrics (width < 1140px) {
+    & .model-detail-metrics > .usage-metric-card { grid-column: span 4; }
   }
-  & .hero-card { position: relative; box-shadow: none; }
+  @container metrics (width < 760px) {
+    & .usage-metric-card { padding: 12px clamp(10px, 1.65cqi, 12px); }
+  }
+  @container metrics (width < 620px) {
+    & .usage-metric-card { grid-column: span 6; }
+  }
+  & :is(.device-summary-strip, .limit-health-strip) > .usage-metric-card { grid-column: span 4; }
+  @container metrics (width < 570px) {
+    & .model-detail-metrics > .usage-metric-card { grid-column: span 6; }
+  }
   & .summary-label { color: var(--muted); }
   & .tool-select-list, & .device-list { gap: 4px; }
   & .devices-layout { align-items: start; gap: var(--mac-gap); }
@@ -648,6 +690,11 @@ body[data-design="macos"] {
   /* The sticky slot keeps its space at the end of the table even when
      AppKit is drawing the controls. Keep the renderer usable on its own. */
   & .model-compare-results { display: flow-root; }
+  & .table-scroll:has(> .model-workspace-table) { container-type: inline-size; }
+  @container (width < 700px) {
+    & .model-workspace-table:not(.is-expanded) :is(th, td) { padding-inline: 7px; }
+    & .model-workspace-table:not(.is-expanded) .col-primary { min-width: 180px; }
+  }
   & .model-compare-bar {
     bottom: 14px;
     width: fit-content;
@@ -767,11 +814,20 @@ body[data-design="macos"] {
   & .model-suggestions button:hover { background: var(--mac-track); }
   & .model-suggestions button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--mac-focus); }
   & .model-toolbar :is(button, input):focus-visible { outline: 2px solid var(--mac-focus); outline-offset: 1px; }
-  @container (width < 620px) {
+  @container (width < 760px) {
     & .model-toolbar .model-search-field { flex-basis: 100%; max-width: none; }
+    & .model-toolbar-actions { width: 100%; }
+    & .model-toolbar-actions [data-export-models] { margin-inline-start: auto; }
     & .model-suggestions { flex-wrap: wrap; }
     & .model-suggestions button { max-width: 100%; }
-    & .model-toolbar-actions { order: 1; }
+  }
+  @media (width <= 720px) {
+    /* Pair the compact sort field with search, preserving keyboard order. */
+    & .model-toolbar .model-search-field { flex: 1 1 45%; }
+    & .model-toolbar-actions { display: contents; }
+    & .model-toolbar-actions .model-sort-mobile { flex: 1 1 45%; min-width: 0; }
+    & .model-sort-mobile fluent-dropdown { min-width: 0; }
+    & .model-toolbar input[type="search"] { min-height: var(--mac-control); font-size: 13px; }
   }
   & :is(.drawer-panel, .popover-card, .inline-prompt, .toast) {
     border: 1px solid var(--line);

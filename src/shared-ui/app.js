@@ -1324,7 +1324,7 @@ function restoreFormDrafts() {
 
 function rememberManagementOpener(element) {
   if (!element) return;
-  for (const attribute of ['data-account-add', 'data-account-edit', 'data-subscription-add', 'data-subscription-edit', 'data-pricing-add', 'data-pricing-edit']) {
+  for (const attribute of ['data-account-add', 'data-account-edit', 'data-subscription-add', 'data-subscription-edit', 'data-pricing-add', 'data-pricing-edit', 'data-open-compare-drawer']) {
     if (element.hasAttribute(attribute)) {
       state.managementReturnFocus = { attribute, value: element.getAttribute(attribute) || '' };
       return;
@@ -1354,6 +1354,12 @@ const IDENTITY_ATTRIBUTES = [
   'data-view',
   'data-select-tool',
   'data-select-device',
+  'data-model-sort',
+  'data-model-sort-select',
+  'data-compare-model',
+  'data-toggle-compare-mode',
+  'data-toggle-model-columns',
+  'data-open-compare-drawer',
   'data-row-key',
   'data-limit-provider',
   'data-trends-device',
@@ -1413,6 +1419,15 @@ function describeActiveElement(element) {
   // Standalone controls (e.g. `#desktop-hub-secret-input`) keep identity by `id` or `name` across frames.
   if (element.id) return { kind: 'id', id: element.id, ...selectionSnapshot };
   if (element.name) return { kind: 'named', name: element.name, ...selectionSnapshot };
+  // A model can appear in the table and in a removal control at the same
+  // time. Preserve the surface, then the nearest item if this one goes away.
+  if (element.matches('button[data-compare-model]')) {
+    const scope = element.closest('.model-compare-table') ? '.model-compare-table' : '.model-compare-bar-items';
+    const selector = scope + ' button[data-compare-model]';
+    return { kind: 'compare-remove', selector, model: element.dataset.compareModel,
+      index: [...els.content.querySelectorAll(selector)].indexOf(element) };
+  }
+  if (element.matches('[data-clear-compare]')) return { kind: 'compare-clear' };
   const identity = identityKeyFor(element);
   if (identity) return { kind: 'data', attribute: identity.attribute, value: identity.value, ...selectionSnapshot };
   // A menu summary is identified by the menu it opens.
@@ -1426,6 +1441,16 @@ function describeActiveElement(element) {
 
 function findActiveElement(snapshot) {
   if (!snapshot) return null;
+  if (snapshot.kind === 'compare-remove') {
+    const buttons = [...els.content.querySelectorAll(snapshot.selector)];
+    return buttons.find(button => button.dataset.compareModel === snapshot.model)
+      || buttons[Math.min(snapshot.index, buttons.length - 1)]
+      || findByIdentity({ attribute: 'data-compare-model', value: snapshot.model })
+      || els.content.querySelector('#modelSearch');
+  }
+  if (snapshot.kind === 'compare-clear') {
+    return els.content.querySelector('input[data-compare-model]') || els.content.querySelector('#modelSearch');
+  }
   if (snapshot.kind === 'id') return document.getElementById(snapshot.id);
   if (snapshot.kind === 'named') {
     return els.content.querySelector(`[name="${CSS.escape(snapshot.name)}"]`)
@@ -1459,7 +1484,7 @@ function findActiveElement(snapshot) {
 // Nested scroll regions that a frame must not reset. `#content` is rebuilt
 // wholesale, so a scroll the user made inside a table wrapper or a status list
 // is lost unless it is keyed and restored with the rest of the render state.
-const SCROLL_REGIONS = ['.trends-table-wrap', '.device-status-details .status-tags', '.pricing-table', '.account-list', '.table-scroll', '.chart-wrap', '.page-tabs', '.settings-section-nav'];
+const SCROLL_REGIONS = ['.trends-table-wrap', '.device-status-details .status-tags', '.pricing-table', '.account-list', '.table-scroll', '.model-compare-bar-items', '.chart-wrap', '.page-tabs', '.settings-section-nav'];
 
 function captureScrollRegions() {
   const regions = [];
@@ -1655,7 +1680,7 @@ function restoreRenderState(snapshot) {
     const { attribute, value } = state.managementReturnFocus;
     const target = [...els.content.querySelectorAll(`[${attribute}]`)].find((item) => item.getAttribute(attribute) === value);
     state.managementReturnFocus = null;
-    target?.focus({ preventScroll: true });
+    if (target && !target.disabled) target.focus({ preventScroll: true });
   }
 }
 
@@ -3974,6 +3999,9 @@ function bindEvents() {
         showToast(tr('analysis.compareNeedTwo'));
         return;
       }
+      // An AppKit click is forwarded without moving focus into the hidden
+      // renderer bar. Only return to an opener that actually held DOM focus.
+      if (document.activeElement === openCompareDrawer) rememberManagementOpener(openCompareDrawer);
       state.modelCompareDrawerOpen = true;
       render();
       return;

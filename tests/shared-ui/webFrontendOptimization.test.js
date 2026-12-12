@@ -271,11 +271,13 @@ test('model workspace defaults to compact 5 columns without checkboxes or ghost 
   assert.match(compareModeHtml, /data-compare-model="qwen-3"\s+disabled/, '5th model checkbox disabled at 4-model cap');
   assert.match(compareModeHtml, /class="model-compare-bar"/);
   assert.match(compareModeHtml, /data-open-compare-drawer/);
+  assert.match(compareModeHtml, /class="analysis-chip"[^>]+aria-label="analysis\.removeCompare · claude-sonnet"/);
 
   state.modelCompareDrawerOpen = true;
   const drawerHtml = renderModelWorkspace(period);
   assert.match(drawerHtml, /data-management-drawer="compare"/);
   assert.match(drawerHtml, /class="data-table model-compare-table"/);
+  assert.match(drawerHtml, /class="icon-text-btn"[^>]+aria-label="analysis\.removeCompare · gpt-5"/);
   assert.match(drawerHtml, /class="col-num is-best"/);
 
   state.prefs.selectedModelId = 'claude-sonnet';
