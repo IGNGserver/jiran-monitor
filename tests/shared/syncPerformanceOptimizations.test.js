@@ -460,7 +460,8 @@ test('claudeDesktopUsage and promaUsage cache parsed rows by mtimeMs + size and 
   });
 
   try {
-    const claudeOpts = { roots: [claudeAppDir], now: new Date('2026-11-16T12:00:00.000Z') };
+    // Pin the fixture before local Desktop discovery can pick a real account.
+    const claudeOpts = { sessionRoots: [path.join(claudeAppDir, 'local-agent-mode-sessions')], now: new Date('2026-11-16T12:00:00.000Z') };
     const promaOpts = { roots: [promaDir], now: new Date('2026-11-16T12:00:00.000Z') };
 
     const c1 = extractUsageFromTokscale(buildClaudeDesktopPeriods(claudeOpts).allTime);
