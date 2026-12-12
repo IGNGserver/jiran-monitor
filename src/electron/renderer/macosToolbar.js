@@ -27,8 +27,9 @@ export function installMacWorkspace() {
   }, { passive: true });
 }
 
-const switches = { login: 'startAtLogin', hidden: 'startHidden', tray: 'closeToTray', insecure: 'allowInsecureHubHttp' };
+const switches = { compare: 'modelCompare', login: 'startAtLogin', hidden: 'startHidden', tray: 'closeToTray', insecure: 'allowInsecureHubHttp' };
 const choices = {
+  columns: 'fluent-radio-group[name="modelColumns"]',
   periods: '#periodTabs',
   activity: 'fluent-radio-group[name="activeDaysWindow"]',
   heatmap: 'fluent-radio-group[name="heatmapMetric"]',

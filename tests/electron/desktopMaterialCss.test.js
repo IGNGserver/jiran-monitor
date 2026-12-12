@@ -50,6 +50,7 @@ test('macOS keeps a solid canvas and limits vibrancy to the navigation pane', ()
   const mac = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/macos/base.css'), 'utf8');
   assert.match(mac, /--mac-sidebar:\s*light-dark\(#[0-9a-f]{6}, #[0-9a-f]{6}\)/i);
   assert.match(mac, /\.app \.sidebar\s*\{[^}]*background:\s*var\(--mac-sidebar\)[^}]*backdrop-filter:\s*none/);
+  assert.match(mac, /\.app \.sidebar\s*\{[^}]*margin:\s*0;[^}]*border-radius:\s*0;/);
   assert.match(mac, /\.app\s*\{\s*background:\s*var\(--bg\)/);
   assert.match(css, /\[data-window-surface="vibrancy"\] \.app \.sidebar\s*\{[^}]*background:\s*color-mix/);
   assert.match(css, /\[data-window-surface="liquid-glass"\] \.main\s*\{[^}]*background:\s*var\(--bg\)/);

@@ -4502,6 +4502,19 @@ function bindEvents() {
       void applySavedAnalysisView(String(savedAnalysis.value || '')).catch((error) => showToast(error?.message || tr('error.generic')));
       return;
     }
+    const compare = event.target.closest?.('fluent-switch[name="modelCompare"]');
+    if (compare) {
+      state.modelCompareMode = compare.checked;
+      if (!compare.checked) state.modelCompareDrawerOpen = false;
+      render();
+      return;
+    }
+    const columns = event.target.closest?.('fluent-radio-group[name="modelColumns"]');
+    if (columns) {
+      state.modelShowAllColumns = columns.value === 'full';
+      render();
+      return;
+    }
     const modelSort = event.target.closest?.('[data-model-sort-select]');
     if (modelSort) {
       state.prefs.modelSort = String(modelSort.value || 'tokens-desc');

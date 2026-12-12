@@ -126,6 +126,12 @@ function applySystemAppearance(appearance) {
 // controls and styles intact until the replacement has finished its first paint.
 const urlParams = new URLSearchParams(location.search);
 applyPlatformClass(urlParams.get('platform'));
+// A focus event can arrive while the initial app info and style sheets load.
+let latestAppearance;
+const stopAppearance = bridge.onSystemAppearance?.(value => {
+  latestAppearance = value;
+  if (document.body.dataset.design && document.body.dataset.design !== 'fluent') applySystemAppearance(value);
+});
 let info;
 try {
   info = await bridge.getAppInfo?.();
@@ -148,10 +154,8 @@ document.body.dataset.design = design;
 document.body.dataset.windowSurface = document.documentElement.dataset.windowSurface =
   design === 'fluent' ? 'regular' : surface;
 
-if (design !== 'fluent') {
-  applySystemAppearance(info?.systemAppearance);
-  bridge.onSystemAppearance?.(applySystemAppearance);
-}
+if (design === 'fluent') stopAppearance?.();
+else applySystemAppearance(latestAppearance ?? info?.systemAppearance);
 if (design === 'macos') {
   const { installGlassToolbar, installMacWorkspace } = await import('./macosToolbar.js');
   const { installMacPanels } = await import('./macosPanels.js');

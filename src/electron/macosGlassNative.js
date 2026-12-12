@@ -736,13 +736,16 @@ function createMacosGlassApi(koffi) {
     const glass = sendPtrRect(sendPtr(liquidGlassClass, selAlloc), selInitWithFrame, frame);
     if (!glass) return null;
     sendVoidInt64(glass, selSetStyle, NS_GLASS_EFFECT_STYLE_REGULAR);
-    sendVoidPtr(glass, selector('setContentView:'), control);
+    const presentation = responds(control, selector('jiranPresentation'))
+      ? sendPtr(control, selector('jiranPresentation')) : control;
+    sendVoidPtr(glass, selector('setContentView:'), presentation);
     sendVoidPtrInt64Ptr(content, selAddSubviewPositionedRelativeTo, glass, 1, 0);
     return { view: glass, control, items, label };
   }
 
   function createSwitch(content, frame, bridge, label) {
-    const control = sendPtrRect(sendPtr(objcGetClass('NSSwitch'), selAlloc), selInitWithFrame, frame);
+    const switchClass = (loadMenuKit() && objcGetClass('JiranGlassSwitch')) || objcGetClass('NSSwitch');
+    const control = sendPtrRect(sendPtr(switchClass, selAlloc), selInitWithFrame, frame);
     if (!control) return null;
     sendPtr(control, selector('autorelease'));
     sendVoidPtr(control, selector('setAccessibilityLabel:'), sendPtrStr(nsStringClass, selStringWithUTF8String, label));
@@ -911,6 +914,9 @@ function createMacosGlassApi(koffi) {
       }
     }
     if (switchSlots.includes(slot)) {
+      if (responds(control, selector('setMotionEnabled:'))) {
+        sendVoidBool(control, selector('setMotionEnabled:'), interactive === true);
+      }
       const checked = () => Number(sendUint64(control, selector('state'))) === 1;
       if (checked() !== layout.checked) sendVoidInt64(control, selector('setState:'), layout.checked ? 1 : 0);
       bridge.actionHandlers.set(pointerKey(control), () => {
@@ -1085,7 +1091,7 @@ function createMacosGlassApi(koffi) {
     showFilter(win, request, onSelection) {
       presentFilter ??= require('./macosFilter').createFilterPresenter({
         present: popoverHost(), selector, objcGetClass, sendPtr, sendPtrRect, sendPtrTriple,
-        sendVoidPtr, sendVoidInt64, sendVoidBool, sendUint64
+        sendVoid, sendVoidPtr, sendVoidInt64, sendVoidBool, sendUint64
       });
       return presentFilter(win, nativeHandleValue(win), request, onSelection);
     },
@@ -1222,8 +1228,9 @@ function syncMacosRefreshButton(win, options) {
   }
 }
 
-const switchSlots = ['login', 'hidden', 'tray', 'insecure'];
+const switchSlots = ['compare', 'login', 'hidden', 'tray', 'insecure'];
 const segmentValues = {
+  columns: ['compact', 'full'],
   periods: ['today', 'yesterday', 'week', 'month', 'allTime', 'custom'],
   usage: ['tools', 'models', 'projects', 'sessions'],
   activity: ['all', 'year'],

@@ -1,4 +1,4 @@
-/* The inset navigation and data surfaces stay solid underneath the
+/* The navigation and data surfaces stay solid underneath the
    AppKit toolbar, switches and menus. */
 body[data-window-surface="liquid-glass"] .main {
   background: var(--bg);
@@ -11,6 +11,8 @@ body[data-window-surface="liquid-glass"] .main {
 
   body[data-native-glass-activity] fluent-radio-group[name="activeDaysWindow"],
   body[data-native-glass-heatmap] fluent-radio-group[name="heatmapMetric"],
+  body[data-native-glass-columns] fluent-radio-group[name="modelColumns"],
+  body[data-native-glass-compare] fluent-switch[name="modelCompare"],
   body[data-native-glass-sync] fluent-radio-group[name="hubMode"],
   body[data-native-glass-login] fluent-switch[name="startAtLogin"],
   body[data-native-glass-hidden] fluent-switch[name="startHidden"],

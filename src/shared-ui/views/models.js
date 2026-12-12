@@ -277,6 +277,27 @@ function frequentModels(period, query) {
   </div>`;
 }
 
+function modelDisplayControls(compareMode, expanded, count, rowCount) {
+  const disabled = rowCount < 2 && !compareMode;
+  const title = escapeHtml(tr('analysis.compareModels'));
+  if (!appState().anchoredFilters) {
+    return `<fluent-button appearance="${compareMode ? 'primary' : 'secondary'}" type="button" aria-pressed="${compareMode}" data-toggle-compare-mode ${disabled ? 'disabled' : ''}>${uiIcon('compare')}<span>${escapeHtml(compareMode ? tr('analysis.exitCompare') : `${tr('analysis.compareModels')}${count ? ` · ${count}` : ''}`)}</span></fluent-button>
+      <fluent-button appearance="transparent" type="button" data-toggle-model-columns ${rowCount ? '' : 'disabled'}>${uiIcon('columns')}<span>${escapeHtml(expanded ? tr('analysis.compactColumns') : tr('analysis.moreColumns'))}</span></fluent-button>`;
+  }
+  const choices = [['compact', 'analysis.compactColumns'], ['full', 'analysis.fullColumns']];
+  const value = expanded ? 'full' : 'compact';
+  return `<label class="model-compare-toggle" for="modelCompare">
+    <span id="modelCompareLabel">${title}</span>
+    <fluent-switch id="modelCompare" name="modelCompare" role="switch" aria-labelledby="modelCompareLabel"${compareMode ? ' checked' : ''}${disabled ? ' disabled' : ''}></fluent-switch>
+  </label>
+  <fluent-radio-group class="mode-toggle-group" name="modelColumns" value="${value}" orientation="horizontal" aria-label="${escapeHtml(tr('analysis.modelColumns'))}"${rowCount ? '' : ' disabled'}>
+    ${choices.map(([id, key]) => `<label class="mode-toggle${value === id ? ' selected' : ''}" for="model-${id}">
+      <fluent-radio id="model-${id}" value="${id}" aria-labelledby="model-${id}-label"${value === id ? ' checked' : ''}></fluent-radio>
+      <span id="model-${id}-label">${escapeHtml(tr(key))}</span>
+    </label>`).join('')}
+  </fluent-radio-group>`;
+}
+
 export function renderModelWorkspace(period = activePeriod()) {
   if (appState().prefs.selectedModelId) return renderModelDetail(period);
   const prefs = appState().prefs;
@@ -290,8 +311,7 @@ export function renderModelWorkspace(period = activePeriod()) {
     <label class="field model-search-field"><span class="sr-only">${escapeHtml(tr('analysis.searchModels'))}</span>${mac ? uiIcon('search') : ''}<input id="modelSearch" data-model-search type="search" value="${escapeHtml(prefs.modelQuery || '')}" placeholder="${escapeHtml(tr('analysis.searchModels'))}" autocomplete="off" /></label>
     <div class="model-toolbar-actions">
       <label class="field inline-field model-sort-mobile"><span>${escapeHtml(tr('analysis.sort'))}</span><fluent-dropdown data-model-sort-select><fluent-listbox>${[['tokens-desc', 'stats.tokens'], ['cost-desc', 'stats.cost'], ['output-desc', 'usage.output'], ['cache-desc', 'usage.cacheRead'], ['name-asc', 'analysis.model']].map(([value, key]) => `<fluent-option value="${value}"${prefs.modelSort === value || (!prefs.modelSort && value === 'tokens-desc') ? ' selected' : ''}>${escapeHtml(tr(key))}</fluent-option>`).join('')}</fluent-listbox></fluent-dropdown></label>
-      <fluent-button appearance="${compareMode ? 'primary' : mac ? 'transparent' : 'secondary'}" type="button" aria-pressed="${compareMode}" data-toggle-compare-mode ${rows.length < 2 && !compareMode ? 'disabled' : ''}>${uiIcon('compare')}<span>${escapeHtml(compareMode ? tr('analysis.exitCompare') : `${tr('analysis.compareModels')}${compared.length ? ` · ${compared.length}` : ''}`)}</span></fluent-button>
-      <fluent-button appearance="transparent" type="button" data-toggle-model-columns ${rows.length ? '' : 'disabled'}>${uiIcon('columns')}<span>${escapeHtml(expanded ? tr('analysis.compactColumns') : tr('analysis.moreColumns'))}</span></fluent-button>
+      ${modelDisplayControls(compareMode, expanded, compared.length, rows.length)}
       <fluent-button appearance="transparent" type="button" data-export-models ${rows.length ? '' : 'disabled'}>${uiIcon('download')}<span>${escapeHtml(tr('analysis.exportCsv'))}</span></fluent-button>
     </div>
     ${mac ? frequentModels(period, prefs.modelQuery) : ''}

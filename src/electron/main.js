@@ -4159,7 +4159,9 @@ app.whenReady().then(() => {
   ipcMain.handle('window:filter', (event, request) => {
     const win = mainWindow;
     if (process.platform !== 'darwin' || !nativeBlurEnabled() || !win || win.isDestroyed() || event.sender !== win.webContents
-      || event.senderFrame !== win.webContents.mainFrame || (request && !win.isFocused())) return null;
+      || event.senderFrame !== win.webContents.mainFrame || (request && request.update !== true && !win.isFocused())) return null;
+    // An existing filter may be edited while its calendar owns keyboard focus.
+    // The popover host only accepts updates for the live filter session ID.
     return loadMacosGlassApi()?.showFilter?.(win, request, (id, field, index) => {
       if (!win.isDestroyed()) win.webContents.send('window:filterSelection', id, field, index);
     }) ?? null;

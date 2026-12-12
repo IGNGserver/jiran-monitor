@@ -271,8 +271,132 @@ void JiranEndMenu(void *handle) {
     [session finish];
 }
 
-// A filter contains live controls, so it needs a key panel rather than NSMenu
-// tracking. Keep presentation and dismissal on the same run loop as NSPopover.
+// Keep NSSwitch as the actual responder, including its VoiceOver action,
+// keyboard handling and click/drag thresholds. A separate glass thumb rides
+// over the track, so the system's opaque knob never covers the lens.
+API_AVAILABLE(macos(26.0))
+@interface JiranSwitchFace : NSView
+@property(nonatomic, strong) NSGlassEffectView *thumb;
+@property(nonatomic) CGFloat progress;
+@property(nonatomic) BOOL pressed;
+@end
+
+@implementation JiranSwitchFace
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+
+- (instancetype)initWithFrame:(NSRect)frame {
+    if (!(self = [super initWithFrame:frame])) return nil;
+    self.wantsLayer = YES;
+    self.layer.cornerCurve = kCACornerCurveContinuous;
+    _thumb = [[NSGlassEffectView alloc] initWithFrame:NSZeroRect];
+    _thumb.style = NSGlassEffectViewStyleClear;
+    _thumb.tintColor = [NSColor.whiteColor colorWithAlphaComponent:.42];
+    _thumb.wantsLayer = YES;
+    _thumb.layer.shadowOpacity = .24;
+    _thumb.layer.shadowRadius = 1.5;
+    _thumb.layer.shadowOffset = CGSizeMake(0, -1);
+    _thumb.layer.borderWidth = .75;
+    _thumb.layer.borderColor = [NSColor.whiteColor colorWithAlphaComponent:.83].CGColor;
+    [self addSubview:_thumb];
+    return self;
+}
+
+- (void)positionThumb:(CGFloat)fraction pressed:(BOOL)pressed animate:(BOOL)animate {
+    _progress = fraction;
+    _pressed = pressed;
+    CGFloat h = NSHeight(self.bounds);
+    CGFloat inset = pressed ? 0 : 1.5;
+    CGFloat width = MIN(NSWidth(self.bounds), h * (pressed ? 1.45 : 1.22));
+    CGFloat offset = self.userInterfaceLayoutDirection == NSUserInterfaceLayoutDirectionRightToLeft
+        ? 1 - fraction : fraction;
+    NSRect frame = NSMakeRect(inset + offset * (NSWidth(self.bounds) - width - 2 * inset),
+                              inset, width, h - 2 * inset);
+    self.layer.cornerRadius = h * .5;
+    self.thumb.cornerRadius = NSHeight(frame) * .5;
+    self.thumb.layer.cornerRadius = self.thumb.cornerRadius;
+    NSColor *off = [NSColor colorWithWhite:.62 alpha:1];
+    NSColor *track = [off blendedColorWithFraction:fraction ofColor:NSColor.controlAccentColor];
+    [CATransaction begin];
+    [CATransaction setDisableActions:!animate];
+    [CATransaction setAnimationDuration:.18];
+    self.layer.backgroundColor = track.CGColor;
+    [CATransaction commit];
+    if (animate) {
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
+            context.duration = .2;
+            context.timingFunction = [CAMediaTimingFunction functionWithControlPoints:.2 :.85 :.3 :1];
+            self.thumb.animator.frame = frame;
+        } completionHandler:nil];
+    } else self.thumb.frame = frame;
+}
+
+- (void)layout {
+    [super layout];
+    [self positionThumb:self.progress pressed:self.pressed animate:NO];
+}
+@end
+
+API_AVAILABLE(macos(26.0))
+@interface JiranGlassSwitch : NSSwitch
+@property(nonatomic, weak) JiranSwitchFace *face;
+@property(nonatomic) BOOL motionEnabled, trackingThumb;
+@end
+
+@implementation JiranGlassSwitch
+- (NSView *)jiranPresentation {
+    NSView *host = [[NSView alloc] initWithFrame:self.bounds];
+    self.frame = host.bounds;
+    self.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [host addSubview:self];
+    JiranSwitchFace *face = [[JiranSwitchFace alloc] initWithFrame:host.bounds];
+    face.autoresizingMask = self.autoresizingMask;
+    [host addSubview:face];
+    self.face = face;
+    return host;
+}
+
+- (BOOL)usesMotion {
+    return self.motionEnabled && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+}
+
+- (void)settleThumb {
+    [self.face positionThumb:self.state == NSControlStateValueOn ? 1 : 0 pressed:NO animate:self.usesMotion];
+}
+
+- (void)setState:(NSControlStateValue)state {
+    [super setState:state];
+    if (!self.trackingThumb) [self settleThumb];
+}
+
+- (BOOL)sendAction:(SEL)action to:(id)target {
+    if (!self.trackingThumb) [self settleThumb];
+    return [super sendAction:action to:target];
+}
+
+- (void)mouseDown:(NSEvent *)event {
+    if (!self.enabled || !self.usesMotion) { [super mouseDown:event]; return; }
+    self.trackingThumb = YES;
+    CGFloat initial = self.state == NSControlStateValueOn ? 1 : 0;
+    [self.face positionThumb:initial pressed:YES animate:YES];
+    CGFloat start = event.locationInWindow.x;
+    CGFloat distance = MAX(1, NSWidth(self.bounds) - NSHeight(self.bounds));
+    CGFloat direction = self.userInterfaceLayoutDirection == NSUserInterfaceLayoutDirectionRightToLeft ? -1 : 1;
+    id monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDragged handler:^NSEvent *(NSEvent *drag) {
+        CGFloat fraction = initial + direction * (drag.locationInWindow.x - start) / distance;
+        [self.face positionThumb:MAX(0, MIN(1, fraction)) pressed:YES animate:NO];
+        return drag;
+    }];
+    @try { [super mouseDown:event]; }
+    @finally {
+        [NSEvent removeMonitor:monitor];
+        self.trackingThumb = NO;
+        [self settleThumb];
+    }
+}
+@end
+
+// Mouse interaction leaves the main toolbar active. Keyboard navigation can
+// still move into the child panel explicitly.
 @interface JiranFilterPanel : NSPanel
 @end
 @implementation JiranFilterPanel
@@ -285,10 +409,28 @@ void JiranEndMenu(void *handle) {
 @property(nonatomic, strong) NSView *surface;
 @property(nonatomic, strong) id monitor;
 @property(nonatomic) BOOL animates, closing;
+@property(nonatomic) NSPoint restingOrigin;
 @end
 
 @implementation JiranFilterPopover
 - (BOOL)isShown { return self.panel.visible; }
+
+- (void)setCalendarOpen:(BOOL)open {
+    if (!self.isShown || self.closing) return;
+    NSPoint origin = self.restingOrigin;
+    NSRect owner = self.panel.parentWindow.frame;
+    origin.x += owner.origin.x;
+    origin.y += owner.origin.y;
+    if (open) {
+        // The date editor is 358pt wide and anchored at the same trailing
+        // edge. Reserve space for its arrow, padding and shadow.
+        NSRect screen = self.panel.screen.visibleFrame;
+        CGFloat left = origin.x - 396;
+        if (left + NSMinX(self.surface.frame) >= NSMinX(screen)) origin.x = left;
+        else origin.y = MAX(origin.y - 200, NSMinY(screen) - NSMinY(self.surface.frame));
+    }
+    [self.panel setFrameOrigin:origin];
+}
 
 - (void)clearLens {
     CALayer *layer = self.contentViewController.view.layer;
@@ -324,7 +466,8 @@ void JiranEndMenu(void *handle) {
     NSWindow *parent = view.window;
     if (self.closing || !parent.visible || !parent.screen) return;
     if (@available(macOS 26.0, *)) {
-        NSRect button = [parent convertRectToScreen:[view convertRect:anchor toView:nil]];
+        NSRect toolbarButton = [view convertRect:anchor toView:nil];
+        NSRect button = [parent convertRectToScreen:toolbarButton];
         NSView *form = self.contentViewController.view;
         NSSize size = form.frame.size;
         NSRect screen = NSInsetRect(parent.screen.visibleFrame, 8, 8);
@@ -337,8 +480,11 @@ void JiranEndMenu(void *handle) {
         NSRect rect = NSMakeRect(round(x), round(y), size.width, size.height);
         NSRect bounds = NSInsetRect(NSUnionRect(rect, button), -40, -40);
         JiranFilterPanel *panel = [[JiranFilterPanel alloc] initWithContentRect:bounds
-            styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
+            styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
         self.panel = panel;
+        self.restingOrigin = NSMakePoint(NSMinX(bounds) - NSMinX(parent.frame),
+                                         NSMinY(bounds) - NSMinY(parent.frame));
+        panel.becomesKeyOnlyIfNeeded = YES;
         panel.opaque = NO;
         panel.backgroundColor = NSColor.clearColor;
         panel.hasShadow = NO;
@@ -381,7 +527,7 @@ void JiranEndMenu(void *handle) {
                 [self performSelector:@selector(clearLens) withObject:nil afterDelay:.36];
             }
         }
-        [panel makeKeyAndOrderFront:nil];
+        [panel orderFront:nil];
         [panel recalculateKeyViewLoop];
         NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
         [center addObserver:self selector:@selector(dismiss:) name:NSApplicationDidResignActiveNotification object:NSApp];
@@ -394,13 +540,22 @@ void JiranEndMenu(void *handle) {
                 JiranFilterPopover *host = weakSelf;
                 // NSMenu owns clicks and Escape while a field is tracking.
                 if (!host || [NSRunLoop.currentRunLoop.currentMode isEqualToString:NSEventTrackingRunLoopMode]) return event;
+                NSWindow *owner = host.panel.parentWindow;
+                if (event.window != host.panel && event.window != owner) return event;
                 if (event.type == NSEventTypeKeyDown) {
-                    if (event.window == host.panel && event.keyCode == 53) {
+                    if (event.window == owner && event.keyCode == 48) {
+                        [host.panel makeKeyWindow];
+                        [host.panel selectNextKeyView:nil];
+                        return nil;
+                    }
+                    if (event.keyCode == 53) {
                         [host close];
                         return nil;
                     }
-                } else if (event.window != host.panel ||
-                    !NSPointInRect([host.surface convertPoint:event.locationInWindow fromView:nil], host.surface.bounds)) {
+                } else if (event.window == owner) {
+                    // Scope and Usage controls above the filter stay live.
+                    if (event.locationInWindow.y < NSMinY(toolbarButton)) [host close];
+                } else if (!NSPointInRect([host.surface convertPoint:event.locationInWindow fromView:nil], host.surface.bounds)) {
                     [host close];
                 }
                 return event;

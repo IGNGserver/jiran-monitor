@@ -233,7 +233,14 @@ test('Mac model shortcuts reflect the top three positive totals independent of t
   const suggestions = markup => [...markup.matchAll(/data-model-suggestion="([^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(suggestions(html), ['claude-sonnet', 'gpt-5', 'gemini-2.5']);
   assert.match(html, /data-model-suggestion="gpt-5" aria-pressed="true"/);
-  assert.match(html, /appearance="transparent"[^>]+aria-pressed="false" data-toggle-compare-mode/);
+  assert.match(html, /<fluent-switch [^>]*name="modelCompare"[^>]* disabled>/);
+  assert.match(html, /name="modelColumns" value="compact"/);
+  assert.doesNotMatch(html, /data-toggle-compare-mode|data-toggle-model-columns/);
+  state.modelCompareMode = true;
+  state.modelShowAllColumns = true;
+  const expanded = renderModelWorkspace(period);
+  assert.match(expanded, /name="modelCompare"[^>]* checked>/);
+  assert.match(expanded, /name="modelColumns" value="full"/);
   state.prefs.modelQuery = '';
   assert.deepEqual(suggestions(renderModelWorkspace({ models: { 'a<b': 3, unused: 0 } })), ['a&lt;b']);
   assert.doesNotMatch(renderModelWorkspace({ models: {} }), /model-suggestions/);

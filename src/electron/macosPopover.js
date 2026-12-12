@@ -16,7 +16,7 @@ function popoverAnchor(request, bounds, zoom, flipped, maxWidth) {
   };
 }
 
-// Date and filter share a single transient presentation per window.
+// Each editor owns its own dismissal and animation lifetime.
 function createPopoverHost({
   objcGetClass, selector, optionalObjcFunc, sendPtr, sendPtrStr, sendPtrRect, sendVoid, sendVoidPtr,
   sendVoidInt64, sendVoidBool, sendVoidRect, sendBool, contentBounds, getObserverBridge, pointerKey,
@@ -30,7 +30,8 @@ function createPopoverHost({
   const frame = (x, y, width, height) => ({ origin: { x, y }, size: { width, height } });
   const alloc = name => sendPtr(objcGetClass(name), selector('alloc'));
   const autorelease = object => sendPtr(object, selector('autorelease'));
-  const active = new WeakMap();
+  const filters = new WeakMap();
+  const dates = new WeakMap();
   // Ordering a popover changes the Electron window's first responder. Run
   // that operation on the next Cocoa run-loop turn so Electron never
   // re-enters V8 on the FFI call stack. NSInvocation copies the arguments.
@@ -50,9 +51,13 @@ function createPopoverHost({
   }
 
   return function present(win, nativeView, request, getAnchor, size, build) {
+    const active = size?.filter ? filters : dates;
     const previous = active.get(win);
-    // A late dismissal from one editor must not close its successor.
-    if (previous && (request || previous.getAnchor === getAnchor)) previous.cancel();
+    if (request?.update === true) {
+      if (active !== filters || !previous?.update || previous.id !== request.id) return null;
+      return previous.update(request);
+    }
+    previous?.cancel();
     const bridge = getObserverBridge();
     if (!request || !later || !setArgument || !sendObject || !bridge || !nativeView) return null;
     const content = sendPtr(sendPtr(nativeView, selector('window')), selector('contentView'));
@@ -111,8 +116,10 @@ function createPopoverHost({
       later(popover, selector('performSelector:withObject:afterDelay:'), selector('close'), 0, 0);
     }
     let cleanup;
+    let update;
     try {
-      cleanup = build({ add, label, close, trackMenu, string, frame, alloc, autorelease });
+      cleanup = build({ add, label, close, trackMenu, string, frame, alloc, autorelease,
+        onUpdate: callback => { update = callback; } });
     } catch (_) {
       for (const stop of menuObservers) stop();
       for (const key of handlers) bridge.actionHandlers.delete(key);
@@ -129,7 +136,10 @@ function createPopoverHost({
         clearTimeout(checkShown);
         motion?.restore();
         motion = null;
-        if (active.get(win)?.cancel === cancel) active.delete(win);
+        if (active.get(win)?.cancel === cancel) {
+          active.delete(win);
+          if (active === dates) filters.get(win)?.calendar?.(false);
+        }
         for (const event of ['hide', 'closed', 'resize']) win.removeListener(event, cancel);
         for (const key of handlers) {
           bridge.actionHandlers.delete(key);
@@ -161,7 +171,11 @@ function createPopoverHost({
       const stopClosing = bridge.watchTracking(popover, () => motion?.close(), [
         [notice('WillClose'), 'jiranMenuClosed:']
       ]);
-      active.set(win, { cancel, getAnchor });
+      active.set(win, {
+        cancel, id: request.id, update,
+        calendar: filterClass ? open => sendVoidBool(popover, selector('setCalendarOpen:'), open) : null
+      });
+      if (active === dates) filters.get(win)?.calendar?.(true);
       for (const event of ['hide', 'closed', 'resize']) win.once(event, cancel);
       try {
         queueShow(popover, anchor, content, flipped ? 3 : 1);

@@ -377,8 +377,8 @@ test('date anchors account for zoom and content coordinates and reject malformed
   }
 });
 
-test('all native settings switches retain a single glass host as state or motion changes', () => {
-  for (const slot of ['login', 'hidden', 'tray', 'insecure']) {
+test('all native switches retain a single glass host as state or motion changes', () => {
+  for (const slot of ['login', 'hidden', 'tray', 'insecure', 'compare']) {
     const harness = createMockObjcHarness({ enableMinimizeBridge: true });
     const api = createMacosGlassApi(harness.koffi);
     const { NATIVE_VIEW, PERIOD_GLASS, SWITCH } = harness.constants;
@@ -399,12 +399,12 @@ test('all native settings switches retain a single glass host as state or motion
 
 test('switch state and segmented choices are restricted to their own settings', () => {
   const slot = { x: 16, y: 32, width: 40, height: 22, label: 'Setting', checked: false };
-  for (const name of ['tray', 'login', 'hidden', 'insecure']) {
+  for (const name of ['tray', 'login', 'hidden', 'insecure', 'compare']) {
     assert.equal(validateToolbarSlot(name, slot), slot);
     assert.equal(validateToolbarSlot(name, { ...slot, checked: 'true' }), null);
     assert.equal(validateToolbarSlot(name, { ...slot, items: [] }), null);
   }
-  for (const [name, selected] of [['activity', 'year'], ['heatmap', 'cost'], ['sync', 'client']]) {
+  for (const [name, selected] of [['activity', 'year'], ['heatmap', 'cost'], ['sync', 'client'], ['columns', 'full']]) {
     const layout = { ...slot, width: 180, selected, items: [{ value: selected, title: 'Selected' }] };
     assert.equal(validateToolbarSlot(name, layout), layout);
     assert.equal(validateToolbarSlot('usage', layout), null);
