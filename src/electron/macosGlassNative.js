@@ -436,9 +436,8 @@ function createMacosGlassApi(koffi) {
           dispatch.actionHandlers.get(pointerKey(sender))?.();
         }, handlerPtrType);
         const addedAction = classAddMethod(obsCls, selector('jiranAction:'), koffi.address(dispatch.onAction), 'v@:@');
-        dispatch.onTracking = koffi.register((_self, cmd, notification) => {
-          const menu = sendPtr(notification, selObject);
-          dispatch.menuHandlers.get(pointerKey(menu))?.(cmd === selector('jiranMenuOpened:'));
+        dispatch.onTracking = koffi.register((observer, cmd) => {
+          dispatch.menuHandlers.get(pointerKey(observer))?.(cmd === selector('jiranMenuOpened:'));
         }, handlerPtrType);
         // NSMenuDidEndTracking arrives after the menu has disappeared.
         // Follow the first decrease of the menu window's public alphaValue.
@@ -538,7 +537,9 @@ function createMacosGlassApi(koffi) {
         // Give this menu its own observer lifetime, independent of the
         // window's minimize notifications.
         const observer = sendPtr(sendPtr(objcGetClass(OBSERVER_CLASS_NAME), selAlloc), selInit);
-        const key = pointerKey(menu);
+        // A popover has independent will-close and did-close observers.
+        // Key by registration so the former cannot replace the latter.
+        const key = pointerKey(observer);
         dispatch.menuHandlers.set(key, handler);
         for (const [name, method] of notifications) {
           const notification = sendPtrStr(nsStringClass, selStringWithUTF8String, name);
@@ -574,12 +575,32 @@ function createMacosGlassApi(koffi) {
   let observerBridge = null;
   let observerBridgeInitialized = false;
   let animateMenu;
+  let menuKit;
+  function loadMenuKit() {
+    if (menuKit !== undefined) return menuKit;
+    const path = require('node:path');
+    try {
+      const dir = require('electron').app.isPackaged
+        ? path.resolve(process.resourcesPath, '../Frameworks')
+        : path.resolve(__dirname, '../../build/native');
+      const lib = koffi.load(path.join(dir, 'JiranMenu.dylib'));
+      const ptr = 'uintptr_t';
+      menuKit = {
+        begin: lib.func('JiranBeginMenu', ptr, [ptr, 'int']),
+        attach: lib.func('JiranAttachMenu', ptr, [ptr, ptr, ptr]),
+        end: lib.func('JiranEndMenu', 'void', [ptr])
+      };
+    } catch (_) { menuKit = null; }
+    return menuKit;
+  }
   function beginMenuMotion(reduceMotion, source) {
-    if (reduceMotion || !liquidGlassClass) return;
+    if (!liquidGlassClass) return;
+    let session;
+    const kit = loadMenuKit();
     try {
       const workspace = sendPtr(objcGetClass('NSWorkspace'), selector('sharedWorkspace'));
-      if (sendBool(workspace, selector('accessibilityDisplayShouldReduceMotion'))
-        || sendBool(workspace, selector('accessibilityDisplayShouldReduceTransparency'))
+      const still = reduceMotion || sendBool(workspace, selector('accessibilityDisplayShouldReduceMotion'));
+      if (sendBool(workspace, selector('accessibilityDisplayShouldReduceTransparency'))
         || sendBool(workspace, selector('accessibilityDisplayShouldIncreaseContrast'))) return;
       animateMenu ??= createMenuMotion({
         NSPoint, optionalObjcFunc, selector, objcGetClass, sendPtr, sendPtrStr, sendVoidPtr,
@@ -588,8 +609,11 @@ function createMacosGlassApi(koffi) {
       });
       const anchor = animateMenu.anchor(source?.win ? nativeHandleValue(source.win) : source, source?.point);
       let restore;
+      if (still && !kit) return;
+      session = kit?.begin(source?.win ? 0 : sendPtr(source, selector('menu')), source?.count || 0);
+      const attach = session && ((glass, content) => kit.attach(session, glass, content));
       const stop = getObserverBridge()?.watchSurface(win => {
-        const result = animateMenu(win, anchor, source?.win ? null : source);
+        const result = animateMenu(win, anchor, source?.win ? null : source, attach, still);
         if (typeof result === 'function') restore = result;
         return result;
       });
@@ -597,8 +621,30 @@ function createMacosGlassApi(koffi) {
         stop?.();
         restore?.();
         restore = null;
+        if (session) kit.end(session);
+        session = null;
       };
-    } catch (_) { /* Leave tracking and presentation entirely to AppKit. */ }
+    } catch (_) {
+      if (session) kit.end(session);
+    }
+  }
+
+  function beginPopoverMotion(reduceMotion, root, content, anchor) {
+    if (reduceMotion || !liquidGlassClass) return null;
+    try {
+      const workspace = sendPtr(objcGetClass('NSWorkspace'), selector('sharedWorkspace'));
+      if (sendBool(workspace, selector('accessibilityDisplayShouldReduceMotion'))
+        || sendBool(workspace, selector('accessibilityDisplayShouldReduceTransparency'))
+        || sendBool(workspace, selector('accessibilityDisplayShouldIncreaseContrast'))) return null;
+      animateMenu ??= createMenuMotion({
+        NSPoint, optionalObjcFunc, selector, objcGetClass, sendPtr, sendPtrStr, sendVoidPtr,
+        sendBool, sendBoolPtr, sendUint64, sendVoidDouble, sendVoidBool, contentBounds,
+        sendDouble, sendVoid, sendVoidRect, watchFade: getObserverBridge()?.watchFade
+      });
+      return animateMenu.popover(root, content, anchor);
+    } catch (_) {
+      return null;
+    }
   }
 
   function getObserverBridge() {
@@ -764,6 +810,27 @@ function createMacosGlassApi(koffi) {
     }
     sendVoidPtr(control, selector('setAccessibilityLabel:'), title);
     sendVoidPtr(control, selector('setToolTip:'), title);
+    if (slot === 'filter' && liquidGlassClass) {
+      sendVoidBool(control, selector('setBordered:'), false);
+      const glass = sendPtrRect(sendPtr(liquidGlassClass, selAlloc), selInitWithFrame, frame);
+      const host = glass && sendPtrRect(sendPtr(objcGetClass('NSView'), selAlloc), selInitWithFrame,
+        { origin: { x: 0, y: 0 }, size: frame.size });
+      if (glass && host) {
+        sendPtr(host, selector('autorelease'));
+        sendVoidRect(control, selSetFrame,
+          { origin: { x: 6, y: 0 }, size: { width: Math.max(1, frame.size.width - 12), height: frame.size.height } });
+        sendVoidInt64(control, selector('setAutoresizingMask:'), 18);
+        sendVoidPtr(host, selector('addSubview:'), control);
+        sendVoidInt64(glass, selSetStyle, NS_GLASS_EFFECT_STYLE_REGULAR);
+        sendVoidDouble(glass, selSetCornerRadius, frame.size.height / 2);
+        if (responds(glass, selector('setEffectIsInteractive:'))) {
+          sendVoidBool(glass, selector('setEffectIsInteractive:'), true);
+        }
+        sendVoidPtr(glass, selector('setContentView:'), host);
+        sendVoidPtrInt64Ptr(content, selAddSubviewPositionedRelativeTo, glass, 1, 0);
+        return { view: glass, control, items: [], label, active };
+      }
+    }
     sendVoidRect(control, selSetFrame, frame);
     sendPtr(control, selector('retain'));
     sendVoidPtrInt64Ptr(content, selAddSubviewPositionedRelativeTo, control, 1, 0);
@@ -818,6 +885,16 @@ function createMacosGlassApi(koffi) {
           if (tracking === open) return;
           tracking = open;
           stopMotion?.();
+          if (!open) {
+            sendVoidBool(entry.control, selector('setHighlighted:'), false);
+            const cell = sendPtr(entry.control, selector('cell'));
+            if (cell) sendVoidBool(cell, selector('setHighlighted:'), false);
+            sendVoidBool(entry.control, selector('setNeedsDisplay:'), true);
+            const win = sendPtr(entry.control, selWindow);
+            if (win && sendPtr(win, selector('firstResponder')) === entry.control) {
+              sendBoolPtr(win, selector('makeFirstResponder:'), 0);
+            }
+          }
           stopMotion = open ? beginMenuMotion(entry.reduceMotion, entry.control) : null;
           onTracking(open);
         });
@@ -866,6 +943,12 @@ function createMacosGlassApi(koffi) {
       return true;
     }
     if (!segmented) {
+      if (view !== control) {
+        sendVoidDouble(view, selSetCornerRadius, height / 2);
+        if (responds(view, selector('setEffectIsInteractive:'))) {
+          sendVoidBool(view, selector('setEffectIsInteractive:'), interactive === true);
+        }
+      }
       bridge.actionHandlers.set(pointerKey(control), () => onSelect(null));
       return true;
     }
@@ -999,7 +1082,8 @@ function createMacosGlassApi(koffi) {
   function popoverHost() {
     host ??= require('./macosPopover').createPopoverHost({
       objcGetClass, selector, optionalObjcFunc, sendPtr, sendPtrStr, sendPtrRect, sendVoid, sendVoidPtr,
-      sendVoidInt64, sendVoidBool, sendVoidRect, sendBool, contentBounds, getObserverBridge, pointerKey, beginMenuMotion
+      sendVoidInt64, sendVoidBool, sendVoidRect, sendBool, contentBounds, getObserverBridge, pointerKey,
+      beginMenuMotion, beginPopoverMotion
     });
     return host;
   }

@@ -311,7 +311,9 @@ export function finishFluentRender(root, view) {
   // ancestor changes the fixed containing block for the life of the animation.
   if (changedView) {
     navigationAnimation?.cancel();
-    navigationAnimation = view === 'usage' ? null : enter(root, 'enter');
+    // Native Trends controls are positioned from the first layout. A
+    // translated ancestor leaves them displaced until the next measurement.
+    navigationAnimation = view === 'usage' || view === 'trends' ? null : enter(root, 'enter');
   }
   // A data update no longer replays an entrance. `render()` is already
   // write-gated on identical HTML, so by the time we get here the user did see a

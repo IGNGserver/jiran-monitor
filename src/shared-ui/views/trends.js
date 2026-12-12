@@ -417,12 +417,12 @@ function renderTrendBreakdownTable(daily, stackBy, metric) {
 export function renderTrends() {
   const deviceId = String(appState().prefs.deviceFilter || '').trim();
   const devices = appState().stats?.devices || [];
-  const historyLoading = Boolean(deviceId)
-    && appState().historyLoading
+  const history = historySource();
+  const historyLoading = appState().historyLoading
+    && !history
     && appState().historyLoadingDeviceId === deviceId;
   const historyError = appState().historyError
     && appState().historyErrorDeviceId === deviceId;
-  const history = historySource();
   const rangeLimit = appState().prefs.trendsRange === 'all' ? 0 : appState().prefs.trendsRange;
   const unfilteredRangeDaily = historyLoading || historyError ? [] : historyDaily(history, rangeLimit);
   const historyAnalysis = filterHistoryForAnalysis(history, appState().prefs, { custom: Boolean(appState().customPeriod) });
@@ -438,11 +438,13 @@ export function renderTrends() {
     cost: summary.cost + Number(day?.cost || 0),
     activeTime: summary.activeTime + Number(day?.activeTimeMs || 0)
   }), { tokens: 0, cost: 0, activeTime: 0 });
-  const trendSummary = hasHistory ? `<div class="usage-metric-strip trend-summary">
-    ${usageMetricCard(tr('home.activeDays'), formatNumber(daily.filter((day) => Number(day?.tokens || 0) > 0 || Number(day?.cost || 0) > 0).length))}
-    ${usageMetricCard(tr('stats.tokens'), formatNumber(rangeSummary.tokens))}
-    ${usageMetricCard(tr('stats.cost'), formatCost(rangeSummary.cost, appState().prefs.currency))}
-    ${usageMetricCard(tr('home.activeTime'), historyAnalysis.activeTimeAvailable ? formatDuration(rangeSummary.activeTime) : '—')}
+  // Reserve the same rows across a device switch without showing the old
+  // device's counters (or presenting missing values as zero).
+  const trendSummary = historyLoading || hasHistory ? `<div class="usage-metric-strip trend-summary">
+    ${usageMetricCard(tr('home.activeDays'), historyLoading ? '—' : formatNumber(daily.filter((day) => Number(day?.tokens || 0) > 0 || Number(day?.cost || 0) > 0).length))}
+    ${usageMetricCard(tr('stats.tokens'), historyLoading ? '—' : formatNumber(rangeSummary.tokens))}
+    ${usageMetricCard(tr('stats.cost'), historyLoading ? '—' : formatCost(rangeSummary.cost, appState().prefs.currency))}
+    ${usageMetricCard(tr('home.activeTime'), historyLoading ? '—' : historyAnalysis.activeTimeAvailable ? formatDuration(rangeSummary.activeTime) : '—')}
   </div>` : '';
   const selectedDevice = devices.find((device) => String(device.deviceId || '') === deviceId);
   const deviceOptions = [
@@ -457,7 +459,7 @@ export function renderTrends() {
       + '>' + escapeHtml(optionLabel) + '</fluent-option>').join('') + '</fluent-listbox>'
     + '</fluent-dropdown></label>';
   const historyContent = historyLoading
-    ? `<div class="history-load-status" role="status"><fluent-spinner size="small">${escapeHtml(tr('loading'))}</fluent-spinner><span>${escapeHtml(tr('loading'))}</span></div>`
+    ? `<div class="history-load-status trend-loading" role="status"><fluent-spinner size="small">${escapeHtml(tr('loading'))}</fluent-spinner><span>${escapeHtml(tr('loading'))}</span></div>`
     : historyError
       ? `<div class="history-load-status" role="alert"><span>${escapeHtml(tr('error.generic'))}</span><fluent-button appearance="transparent" type="button" data-retry-history>${escapeHtml(tr('actions.retry'))}</fluent-button></div>`
       : !historyAnalysis.available

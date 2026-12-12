@@ -19,7 +19,8 @@ function popoverAnchor(request, bounds, zoom, flipped, maxWidth) {
 // Date and filter share a single transient presentation per window.
 function createPopoverHost({
   objcGetClass, selector, optionalObjcFunc, sendPtr, sendPtrStr, sendPtrRect, sendVoid, sendVoidPtr,
-  sendVoidInt64, sendVoidBool, sendVoidRect, sendBool, contentBounds, getObserverBridge, pointerKey, beginMenuMotion
+  sendVoidInt64, sendVoidBool, sendVoidRect, sendBool, contentBounds, getObserverBridge, pointerKey,
+  beginMenuMotion, beginPopoverMotion
 }) {
   const ptr = 'uintptr_t';
   const sendObject = optionalObjcFunc('objc_msgSend', ptr, [ptr, ptr, ptr]);
@@ -65,11 +66,10 @@ function createPopoverHost({
     const handlers = [];
     const menuObservers = [];
     function trackMenu(menu, control) {
-      if (request.reduceMotion) return;
       let stop;
       const unwatch = bridge.watchTracking(menu, open => {
         stop?.();
-        stop = open ? beginMenuMotion(false, control) : null;
+        stop = open ? beginMenuMotion(request.reduceMotion, control) : null;
       });
       menuObservers.push(() => { unwatch(); stop?.(); });
     }
@@ -118,10 +118,13 @@ function createPopoverHost({
     const cancel = () => close('cancel');
     return new Promise(resolve => {
       let checkShown;
+      let motion;
       function finish() {
         if (finished) return;
         finished = true;
         clearTimeout(checkShown);
+        motion?.restore();
+        motion = null;
         if (active.get(win)?.cancel === cancel) active.delete(win);
         for (const event of ['hide', 'closed', 'resize']) win.removeListener(event, cancel);
         for (const key of handlers) {
@@ -132,6 +135,7 @@ function createPopoverHost({
         setImmediate(() => {
           for (const stop of menuObservers) stop();
           stopWatching();
+          stopClosing?.();
           sendVoid(popover, selector('release'));
         });
         resolve(result);
@@ -139,11 +143,18 @@ function createPopoverHost({
       // Once shown, a quick dismissal must never start the fallback editor
       // while AppKit is still animating the native window out.
       const stopWatching = bridge.watchTracking(popover, shown => {
-        if (shown) clearTimeout(checkShown);
-        else finish();
+        if (shown) {
+          clearTimeout(checkShown);
+          if (!motion && beginPopoverMotion) motion = beginPopoverMotion(request.reduceMotion, root, content, anchor);
+        } else {
+          finish();
+        }
       }, [
         ['NSPopoverWillShowNotification', 'jiranMenuOpened:'],
         ['NSPopoverDidCloseNotification', 'jiranMenuClosed:']
+      ]);
+      const stopClosing = bridge.watchTracking(popover, () => motion?.close(), [
+        ['NSPopoverWillCloseNotification', 'jiranMenuClosed:']
       ]);
       active.set(win, { cancel, getAnchor });
       for (const event of ['hide', 'closed', 'resize']) win.once(event, cancel);

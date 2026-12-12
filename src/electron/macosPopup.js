@@ -20,22 +20,34 @@ function showMacPopup(Menu, win, request, beginMenuMotion) {
       ...(selected >= 0 ? { type: 'checkbox', checked: index === selected } : {}),
       click: () => resolve(index)
     })));
-    if (beginMenuMotion) {
-      menu.once('menu-will-show', () => {
-        const point = {
-          x: position(Number.isFinite(request.anchorX) ? request.anchorX : x, width),
-          y: position(Number.isFinite(request.anchorY) ? request.anchorY : y, height)
-        };
-        const stop = beginMenuMotion(request.reduceMotion === true, { win, point });
-        if (stop) menu.once('menu-will-close', stop);
-      });
+    let stop;
+    function finishMotion() {
+      stop?.();
+      stop = null;
     }
-    menu.popup({
-      window: win, x: position(x, width), y: position(y, height),
-      ...(selected >= 0 ? { positioningItem: selected } : {}),
-      // Allow the action dispatched by AppKit on dismissal to run first.
-      callback: () => setImmediate(() => resolve(-1))
-    });
+    if (beginMenuMotion) {
+      const point = {
+        x: position(Number.isFinite(request.anchorX) ? request.anchorX : x, width),
+        y: position(Number.isFinite(request.anchorY) ? request.anchorY : y, height)
+      };
+      // AppKit can begin tracking before Electron emits menu-will-show.
+      stop = beginMenuMotion(request.reduceMotion === true, { win, point, count: items.length });
+      if (stop) menu.once('menu-will-close', finishMotion);
+    }
+    try {
+      menu.popup({
+        window: win, x: position(x, width), y: position(y, height),
+        ...(selected >= 0 ? { positioningItem: selected } : {}),
+        callback: () => {
+          finishMotion();
+          // Allow the action dispatched by AppKit on dismissal to run first.
+          setImmediate(() => resolve(-1));
+        }
+      });
+    } catch (error) {
+      finishMotion();
+      throw error;
+    }
   });
 }
 

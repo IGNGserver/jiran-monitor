@@ -44,12 +44,12 @@ test('unsupported menus fall back to the shared control', () => {
   }
 });
 
-test('menu motion observes the opening only while the system menu is showing', async () => {
+test('menu motion prepares before popup and stops once on menu close', async () => {
   const { EventEmitter } = require('node:events');
   const calls = [];
   const menu = new EventEmitter();
   menu.popup = options => {
-    assert.deepEqual(calls, []);
+    assert.deepEqual(calls, [true]);
     menu.emit('menu-will-show');
     menu.emit('menu-will-close');
     options.callback();

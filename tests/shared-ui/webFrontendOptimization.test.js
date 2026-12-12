@@ -317,6 +317,18 @@ test('usage view merges tabs + filter trigger, shows Cost as 2nd KPI, and sessio
   assert.doesNotMatch(sessionDetail, /data-select-session="dev1:claude:s1"/, 'no recursive open-session button inside detail view');
 });
 
+test('trends reserves all four metrics while the next device history loads', () => {
+  const { state } = setupContext();
+  state.prefs.deviceFilter = 'dev1';
+  state.historyDeviceId = '';
+  state.historyLoading = true;
+  state.historyLoadingDeviceId = 'dev1';
+  const html = renderTrends();
+  assert.match(html, /trend-loading/);
+  const summary = html.slice(html.indexOf('trend-summary'), html.indexOf('trend-loading'));
+  assert.equal((summary.match(/>—</g) || []).length, 4);
+});
+
 test('trends places toolbar above summary, assigns 8 distinct colors + neutral other, and supports series isolation', () => {
   const { state } = setupContext();
   const html = renderTrends();
