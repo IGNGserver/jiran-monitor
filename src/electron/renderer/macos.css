@@ -134,7 +134,8 @@ body.is-mac {
     gap: 10px;
     min-height: 0;
   }
-  & .mac-workspace .device-filter { gap: 10px; color: var(--muted); font-weight: 500; font-size: 13px; }
+  /* Leave room for the checkmark to the left of the native picker title. */
+  & .mac-workspace .device-filter { gap: 20px; color: var(--muted); font-weight: 500; font-size: 13px; }
   & .mac-workspace #deviceFilter {
     --borderRadiusMedium: var(--mac-inset);
     width: clamp(172px, 16vw, 222px);
@@ -172,7 +173,9 @@ body.is-mac {
       background: var(--bg-elevated);
       border: 1px solid var(--line);
       box-shadow: var(--mac-lift);
+      transition: opacity 100ms ease-out;
     }
+    &[data-native-menu-open]::before { opacity: 0; }
   }
   & .mac-workspace .main {
     grid-column: 1;
@@ -464,13 +467,18 @@ body.is-mac {
     box-shadow: none;
   }
   & fluent-dropdown[disabled] { opacity: .6; box-shadow: none; }
+  /* Shared fallback when a system menu can't be presented. */
   & fluent-listbox:popover-open, & .row-action-popover {
-    background: var(--bg-elevated);
-    padding: 5px;
+    background: color-mix(in srgb, var(--bg-elevated) 76%, transparent);
+    backdrop-filter: blur(24px) saturate(1.28);
+    padding: 6px;
     border: 1px solid var(--line);
-    border-radius: 13px;
-    box-shadow: 0 8px 26px #00000029;
+    border-radius: 17px;
+    box-shadow: inset 0 1px 0 #ffffff38, 0 8px 24px #00000020, 0 1px 4px #0000000d;
+    transform-origin: center top;
   }
+  & .row-action-popover { transform-origin: right top; }
+  & .row-action-menu.open-up .row-action-popover { transform-origin: right bottom; }
 
   /* Keep the focusable radio and tab nodes in place, including the non-native
      period fallback used while an overlay is above the reading surface. */
@@ -659,6 +667,16 @@ body.is-mac {
     border-image: linear-gradient(transparent, var(--mac-divider), transparent) 100% 0 0;
   }
 }
+@keyframes mac-menu-reveal {
+  from { opacity: 0; transform: scale(.68, .52); border-radius: 36px; }
+  65% { opacity: 1; transform: scale(1.012, 1.006); }
+  to { opacity: 1; transform: none; border-radius: 17px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="reduce"]) body.is-mac :is(fluent-listbox[popover]:popover-open, .row-action-menu[open] .row-action-popover) {
+    animation: mac-menu-reveal 280ms cubic-bezier(.25, .65, .32, 1);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   html:not([data-motion="full"]) body.is-mac fluent-switch::part(checked-indicator) { transition: none; }
 }
@@ -814,6 +832,7 @@ body.is-mac {
       box-shadow: none;
     }
   }
+  body.is-mac fluent-listbox:popover-open, body.is-mac .row-action-popover,
   body.is-mac #rangePopover .popover-card, body.is-mac #analysis-filter-panel[popover] {
     background: var(--bg-elevated);
     backdrop-filter: none;

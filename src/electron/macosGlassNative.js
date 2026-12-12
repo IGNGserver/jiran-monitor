@@ -527,7 +527,7 @@ function createMacosGlassApi(koffi) {
   let observerBridge = null;
   let observerBridgeInitialized = false;
   let animateMenu;
-  function beginMenuMotion(reduceMotion) {
+  function beginMenuMotion(reduceMotion, source) {
     if (reduceMotion || !liquidGlassClass) return;
     try {
       const workspace = sendPtr(objcGetClass('NSWorkspace'), selector('sharedWorkspace'));
@@ -536,9 +536,21 @@ function createMacosGlassApi(koffi) {
         || sendBool(workspace, selector('accessibilityDisplayShouldIncreaseContrast'))) return;
       animateMenu ??= createMenuMotion({
         NSPoint, optionalObjcFunc, selector, objcGetClass, sendPtr, sendPtrStr, sendVoidPtr,
-        sendBool, sendBoolPtr, sendUint64, sendVoidDouble, sendVoidBool, contentBounds
+        sendBool, sendBoolPtr, sendUint64, sendVoidDouble, sendVoidBool, contentBounds,
+        sendDouble, sendVoidInt64, sendVoid
       });
-      return getObserverBridge()?.watchSurface(animateMenu);
+      const anchor = animateMenu.anchor(source?.win ? nativeHandleValue(source.win) : source, source?.point);
+      let restore;
+      const stop = getObserverBridge()?.watchSurface(win => {
+        const result = animateMenu(win, anchor, source?.win ? null : source);
+        if (typeof result === 'function') restore = result;
+        return result;
+      });
+      return () => {
+        stop?.();
+        restore?.();
+        restore = null;
+      };
     } catch (_) { /* Leave tracking and presentation entirely to AppKit. */ }
   }
 
@@ -757,15 +769,16 @@ function createMacosGlassApi(koffi) {
         let tracking = false;
         let stopMotion;
         const unwatch = bridge.watchTracking(entry.menu, open => {
+          if (tracking === open) return;
           tracking = open;
-          if (open) stopMotion = beginMenuMotion(entry.reduceMotion);
+          if (open) stopMotion = beginMenuMotion(entry.reduceMotion, entry.control);
           else stopMotion?.();
-          onTracking(open);
+          onTracking(open, slot);
         });
         entry.stopTracking = () => {
           unwatch();
           stopMotion?.();
-          if (tracking) onTracking(false);
+          if (tracking) onTracking(false, slot);
         };
       }
       const state = minimizeStates.get(key);
@@ -795,7 +808,9 @@ function createMacosGlassApi(koffi) {
       return true;
     }
     if (entry.menu) {
-      sendVoidDouble(entry.menu, selector('setMinimumWidth:'), width);
+      // AppKit offsets the checkmark gutter to the left of a borderless
+      // picker. Allow the opposite edge to cover the disclosure arrows.
+      sendVoidDouble(entry.menu, selector('setMinimumWidth:'), width + 20);
       if (Number(sendUint64(control, selector('indexOfSelectedItem'))) !== index) {
         sendVoidInt64(control, selector('selectItemAtIndex:'), index);
       }

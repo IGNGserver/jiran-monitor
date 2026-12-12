@@ -70,9 +70,13 @@ export function installGlassToolbar(bridge, controlsAvailable) {
   // AppKit can end tracking just before sending the chosen item. Keep
   // deferred stats out of that gap, including when another menu opens.
   let menuRelease;
-  bridge.onDeviceMenuTracking(open => {
+  let trackingPicker;
+  bridge.onDeviceMenuTracking((open, slot) => {
     const app = document.getElementById('app');
     cancelAnimationFrame(menuRelease);
+    trackingPicker?.removeAttribute('data-native-menu-open');
+    trackingPicker = open && (slot === 'device' || Object.hasOwn(popups, slot)) ? popup(slot) : null;
+    trackingPicker?.setAttribute('data-native-menu-open', '');
     if (open) app.setAttribute('data-toolbar-menu-open', '');
     else menuRelease = requestAnimationFrame(() => {
       app.removeAttribute('data-toolbar-menu-open');

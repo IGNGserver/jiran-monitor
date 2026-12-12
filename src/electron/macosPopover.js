@@ -64,12 +64,12 @@ function createPopoverHost({
     sendVoidPtr(vc, selector('setView:'), root);
     const handlers = [];
     const menuObservers = [];
-    function trackMenu(menu) {
+    function trackMenu(menu, control) {
       if (request.reduceMotion) return;
       let stop;
       const unwatch = bridge.watchTracking(menu, open => {
-        if (open) stop = beginMenuMotion(false);
-        else stop?.();
+        stop?.();
+        stop = open ? beginMenuMotion(false, control) : null;
       });
       menuObservers.push(() => { unwatch(); stop?.(); });
     }

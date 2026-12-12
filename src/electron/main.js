@@ -4242,8 +4242,8 @@ app.whenReady().then(() => {
       || event.senderFrame !== win.webContents.mainFrame || effectiveWindowSurface() !== MACOS_GLASS_LIQUID) return [];
     return syncMacosToolbar(win, layouts, (slot, value) => {
       if (!win.isDestroyed()) win.webContents.send('window:toolbarAction', slot, value);
-    }, open => {
-      if (!win.isDestroyed()) win.webContents.send('window:deviceMenuTracking', open);
+    }, (open, slot) => {
+      if (!win.isDestroyed()) win.webContents.send('window:deviceMenuTracking', open, slot);
     });
   });
   ipcMain.handle('window:liquidGlassSidebar', (event, sidebar, refreshEnabled) => {

@@ -43,7 +43,7 @@ function createFilterPresenter({
       function picker(title, titles, rect, selected, choose) {
         const control = autorelease(sendPtrRect(alloc('NSPopUpButton'), selector('initWithFrame:'), rect));
         const menu = sendPtr(control, selector('menu'));
-        controls.trackMenu(menu);
+        controls.trackMenu(menu, control);
         const empty = string('');
         // addItemWithTitle: on NSPopUpButton silently merges duplicate names.
         for (const name of titles) {

@@ -22,7 +22,11 @@ function showMacPopup(Menu, win, request, beginMenuMotion) {
     })));
     if (beginMenuMotion) {
       menu.once('menu-will-show', () => {
-        const stop = beginMenuMotion(request.reduceMotion === true);
+        const point = {
+          x: position(Number.isFinite(request.anchorX) ? request.anchorX : x, width),
+          y: position(Number.isFinite(request.anchorY) ? request.anchorY : y, height)
+        };
+        const stop = beginMenuMotion(request.reduceMotion === true, { win, point });
         if (stop) menu.once('menu-will-close', stop);
       });
     }
