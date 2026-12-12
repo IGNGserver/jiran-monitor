@@ -370,6 +370,12 @@ export function limitAttentionLevel(card) {
   return 'warn';
 }
 
+// A successful probe can still report an almost exhausted quota. limitCards
+// computes lowestRemaining exclusively from windows with a percentage meter.
+export function quotaAttentionLevel(card) {
+  return limitRemainingTone(card?.lowestRemaining) === 'critical' ? 'critical' : limitAttentionLevel(card);
+}
+
 export function clampHomeLimitAccountCount(value, fallback = 3) {
   const n = Number(value);
   if (!Number.isFinite(n)) return Math.max(1, Math.min(12, Math.floor(Number(fallback)) || 3));
@@ -589,6 +595,17 @@ export function clientMeasurementFields(period, client) {
   };
 }
 
+// The denominator is the selected tool's entire token count, including usage
+// without a model attribution and rows beyond the visible list limit.
+export function modelsForTool(period, tool) {
+  return mapRows(period?.clientModels?.[tool.key], period?.clientModelCosts?.[tool.key], {
+    colorFor: modelColor
+  }).map((model) => ({
+    ...model,
+    percent: tool.value > 0 ? (model.value / tool.value) * 100 : null
+  }));
+}
+
 export function deviceBreakdownRows(device, periodKey = 'today') {
   const period = device?.periods?.[periodKey] || {};
   const totalTokens = Math.max(0, Number(period.totalTokens || 0));
@@ -597,15 +614,9 @@ export function deviceBreakdownRows(device, periodKey = 'today') {
     labelFor: clientLabel,
     colorFor: clientColor
   }).map((row) => {
-    const modelMap = period.clientModels?.[row.key] || {};
-    const modelCostMap = period.clientModelCosts?.[row.key] || {};
-    const models = mapRows(modelMap, modelCostMap, {
-      labelFor: (id) => id,
-      colorFor: modelColor
-    }).map((model) => ({
+    const models = modelsForTool(period, row).map((model) => ({
       ...model,
-      metrics: tokenMetricsForRow(period, 'model', model.key, model.value),
-      percent: row.value > 0 ? (model.value / row.value) * 100 : 0
+      metrics: tokenMetricsForRow(period, 'model', model.key, model.value)
     }));
     return {
       ...row,
@@ -882,9 +893,9 @@ export function limitCards(stats, locale = 'en') {
       updatedAt: provider.updatedAt || '',
       color: clientColor(id),
       windows,
-      lowestRemaining: lowest ?? 100
+      lowestRemaining: lowest ?? null
     };
-  }).sort((a, b) => a.lowestRemaining - b.lowestRemaining || a.name.localeCompare(b.name));
+  }).sort((a, b) => (a.lowestRemaining ?? 100) - (b.lowestRemaining ?? 100) || a.name.localeCompare(b.name));
 }
 
 export function historyDaily(history, range = 30) {

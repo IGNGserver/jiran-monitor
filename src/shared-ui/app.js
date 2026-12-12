@@ -69,7 +69,6 @@ import {
 } from './views/settingsDesktop.js';
 import { managementSections, normalizeManagementSection, renderSettingsPage } from './views/settings.js';
 import { submitTransfer } from './views/transfer.js';
-import { usageMetricCard } from './views/rows.js';
 import {
   renderTrends,
   renderCompletenessNotice,
@@ -79,7 +78,6 @@ import {
   configureRates,
   formatCompact,
   formatCost,
-  formatCredits,
   formatNumber,
   toDatetimeLocalValue
 } from './core/format.js';
@@ -122,6 +120,7 @@ const UI_ICON_PATHS = Object.freeze({
   moreHorizontal: '<circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/><circle cx="5" cy="12" r="1.5"/>',
   copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
   filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
+  search: '<circle cx="10" cy="10" r="7"/><path d="m15.2 15.2 5.8 5.8"/>',
   compare: '<rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/>',
   columns: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/>',
@@ -338,6 +337,7 @@ const els = {
   pwaDismissBtn: document.getElementById('pwaDismissBtn'),
   pageTitle: document.getElementById('pageTitle'),
   pageMeta: document.getElementById('pageMeta'),
+  desktopScopeMeta: document.getElementById('desktopScopeMeta'),
   periodTabs: document.getElementById('periodTabs'),
   customRangeBtn: document.getElementById('customRangeBtn'),
   refreshBtn: document.getElementById('refreshBtn'),
@@ -472,6 +472,7 @@ const state = {
   oauthLoading: false,
   limitProvider: '',
   analysisFilterOpen: false,
+  anchoredFilters: document.body.classList.contains('is-mac'),
   modelCompareMode: false,
   modelCompareDrawerOpen: false,
   modelShowAllColumns: false,
@@ -969,14 +970,24 @@ function refreshPwaUi() {
   }
 }
 
+let rangeSubmission = 0;
+
 function openRange(open) {
   const nextOpen = Boolean(open);
   const wasOpen = !els.rangePopover.classList.contains('hidden');
-  if (nextOpen && !wasOpen) state.overlayFocus.range = document.activeElement;
+  if (nextOpen !== wasOpen) {
+    rangeSubmission++;
+    els.rangeApply.disabled = false;
+  }
+  if (nextOpen && !wasOpen) {
+    els.content.querySelector('#analysis-filter-panel:popover-open')?.hidePopover();
+    state.overlayFocus.range = document.body.classList.contains('is-mac') ? els.customRangeBtn : document.activeElement;
+  }
   els.rangePopover.classList.toggle('hidden', !nextOpen);
   els.rangePopover.setAttribute('aria-hidden', nextOpen ? 'false' : 'true');
   els.customRangeBtn?.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
   if (nextOpen) {
+    els.rangeClose.setAttribute('aria-label', tr('actions.close'));
     const now = new Date();
     const start = state.customRange?.from
       ? new Date(state.customRange.from)
@@ -1042,6 +1053,10 @@ function renderChrome() {
   els.deviceFilter?.closest('.device-filter')?.classList.toggle('hidden', !scoped);
   els.periodTabs?.classList.toggle('hidden', !scoped);
   els.customRangeBtn?.classList.toggle('hidden', !scoped || !presetRangesEnabled());
+  if (els.customRangeBtn && els.customRangeBtn.title !== tr('range.title')) {
+    els.customRangeBtn.title = tr('range.title');
+    els.customRangeBtn.setAttribute('aria-label', tr('range.title'));
+  }
 
   // Only a hand-picked range falls back to the transient "custom" chip; a preset is
   // selected because the user selected it, so `prefs.period` is the truth either way.
@@ -1091,6 +1106,7 @@ function renderChrome() {
   const scopeMeta = [periodLabel, deviceScope, dataAsOf].filter(Boolean).join(' · ');
   const desc = viewDescription();
   const kicker = viewKicker();
+  if (els.desktopScopeMeta) els.desktopScopeMeta.textContent = scopeMeta;
   els.pageMeta.textContent = [scoped ? '' : kicker, desc, scopeMeta].filter(Boolean).join(' · ');
   if (els.deviceFilter) {
     const current = state.prefs.deviceFilter || '';
@@ -1193,18 +1209,6 @@ function rowHtml(row, { showIcon = false, sub } = {}) {
 
 function emptyHtml(key) {
   return `<div class="empty-card">${tr(key)}</div>`;
-}
-
-function panel(title, body, meta = '', action = '') {
-  return `
-    <section class="panel">
-      <div class="panel-head">
-        <h2 class="panel-title">${escapeHtml(title)}</h2>
-        ${action || (meta ? `<div class="panel-meta tiny">${escapeHtml(meta)}</div>` : '')}
-      </div>
-      ${body}
-    </section>
-  `;
 }
 
 function escapeHtml(value) {
@@ -1537,6 +1541,7 @@ function captureRenderState() {
   return {
     active: describeActiveElement(active),
     openDetails,
+    filterView: els.content.querySelector('#analysis-filter-panel:popover-open') ? lastRenderedView : null,
     openDropdowns: openDropdowns.map((entry) => entry.identity),
     scrollRegions: captureScrollRegions(),
     scrollY: pageScrollTop,
@@ -1577,6 +1582,13 @@ function restoreRenderState(snapshot) {
   // not use the generic `setFluentDropdownValue` path.
   // Reopening is best-effort: a dropdown whose options vanished with the frame is
   // simply not restored.
+  if (snapshot?.filterView && snapshot.filterView === state.prefs.view) {
+    const panel = els.content.querySelector('#analysis-filter-panel[popover]');
+    if (panel) {
+      panel.dataset.resumed = '';
+      panel.showPopover({ source: els.content.querySelector('[data-analysis-toggle]') });
+    }
+  }
   for (const identity of snapshot?.openDropdowns || []) {
     const dropdown = findByIdentity(identity);
     const listbox = dropdown?.listbox;
@@ -1681,35 +1693,6 @@ function segButtons(options, current, groupName) {
       <span id="${id}-label">${escapeHtml(label)}</span>
     </label>`;
   }).join('');
-}
-
-function shareBarHtml(rows, { clientIcons = true } = {}) {
-  if (!rows.length) return emptyHtml('empty.usage');
-  // `credits` is only ever attached to client rows, so model and project rows
-  // passed through here render unchanged. Provenance is not rendered as a
-  // marker on any row; the tool detail panel carries the explanation.
-  return `<div class="stack">${rows.map((row) => {
-    const credits = formatCredits(row.credits);
-    return `
-    <div class="share-row">
-      <div class="row">
-        <div class="row-main">
-          ${clientIcons && (row.client || row.key)
-            ? `<img class="client-icon" src="${clientIconPath(row.client || row.key)}" alt="" />`
-            : `<span class="swatch" style="background:${row.color}"></span>`}
-          <div class="row-copy">
-            <div class="row-name">${escapeHtml(row.name)}</div>
-            <div class="row-sub">${Math.round(row.percent || 0)}%${credits ? escapeHtml(` · ${credits} ${tr('stats.credits')}`) : ''}</div>
-          </div>
-        </div>
-        <div class="row-metrics">
-          <div class="row-value">${escapeHtml(formatNumber(row.value))}</div>
-          <div class="row-cost">${escapeHtml(formatCost(row.cost, state.prefs.currency))}</div>
-        </div>
-      </div>
-      <div class="share-meter"><span style="width:${Math.max(0, Math.min(100, row.percent || 0))}%; background:${row.color}"></span></div>
-    </div>
-  `;}).join('')}</div>`;
 }
 
 function loadingHtml() {
@@ -1928,7 +1911,7 @@ function renderSubscriptions() {
           <div class="row-copy"><div class="row-name">${escapeHtml(record.provider || tr('subscriptions.untitled'))}</div><div class="row-sub">${escapeHtml(detail || tr('subscriptions.noDetails'))}</div></div>
         </div>
         <div class="row-metrics"><div class="row-value">${escapeHtml(formatSubscriptionMoney(recordAmount, record.currency))}</div><div class="row-cost">${escapeHtml(record.currency || 'USD')}</div></div>
-        ${canManage ? `<details class="row-action-menu"><summary aria-label="${escapeHtml(tr('actions.more'))}" data-management-focus="subscription-${escapeHtml(record.id)}">${uiIcon('moreHorizontal')}</summary><div class="row-action-popover"><fluent-button appearance="transparent" type="button" data-subscription-edit="${escapeHtml(record.id)}">${tr('actions.edit')}</fluent-button><fluent-button appearance="transparent" type="button" class="danger-btn" data-subscription-delete="${escapeHtml(record.id)}">${tr('actions.delete')}</fluent-button></div></details>` : ''}
+        ${canManage ? `<details class="row-action-menu"><summary aria-haspopup="menu" aria-label="${escapeHtml(tr('actions.more'))}" data-management-focus="subscription-${escapeHtml(record.id)}">${uiIcon('moreHorizontal')}</summary><div class="row-action-popover"><fluent-button appearance="transparent" type="button" data-subscription-edit="${escapeHtml(record.id)}">${tr('actions.edit')}</fluent-button><fluent-button appearance="transparent" type="button" class="danger-btn" data-subscription-delete="${escapeHtml(record.id)}">${tr('actions.delete')}</fluent-button></div></details>` : ''}
       </article>`;
     }).join('')}</div>`
     : emptyHtml('subscriptions.empty');
@@ -1981,7 +1964,7 @@ function renderPricing() {
           <span class="pricing-value" role="cell" data-label="${escapeHtml(tr('pricing.output'))}">${formatPrice(entry.outputPricePerMillion)}</span>
           <span class="pricing-value" role="cell" data-label="${escapeHtml(tr('pricing.cacheRead'))}">${formatPrice(entry.cacheReadPricePerMillion)}</span>
           <span class="pricing-value" role="cell" data-label="${escapeHtml(tr('pricing.cacheWrite'))}">${formatPrice(entry.cacheWritePricePerMillion)}</span>
-          <details class="row-action-menu" role="cell"><summary aria-label="${escapeHtml(tr('actions.more'))}" data-management-focus="pricing-${escapeHtml(entry.model)}">${uiIcon('moreHorizontal')}</summary><div class="row-action-popover"><fluent-button appearance="transparent" type="button" data-pricing-edit="${escapeHtml(entry.model)}">${tr('actions.edit')}</fluent-button><fluent-button appearance="transparent" type="button" data-pricing-upstream="${escapeHtml(entry.model)}">${tr('pricing.fetch')}</fluent-button></div></details>
+          <details class="row-action-menu" role="cell"><summary aria-haspopup="menu" aria-label="${escapeHtml(tr('actions.more'))}" data-management-focus="pricing-${escapeHtml(entry.model)}">${uiIcon('moreHorizontal')}</summary><div class="row-action-popover"><fluent-button appearance="transparent" type="button" data-pricing-edit="${escapeHtml(entry.model)}">${tr('actions.edit')}</fluent-button><fluent-button appearance="transparent" type="button" data-pricing-upstream="${escapeHtml(entry.model)}">${tr('pricing.fetch')}</fluent-button></div></details>
         </div>`).join('')}
       </div>`
     : emptyHtml('pricing.empty');
@@ -2179,8 +2162,11 @@ function queueDeferredRender() {
  */
 function hasOpenTransientInteraction() {
   if (state?.searchComposing) return true;
+  if (els.app?.hasAttribute?.('data-popup-open') || els.app?.hasAttribute?.('data-toolbar-menu-open')
+    || els.app?.hasAttribute?.('data-filter-open')) return true;
   const content = els?.content;
   if (!content?.querySelector) return false;
+  if (content.querySelector('#analysis-filter-panel:popover-open')) return true;
   if (content.querySelector('fluent-dropdown fluent-listbox:popover-open')) return true;
   if (content.querySelector('.management-drawer:not(.hidden)')) return true;
   // Only the scope the focused control belongs to counts: a draft abandoned by
@@ -3554,6 +3540,8 @@ async function applyCustomRange() {
     els.rangeError.classList.remove('hidden');
     return;
   }
+  const attempt = ++rangeSubmission;
+  els.rangeApply.disabled = true;
   try {
     const payload = await requestUsageRange({
       from,
@@ -3566,6 +3554,7 @@ async function applyCustomRange() {
       startHour: from.getHours(),
       endHour: to.getHours()
     });
+    if (attempt !== rangeSubmission || fromValue !== els.rangeFrom.value || toValue !== els.rangeTo.value) return;
     state.customRange = {
       kind: 'custom', from: from.toISOString(), to: to.toISOString(),
       startDate: localDayKey(from), endDate: localDayKey(new Date(to.getTime() - 1)),
@@ -3575,8 +3564,11 @@ async function applyCustomRange() {
     openRange(false);
     render();
   } catch {
+    if (attempt !== rangeSubmission) return;
     els.rangeError.textContent = tr('range.failed');
     els.rangeError.classList.remove('hidden');
+  } finally {
+    if (attempt === rangeSubmission) els.rangeApply.disabled = false;
   }
 }
 
@@ -3711,7 +3703,16 @@ function switchView(viewId, { updateHistory = true, replace = false, tab = '', s
     });
   }
   openNav(false);
-  if (changed) animateNavigation(els.content);
+  if (changed) {
+    // The tooltip lives outside #content, so replacing a hovered chart
+    // during navigation can remove its target without a pointerleave.
+    document.getElementById('chartTip')?.classList.add('hidden');
+    // A newly selected destination starts at its heading. Background renders
+    // still preserve the current scroll position in restoreRenderState.
+    const scroller = document.querySelector('.main');
+    if (scroller) scroller.scrollTop = 0;
+    animateNavigation(els.content);
+  }
   if (validView === 'settings' && managementSection === 'consumption' && managementTab === 'subscriptions') void loadSubscriptions().then(() => render({ quiet: true }));
   if (validView === 'settings' && managementSection === 'consumption' && managementTab === 'pricing') void loadPricing().then(() => render({ quiet: true }));
   if (validView === 'settings' && managementSection === 'accounts') void loadAccounts().then(() => render({ quiet: true }));
@@ -3908,6 +3909,7 @@ function bindEvents() {
     }
     const analysisToggle = event.target.closest('[data-analysis-toggle]');
     if (analysisToggle) {
+      if (analysisToggle.hasAttribute('popovertarget')) return;
       state.analysisFilterOpen = !state.analysisFilterOpen;
       render();
       return;
@@ -3929,6 +3931,7 @@ function bindEvents() {
     }
     const saveAnalysis = event.target.closest('[data-save-analysis-view]');
     if (saveAnalysis) {
+      els.content.querySelector('#analysis-filter-panel:popover-open')?.hidePopover();
       void saveCurrentAnalysisView().catch((error) => showToast(error?.message || tr('error.generic')));
       return;
     }
@@ -3940,6 +3943,16 @@ function bindEvents() {
     const deleteSavedView = event.target.closest('[data-delete-saved-view]');
     if (deleteSavedView) {
       deleteSavedAnalysisView(deleteSavedView.dataset.deleteSavedView || '');
+      return;
+    }
+    const suggestion = event.target.closest('[data-model-suggestion]');
+    if (suggestion) {
+      const input = els.content.querySelector('[data-model-search]');
+      if (!input) return;
+      const model = suggestion.dataset.modelSuggestion;
+      input.value = input.value === model ? '' : model;
+      applyUsageSearchInput(input, { immediate: true });
+      els.content.querySelector('[data-model-search]')?.focus({ preventScroll: true });
       return;
     }
     const toggleCompareMode = event.target.closest('[data-toggle-compare-mode]');
@@ -4720,6 +4733,7 @@ function bindEvents() {
   window.addEventListener('keydown', (event) => {
     if (trapOverlayFocus(event)) return;
     if (event.key === 'Escape') {
+      if (els.content.querySelector('#analysis-filter-panel:popover-open')) return;
       if (!els.rangePopover.classList.contains('hidden')) {
         event.preventDefault();
         openRange(false);
@@ -5108,7 +5122,6 @@ async function init() {
     // Helpers the extracted views use; installing them here rather than
     // re-exporting keeps the call sites unchanged.
     emptyHtml,
-    panel,
     segButtons,
     formatDuration,
     trendValue,
@@ -5117,14 +5130,12 @@ async function init() {
     activePeriod,
     uiIcon,
     toolRows,
-    shareBarHtml,
     rowHtml,
     loadingHtml,
     managementError,
     renderCompletenessNotice,
     renderHistoryScopeNotice,
-    renderTokenMix,
-    usageMetricCard
+    renderTokenMix
   }, { requiredHelpers: VIEW_HELPER_NAMES });
   const loadedPrefs = await loadPrefs();
   if (loadedPrefs && typeof loadedPrefs === 'object') {

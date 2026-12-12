@@ -2,15 +2,19 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const { rangeAnchor, isRangeReturn } = require('../../src/electron/macosRange');
 
 const {
   createMacosGlassApi,
+  validateToolbarSlot,
   applyMacosGlass,
   clearMacosGlass,
   syncMacosMinimizeBacking,
   restoreMacosMinimizeBacking,
   clearMacosMinimizeBacking
 } = require('../../src/electron/macosGlassNative');
+
+const SIDEBAR = { x: 8, y: 10, width: 224, height: 352, radius: 20 };
 
 function createMockObjcHarness(options = {}) {
   const NATIVE_VIEW = 0x1001n;
@@ -36,6 +40,16 @@ function createMockObjcHarness(options = {}) {
   const OBSERVER_ALLOC = 0x9007n;
   const OBSERVER_INSTANCE = 0x9008n;
 
+  const REFRESH_BUTTON = 0x9101n;
+  const SWITCH_CLASS = 0x9301n;
+  const SWITCH = 0x9302n;
+  const SEGMENTS_CLASS = 0x9201n;
+  const SEGMENTS = 0x9202n;
+  const PERIOD_GLASS = 0x9203n;
+  let selectedSegment = -1;
+  const ACCESSORY = 0x9102n;
+  const ACCESSORY_CLASS = 0x9103n;
+  const refreshBounds = { origin: { x: 0, y: 0 }, size: { width: 80, height: 30 } };
   const selectorsByName = new Map();
   const namesBySelector = new Map();
   let nextSelector = 100n;
@@ -97,6 +111,10 @@ function createMockObjcHarness(options = {}) {
             if (!enableMinimizeBridge) return 0n;
             if (name === 'NSView') return NSVIEW_CLASS;
             if (name === 'NSVisualEffectView') return VEV_CLASS;
+            if (name === 'NSImage' || name === 'NSButton') return 0x9110n;
+            if (name === 'NSSwitch') return SWITCH_CLASS;
+            if (name === 'NSSegmentedControl') return SEGMENTS_CLASS;
+            if (name === 'NSTitlebarAccessoryViewController') return ACCESSORY_CLASS;
             if (name === 'NSString') return NSSTRING_CLASS;
             if (name === 'NSObject') return NSOBJECT_CLASS;
             if (name === 'NSNotificationCenter') return CENTER_CLASS;
@@ -126,6 +144,7 @@ function createMockObjcHarness(options = {}) {
           return (outRect, recv, sel) => {
             const name = namesBySelector.get(sel);
             calls.push([name, recv]);
+            if (name === 'bounds' && recv === REFRESH_BUTTON) Object.assign(outRect, refreshBounds);
             if (name === 'bounds' && recv === CONTENT_VIEW) {
               outRect.origin = { x: 0, y: 0 };
               outRect.size = { width: 1120, height: 740 };
@@ -136,20 +155,32 @@ function createMockObjcHarness(options = {}) {
           const isStructReturn = typeof retType === 'object' && retType?.kind === 'struct';
           return (recv, sel, ...args) => {
             const name = namesBySelector.get(sel);
-            const allowDestroyed = new Set([GLASS_VIEW, BACKING_VIEW, DEFAULT_CENTER]);
+            const allowDestroyed = new Set([GLASS_VIEW, PERIOD_GLASS, BACKING_VIEW, DEFAULT_CENTER]);
             assert.ok(!destroyed || allowDestroyed.has(recv), `destroyed window/view dereferenced via ${name}`);
             calls.push([name, recv, ...args]);
 
+            if (isStructReturn && name === 'bounds' && recv === REFRESH_BUTTON) return refreshBounds;
+            if (name === 'imageWithSystemSymbolName:accessibilityDescription:') return 0x9120n;
+            if (name === 'buttonWithImage:target:action:') return REFRESH_BUTTON;
+            if (name === 'alloc' && recv === SWITCH_CLASS) return SWITCH;
+            if (name === 'initWithFrame:' && recv === SWITCH) return SWITCH;
+            if (name === 'alloc' && recv === SEGMENTS_CLASS) return SEGMENTS;
+            if (name === 'init' && recv === SEGMENTS) return SEGMENTS;
+            if (name === 'setSelectedSegment:' && recv === SEGMENTS) selectedSegment = args[0];
+            if (name === 'selectedSegment' && recv === SEGMENTS) return selectedSegment;
+            if (name === 'alloc' && recv === ACCESSORY_CLASS) return ACCESSORY;
+            if (name === 'init' && recv === ACCESSORY) return ACCESSORY;
             if (isStructReturn && name === 'bounds' && recv === CONTENT_VIEW) {
               return { origin: { x: 0, y: 0 }, size: { width: 1120, height: 740 } };
             }
             if (name === 'window' && recv === NATIVE_VIEW) return NATIVE_WINDOW;
             if (name === 'contentView' && recv === NATIVE_WINDOW) return CONTENT_VIEW;
+            if (name === 'isFlipped' && recv === CONTENT_VIEW) return options.flipped === true;
             if (name === 'vibrantView' && recv === NATIVE_WINDOW) return hasVibrantView ? VIBRANT_VIEW : 0n;
             if (name === 'subviews' && recv === CONTENT_VIEW) return 0x3100n;
             if (name === 'count' && recv === 0x3100n) return 0n;
             if (name === 'alloc' && recv === GLASS_CLASS) return GLASS_ALLOC;
-            if (name === 'initWithFrame:' && recv === GLASS_ALLOC) return GLASS_VIEW;
+            if (name === 'initWithFrame:' && recv === GLASS_ALLOC) return glassSuperview ? PERIOD_GLASS : GLASS_VIEW;
             if (name === 'alloc' && recv === NSVIEW_CLASS) { backingAllocCount += 1; return BACKING_ALLOC; }
             if (name === 'initWithFrame:' && recv === BACKING_ALLOC) return BACKING_VIEW;
             if (name === 'alloc' && recv === OBSERVER_CLASS) return OBSERVER_ALLOC;
@@ -212,6 +243,9 @@ function createMockObjcHarness(options = {}) {
               if (targetSel === '_cornerRadius') return hasPrivateCornerRadius;
               return [
                 'setStyle:',
+                'setBorderShape:',
+                'setRole:',
+                'setEffectIsInteractive:',
                 'setCornerRadius:',
                 'setMasksToBounds:',
                 'setOpaque:',
@@ -272,6 +306,8 @@ function createMockObjcHarness(options = {}) {
       NATIVE_WINDOW,
       CONTENT_VIEW,
       GLASS_VIEW,
+      PERIOD_GLASS,
+      SWITCH, SEGMENTS,
       BACKING_VIEW,
       BACKING_LAYER,
       VIBRANT_VIEW,
@@ -289,19 +325,152 @@ function createMockObjcHarness(options = {}) {
       cgColors
     }),
     setVibrantView: (active) => { hasVibrantView = Boolean(active); },
+    pressRefresh: () => methodImps.get('jiranAction:')(OBSERVER_INSTANCE, 0n, REFRESH_BUTTON),
+    selectSegment(index) {
+      selectedSegment = index;
+      methodImps.get('jiranAction:')(OBSERVER_INSTANCE, 0n, SEGMENTS);
+    },
     postWindowNotification,
     getGlassSuperview: () => glassSuperview,
     makeWindow
   };
 }
 
-test('liquid glass bridge configures regular style, transparent window backing, nil relativeTo, and window corner radius', () => {
-  const harness = createMockObjcHarness({ windowCornerRadius: 16 });
+test('only unmodified Return and keypad Enter submit the native range editor', () => {
+  assert.equal(isRangeReturn(36, 0), true);
+  assert.equal(isRangeReturn(76, 1 << 21), true);
+  for (const key of [48, 53, 123, 124, 125, 126]) assert.equal(isRangeReturn(key, 0), false);
+  for (const bit of [17, 18, 19, 20]) assert.equal(isRangeReturn(36, 1 << bit), false);
+});
+
+test('chart and sync pane selectors use the same glass tabs as the reporting period', () => {
+  for (const [slot, values] of Object.entries({ periods: ['today', 'month'], activity: ['all', 'year'], heatmap: ['tokens', 'cost'], sync: ['local', 'client'] })) {
+    const harness = createMockObjcHarness({ enableMinimizeBridge: true });
+    const api = createMacosGlassApi(harness.koffi);
+    const { NATIVE_VIEW, PERIOD_GLASS, SEGMENTS } = harness.constants;
+    api.apply(NATIVE_VIEW, 'liquid-glass', { sidebar: SIDEBAR });
+    const layout = { x: 330, y: 212, width: 155, height: 38, label: slot, selected: values[0],
+      interactive: true, items: values.map(value => ({ value, title: value })) };
+    const selected = [];
+    assert.ok(api.syncToolbarControl(NATIVE_VIEW, slot, layout, 1, value => selected.push(value)));
+    const last = name => harness.calls.filter(([method]) => method === name).at(-1);
+    assert.deepEqual(last('setControlSize:'), ['setControlSize:', SEGMENTS, 4]);
+    assert.deepEqual(last('setCornerRadius:'), ['setCornerRadius:', PERIOD_GLASS, 19]);
+    assert.deepEqual(last('setRole:'), ['setRole:', SEGMENTS, 1]);
+    assert.deepEqual(last('setContentView:'), ['setContentView:', PERIOD_GLASS, SEGMENTS]);
+    harness.selectSegment(1);
+    assert.deepEqual(selected, [values[1]]);
+    assert.ok(api.syncToolbarControl(NATIVE_VIEW, slot, { ...layout, selected: values[1] }, 1, () => {}));
+    assert.equal(harness.calls.filter(([method]) => method === 'setContentView:').length, 1);
+    api.syncToolbarControl(NATIVE_VIEW, slot, null, 1, () => {});
+  }
+});
+
+test('date anchors account for zoom and content coordinates and reject malformed requests', () => {
+  const bounds = { origin: { x: 3, y: 2 }, size: { width: 720, height: 500 } };
+  const request = { from: 0, to: 60000, locale: 'zh-CN', x: 420, y: 20, width: 36, height: 36 };
+  assert.deepEqual(rangeAnchor(request, bounds, 1.5, false),
+    { origin: { x: 633, y: 418 }, size: { width: 54, height: 54 } });
+  assert.equal(rangeAnchor(request, bounds, 1.5, true).origin.y, 32);
+  for (const patch of [{ x: 500 }, { y: -1 }, { locale: 'unknown' }, { width: 0 }, { to: NaN }, { from: 1e18 }]) {
+    assert.equal(rangeAnchor({ ...request, ...patch }, bounds, 1.5, false), null);
+  }
+});
+
+test('all native settings switches retain a single glass host as state or motion changes', () => {
+  for (const slot of ['login', 'hidden', 'tray', 'insecure']) {
+    const harness = createMockObjcHarness({ enableMinimizeBridge: true });
+    const api = createMacosGlassApi(harness.koffi);
+    const { NATIVE_VIEW, PERIOD_GLASS, SWITCH } = harness.constants;
+    api.apply(NATIVE_VIEW, 'liquid-glass', { sidebar: SIDEBAR });
+    const layout = { x: 640, y: 110, width: 40, height: 22, label: slot, checked: true, interactive: true };
+    const calls = method => harness.calls.filter(([name]) => name === method);
+    assert.ok(api.syncToolbarControl(NATIVE_VIEW, slot, layout, 1, () => {}));
+    assert.deepEqual(calls('setContentView:').at(-1), ['setContentView:', PERIOD_GLASS, SWITCH]);
+    assert.deepEqual(calls('setCornerRadius:').at(-1), ['setCornerRadius:', PERIOD_GLASS, 11]);
+    assert.deepEqual(calls('setState:').at(-1), ['setState:', SWITCH, 1]);
+    assert.deepEqual(calls('setEffectIsInteractive:').at(-1), ['setEffectIsInteractive:', PERIOD_GLASS, true]);
+    api.syncToolbarControl(NATIVE_VIEW, slot, { ...layout, checked: false, interactive: false }, 1, () => {});
+    assert.equal(calls('setContentView:').length, 1);
+    assert.deepEqual(calls('setEffectIsInteractive:').at(-1), ['setEffectIsInteractive:', PERIOD_GLASS, false]);
+    api.syncToolbarControl(NATIVE_VIEW, slot, null, 1, () => {});
+  }
+});
+
+test('switch state and segmented choices are restricted to their own settings', () => {
+  const slot = { x: 16, y: 32, width: 40, height: 22, label: 'Setting', checked: false };
+  for (const name of ['tray', 'login', 'hidden', 'insecure']) {
+    assert.equal(validateToolbarSlot(name, slot), slot);
+    assert.equal(validateToolbarSlot(name, { ...slot, checked: 'true' }), null);
+    assert.equal(validateToolbarSlot(name, { ...slot, items: [] }), null);
+  }
+  for (const [name, selected] of [['activity', 'year'], ['heatmap', 'cost'], ['sync', 'client']]) {
+    const layout = { ...slot, width: 180, selected, items: [{ value: selected, title: 'Selected' }] };
+    assert.equal(validateToolbarSlot(name, layout), layout);
+    assert.equal(validateToolbarSlot('usage', layout), null);
+  }
+});
+
+test('toolbar layout distinguishes Usage tabs from periods and permits duplicate device names', () => {
+  const layout = {
+    x: 12, y: 72, width: 260, height: 38, label: 'Usage', selected: 'models',
+    items: [{ value: 'tools', title: 'Tools' }, { value: 'models', title: 'Models' }]
+  };
+  assert.equal(validateToolbarSlot('usage', layout), layout);
+  assert.equal(validateToolbarSlot('tools', { ...layout, items: undefined, radius: 16 }), null);
+  assert.equal(validateToolbarSlot('periods', layout), null);
+  assert.equal(validateToolbarSlot('filter', layout), null);
+  const devices = { ...layout, selected: 'dev-b', items: [
+    { value: 'dev-a', title: 'Mac' }, { value: 'dev-b', title: 'Mac' }
+  ] };
+  for (const slot of ['device', 'provider', 'usagesort', 'modelsort', 'trenddevice', 'trendrange', 'trendmetric', 'trendstack',
+    'language', 'theme', 'currency', 'surface', 'motion', 'channel']) {
+    assert.equal(validateToolbarSlot(slot, devices), devices);
+    assert.equal(validateToolbarSlot(slot, { ...devices, items: [] }), null);
+    assert.equal(validateToolbarSlot(slot, { ...devices, items: Array(513).fill(devices.items[1]) }), null);
+  }
+  assert.equal(validateToolbarSlot('device', { ...devices, selected: 'removed' }), null);
+  assert.equal(validateToolbarSlot('usage', { ...layout, height: 80 }), null);
+});
+
+test('the glass period control tracks the scrolled slot and dispatches the visible period keys', () => {
+  const harness = createMockObjcHarness({ enableMinimizeBridge: true });
   const api = createMacosGlassApi(harness.koffi);
-  const win = harness.makeWindow({ fullScreen: false });
+  const { NATIVE_VIEW, PERIOD_GLASS, SEGMENTS } = harness.constants;
+  const choices = [];
+  const select = value => choices.push(value);
+  const layout = {
+    label: 'Reporting period', selected: 'month', interactive: true,
+    x: 240, y: 100, width: 320, height: 40,
+    items: [{ value: 'today', title: 'Day' }, { value: 'month', title: 'Month' }]
+  };
+  api.apply(NATIVE_VIEW, 'liquid-glass', { sidebar: SIDEBAR });
+  assert.equal(api.syncToolbarControl(NATIVE_VIEW, 'periods', layout, 1.25, select), true);
+  const calls = name => harness.calls.filter(([method]) => method === name);
+  assert.deepEqual(calls('setRole:').at(-1), ['setRole:', SEGMENTS, 1]);
+  assert.deepEqual(calls('setSelectedSegment:').at(-1), ['setSelectedSegment:', SEGMENTS, 1]);
+  harness.selectSegment(0);
+  const scrolled = { ...layout, y: 44, selected: 'today', interactive: false };
+  api.syncToolbarControl(NATIVE_VIEW, 'periods', scrolled, 1.25, select);
+  assert.equal(calls('setContentView:').length, 1);
+  assert.deepEqual(calls('setFrame:').at(-1), ['setFrame:', PERIOD_GLASS, {
+    origin: { x: 300, y: 635 }, size: { width: 400, height: 50 }
+  }]);
+  assert.deepEqual(calls('setEffectIsInteractive:').at(-1), ['setEffectIsInteractive:', PERIOD_GLASS, false]);
+  harness.selectSegment(1);
+  assert.equal(api.syncToolbarControl(NATIVE_VIEW, 'periods', null, 1, select), false);
+  harness.selectSegment(0);
+  assert.deepEqual(choices, ['today', 'month']);
+  assert.deepEqual(calls('release').at(-1), ['release', PERIOD_GLASS]);
+});
+
+test('the sidebar glass follows the zoomed sidebar beneath the renderer', () => {
+  const harness = createMockObjcHarness();
+  const api = createMacosGlassApi(harness.koffi);
+  const win = harness.makeWindow();
 
   assert.equal(api.supported, true);
-  assert.equal(applyMacosGlass(win, 'liquid-glass', { platform: 'darwin', api }), true);
+  assert.equal(applyMacosGlass(win, 'liquid-glass', { platform: 'darwin', api, sidebar: SIDEBAR, zoomFactor: 1.5 }), true);
 
   const call = (name) => harness.calls.find(([entry]) => entry === name);
   const { CONTENT_VIEW, GLASS_VIEW, NATIVE_WINDOW, CLEAR_COLOR } = harness.constants;
@@ -316,29 +485,31 @@ test('liquid glass bridge configures regular style, transparent window backing, 
     0
   ]);
   assert.deepEqual(call('setStyle:'), ['setStyle:', GLASS_VIEW, 0]);
-  assert.deepEqual(call('setCornerRadius:'), ['setCornerRadius:', GLASS_VIEW, 16]);
-  assert.equal(call('setEffectIsInteractive:'), undefined, 'must not call removed UIGlassEffect selector');
+  assert.deepEqual(call('setFrame:'), ['setFrame:', GLASS_VIEW, {
+    origin: { x: 12, y: 197 }, size: { width: 336, height: 528 }
+  }]);
+  assert.deepEqual(call('setCornerRadius:'), ['setCornerRadius:', GLASS_VIEW, 30]);
+  assert.deepEqual(call('setAutoresizingMask:'), ['setAutoresizingMask:', GLASS_VIEW, 1n << 4n]);
 });
 
-test('liquid glass zeroes cornerRadius in fullscreen and cleans up safely when window closes without redundant listeners', () => {
-  const harness = createMockObjcHarness({ windowCornerRadius: 18 });
+test('the sidebar keeps its rounded shape on resize and reuses its native view', () => {
+  const harness = createMockObjcHarness({ flipped: true });
   const api = createMacosGlassApi(harness.koffi);
-  let fullScreen = true;
   const win = harness.makeWindow();
-  win.isFullScreen = () => fullScreen;
+  const options = { platform: 'darwin', api, sidebar: SIDEBAR };
+  const { GLASS_VIEW } = harness.constants;
 
-  assert.equal(applyMacosGlass(win, 'liquid-glass', { platform: 'darwin', api }), true);
-  let cornerCalls = harness.calls.filter(([name]) => name === 'setCornerRadius:');
-  assert.equal(cornerCalls.at(-1)[2], 0, 'fullscreen removes rounded mask on glass view');
-
-  fullScreen = false;
-  assert.equal(applyMacosGlass(win, 'liquid-glass', { platform: 'darwin', api }), true);
-  cornerCalls = harness.calls.filter(([name]) => name === 'setCornerRadius:');
-  assert.equal(cornerCalls.at(-1)[2], 18, 'leaving fullscreen restores window corner radius');
+  assert.equal(applyMacosGlass(win, 'liquid-glass', options), true);
+  assert.equal(applyMacosGlass(win, 'liquid-glass', { ...options, sidebar: { ...SIDEBAR, height: 580 } }), true);
+  assert.deepEqual(harness.calls.filter(([name]) => name === 'setFrame:').at(-1), ['setFrame:', GLASS_VIEW, {
+    origin: { x: 8, y: 10 }, size: { width: 224, height: 580 }
+  }]);
+  assert.deepEqual(harness.calls.filter(([name]) => name === 'setCornerRadius:').at(-1), ['setCornerRadius:', GLASS_VIEW, 20]);
+  assert.equal(harness.calls.filter(([name]) => name === 'addSubview:positioned:relativeTo:').length, 1);
 
   // Toggling vibrancy <-> liquid-glass repeatedly must not stack closed listeners.
   assert.equal(clearMacosGlass(win, { platform: 'darwin', api }), true);
-  assert.equal(applyMacosGlass(win, 'liquid-glass', { platform: 'darwin', api }), true);
+  assert.equal(applyMacosGlass(win, 'liquid-glass', options), true);
   assert.equal(win.closedListenerCount(), 1);
   assert.equal(harness.getReleased(), 1);
 
@@ -350,6 +521,17 @@ test('liquid glass zeroes cornerRadius in fullscreen and cleans up safely when w
   assert.equal(clearMacosGlass(win, { platform: 'darwin', api }), false);
 });
 
+test('invalid sidebar geometry never installs a native view', () => {
+  const harness = createMockObjcHarness();
+  const api = createMacosGlassApi(harness.koffi);
+  const win = harness.makeWindow();
+
+  for (const sidebar of [null, {}, { ...SIDEBAR, width: -1 }, { ...SIDEBAR, y: 750 }, { ...SIDEBAR, radius: Infinity }]) {
+    assert.equal(applyMacosGlass(win, 'liquid-glass', { platform: 'darwin', api, sidebar }), false);
+  }
+  assert.equal(harness.getGlassSuperview(), 0n);
+});
+
 test('minimize backing hides NSGlassEffectView and inserts solid backing across Light and Dark themes', () => {
   const harness = createMockObjcHarness({ enableMinimizeBridge: true, windowCornerRadius: 16 });
   const api = createMacosGlassApi(harness.koffi);
@@ -358,7 +540,7 @@ test('minimize backing hides NSGlassEffectView and inserts solid backing across 
 
   let surfaceHex = '#f5f5f5';
   let restoreCalls = 0;
-  assert.equal(applyMacosGlass(win, 'liquid-glass', { platform: 'darwin', api }), true);
+  assert.equal(applyMacosGlass(win, 'liquid-glass', { platform: 'darwin', api, sidebar: SIDEBAR }), true);
   assert.equal(syncMacosMinimizeBacking(win, {
     platform: 'darwin',
     api,
@@ -443,7 +625,7 @@ test('closing a minimized window releases views and observer without touching de
   const api = createMacosGlassApi(harness.koffi);
   const win = harness.makeWindow();
 
-  assert.equal(applyMacosGlass(win, 'liquid-glass', { platform: 'darwin', api }), true);
+  assert.equal(applyMacosGlass(win, 'liquid-glass', { platform: 'darwin', api, sidebar: SIDEBAR }), true);
   assert.equal(syncMacosMinimizeBacking(win, {
     platform: 'darwin',
     api,
@@ -463,4 +645,45 @@ test('closing a minimized window releases views and observer without touching de
   assert.equal(clearMacosGlass(win, { platform: 'darwin', api }), false);
   assert.equal(clearMacosMinimizeBacking(win, { platform: 'darwin', api }), false);
   assert.equal(restoreMacosMinimizeBacking(win, { platform: 'darwin', api }), false);
+});
+
+test('restoring a window does not touch a sidebar removed while minimized', () => {
+  const harness = createMockObjcHarness({ enableMinimizeBridge: true });
+  const api = createMacosGlassApi(harness.koffi);
+  const win = harness.makeWindow();
+  const options = { platform: 'darwin', api };
+
+  assert.equal(applyMacosGlass(win, 'liquid-glass', { ...options, sidebar: SIDEBAR }), true);
+  assert.equal(syncMacosMinimizeBacking(win, options), true);
+  harness.postWindowNotification('NSWindowWillMiniaturizeNotification');
+  assert.equal(clearMacosGlass(win, { ...options, keepMinimizeBacking: true }), true);
+
+  const afterRemoval = harness.calls.length;
+  harness.postWindowNotification('NSWindowDidDeminiaturizeNotification');
+  assert.ok(harness.calls.slice(afterRemoval).every(([, view]) => view !== harness.constants.GLASS_VIEW));
+  assert.equal(harness.getReleased(), 1);
+  assert.equal(harness.getBackingStats().superview, 0n);
+});
+
+test('the titlebar refresh action is reused on resize and detached with its sidebar', () => {
+  const harness = createMockObjcHarness({ enableMinimizeBridge: true });
+  const api = createMacosGlassApi(harness.koffi);
+  const { NATIVE_VIEW } = harness.constants;
+  let clicks = 0;
+  const options = { label: '刷新', enabled: true, onRefresh: () => { clicks++; } };
+  assert.equal(api.syncRefreshAccessory(NATIVE_VIEW, options), false);
+  api.apply(NATIVE_VIEW, 'liquid-glass', { sidebar: SIDEBAR });
+  assert.equal(api.syncRefreshAccessory(NATIVE_VIEW, options), true);
+  harness.pressRefresh();
+  assert.equal(clicks, 1);
+  api.syncRefreshAccessory(NATIVE_VIEW, { ...options, enabled: false });
+  const calls = (selector) => harness.calls.filter(([name]) => name === selector);
+  assert.equal(calls('addTitlebarAccessoryViewController:').length, 1);
+  assert.equal(calls('setBezelStyle:')[0][2], 16);
+  assert.equal(calls('setEnabled:').at(-1)[2], false);
+  api.syncRefreshAccessory(NATIVE_VIEW, { ...options, label: 'Refresh' });
+  api.clear(NATIVE_VIEW);
+  assert.equal(calls('removeFromParentViewController').length, 2);
+  harness.pressRefresh();
+  assert.equal(clicks, 1);
 });

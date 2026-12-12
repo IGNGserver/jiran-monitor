@@ -47,13 +47,22 @@ function filterSelect(dimension, selected, options, disabled) {
   </fluent-listbox></fluent-dropdown></label>`;
 }
 
+function usesAnchoredFilters() {
+  const { anchoredFilters, prefs } = appState();
+  return anchoredFilters && ['usage', 'trends'].includes(prefs.view);
+}
+
 export function renderAnalysisFilterTrigger({ includeProject = true } = {}) {
   const filters = analysisFilters(appState().prefs);
   const activeCount = Object.entries(filters)
     .filter(([dimension, value]) => Boolean(value) && (includeProject || dimension !== 'project'))
     .length;
   const open = Boolean(appState().analysisFilterOpen);
-  return `<fluent-button appearance="${activeCount || open ? 'primary' : 'secondary'}" type="button" class="filter-trigger-btn" data-analysis-toggle aria-expanded="${open ? 'true' : 'false'}" aria-controls="analysis-filter-panel">${uiIcon('filter')}<span>${escapeHtml(tr('analysis.filters'))}${activeCount ? ` · ${activeCount}` : ''}</span></fluent-button>`;
+  const label = `${uiIcon('filter')}<span>${escapeHtml(tr('analysis.filters'))}${activeCount ? ` · ${activeCount}` : ''}</span>`;
+  if (usesAnchoredFilters()) {
+    return `<button type="button" class="filter-trigger-btn" data-analysis-toggle${activeCount ? ' data-active' : ''} popovertarget="analysis-filter-panel" aria-haspopup="dialog" aria-expanded="false">${label}</button>`;
+  }
+  return `<fluent-button appearance="${activeCount || open ? 'primary' : 'secondary'}" type="button" class="filter-trigger-btn" data-analysis-toggle aria-expanded="${open ? 'true' : 'false'}" aria-controls="analysis-filter-panel">${label}</fluent-button>`;
 }
 
 export function renderAnalysisScopeBar({
@@ -73,11 +82,12 @@ export function renderAnalysisScopeBar({
   const open = Boolean(appState().analysisFilterOpen);
   const saved = Array.isArray(prefs.savedAnalysisViews) ? prefs.savedAnalysisViews : [];
 
+  const anchored = usesAnchoredFilters();
   const hasNotices = (custom && hasAnalysisFilters(prefs))
     || filtered?.analysisProvenance === 'partial-joint'
     || filtered?.analysisProvenance === 'session-derived';
 
-  if (hideWhenIdle && !active.length && !open && !hasNotices) {
+  if (!anchored && hideWhenIdle && !active.length && !open && !hasNotices) {
     return '';
   }
 
@@ -116,7 +126,7 @@ export function renderAnalysisScopeBar({
     ${custom && hasAnalysisFilters(prefs) ? `<div class="notice warn analysis-scope-notice">${escapeHtml(tr('analysis.rangeLocalOnly'))}</div>` : ''}
     ${filtered?.analysisProvenance === 'partial-joint' ? `<div class="notice warn analysis-scope-notice">${escapeHtml(tr('analysis.noJointData'))}</div>` : ''}
     ${filtered?.analysisProvenance === 'session-derived' ? `<div class="notice analysis-scope-notice">${escapeHtml(tr('analysis.sessionDerived'))}</div>` : ''}
-    <div id="analysis-filter-panel" class="analysis-filter-panel${open ? '' : ' hidden'}">
+    <div id="analysis-filter-panel" class="analysis-filter-panel${open || anchored ? '' : ' hidden'}"${anchored ? ` popover="auto" role="dialog" aria-label="${escapeHtml(tr('analysis.filters'))}"` : ''}>
       <div class="analysis-filter-grid${includeProject ? '' : ' cols-2'}">
         ${filterSelect('client', filters.client, optionsFor(rawPeriod, 'client', historyDailyRows), custom)}
         ${filterSelect('model', filters.model, optionsFor(rawPeriod, 'model', historyDailyRows), custom)}

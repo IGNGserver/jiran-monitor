@@ -206,17 +206,14 @@ function setupContext(overrides = {}) {
     toolIconHtml: (id) => `<span class="icon-${escapeHtml(id)}"></span>`,
     activePeriod: () => period,
     viewStats: () => stats,
-    panel: (title, body, meta = '', action = '') => `<section class="panel"><h2>${title}</h2>${meta}${action}${body}</section>`,
     emptyHtml: (key) => `<div class="empty">${key}</div>`,
     loadingHtml: () => '<div class="loading"></div>',
     managementError: () => '<div class="error"></div>',
     renderTokenMix: () => '<div class="token-mix"></div>',
-    shareBarHtml: () => '<div class="share-bars"></div>',
     renderListView: () => '<div class="list-empty"></div>',
     renderCompletenessNotice: () => '',
     renderHistoryScopeNotice: () => '',
     toolRows: () => [{ key: 'claude', name: 'Claude', value: 700, cost: 8.5, color: 'var(--chart-series-1)' }],
-    usageMetricCard: (label, value, sub = '', tone = '') => `<div class="usage-metric-card ${tone}"><span>${label}</span><strong>${value}</strong><span>${sub}</span></div>`,
     formatDuration: (ms) => `${Math.round(ms / 60000)}m`,
     trendValue: (entry, metric) => Number(metric === 'cost' ? entry?.cost : metric === 'activeTime' ? entry?.activeTimeMs : entry?.tokens) || 0,
     formatTrendValue: (val, metric) => metric === 'cost' ? `$${val}` : String(val),
@@ -225,6 +222,22 @@ function setupContext(overrides = {}) {
   });
   return { state, period, stats };
 }
+
+test('Mac model shortcuts reflect the top three positive totals independent of text search and sort', () => {
+  const { state, period } = setupContext();
+  assert.doesNotMatch(renderModelWorkspace(period), /data-model-suggestion/);
+  state.anchoredFilters = true;
+  state.prefs.modelQuery = 'gpt-5';
+  state.prefs.modelSort = 'name-asc';
+  const html = renderModelWorkspace(period);
+  const suggestions = markup => [...markup.matchAll(/data-model-suggestion="([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(suggestions(html), ['claude-sonnet', 'gpt-5', 'gemini-2.5']);
+  assert.match(html, /data-model-suggestion="gpt-5" aria-pressed="true"/);
+  assert.match(html, /appearance="transparent"[^>]+aria-pressed="false" data-toggle-compare-mode/);
+  state.prefs.modelQuery = '';
+  assert.deepEqual(suggestions(renderModelWorkspace({ models: { 'a<b': 3, unused: 0 } })), ['a&lt;b']);
+  assert.doesNotMatch(renderModelWorkspace({ models: {} }), /model-suggestions/);
+});
 
 test('model workspace defaults to compact 5 columns without checkboxes or ghost chart, and reveals compare drawer on demand', () => {
   const { state, period } = setupContext();
@@ -293,6 +306,18 @@ test('overview hides idle filter bar, places activeDaysWindow in sparkline heade
   assert.match(html, /limits\.attentionSummary/);
 });
 
+test('on Mac the Usage and Trends filter buttons toggle the same persistent popover through their native invoker', () => {
+  const { state } = setupContext();
+  state.anchoredFilters = true;
+  for (const view of ['usage', 'trends']) {
+    state.prefs.view = view;
+    assert.match(renderAnalysisFilterTrigger(), /<button[^>]*popovertarget="analysis-filter-panel"/);
+    assert.match(renderAnalysisScopeBar({ hideWhenIdle: true, showTrigger: false }), /id="analysis-filter-panel"[^>]*popover="auto" role="dialog"/);
+  }
+  state.prefs.view = 'overview';
+  assert.equal(renderAnalysisScopeBar({ hideWhenIdle: true, showTrigger: false }), '');
+});
+
 test('usage view merges tabs + filter trigger, shows Cost as 2nd KPI, and session detail avoids recursive open button', () => {
   const { state } = setupContext({ prefs: { usageTab: 'tools' } });
   const usageHtml = renderUsage();
@@ -306,6 +331,18 @@ test('usage view merges tabs + filter trigger, shows Cost as 2nd KPI, and sessio
   assert.match(sessionDetail, /<fluent-button[^>]*class="model-detail-back" data-close-session/);
   assert.doesNotMatch(sessionDetail, /<button[^>]*class="ghost-btn"/);
   assert.doesNotMatch(sessionDetail, /data-select-session="dev1:claude:s1"/, 'no recursive open-session button inside detail view');
+});
+
+test('trends reserves all four metrics while the next device history loads', () => {
+  const { state } = setupContext();
+  state.prefs.deviceFilter = 'dev1';
+  state.historyDeviceId = '';
+  state.historyLoading = true;
+  state.historyLoadingDeviceId = 'dev1';
+  const html = renderTrends();
+  assert.match(html, /trend-loading/);
+  const summary = html.slice(html.indexOf('trend-summary'), html.indexOf('trend-loading'));
+  assert.equal((summary.match(/>—</g) || []).length, 4);
 });
 
 test('trends places toolbar above summary, assigns 8 distinct colors + neutral other, and supports series isolation', () => {
@@ -324,12 +361,12 @@ test('trends places toolbar above summary, assigns 8 distinct colors + neutral o
   assert.match(isolatedHtml, /data-clear-isolate-series/);
 });
 
-test('limits promotes critical/error accounts into an attention section without duplicating them and cleans up /status', () => {
+test('limits keeps critical and error accounts under their providers and preserves the health route', () => {
   const { state } = setupContext();
   const html = renderLimits();
-  assert.match(html, /class="panel limits-attention-panel is-critical"/);
-  assert.match(html, /limits\.attentionSection/);
-  // Codex Work (<20%) and DeepSeek API (unauthorized) appear once in attention panel, not repeated in provider groups.
+  assert.doesNotMatch(html, /limits-attention-panel/);
+  assert.match(html, /class="badge warn bad">limits\.attention</);
+  assert.equal((html.match(/class="panel provider-limit-group"/g) || []).length, 3);
   assert.equal((html.match(/Codex Work/g) || []).length, 1);
   assert.equal((html.match(/DeepSeek API/g) || []).length, 1);
   assert.equal((html.match(/Claude Pro/g) || []).length, 1);
@@ -338,6 +375,44 @@ test('limits promotes critical/error accounts into an attention section without 
   const statusHtml = renderLimits();
   assert.match(statusHtml, /nav\.status/);
   assert.doesNotMatch(statusHtml, /class="provider-limit-groups"/, 'health route does not duplicate provider limit groups');
+});
+
+test('all accounts needing attention still form separate provider groups', () => {
+  const { stats } = setupContext();
+  stats.limits.providers = ['codex', 'antigravity', 'codex'].map((provider, index) => ({
+    provider, accountEmail: `user-${index}@example.test`, status: 'ok',
+    windows: [{ kind: 'weekly', remainingPercent: index }]
+  }));
+  const groups = [...renderLimits().matchAll(/<section class="panel provider-limit-group">([\s\S]*?)<\/section>/g)];
+  assert.equal(groups.length, 2);
+  const codex = groups.find(([, markup]) => markup.includes('Codex'))[1];
+  assert.match(codex, /user-0@example.test/);
+  assert.match(codex, /user-2@example.test/);
+  assert.doesNotMatch(codex, /user-1@example.test|accounts\.statusOk/);
+  assert.match(groups.find(([, markup]) => markup.includes('Antigravity'))[1], /user-1@example.test/);
+});
+
+test('critical and healthy Codex accounts share one provider section with independent quota windows', () => {
+  const { state, stats } = setupContext();
+  const accounts = ['work@example.test', 'personal@example.test'];
+  stats.limits.providers.push(...accounts.map((accountEmail, i) => ({
+    provider: 'codex', status: 'ok', accountEmail, windows: [{ kind: 'weekly', remainingPercent: 67 + i }]
+  })));
+  state.limitProvider = 'codex';
+  const html = renderLimits();
+  const providers = [...html.matchAll(/<section class="panel provider-limit-group">([\s\S]*?)<\/section>/g)];
+  assert.equal(providers.length, 1);
+  const [group] = providers[0];
+  assert.equal((group.match(/<ul /g) || []).length, 1);
+  const rows = [...group.matchAll(/<li class="limit-card[^"]*">([\s\S]*?)<\/li>/g)];
+  assert.equal(rows.length, 3);
+  assert.match(rows[0][0], /Codex Work/);
+  for (const [i, name] of accounts.entries()) {
+    const row = rows.find(([markup]) => markup.includes(name));
+    assert.ok(row);
+    assert.ok(row[0].includes(`${67 + i}%`));
+  }
+  assert.doesNotMatch(group, /Claude Pro/);
 });
 
 test('devices, accounts, CSS tokens, HTML shell, and app.js interactive guards are aligned with Fluent 2', () => {

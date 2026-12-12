@@ -80,6 +80,10 @@ function pruneChromiumLocales(context) {
 
 config.afterPack = async (context) => {
   pruneChromiumLocales(context);
+  if (context.electronPlatformName === 'darwin') {
+    const app = context.packager.appInfo.productFilename + '.app';
+    require('./build-macos-menu').buildMacMenu(path.join(context.appOutDir, app, 'Contents/Frameworks'));
+  }
   // Ensure unsigned macOS builds still carry an embedded ad-hoc signature and
   // bundle identifier before .dmg/.zip packaging; macOS Local Network Privacy
   // and Apple Silicon Gatekeeper reject completely unsigned binaries.

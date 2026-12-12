@@ -20,6 +20,7 @@
 // silently drop a user's configuration on upgrade, so the field `name`
 // attributes are the compatibility surface.
 
+import { sectionHeading } from './sections.js';
 import { tr, escapeHtml, appState, settingsOptionList } from '../core/viewContext.js';
 import { CURRENCY_OPTIONS, LANGUAGE_OPTIONS, THEME_OPTIONS } from '../core/data.js';
 
@@ -229,7 +230,8 @@ export function renderDesktopSettings(settings = {}, info = {}) {
   const displayRows = [];
   displayRows.push(dropdownField('language', 'settings.language', LANGUAGE_OPTIONS,
     settings.language || 'auto', { id: 'desktopLanguageInput' }));
-  displayRows.push(dropdownField('theme', 'settings.theme', THEME_OPTIONS,
+  const themes = THEME_OPTIONS.map(([value]) => [value, tr('settings.theme.' + value)]);
+  displayRows.push(dropdownField('theme', 'settings.theme', themes,
     settings.theme || 'system'));
   displayRows.push(dropdownField('currency', 'settings.currency', CURRENCY_OPTIONS,
     settings.currency || 'USD'));
@@ -367,7 +369,7 @@ export function renderDesktopSettings(settings = {}, info = {}) {
 
 function group(id, titleKey, body) {
   return `<section class="panel desktop-settings-group" data-desktop-group="${escapeHtml(id)}">
-    <div class="panel-head"><h2 class="panel-title">${escapeHtml(tr(titleKey))}</h2></div>
+    ${sectionHeading(tr(titleKey))}
     <div class="desktop-settings-body">${body}</div>
   </section>`;
 }

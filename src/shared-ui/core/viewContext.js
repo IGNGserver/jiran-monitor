@@ -23,17 +23,14 @@ export const VIEW_HELPER_NAMES = Object.freeze([
   'formatTrendValue',
   'loadingHtml',
   'managementError',
-  'panel',
   'renderCompletenessNotice',
   'renderHistoryScopeNotice',
   'renderTokenMix',
   'rowHtml',
   'segButtons',
-  'shareBarHtml',
   'toolRows',
   'trendValue',
   'uiIcon',
-  'usageMetricCard',
   'viewStats'
 ]);
 

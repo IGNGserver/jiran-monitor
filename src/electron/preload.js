@@ -86,6 +86,17 @@ contextBridge.exposeInMainWorld('tokenMonitor', {
 
   getSettings: () => ipcRenderer.invoke('settings:get'),
   updateSettings: (patch) => ipcRenderer.invoke('settings:update', patch),
+  setLiquidGlassSidebar: (bounds, refreshEnabled) => ipcRenderer.invoke('window:liquidGlassSidebar', bounds, refreshEnabled),
+  setGlassToolbar: layouts => ipcRenderer.invoke('window:glassToolbar', layouts),
+  showFilter: request => ipcRenderer.invoke('window:filter', request),
+  onFilterSelection: callback => {
+    ipcRenderer.on('window:filterSelection', (_event, id, field, index) => callback(id, field, index));
+  },
+  showRange: request => ipcRenderer.invoke('window:range', request),
+  showWindowPopup: request => ipcRenderer.invoke('window:popup', request),
+  onDeviceMenuTracking: callback => { ipcRenderer.on('window:deviceMenuTracking', (_event, open) => callback(open)); },
+  onToolbarAction: callback => { ipcRenderer.on('window:toolbarAction', (_event, slot, value) => callback(slot, value)); },
+  onWindowRefresh: (callback) => { ipcRenderer.on('window:refresh', () => callback()); },
   lookupModelPricing: (modelId) => ipcRenderer.invoke('pricing:lookup', modelId),
   previewAppearance: (patch) => ipcRenderer.invoke('appearance:preview', patch),
   getCustomRangeStats: (range) => ipcRenderer.invoke('stats:getCustomRange', range),
@@ -123,6 +134,11 @@ contextBridge.exposeInMainWorld('tokenMonitor', {
     const listener = (_event, viewId) => { try { callback(viewId); } catch (_) {} };
     ipcRenderer.on('view:open', listener);
     return () => ipcRenderer.removeListener('view:open', listener);
+  },
+  onMacAppearance: (callback) => {
+    const listener = (_event, appearance) => callback(appearance);
+    ipcRenderer.on('window:macAppearance', listener);
+    return () => ipcRenderer.removeListener('window:macAppearance', listener);
   },
   getAppInfo: () => ipcRenderer.invoke('app:getInfo'),
   copyText: (text) => ipcRenderer.invoke('clipboard:write', text),

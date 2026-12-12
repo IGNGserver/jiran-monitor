@@ -3,10 +3,7 @@
 // Window materials are drawn by the OS under the web contents, so a CSS
 // backdrop-filter on a persistent surface usually blurs nothing visible but
 // costs a render surface and a blur pass per element per frame. Transient
-// overlays (drawers, popovers) sit over page content and may blur; the three
-// persistent blurs below were measured to change pixels (they sit over another
-// translucent layer) and are kept on purpose. Adding a persistent blur means
-// showing it is visible first.
+// overlays can sample the page beneath them.
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -17,8 +14,7 @@ const css = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'electron', 
 
 const VISIBLE_PERSISTENT_BLURS = Object.freeze([
   'body[data-window-surface="transparent"] .sidebar',
-  'body[data-window-surface="vibrancy"] .desktop-sync-status',
-  'body[data-window-surface="liquid-glass"] .desktop-sync-status'
+  'body[data-window-surface="vibrancy"] .desktop-sync-status'
 ]);
 
 function rules(text) {
@@ -43,15 +39,15 @@ test('material modes blur only transient overlays', () => {
 });
 
 test('the blurs that are visible are still there', () => {
+  const styles = rules(css);
   for (const selector of VISIBLE_PERSISTENT_BLURS) {
-    const rule = rules(css).find((entry) => entry.selector === selector);
-    assert.ok(rule, `${selector} exists`);
-    assert.match(rule.body, /backdrop-filter:\s*blur\(/, `${selector} keeps its blur`);
+    assert.ok(styles.some((rule) => rule.selector === selector && /backdrop-filter:\s*blur\(/.test(rule.body)),
+      `${selector} keeps its blur`);
   }
 });
 
-test('every material mode still tints its persistent surfaces', () => {
-  for (const surface of ['mica', 'acrylic', 'transparent', 'vibrancy', 'liquid-glass']) {
+test('whole-window materials tint their persistent surfaces', () => {
+  for (const surface of ['mica', 'acrylic', 'transparent', 'vibrancy']) {
     for (const part of ['.sidebar', '.panel', '.hero', '.scope-commandbar']) {
       const rule = rules(css).find((entry) => entry.selector === `body[data-window-surface="${surface}"] ${part}`);
       assert.ok(rule, `${surface} ${part} rule exists`);
@@ -60,4 +56,30 @@ test('every material mode still tints its persistent surfaces', () => {
     const strippedBreakdownRule = rules(css).find((entry) => entry.selector === `body[data-window-surface="${surface}"] .overview-breakdowns .panel`);
     assert.equal(strippedBreakdownRule, undefined, `${surface} must not strip glass card containers from overview breakdown panels`);
   }
+});
+
+test('Liquid Glass keeps the reading surface opaque and scope controls outside its scrollport', () => {
+  const liquid = rules(css).filter(({ selector }) => selector.includes('[data-window-surface="liquid-glass"]'));
+  const readingSurface = liquid.find(({ selector }) => selector.endsWith(' .main'));
+  assert.match(readingSurface.body, /background:\s*var\(--liquid-canvas\)/);
+  assert.ok(liquid.every(({ selector }) => !/\.(hero|panel|desktop-sync-status)\b/.test(selector)));
+  assert.ok(!liquid.some(rule => rule.selector.includes('[data-native-glass-sidebar]') && /transparent/.test(rule.body)));
+  assert.ok(!liquid.some(rule => rule.selector.endsWith(' .scope-commandbar') && /position:\s*sticky/.test(rule.body)));
+  const mac = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/macos.css'), 'utf8');
+  assert.match(mac, /--mac-sidebar:\s*light-dark\(#[0-9a-f]{6}, #[0-9a-f]{6}\)/i);
+  assert.match(mac, /\.app \.sidebar\s*\{[^}]*background:\s*var\(--mac-sidebar\)[^}]*backdrop-filter:\s*none/);
+  assert.match(mac, /\.app\s*\{\s*background:\s*var\(--bg\)/);
+  assert.match(mac, /\.mac-workspace > \.scope-commandbar\s*\{[^}]*grid-row:\s*2/);
+  assert.match(mac, /\.mac-workspace \.main\s*\{[^}]*grid-row:\s*3[^}]*overflow-y:\s*auto/);
+});
+
+test('Mac chart and sync tracks follow the date track and the tool panel never opens the canvas', () => {
+  const mac = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/macos.css'), 'utf8');
+  assert.doesNotMatch(mac, /data-native-glass-tools|--tool-material-/);
+  const tracks = mac.match(/\.mac-workspace :is\(([^)]*\.period-tabs[^)]*)\)\s*\{([^}]*)\}/);
+  assert.ok(tracks);
+  for (const group of ['.seg', '.mode-toggle-group', '.usage-header-bar .page-tabs']) {
+    assert.ok(tracks[1].includes(group));
+  }
+  assert.match(tracks[2], /min-height:\s*var\(--mac-control\)/);
 });

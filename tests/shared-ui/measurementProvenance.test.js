@@ -37,7 +37,6 @@ function installContext(period) {
     activePeriod: () => period,
     toolRows: (nextPeriod) => toolRows(nextPeriod),
     emptyHtml: () => '<div class="empty"></div>',
-    shareBarHtml: () => '<div class="share-bar"></div>',
     renderTokenMix: () => '<div class="token-mix"></div>'
   });
 }
@@ -59,6 +58,28 @@ function qoderPeriod(overrides = {}) {
     ...overrides
   };
 }
+
+test('tool detail uses the full selected tool total for the model label and meter', () => {
+  const count = 23232240;
+  installContext({ totalTokens: count, clients: { codex: count }, clientModels: { codex: { 'gpt-6.2-astra': count } } });
+  const single = renderTools().split('class="stack share-list"')[1];
+  assert.match(single, /gpt-6\.2-astra/);
+  assert.match(single, />100%<\/div>/);
+  assert.match(single, /width:100%;/);
+
+  const models = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`minor-${i}`, 1]));
+  models.major = 100;
+  const period = { totalTokens: 4000, clients: { codex: 1000 }, clientModels: { codex: models } };
+  installContext(period);
+  const partial = renderTools().split('class="stack share-list"')[1];
+  assert.equal((partial.match(/class="share-row"/g) || []).length, 16);
+  assert.match(partial, />10%<\/div>/);
+  assert.match(partial, /width:10%;/);
+  assert.match(partial, />&lt;1%<\/div>/);
+  assert.match(partial, /width:0\.1%;/);
+  const device = deviceBreakdownRows({ periods: { today: period } });
+  assert.equal(device.tools[0].models[0].percent, 10);
+});
 
 test('formatCredits renders a provider figure without inventing a currency', () => {
   assert.equal(formatCredits(812.4), '812');

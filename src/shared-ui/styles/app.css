@@ -1159,14 +1159,6 @@ fluent-listbox[popover]:popover-open {
   gap: 6px;
   margin-top: 6px;
 }
-.limit-balance-line {
-  height: 2px;
-  margin-top: 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--border) 70%, transparent);
-}
-
-
 .limit-card-compact .limit-windows { gap: 8px; }
 
 
@@ -1968,24 +1960,18 @@ html:not([data-motion="full"]) fluent-spinner { --duration: 0s; opacity: 0.72; }
 .device-tool-models { display: grid; gap: 10px; margin-top: 10px; }
 .device-tool-model-group { padding: 10px 0 0 14px; border-left: 2px solid color-mix(in srgb, var(--line) 58%, transparent); }
 .limit-health-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.limits-attention-panel {
-  border-color: var(--colorStatusWarningBorder1);
-  background: color-mix(in srgb, var(--colorStatusWarningBackground1) 55%, var(--bg-elevated));
+.provider-limit-group > .panel-head {
+  margin-bottom: 0;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
 }
-.limits-attention-panel.is-critical {
-  border-color: var(--colorStatusDangerBorder1);
-  background: color-mix(in srgb, var(--colorStatusDangerBackground1) 55%, var(--bg-elevated));
-}
-.limits-attention-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
-.limits-attention-title { display: inline-flex; align-items: center; gap: 8px; }
-.limits-attention-title .ui-icon { color: var(--warn); }
-.limits-attention-panel.is-critical .limits-attention-title .ui-icon { color: var(--bad); }
-.limits-attention-title h2 { margin: 0; font-size: 15px; font-weight: 600; }
-.provider-limit-groups { display: grid; gap: 22px; }
-.provider-limit-group { min-width: 0; }
-.provider-limit-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; padding: 0 2px 10px; border-bottom: 1px solid var(--line); }
-.provider-limit-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
-.limit-list { display: grid; }
+.provider-limit-group .panel-title { display: flex; align-items: center; gap: 8px; }
+.provider-limit-groups { display: grid; gap: var(--spacingVerticalXL); }
+.limit-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.limit-account-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 8px; min-width: 0; }
+.limit-account-meta .badge { flex: none; white-space: nowrap; }
+.limit-head .row-copy { flex: 1; }
+.limit-head .row-name, .limit-account-meta .row-sub { white-space: normal; overflow-wrap: anywhere; }
 .limit-card {
   display: grid;
   grid-template-columns: minmax(210px, .85fr) minmax(300px, 1.8fr) minmax(150px, .72fr);
@@ -2001,13 +1987,13 @@ html:not([data-motion="full"]) fluent-spinner { --duration: 0s; opacity: 0.72; }
 }
 .limit-card:last-child { border-bottom: 0; }
 .limit-head { grid-column: 1; grid-row: 1 / span 2; margin: 0; align-items: flex-start; }
-.limit-head .row-main { align-items: flex-start; }
 .limit-head .client-icon { margin-top: 2px; }
 .limit-card-windows { grid-column: 2; grid-row: 1 / span 2; min-width: 0; }
 .limit-windows { gap: 12px; }
 .limit-window { padding: 2px 0; background: transparent; border-radius: 0; }
 .limit-window-label { margin-bottom: 6px; }
 .limit-window .meter { margin-top: 5px; }
+.limit-window-detail { margin-top: 8px; white-space: normal; }
 .limit-card-followup { grid-column: 3; grid-row: 1; min-width: 0; display: grid; justify-items: start; gap: 4px; }
 .limit-card-hint { margin: 0; }
 .limit-account-action { margin: 0 0 0 -10px; font-size: 12px; min-width: 0; }
@@ -2562,6 +2548,10 @@ fluent-text-input::part(label) { font-size: 12px; line-height: 16px; font-weight
   flex-wrap: wrap;
   gap: 10px 16px;
 }
+/* The tablist is recreated on navigation. Place its indicator at the active
+   tab immediately instead of interpolating from an unanchored position. */
+.usage-header-bar tm-tablist::after { transition: none; }
+
 .usage-header-actions {
   display: flex;
   align-items: center;

@@ -3,6 +3,8 @@
 // Extracted from app.js so a view can be read and tested on its own. Renders
 // from the app's shared state; anything host-specific goes through transport/.
 
+import { panel, sectionHeading } from './sections.js';
+import { usageMetricCard } from './rows.js';
 import {
   formatRelative,
   formatReset
@@ -10,26 +12,16 @@ import {
 import {
   ALL_PROVIDERS_OPTION_VALUE,
   clientLabel,
-  limitAttentionLevel,
   limitCards,
   limitRemainingTone,
+  quotaAttentionLevel,
   statusRows
 } from '../core/data.js';
 import { tr, escapeHtml, appState, toolIconHtml, viewHelper } from '../core/viewContext.js';
 import { canRenderManagementSection } from './settings.js';
 
 const emptyHtml = (key) => viewHelper('emptyHtml')(key);
-const panel = (...args) => viewHelper('panel')(...args);
 const viewStats = (...args) => viewHelper('viewStats')(...args);
-const usageMetricCard = (...args) => viewHelper('usageMetricCard')(...args);
-const uiIcon = (name) => {
-  try {
-    return viewHelper('uiIcon')(name);
-  } catch {
-    return '';
-  }
-};
-
 export function localizeWindowLabel(window) {
   if (window?.kind === 'balanceUsd') return tr('limits.balanceUsd');
   if (window?.kind === 'balance') return tr('limits.balance');
@@ -82,20 +74,21 @@ export function renderSingleLimitWindow(window) {
     : `${Math.round(meterFill)}%`;
   const metricHint = window.metric === 'credits' ? tr('limits.credits') : window.metric === 'resets' ? tr('limits.resetCredits') : '';
   const label = window.displayLabel || localizeWindowLabel(window);
+  const detail = [
+    window.value && showMeter ? window.value : '',
+    window.detail,
+    window.resetsAt ? `${tr('limits.reset')} ${formatReset(window.resetsAt, appState().locale)}` : ''
+  ].filter(Boolean).join(' ');
   const isWide = window.kind === 'named' || window.kind === 'resetCredits' || isBalanceKind;
 
   return `
   <div class="limit-window${isWide ? ' limit-window-wide' : ''}">
     <div class="limit-window-label">
-      <span>${escapeHtml(label)}${metricHint ? ` · ${escapeHtml(metricHint)}` : ''}</span>
+      <span>${escapeHtml(label)}${metricHint && metricHint !== label ? ` · ${escapeHtml(metricHint)}` : ''}</span>
       <strong class="remaining-tone remaining-tone-${tone}">${escapeHtml(String(primary))}</strong>
     </div>
-    ${showMeter ? `<div class="meter meter-${tone}"><span style="width:${Math.max(0, Math.min(100, meterFill))}%"></span></div>` : '<div class="limit-balance-line"></div>'}
-    <div class="row-sub" style="margin-top:8px">
-      ${window.value && showMeter ? escapeHtml(window.value) : ''}
-      ${window.detail ? escapeHtml(window.detail) : ''}
-      ${window.resetsAt ? `${tr('limits.reset')} ${escapeHtml(formatReset(window.resetsAt, appState().locale))}` : ''}
-    </div>
+    ${showMeter ? `<div class="meter meter-${tone}"><span style="width:${Math.max(0, Math.min(100, meterFill))}%"></span></div>` : ''}
+    ${detail ? `<div class="row-sub limit-window-detail">${escapeHtml(detail)}</div>` : ''}
   </div>`;
 }
 
@@ -129,7 +122,9 @@ export function formatLimitBadge(card) {
   const status = String(card.status || '').toLowerCase();
   let badge;
   if (status === 'ok') {
-    badge = `<span class="badge ok">${escapeHtml(tr('accounts.statusOk'))}</span>`;
+    badge = quotaAttentionLevel(card) === 'critical' && !card.stale
+      ? `<span class="badge warn bad">${escapeHtml(tr('limits.attention'))}</span>`
+      : `<span class="badge ok">${escapeHtml(tr('accounts.statusOk'))}</span>`;
   } else if (status === 'disabled') {
     badge = `<span class="badge">${escapeHtml(tr('accounts.statusDisabled'))}</span>`;
   } else if (status === 'unauthorized') {
@@ -192,85 +187,87 @@ export function formatLimitNextRetry(card, locale = 'en') {
   return tr('limits.nextRetry', { time: formatRelative(card.nextRefreshAt, locale) });
 }
 
+function canManageLimitAccounts() {
+  const auth = appState().authorization;
+  return canRenderManagementSection('accounts') && auth?.authenticated === true && auth.capabilities?.hubAccounts !== false;
+}
+
+function renderLimitRow(card, { compact, hideProvider, canManage }) {
+  const locale = appState().locale;
+  const account = card.accountEmail !== card.name ? card.accountEmail : '';
+  const description = [hideProvider ? '' : clientLabel(card.provider), card.plan, String(card.source || '').toUpperCase(), account]
+    .filter(Boolean).join(' · ');
+  const hint = formatLimitHint(card);
+  const action = canManage && card.status !== 'ok'
+    ? `<fluent-button appearance="transparent" type="button" class="limit-account-action" data-jump-view="settings" data-jump-section="accounts">${tr('management.section.accounts')}</fluent-button>`
+    : '';
+  const nextRetry = formatLimitNextRetry(card, locale);
+  return `<li class="limit-card${compact ? ' limit-card-compact' : ''}">
+    <div class="limit-head">
+      ${hideProvider ? '' : toolIconHtml(card.provider)}
+      <div class="row-copy">
+        <div class="row-name">${escapeHtml(card.name)}</div>
+        <div class="limit-account-meta">${formatLimitBadge(card)}<span class="row-sub">${escapeHtml(description)}</span></div>
+      </div>
+    </div>
+    <div class="limit-card-windows">${renderLimitCardWindows(card)}</div>
+    ${hint || action ? `<div class="limit-card-followup">${hint ? `<p class="muted tiny limit-card-hint">${escapeHtml(hint)}</p>` : ''}${action}</div>` : ''}
+    <div class="limit-card-foot" title="${escapeHtml(card.updatedAt ? formatReset(card.updatedAt, locale) : '')}">
+      ${escapeHtml(tr('limits.lastFetched', { time: formatRelative(card.updatedAt, locale) }))}${nextRetry ? ` · ${escapeHtml(nextRetry)}` : ''}
+    </div>
+  </li>`;
+}
+
 export function renderLimitCards(cards, { compact = false, hideProvider = false } = {}) {
   if (!cards.length) return emptyHtml('empty.limits');
-  return `
-    <div class="limit-list${compact ? ' limit-list-compact' : ''}">
-      ${cards.map((card) => {
-        const account = card.accountEmail && card.name !== card.accountEmail
-          ? card.accountEmail
-          : '';
-        const sub = [
-          hideProvider ? '' : clientLabel(card.provider),
-          card.plan || '',
-          card.source ? String(card.source).toUpperCase() : '',
-          account
-        ].filter(Boolean).join(' · ');
-        const nextRetry = formatLimitNextRetry(card, appState().locale);
-        return `
-        <article class="limit-card${compact ? ' limit-card-compact' : ''}">
-          <div class="limit-head">
-            <div class="row-main">
-              ${toolIconHtml(card.provider)}
-              <div class="row-copy">
-                <div class="row-name">${escapeHtml(card.name)}</div>
-                <div class="row-sub">${escapeHtml(sub)}</div>
-              </div>
-            </div>
-            ${formatLimitBadge(card)}
-          </div>
-          <div class="limit-card-windows">${renderLimitCardWindows(card)}</div>
-          ${(() => {
-            const hint = formatLimitHint(card);
-            // The jump targets the Management page's 账号 section, so it exists only
-            // where that section renders: the Hub, for its owner.
-            const canOpenAccounts = canRenderManagementSection('accounts')
-              && appState().authorization?.authenticated === true
-              && appState().authorization?.capabilities?.hubAccounts !== false;
-            const action = canOpenAccounts && card.status !== 'ok'
-              ? `<fluent-button appearance="transparent" type="button" class="limit-account-action" data-jump-view="settings" data-jump-section="accounts">${tr('management.section.accounts')}</fluent-button>`
-              : '';
-            return hint || action ? `<div class="limit-card-followup">${hint ? `<p class="muted tiny limit-card-hint">${escapeHtml(hint)}</p>` : ''}${action}</div>` : '';
-          })()}
-          <div class="limit-card-foot" title="${escapeHtml(card.updatedAt ? formatReset(card.updatedAt, appState().locale) : '')}">
-            <span>${tr('limits.lastFetched', { time: formatRelative(card.updatedAt, appState().locale) })}</span>${nextRetry ? ` · ${nextRetry}` : ''}
-          </div>
-        </article>`;
-      }).join('')}
-    </div>
-  `;
+  const options = { compact, hideProvider, canManage: canManageLimitAccounts() };
+  return `<ul class="limit-list${compact ? ' limit-list-compact' : ''}">${cards.map((card) => renderLimitRow(card, options)).join('')}</ul>`;
+}
+
+function limitStatusRank(card) {
+  if (card.stale) return 1;
+  if (quotaAttentionLevel(card) !== 'none') return 0;
+  return String(card.status).toLowerCase() === 'disabled' ? 3 : 2;
+}
+
+// Health is an attribute of an account. Even exhausted accounts stay with
+// their provider and retain their own reset times and recovery actions.
+function groupLimitCards(cards) {
+  const groups = new Map();
+  let stale = 0;
+  let attention = 0;
+  let healthy = 0;
+  for (const card of cards) {
+    if (card.stale) stale++;
+    else if (quotaAttentionLevel(card) !== 'none') attention++;
+    else if (String(card.status).toLowerCase() === 'ok') healthy++;
+    const key = card.provider || 'other';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(card);
+  }
+  return { groups, stale, attention, healthy };
+}
+
+function accountSection(provider, cards) {
+  const meta = tr('limits.accountsCount', { count: cards.length });
+  return `<section class="panel provider-limit-group">
+    ${sectionHeading(clientLabel(provider), { icon: toolIconHtml(provider), meta })}
+    ${renderLimitCards(cards, { compact: true, hideProvider: true })}
+  </section>`;
 }
 
 export function renderLimits() {
-  const stats = viewStats();
-  const allCards = limitCards(stats, appState().locale);
+  const allCards = limitCards(viewStats(), appState().locale);
   const providers = [...new Set(allCards.map((card) => card.provider))].sort();
-  const cards = (appState().limitProvider
-    ? allCards.filter((card) => card.provider === appState().limitProvider)
-    : allCards).sort((a, b) => {
-      const rank = (card) => {
-        const status = String(card.status).toLowerCase();
-        return status === 'ok' ? 2 : status === 'disabled' ? 3 : card.stale ? 1 : 0;
-      };
-      return rank(a) - rank(b) || String(a.name).localeCompare(String(b.name));
-    });
-  const hasMeteredWindow = (card) => (
-    Array.isArray(card.windows) && card.windows.some((w) => w.remaining != null && w.showMeter !== false)
-  );
-  const isLowQuota = (card) => hasMeteredWindow(card) && card.lowestRemaining != null && card.lowestRemaining < 20;
-  const needsAttention = (card) => limitAttentionLevel(card) !== 'none' || isLowQuota(card);
-  const stale = cards.filter((card) => card.stale).length;
-  const attention = cards.filter((card) => !card.stale && needsAttention(card)).length;
-  const healthy = cards.filter((card) => !card.stale && String(card.status).toLowerCase() === 'ok' && !isLowQuota(card)).length;
+  const cards = allCards.filter((card) => !appState().limitProvider || card.provider === appState().limitProvider)
+    .sort((a, b) => limitStatusRank(a) - limitStatusRank(b) || String(a.name).localeCompare(String(b.name), appState().locale));
+  const { groups, stale, attention, healthy } = groupLimitCards(cards);
   const healthSummary = `<div class="usage-metric-strip limit-health-strip">
     ${usageMetricCard(tr('limits.healthy'), healthy, '', healthy > 0 ? 'is-healthy' : '')}
     ${usageMetricCard(tr('limits.attention'), attention, '', attention > 0 ? 'is-attention' : '')}
     ${usageMetricCard(tr('limits.stale'), stale, '', stale > 0 ? 'is-stale' : '')}
   </div>`;
-  const canRefreshAll = canRenderManagementSection('accounts')
-    && appState().authorization?.authenticated === true
-    && appState().authorization?.capabilities?.hubAccounts !== false;
-  const refreshAction = canRefreshAll
+  const refreshAction = canManageLimitAccounts()
     ? `<fluent-button appearance="transparent" type="button" class="ghost-btn" data-limits-refresh-all ${appState().limitsRefreshing ? 'disabled' : ''}>${tr('limits.refreshAll')}</fluent-button>`
     : '';
   const filter = `
@@ -290,32 +287,8 @@ export function renderLimits() {
   if (appState().prefs.limitTab === 'health') {
     return `${healthSummary}${renderStatus()}`;
   }
-  const attentionCards = cards.filter(needsAttention);
-  const regularCards = cards.filter((card) => !needsAttention(card));
-  const hasCritical = attentionCards.some((card) => (
-    limitAttentionLevel(card) === 'critical' || isLowQuota(card)
-  ));
-  const attentionSection = attentionCards.length
-    ? `<section class="panel limits-attention-panel${hasCritical ? ' is-critical' : ''}">
-        <header class="limits-attention-head">
-          <div class="limits-attention-title">${uiIcon('warning')}<h2>${escapeHtml(tr('limits.attentionSection'))}</h2></div>
-          <span class="muted tiny">${escapeHtml(tr('limits.accountsCount', { count: attentionCards.length }))}</span>
-        </header>
-        ${renderLimitCards(attentionCards, { compact: true })}
-      </section>`
-    : '';
-  const grouped = new Map();
-  regularCards.forEach((card) => {
-    const key = String(card.provider || 'other');
-    if (!grouped.has(key)) grouped.set(key, []);
-    grouped.get(key).push(card);
-  });
-  const providerGroups = [...grouped.entries()].map(([provider, rows]) => `
-    <section class="provider-limit-group">
-      <header class="provider-limit-head"><div class="row-main">${toolIconHtml(provider)}<h2>${escapeHtml(clientLabel(provider))}</h2></div><span class="muted tiny">${tr('limits.accountsCount', { count: rows.length })}</span></header>
-      ${renderLimitCards(rows, { compact: true, hideProvider: true })}
-    </section>`).join('');
-  return `${healthSummary}${filter}${attentionSection}${providerGroups ? `<div class="provider-limit-groups">${providerGroups}</div>` : (!attentionCards.length ? emptyHtml('empty.limits') : '')}`;
+  const providerGroups = [...groups].map(([provider, rows]) => accountSection(provider, rows)).join('');
+  return `${healthSummary}${filter}${providerGroups ? `<div class="provider-limit-groups">${providerGroups}</div>` : emptyHtml('empty.limits')}`;
 }
 
 export function renderStatus() {

@@ -22,6 +22,7 @@
 // The dispatched view id stays `settings`: it is the persisted-route and
 // native-menu compatibility surface. Only its label became 管理.
 
+import { sectionHeading } from './sections.js';
 import { isCapable } from '../transport/index.js';
 import { tr, escapeHtml, appState, settingsOptionList } from '../core/viewContext.js';
 import {
@@ -36,7 +37,7 @@ import { renderAccounts } from './accounts.js';
 
 function section(id, title, body, { active = false } = {}) {
   return `<section class="panel settings-section" data-settings-section="${escapeHtml(id)}"${active ? ' data-settings-active' : ''}>
-      <div class="panel-head"><h2 class="panel-title">${escapeHtml(title)}</h2></div>
+      ${sectionHeading(title)}
       <div class="settings-section-body">${body}</div>
     </section>`;
 }
@@ -133,7 +134,7 @@ function renderPreferences({ active = false } = {}) {
   // The form is itself the rail item (`.settings-form`); wrapping it in another
   // section would register two entries for one block.
   return `<form class="panel settings-form" data-web-settings-form data-draft-key="preferences" data-settings-section="preferences"${active ? ' data-settings-active' : ''}>
-        <div class="panel-head"><h2 class="panel-title">${escapeHtml(tr('management.section.preferences'))}</h2><span class="panel-meta tiny">${escapeHtml(settingsDescription)}</span></div>
+        ${sectionHeading(tr('management.section.preferences'), { meta: settingsDescription })}
         <div class="form-grid">
           <label class="field"><span>${tr('settings.language')}</span><fluent-dropdown name="language">${settingsOptionList(LANGUAGE_OPTIONS, appState().prefs.language || 'auto')}</fluent-dropdown></label>
           <label class="field"><span>${tr('settings.theme')}</span><fluent-dropdown name="theme">${settingsOptionList(THEME_OPTIONS, appState().prefs.theme || 'system')}</fluent-dropdown></label>

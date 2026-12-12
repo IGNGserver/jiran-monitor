@@ -3,6 +3,7 @@
 // Extracted from app.js so a view can be read and tested on its own. Renders from
 // the app's shared state; anything host-specific goes through transport/.
 
+import { sectionHeading } from './sections.js';
 import {
   formatCost,
   formatNumber,
@@ -19,12 +20,11 @@ import {
   wslStatusSummary
 } from '../core/data.js';
 import { tr, escapeHtml, appState, viewHelper } from '../core/viewContext.js';
-import { usageMetricCard } from './rows.js';
+import { shareBarHtml, usageMetricCard } from './rows.js';
 
 const emptyHtml = (key) => viewHelper('emptyHtml')(key);
 const viewStats = (...args) => viewHelper('viewStats')(...args);
 const renderTokenMix = (...args) => viewHelper('renderTokenMix')(...args);
-const shareBarHtml = (...args) => viewHelper('shareBarHtml')(...args);
 const uiIcon = (name) => {
   try {
     return viewHelper('uiIcon')(name);
@@ -97,13 +97,13 @@ export function renderDevices() {
     ${fleetSummary}
     <div class="grid-2 devices-layout">
       <section class="panel">
-        <div class="panel-head"><h2 class="panel-title">${tr('devices.title')}</h2><span class="panel-meta tiny">${escapeHtml(tr('devices.lastSeen'))}</span></div>
+        ${sectionHeading(tr('devices.title'), { meta: tr('devices.lastSeen') })}
         <div class="device-list" role="list">
           ${rows.map((row) => {
             const lastSeen = formatRelative(row.updatedAt, appState().locale);
             const platform = row.platformDisplay || devicePlatformLabel(row.platform, row.osName, row.osVersion);
     const actions = appState().authorization?.authenticated === true
-              ? `<details class="row-action-menu"><summary aria-label="${escapeHtml(tr('actions.more'))}" data-management-focus="device-${escapeHtml(row.key)}">${uiIcon('moreHorizontal')}</summary><div class="row-action-popover"><fluent-button appearance="transparent" type="button" data-rename-device="${escapeHtml(row.key)}">${tr('devices.rename')}</fluent-button><fluent-button appearance="transparent" type="button" class="danger-btn" data-delete-device="${escapeHtml(row.key)}">${tr('devices.delete')}</fluent-button></div></details>`
+              ? `<details class="row-action-menu"><summary aria-haspopup="menu" aria-label="${escapeHtml(tr('actions.more'))}" data-management-focus="device-${escapeHtml(row.key)}">${uiIcon('moreHorizontal')}</summary><div class="row-action-popover"><fluent-button appearance="transparent" type="button" data-rename-device="${escapeHtml(row.key)}">${tr('devices.rename')}</fluent-button><fluent-button appearance="transparent" type="button" class="danger-btn" data-delete-device="${escapeHtml(row.key)}">${tr('devices.delete')}</fluent-button></div></details>`
               : '';
             return `<article class="device-list-row${row.key === selected.key ? ' selected' : ''}" role="listitem">
               <button type="button" class="device-row-select" data-select-device="${escapeHtml(row.key)}" aria-current="${row.key === selected.key ? 'true' : 'false'}" title="${escapeHtml(row.name)}">
@@ -116,14 +116,11 @@ export function renderDevices() {
         </div>
       </section>
       <section class="panel">
-        <div class="panel-head">
-          <h2 class="panel-title">${escapeHtml(selected.name)}</h2>
-          <div class="panel-meta tiny">${escapeHtml([
+        ${sectionHeading(selected.name, { meta: [
             selected.platformDisplay || devicePlatformLabel(selected.platform, selected.osName, selected.osVersion),
             selected.agentRuntimeLabel || agentRuntimeLabel(selected.agentRuntime),
             selected.stale ? tr('devices.stale') : tr('devices.live')
-          ].filter(Boolean).join(' · '))}</div>
-        </div>
+          ].filter(Boolean).join(' · ') })}
         ${detailMeta ? `<div class="device-detail-meta muted tiny">${escapeHtml(detailMeta)}</div>` : ''}
         ${selected.stale ? `<div class="notice warn device-stale-notice" role="status">${escapeHtml(`${tr('devices.stale')} · ${tr('devices.lastSeen')} ${formatRelative(selected.updatedAt, appState().locale)}`)}</div>` : ''}
         <div class="summary-grid" style="margin:12px 0 16px">

@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, net, powerMonitor, screen, session, shell, utilityProcess } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, net, powerMonitor, screen, session, shell, systemPreferences, utilityProcess } = require('electron');
 // The native downloader is needed only after the user requests an update.
 let autoUpdater;
 const { defaultDeviceId, loadDotEnv, parseBoolean, pidFileCandidates, sharedDataDir, normalizeHubUrl } = require('../shared/config');
@@ -29,7 +29,7 @@ installSafeStdout();
 const {
   TRACKED_CLIENTS
 } = require('../shared/clientTracking');
-const { collectCustomRangeOnce, lookupModelPricing } = require('../shared/collector');
+const { collectCustomRangeOnce, localTodayKey, lookupModelPricing } = require('../shared/collector');
 const { createDeviceRuntime } = require('../shared/deviceRuntime');
 const { createRequestRouter } = require('./desktopRequestRouter');
 const { createRequestRegistry } = require('./requestRegistry');
@@ -38,6 +38,7 @@ const {
   initialRendererViewStateQuery
 } = require('./viewState');
 const { createAppMenu } = require('./appMenu');
+const { showMacPopup } = require('./macosPopup');
 const { createApplicationTray, TRAY_ICON_PATH } = require('./tray');
 const { requireSafeHubTransport } = require('../shared/hubTransport');
 const { isAllowedCodexLoginUrl } = require('../shared/codexLogin');
@@ -77,7 +78,7 @@ const { renameDeviceOnHub, readDeviceIdentity, writeDeviceIdentity } = require('
 // Collection cadence is no longer configurable — see src/shared/collectorConfig.js.
 const { createSyncUploadSink } = require('../shared/syncUploadSink');
 const { createSyncSummaryTransformer } = require('../shared/syncSummary');
-const { learnFleetTimeZone, localTodayKey, normalizeTimeZone, resolveFleetTimeZone } = require('../shared/fleetTimeZone');
+const { learnFleetTimeZone, normalizeTimeZone, resolveFleetTimeZone } = require('../shared/fleetTimeZone');
 const { mergedLocalAllTimeSessions } = require('../shared/localSessions');
 const { historyPreview, historyRevision } = require('../shared/history');
 const { readSessionDetail } = require('../shared/sessionDetail');
@@ -115,6 +116,9 @@ const {
 } = require('./macosGlassMode');
 const {
   applyMacosGlass,
+  syncMacosRefreshButton,
+  syncMacosToolbar,
+  loadMacosGlassApi,
   clearMacosGlass,
   syncMacosMinimizeBacking,
   restoreMacosMinimizeBacking,
@@ -1070,7 +1074,8 @@ function applyNativeMaterialToWindow(win, source = settings) {
   const enabled = nativeBlurEnabled(source);
   if (process.platform === 'darwin') {
     const style = enabled ? macosGlassStyleFor(source) : null;
-    if (style === MACOS_GLASS_LIQUID && applyMacosGlass(win, style)) {
+    if (style === MACOS_GLASS_LIQUID) {
+      // The renderer reports the sidebar once its layout is available.
       if (typeof win.setVibrancy === 'function') win.setVibrancy(null);
       syncMacosMinimizeBacking(win, macosMinimizeBackingOptions(win, source));
       return;
@@ -3224,6 +3229,10 @@ function loadWindowFile(target, options = {}) {
   });
 }
 
+function macWindowAppearance(win) {
+  return { active: win.isFocused(), accent: systemPreferences.getAccentColor() };
+}
+
 function createWindow(boundsOverride, options = {}) {
   ensureSettingsLoaded();
   const glass = nativeBlurEnabled();
@@ -3272,6 +3281,13 @@ function createWindow(boundsOverride, options = {}) {
     }
   });
   mainWindow = win;
+  if (process.platform === 'darwin') {
+    const publishAppearance = () => {
+      if (!win.webContents.isDestroyed()) win.webContents.send('window:macAppearance', macWindowAppearance(win));
+    };
+    win.on('focus', publishAppearance);
+    win.on('blur', publishAppearance);
+  }
   idleWindowParkedInTray = false;
   applyNativeTheme(win);
   applyMacosNativeWindowButtons(win);
@@ -4200,6 +4216,53 @@ app.whenReady().then(() => {
   ipcMain.on('window:viewState', (_event, patch) => {
     updateRendererViewState(patch);
   });
+  ipcMain.handle('window:range', (event, request) => {
+    const win = mainWindow;
+    if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents
+      || event.senderFrame !== win.webContents.mainFrame || (request && !win.isFocused())) return null;
+    return loadMacosGlassApi()?.showRange?.(win, request) ?? null;
+  });
+  ipcMain.handle('window:filter', (event, request) => {
+    const win = mainWindow;
+    if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents
+      || event.senderFrame !== win.webContents.mainFrame || (request && !win.isFocused())) return null;
+    return loadMacosGlassApi()?.showFilter?.(win, request, (id, field, index) => {
+      if (!win.isDestroyed()) win.webContents.send('window:filterSelection', id, field, index);
+    }) ?? null;
+  });
+  ipcMain.handle('window:popup', (event, request) => {
+    const win = mainWindow;
+    if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents
+      || event.senderFrame !== win.webContents.mainFrame || !win.isFocused()) return null;
+    return showMacPopup(require('electron').Menu, win, request, loadMacosGlassApi()?.beginMenuMotion);
+  });
+  ipcMain.handle('window:glassToolbar', (event, layouts) => {
+    const win = mainWindow;
+    if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents
+      || event.senderFrame !== win.webContents.mainFrame || effectiveWindowSurface() !== MACOS_GLASS_LIQUID) return [];
+    return syncMacosToolbar(win, layouts, (slot, value) => {
+      if (!win.isDestroyed()) win.webContents.send('window:toolbarAction', slot, value);
+    }, open => {
+      if (!win.isDestroyed()) win.webContents.send('window:deviceMenuTracking', open);
+    });
+  });
+  ipcMain.handle('window:liquidGlassSidebar', (event, sidebar, refreshEnabled) => {
+    const win = mainWindow;
+    if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents
+      || event.senderFrame !== win.webContents.mainFrame || effectiveWindowSurface() !== MACOS_GLASS_LIQUID) return false;
+    if (sidebar === null) {
+      clearMacosGlass(win, { keepMinimizeBacking: true });
+      return false;
+    }
+    const attached = applyMacosGlass(win, MACOS_GLASS_LIQUID, { sidebar, zoomFactor: win.webContents.getZoomFactor() });
+    if (!attached) clearMacosGlass(win, { keepMinimizeBacking: true });
+    const refresh = attached && syncMacosRefreshButton(win, {
+      label: nativeShellText('accounts.refresh'),
+      enabled: refreshEnabled === true,
+      onRefresh: () => win.webContents.send('window:refresh')
+    });
+    return { sidebar: attached, refresh };
+  });
   ipcMain.handle('stats:getCustomRange', (_event, rangeInput) => fetchCustomRangeStats(rangeInput));
 
   ipcMain.handle('session:getDetail', (_event, args) => fetchSessionDetail(args));
@@ -4207,7 +4270,11 @@ app.whenReady().then(() => {
   ipcMain.handle('sync:health', () => syncHealthSnapshot());
   ipcMain.handle('desktop:snapshot-meta', () => desktopSnapshotMeta());
   ipcMain.handle('stream:status', () => ({ connected: streamConnected, mode, health: syncHealthSnapshot(), ...(streamFailure || {}) }));
-  ipcMain.handle('app:getInfo', () => appDiagnosticsInfo());
+  ipcMain.handle('app:getInfo', (event) => {
+    const info = appDiagnosticsInfo();
+    const win = process.platform === 'darwin' && BrowserWindow.fromWebContents(event.sender);
+    return win ? { ...info, macAppearance: macWindowAppearance(win) } : info;
+  });
   ipcMain.handle('clipboard:write', (_event, text) => {
     clipboard.writeText(String(text || ''));
     return true;

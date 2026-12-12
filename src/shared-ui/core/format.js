@@ -44,6 +44,11 @@ export function currentRates() {
   return { rates, source: ratesSource, date: ratesDate };
 }
 
+export function formatSharePercent(percent) {
+  if (!Number.isFinite(percent)) return '—';
+  return percent > 0 && percent < 1 ? '<1%' : `${Math.round(percent)}%`;
+}
+
 export function formatNumber(value) {
   return Math.round(Number(value || 0)).toLocaleString('en-US');
 }

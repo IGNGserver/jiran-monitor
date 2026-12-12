@@ -19,6 +19,7 @@ const viewPath = path.join(__dirname, '..', '..', 'src', 'shared-ui', 'views', '
 function loadView(state = {}) {
   installDom(globalThis);
   const source = fs.readFileSync(viewPath, 'utf8')
+    .replace("import { sectionHeading } from './sections.js';", 'const sectionHeading = (title) => "<h2>" + escapeHtml(title) + "</h2>";')
     .replace(/^import \{[\s\S]*?\} from '\.\.\/core\/viewContext\.js';/m, `
       const tr = (key) => key;
       const escapeHtml = (value) => String(value ?? '')

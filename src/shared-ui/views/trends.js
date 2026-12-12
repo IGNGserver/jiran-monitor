@@ -4,10 +4,13 @@
 // renders from the app's shared state and never reaches for host APIs — anything
 // environment-specific goes through transport/.
 
+import { panel } from './sections.js';
+import { usageMetricCard } from './rows.js';
 import {
   formatCompact,
   formatCost,
-  formatNumber
+  formatNumber,
+  formatSharePercent
 } from '../core/format.js';
 import { ALL_DEVICES_OPTION_VALUE, clientLabel, deviceOptionValue, heatmapValue, historyDaily } from '../core/data.js';
 import { filterHistoryForAnalysis, hasAnalysisFilters, topNWithOther } from '../core/analysis.js';
@@ -23,8 +26,6 @@ import {
 // scope keeps the extracted render code byte-identical to what it replaced,
 // instead of threading a context object through every helper.
 const emptyHtml = (key) => viewHelper('emptyHtml')(key);
-const panel = (...args) => viewHelper('panel')(...args);
-const usageMetricCard = (...args) => viewHelper('usageMetricCard')(...args);
 const formatDuration = (...args) => viewHelper('formatDuration')(...args);
 const trendValue = (...args) => viewHelper('trendValue')(...args);
 const formatTrendValue = (...args) => viewHelper('formatTrendValue')(...args);
@@ -322,7 +323,7 @@ export function renderStackedBars(daily, stackBy, metric = 'tokens') {
   const legendTotal = topKeys.reduce((sum, seriesKey) => sum + (seriesKeys.get(seriesKey) || 0), 0);
   const legend = topKeys.map((key, index) => {
     const amount = seriesKeys.get(key) || 0;
-    const percent = legendTotal ? Math.round((amount / legendTotal) * 100) : 0;
+    const percent = legendTotal ? (amount / legendTotal) * 100 : 0;
     const isIsolated = activeIsolated === key;
     const isDimmed = Boolean(activeIsolated && !isIsolated);
     const label = useTotalsFallback ? tr('stats.tokens') : trendSeriesLabel(stackBy, key);
@@ -333,7 +334,7 @@ export function renderStackedBars(daily, stackBy, metric = 'tokens') {
           <span class="swatch" style="background:${colorMap[key]}"></span>
           <span class="trend-rank-name" title="${escapeHtml(label)}">${escapeHtml(label)}</span>
           <span class="trend-rank-value">${escapeHtml(formatTrendValue(amount, metric))}</span>
-          <span class="trend-rank-share">${percent}%</span>
+          <span class="trend-rank-share">${escapeHtml(formatSharePercent(percent))}</span>
         </button>
       </li>
     `;
@@ -394,13 +395,13 @@ function renderTrendBreakdownTable(daily, stackBy, metric) {
   const title = tr('trends.tableTitle', { group: label });
   const rowHtml = rows.map(([key, row]) => {
     const value = trendValue(row, metric);
-    const share = totalMetric > 0 ? Math.round((value / totalMetric) * 100) : 0;
+    const share = totalMetric > 0 ? (value / totalMetric) * 100 : 0;
     const name = key ? trendSeriesLabel(stackBy, key) : tr('trends.allUsage');
     return '<tr><th scope="row">' + escapeHtml(name)
       + '</th><td>' + escapeHtml(formatNumber(row.tokens))
       + '</td><td>' + escapeHtml(formatCost(row.cost, appState().prefs.currency))
       + '</td><td>' + (row.activeTimeMs == null ? '—' : escapeHtml(formatDuration(row.activeTimeMs)))
-      + '</td><td>' + share + '%</td></tr>';
+      + '</td><td>' + escapeHtml(formatSharePercent(share)) + '</td></tr>';
   }).join('');
   const body = '<div class="trends-table-wrap" tabindex="0" aria-label="' + escapeHtml(title) + '">'
     + '<table class="trends-breakdown-table"><thead><tr>'
@@ -416,12 +417,12 @@ function renderTrendBreakdownTable(daily, stackBy, metric) {
 export function renderTrends() {
   const deviceId = String(appState().prefs.deviceFilter || '').trim();
   const devices = appState().stats?.devices || [];
-  const historyLoading = Boolean(deviceId)
-    && appState().historyLoading
+  const history = historySource();
+  const historyLoading = appState().historyLoading
+    && !history
     && appState().historyLoadingDeviceId === deviceId;
   const historyError = appState().historyError
     && appState().historyErrorDeviceId === deviceId;
-  const history = historySource();
   const rangeLimit = appState().prefs.trendsRange === 'all' ? 0 : appState().prefs.trendsRange;
   const unfilteredRangeDaily = historyLoading || historyError ? [] : historyDaily(history, rangeLimit);
   const historyAnalysis = filterHistoryForAnalysis(history, appState().prefs, { custom: Boolean(appState().customPeriod) });
@@ -437,11 +438,13 @@ export function renderTrends() {
     cost: summary.cost + Number(day?.cost || 0),
     activeTime: summary.activeTime + Number(day?.activeTimeMs || 0)
   }), { tokens: 0, cost: 0, activeTime: 0 });
-  const trendSummary = hasHistory ? `<div class="usage-metric-strip trend-summary">
-    ${usageMetricCard(tr('home.activeDays'), formatNumber(daily.filter((day) => Number(day?.tokens || 0) > 0 || Number(day?.cost || 0) > 0).length))}
-    ${usageMetricCard(tr('stats.tokens'), formatNumber(rangeSummary.tokens))}
-    ${usageMetricCard(tr('stats.cost'), formatCost(rangeSummary.cost, appState().prefs.currency))}
-    ${usageMetricCard(tr('home.activeTime'), historyAnalysis.activeTimeAvailable ? formatDuration(rangeSummary.activeTime) : '—')}
+  // Reserve the same rows across a device switch without showing the old
+  // device's counters (or presenting missing values as zero).
+  const trendSummary = historyLoading || hasHistory ? `<div class="usage-metric-strip trend-summary">
+    ${usageMetricCard(tr('home.activeDays'), historyLoading ? '—' : formatNumber(daily.filter((day) => Number(day?.tokens || 0) > 0 || Number(day?.cost || 0) > 0).length))}
+    ${usageMetricCard(tr('stats.tokens'), historyLoading ? '—' : formatNumber(rangeSummary.tokens))}
+    ${usageMetricCard(tr('stats.cost'), historyLoading ? '—' : formatCost(rangeSummary.cost, appState().prefs.currency))}
+    ${usageMetricCard(tr('home.activeTime'), historyLoading ? '—' : historyAnalysis.activeTimeAvailable ? formatDuration(rangeSummary.activeTime) : '—')}
   </div>` : '';
   const selectedDevice = devices.find((device) => String(device.deviceId || '') === deviceId);
   const deviceOptions = [
@@ -456,7 +459,7 @@ export function renderTrends() {
       + '>' + escapeHtml(optionLabel) + '</fluent-option>').join('') + '</fluent-listbox>'
     + '</fluent-dropdown></label>';
   const historyContent = historyLoading
-    ? `<div class="history-load-status" role="status"><fluent-spinner size="small">${escapeHtml(tr('loading'))}</fluent-spinner><span>${escapeHtml(tr('loading'))}</span></div>`
+    ? `<div class="history-load-status trend-loading" role="status"><fluent-spinner size="small">${escapeHtml(tr('loading'))}</fluent-spinner><span>${escapeHtml(tr('loading'))}</span></div>`
     : historyError
       ? `<div class="history-load-status" role="alert"><span>${escapeHtml(tr('error.generic'))}</span><fluent-button appearance="transparent" type="button" data-retry-history>${escapeHtml(tr('actions.retry'))}</fluent-button></div>`
       : !historyAnalysis.available

@@ -32,6 +32,7 @@ const reduceMotion = () => {
     || (preference !== 'full' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 };
 let lastView = '';
+let navigationAnimation;
 let pendingNavigation = false;
 let pendingDataUpdate = false;
 const animatedChartViews = new Set();
@@ -167,7 +168,7 @@ function enter(element, kind = 'fade', delay = 0) {
   const frames = kind === 'fade'
     ? [{ opacity: 0 }, { opacity: 1 }]
     : [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }];
-  element.animate(frames, {
+  return element.animate(frames, {
     duration: motionDuration(kind === 'fade' ? 'durationFast' : 'durationGentle', kind === 'fade' ? 150 : 250),
     delay,
     easing: motionEasing('curveDecelerateMax', 'cubic-bezier(0.1, 0.9, 0.2, 1)')
@@ -306,13 +307,22 @@ export function finishFluentRender(root, view) {
   const chartTargets = root.querySelector('.chart-bar, .chart-svg-heat .heat');
   const shouldAnimateChart = Boolean(chartTargets)
     && (changedView || !animatedChartViews.has(view));
-  if (changedView) enter(root, 'enter');
+  // The Usage tab indicator is fixed to a CSS anchor. Translating its
+  // ancestor changes the fixed containing block for the life of the animation.
+  if (changedView) {
+    navigationAnimation?.cancel();
+    // Native Trends controls are positioned from the first layout. A
+    // translated ancestor leaves them displaced until the next measurement.
+    navigationAnimation = view === 'usage' || view === 'trends' ? null : enter(root, 'enter');
+  }
   // A data update no longer replays an entrance. `render()` is already
   // write-gated on identical HTML, so by the time we get here the user did see a
   // change — but animating the container it changed is the "the page reloaded"
   // illusion, and it re-animates the very cards the user may be reading.
   if (changedView && !lastView) {
-    [...root.querySelectorAll('.panel')].slice(0, 6).forEach((panel, index) => enter(panel, 'enter', index * 24));
+    if (navigationAnimation) {
+      [...root.querySelectorAll('.panel')].slice(0, 6).forEach((panel, index) => enter(panel, 'enter', index * 24));
+    }
   }
   if (shouldAnimateChart) {
     animateCharts(root);

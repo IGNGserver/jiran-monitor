@@ -3,11 +3,13 @@
 // Extracted from app.js so a view can be read and tested on its own. Renders from
 // the app's shared state; anything host-specific goes through transport/.
 
+import { panel } from './sections.js';
 import {
   formatCompact,
   formatCost,
   formatCredits,
-  formatNumber
+  formatNumber,
+  formatSharePercent
 } from '../core/format.js';
 import {
   clampHomeLimitAccountCount,
@@ -19,6 +21,7 @@ import {
   limitAttentionLevel,
   limitCards,
   limitRemainingTone,
+  quotaAttentionLevel,
   modelRows,
   toolRows
 } from '../core/data.js';
@@ -29,7 +32,6 @@ import { renderAnalysisScopeBar } from './analysis.js';
 import { filterHistoryForAnalysis, filterPeriodByAnalysis, hasAnalysisFilters } from '../core/analysis.js';
 
 const emptyHtml = (key) => viewHelper('emptyHtml')(key);
-const panel = (...args) => viewHelper('panel')(...args);
 const viewStats = (...args) => viewHelper('viewStats')(...args);
 const activePeriod = (...args) => viewHelper('activePeriod')(...args);
 const formatDuration = (...args) => viewHelper('formatDuration')(...args);
@@ -48,25 +50,17 @@ export function renderHome() {
     const scoped = filterPeriodByAnalysis(row.raw?.periods?.[devicePeriod] || {}, appState().prefs);
     return { ...row, value: Number(scoped.totalTokens || 0), cost: Number(scoped.costUsd || 0) };
   }).sort((a, b) => b.value - a.value).slice(0, 5);
-  const hasMeteredWindow = (card) => (
-    Array.isArray(card.windows) && card.windows.some((w) => w.remaining != null && w.showMeter !== false)
-  );
-  const isLowQuota = (card) => hasMeteredWindow(card) && card.lowestRemaining != null && card.lowestRemaining < 20;
   const allLimits = limitCards(stats, appState().locale);
-  const attentionLimits = allLimits.filter((card) => (
-    limitAttentionLevel(card) !== 'none' || isLowQuota(card)
-  ));
-  const hasCriticalAttention = attentionLimits.some((card) => (
-    limitAttentionLevel(card) === 'critical' || isLowQuota(card)
-  ));
+  const attentionLimits = allLimits.filter((card) => quotaAttentionLevel(card) !== 'none');
+  const hasCriticalAttention = attentionLimits.some((card) => quotaAttentionLevel(card) === 'critical');
   const limits = allLimits
     .slice()
     .sort((a, b) => {
       const rank = (card) => {
-        const level = limitAttentionLevel(card);
-        if (level === 'critical' || isLowQuota(card)) return 0;
+        const level = quotaAttentionLevel(card);
+        if (level === 'critical') return 0;
         if (level === 'warn' || card.stale) return 1;
-        if (hasMeteredWindow(card) && card.lowestRemaining != null && card.lowestRemaining < 50) return 2;
+        if (limitRemainingTone(card.lowestRemaining) === 'warn') return 2;
         return 3;
       };
       return rank(a) - rank(b) || String(a.name || '').localeCompare(String(b.name || ''));
@@ -101,7 +95,7 @@ export function renderHome() {
   // Tools: interactive visual proportion bars with client icons
   const toolsBody = tools.length
     ? `<div class="stack">${tools.map((row) => {
-        const pct = Math.round((row.value / totalTokens) * 100);
+        const pct = (row.value / totalTokens) * 100;
         const credits = formatCredits(row.credits);
         const creditsText = credits ? ` · ${credits} ${tr('stats.credits')}` : '';
         return `
@@ -111,14 +105,14 @@ export function renderHome() {
                 ${toolIconHtml(row.key)}
                 <div class="row-copy">
                   <div class="row-name">${escapeHtml(row.name)}</div>
-                  <div class="row-sub">${row.value > 0 ? `${pct}% · ${escapeHtml(formatCost(row.cost, appState().prefs.currency))}` : ''}${creditsText ? escapeHtml(creditsText) : ''}</div>
+                  <div class="row-sub">${row.value > 0 ? `${escapeHtml(formatSharePercent(pct))} · ${escapeHtml(formatCost(row.cost, appState().prefs.currency))}` : ''}${creditsText ? escapeHtml(creditsText) : ''}</div>
                 </div>
               </div>
               <div class="row-metrics">
                 <div class="row-value">${row.value > 0 ? escapeHtml(formatCompact(row.value)) : escapeHtml(`${credits} ${tr('stats.credits')}`)}</div>
               </div>
             </div>
-            <div class="share-meter"><span style="width:${Math.max(2, Math.min(100, pct))}%; background:${row.color}"></span></div>
+            <div class="share-meter"><span style="width:${Math.max(0, Math.min(100, pct))}%; background:${row.color}"></span></div>
           </fluent-button>
         `;
       }).join('')}</div>`
@@ -127,7 +121,7 @@ export function renderHome() {
   // Models: interactive visual proportion bars with model colors
   const modelsBody = models.length
     ? `<div class="stack">${models.map((row) => {
-        const pct = Math.round((row.value / totalTokens) * 100);
+        const pct = (row.value / totalTokens) * 100;
         return `
           <fluent-button appearance="secondary" type="button" class="home-interactive-row" data-select-model="${escapeHtml(row.key)}" data-jump-view="usage" data-jump-usage-tab="models">
             <div class="row">
@@ -135,14 +129,14 @@ export function renderHome() {
                 <span class="swatch" style="background:${row.color}"></span>
                 <div class="row-copy">
                   <div class="row-name">${escapeHtml(row.name)}</div>
-                  <div class="row-sub">${pct}% · ${formatCost(row.cost, appState().prefs.currency)}</div>
+                  <div class="row-sub">${escapeHtml(formatSharePercent(pct))} · ${formatCost(row.cost, appState().prefs.currency)}</div>
                 </div>
               </div>
               <div class="row-metrics">
                 <div class="row-value">${formatCompact(row.value)}</div>
               </div>
             </div>
-            <div class="share-meter"><span style="width:${Math.max(2, Math.min(100, pct))}%; background:${row.color}"></span></div>
+            <div class="share-meter"><span style="width:${Math.max(0, Math.min(100, pct))}%; background:${row.color}"></span></div>
           </fluent-button>
         `;
       }).join('')}</div>`
@@ -177,7 +171,7 @@ export function renderHome() {
     ? `${attentionBanner}<div class="home-limits-grid">${limits.map((card) => {
         const attention = limitAttentionLevel(card);
         const isAbnormal = attention !== 'none';
-        const remaining = hasMeteredWindow(card) ? card.lowestRemaining : null;
+        const remaining = card.lowestRemaining;
         const tone = isAbnormal
           ? (attention === 'critical' ? 'critical' : 'warn')
           : (remaining == null ? 'unknown' : limitRemainingTone(remaining));

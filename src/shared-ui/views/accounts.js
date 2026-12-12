@@ -121,7 +121,7 @@ export function renderAccounts() {
         <div class="account-updated" role="cell" data-label="${escapeHtml(tr('accounts.columnRefresh'))}">${record.lastSuccessAt ? escapeHtml(formatRelative(record.lastSuccessAt, appState().locale)) : '—'}</div>
         ${canManage ? `<div class="account-row-actions" role="cell">
           ${needsAttention ? `<fluent-button appearance="secondary" type="button" class="account-primary-action" data-account-edit="${escapeHtml(record.id)}">${tr('actions.edit')}</fluent-button>` : ''}
-          <details class="row-action-menu"><summary aria-label="${escapeHtml(tr('actions.more'))}" data-management-focus="account-${escapeHtml(record.id)}">${uiIcon('moreHorizontal')}</summary><div class="row-action-popover">
+          <details class="row-action-menu"><summary aria-haspopup="menu" aria-label="${escapeHtml(tr('actions.more'))}" data-management-focus="account-${escapeHtml(record.id)}">${uiIcon('moreHorizontal')}</summary><div class="row-action-popover">
             <fluent-button appearance="transparent" type="button" data-account-refresh="${escapeHtml(record.id)}" ${appState().accountsSaving ? 'disabled' : ''}>${tr('accounts.refresh')}</fluent-button>
             <fluent-button appearance="transparent" type="button" data-account-toggle="${escapeHtml(record.id)}" ${appState().accountsSaving ? 'disabled' : ''}>${record.enabled === false ? tr('accounts.enabled') : tr('accounts.statusDisabled')}</fluent-button>
             <fluent-button appearance="transparent" type="button" data-account-edit="${escapeHtml(record.id)}">${tr('actions.edit')}</fluent-button>
