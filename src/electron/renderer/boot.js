@@ -117,6 +117,7 @@ function observeLiquidGlassSidebar(installGlassToolbar) {
 function applySystemAppearance(appearance) {
   if (!appearance) return;
   document.body.toggleAttribute('data-window-inactive', !appearance.active);
+  document.body.toggleAttribute('data-window-solid', Boolean(appearance.solid));
   if (/^[0-9a-f]{8}$/i.test(appearance.accent)) {
     document.body.style.setProperty('--system-accent', `#${appearance.accent.slice(0, 6)}`);
   }
@@ -171,3 +172,8 @@ if (design === 'macos') {
 }
 
 await import('../../shared-ui/app.js');
+
+if (design === 'windows' && surface === 'acrylic') {
+  const { installAcrylicMotion } = await import('./windows/acrylic.js');
+  installAcrylicMotion();
+}

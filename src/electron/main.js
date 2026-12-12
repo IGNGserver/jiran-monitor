@@ -101,7 +101,7 @@ const {
 } = require('./runtimeConfig');
 const { runManualDeviceRefresh } = require('./deviceRuntimeCoordinator');
 const { applyWindowsChrome } = require('./windowsChrome');
-const { applyWindowsAccentBlur } = require('./windowsBackdrop');
+const { applyWindowsAccentBlur, observeAcrylic } = require('./windowsBackdrop');
 const { applyMacosNativeWindowButtons } = require('./macosWindowChrome');
 const { windowAppearance } = require('./windowAppearance');
 const { MACOS_GLASS_VIBRANCY, MACOS_GLASS_LIQUID, macosLiquidGlassAvailable } = require('./macosGlassMode');
@@ -966,7 +966,8 @@ const NATIVE_SURFACE = Object.freeze({
 // context menus, the macOS menu bar — agree with a forced in-app theme, and it is
 // also how the resolved surface below reads the user's choice back.
 function resolveNativeSurface(source = settings) {
-  nativeTheme.themeSource = source?.theme === 'light' || source?.theme === 'dark' ? source.theme : 'system';
+  const theme = source?.theme === 'light' || source?.theme === 'dark' ? source.theme : 'system';
+  if (nativeTheme.themeSource !== theme) nativeTheme.themeSource = theme;
   return NATIVE_SURFACE[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'];
 }
 
@@ -1011,13 +1012,19 @@ function applyWindowsTitleBarOverlay(target = mainWindow, source = settings) {
   try { target.setTitleBarOverlay(windowsTitleBarOverlayOptions(source)); } catch (_) {}
 }
 
-// A native-backdrop window is painted by DWM, so only the flat window gets a
-// solid background colour.
+// The old and replacement windows can overlap during a material change.
+const acrylicWindows = new WeakMap();
+
 function applyNativeTheme(target = mainWindow, source = settings) {
   const surface = resolveNativeSurface(source);
   const material = appearance().material(source?.windowSurface);
-  const opaque = !material.enabled || (material.useLegacyAccent
-    && !applyWindowsAccentBlur(target, { dark: nativeTheme.shouldUseDarkColors }));
+  const acrylic = acrylicWindows.get(target);
+  let opaque = !material.enabled || Boolean(acrylic?.requiresSolid());
+  if (material.useLegacyAccent) {
+    if (opaque) applyWindowsAccentBlur(target, { clear: true });
+    else opaque = !applyWindowsAccentBlur(target, { dark: nativeTheme.shouldUseDarkColors });
+  }
+  if (acrylic) acrylic.solid = opaque;
   if (target && !target.isDestroyed?.()) {
     try { target.setBackgroundColor(opaque ? surface.background : '#00000000'); } catch (_) {}
   }
@@ -3179,7 +3186,7 @@ function loadWindowFile(target, options = {}) {
 function systemAppearance(win) {
   let accent;
   try { accent = systemPreferences.getAccentColor(); } catch {}
-  return { active: win.isFocused(), accent };
+  return { active: win.isFocused(), accent, solid: acrylicWindows.get(win)?.solid };
 }
 
 function createWindow(boundsOverride, options = {}) {
@@ -3246,11 +3253,18 @@ function createWindow(boundsOverride, options = {}) {
       systemPreferences.on('accent-color-changed', publishAppearance);
       win.once('closed', () => systemPreferences.off('accent-color-changed', publishAppearance));
     }
+    if (surface === 'acrylic') {
+      acrylicWindows.set(win, observeAcrylic(win, nativeTheme, () => {
+        if (win !== mainWindow) return;
+        applyNativeTheme(win);
+        publishAppearance();
+      }));
+    }
   }
   idleWindowParkedInTray = false;
   applyNativeTheme(win);
   applyMacosNativeWindowButtons(win);
-  applyWindowsChrome(win, { round: true });
+  applyWindowsChrome(win, { surface });
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (isAllowedExternalUrl(url)) shell.openExternal(url);
     return { action: 'deny' };
