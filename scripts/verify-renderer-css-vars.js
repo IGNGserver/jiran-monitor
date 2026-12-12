@@ -15,12 +15,28 @@ const ROOT = path.resolve(__dirname, '..');
 // The shared UI stylesheet is the only one both hosts render. The desktop shell
 // adds src/electron/renderer/desktop.css, and the Hub's old dashboard stylesheets
 // were folded into the shared package.
-const STYLESHEETS = [
-  'src/shared-ui/styles/fluent-tokens.css',
-  'src/shared-ui/styles/app.css',
-  'src/electron/renderer/desktop.css',
-  'src/electron/renderer/macos.css'
-];
+const desktop = 'src/electron/renderer/';
+const shared = ['src/shared-ui/styles/fluent-tokens.css', 'src/shared-ui/styles/app.css'];
+const desktopBase = [...shared, desktop + 'desktop.css'];
+const STYLESHEETS = [...desktopBase];
+const LAYER_BASE = {
+  [shared[1]]: [shared[0]],
+  [desktopBase[2]]: shared
+};
+for (const [platform, materials] of Object.entries({
+  windows: ['mica', 'acrylic'],
+  macos: ['vibrancy', 'liquid-glass']
+})) {
+  const folder = desktop + platform + '/';
+  const base = folder + 'base.css';
+  STYLESHEETS.push(base);
+  LAYER_BASE[base] = desktopBase;
+  for (const material of materials) {
+    const sheet = folder + material + '.css';
+    STYLESHEETS.push(sheet);
+    LAYER_BASE[sheet] = [...desktopBase, base];
+  }
+}
 
 // Tokens the runtime sets from JS (themePresets.js / the web theme script) or on
 // :root in a stylesheet we do not scan. Kept explicit so a typo cannot hide.
@@ -33,15 +49,6 @@ const RUNTIME_DEFINED = new Set([
 function stripComments(text) {
   return text.replace(/\/\*[\s\S]*?\*\//g, '');
 }
-
-// A layered sheet legitimately consumes tokens its base defines. desktop.css is
-// an additive layer over the shared stylesheet, so its references are resolved
-// against the union of both rather than against itself alone.
-const LAYER_BASE = Object.freeze({
-  'src/shared-ui/styles/app.css': ['src/shared-ui/styles/fluent-tokens.css'],
-  'src/electron/renderer/desktop.css': ['src/shared-ui/styles/app.css', 'src/shared-ui/styles/fluent-tokens.css'],
-  'src/electron/renderer/macos.css': ['src/electron/renderer/desktop.css', 'src/shared-ui/styles/app.css', 'src/shared-ui/styles/fluent-tokens.css']
-});
 
 function collectDefinitions(css, seed = new Set()) {
   const defined = new Set(seed);

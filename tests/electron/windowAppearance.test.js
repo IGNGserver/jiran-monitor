@@ -1,0 +1,82 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+
+const {
+  DARK_ACCENT_ARGB,
+  LIGHT_ACCENT_ARGB,
+  windowsAccentArgb,
+  applyWindowsAccentBlur
+} = require('../../src/electron/windowsBackdrop');
+
+const { windowAppearance } = require('../../src/electron/windowAppearance');
+
+test('each platform offers exactly its supported styles and defaults to the last', () => {
+  for (const [platform, osRelease, liquidSupported, expected] of [
+    ['linux', '6.5', true, ['regular']],
+    ['win32', '10.0.19045', false, ['regular', 'acrylic']],
+    ['win32', '10.0.22621', false, ['regular', 'acrylic', 'mica']],
+    ['darwin', '24.1', true, ['regular', 'vibrancy']],
+    ['darwin', '25.1', false, ['regular', 'vibrancy']],
+    ['darwin', '25.1', true, ['regular', 'vibrancy', 'liquid-glass']]
+  ]) {
+    const profile = windowAppearance({ platform, osRelease, liquidSupported });
+    assert.deepEqual(profile.options, expected);
+    assert.equal(profile.read(), expected.at(-1));
+    for (const value of ['transparent', 'unknown', ...expected]) {
+      const resolved = expected.includes(value) ? value : 'regular';
+      const material = profile.material(value);
+      assert.equal(material.surface, resolved);
+      assert.equal(material.enabled, resolved !== 'regular');
+      assert.equal(material.backgroundMaterial, expected.includes('mica') && material.enabled ? resolved : null);
+      assert.equal(material.useLegacyAccent, platform === 'win32' && !expected.includes('mica') && material.enabled);
+    }
+  }
+});
+
+test('legacy settings migrate once and only use the current platform key', () => {
+  const win = windowAppearance({ platform: 'win32', osRelease: '10.0.22621' });
+  const mac = windowAppearance({ platform: 'darwin', osRelease: '25.0', liquidSupported: true });
+  const old = { systemGlass: true, windowsBackdrop: 'transparent', macosGlassStyle: 'vibrancy' };
+  assert.equal(win.read(old), 'regular');
+  assert.equal(mac.read(old), 'vibrancy');
+  assert.equal(win.read({ ...old, windowSurface: 'mica' }), 'mica');
+  for (const systemGlass of [false, 'off', '0']) {
+    assert.equal(mac.read({ ...old, systemGlass }), 'regular');
+    assert.equal(win.read({ systemGlass, windowsBackdrop: 'mica' }), 'regular');
+  }
+  assert.equal(win.read({ windowsBackdrop: 'acrylic' }), 'acrylic');
+  assert.equal(mac.read({ macosGlassStyle: 'liquid-glass' }), 'liquid-glass');
+  assert.equal(windowAppearance({ platform: 'darwin' }).read({ windowSurface: 'liquid-glass' }), 'vibrancy');
+  assert.equal(windowAppearance({ platform: 'win32' }).read({ windowSurface: 'mica' }), 'acrylic');
+  assert.equal(windowAppearance({ platform: 'linux' }).read(old), 'regular');
+  assert.equal(mac.read({ windowSurface: 'mica' }), 'regular');
+});
+
+test('Windows 10 accent tint adapts to dark and light themes', () => {
+  assert.equal(windowsAccentArgb({ dark: true }), DARK_ACCENT_ARGB);
+  assert.equal(windowsAccentArgb({ dark: false }), LIGHT_ACCENT_ARGB);
+  assert.notEqual(LIGHT_ACCENT_ARGB, DARK_ACCENT_ARGB);
+
+  const calls = [];
+  const win = {
+    isDestroyed: () => false,
+    getNativeWindowHandle: () => Buffer.alloc(8)
+  };
+  const api = {
+    apply(hwnd, argb) {
+      calls.push({ hwnd, argb });
+      return true;
+    }
+  };
+  assert.equal(applyWindowsAccentBlur(win, { platform: 'win32', dark: false, api }), true);
+  assert.equal(calls[0].argb, LIGHT_ACCENT_ARGB);
+  assert.equal(applyWindowsAccentBlur(win, { platform: 'win32', dark: true, api }), true);
+  assert.equal(calls[1].argb, DARK_ACCENT_ARGB);
+
+  const mainSource = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'electron', 'main.js'), 'utf8');
+  assert.match(mainSource, /applyWindowsAccentBlur\(target,\s*\{\s*dark:\s*nativeTheme\.shouldUseDarkColors\s*\}\)/);
+});

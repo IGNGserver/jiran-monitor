@@ -1,0 +1,26 @@
+/* The inset navigation and data surfaces stay solid underneath the
+   AppKit toolbar, switches and menus. */
+body[data-window-surface="liquid-glass"] .main {
+  background: var(--bg);
+}
+
+@media (width > 860px) {
+  body[data-native-glass-refresh] #refreshBtn {
+    display: none;
+  }
+
+  body[data-native-glass-activity] fluent-radio-group[name="activeDaysWindow"],
+  body[data-native-glass-heatmap] fluent-radio-group[name="heatmapMetric"],
+  body[data-native-glass-sync] fluent-radio-group[name="hubMode"],
+  body[data-native-glass-login] fluent-switch[name="startAtLogin"],
+  body[data-native-glass-hidden] fluent-switch[name="startHidden"],
+  body[data-native-glass-tray] fluent-switch[name="closeToTray"],
+  body[data-native-glass-insecure] fluent-switch[name="allowInsecureHubHttp"],
+  body[data-native-glass-periods] #periodTabs,
+  body[data-native-glass-usage] .usage-header-bar .page-tabs,
+  body[data-native-glass-calendar] #customRangeBtn,
+  body[data-native-glass-filter] .usage-header-bar .filter-trigger-btn,
+  body[data-native-glass-device] #deviceFilter {
+    visibility: hidden;
+  }
+}

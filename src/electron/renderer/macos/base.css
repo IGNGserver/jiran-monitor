@@ -1,12 +1,12 @@
 /* Desktop presentation only. The shared controls keep their form semantics. */
-body.is-mac {
+body[data-design="macos"] {
   --fontFamilyBase: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --font: var(--fontFamilyBase);
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
   --bg: light-dark(#f5f5f7, #1b1b1d);
   --mac-gutter: clamp(20px, 2.25vw, 40px);
   --mac-gap: clamp(14px, 1.2vw, 20px);
-  --mac-system-accent: #007aff;
+  --mac-system-accent: var(--system-accent, #007aff);
   --mac-navigation-tint: light-dark(color-mix(in srgb, var(--mac-system-accent) 77%, black), color-mix(in srgb, var(--mac-system-accent) 62%, white));
   --mac-card: 16px;
   --mac-inset: 11px;
@@ -45,7 +45,7 @@ body.is-mac {
   font-family: var(--font);
 
   /* Cover the entire native backing, including the gutter outside the rail. */
-  & .app { background: var(--bg); }
+  & .app { background: var(--bg); grid-template-rows: minmax(0, 1fr); }
   & .app .sidebar {
     background: var(--mac-sidebar);
     backdrop-filter: none;
@@ -736,7 +736,7 @@ body.is-mac {
 
 /* Scroll edges blur moving content. For static groups a feathered stroke
    gives the same visual hierarchy without a compositing layer per row. */
-body.is-mac {
+body[data-design="macos"] {
   & :is(.sidebar-foot, .share-row + .share-row, .row + .row, .usage-detail-label-spaced,
     .analysis-saved-row, .settings-sessions, .desktop-settings-body > :is(.field, .desktop-setting-switch-row)
     + :is(.field, .desktop-setting-switch-row)) {
@@ -767,16 +767,16 @@ body.is-mac {
 @media (width <= 860px) {
   /* The wrapped scope row must reserve space for the calendar as well as
      the device picker when the compact scrollport is shorter than its contents. */
-  body.is-mac .main > :is(.topbar, .scope-commandbar, .content) { flex-shrink: 0; }
-  body.is-mac .settings-section-nav { border-right: 0; }
-  body.is-mac .trend-ranking {
+  body[data-design="macos"] .main > :is(.topbar, .scope-commandbar, .content) { flex-shrink: 0; }
+  body[data-design="macos"] .settings-section-nav { border-right: 0; }
+  body[data-design="macos"] .trend-ranking {
     border-left: 0;
     border-top: 3px solid transparent;
     border-image: linear-gradient(transparent, var(--mac-divider), transparent) 100% 0 0;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  html:not([data-motion="reduce"]) body.is-mac {
+  html:not([data-motion="reduce"]) body[data-design="macos"] {
     & .row-action-menu::details-content { transition: content-visibility 155ms allow-discrete; }
     & :is(fluent-listbox[popover], .row-action-popover) {
       transition: scale 360ms linear(0, .33 12%, .82 28%, 1.045 55%, 1 100%), opacity 155ms ease-out,
@@ -801,51 +801,51 @@ body.is-mac {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  html:not([data-motion="full"]) body.is-mac fluent-switch,
-  html:not([data-motion="full"]) body.is-mac fluent-switch::part(checked-indicator) { transition: none; }
+  html:not([data-motion="full"]) body[data-design="macos"] fluent-switch,
+  html:not([data-motion="full"]) body[data-design="macos"] fluent-switch::part(checked-indicator) { transition: none; }
 }
-html[data-motion="reduce"] body.is-mac fluent-switch,
-html[data-motion="reduce"] body.is-mac fluent-switch::part(checked-indicator) { transition: none; }
+html[data-motion="reduce"] body[data-design="macos"] fluent-switch,
+html[data-motion="reduce"] body[data-design="macos"] fluent-switch::part(checked-indicator) { transition: none; }
 
 @media (width <= 1200px) {
-  body.is-mac .trends-toolbar .filter-trigger-btn { grid-column: 1 / -1; }
+  body[data-design="macos"] .trends-toolbar .filter-trigger-btn { grid-column: 1 / -1; }
 }
 
 @media (width > 960px) {
-  body.is-mac .tools-layout {
+  body[data-design="macos"] .tools-layout {
     grid-template-columns: minmax(225px, 0.85fr) minmax(0, 1.65fr);
   }
-  body.is-mac .desktop-settings-body > label.field:has(> fluent-dropdown) {
+  body[data-design="macos"] .desktop-settings-body > label.field:has(> fluent-dropdown) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(160px, 48%);
     align-items: center;
     gap: 20px;
   }
-  body.is-mac .desktop-settings-body > label.field > fluent-dropdown { width: 100%; }
+  body[data-design="macos"] .desktop-settings-body > label.field > fluent-dropdown { width: 100%; }
 }
 
 @media (prefers-contrast: more), (forced-colors: active) {
-  body.is-mac {
+  body[data-design="macos"] {
     --line: var(--muted);
     --mac-divider: var(--muted);
     --mac-focus: Highlight;
     --mac-lift: none;
     --mac-track: var(--bg-soft);
   }
-  body.is-mac :is(.nav-btn.active, .choice-option.selected, .page-tabs fluent-tab[aria-selected="true"],
+  body[data-design="macos"] :is(.nav-btn.active, .choice-option.selected, .page-tabs fluent-tab[aria-selected="true"],
     .mode-toggle.selected, .tool-select-row.selected, .device-list-row.selected) {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
-  body.is-mac :is(.model-suggestions button, .model-toolbar-actions, .app .sidebar) { border: 1px solid var(--line); }
-  body.is-mac .model-suggestions [aria-pressed="true"] { outline: 2px solid Highlight; }
-  body.is-mac fluent-dropdown { border-color: var(--line); }
-  body.is-mac fluent-dropdown::after { forced-color-adjust: none; }
+  body[data-design="macos"] :is(.model-suggestions button, .model-toolbar-actions, .app .sidebar) { border: 1px solid var(--line); }
+  body[data-design="macos"] .model-suggestions [aria-pressed="true"] { outline: 2px solid Highlight; }
+  body[data-design="macos"] fluent-dropdown { border-color: var(--line); }
+  body[data-design="macos"] fluent-dropdown::after { forced-color-adjust: none; }
 }
 
 /* Temporary controls share one anchored material and keep the reading surface
    in place. The renderer only composites the blur while the panel is visible. */
-body.is-mac {
+body[data-design="macos"] {
   & #rangePopover { background: transparent; padding: 0; z-index: 40; }
   & button.filter-trigger-btn {
     display: inline-flex;
@@ -936,13 +936,13 @@ body.is-mac {
   & .range-calendar button:focus-visible { outline: 2px solid var(--mac-focus); outline-offset: -2px; }
 }
 @starting-style {
-  body.is-mac #analysis-filter-panel:popover-open:not([data-resumed]), body.is-mac #rangePopover:not(.hidden) .popover-card {
+  body[data-design="macos"] #analysis-filter-panel:popover-open:not([data-resumed]), body[data-design="macos"] #rangePopover:not(.hidden) .popover-card {
     opacity: 0;
     transform: translateY(var(--panel-return, -4px)) scale(.91);
   }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
-  body.is-mac {
+  body[data-design="macos"] {
     --mac-glint: none;
     & .mac-workspace::after, & .mac-workspace .usage-header-bar::after { display: none; }
     & .mac-workspace[data-scrolled] .usage-header-bar,
@@ -962,8 +962,8 @@ body.is-mac {
       box-shadow: none;
     }
   }
-  body.is-mac fluent-listbox:popover-open, body.is-mac .row-action-popover,
-  body.is-mac #rangePopover .popover-card, body.is-mac #analysis-filter-panel[popover] {
+  body[data-design="macos"] fluent-listbox:popover-open, body[data-design="macos"] .row-action-popover,
+  body[data-design="macos"] #rangePopover .popover-card, body[data-design="macos"] #analysis-filter-panel[popover] {
     background: var(--bg-elevated);
     backdrop-filter: none;
     border-color: var(--muted);
@@ -971,10 +971,10 @@ body.is-mac {
 }
 
 /* AppKit owns the visible dialog while the shared form holds its draft. */
-body.is-mac #rangePopover[data-native-pending] { display: none; transition: none; }
-body.is-mac #rangePopover .range-progress,
-body.is-mac #rangePopover[data-native-loading] .popover-body { display: none; }
-body.is-mac #rangePopover[data-native-loading] .range-progress {
+body[data-design="macos"] #rangePopover[data-native-pending] { display: none; transition: none; }
+body[data-design="macos"] #rangePopover .range-progress,
+body[data-design="macos"] #rangePopover[data-native-loading] .popover-body { display: none; }
+body[data-design="macos"] #rangePopover[data-native-loading] .range-progress {
   display: flex;
   align-items: center;
   gap: 10px;

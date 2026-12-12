@@ -103,17 +103,8 @@ const { runManualDeviceRefresh } = require('./deviceRuntimeCoordinator');
 const { applyWindowsChrome } = require('./windowsChrome');
 const { applyWindowsAccentBlur } = require('./windowsBackdrop');
 const { applyMacosNativeWindowButtons } = require('./macosWindowChrome');
-const {
-  normalizeWindowsBackdropMode,
-  windowsSurfaceProfile
-} = require('./windowsBackdropMode');
-const {
-  MACOS_GLASS_VIBRANCY,
-  MACOS_GLASS_LIQUID,
-  normalizeMacosGlassStyle,
-  effectiveMacosGlassStyle,
-  macosLiquidGlassAvailable
-} = require('./macosGlassMode');
+const { windowAppearance } = require('./windowAppearance');
+const { MACOS_GLASS_VIBRANCY, MACOS_GLASS_LIQUID, macosLiquidGlassAvailable } = require('./macosGlassMode');
 const {
   applyMacosGlass,
   syncMacosRefreshButton,
@@ -292,6 +283,7 @@ const LEGACY_LOCAL_LIMIT_SETTING_KEYS = Object.freeze([
 // dropped on the way IN (settings.json) and on the way BACK (an IPC patch from an
 // old renderer or preload), or it silently keeps shaping runtime behaviour.
 const RETIRED_SETTING_KEYS = Object.freeze([
+  'systemGlass', 'macosGlassStyle', 'windowsBackdrop',
   // Window/widget era.
   'windowBehavior', 'alwaysOnTop', 'floatingBubbleEnabled', 'floatingBubbleTrigger',
   'floatingBubbleContent', 'floatingBubbleCustomLayout', 'floatingBubbleBounds', 'showTrayIcon',
@@ -374,11 +366,7 @@ function defaultSettings() {
     // Display (the settings page's 显示 group) plus the browser preferences the
     // shared UI persists through its prefs channel.
     theme: 'system',
-    systemGlass: true,
-    macosGlassStyle: macosLiquidGlassAvailable({ platform: process.platform, osRelease: os.release() })
-      ? MACOS_GLASS_LIQUID
-      : MACOS_GLASS_VIBRANCY,
-    windowsBackdrop: 'mica',
+    windowSurface: appearance().read(),
     reduceMotion: 'system',
     language: 'auto',
     currency: normalizeCurrency(process.env.TOKEN_MONITOR_CURRENCY || 'USD'),
@@ -747,13 +735,9 @@ function readSettings() {
     merged.heatmapMetric = normalizeHeatmapMetric(merged.heatmapMetric);
     merged.homeActiveDaysWindow = normalizeHomeActiveDaysWindow(merged.homeActiveDaysWindow);
     merged.reduceMotion = motionPreferenceApi.normalize(merged.reduceMotion);
-    // A desktop build before this normalization persisted the glass switch as the
-    // string 'off', which every consumer reads as "glass on" (`=== false`).
-    merged.systemGlass = parseBoolean(merged.systemGlass, true);
+    merged.windowSurface = appearance().read(saved);
     merged.theme = normalizeThemeChoice(merged.theme);
     merged.deviceId = normalizeDeviceIdValue(merged.deviceId, '');
-    merged.windowsBackdrop = normalizeWindowsBackdropMode(merged.windowsBackdrop);
-    merged.macosGlassStyle = normalizeMacosGlassStyle(merged.macosGlassStyle);
     merged.collectionPaused = parseBoolean(merged.collectionPaused, false);
     merged.closeToTray = parseBoolean(merged.closeToTray, true);
     merged.startHidden = parseBoolean(merged.startHidden, true);
@@ -989,23 +973,33 @@ function resolveNativeSurface(source = settings) {
 // The Windows material follows the operator's choice, but only on builds where
 // Electron can apply a background material; every caller needs the same platform
 // and OS-release pair, so it is resolved here once.
-function windowsSurfaceFor({ systemGlass = nativeBlurEnabled(), source = settings } = {}) {
-  return windowsSurfaceProfile({
-    platform: process.platform,
-    osRelease: os.release(),
-    systemGlass,
-    backdropMode: source?.windowsBackdrop
-  });
+let windowProfile;
+function appearance() {
+  if (!windowProfile) {
+    const context = { platform: process.platform, osRelease: os.release() };
+    windowProfile = windowAppearance({
+      ...context,
+      liquidSupported: macosLiquidGlassAvailable(context) && macosLiquidGlassSupported()
+    });
+  }
+  return windowProfile;
+}
+
+function effectiveWindowSurface(source = settings) {
+  return appearance().resolve(source?.windowSurface);
+}
+
+function nativeBlurEnabled(source = settings) {
+  return effectiveWindowSurface(source) !== 'regular';
 }
 
 function windowsTitleBarOverlayOptions(source = settings) {
   const surface = resolveNativeSurface(source);
   const glass = nativeBlurEnabled(source);
-  const nativeBackdrop = windowsSurfaceFor({ systemGlass: glass, source }).nativeBackdrop;
   return {
     // In native-backdrop (Mica/Acrylic) and glass mode, keeping the overlay
     // background transparent lets the window material flow behind the caption controls.
-    color: (glass || nativeBackdrop) ? '#00000000' : surface.background,
+    color: glass ? '#00000000' : surface.background,
     symbolColor: surface.glyph,
     height: 36
   };
@@ -1021,39 +1015,13 @@ function applyWindowsTitleBarOverlay(target = mainWindow, source = settings) {
 // solid background colour.
 function applyNativeTheme(target = mainWindow, source = settings) {
   const surface = resolveNativeSurface(source);
-  const glass = nativeBlurEnabled(source);
-  const windowsSurface = windowsSurfaceFor({ systemGlass: glass, source });
-  if (target && !target.isDestroyed?.() && typeof target.setBackgroundColor === 'function') {
-    if (!glass && !windowsSurface.nativeBackdrop) {
-      try { target.setBackgroundColor(surface.background); } catch (_) {}
-    } else {
-      try { target.setBackgroundColor('#00000000'); } catch (_) {}
-    }
+  const material = appearance().material(source?.windowSurface);
+  const opaque = !material.enabled || (material.useLegacyAccent
+    && !applyWindowsAccentBlur(target, { dark: nativeTheme.shouldUseDarkColors }));
+  if (target && !target.isDestroyed?.()) {
+    try { target.setBackgroundColor(opaque ? surface.background : '#00000000'); } catch (_) {}
   }
   applyWindowsTitleBarOverlay(target, source);
-  if (windowsSurface.useLegacyAccent) {
-    applyWindowsAccentBlur(target, { dark: nativeTheme.shouldUseDarkColors });
-  }
-}
-
-function nativeBlurEnabled(source = settings) {
-  return source?.systemGlass !== false;
-}
-
-function macosGlassStyleFor(source = settings) {
-  const candidate = effectiveMacosGlassStyle(source, {
-    platform: process.platform,
-    osRelease: os.release()
-  });
-  if (candidate !== MACOS_GLASS_LIQUID) return MACOS_GLASS_VIBRANCY;
-  return macosLiquidGlassSupported() ? MACOS_GLASS_LIQUID : MACOS_GLASS_VIBRANCY;
-}
-
-function macosLiquidGlassIsAvailable() {
-  return macosLiquidGlassAvailable({
-    platform: process.platform,
-    osRelease: os.release()
-  }) && macosLiquidGlassSupported();
 }
 
 function macosMinimizeBackingOptions(win, source = settings) {
@@ -1073,7 +1041,7 @@ function applyNativeMaterialToWindow(win, source = settings) {
   if (!win || win.isDestroyed?.()) return;
   const enabled = nativeBlurEnabled(source);
   if (process.platform === 'darwin') {
-    const style = enabled ? macosGlassStyleFor(source) : null;
+    const style = effectiveWindowSurface(source);
     if (style === MACOS_GLASS_LIQUID) {
       // The renderer reports the sidebar once its layout is available.
       if (typeof win.setVibrancy === 'function') win.setVibrancy(null);
@@ -2341,24 +2309,6 @@ function focusExistingWindow() {
 }
 
 
-function effectiveWindowSurface(source = settings) {
-  if (source?.systemGlass === false) return 'regular';
-  if (process.platform === 'win32') {
-    const profile = windowsSurfaceFor({ systemGlass: true, source });
-    if (profile.kind === 'transparent') {
-      return 'transparent';
-    }
-    if (profile.nativeBackdrop) {
-      return profile.kind === 'mica' ? 'mica' : 'acrylic';
-    }
-  }
-  if (process.platform === 'darwin') {
-    const style = macosGlassStyleFor(source);
-    return style === MACOS_GLASS_LIQUID ? 'liquid-glass' : 'vibrancy';
-  }
-  return 'transparent';
-}
-
 function settingsForRenderer() {
   const safeSettings = withoutInternalOnlyKeys(stripLegacyLocalLimitSettings(settings));
   const redactedCredentials = credentialSettingsForRenderer(settings, {
@@ -2369,7 +2319,6 @@ function settingsForRenderer() {
   });
   return {
     ...safeSettings,
-    windowsSurface: windowsSurfaceFor().kind,
     effectiveWindowSurface: effectiveWindowSurface(settings),
     ...redactedCredentials,
     hubSecretConfigured: Boolean(settings?.sessionToken || settings?.secret),
@@ -2377,8 +2326,6 @@ function settingsForRenderer() {
     centralQuotaSync: true,
     currencyRatesEffective: effectiveRates || resolveEffectiveRates(rateCache?.rates || {}, settings?.currencyRates || {}),
     currencyRateInfo: rateCache ? { source: rateCache.source, date: rateCache.date, fetchedAt: rateCache.fetchedAt } : null,
-    macosGlassEffectiveStyle: macosGlassStyleFor(settings),
-    macosGlassLiquidAvailable: macosLiquidGlassIsAvailable(),
   };
 }
 
@@ -3229,17 +3176,16 @@ function loadWindowFile(target, options = {}) {
   });
 }
 
-function macWindowAppearance(win) {
-  return { active: win.isFocused(), accent: systemPreferences.getAccentColor() };
+function systemAppearance(win) {
+  let accent;
+  try { accent = systemPreferences.getAccentColor(); } catch {}
+  return { active: win.isFocused(), accent };
 }
 
 function createWindow(boundsOverride, options = {}) {
   ensureSettingsLoaded();
-  const glass = nativeBlurEnabled();
-  const macosGlassStyle = macosGlassStyleFor(settings);
+  const { surface, enabled: glass, backgroundMaterial } = appearance().material(settings.windowSurface);
   const macosGlass = process.platform === 'darwin' && glass;
-  const windowsSurface = windowsSurfaceFor({ systemGlass: glass });
-  const nativeWindowsBackdrop = windowsSurface.nativeBackdrop;
   // Only the very first window of a sign-in launch starts hidden: a later rebuild
   // (material change, activation, restore) happens while the user is looking for it.
   const startHidden = !initialWindowCreated && hiddenLaunchRequested();
@@ -3264,16 +3210,14 @@ function createWindow(boundsOverride, options = {}) {
       ? { titleBarStyle: 'hidden', titleBarOverlay: windowsTitleBarOverlayOptions(settings) }
       : {}),
     show: false,
-    backgroundColor: (glass || nativeWindowsBackdrop) ? '#00000000' : nativeSurface.background,
+    backgroundColor: glass ? '#00000000' : nativeSurface.background,
     icon: APP_ICON_PATH,
     autoHideMenuBar: process.platform !== 'darwin',
     ...(macosGlass ? { transparent: true, visualEffectState: 'active' } : {}),
-    ...(macosGlass && macosGlassStyle === MACOS_GLASS_VIBRANCY
+    ...(macosGlass && surface === MACOS_GLASS_VIBRANCY
       ? { vibrancy: 'under-window' }
       : {}),
-    ...(process.platform === 'win32' && nativeWindowsBackdrop
-      ? { backgroundMaterial: windowsSurface.nativeMaterial }
-      : {}),
+    ...(backgroundMaterial ? { backgroundMaterial } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -3281,12 +3225,16 @@ function createWindow(boundsOverride, options = {}) {
     }
   });
   mainWindow = win;
-  if (process.platform === 'darwin') {
+  if (glass) {
     const publishAppearance = () => {
-      if (!win.webContents.isDestroyed()) win.webContents.send('window:macAppearance', macWindowAppearance(win));
+      if (!win.webContents.isDestroyed()) win.webContents.send('window:systemAppearance', systemAppearance(win));
     };
     win.on('focus', publishAppearance);
     win.on('blur', publishAppearance);
+    if (process.platform === 'win32') {
+      systemPreferences.on('accent-color-changed', publishAppearance);
+      win.once('closed', () => systemPreferences.off('accent-color-changed', publishAppearance));
+    }
   }
   idleWindowParkedInTray = false;
   applyNativeTheme(win);
@@ -3346,9 +3294,7 @@ function createWindow(boundsOverride, options = {}) {
     query: {
       ...initialRendererViewStateQuery(rendererViewState),
       platform: process.platform,
-      ...(settings?.systemGlass === false ? { systemGlassDisabled: '1' } : {}),
-      windowSurface: effectiveWindowSurface(settings),
-      ...(process.platform === 'win32' ? { windowsSurface: windowsSurface.kind } : {})
+      windowSurface: surface
     }
   });
 }
@@ -3946,7 +3892,7 @@ function appDiagnosticsInfo() {
     loginItemSupported: loginItemEnabledHere(),
     loginItemOpenAtLogin: currentLoginItemState(),
     effectiveWindowSurface: effectiveWindowSurface(settings),
-    macosGlassLiquidAvailable: macosLiquidGlassIsAvailable()
+    windowSurfaces: appearance().options
   };
 }
 
@@ -4078,8 +4024,6 @@ app.whenReady().then(() => {
   ipcMain.handle('settings:update', (_event, patch) => {
     const previousSettingsState = settings;
     const previousRuntimeSettings = JSON.parse(JSON.stringify(settings));
-    const previousNativeMaterial = nativeBlurEnabled();
-    const previousWindowsSurface = windowsSurfaceFor({ systemGlass: previousNativeMaterial }).kind;
     const previousStartAtLogin = settings.startAtLogin;
     const requestedUpdateChannel = normalizeUpdateChannel(patch.updateChannel ?? settings.updateChannel);
     const updateChannelChanged = requestedUpdateChannel !== normalizeUpdateChannel(previousSettingsState?.updateChannel);
@@ -4122,12 +4066,10 @@ app.whenReady().then(() => {
       hubMode: patch.hubMode !== undefined ? normalizeHubMode(patch.hubMode, settings.hubMode) : settings.hubMode,
       deviceId: normalizeDeviceIdValue(patch.deviceId !== undefined ? patch.deviceId : settings.deviceId, ''),
       theme: normalizeThemeChoice(patch.theme !== undefined ? patch.theme : settings.theme),
-      systemGlass: parseBoolean(patch.systemGlass ?? settings.systemGlass, true),
+      windowSurface: appearance().resolve(patch.windowSurface ?? settings.windowSurface),
       collectionPaused: parseBoolean(patch.collectionPaused ?? settings.collectionPaused, false),
       closeToTray: parseBoolean(patch.closeToTray ?? settings.closeToTray, true),
       startHidden: parseBoolean(patch.startHidden ?? settings.startHidden, true),
-      macosGlassStyle: normalizeMacosGlassStyle(patch.macosGlassStyle ?? settings.macosGlassStyle),
-      windowsBackdrop: normalizeWindowsBackdropMode(patch.windowsBackdrop ?? settings.windowsBackdrop),
       reduceMotion: motionPreferenceApi.normalize(patch.reduceMotion ?? settings.reduceMotion),
       homeLimitAccountCount: normalizeHomeLimitAccountCount(patch.homeLimitAccountCount ?? settings.homeLimitAccountCount),
       zoomFactor: clampZoom(patch.zoomFactor ?? settings.zoomFactor),
@@ -4163,20 +4105,12 @@ app.whenReady().then(() => {
     }
     if (patch.zoomFactor !== undefined) applyZoomFactor();
     applyWindowSettings();
-    applyNativeTheme(mainWindow, settings);
-    const nextNativeMaterial = nativeBlurEnabled();
-    const nextWindowsSurface = windowsSurfaceFor({ systemGlass: nextNativeMaterial }).kind;
-    const surfaceChanged = previousRuntimeSettings.systemGlass !== settings.systemGlass
-      || previousRuntimeSettings.windowsBackdrop !== settings.windowsBackdrop;
-    const macosTransparencyChanged = process.platform === 'darwin'
-      && previousNativeMaterial !== nextNativeMaterial;
-    if (macosTransparencyChanged || (process.platform === 'win32' && (
-      previousNativeMaterial !== nextNativeMaterial
-      || previousWindowsSurface !== nextWindowsSurface
-      || surfaceChanged
-    ))) {
+    // A surface owns its native controls and renderer layout for the entire
+    // window lifetime. Rebuild once to detach them, even between Mac materials.
+    if (previousRuntimeSettings.windowSurface !== settings.windowSurface) {
       rebuildWindow();
     } else {
+      applyNativeTheme(mainWindow, settings);
       applyNativeMaterial();
     }
     const runtimeChange = classifySettingsChange(previousRuntimeSettings, settings);
@@ -4218,13 +4152,13 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('window:range', (event, request) => {
     const win = mainWindow;
-    if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents
+    if (process.platform !== 'darwin' || !nativeBlurEnabled() || !win || win.isDestroyed() || event.sender !== win.webContents
       || event.senderFrame !== win.webContents.mainFrame || (request && !win.isFocused())) return null;
     return loadMacosGlassApi()?.showRange?.(win, request) ?? null;
   });
   ipcMain.handle('window:filter', (event, request) => {
     const win = mainWindow;
-    if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents
+    if (process.platform !== 'darwin' || !nativeBlurEnabled() || !win || win.isDestroyed() || event.sender !== win.webContents
       || event.senderFrame !== win.webContents.mainFrame || (request && !win.isFocused())) return null;
     return loadMacosGlassApi()?.showFilter?.(win, request, (id, field, index) => {
       if (!win.isDestroyed()) win.webContents.send('window:filterSelection', id, field, index);
@@ -4232,7 +4166,7 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('window:popup', (event, request) => {
     const win = mainWindow;
-    if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents
+    if (process.platform !== 'darwin' || !nativeBlurEnabled() || !win || win.isDestroyed() || event.sender !== win.webContents
       || event.senderFrame !== win.webContents.mainFrame || !win.isFocused()) return null;
     return showMacPopup(require('electron').Menu, win, request, loadMacosGlassApi()?.beginMenuMotion);
   });
@@ -4272,8 +4206,8 @@ app.whenReady().then(() => {
   ipcMain.handle('stream:status', () => ({ connected: streamConnected, mode, health: syncHealthSnapshot(), ...(streamFailure || {}) }));
   ipcMain.handle('app:getInfo', (event) => {
     const info = appDiagnosticsInfo();
-    const win = process.platform === 'darwin' && BrowserWindow.fromWebContents(event.sender);
-    return win ? { ...info, macAppearance: macWindowAppearance(win) } : info;
+    const win = nativeBlurEnabled() && BrowserWindow.fromWebContents(event.sender);
+    return win ? { ...info, systemAppearance: systemAppearance(win) } : info;
   });
   ipcMain.handle('clipboard:write', (_event, text) => {
     clipboard.writeText(String(text || ''));

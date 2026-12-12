@@ -24,16 +24,14 @@ import { sectionHeading } from './sections.js';
 import { tr, escapeHtml, appState, settingsOptionList } from '../core/viewContext.js';
 import { CURRENCY_OPTIONS, LANGUAGE_OPTIONS, THEME_OPTIONS } from '../core/data.js';
 
-// One dropdown for the whole window-material decision. The settings document
-// stores it as the legacy keys (systemGlass boolean + windowsBackdrop on Windows,
-// macosGlassStyle on macOS), so the UI folds and unfolds them here rather than inventing
-// a new storage shape.
-const WINDOWS_SURFACE_OPTIONS = [
-  ['regular', 'settings.surface.regular'],
-  ['transparent', 'settings.surface.transparent'],
-  ['acrylic', 'settings.surface.acrylic'],
-  ['mica', 'settings.surface.mica']
-];
+// The host resolves capabilities and legacy preferences before the first paint.
+const SURFACE_LABELS = {
+  regular: 'settings.surface.regular',
+  acrylic: 'settings.surface.acrylic',
+  mica: 'settings.surface.mica',
+  vibrancy: 'settings.surface.frostedGlass',
+  'liquid-glass': 'settings.surface.liquidGlass'
+};
 const REDUCE_MOTION = [
   ['system', 'desktop.settings.motionSystem'],
   ['on', 'desktop.settings.motionOn'],
@@ -130,48 +128,6 @@ export function appUpdateToastText(update) {
   return tr('desktop.settings.upToDate');
 }
 
-// Fold the stored keys into the single dropdown value.
-export function surfaceValueFromSettings(settings = {}, info = {}) {
-  if (settings.systemGlass === false) return 'regular';
-  if (info.platform === 'win32') {
-    if (settings.windowsBackdrop === 'acrylic') return 'acrylic';
-    if (settings.windowsBackdrop === 'mica') return 'mica';
-    if (settings.windowsBackdrop === 'transparent') return 'transparent';
-    return 'transparent';
-  }
-  if (info.platform === 'darwin') {
-    if (settings.macosGlassStyle === 'liquid-glass' && info.macosGlassLiquidAvailable !== false) {
-      return 'liquid-glass';
-    }
-    if (settings.macosGlassStyle === 'vibrancy') {
-      return 'vibrancy';
-    }
-    // If settings had an explicit Windows-only material or unconfigured glass,
-    // let transparent pass through if windowsBackdrop was explicitly transparent or unmapped
-    if (settings.windowsBackdrop === 'transparent' || settings.windowsBackdrop === 'mica' || settings.windowsBackdrop === 'acrylic') {
-      return 'transparent';
-    }
-    return 'vibrancy';
-  }
-  return 'transparent';
-}
-
-// Unfold the dropdown value into the settings patch the main process normalizes.
-export function settingsPatchForSurface(surface) {
-  const value = String(surface || 'transparent');
-  if (value === 'regular') return { systemGlass: false };
-  if (value === 'liquid-glass') {
-    return { systemGlass: true, macosGlassStyle: 'liquid-glass' };
-  }
-  if (value === 'vibrancy') {
-    return { systemGlass: true, macosGlassStyle: 'vibrancy' };
-  }
-  return {
-    systemGlass: true,
-    ...(value === 'acrylic' || value === 'mica' || value === 'transparent' ? { windowsBackdrop: value } : {})
-  };
-}
-
 function checkbox(name, labelKey, checked, { description = '', id = '' } = {}) {
   const controlId = id || `desktop-setting-${name}`;
   const labelId = `${controlId}-label`;
@@ -207,26 +163,10 @@ function actionButton(action, labelKey, appearance = 'transparent', { disabled =
  * @param {object} info      Platform facts, e.g. whether a login item exists.
  */
 export function renderDesktopSettings(settings = {}, info = {}) {
-  const isWindows = info.platform === 'win32';
-
   const groups = [];
 
   // --- Display -------------------------------------------------------------
-  let surfaceOptions = [
-    ['regular', 'settings.surface.regular'],
-    ['transparent', 'settings.surface.transparent']
-  ];
-  if (isWindows) {
-    surfaceOptions = WINDOWS_SURFACE_OPTIONS;
-  } else if (info.platform === 'darwin') {
-    surfaceOptions = [
-      ['regular', 'settings.surface.regular'],
-      ['vibrancy', 'settings.surface.frostedGlass']
-    ];
-    if (info.macosGlassLiquidAvailable !== false) {
-      surfaceOptions.push(['liquid-glass', 'settings.surface.liquidGlass']);
-    }
-  }
+  const surfaceOptions = (info.windowSurfaces || []).map(value => [value, SURFACE_LABELS[value]]);
   const displayRows = [];
   displayRows.push(dropdownField('language', 'settings.language', LANGUAGE_OPTIONS,
     settings.language || 'auto', { id: 'desktopLanguageInput' }));
@@ -235,8 +175,10 @@ export function renderDesktopSettings(settings = {}, info = {}) {
     settings.theme || 'system'));
   displayRows.push(dropdownField('currency', 'settings.currency', CURRENCY_OPTIONS,
     settings.currency || 'USD'));
-  displayRows.push(dropdownField('windowSurface', 'desktop.settings.windowSurface',
-    optionLabels(surfaceOptions), surfaceValueFromSettings(settings, info), { id: 'windowSurfaceInput' }));
+  if (surfaceOptions.length > 1) {
+    displayRows.push(dropdownField('windowSurface', 'desktop.settings.windowSurface',
+      optionLabels(surfaceOptions), settings.windowSurface || 'regular', { id: 'windowSurfaceInput' }));
+  }
   displayRows.push(dropdownField('reduceMotion', 'desktop.settings.reduceMotion',
     optionLabels(REDUCE_MOTION), settings.reduceMotion || 'system'));
   groups.push(group('display', 'desktop.settings.groupDisplay', displayRows.join('')));
@@ -391,10 +333,8 @@ export function readDesktopSettingsPatch(form) {
     const input = form.querySelector(`[name="${name}"]`);
     if (input) patch[name] = String(input.value || '').trim();
   }
-  // The window-material dropdown offers one surface choice; the settings
-  // document stores the legacy pair the window code reads.
   const surface = form.querySelector('[name="windowSurface"]');
-  if (surface) Object.assign(patch, settingsPatchForSurface(String(surface.value || '')));
+  if (surface?.value) patch.windowSurface = surface.value;
   const language = form.querySelector('[name="language"]');
   if (language) patch.language = String(language.value || 'auto');
   const updateChannel = form.querySelector('[name="updateChannel"]');

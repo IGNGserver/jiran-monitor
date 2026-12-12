@@ -23,23 +23,12 @@
     return platform === 'darwin' && darwinMajor(osRelease) >= MACOS_LIQUID_GLASS_DARWIN_MAJOR;
   }
 
-  function effectiveMacosGlassStyle(settingsOrStyle, context = {}) {
-    const requested = typeof settingsOrStyle === 'object' && settingsOrStyle !== null
-      ? settingsOrStyle.macosGlassStyle
-      : settingsOrStyle;
-    const normalized = normalizeMacosGlassStyle(requested);
-    return normalized === MACOS_GLASS_LIQUID && macosLiquidGlassAvailable(context)
-      ? MACOS_GLASS_LIQUID
-      : MACOS_GLASS_VIBRANCY;
-  }
-
   return {
     MACOS_GLASS_VIBRANCY,
     MACOS_GLASS_LIQUID,
     MACOS_LIQUID_GLASS_DARWIN_MAJOR,
     normalizeMacosGlassStyle,
     darwinMajor,
-    macosLiquidGlassAvailable,
-    effectiveMacosGlassStyle
+    macosLiquidGlassAvailable
   };
 });
