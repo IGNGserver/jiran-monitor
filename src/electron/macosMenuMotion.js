@@ -18,9 +18,10 @@ function menuOrigin(size, point, anchor, flipped) {
 function createMenuMotion({
   NSPoint, optionalObjcFunc, selector, objcGetClass, sendPtr, sendPtrStr, sendVoidPtr,
   sendBool, sendBoolPtr, sendUint64, sendVoidDouble, sendVoidBool, contentBounds,
-  sendDouble, sendVoid, watchFade
+  sendDouble, sendVoid, sendVoidRect, watchFade
 }) {
   const ptr = 'uintptr_t';
+  const sendFloat = optionalObjcFunc('objc_msgSend', 'void', [ptr, ptr, 'float']);
   const point = optionalObjcFunc('objc_msgSend', NSPoint, [ptr, ptr]);
   const sendObjectDouble = optionalObjcFunc('objc_msgSend', ptr, [ptr, ptr, 'double']);
   const object = optionalObjcFunc('objc_msgSend', ptr, [ptr, ptr, ptr]);
@@ -50,7 +51,7 @@ function createMenuMotion({
 
   // Only operate on an existing public glass content view belonging to a
   // popup-level window. No private window classes or view hierarchy walks.
-  function animate(win, source, trigger, onReturn) {
+  function animate(win, source, trigger) {
     if (!point || !sendObjectDouble || !object || !sendVoidPair || !curve || !win) return false;
     const level = selector('level');
     if (Number(sendUint64(win, level)) !== popupLevel
@@ -98,8 +99,8 @@ function createMenuMotion({
       const spring = typeof ease === 'number';
       const animation = object(objcGetClass(spring ? 'CASpringAnimation' : 'CABasicAnimation'),
         selector('animationWithKeyPath:'), string(path));
-      sendVoidPtr(animation, selector('setFromValue:'), path === 'filters' ? from : number(from));
-      sendVoidPtr(animation, selector('setToValue:'), path === 'filters' ? to : number(to));
+      sendVoidPtr(animation, selector('setFromValue:'), number(from));
+      sendVoidPtr(animation, selector('setToValue:'), number(to));
       if (spring) {
         // Unit mass. Use the same spring for each axis and its translation.
         sendVoidDouble(animation, selector('setMass:'), 1);
@@ -122,30 +123,33 @@ function createMenuMotion({
     const labelPivot = compact ? point(labels, selector('anchorPoint')) : null;
     const radius = compact ? sendDouble(view, selector('cornerRadius')) : 0;
     const bubble = Math.min(width, height) / 2;
+    const resting = Math.min(bubble, radius + 3);
     // Wide fields begin as a short capsule. The shorter dimension
     // reaches the resting size first, then the long edge bounces back.
     const diameter = Math.min(36, bubble * 1.25);
     const axes = [
-      { axis: 'x', length: width, frequency: width > height ? 22 : 27 },
-      { axis: 'y', length: height, frequency: height > width ? 22 : 27 }
+      { axis: 'x', length: width, frequency: width > height ? 20 : 27 },
+      { axis: 'y', length: height, frequency: height > width ? 20 : 27 }
     ];
     function initialScale(length) {
-      const aspect = Math.min(1.7, Math.sqrt(length / (2 * bubble)));
+      const aspect = Math.min(1.25, Math.sqrt(length / (2 * bubble)));
       return diameter * aspect / length;
     }
     function displacement(axis, length, factor) {
       if (!compact) return origin[axis] * (1 - factor);
       return origin[axis] - (.5 - pivot[axis]) * length * factor;
     }
-    // Let AppKit interpolate the rim, including its shadow. The resting
-    // radius always belongs to the system, matching the selection inset.
+    // Let AppKit interpolate the glass and its shadow. Keep the small
+    // increase at rest within the inset around the native selection.
+    const rounding = [.64, 0, .36, 1];
+    const roundDuration = .36;
     function roundTo(value, duration) {
       const context = objcGetClass('NSAnimationContext');
       sendVoid(context, selector('beginGrouping'));
       try {
         const group = sendPtr(context, selector('currentContext'));
         sendVoidDouble(group, selector('setDuration:'), duration);
-        sendVoidPtr(group, selector('setTimingFunction:'), timing(.48, 0, .32, 1));
+        sendVoidPtr(group, selector('setTimingFunction:'), timing(...rounding));
         sendVoidDouble(sendPtr(view, selector('animator')), selector('setCornerRadius:'), value);
       } finally {
         sendVoid(context, selector('endGrouping'));
@@ -153,18 +157,22 @@ function createMenuMotion({
     }
     // Soften only the hosted labels. Never change the menu material or
     // install filters permanently on an AppKit-owned layer.
+    let blurFilters;
+    const ownsBlur = () => blurFilters && sendPtr(labels, selector('filters')) === blurFilters;
+    const blurPath = 'filters.jiranFocus.inputRadius';
     function focusLabels() {
       const filters = objcGetClass('CIFilter');
       if (!filters || Number(sendUint64(sendPtr(labels, selector('filters')), selector('count')))) return;
-      function gaussian(amount) {
-        const filter = object(filters, selector('filterWithName:'), string('CIGaussianBlur'));
-        if (!filter) return null;
-        sendVoidPair(filter, selector('setValue:forKey:'), number(amount), string('inputRadius'));
-        return object(objcGetClass('NSArray'), selector('arrayWithObject:'), filter);
-      }
-      const soft = gaussian(5);
-      const sharp = gaussian(0);
-      if (soft && sharp) animateValue(labels, 'filters', soft, sharp, .205, [.52, 0, .4, 1]);
+      const filter = object(filters, selector('filterWithName:'), string('CIGaussianBlur'));
+      if (!filter) return;
+      sendVoidPtr(filter, selector('setName:'), string('jiranFocus'));
+      sendVoidPair(filter, selector('setValue:forKey:'), number(0), string('inputRadius'));
+      const array = object(objcGetClass('NSArray'), selector('arrayWithObject:'), filter);
+      sendVoidPtr(labels, selector('setFilters:'), array);
+      blurFilters = sendPtr(labels, selector('filters'));
+      if (!blurFilters) return;
+      retained.push(retain(blurFilters));
+      animateValue(labels, blurPath, 6, 0, .23, [.6, 0, .38, 1]);
     }
     // Compensate for the expanding glass so the type appears at reading
     // size through the rim instead of stretching along with the bubble.
@@ -173,13 +181,15 @@ function createMenuMotion({
       const offset = length * (.5 - labelPivot[axis]);
       const scales = sendPtr(objcGetClass('NSMutableArray'), selector('array'));
       const shifts = sendPtr(objcGetClass('NSMutableArray'), selector('array'));
-      const duration = .24;
+      const duration = .3;
       const damping = dampingRatio;
       const omega = Math.sqrt(1 - damping * damping);
       for (let i = 0; i <= 16; i++) {
         const time = frequency * duration * i / 16;
         const decay = Math.exp(-damping * time) * (Math.cos(omega * time) + damping / omega * Math.sin(omega * time));
-        const scale = i === 16 ? 1 : 1 / Math.max(.42, 1 - (1 - initial) * decay);
+        // Leave the native selection inset inside the moving corners.
+        const inset = .115 * (1 + Math.cos(Math.PI * i / 16));
+        const scale = i === 16 ? 1 : (1 - inset) / Math.max(.85, 1 - (1 - initial) * decay);
         sendVoidPtr(scales, selector('addObject:'), number(scale));
         sendVoidPtr(shifts, selector('addObject:'), number(offset * (1 - scale)));
       }
@@ -199,7 +209,7 @@ function createMenuMotion({
           animateValue(layer, 'transform.scale.' + axis, scale, 1, springDuration, frequency);
           animateValue(layer, 'position.' + axis, displacement(axis, length, scale), 0, springDuration, frequency);
         }
-        animateValue(labels, 'opacity', 0, 1, .22, [.63, 0, .39, 1]);
+        animateValue(labels, 'opacity', 0, 1, .26, [.65, 0, .5, 1]);
         focusLabels();
       } else {
         const scale = Math.max(.85, 1 - 60 / Math.max(width, height));
@@ -234,10 +244,43 @@ function createMenuMotion({
       const value = object(shown, selector('valueForKeyPath:'), string(path));
       return sendDouble(value, selector('doubleValue'));
     }
+    // Reflect light only along the moving edge. The center stays clear
+    // so AppKit keeps sampling the live backdrop through its own glass.
+    let rim;
+    let mask;
+    function addReflection() {
+      const gradient = objcGetClass('CAGradientLayer');
+      if (!gradient) return;
+      rim = sendPtr(gradient, selector('layer'));
+      mask = sendPtr(objcGetClass('CALayer'), selector('layer'));
+      const frame = { origin: { x: 0, y: 0 }, size };
+      sendVoidRect(rim, selector('setFrame:'), frame);
+      sendVoidRect(mask, selector('setFrame:'), frame);
+      const white = sendPtr(objcGetClass('NSColor'), selector('whiteColor'));
+      const colors = sendPtr(objcGetClass('NSMutableArray'), selector('array'));
+      const stops = [.25, 0, 0, .25, 1];
+      for (const alpha of flipped ? stops.reverse() : stops) {
+        const color = sendObjectDouble(white, selector('colorWithAlphaComponent:'), alpha);
+        sendVoidPtr(colors, selector('addObject:'), sendPtr(color, selector('CGColor')));
+      }
+      sendVoidPtr(rim, selector('setColors:'), colors);
+      sendVoidPtr(mask, selector('setCornerCurve:'), string('continuous'));
+      sendVoidDouble(mask, selector('setCornerRadius:'), resting);
+      if (sendFloat) {
+        sendVoidDouble(mask, selector('setShadowRadius:'), 3);
+        sendFloat(mask, selector('setShadowOpacity:'), .8);
+      }
+      sendVoidDouble(mask, selector('setBorderWidth:'), 1.5);
+      sendVoidPtr(mask, selector('setBorderColor:'), sendPtr(white, selector('CGColor')));
+      sendVoidPtr(rim, selector('setMask:'), mask);
+      sendVoidPtr(layer, selector('addSublayer:'), rim);
+      retained.push(retain(rim), retain(mask));
+      animateValue(mask, 'cornerRadius', bubble, resting, roundDuration, rounding);
+      animateValue(rim, 'opacity', 1, 0, roundDuration, [.58, 0, .62, 1], true);
+    }
     // The native fade is already running. Never delay item dispatch,
     // order the window back in or replay the menu as a screenshot.
     function close() {
-      onReturn?.();
       update(() => {
         const shown = sendPtr(layer, selector('presentationLayer')) || layer;
         const position = point(layer, selector('position'));
@@ -250,6 +293,11 @@ function createMenuMotion({
           animateValue(layer, 'position.' + axis, offset[axis] - position[axis],
             displacement(axis, length, end), compact ? .19 : .155, collapse, true);
         }
+        if (rim) {
+          animateValue(mask, 'cornerRadius', current(mask, 'cornerRadius'), bubble, .12, rounding, true);
+          animateValue(rim, 'opacity', current(rim, 'opacity'), .86, .11, settle, true);
+        }
+        if (ownsBlur()) animateValue(labels, blurPath, current(labels, blurPath), 5, .09, settle, true);
         if (compact) animateValue(labels, 'opacity', current(labels, 'opacity'), 0, .075, settle, true);
         if (button) animateValue(button, 'opacity', current(button, 'opacity'), 1, .135, settle);
       });
@@ -264,6 +312,8 @@ function createMenuMotion({
       unwatch?.();
       update(() => {
         if (radius > 0) sendVoidDouble(view, selector('setCornerRadius:'), radius);
+        if (ownsBlur()) sendVoidPtr(labels, selector('setFilters:'), 0);
+        if (rim) sendVoid(rim, selector('removeFromSuperlayer'));
         for (const [target, paths] of installed) {
           for (const path of paths) sendVoidPtr(target, selector('removeAnimationForKey:'), key(path));
         }
@@ -274,9 +324,10 @@ function createMenuMotion({
       unwatch = watchFade(parent, close);
       update(() => {
         open();
+        if (radius > 0 && unwatch) addReflection();
         if (button && unwatch) animateValue(button, 'opacity', 1, 0, .07, expand, true);
       });
-      if (radius > 0) roundTo(radius, .315);
+      if (radius > 0) roundTo(resting, roundDuration);
       return restore;
     } catch (error) {
       restore();

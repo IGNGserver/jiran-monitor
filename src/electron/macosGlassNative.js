@@ -574,7 +574,7 @@ function createMacosGlassApi(koffi) {
   let observerBridge = null;
   let observerBridgeInitialized = false;
   let animateMenu;
-  function beginMenuMotion(reduceMotion, source, onReturn) {
+  function beginMenuMotion(reduceMotion, source) {
     if (reduceMotion || !liquidGlassClass) return;
     try {
       const workspace = sendPtr(objcGetClass('NSWorkspace'), selector('sharedWorkspace'));
@@ -584,12 +584,12 @@ function createMacosGlassApi(koffi) {
       animateMenu ??= createMenuMotion({
         NSPoint, optionalObjcFunc, selector, objcGetClass, sendPtr, sendPtrStr, sendVoidPtr,
         sendBool, sendBoolPtr, sendUint64, sendVoidDouble, sendVoidBool, contentBounds,
-        sendDouble, sendVoid, watchFade: getObserverBridge()?.watchFade
+        sendDouble, sendVoid, sendVoidRect, watchFade: getObserverBridge()?.watchFade
       });
       const anchor = animateMenu.anchor(source?.win ? nativeHandleValue(source.win) : source, source?.point);
       let restore;
       const stop = getObserverBridge()?.watchSurface(win => {
-        const result = animateMenu(win, anchor, source?.win ? null : source, onReturn);
+        const result = animateMenu(win, anchor, source?.win ? null : source);
         if (typeof result === 'function') restore = result;
         return result;
       });
@@ -734,9 +734,8 @@ function createMacosGlassApi(koffi) {
     const control = sendPtrTriple(objcGetClass('NSPopUpButton'), selector('popUpButtonWithMenu:target:action:'),
       menu, bridge.target, selector('jiranAction:'));
     if (!control) return null;
-    // AppKit draws the title, arrows and menu. The renderer supplies the same
-    // adaptive field background for native and compact pickers.
-    sendVoidBool(control, selector('setBordered:'), false);
+    // Keep the native bezel, title and arrows in one coordinate space.
+    sendVoidBool(control, selector('setBordered:'), true);
     sendVoidPtr(control, selector('setAccessibilityLabel:'), sendPtrStr(nsStringClass, selStringWithUTF8String, label));
     sendVoidInt64(sendPtr(control, selector('cell')), selector('setLineBreakMode:'), 4);
     sendPtr(control, selector('retain'));
@@ -818,21 +817,14 @@ function createMacosGlassApi(koffi) {
         const unwatch = bridge.watchTracking(entry.menu, open => {
           if (tracking === open) return;
           tracking = open;
-          // A null slot restores the bezel while quiet refreshes remain
-          // deferred until AppKit finishes dispatching the selection.
-          if (open) {
-            stopMotion = beginMenuMotion(entry.reduceMotion, entry.control, () => onTracking(true, null));
-            onTracking(true, stopMotion ? slot : null);
-          } else {
-            stopMotion?.();
-            stopMotion = null;
-            onTracking(false, slot);
-          }
+          stopMotion?.();
+          stopMotion = open ? beginMenuMotion(entry.reduceMotion, entry.control) : null;
+          onTracking(open);
         });
         entry.stopTracking = () => {
           unwatch();
           stopMotion?.();
-          if (tracking) onTracking(false, slot);
+          if (tracking) onTracking(false);
         };
       }
       const state = minimizeStates.get(key);
@@ -846,7 +838,7 @@ function createMacosGlassApi(koffi) {
     if (entry.frameKey === frameKey) return true;
     entry.frameKey = frameKey;
     // Use standard AppKit sizes as the user zooms the desktop.
-    const controlSize = height >= 38 ? 4 : height >= 32 ? 3 : 0;
+    const controlSize = height >= (entry.menu ? 36 : 38) ? 4 : height >= 32 ? 3 : 0;
     if (entry.controlSize !== controlSize) {
       sendVoidInt64(control, selector('setControlSize:'), controlSize);
       entry.controlSize = controlSize;
@@ -862,9 +854,8 @@ function createMacosGlassApi(koffi) {
       return true;
     }
     if (entry.menu) {
-      // AppKit offsets the checkmark gutter to the left of a borderless
-      // picker. Allow the opposite edge to cover the disclosure arrows.
-      sendVoidDouble(entry.menu, selector('setMinimumWidth:'), width + 20);
+      // Leave room for the checkmark beside the inset native title.
+      sendVoidDouble(entry.menu, selector('setMinimumWidth:'), width + 12);
       if (Number(sendUint64(control, selector('indexOfSelectedItem'))) !== index) {
         sendVoidInt64(control, selector('selectItemAtIndex:'), index);
       }

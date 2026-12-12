@@ -46,6 +46,8 @@ test('only a visible popup glass layer gets temporary motion, with no window or 
 });
 
 test('spring reveal keeps text legible and an interrupted return restores the native rim', () => {
+  const rim = { opacity: .64 };
+  const mask = { cornerRadius: 31 };
   const labels = { opacity: .45, anchorPoint: { x: 0, y: 0 } };
   const layer = {
     anchorPoint: { x: 0, y: 0 }, position: { x: 20, y: 40 },
@@ -57,9 +59,13 @@ test('spring reveal keeps text legible and an interrupted return restores the na
   const animations = new Map();
   const identity = value => value;
   const get = (target, method) => {
+    if (target === 'CAGradientLayer' && method === 'layer') return rim;
+    if (target === 'CALayer' && method === 'layer') return mask;
+    if (method === 'whiteColor') return { CGColor: 1 };
+    if (method === 'filters') return target['setFilters:'];
     if (method === 'array') return [];
     if (method === 'currentContext') return {};
-    return method === 'retain' ? target : target[method];
+    return method === 'retain' ? target : target?.[method];
   };
   const set = (target, method, value) => {
     if (target === 'CATransaction') return;
@@ -68,23 +74,25 @@ test('spring reveal keeps text legible and an interrupted return restores the na
     else target[method] = value;
   };
   let fade;
-  let returned = 0;
   let removed = 0;
   layer.animations = animations;
   const animate = createMenuMotion({
-    NSPoint: 'point', selector: identity, objcGetClass: name => name === 'CIFilter' ? null : name, sendPtr: get,
+    NSPoint: 'point', selector: identity, objcGetClass: identity, sendPtr: get, sendVoidRect: set,
     sendPtrStr: (_, __, text) => text, sendBool: get, sendBoolPtr: v => v === view, sendUint64: get,
     sendVoidDouble: set, sendVoidPtr: set, sendVoidBool: set, sendDouble: (target, method) => method === 'doubleValue' ? target : target[method],
     sendVoid(target, method) {
+      if (target === rim && method === 'removeFromSuperlayer') delete layer['addSublayer:'];
       if (target === win && method === 'displayIfNeeded') view.layer = layer;
     },
     contentBounds: () => ({ size: { width: 200, height: 100 } }),
     optionalObjcFunc: (_, result, args) => {
       if (result === 'point') return args.length === 2 ? get : (target, method, point) => point;
+      if (args.at(-1) === 'float' && result === 'void') return set;
       if (result === 'void') return (target, method, animation, key) => {
         (target.animations ??= new Map()).set(key, animation);
       };
       return (target, method, value) => {
+        if (method === 'colorWithAlphaComponent:') return { CGColor: value };
         if (method === 'valueForKeyPath:') return target[value];
         return target === 'NSNumber' ? value : {};
       };
@@ -95,10 +103,19 @@ test('spring reveal keeps text legible and an interrupted return restores the na
       return () => { removed++; };
     }
   });
-  const restore = animate(win, { x: 50, y: 90 }, null, () => returned++);
+  const restore = animate(win, { x: 50, y: 90 });
   const value = (path, field) => animations.get('jiran.menu.' + path)[field];
   assert.equal(view['setCornerRadius:'], 50);
-  assert.equal(view.animator['setCornerRadius:'], 12);
+  assert.equal(view.animator['setCornerRadius:'], 15);
+  assert.equal(layer['addSublayer:'], rim);
+  assert.equal(rim['setMask:'], mask);
+  assert.equal(rim['setColors:'][2], 0);
+  assert.equal(mask.animations.get('jiran.menu.cornerRadius')['setToValue:'], view.animator['setCornerRadius:']);
+  assert.equal(rim.animations.get('jiran.menu.opacity')['setToValue:'], 0);
+  const focus = labels.animations.get('jiran.menu.filters.jiranFocus.inputRadius');
+  assert.ok(focus['setFromValue:'] > 0);
+  assert.equal(focus['setToValue:'], 0);
+  assert.ok(labels['setFilters:']);
   const stiffness = axis => value('transform.scale.' + axis, 'setStiffness:');
   assert.ok(stiffness('y') > stiffness('x'));
   for (const axis of ['x', 'y']) {
@@ -107,11 +124,12 @@ test('spring reveal keeps text legible and an interrupted return restores the na
     const damping = value('transform.scale.' + axis, 'setDamping:');
     assert.ok(damping > 0 && damping < 2 * Math.sqrt(stiffness(axis)));
     const scales = labels.animations.get('jiran.menu.transform.scale.' + axis)['setValues:'];
-    assert.ok(scales[0] > 1);
+    assert.ok(scales[0] > 0 && scales[0] < 1);
     assert.equal(scales.at(-1), 1);
   }
   fade();
-  assert.equal(returned, 1);
+  assert.equal(mask.animations.get('jiran.menu.cornerRadius')['setFromValue:'], mask.cornerRadius);
+  assert.equal(rim.animations.get('jiran.menu.opacity')['setFromValue:'], rim.opacity);
   assert.equal(value('transform.scale.x', 'setFromValue:'), .71);
   assert.equal(value('transform.scale.y', 'setFromValue:'), .9);
   assert.equal(value('position.x', 'setFromValue:'), 15);
@@ -126,5 +144,13 @@ test('spring reveal keeps text legible and an interrupted return restores the na
   assert.equal(view['setCornerRadius:'], 12);
   restore();
   assert.equal(removed, 1);
-  assert.equal(animations.size + labels.animations.size, 0);
+  assert.equal(animations.size + labels.animations.size + mask.animations.size + rim.animations.size, 0);
+  assert.equal(layer['addSublayer:'], undefined);
+  assert.equal(labels['setFilters:'], 0);
+
+  const next = animate(win, { x: 50, y: 90 });
+  const replacement = { count: 1 };
+  labels['setFilters:'] = replacement;
+  next();
+  assert.equal(labels['setFilters:'], replacement);
 });

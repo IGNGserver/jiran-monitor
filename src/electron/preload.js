@@ -94,7 +94,7 @@ contextBridge.exposeInMainWorld('tokenMonitor', {
   },
   showRange: request => ipcRenderer.invoke('window:range', request),
   showWindowPopup: request => ipcRenderer.invoke('window:popup', request),
-  onDeviceMenuTracking: callback => { ipcRenderer.on('window:deviceMenuTracking', (_event, open, slot) => callback(open, slot)); },
+  onDeviceMenuTracking: callback => { ipcRenderer.on('window:deviceMenuTracking', (_event, open) => callback(open)); },
   onToolbarAction: callback => { ipcRenderer.on('window:toolbarAction', (_event, slot, value) => callback(slot, value)); },
   onWindowRefresh: (callback) => { ipcRenderer.on('window:refresh', () => callback()); },
   lookupModelPricing: (modelId) => ipcRenderer.invoke('pricing:lookup', modelId),
