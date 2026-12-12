@@ -50,7 +50,7 @@ const popups = {
   motion: '[name="reduceMotion"]',
   channel: '[name="updateChannel"]'
 };
-const slots = ['usage', 'device', 'calendar', 'filter', ...Object.keys(switches), ...Object.keys(choices), ...Object.keys(popups)];
+const slots = ['comparebar', 'usage', 'device', 'calendar', 'filter', ...Object.keys(switches), ...Object.keys(choices), ...Object.keys(popups)];
 
 export function installGlassToolbar(bridge, controlsAvailable) {
   const body = document.body;
@@ -84,7 +84,17 @@ export function installGlassToolbar(bridge, controlsAvailable) {
   bridge.onToolbarAction((slot, value) => {
     if (!controlsAvailable() || !body.hasAttribute('data-native-glass-' + slot)) return;
     if (slot !== 'filter') content.querySelector('#analysis-filter-panel:popover-open')?.hidePopover();
-    if (Object.hasOwn(switches, slot)) {
+    if (slot === 'comparebar') {
+      const bar = content.querySelector('.model-compare-bar');
+      if (!bar) return;
+      const chips = [...bar.querySelectorAll('[data-compare-model]')];
+      // A scope change can replace the models before a native click arrives.
+      if (!value || value.models?.length !== chips.length
+        || chips.some((chip, i) => chip.dataset.compareModel !== value.models[i])) return;
+      const button = value.index === 0 ? bar.querySelector('[data-open-compare-drawer]')
+        : value.index === 1 ? bar.querySelector('[data-clear-compare]') : chips[value.index - 2];
+      if (button && !button.disabled) button.click();
+    } else if (Object.hasOwn(switches, slot)) {
       const control = toggle(slot);
       if (control && !control.disabled && control.checked !== value) control.click();
       requestAnimationFrame(report);
@@ -125,7 +135,7 @@ export function installGlassToolbar(bridge, controlsAvailable) {
       if (!element || !details.label || element.matches(':focus-visible')) return;
       const { x, y, width, height } = element.getBoundingClientRect();
       if (covers.some(r => r.left < x + width && r.right > x && r.top < y + height && r.bottom > y)) return;
-      if (height > 0 && height <= 46 && width > 0 && element.scrollWidth <= element.clientWidth + 1) {
+      if (height > 0 && height <= (slot === 'comparebar' ? 64 : 46) && width > 0 && element.scrollWidth <= element.clientWidth + 1) {
         next[slot] = { x, y, width, height, ...details };
       }
     }
@@ -165,6 +175,17 @@ export function installGlassToolbar(bridge, controlsAvailable) {
       const label = document.getElementById(control.getAttribute('aria-labelledby'));
       add(slot, control, { label: label?.textContent.trim(), checked: control.checked, interactive,
         ...(slot === 'compare' ? { disabled: Boolean(control.disabled) } : {}) });
+    }
+    const comparison = content.querySelector('.model-compare-bar');
+    if (visible(comparison)) {
+      const chips = [...comparison.querySelectorAll('[data-compare-model]')];
+      add('comparebar', comparison, {
+        label: comparison.querySelector('.model-compare-bar-items > span').textContent.trim(),
+        models: chips.map(chip => chip.dataset.compareModel),
+        remove: chips[0]?.title || '',
+        clear: comparison.querySelector('[data-clear-compare]')?.textContent.trim() || '',
+        start: comparison.querySelector('[data-open-compare-drawer]').textContent.trim()
+      });
     }
     for (const slot of Object.keys(choices)) {
       const control = groupFor(slot);
@@ -232,7 +253,7 @@ export function installGlassToolbar(bridge, controlsAvailable) {
   document.addEventListener('toggle', report, true);
   for (const type of ['focusin', 'focusout']) {
     document.addEventListener(type, event => {
-      if (event.target.closest?.('#customRangeBtn, [data-analysis-toggle], fluent-switch, fluent-radio-group, fluent-dropdown')) requestAnimationFrame(report);
+      if (event.target.closest?.('.model-compare-bar, #customRangeBtn, [data-analysis-toggle], fluent-switch, fluent-radio-group, fluent-dropdown')) requestAnimationFrame(report);
     });
   }
   motion.addEventListener('change', report);

@@ -646,18 +646,107 @@ body[data-design="macos"] {
   & .model-toolbar-actions .mode-toggle-group { flex-wrap: nowrap; }
   & .model-toolbar-actions .mode-toggle { flex: 1 0 auto; white-space: nowrap; }
   & .model-compare-toggle fluent-switch {
-    width: 36px;
-    height: 16px;
-    padding: 1.5px;
+    width: 54px;
+    height: 24px;
+    padding: 2px;
     box-shadow: none;
   }
   & .model-compare-toggle fluent-switch::part(checked-indicator) {
-    width: 21px;
-    height: 13px;
+    width: 32px;
+    height: 20px;
     background: #fffffff5;
     box-shadow: 0 1px 2px #00000020;
   }
-  & .model-compare-toggle fluent-switch:state(checked)::part(checked-indicator) { margin-inline-start: calc(100% - 21px); }
+  & .model-compare-toggle fluent-switch:state(checked)::part(checked-indicator) { margin-inline-start: calc(100% - 32px); }
+
+  /* The sticky slot keeps its space at the end of the table even when
+     AppKit is drawing the controls. Keep the renderer usable on its own. */
+  & .model-compare-results { display: flow-root; }
+  & .model-compare-bar {
+    bottom: 14px;
+    width: fit-content;
+    min-width: min(390px, 100%);
+    max-width: 100%;
+    min-height: 56px;
+    margin: var(--mac-gap) auto 0;
+    padding: 9px 10px 9px 20px;
+    gap: 10px;
+    border: 1px solid var(--line);
+    border-radius: 28px;
+    background: var(--bg-elevated);
+    box-shadow: var(--mac-glint), 0 6px 20px #0000001a;
+  }
+  & .model-compare-bar-items { flex: 1 1 auto; }
+  & .model-compare-bar-items > span { color: var(--text); font-size: 13px; white-space: nowrap; }
+  & .model-compare-bar .analysis-chip {
+    min-width: 0;
+    max-width: min(190px, 100%);
+    border: none;
+    border-radius: 16px;
+    color: var(--text);
+    background: var(--mac-track);
+    padding-inline: 12px 9px;
+  }
+  & .model-compare-bar .analysis-chip:hover { background: var(--accent-soft); }
+  & .model-compare-bar button:focus-visible,
+  & .model-workspace-table input[data-compare-model]:focus-visible {
+    outline: 2px solid var(--mac-focus);
+    outline-offset: 2px;
+  }
+  & .main:has(.model-compare-bar) { scroll-padding-bottom: 84px; }
+  & .model-workspace-table tbody tr.is-compared { background: var(--accent-soft); }
+  @media (width > 860px) {
+    & .model-compare-bar, & .model-compare-bar-items { flex-wrap: nowrap; }
+  }
+  @media (width <= 860px) {
+    & .model-compare-bar {
+      border-radius: 22px;
+      padding: 12px;
+    }
+    & .model-compare-bar-items {
+      flex-basis: 100%;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      padding: 4px;
+      scrollbar-width: thin;
+    }
+    & .model-compare-bar .analysis-chip { flex-shrink: 0; }
+    & .main:has(.model-compare-bar) { scroll-padding-bottom: 142px; }
+    & .model-compare-bar-actions { margin-inline-start: auto; }
+  }
+  @media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
+    & .model-compare-bar {
+      background: light-dark(#ffffffb8, #27272bc9);
+      backdrop-filter: blur(24px) saturate(150%);
+    }
+    & .model-workspace-table input[data-compare-model] {
+      appearance: none;
+      width: 19px;
+      height: 19px;
+      margin: 0;
+      border-radius: 6px;
+      border: 1px solid var(--line-strong);
+      background: var(--mac-track);
+      backdrop-filter: blur(10px) saturate(140%);
+      box-shadow: var(--mac-glint), 0 1px 2px #0000000d;
+    }
+    & .model-workspace-table input[data-compare-model]:checked {
+      background: var(--mac-system-accent);
+      border-color: transparent;
+    }
+    & .model-workspace-table input[data-compare-model]:checked::after {
+      content: "";
+      display: block;
+      width: 5px;
+      height: 10px;
+      margin: 2px auto 0;
+      border: solid white;
+      border-width: 0 2px 2px 0;
+      transform: rotate(45deg);
+    }
+    & .model-workspace-table input[data-compare-model]:disabled { opacity: .4; cursor: default; }
+    & .model-workspace-table input[data-compare-model]:enabled:hover { border-color: var(--mac-system-accent); }
+  }
   & .model-toolbar-actions fluent-button[appearance="transparent"] {
     color: var(--text);
     font-weight: 500;

@@ -395,6 +395,91 @@ API_AVAILABLE(macos(26.0))
 }
 @end
 
+// A single glass surface hosts a group of standard controls. The renderer
+// owns the selection and resolves each button index against its current rows.
+API_AVAILABLE(macos(26.0))
+@interface JiranCompareBar : NSView
+@property(nonatomic, weak) id target;
+@property(nonatomic) SEL action;
+@property(nonatomic) NSInteger actionIndex;
+@property(nonatomic, strong) NSTextField *summary;
+@property(nonatomic, strong) NSButton *startButton, *clearButton;
+@property(nonatomic, strong) NSMutableArray<NSButton *> *chips;
+@end
+
+@implementation JiranCompareBar
+- (void)activate:(NSButton *)sender {
+    self.actionIndex = sender.tag;
+    [NSApp sendAction:self.action to:self.target from:self];
+}
+
+- (NSButton *)button:(NSString *)title index:(NSInteger)index {
+    NSButton *button = [NSButton buttonWithTitle:title target:self action:@selector(activate:)];
+    button.tag = index;
+    button.bezelStyle = NSBezelStyleFlexiblePush;
+    button.borderShape = NSControlBorderShapeCapsule;
+    button.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    [self addSubview:button];
+    return button;
+}
+
+- (BOOL)configure:(NSString *)payload {
+    NSDictionary *data = [NSJSONSerialization JSONObjectWithData:[payload dataUsingEncoding:NSUTF8StringEncoding]
+                                                        options:0 error:nil];
+    if (!data) return NO;
+    NSArray<NSString *> *models = data[@"models"];
+    self.summary = [NSTextField labelWithString:data[@"label"]];
+    self.summary.font = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
+    [self addSubview:self.summary];
+    self.chips = [NSMutableArray array];
+    for (NSString *model in models) {
+        NSButton *chip = [self button:model index:2 + self.chips.count];
+        chip.image = [NSImage imageWithSystemSymbolName:@"xmark" accessibilityDescription:nil];
+        chip.imagePosition = NSImageTrailing;
+        chip.imageScaling = NSImageScaleProportionallyDown;
+        chip.font = [NSFont systemFontOfSize:12];
+        chip.toolTip = [NSString stringWithFormat:@"%@ %@", data[@"remove"], model];
+        chip.accessibilityLabel = chip.toolTip;
+        [self.chips addObject:chip];
+    }
+    if (models.count) {
+        self.clearButton = [self button:data[@"clear"] index:1];
+        self.clearButton.bordered = NO;
+    }
+    self.startButton = [self button:data[@"start"] index:0];
+    self.startButton.enabled = models.count >= 2;
+    if (self.startButton.enabled) self.startButton.bezelColor = NSColor.controlAccentColor;
+    self.needsLayout = YES;
+    return YES;
+}
+
+- (void)layout {
+    [super layout];
+    if (!self.startButton) return;
+    CGFloat mid = NSMidY(self.bounds);
+    CGFloat right = NSWidth(self.bounds) - 10;
+    CGFloat startWidth = ceil(self.startButton.intrinsicContentSize.width) + 14;
+    self.startButton.frame = NSMakeRect(right - startWidth, mid - 18, startWidth, 36);
+    right -= startWidth + 8;
+    if (self.clearButton) {
+        CGFloat width = ceil(self.clearButton.intrinsicContentSize.width) + 10;
+        self.clearButton.frame = NSMakeRect(right - width, mid - 16, width, 32);
+        right -= width + 8;
+    }
+    NSSize size = self.summary.intrinsicContentSize;
+    self.summary.frame = NSMakeRect(18, round(mid - size.height / 2), ceil(size.width), size.height);
+    CGFloat x = NSMaxX(self.summary.frame) + 10;
+    NSInteger remaining = self.chips.count;
+    for (NSButton *chip in self.chips) {
+        CGFloat share = floor((right - x + 6) / remaining) - 6;
+        CGFloat width = MAX(0, MIN(share, ceil(chip.intrinsicContentSize.width) + 10));
+        chip.frame = NSMakeRect(x, mid - 15, width, 30);
+        x += width + 6;
+        remaining--;
+    }
+}
+@end
+
 // Mouse interaction leaves the main toolbar active. Keyboard navigation can
 // still move into the child panel explicitly.
 @interface JiranFilterPanel : NSPanel

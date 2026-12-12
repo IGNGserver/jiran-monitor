@@ -241,6 +241,7 @@ test('Mac model shortcuts reflect the top three positive totals independent of t
   const expanded = renderModelWorkspace(period);
   assert.match(expanded, /name="modelCompare"[^>]* checked>/);
   assert.match(expanded, /name="modelColumns" value="full"/);
+  assert.match(expanded, /class="model-compare-results">[\s\S]*class="model-compare-bar"/);
   state.prefs.modelQuery = '';
   assert.deepEqual(suggestions(renderModelWorkspace({ models: { 'a<b': 3, unused: 0 } })), ['a&lt;b']);
   assert.doesNotMatch(renderModelWorkspace({ models: {} }), /model-suggestions/);

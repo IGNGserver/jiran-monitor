@@ -317,7 +317,16 @@ export function renderModelWorkspace(period = activePeriod()) {
     ${mac ? frequentModels(period, prefs.modelQuery) : ''}
   </div>`;
 
-  return `${controls}${rows.some((row) => row.costEstimated) ? `<div class="notice model-comparison-note">${escapeHtml(tr('analysis.allocatedCost'))}</div>` : ''}${rows.length ? panel(tr('usage.tabs.models'), modelTable(rows, period, compared), tr('analysis.results', { count: rows.length })) : emptyHtml('empty.models')}${renderCompareBar(compared)}${renderComparisonDrawer(compared)}`;
+  const note = rows.some(row => row.costEstimated)
+    ? `<div class="notice model-comparison-note">${escapeHtml(tr('analysis.allocatedCost'))}</div>` : '';
+  const table = rows.length
+    ? panel(tr('usage.tabs.models'), modelTable(rows, period, compared), tr('analysis.results', { count: rows.length }))
+    : emptyHtml('empty.models');
+  const bar = renderCompareBar(compared);
+  // Bound the sticky bar to the results so it cannot cover the search and
+  // comparison controls when the toolbar wraps in a compact Mac window.
+  const results = mac && bar ? `<div class="model-compare-results">${table}${bar}</div>` : table + bar;
+  return controls + note + results + renderComparisonDrawer(compared);
 }
 
 export function modelRowsForExport() {

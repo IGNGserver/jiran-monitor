@@ -743,6 +743,23 @@ function createMacosGlassApi(koffi) {
     return { view: glass, control, items, label };
   }
 
+  function createCompareBar(content, frame, bridge, payload, label, onSelect) {
+    const barClass = loadMenuKit() && objcGetClass('JiranCompareBar');
+    if (!barClass) return null;
+    const control = sendPtrRect(sendPtr(barClass, selAlloc), selInitWithFrame, frame);
+    if (!control) return null;
+    sendPtr(control, selector('autorelease'));
+    const data = sendPtrStr(nsStringClass, selStringWithUTF8String, payload);
+    if (!sendBoolPtr(control, selector('configure:'), data)) return null;
+    sendVoidPtr(control, selector('setTarget:'), bridge.target);
+    sendVoidPtr(control, selector('setAction:'), selector('jiranAction:'));
+    const entry = attachGlassControl(content, frame, control, [], label);
+    if (!entry) return null;
+    entry.payload = payload;
+    bridge.actionHandlers.set(pointerKey(control), () => onSelect(Number(sendUint64(control, selector('actionIndex')))));
+    return entry;
+  }
+
   function createSwitch(content, frame, bridge, label, slot, controlSize) {
     // Comparison uses the complete system switch. A second glass track or
     // thumb would obscure AppKit's native pressed and dragging states.
@@ -852,7 +869,8 @@ function createMacosGlassApi(koffi) {
     // Use the mini (36 × 16), small or regular switch that fits the
     // measured slot. Below mini, keep the zoomed renderer control.
     const compareSize = width >= 54 && height >= 24 ? 0 : width >= 44 && height >= 20 ? 1 : 2;
-    if (slot === 'compare' && (width < 36 || height < 16)
+    if (slot === 'comparebar' && (height < 44 || width < 300 + layout.models.length * 64)
+      || slot === 'compare' && (width < 36 || height < 16)
       || index < 0 || left < 0 || top < 0 || width <= 0 || height <= 0
       || left + width > bounds.size.width || top + height > bounds.size.height) {
       removeToolbarControl(key, slot);
@@ -867,11 +885,15 @@ function createMacosGlassApi(koffi) {
     };
     const id = key + ':' + slot;
     let entry = toolbarControls.get(id);
-    if (!entry || entry.label !== label || entry.active !== active || entry.items.length !== items.length
+    const { models, start, clear, remove } = layout;
+    const payload = slot === 'comparebar' ? JSON.stringify({ label, models, start, clear, remove }) : undefined;
+    if (!entry || entry.payload !== payload || entry.label !== label || entry.active !== active || entry.items.length !== items.length
       || (slot === 'compare' && entry.controlSize !== compareSize)
       || items.some((item, i) => item.value !== entry.items[i].value || item.title !== entry.items[i].title)) {
       removeToolbarControl(key, slot);
-      if (segmented) entry = createSegmentGroup(content, frame, bridge, items, label);
+      if (slot === 'comparebar') {
+        entry = createCompareBar(content, frame, bridge, payload, label, index => onSelect({ index, models }));
+      } else if (segmented) entry = createSegmentGroup(content, frame, bridge, items, label);
       else if (switchSlots.includes(slot)) entry = createSwitch(content, frame, bridge, label, slot, compareSize);
       else if (popupSlots.includes(slot)) entry = createPopupPicker(content, frame, bridge, items, label);
       else entry = createToolbarButton(content, frame, bridge, slot, label, active);
@@ -913,6 +935,11 @@ function createMacosGlassApi(koffi) {
     const frameKey = [frame.origin.x, frame.origin.y, width, height, index, interactive, layout.checked, layout.disabled].join('/');
     if (entry.frameKey === frameKey) return true;
     entry.frameKey = frameKey;
+    if (slot === 'comparebar') {
+      sendVoidRect(view, selSetFrame, frame);
+      sendVoidDouble(view, selSetCornerRadius, height / 2);
+      return true;
+    }
     // Use standard AppKit sizes as the user zooms the desktop.
     const controlSize = slot === 'compare' ? compareSize : height >= (entry.menu ? 36 : 38) ? 4 : height >= 32 ? 3 : 0;
     if (entry.controlSize !== controlSize) {
@@ -1256,12 +1283,19 @@ const popupSlots = [
   'device', 'provider', 'usagesort', 'modelsort', 'trenddevice', 'trendrange', 'trendmetric', 'trendstack',
   'language', 'theme', 'currency', 'surface', 'motion', 'channel'
 ];
-const toolbarSlots = [...Object.keys(segmentValues), ...switchSlots, ...popupSlots, 'calendar', 'filter'];
+const toolbarSlots = [...Object.keys(segmentValues), ...switchSlots, ...popupSlots, 'calendar', 'filter', 'comparebar'];
 
 function validateToolbarSlot(slot, layout) {
   if (!toolbarSlots.includes(slot) || !layout || ![layout.x, layout.y, layout.width, layout.height].every(Number.isFinite)
     || layout.height <= 0 || layout.width <= 0
     || typeof layout.label !== 'string' || !layout.label || layout.label.length > 512) return null;
+  if (slot === 'comparebar') {
+    const { models, start, clear, remove } = layout;
+    const valid = text => typeof text === 'string' && text.length > 0 && text.length <= 512;
+    return layout.height <= 64 && layout.items === undefined && Array.isArray(models) && models.length <= 4
+      && Array.from(models).every(valid) && new Set(models).size === models.length && valid(start)
+      && (models.length ? valid(clear) && valid(remove) : clear === '' && remove === '') ? layout : null;
+  }
   if (layout.height > 46) return null;
   if (switchSlots.includes(slot)) {
     return layout.items === undefined && typeof layout.checked === 'boolean' && layout.width <= 64
