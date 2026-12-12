@@ -3,7 +3,7 @@
 // Extracted from app.js so a view can be read and tested on its own. Renders from
 // the app's shared state; anything host-specific goes through transport/.
 
-import { panel, sectionHeading } from './sections.js';
+import { panel, usageDetailPane, sectionHeading } from './sections.js';
 import {
   formatCost,
   formatCredits,
@@ -193,7 +193,9 @@ export function renderUsageSessions(period) {
     ? { ...period, sessions: Object.fromEntries((remote.rows || []).map((row) => [row.key, row])) }
     : period;
   const sessionData = sessionRows(sourcePeriod, useRemote ? { limit: Math.max(200, remote.rows?.length || 0) } : {});
-  if (appState().prefs.selectedSessionId) return renderSessionDetail(sessionData, appState().prefs.selectedSessionId, sourcePeriod);
+  const selected = appState().prefs.selectedSessionId;
+  const detail = selected ? renderSessionDetail(sessionData, selected, sourcePeriod) : '';
+  if (detail && !appState().micaWorkspace) return detail;
   const query = String(appState().prefs.sessionQuery || '').trim().toLocaleLowerCase();
   const sort = appState().prefs.sessionSort || 'recent-desc';
   const rows = (remote.stale ? [] : sessionData.rows).filter((row) => useRemote || !query || `${row.key} ${row.name} ${row.sub} ${row.client}`.toLocaleLowerCase().includes(query)).map((row) => ({
@@ -213,7 +215,7 @@ export function renderUsageSessions(period) {
   const more = useRemote && (remote.nextCursor || remote.error)
     ? `<div class="pager-row"><fluent-button appearance="secondary" type="button" data-load-more-sessions ${remote.loading ? 'disabled' : ''}>${escapeHtml(remote.nextCursor ? tr('sessions.loadMore') : tr('actions.retry'))}</fluent-button></div>`
     : '';
-  return `${rangeBanner}${countNotice}${error}${usageListControls('sessions', appState().prefs.sessionQuery, sort)}${panel(tr('usage.tabs.sessions'), `${loading}${renderUsageMetricRows(rows, { kind: 'session', showIcon: true, emptyKey: 'empty.sessions' })}${more}`)}`;
+  return `${rangeBanner}${countNotice}${error}${usageListControls('sessions', appState().prefs.sessionQuery, sort)}${panel(tr('usage.tabs.sessions'), `${loading}${renderUsageMetricRows(rows, { kind: 'session', showIcon: true, emptyKey: 'empty.sessions' })}${more}`)}${usageDetailPane(tr('usage.tabs.sessions'), detail)}`;
 }
 
 export function renderUsage() {

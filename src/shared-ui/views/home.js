@@ -9,6 +9,7 @@ import {
   formatCost,
   formatCredits,
   formatNumber,
+  formatReset,
   formatSharePercent
 } from '../core/format.js';
 import {
@@ -179,9 +180,14 @@ export function renderHome() {
         const pct = remaining == null ? 0 : Math.max(0, Math.min(100, Math.round(remaining)));
         const badgeHtml = isAbnormal ? formatLimitBadge(card) : '';
         const hintText = isAbnormal ? formatLimitHint(card) : '';
+        const provider = clientLabel(card.provider);
+        const reset = appState().micaWorkspace && !hintText && !card.stale && remaining != null
+          ? card.windows.find((w) => w.showMeter !== false && w.remaining === remaining)?.resetsAt
+          : null;
         const subParts = [
-          clientLabel(card.provider),
-          hintText || card.plan || ''
+          appState().micaWorkspace && provider === card.name ? '' : provider,
+          hintText || card.plan || '',
+          reset ? `${tr('limits.reset')} ${formatReset(reset, appState().locale)}` : ''
         ].filter(Boolean);
         const cardClass = `home-limit-card${isAbnormal ? ` has-attention attention-${attention}` : ''}`;
         return `
@@ -236,7 +242,7 @@ export function renderHome() {
       ? `<div class="history-load-status" role="alert"><span>${escapeHtml(tr('error.generic'))}</span><fluent-button appearance="transparent" type="button" data-retry-history>${tr('actions.retry')}</fluent-button></div>`
       : historyNotice || `<div class="empty-inline" role="status">${tr('empty.history')}</div>`;
   const sparklineBlock = hasHistory
-    ? `${historyNotice}${sparklineHeader}${renderSparkline(daily)}`
+    ? `${historyNotice}${sparklineHeader}${renderSparkline(daily, 'tokens', { line: appState().micaWorkspace })}`
     : historyStateBlock;
 
   const heatmapBody = heatDaily.length

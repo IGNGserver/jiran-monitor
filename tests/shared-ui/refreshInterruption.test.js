@@ -411,3 +411,16 @@ test('desktop settings sections retain draft keys, secret drafts, period-tab foc
   assert.match(appSource, /if \(typeof syncDesktopSettingsControls === 'function'\) syncDesktopSettingsControls\(\);/);
   assert.match(appSource, /desktop\?\.onSettingsPush\?\.\(\(next\) => \{[\s\S]*?adoptDesktopPrefs\(next\)/);
 });
+
+test('an open usage detail pane defers snapshots until the back action', () => {
+  const handle = loadRender();
+  handle.context.els.content.querySelector = selector => selector === 'dialog.usage-detail-pane[open]' ? {} : null;
+  handle.stats(8);
+  handle.context.render({ quiet: true });
+  assert.equal(handle.writes(), 0);
+  assert.equal(handle.renderPending(), true);
+  handle.stats(9);
+  handle.context.render();
+  assert.equal(handle.html(), '9');
+  assert.equal(handle.renderPending(), false);
+});

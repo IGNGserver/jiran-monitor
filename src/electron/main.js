@@ -3232,6 +3232,17 @@ function createWindow(boundsOverride, options = {}) {
     win.on('focus', publishAppearance);
     win.on('blur', publishAppearance);
     if (process.platform === 'win32') {
+      if (surface === 'mica') {
+        // Match the native caption glyphs when the OS changes theme while
+        // the app is running. Avoid setting themeSource again from 'updated'.
+        const updateCaption = () => {
+          if (win.isDestroyed()) return;
+          const colors = NATIVE_SURFACE[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'];
+          win.setTitleBarOverlay({ symbolColor: colors.glyph });
+        };
+        nativeTheme.on('updated', updateCaption);
+        win.once('closed', () => nativeTheme.off('updated', updateCaption));
+      }
       systemPreferences.on('accent-color-changed', publishAppearance);
       win.once('closed', () => systemPreferences.off('accent-color-changed', publishAppearance));
     }

@@ -81,3 +81,15 @@ test('Original loads only the shared UI and desktop shell and has no transparent
     assert.doesNotMatch(rules, /body\.is-(mac|win32|linux)/);
   }
 });
+
+test('Mica behavior and motion only load for the resolved Windows Mica surface', () => {
+  const renderer = path.join(__dirname, '../../src/electron/renderer');
+  const boot = fs.readFileSync(path.join(renderer, 'boot.js'), 'utf8');
+  assert.match(boot, /if \(design === 'windows' && surface === 'mica'\) \{[^;]+import\('\.\/windows\/mica\.js'\)/);
+  assert.ok(boot.indexOf('installMicaWorkspace();') < boot.indexOf("await import('../../shared-ui/app.js')"));
+  const mica = fs.readFileSync(path.join(renderer, 'windows/mica.css'), 'utf8');
+  assert.match(mica, /@media \(860px < width < 1008px\)/);
+  assert.match(mica, /@media \(prefers-reduced-motion: no-preference\)/);
+  assert.match(mica, /@media \(forced-colors: active\)/);
+  assert.match(mica, /@media \(prefers-reduced-transparency: reduce\)/);
+});
