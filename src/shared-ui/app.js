@@ -4692,7 +4692,7 @@ function bindEvents() {
     if (control.matches('fluent-radio-group')) {
       setFluentRadioGroupValue(control, control.value);
     }
-    void saveDesktopSettings(readDesktopSettingsPatch(form), form);
+    void saveDesktopSettings(readDesktopSettingsPatch(form, control.getAttribute('name')), form);
   });
 
   els.content.addEventListener('submit', (event) => {
@@ -4964,6 +4964,7 @@ async function loadDesktopSettings() {
 
 function desktopSettingControlValue(name, settings = {}) {
   switch (name) {
+    case 'macos27Style': return settings.macos27Style === true;
     case 'startAtLogin': return settings.startAtLogin === true;
     case 'startHidden': return settings.startHidden !== false;
     case 'closeToTray': return settings.closeToTray !== false;

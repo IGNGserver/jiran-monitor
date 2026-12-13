@@ -465,7 +465,7 @@ test('the glass comparison bar accepts only a bounded selection and localized ac
 });
 
 test('settings use one system switch with no glass wrapper or overlay', () => {
-  for (const slot of ['login', 'hidden', 'tray', 'insecure']) {
+  for (const slot of ['style27', 'login', 'hidden', 'tray', 'insecure']) {
     const harness = createMockObjcHarness({ enableMinimizeBridge: true });
     const api = createMacosGlassApi(harness.koffi);
     const { NATIVE_VIEW, CONTENT_VIEW, SWITCH } = harness.constants;

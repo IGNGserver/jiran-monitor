@@ -1,4 +1,4 @@
-// Keep the unified 52pt macOS toolbar outside the reading scrollport.
+// Keep both the unified and split macOS toolbars outside the reading scrollport.
 // .main remains the shared renderer's scroll owner, including during quiet refreshes.
 export function installMacWorkspace() {
   const main = document.querySelector('.main');
@@ -112,7 +112,7 @@ export function installMacSidebarFooter() {
   updateDisclosure();
 }
 
-const switches = { compare: 'modelCompare', login: 'startAtLogin', hidden: 'startHidden', tray: 'closeToTray', insecure: 'allowInsecureHubHttp' };
+const switches = { style27: 'macos27Style', compare: 'modelCompare', login: 'startAtLogin', hidden: 'startHidden', tray: 'closeToTray', insecure: 'allowInsecureHubHttp' };
 const choices = {
   columns: 'fluent-radio-group[name="modelColumns"]',
   periods: '#periodTabs',
@@ -224,7 +224,7 @@ export function installGlassToolbar(bridge, controlsAvailable) {
     const next = {};
     if (body.dataset.windowSurface !== 'liquid-glass' || !controlsAvailable()) return next;
     const compact = !main.closest('.mac-workspace');
-    if (!compact && !body.hasAttribute('data-native-glass-sidebar')) return next;
+    if (!compact && !body.hasAttribute('data-macos27-style') && !body.hasAttribute('data-native-glass-sidebar')) return next;
     const viewport = main.getBoundingClientRect();
     // AppKit popovers and menus stack above the toolbar. For a renderer
     // fallback, retire only slots actually covered by its top-layer panel.
@@ -405,7 +405,7 @@ export function installGlassToolbar(bridge, controlsAvailable) {
   sizes.observe(content);
   observer.observe(content, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'checked', 'disabled', 'selected'] });
   content.addEventListener('change', () => scheduleReport());
-  observer.observe(body, { attributes: true, attributeFilter: ['data-native-glass-sidebar'] });
+  observer.observe(body, { attributes: true, attributeFilter: ['data-native-glass-sidebar', 'data-macos27-style'] });
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion'] });
   main.addEventListener('scroll', () => scheduleReport(), { passive: true });
   for (const type of ['focusin', 'focusout']) {

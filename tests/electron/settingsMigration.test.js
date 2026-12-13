@@ -23,7 +23,7 @@ const main = fs.readFileSync(path.join(root, 'src', 'electron', 'main.js'), 'utf
 // their behaviour as code constants instead (src/shared/collectorConfig.js).
 const RETAINED_KEYS = [
   'hubMode', 'hubUrl', 'secret', 'allowInsecureHubHttp', 'deviceId',
-  'theme', 'windowSurface', 'reduceMotion',
+  'theme', 'windowSurface', 'macos27Style', 'reduceMotion',
   'language', 'currency', 'currencyRates',
   'heatmapMetric', 'homeActiveDaysWindow', 'homeLimitAccountCount',
   'startAtLogin', 'closeToTray', 'startHidden', 'collectionPaused', 'updateChannel',
@@ -102,7 +102,7 @@ test('no settings key survives without a writer', () => {
   // narrowing collection behind the app's back.
   const writers = new Set([
     // settingsDesktop form controls (plus the interface style dropdown).
-    'language', 'windowSurface', 'reduceMotion', 'startAtLogin', 'startHidden',
+    'language', 'windowSurface', 'macos27Style', 'reduceMotion', 'startAtLogin', 'startHidden',
     'closeToTray', 'updateChannel', 'hubMode', 'hubUrl', 'allowInsecureHubHttp', 'deviceId',
     'secret',
     // shared-UI preferences persisted through the prefs bridge. On the desktop
@@ -205,7 +205,7 @@ test('every user-facing setting of the redesigned surface has a control', () => 
 
   // Fields the desktop settings form renders.
   const controllable = [
-    'language', 'windowSurface', 'reduceMotion',
+    'language', 'windowSurface', 'macos27Style', 'reduceMotion',
     'startAtLogin', 'startHidden', 'closeToTray',
     'deviceId', 'hubMode', 'hubUrl', 'allowInsecureHubHttp'
   ];

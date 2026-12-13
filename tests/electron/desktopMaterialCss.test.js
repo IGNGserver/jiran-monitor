@@ -157,6 +157,18 @@ test('macOS separates classic Vibrancy (macOS 15) and Liquid Glass (macOS 26/27)
   }
 });
 
+test('macOS 27 uses opaque navigation without losing native controls', () => {
+  const renderer = file => fs.readFileSync(path.join(__dirname, '../../src/electron/renderer', file), 'utf8');
+  const liquid = renderer('macos/liquid-glass.css');
+  const style = liquid.split('body[data-window-surface="liquid-glass"][data-macos27-style] {')[1];
+  assert.match(style, /--mac-sidebar: light-dark\(#[\da-f]{6}, #[\da-f]{6}\)/);
+  assert.match(style, /\.app \.sidebar\s*\{[^}]*background: var\(--mac-sidebar\);[^}]*backdrop-filter: none/);
+  assert.match(style, /\.mac-toolbar > \.scope-commandbar\s*\{[^}]*flex: 1 0 100%/);
+  assert.match(renderer('boot.js'), /!opaque\.matches && !body\.hasAttribute\('data-macos27-style'\)/);
+  assert.match(renderer('macosToolbar.js'), /!body\.hasAttribute\('data-macos27-style'\) && !body\.hasAttribute\('data-native-glass-sidebar'\)/);
+  assert.match(liquid, /data-native-glass-style27\] fluent-switch\[name="macos27Style"\]/);
+});
+
 test('compact Mac windows keep the overview totals and toolbar above long content', () => {
   const mac = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/macos/base.css'), 'utf8');
   const fixed = rules(mac).filter(rule => rule.selector.includes('.main >') && /flex-shrink:\s*0\b/.test(rule.body));

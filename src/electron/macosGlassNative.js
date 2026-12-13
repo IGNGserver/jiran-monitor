@@ -1111,7 +1111,7 @@ function applyMacosGlass(win, style, options = {}) {
   }
 }
 
-const switchSlots = ['compare', 'login', 'hidden', 'tray', 'insecure'];
+const switchSlots = ['style27', 'compare', 'login', 'hidden', 'tray', 'insecure'];
 const segmentValues = {
   columns: ['compact', 'full'],
   periods: ['today', 'yesterday', 'week', 'month', 'allTime', 'custom'],

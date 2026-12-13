@@ -1,7 +1,7 @@
 'use strict';
 
 const { parseBoolean } = require('../shared/config');
-const { macosLiquidGlassAvailable } = require('./macosGlassMode');
+const { macosLiquidGlassAvailable, macosLiquidGlassGeneration } = require('./macosGlassMode');
 
 // Keep the choice, menu and native window in agreement, including at startup
 // before a renderer exists. Electron supports SystemBackdrop from build 22621.
@@ -42,7 +42,13 @@ function windowAppearance({ platform, osRelease, liquidSupported = false } = {})
     };
   }
 
-  return { options, read, resolve, material };
+  function macos27Style(saved = {}) {
+    if (!liquid || read(saved) !== 'liquid-glass') return false;
+    if (typeof saved.macos27Style === 'boolean') return saved.macos27Style;
+    return macosLiquidGlassGeneration({ platform, osRelease }) === '27';
+  }
+
+  return { options, read, resolve, material, macos27Style };
 }
 
 module.exports = { windowAppearance };

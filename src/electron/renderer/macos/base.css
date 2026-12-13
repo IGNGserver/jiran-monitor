@@ -135,7 +135,7 @@ body[data-design="macos"] {
     background: transparent;
   }
   & .nav-btn:hover:not(.active) { background: var(--mac-sidebar-hover); }
-  &:not([data-window-inactive]) .sidebar .nav-btn.active {
+  &:not([data-window-inactive]):where(:not([data-macos27-style])) .sidebar .nav-btn.active {
     --mac-sidebar-selected: var(--mac-selection-fill);
     color: contrast-color(var(--mac-selection-fill));
   }

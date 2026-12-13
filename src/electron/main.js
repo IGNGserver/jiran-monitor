@@ -378,6 +378,7 @@ function defaultSettings() {
     // shared UI persists through its prefs channel.
     theme: 'system',
     windowSurface: appearance().read(),
+    macos27Style: null, // Follow the OS until the user operates the switch.
     reduceMotion: 'system',
     language: 'auto',
     currency: normalizeCurrency(process.env.TOKEN_MONITOR_CURRENCY || 'USD'),
@@ -747,6 +748,7 @@ function readSettings() {
     merged.homeActiveDaysWindow = normalizeHomeActiveDaysWindow(merged.homeActiveDaysWindow);
     merged.reduceMotion = motionPreferenceApi.normalize(merged.reduceMotion);
     merged.windowSurface = appearance().read(saved);
+    merged.macos27Style = typeof saved.macos27Style === 'boolean' ? saved.macos27Style : null;
     merged.theme = normalizeThemeChoice(merged.theme);
     merged.deviceId = normalizeDeviceIdValue(merged.deviceId, '');
     merged.collectionPaused = parseBoolean(merged.collectionPaused, false);
@@ -2389,6 +2391,7 @@ function settingsForRenderer() {
   });
   return {
     ...safeSettings,
+    macos27Style: appearance().macos27Style(settings),
     effectiveWindowSurface: effectiveWindowSurface(settings),
     ...redactedCredentials,
     hubSecretConfigured: Boolean(settings?.sessionToken || settings?.secret),
@@ -3246,12 +3249,22 @@ function loadWindowFile(target, options = {}) {
   });
 }
 
+function macSidebarColors() {
+  if (process.platform !== 'darwin') return {};
+  try {
+    return { sidebarBlue: systemPreferences.getSystemColor('blue') };
+  } catch {
+    return {};
+  }
+}
+
 function systemAppearance(win) {
   let accent;
   try { accent = systemPreferences.getAccentColor(); } catch {}
   const accentPalette = process.platform === 'win32' ? readWindowsAccentPalette() : undefined;
   return {
     active: win.isFocused(),
+    ...macSidebarColors(),
     maximized: Boolean(win.isMaximized?.()),
     accent,
     ...(accentPalette ? { accentPalette } : {}),
@@ -3337,6 +3350,8 @@ function createWindow(boundsOverride, options = {}) {
       }
     }
     if (process.platform === 'darwin' && typeof systemPreferences.subscribeNotification === 'function') {
+      nativeTheme.on('updated', publishAppearance);
+      win.once('closed', () => nativeTheme.removeListener('updated', publishAppearance));
       const accentSub = systemPreferences.subscribeNotification('AppleColorPreferencesChangedNotification', publishAppearance);
       win.once('closed', () => {
         try { systemPreferences.unsubscribeNotification(accentSub); } catch (_) {}
@@ -3403,7 +3418,7 @@ function createWindow(boundsOverride, options = {}) {
       ...initialRendererViewStateQuery(rendererViewState),
       platform: process.platform,
       windowSurface: surface,
-      ...(macosGen ? { macosGen } : {})
+      ...(macosGen ? { macosGen, macos27Style: String(appearance().macos27Style(settings)) } : {})
     }
   });
 }
@@ -4002,6 +4017,7 @@ function appDiagnosticsInfo() {
     loginItemOpenAtLogin: currentLoginItemState(),
     effectiveWindowSurface: effectiveWindowSurface(settings),
     windowSurfaces: appearance().options,
+    macos27Style: appearance().macos27Style(settings),
     macosGen: macosLiquidGlassGeneration({ platform: process.platform, osRelease: os.release() })
   };
 }
@@ -4177,6 +4193,7 @@ app.whenReady().then(() => {
       deviceId: normalizeDeviceIdValue(patch.deviceId !== undefined ? patch.deviceId : settings.deviceId, ''),
       theme: normalizeThemeChoice(patch.theme !== undefined ? patch.theme : settings.theme),
       windowSurface: appearance().resolve(patch.windowSurface ?? settings.windowSurface),
+      macos27Style: typeof patch.macos27Style === 'boolean' ? patch.macos27Style : settings.macos27Style,
       collectionPaused: parseBoolean(patch.collectionPaused ?? settings.collectionPaused, false),
       closeToTray: parseBoolean(patch.closeToTray ?? settings.closeToTray, true),
       startHidden: parseBoolean(patch.startHidden ?? settings.startHidden, true),
@@ -4320,6 +4337,7 @@ app.whenReady().then(() => {
       clearMacosGlass(win, { keepMinimizeBacking: true });
       return false;
     }
+    if (appearance().macos27Style(settings)) return false;
     const attached = applyMacosGlass(win, MACOS_GLASS_LIQUID, { sidebar, zoomFactor: win.webContents.getZoomFactor() });
     if (!attached) clearMacosGlass(win, { keepMinimizeBacking: true });
     return { sidebar: attached };

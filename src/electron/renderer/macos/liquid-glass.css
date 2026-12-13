@@ -18,6 +18,7 @@ body[data-window-surface="liquid-glass"] {
   --bg-soft: light-dark(#ededf1, #242426);
   --bg-elevated: light-dark(#ffffff, #2c2c2e);
   --mac-sidebar: light-dark(#ececef, #222224);
+  --mac-selection-fill: color-mix(in srgb, var(--mac-blue, var(--mac-system-accent)) 84%, black);
   --mac-group: light-dark(rgb(120 120 128 / 0.06), rgb(242 242 255 / 0.06));
   --mac-separator: light-dark(rgb(60 60 67 / 0.12), rgb(255 255 255 / 0.12));
   --line: var(--mac-separator);
@@ -129,7 +130,7 @@ body[data-window-surface="liquid-glass"] {
      shadow fills the 10pt margins and all 4 corner cutouts with the opaque
      window canvas so underlying desktop windows never bleed through the gaps,
      while leaving the rounded interior 100% open to NSGlassEffectView. */
-  body[data-window-surface="liquid-glass"][data-macos-gen="26"] .app .sidebar {
+  body[data-window-surface="liquid-glass"]:where(:not([data-macos27-style]))[data-macos-gen="26"] .app .sidebar {
     margin: 10px;
     padding: calc(46px + var(--safe-top)) 10px 10px;
     border-radius: 16px;
@@ -141,14 +142,14 @@ body[data-window-surface="liquid-glass"] {
   }
 
   /* Extend the sidebar drag strip across the 10pt top floating gutter. */
-  body[data-window-surface="liquid-glass"][data-macos-gen="26"] .app .sidebar::before {
+  body[data-window-surface="liquid-glass"]:where(:not([data-macos27-style]))[data-macos-gen="26"] .app .sidebar::before {
     inset: -10px -10px auto -10px;
     height: 48px;
   }
 
   /* macOS 27 (Golden Gate): edge-to-edge glass sidebar with enhanced optical
      diffusion, crisp darkened inner hairline, and subtle active-window tint. */
-  body[data-window-surface="liquid-glass"][data-macos-gen="27"] .app .sidebar {
+  body[data-window-surface="liquid-glass"]:where(:not([data-macos27-style]))[data-macos-gen="27"] .app .sidebar {
     margin: 0;
     padding: calc(52px + var(--safe-top)) 10px 10px;
     border-radius: 0;
@@ -159,17 +160,17 @@ body[data-window-surface="liquid-glass"] {
   }
 
   body[data-window-surface="liquid-glass"][data-macos-gen="27"][data-native-glass-sidebar]:not([data-window-inactive]) .app .sidebar {
-    background: color-mix(in srgb, var(--mac-system-accent) 4%, light-dark(rgb(245 245 247 / 0.16), rgb(28 28 30 / 0.22)));
+    background: color-mix(in srgb, var(--mac-blue, var(--mac-system-accent)) 4%, light-dark(rgb(245 245 247 / 0.16), rgb(28 28 30 / 0.22)));
   }
 
   /* Pre-hide floating navigation chrome while the native bridge is live so
      HTML fallback buttons never flash 1–2 frames ahead of AppKit attach. */
-  body[data-window-surface="liquid-glass"][data-native-glass-sidebar]:not([data-native-glass-fallback-periods]) #periodTabs,
-  body[data-window-surface="liquid-glass"][data-native-glass-sidebar]:not([data-native-glass-fallback-calendar]) #customRangeBtn,
-  body[data-window-surface="liquid-glass"][data-native-glass-sidebar]:not([data-native-glass-fallback-refresh]) #refreshBtn,
-  body[data-window-surface="liquid-glass"][data-native-glass-sidebar]:not([data-native-glass-fallback-device]) #deviceFilter,
-  body[data-window-surface="liquid-glass"][data-native-glass-sidebar]:not([data-native-glass-fallback-usage]) .usage-header-bar .page-tabs,
-  body[data-window-surface="liquid-glass"][data-native-glass-sidebar]:not([data-native-glass-fallback-filter]) .usage-header-bar .filter-trigger-btn {
+  body[data-window-surface="liquid-glass"]:is([data-native-glass-sidebar], [data-macos27-style]):not([data-native-glass-fallback-periods]) #periodTabs,
+  body[data-window-surface="liquid-glass"]:is([data-native-glass-sidebar], [data-macos27-style]):not([data-native-glass-fallback-calendar]) #customRangeBtn,
+  body[data-window-surface="liquid-glass"]:is([data-native-glass-sidebar], [data-macos27-style]):not([data-native-glass-fallback-refresh]) #refreshBtn,
+  body[data-window-surface="liquid-glass"]:is([data-native-glass-sidebar], [data-macos27-style]):not([data-native-glass-fallback-device]) #deviceFilter,
+  body[data-window-surface="liquid-glass"]:is([data-native-glass-sidebar], [data-macos27-style]):not([data-native-glass-fallback-usage]) .usage-header-bar .page-tabs,
+  body[data-window-surface="liquid-glass"]:is([data-native-glass-sidebar], [data-macos27-style]):not([data-native-glass-fallback-filter]) .usage-header-bar .filter-trigger-btn {
     visibility: hidden;
   }
 }
@@ -193,6 +194,7 @@ body[data-window-surface="liquid-glass"][data-native-glass-heatmap] fluent-radio
 body[data-window-surface="liquid-glass"][data-native-glass-columns] fluent-radio-group[name="modelColumns"],
 body[data-window-surface="liquid-glass"][data-native-glass-compare] fluent-switch[name="modelCompare"],
 body[data-window-surface="liquid-glass"][data-native-glass-sync] fluent-radio-group[name="hubMode"],
+body[data-window-surface="liquid-glass"][data-native-glass-style27] fluent-switch[name="macos27Style"],
 body[data-window-surface="liquid-glass"][data-native-glass-login] fluent-switch[name="startAtLogin"],
 body[data-window-surface="liquid-glass"][data-native-glass-hidden] fluent-switch[name="startHidden"],
 body[data-window-surface="liquid-glass"][data-native-glass-tray] fluent-switch[name="closeToTray"],
@@ -205,6 +207,48 @@ body[data-window-surface="liquid-glass"][data-native-glass-refresh] #refreshBtn,
 body[data-window-surface="liquid-glass"][data-native-glass-filter] :is(.usage-header-bar, .trends-toolbar) .filter-trigger-btn,
 body[data-window-surface="liquid-glass"][data-native-glass-device] #deviceFilter {
   visibility: hidden;
+}
+
+/* Jiran's macOS 27 layout. The sidebar is a solid reading surface.
+   Native controls keep their own materials and track the new slot geometry. */
+body[data-window-surface="liquid-glass"][data-macos27-style] {
+  --mac-sidebar: light-dark(#ececed, #222224);
+  --mac-nav-height: 32px;
+  --mac-nav-radius: 8px;
+  --mac-inset: 8px;
+  --mac-card: 12px;
+  --mac-card-hero: 14px;
+  --mac-control: 38px;
+  --mac-control-form: 26px;
+
+  & .app .sidebar {
+    background: var(--mac-sidebar);
+    backdrop-filter: none;
+  }
+  & .sidebar .nav-btn.active { box-shadow: none; }
+  & .settings-section-link[aria-current] { background: var(--mac-sidebar-selected); }
+  & .brand-mark { width: 28px; height: 28px; }
+  & .page-title { font-size: 22px; line-height: 28px; }
+  & .desktop-scope-meta { line-height: 18px; }
+  & .mac-workspace #deviceFilter { width: clamp(164px, 16vw, 222px); }
+  & :is(.hero-value, .usage-metric-card strong, .data-table .num) { font-variant-numeric: tabular-nums; }
+
+  @media (width > 860px) {
+    --sidebar-width: clamp(196px, 15.5vw, 224px);
+
+    & .mac-workspace > .mac-toolbar { row-gap: 10px; }
+    & .mac-toolbar .page-commands { order: 2; }
+    & .mac-toolbar > .scope-commandbar {
+      order: 3;
+      flex: 1 0 100%;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    & .mac-toolbar .device-filter { margin-inline-end: auto; }
+  }
+  @container mac-content (width >= 1040px) {
+    & .overview-workspace { grid-template-columns: minmax(0, 1fr) clamp(316px, 30cqi, 360px); }
+  }
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {

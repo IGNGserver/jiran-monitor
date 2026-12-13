@@ -71,7 +71,7 @@ function observeLiquidGlassSidebar(installGlassToolbar) {
   function reportLayout() {
     if (body.dataset.windowSurface !== 'liquid-glass') return;
     let bounds = null;
-    if (!compact.matches && !opaque.matches) {
+    if (!compact.matches && !opaque.matches && !body.hasAttribute('data-macos27-style')) {
       const { x, y, width, height } = sidebar.getBoundingClientRect();
       const radius = Number.parseFloat(getComputedStyle(sidebar).borderTopLeftRadius);
       bounds = { x, y, width, height, radius };
@@ -123,6 +123,11 @@ function applySystemAppearance(appearance) {
   document.body.toggleAttribute('data-window-maximized', Boolean(appearance.maximized));
   if (/^[0-9a-f]{8}$/i.test(appearance.accent)) {
     document.body.style.setProperty('--system-accent', `#${appearance.accent.slice(0, 6)}`);
+  }
+  if (document.body.dataset.design === 'macos') {
+    if (/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(appearance.sidebarBlue)) {
+      document.body.style.setProperty('--mac-blue', appearance.sidebarBlue);
+    } else document.body.style.removeProperty('--mac-blue');
   }
   const palette = appearance.accentPalette;
   if (palette && typeof palette === 'object') {
@@ -196,6 +201,11 @@ if (design === 'macos') {
   // Glass at the OS level, so Vibrancy routes directly to classic Sequoia DOM
   // overlays there while keeping native AppKit popovers/menus on macOS <= 15.
   const nativeOverlays = surface === 'liquid-glass' || (surface === 'vibrancy' && !macosGen);
+  if (surface === 'liquid-glass') {
+    const syncStyle = enabled => document.body.toggleAttribute('data-macos27-style', enabled);
+    syncStyle(info?.macos27Style ?? (urlParams.get('macos27Style') === 'true'));
+    bridge.onSettingsPush?.(settings => syncStyle(settings.macos27Style === true));
+  }
   installMacWorkspace();
   installMacSidebarFooter();
   installMacPanels(bridge, { nativeOverlays });
