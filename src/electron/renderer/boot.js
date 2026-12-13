@@ -63,7 +63,7 @@ function observeLiquidGlassSidebar(installGlassToolbar) {
   bridge.onWindowRefresh(() => {
     if (controlsAvailable() && !refresh.disabled) refresh.click();
   });
-  const reportToolbar = installGlassToolbar(bridge, controlsAvailable);
+  const reportToolbar = installGlassToolbar(bridge, () => !opaque.matches && controlsAvailable());
 
   let lastLayout;
   let revision = 0;
@@ -91,6 +91,8 @@ function observeLiquidGlassSidebar(installGlassToolbar) {
       if (request !== revision) return;
       body.toggleAttribute('data-native-glass-sidebar', Boolean(attached?.sidebar));
       body.toggleAttribute('data-native-glass-refresh', Boolean(attached?.refresh));
+      // Removing the glass sidebar also releases the old native toolbar.
+      if (!bounds) reportToolbar(true);
     }).catch(() => {
       if (request !== revision) return;
       body.removeAttribute('data-native-glass-sidebar');
@@ -127,6 +129,12 @@ function applySystemAppearance(appearance) {
 // controls and styles intact until the replacement has finished its first paint.
 const urlParams = new URLSearchParams(location.search);
 applyPlatformClass(urlParams.get('platform'));
+// A focus event can arrive while the initial app info and style sheets load.
+let latestAppearance;
+const stopAppearance = bridge.onSystemAppearance?.(value => {
+  latestAppearance = value;
+  if (document.body.dataset.design && document.body.dataset.design !== 'fluent') applySystemAppearance(value);
+});
 let info;
 try {
   info = await bridge.getAppInfo?.();
@@ -149,10 +157,8 @@ document.body.dataset.design = design;
 document.body.dataset.windowSurface = document.documentElement.dataset.windowSurface =
   design === 'fluent' ? 'regular' : surface;
 
-if (design !== 'fluent') {
-  applySystemAppearance(info?.systemAppearance);
-  bridge.onSystemAppearance?.(applySystemAppearance);
-}
+if (design === 'fluent') stopAppearance?.();
+else applySystemAppearance(latestAppearance ?? info?.systemAppearance);
 if (design === 'windows' && surface === 'mica') {
   const { installMicaWorkspace } = await import('./windows/mica.js');
   installMicaWorkspace();
@@ -164,11 +170,9 @@ if (design === 'macos') {
   installMacWorkspace();
   installMacPanels(bridge);
   installMacPopups(bridge);
-  if (surface === 'liquid-glass') {
-    const reportGlassLayout = observeLiquidGlassSidebar(installGlassToolbar);
-    reportGlassLayout();
-    bridge.onSettingsPush?.(reportGlassLayout);
-  }
+  const reportGlassLayout = observeLiquidGlassSidebar(installGlassToolbar);
+  reportGlassLayout();
+  bridge.onSettingsPush?.(reportGlassLayout);
 }
 
 await import('../../shared-ui/app.js');

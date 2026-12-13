@@ -1055,7 +1055,9 @@ function applyNativeMaterialToWindow(win, source = settings) {
       syncMacosMinimizeBacking(win, macosMinimizeBackingOptions(win, source));
       return;
     }
-    clearMacosGlass(win, { keepMinimizeBacking: enabled });
+    // Style changes rebuild the window. A Vibrancy refresh or restore must
+    // preserve the AppKit toolbar filling the renderer’s reserved slots.
+    if (!enabled) clearMacosGlass(win);
     if (typeof win.setVibrancy === 'function') {
       win.setVibrancy(enabled ? 'under-window' : null);
     }
@@ -4184,7 +4186,9 @@ app.whenReady().then(() => {
   ipcMain.handle('window:filter', (event, request) => {
     const win = mainWindow;
     if (process.platform !== 'darwin' || !nativeBlurEnabled() || !win || win.isDestroyed() || event.sender !== win.webContents
-      || event.senderFrame !== win.webContents.mainFrame || (request && !win.isFocused())) return null;
+      || event.senderFrame !== win.webContents.mainFrame || (request && request.update !== true && !win.isFocused())) return null;
+    // An existing filter may be edited while its calendar owns keyboard focus.
+    // The popover host only accepts updates for the live filter session ID.
     return loadMacosGlassApi()?.showFilter?.(win, request, (id, field, index) => {
       if (!win.isDestroyed()) win.webContents.send('window:filterSelection', id, field, index);
     }) ?? null;
@@ -4193,12 +4197,12 @@ app.whenReady().then(() => {
     const win = mainWindow;
     if (process.platform !== 'darwin' || !nativeBlurEnabled() || !win || win.isDestroyed() || event.sender !== win.webContents
       || event.senderFrame !== win.webContents.mainFrame || !win.isFocused()) return null;
-    return showMacPopup(require('electron').Menu, win, request, loadMacosGlassApi()?.beginMenuMotion);
+    return showMacPopup(require('electron').Menu, win, request);
   });
   ipcMain.handle('window:glassToolbar', (event, layouts) => {
     const win = mainWindow;
     if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents
-      || event.senderFrame !== win.webContents.mainFrame || effectiveWindowSurface() !== MACOS_GLASS_LIQUID) return [];
+      || event.senderFrame !== win.webContents.mainFrame || !nativeBlurEnabled()) return [];
     return syncMacosToolbar(win, layouts, (slot, value) => {
       if (!win.isDestroyed()) win.webContents.send('window:toolbarAction', slot, value);
     }, open => {

@@ -79,13 +79,13 @@ function yAxisScale(maxValue, tickCount = 4, minimum = 1) {
   return { top, ticks };
 }
 
-function renderYAxis({ pad, width, height, top, ticks, formatTick = formatCompact }) {
+function renderYAxis({ pad, width, height, top, ticks, labels }) {
   const innerH = height - pad.top - pad.bottom;
-  const lines = ticks.map((value) => {
+  const lines = ticks.map((value, index) => {
     const y = height - pad.bottom - (innerH * value) / Math.max(Number.EPSILON, top);
     return `
       <line class="grid-line" x1="${pad.left}" y1="${y}" x2="${width - pad.right}" y2="${y}" />
-      <text class="axis-label axis-y" x="${pad.left - 8}" y="${y + 3}" text-anchor="end">${escapeHtml(formatTick(value))}</text>
+      <text class="axis-label axis-y" x="${pad.left - 8}" y="${y + 3}" text-anchor="end">${escapeHtml(labels[index])}</text>
     `;
   }).join('');
   return lines;
@@ -104,6 +104,25 @@ function formatAxisTick(value, metric) {
   if (metric === 'cost') return formatCost(value, appState().prefs.currency);
   if (metric === 'activeTime') return formatDuration(value);
   return formatCompact(value);
+}
+
+// Use the same date slots for drawing, pointer targets and axis labels.
+// The four-unit minimum in short ranges would cover adjacent dates in a year.
+function chartSlots(daily, width, ticks, metric) {
+  const labels = ticks.map(value => formatAxisTick(value, metric));
+  const left = Math.max(58, ...labels.map(label => label.length * 8 + 12));
+  const right = 16;
+  const slot = (width - left - right) / daily.length;
+  const barW = Math.min(slot * 0.85, Math.max(4, slot - 4));
+  return { left, right, slot, barW, labels };
+}
+
+function dateLabels(daily, left, slot, width, y) {
+  const indices = new Set([0, Math.floor(daily.length / 2), daily.length - 1]);
+  return [...indices].map(index => {
+    const x = Math.min(width - 24, left + (index + 0.5) * slot);
+    return `<text class="axis-label" x="${x}" y="${y}" text-anchor="middle">${escapeHtml(String(daily[index].date || '').slice(5))}</text>`;
+  }).join('');
 }
 
 // Preserve missing days as gaps. An isolated observation still needs a dot
@@ -133,14 +152,12 @@ export function renderSparkline(daily, metric = 'tokens', { line = false } = {})
   const valueMetric = metric === 'cost' ? 'cost' : 'tokens';
   const width = line ? 540 : 720;
   const height = 240;
-  const pad = { top: 18, right: 16, bottom: 32, left: 58 };
   const values = daily.map((day) => Number(day[valueMetric] || 0));
   const minimum = valueMetric === 'cost' ? 0.0001 : 1;
   const { top, ticks } = yAxisScale(Math.max(minimum, ...values), 4, minimum);
-  const innerW = width - pad.left - pad.right;
+  const { left, right, slot, barW, labels } = chartSlots(daily, width, ticks, valueMetric);
+  const pad = { top: 18, right, bottom: 32, left };
   const innerH = height - pad.top - pad.bottom;
-  const slot = innerW / Math.max(1, daily.length);
-  const barW = Math.max(4, slot - 4);
   const marks = daily.map((day, index) => {
     const tokens = Number(day.tokens || 0);
     const cost = Number(day.cost || 0);
@@ -159,19 +176,14 @@ export function renderSparkline(daily, metric = 'tokens', { line = false } = {})
     }
     return `<g class="chart-bar"><rect class="bar-seg chart-hit" x="${x}" y="${value > 0 ? y : height - pad.bottom - 2}" width="${barW}" height="${value > 0 ? h : 2}" rx="3" fill="var(--accent)" opacity="${value > 0 ? 0.9 : 0.25}" data-tip="${escapeHtml(tip)}"></rect></g>`;
   });
-  const labelDays = [daily[0], daily[Math.floor(daily.length / 2)], daily[daily.length - 1]].filter(Boolean);
-  const labels = (line ? [...new Set(labelDays)] : labelDays).map((day) => {
-    const idx = daily.indexOf(day);
-    const x = pad.left + idx * slot + slot / 2;
-    return `<text class="axis-label" x="${x}" y="${height - 10}" text-anchor="middle">${escapeHtml(String(day.date || '').slice(5))}</text>`;
-  }).join('');
+
   return `
     <div class="chart-wrap">
-      <svg class="chart-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${line ? escapeHtml(tr('home.activity')) : 'Usage trend'}">
-        ${renderYAxis({ pad, width, height, top, ticks, formatTick: (value) => formatAxisTick(value, valueMetric) })}
+      <svg class="chart-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${line ? escapeHtml(tr('home.activity')) : `${escapeHtml(tr('nav.trends'))} · ${escapeHtml(tr(valueMetric === 'cost' ? 'stats.cost' : 'stats.tokens'))}`}">
+        ${renderYAxis({ pad, width, height, top, ticks, labels })}
         <line class="axis-base" x1="${pad.left}" y1="${height - pad.bottom}" x2="${width - pad.right}" y2="${height - pad.bottom}" />
         ${line ? activityLine(marks.filter(Boolean), height - pad.bottom) : marks.join('')}
-        ${labels}
+        ${dateLabels(daily, left, slot, width, height - 10)}
       </svg>
     </div>
   `;
@@ -248,7 +260,6 @@ export function renderStackedBars(daily, stackBy, metric = 'tokens') {
   }
   const width = 760;
   const height = 280;
-  const pad = { top: 18, right: 16, bottom: 36, left: 58 };
   const seriesKeys = new Map();
   for (const day of daily) {
     const map = stackBy === 'model' ? (day.perModel || {}) : (day.perClient || {});
@@ -281,8 +292,8 @@ export function renderStackedBars(daily, stackBy, metric = 'tokens') {
   });
   const minimum = metric === 'cost' ? 0.0001 : 1;
   const { top, ticks } = yAxisScale(Math.max(...dayTotals, minimum), 4, minimum);
-  const slot = (width - pad.left - pad.right) / Math.max(1, daily.length);
-  const barW = Math.max(4, slot - 4);
+  const { left, right, slot, barW, labels } = chartSlots(daily, width, ticks, metric);
+  const pad = { top: 18, right, bottom: 36, left };
   const palette = [
     '--chart-series-1',
     '--chart-series-2',
@@ -332,17 +343,12 @@ export function renderStackedBars(daily, stackBy, metric = 'tokens') {
       ...tipLines
     ]);
     // Full-height invisible hit area so empty days and gaps still show the day total.
-    const dayHitArea = `<rect class="chart-hit chart-hit-day" x="${x}" y="${pad.top}" width="${barW}" height="${height - pad.top - pad.bottom}" fill="transparent" data-tip="${escapeHtml(totalTip)}"></rect>`;
+    const dayHitArea = `<rect class="chart-hit chart-hit-day" x="${pad.left + index * slot}" y="${pad.top}" width="${slot}" height="${height - pad.top - pad.bottom}" fill="transparent" data-tip="${escapeHtml(totalTip)}"></rect>`;
     const barGroup = barsForDay.length ? `<g class="chart-bar">${barsForDay.join('')}</g>` : '';
     return `${dayHitArea}${barGroup}`;
   }).join('');
 
-  const labelDays = [daily[0], daily[Math.floor(daily.length / 2)], daily[daily.length - 1]].filter(Boolean);
-  const labels = labelDays.map((day) => {
-    const idx = daily.indexOf(day);
-    const x = pad.left + idx * slot + slot / 2;
-    return `<text class="axis-label" x="${x}" y="${height - 12}" text-anchor="middle">${escapeHtml(String(day.date || '').slice(5))}</text>`;
-  }).join('');
+
 
   const legendTotal = topKeys.reduce((sum, seriesKey) => sum + (seriesKeys.get(seriesKey) || 0), 0);
   const legend = topKeys.map((key, index) => {
@@ -367,11 +373,11 @@ export function renderStackedBars(daily, stackBy, metric = 'tokens') {
   return `
     <div class="trend-chart-layout">
       <div class="chart-wrap trend-plot">
-        <svg class="chart-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="Stacked usage">
-          ${renderYAxis({ pad, width, height, top, ticks, formatTick: (value) => formatAxisTick(value, metric) })}
+        <svg class="chart-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(tr('nav.trends'))} · ${escapeHtml(tr(stackBy === 'model' ? 'nav.model' : 'nav.tool'))}">
+          ${renderYAxis({ pad, width, height, top, ticks, labels })}
           <line class="axis-base" x1="${pad.left}" y1="${height - pad.bottom}" x2="${width - pad.right}" y2="${height - pad.bottom}" />
           ${bars}
-          ${labels}
+          ${dateLabels(daily, left, slot, width, height - 12)}
         </svg>
       </div>
       <aside class="trend-ranking" aria-label="${escapeHtml(stackBy === 'model' ? tr('nav.model') : tr('nav.tool'))}">

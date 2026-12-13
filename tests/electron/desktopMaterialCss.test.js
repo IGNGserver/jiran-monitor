@@ -58,12 +58,21 @@ test('macOS keeps a solid canvas and limits vibrancy to the navigation pane', ()
   const mac = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/macos/base.css'), 'utf8');
   assert.match(mac, /--mac-sidebar:\s*light-dark\(#[0-9a-f]{6}, #[0-9a-f]{6}\)/i);
   assert.match(mac, /\.app \.sidebar\s*\{[^}]*background:\s*var\(--mac-sidebar\)[^}]*backdrop-filter:\s*none/);
+  assert.match(mac, /\.app \.sidebar\s*\{[^}]*margin:\s*0;[^}]*border-radius:\s*0;/);
   assert.match(mac, /\.app\s*\{\s*background:\s*var\(--bg\)/);
   assert.match(css, /\[data-window-surface="vibrancy"\] \.app \.sidebar\s*\{[^}]*background:\s*color-mix/);
   assert.match(css, /\[data-window-surface="liquid-glass"\] \.main\s*\{[^}]*background:\s*var\(--bg\)/);
   assert.doesNotMatch(css, /\[data-native-glass-sidebar\][^{]*\{[^}]*transparent/);
   assert.match(mac, /\.mac-workspace > \.scope-commandbar\s*\{[^}]*grid-row:\s*2/);
   assert.match(mac, /\.mac-workspace \.main\s*\{[^}]*grid-row:\s*3[^}]*overflow-y:\s*auto/);
+});
+
+test('compact Mac windows keep the overview totals and toolbar above long content', () => {
+  const mac = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/macos/base.css'), 'utf8');
+  const fixed = rules(mac).filter(rule => rule.selector.includes('.main >') && /flex-shrink:\s*0\b/.test(rule.body));
+  for (const region of ['.scope-commandbar', '.hero', '.content']) {
+    assert.ok(fixed.some(rule => rule.selector.includes(region)), region + ' must retain its height');
+  }
 });
 
 test('Mac chart and sync tracks follow the date track and the tool panel never opens the canvas', () => {

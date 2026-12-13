@@ -5,11 +5,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { configureViewContext } = require('../../src/shared-ui/core/viewContext.js');
+const { t, MESSAGE_KEYS, SUPPORTED_LOCALES } = require('../../src/shared-ui/core/i18n.js');
 const { renderModelWorkspace } = require('../../src/shared-ui/views/models.js');
 const { renderAnalysisScopeBar, renderAnalysisFilterTrigger } = require('../../src/shared-ui/views/analysis.js');
 const { renderHome } = require('../../src/shared-ui/views/home.js');
 const { renderUsage, renderUsageSessions } = require('../../src/shared-ui/views/usage.js');
-const { renderTrends, renderStackedBars } = require('../../src/shared-ui/views/trends.js');
+const { renderTrends, renderSparkline, renderStackedBars } = require('../../src/shared-ui/views/trends.js');
 const { renderLimits } = require('../../src/shared-ui/views/limits.js');
 const { renderDevices } = require('../../src/shared-ui/views/devices.js');
 const { renderAccounts } = require('../../src/shared-ui/views/accounts.js');
@@ -223,6 +224,26 @@ function setupContext(overrides = {}) {
   return { state, period, stats };
 }
 
+test('usage captions use localized counters and distinguish one item in English', () => {
+  for (const locale of SUPPORTED_LOCALES) {
+    for (const key of ['usage.toolCount', 'usage.modelCount']) {
+      assert.ok(MESSAGE_KEYS[locale].includes(key), locale + ' ' + key);
+      assert.match(t(locale, key, { count: 3 }), /3/);
+    }
+  }
+  for (const [key, noun] of Object.entries({
+    'usage.toolCount': 'tool', 'usage.modelCount': 'model', 'analysis.clientsCount': 'client',
+    'analysis.results': 'result', 'limits.accountsCount': 'account', 'trends.range.days': 'day'
+  })) {
+    for (const count of [0, 1, 2]) {
+      assert.equal(t('en', key, { count }), count + ' ' + noun + (count === 1 ? '' : 's'));
+    }
+  }
+  assert.equal(t('en', 'limits.attentionSummary', { count: 1 }), '1 account needs attention');
+  assert.equal(t('zh-CN', 'usage.toolCount', { count: 1 }), '1 个工具');
+  assert.equal(t('ko', 'usage.modelCount', { count: 1 }), '모델 1개');
+});
+
 test('Mac model shortcuts reflect the top three positive totals independent of text search and sort', () => {
   const { state, period } = setupContext();
   assert.doesNotMatch(renderModelWorkspace(period), /data-model-suggestion/);
@@ -233,7 +254,15 @@ test('Mac model shortcuts reflect the top three positive totals independent of t
   const suggestions = markup => [...markup.matchAll(/data-model-suggestion="([^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(suggestions(html), ['claude-sonnet', 'gpt-5', 'gemini-2.5']);
   assert.match(html, /data-model-suggestion="gpt-5" aria-pressed="true"/);
-  assert.match(html, /appearance="transparent"[^>]+aria-pressed="false" data-toggle-compare-mode/);
+  assert.match(html, /<fluent-switch [^>]*name="modelCompare"[^>]* disabled>/);
+  assert.match(html, /name="modelColumns" value="compact"/);
+  assert.doesNotMatch(html, /data-toggle-compare-mode|data-toggle-model-columns/);
+  state.modelCompareMode = true;
+  state.modelShowAllColumns = true;
+  const expanded = renderModelWorkspace(period);
+  assert.match(expanded, /name="modelCompare"[^>]* checked>/);
+  assert.match(expanded, /name="modelColumns" value="full"/);
+  assert.match(expanded, /class="model-compare-results">[\s\S]*class="model-compare-bar"/);
   state.prefs.modelQuery = '';
   assert.deepEqual(suggestions(renderModelWorkspace({ models: { 'a<b': 3, unused: 0 } })), ['a&lt;b']);
   assert.doesNotMatch(renderModelWorkspace({ models: {} }), /model-suggestions/);
@@ -263,11 +292,13 @@ test('model workspace defaults to compact 5 columns without checkboxes or ghost 
   assert.match(compareModeHtml, /data-compare-model="qwen-3"\s+disabled/, '5th model checkbox disabled at 4-model cap');
   assert.match(compareModeHtml, /class="model-compare-bar"/);
   assert.match(compareModeHtml, /data-open-compare-drawer/);
+  assert.match(compareModeHtml, /class="analysis-chip"[^>]+aria-label="analysis\.removeCompare · claude-sonnet"/);
 
   state.modelCompareDrawerOpen = true;
   const drawerHtml = renderModelWorkspace(period);
   assert.match(drawerHtml, /data-management-drawer="compare"/);
   assert.match(drawerHtml, /class="data-table model-compare-table"/);
+  assert.match(drawerHtml, /class="icon-text-btn"[^>]+aria-label="analysis\.removeCompare · gpt-5"/);
   assert.match(drawerHtml, /class="col-num is-best"/);
 
   state.prefs.selectedModelId = 'claude-sonnet';
@@ -343,6 +374,28 @@ test('trends reserves all four metrics while the next device history loads', () 
   assert.match(html, /trend-loading/);
   const summary = html.slice(html.indexOf('trend-summary'), html.indexOf('trend-loading'));
   assert.equal((summary.match(/>—</g) || []).length, 4);
+});
+
+test('chart date slots do not overlap for a year or repeat tick labels for short histories', () => {
+  setupContext();
+  const days = Array.from({ length: 365 }, (_, index) => ({
+    date: new Date(Date.UTC(2025, 0, 1 + index)).toISOString().slice(0, 10),
+    tokens: 100, perClient: { codex: { tokens: 100 } }
+  }));
+  for (const draw of [renderSparkline, daily => renderStackedBars(daily, 'client')]) {
+    for (const length of [1, 2, 30, 365]) {
+      const html = draw(days.slice(0, length));
+      const labels = [...html.matchAll(/<text class="axis-label"[^>]*>([^<]+)<\/text>/g)].map(match => match[1]);
+      assert.equal(labels.length, Math.min(3, length));
+      assert.equal(labels[0], '01-01');
+      assert.equal(labels.at(-1), days[length - 1].date.slice(5));
+      const bars = [...html.matchAll(/<rect class="bar-seg chart-hit" x="([^"]+)"[^>]*width="([^"]+)"/g)];
+      assert.equal(bars.length, length);
+      for (let i = 1; i < length; i++) {
+        assert.ok(Number(bars[i - 1][1]) + Number(bars[i - 1][2]) <= Number(bars[i][1]), 'each bar fits its day');
+      }
+    }
+  }
 });
 
 test('trends places toolbar above summary, assigns 8 distinct colors + neutral other, and supports series isolation', () => {

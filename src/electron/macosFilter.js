@@ -23,11 +23,11 @@ function validFilter(request) {
 }
 
 function createFilterPresenter({
-  present, selector, objcGetClass, sendPtr, sendPtrRect, sendPtrTriple, sendVoidPtr,
+  present, selector, objcGetClass, sendPtr, sendPtrRect, sendPtrTriple, sendVoid, sendVoidPtr,
   sendVoidInt64, sendVoidBool, sendUint64
 }) {
   return (win, nativeView, request, onSelection) => {
-    if (!request) return present(win, nativeView, null, filterAnchor);
+    if (!request) return present(win, nativeView, null, filterAnchor, { filter: true });
     if (!validFilter(request)) return null;
     const { fields, saved, locale } = request;
     const tr = key => t(locale, 'analysis.' + key);
@@ -43,23 +43,25 @@ function createFilterPresenter({
         sendVoidPtr(button, selector('setTitle:'), string(title));
         return add(button, rect, action);
       }
-      function picker(title, titles, rect, selected, choose) {
-        const control = autorelease(sendPtrRect(alloc('NSPopUpButton'), selector('initWithFrame:'), rect));
-        sendVoidBool(control, selector('setBordered:'), true);
-        sendVoidInt64(control, selector('setControlSize:'), glass ? 4 : 3);
-        const menu = sendPtr(control, selector('menu'));
-        controls.trackMenu(menu, control);
+      function populate(menu, titles) {
         const empty = string('');
         // addItemWithTitle: on NSPopUpButton silently merges duplicate names.
         for (const name of titles) {
           sendPtrTriple(menu, selector('addItemWithTitle:action:keyEquivalent:'), string(name), 0, empty);
         }
+      }
+      function picker(title, titles, rect, selected, choose) {
+        const control = autorelease(sendPtrRect(alloc('NSPopUpButton'), selector('initWithFrame:'), rect));
+        sendVoidBool(control, selector('setBordered:'), true);
+        sendVoidInt64(control, selector('setControlSize:'), glass ? 4 : 3);
+        const menu = sendPtr(control, selector('menu'));
+        populate(menu, titles);
         sendVoidPtr(control, selector('setAccessibilityLabel:'), string(title));
         sendVoidInt64(sendPtr(control, selector('cell')), selector('setLineBreakMode:'), 4);
         sendVoidInt64(control, selector('selectItemAtIndex:'), selected);
         return add(control, rect, () => {
           const index = Number(sendUint64(control, selector('indexOfSelectedItem')));
-          if (index >= 0 && index < titles.length) choose(index);
+          if (index >= 0 && index < Number(sendUint64(control, selector('numberOfItems')))) choose(index);
         });
       }
       const clear = button(tr('clear'), frame(16, 14, 110, 34), () => close('clear'));
@@ -70,7 +72,7 @@ function createFilterPresenter({
       const updateClear = () => sendVoidBool(clear, selector('setEnabled:'),
         selected.some(Boolean) || (fields.length === 2 && request.projectActive));
       updateClear();
-      fields.forEach((field, i) => {
+      const pickers = fields.map((field, i) => {
         const y = height - 54 - i * 46;
         const title = tr(field.name);
         label(title, frame(18, y + 9, 83, 20));
@@ -81,6 +83,7 @@ function createFilterPresenter({
           onSelection(request.id, i, index);
         });
         sendVoidBool(control, selector('setEnabled:'), !field.disabled);
+        return control;
       });
       if (saved.length) {
         for (const [i, action] of ['apply', 'delete'].entries()) {
@@ -90,12 +93,36 @@ function createFilterPresenter({
           });
         }
       }
-      const hint = tr(fields.length === 2 ? 'trendsScopeHint' : fields[0].disabled ? 'customDisabled' : 'snapshotHint');
+      const hintText = () => tr(fields.length === 2 ? 'trendsScopeHint' : fields[0].disabled ? 'customDisabled' : 'snapshotHint');
+      const hint = hintText();
       const note = label(hint, frame(18, 54, 348, 52));
       sendVoidBool(note, selector('setUsesSingleLineMode:'), false);
       sendVoidInt64(note, selector('setLineBreakMode:'), 0);
       sendVoidPtr(note, selector('setTextColor:'), sendPtr(objcGetClass('NSColor'), selector('secondaryLabelColor')));
       sendVoidPtr(note, selector('setToolTip:'), string(hint));
+      controls.onUpdate(next => {
+        if (next.fields.length !== fields.length) return false;
+        request.projectActive = next.projectActive;
+        next.fields.forEach((field, i) => {
+          const control = pickers[i];
+          const current = fields[i];
+          if (JSON.stringify(current.items) !== JSON.stringify(field.items)) {
+            const menu = sendPtr(control, selector('menu'));
+            sendVoid(menu, selector('removeAllItems'));
+            populate(menu, field.items);
+            current.items = field.items;
+          }
+          current.disabled = field.disabled;
+          selected[i] = field.selected;
+          sendVoidBool(control, selector('setEnabled:'), !field.disabled);
+          sendVoidInt64(control, selector('selectItemAtIndex:'), field.selected);
+        });
+        const message = string(hintText());
+        sendVoidPtr(note, selector('setStringValue:'), message);
+        sendVoidPtr(note, selector('setToolTip:'), message);
+        updateClear();
+        return true;
+      });
     });
   };
 }

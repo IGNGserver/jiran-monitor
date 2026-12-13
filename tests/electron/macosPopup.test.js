@@ -44,20 +44,13 @@ test('unsupported menus fall back to the shared control', () => {
   }
 });
 
-test('menu motion prepares before popup and stops once on menu close', async () => {
-  const { EventEmitter } = require('node:events');
-  const calls = [];
-  const menu = new EventEmitter();
-  menu.popup = options => {
-    assert.deepEqual(calls, [true]);
-    menu.emit('menu-will-show');
-    menu.emit('menu-will-close');
+test('native menu keeps the system presentation and accepts duplicate device titles by index', async () => {
+  const menu = fakeMenu((items, options) => {
+    assert.equal(options.positioningItem, 0);
+    assert.deepEqual(items.map(item => item.label), ['Studio', 'Studio']);
+    items[1].click();
     options.callback();
-  };
-  const begin = reduce => {
-    calls.push(reduce);
-    return () => calls.push('stop');
-  };
-  await showMacPopup({ buildFromTemplate: () => menu }, win, { ...request, reduceMotion: true }, begin);
-  assert.deepEqual(calls, [true, 'stop']);
+  });
+  const item = { label: 'Studio', disabled: false };
+  assert.equal(await showMacPopup(menu, win, { ...request, items: [item, item], selected: 0 }), 1);
 });

@@ -41,7 +41,7 @@ test('only valid Usage or Trends fields and bounded menus reach AppKit', () => {
 
 test('native selections keep duplicate labels distinct, update live and route saved actions by index', () => {
   const controls = [];
-  let bounds;
+  let bounds, update;
   const menus = [];
   const changes = [];
   const closed = [];
@@ -52,14 +52,18 @@ test('native selections keep duplicate labels distinct, update live and route sa
       bounds = size;
       build({
         add: (control, rect, action) => { controls.push({ control, rect, action }); return control; },
-        trackMenu: menu => menus.push(menu),
+        onUpdate: callback => { update = callback; },
         close: (...args) => closed.push(args), label: () => ({}), frame: (x, y, width, height) => ({ x, y, width, height }),
         string: identity, autorelease: identity, alloc: () => ({})
       });
     },
-    selector: identity, objcGetClass: identity, sendPtr: identity, sendPtrRect: identity,
-    sendPtrTriple: noop, sendVoidPtr: noop,
-    sendVoidInt64: (c, method, value) => { c[method] = value; }, sendUint64: c => c.selection,
+    selector: identity, objcGetClass: identity, sendPtr: (control, method) => {
+      if (method === 'menu' && !menus.includes(control)) menus.push(control);
+      return control;
+    }, sendPtrRect: identity,
+    sendPtrTriple: (menu, _method, title) => (menu.items ??= []).push(title),
+    sendVoid: menu => { menu.items = []; }, sendVoidPtr: noop,
+    sendVoidInt64: (c, method, value) => { c[method] = value; }, sendUint64: (c, method) => method === 'numberOfItems' ? c.items.length : c.selection,
     sendVoidBool: (c, method, value) => { if (method === 'setEnabled:') c.enabled = value; }
   });
   const item = request();
@@ -84,6 +88,18 @@ test('native selections keep duplicate labels distinct, update live and route sa
   model.action();
   assert.deepEqual(changes, [[1, 0, 2]]);
   assert.equal(clear.control.enabled, true);
+  assert.deepEqual(closed, []);
+  const month = request();
+  month.fields[1].items.push('New model');
+  month.fields[1].selected = 1;
+  assert.ok(update(month));
+  assert.equal(model.control.enabled, true);
+  assert.equal(model.control['selectItemAtIndex:'], 1);
+  assert.deepEqual(menus[1].items, month.fields[1].items);
+  model.control.selection = 3;
+  model.action();
+  assert.deepEqual(changes.at(-1), [1, 1, 3]);
+  assert.equal(update({ ...month, fields: month.fields.slice(0, 2) }), false);
   assert.deepEqual(closed, []);
   apply.control.selection = 2;
   apply.action();

@@ -11,7 +11,7 @@ function buildMacMenu(dir) {
   fs.mkdirSync(dir, { recursive: true });
   execFileSync('/usr/bin/xcrun', ['clang', '-dynamiclib', '-fobjc-arc', '-O2',
     '-arch', 'arm64', '-arch', 'x86_64', '-mmacosx-version-min=12.0',
-    '-framework', 'AppKit', '-framework', 'QuartzCore', '-framework', 'CoreImage',
+    '-framework', 'AppKit', '-framework', 'QuartzCore',
     '-install_name', '@rpath/JiranMenu.dylib', source, '-o', out], { stdio: 'inherit' });
 }
 

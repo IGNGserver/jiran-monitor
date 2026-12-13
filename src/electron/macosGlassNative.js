@@ -6,7 +6,6 @@
 // macOS versions simply fall back to Electron's documented vibrancy material.
 
 const modeApi = require('./macosGlassMode');
-const { createMenuMotion } = require('./macosMenuMotion');
 
 let macosGlassApi = null;
 const OBSERVER_CLASS_NAME = 'JiranWindowMinimizeObserver';
@@ -54,7 +53,7 @@ function pointerKey(value) {
 
 function createMacosGlassApi(koffi) {
   const objc = koffi.load('/usr/lib/libobjc.A.dylib');
-  const { NSRect, NSPoint } = getRectStructTypes(koffi);
+  const { NSRect } = getRectStructTypes(koffi);
 
   const objcGetClass = objc.func('objc_getClass', 'uintptr_t', ['str']);
   const selRegisterName = objc.func('sel_registerName', 'uintptr_t', ['str']);
@@ -77,7 +76,6 @@ function createMacosGlassApi(koffi) {
     ? objc.func('objc_msgSend_stret', 'void', [koffi.out(koffi.pointer(NSRect)), 'uintptr_t', 'uintptr_t'])
     : null;
   const sendVoid = objc.func('objc_msgSend', 'void', ['uintptr_t', 'uintptr_t']);
-  const sendVoidPair = objc.func('objc_msgSend', 'void', ['uintptr_t', 'uintptr_t', 'uintptr_t', 'uintptr_t']);
   const sendVoidPtr = objc.func('objc_msgSend', 'void', ['uintptr_t', 'uintptr_t', 'uintptr_t']);
   const sendVoidPtrInt64 = objc.func('objc_msgSend', 'void', ['uintptr_t', 'uintptr_t', 'uintptr_t', 'int64_t']);
   const sendVoidPtrInt64Ptr = objc.func('objc_msgSend', 'void', ['uintptr_t', 'uintptr_t', 'uintptr_t', 'int64_t', 'uintptr_t']);
@@ -129,7 +127,6 @@ function createMacosGlassApi(koffi) {
   const selSetOpaque = selector('setOpaque:');
   const selSetBackgroundColor = selector('setBackgroundColor:');
   const selClearColor = selector('clearColor');
-  const selPrivateCornerRadius = selector('_cornerRadius');
   const selRespondsToSelector = selector('respondsToSelector:');
   const selRelease = selector('release');
   const selInit = selector('init');
@@ -228,17 +225,6 @@ function createMacosGlassApi(koffi) {
     }
   }
 
-  function resolveWindowCornerRadius(nativeWindow, fullScreen = false) {
-    if (fullScreen) return 0;
-    try {
-      if (responds(nativeWindow, selPrivateCornerRadius)) {
-        const radius = sendDouble(nativeWindow, selPrivateCornerRadius);
-        if (Number.isFinite(radius) && radius >= 0) return radius;
-      }
-    } catch (_) {}
-    return DEFAULT_WINDOW_CORNER_RADIUS;
-  }
-
   function applyGlass(nativeView, { sidebar, zoomFactor = 1 } = {}) {
     if (!nativeView || !liquidGlassClass || !sidebar || !Number.isFinite(zoomFactor) || zoomFactor <= 0) return false;
     const { x, y, width, height, radius } = sidebar;
@@ -304,7 +290,7 @@ function createMacosGlassApi(koffi) {
     }
   }
 
-  function applySolidBackingAppearance(backingView, nativeWindow, frame, hexColor, fullScreen) {
+  function applySolidBackingAppearance(backingView, frame, hexColor, fullScreen) {
     if (!backingView) return;
     sendVoidRect(backingView, selSetFrame, frame);
     sendVoidUint64(backingView, selSetAutoresizingMask, NS_VIEW_WIDTH_SIZABLE | NS_VIEW_HEIGHT_SIZABLE);
@@ -315,7 +301,7 @@ function createMacosGlassApi(koffi) {
       const nsColor = sendPtrDoubles4(nsColorClass, selColorWithSRGBRedGreenBlueAlpha, red, green, blue, 1.0);
       const cgColor = nsColor && responds(nsColor, selCGColor) ? sendPtr(nsColor, selCGColor) : 0;
       if (cgColor) sendVoidPtr(layer, selSetBackgroundColor, cgColor);
-      const radius = resolveWindowCornerRadius(nativeWindow, fullScreen === true);
+      const radius = fullScreen ? 0 : DEFAULT_WINDOW_CORNER_RADIUS;
       if (responds(layer, selSetCornerRadius)) sendVoidDouble(layer, selSetCornerRadius, radius);
       if (responds(layer, selSetMasksToBounds)) sendVoidBool(layer, selSetMasksToBounds, radius > 0);
     }
@@ -411,7 +397,6 @@ function createMacosGlassApi(koffi) {
         didHandlers: new Map(),
         actionHandlers: new Map(),
         menuHandlers: new Map(),
-        fadeHandlers: new Map(),
         onWillCb: null,
         onDidCb: null
       };
@@ -439,21 +424,6 @@ function createMacosGlassApi(koffi) {
         dispatch.onTracking = koffi.register((observer, cmd) => {
           dispatch.menuHandlers.get(pointerKey(observer))?.(cmd === selector('jiranMenuOpened:'));
         }, handlerPtrType);
-        // NSMenuDidEndTracking arrives after the menu has disappeared.
-        // Follow the first decrease of the menu window's public alphaValue.
-        const fadeProto = koffi.proto('void (uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t)');
-        dispatch.onFade = koffi.register((observer, _cmd, _key, win) => {
-          const key = pointerKey(observer);
-          const close = dispatch.fadeHandlers.get(key);
-          if (!close) return;
-          try {
-            if (sendDouble(win, selector('alphaValue')) >= .999) return;
-            dispatch.fadeHandlers.delete(key);
-            close();
-          } catch (_) { /* Native dismissal proceeds on its own. */ }
-        }, koffi.pointer(fadeProto));
-        dispatch.canWatchFade = classAddMethod(obsCls, selector('observeValueForKeyPath:ofObject:change:context:'),
-          koffi.address(dispatch.onFade), 'v@:@@@^v');
         const trackingImp = koffi.address(dispatch.onTracking);
         const addedOpen = classAddMethod(obsCls, selector('jiranMenuOpened:'), trackingImp, 'v@:@');
         const addedClose = classAddMethod(obsCls, selector('jiranMenuClosed:'), trackingImp, 'v@:@');
@@ -473,63 +443,6 @@ function createMacosGlassApi(koffi) {
     return {
       target: dispatch.observer,
       actionHandlers: dispatch.actionHandlers,
-      watchFade(win, close) {
-        if (!dispatch.canWatchFade || !win) return;
-        const observer = sendPtr(sendPtr(objcGetClass(OBSERVER_CLASS_NAME), selAlloc), selInit);
-        if (!observer) return;
-        const key = pointerKey(observer);
-        const path = sendPtrStr(nsStringClass, selStringWithUTF8String, 'alphaValue');
-        sendPtr(win, selector('retain'));
-        dispatch.fadeHandlers.set(key, close);
-        sendVoidPtrPtrPtrPtr(win, selector('addObserver:forKeyPath:options:context:'), observer, path, 0, observer);
-        return () => {
-          dispatch.fadeHandlers.delete(key);
-          const name = sendPtrStr(nsStringClass, selStringWithUTF8String, 'alphaValue');
-          sendVoidPair(win, selector('removeObserver:forKeyPath:'), observer, name);
-          sendVoid(observer, selRelease);
-          sendPtr(win, selector('autorelease'));
-        };
-      },
-      // Schedule once on the first menu tracking turn. Waiting for the
-      // occlusion notification shows a full-size frame before the reveal.
-      watchSurface(animate) {
-        const schedule = optionalObjcFunc('objc_msgSend', 'void',
-          ['uintptr_t', 'uintptr_t', 'uintptr_t', 'uintptr_t', 'double', 'uintptr_t']);
-        const array = optionalObjcFunc('objc_msgSend', 'uintptr_t', ['uintptr_t', 'uintptr_t', 'uintptr_t']);
-        if (!schedule || !array) return;
-        const mode = sendPtrStr(nsStringClass, selStringWithUTF8String, 'NSEventTrackingRunLoopMode');
-        const modes = array(objcGetClass('NSArray'), selector('arrayWithObject:'), mode);
-        const token = sendPtr(objcGetClass('NSObject'), selector('new'));
-        if (!token) return;
-        const key = pointerKey(token);
-        // The run loop releases the token after firing. Its address can
-        // then be reused by a different control before menu dismissal.
-        const stop = () => {
-          if (dispatch.actionHandlers.get(key) === prepare) dispatch.actionHandlers.delete(key);
-        };
-        function prepare() {
-          stop();
-          try {
-            const app = sendPtr(objcGetClass('NSApplication'), selector('sharedApplication'));
-            const windows = sendPtr(app, selector('windows'));
-            const count = Number(sendUint64(windows, selCount));
-            for (let i = 0; i < count; i++) {
-              if (animate(sendPtrUint64(windows, selObjectAtIndex, BigInt(i)))) break;
-            }
-          } catch (_) { /* Leave an incompatible menu to AppKit. */ }
-        }
-        dispatch.actionHandlers.set(key, prepare);
-        try {
-          schedule(dispatch.observer, selector('performSelector:withObject:afterDelay:inModes:'),
-            selector('jiranAction:'), token, 0, modes);
-        } catch (error) {
-          stop();
-          throw error;
-        } finally {
-          sendVoid(token, selRelease);
-        }
-        return stop;
-      },
       watchTracking(menu, handler, notifications = [
         ['NSMenuDidBeginTrackingNotification', 'jiranMenuOpened:'],
         ['NSMenuDidEndTrackingNotification', 'jiranMenuClosed:']
@@ -574,7 +487,6 @@ function createMacosGlassApi(koffi) {
 
   let observerBridge = null;
   let observerBridgeInitialized = false;
-  let animateMenu;
   let menuKit;
   function loadMenuKit() {
     if (menuKit !== undefined) return menuKit;
@@ -583,70 +495,10 @@ function createMacosGlassApi(koffi) {
       const dir = require('electron').app.isPackaged
         ? path.resolve(process.resourcesPath, '../Frameworks')
         : path.resolve(__dirname, '../../build/native');
-      const lib = koffi.load(path.join(dir, 'JiranMenu.dylib'));
-      const ptr = 'uintptr_t';
-      menuKit = {
-        begin: lib.func('JiranBeginMenu', ptr, [ptr, 'int']),
-        attach: lib.func('JiranAttachMenu', ptr, [ptr, ptr, ptr]),
-        end: lib.func('JiranEndMenu', 'void', [ptr])
-      };
+      menuKit = koffi.load(path.join(dir, 'JiranMenu.dylib'));
     } catch (_) { menuKit = null; }
     return menuKit;
   }
-  function beginMenuMotion(reduceMotion, source) {
-    if (!liquidGlassClass) return;
-    let session;
-    const kit = loadMenuKit();
-    try {
-      const workspace = sendPtr(objcGetClass('NSWorkspace'), selector('sharedWorkspace'));
-      const still = reduceMotion || sendBool(workspace, selector('accessibilityDisplayShouldReduceMotion'));
-      if (sendBool(workspace, selector('accessibilityDisplayShouldReduceTransparency'))
-        || sendBool(workspace, selector('accessibilityDisplayShouldIncreaseContrast'))) return;
-      animateMenu ??= createMenuMotion({
-        NSPoint, optionalObjcFunc, selector, objcGetClass, sendPtr, sendPtrStr, sendVoidPtr,
-        sendBool, sendBoolPtr, sendUint64, sendVoidDouble, sendVoidBool, contentBounds,
-        sendDouble, sendVoid, sendVoidRect, watchFade: getObserverBridge()?.watchFade
-      });
-      const anchor = animateMenu.anchor(source?.win ? nativeHandleValue(source.win) : source, source?.point);
-      let restore;
-      if (still && !kit) return;
-      session = kit?.begin(source?.win ? 0 : sendPtr(source, selector('menu')), source?.count || 0);
-      const attach = session && ((glass, content) => kit.attach(session, glass, content));
-      const stop = getObserverBridge()?.watchSurface(win => {
-        const result = animateMenu(win, anchor, source?.win ? null : source, attach, still);
-        if (typeof result === 'function') restore = result;
-        return result;
-      });
-      return () => {
-        stop?.();
-        restore?.();
-        restore = null;
-        if (session) kit.end(session);
-        session = null;
-      };
-    } catch (_) {
-      if (session) kit.end(session);
-    }
-  }
-
-  function beginPopoverMotion(reduceMotion, root, content, anchor, surface) {
-    if (reduceMotion || !liquidGlassClass) return null;
-    try {
-      const workspace = sendPtr(objcGetClass('NSWorkspace'), selector('sharedWorkspace'));
-      if (sendBool(workspace, selector('accessibilityDisplayShouldReduceMotion'))
-        || sendBool(workspace, selector('accessibilityDisplayShouldReduceTransparency'))
-        || sendBool(workspace, selector('accessibilityDisplayShouldIncreaseContrast'))) return null;
-      animateMenu ??= createMenuMotion({
-        NSPoint, optionalObjcFunc, selector, objcGetClass, sendPtr, sendPtrStr, sendVoidPtr,
-        sendBool, sendBoolPtr, sendUint64, sendVoidDouble, sendVoidBool, contentBounds,
-        sendDouble, sendVoid, sendVoidRect, watchFade: getObserverBridge()?.watchFade
-      });
-      return animateMenu.popover(root, content, anchor, surface);
-    } catch (_) {
-      return null;
-    }
-  }
-
   function getObserverBridge() {
     if (!observerBridgeInitialized) {
       observerBridgeInitialized = true;
@@ -735,27 +587,50 @@ function createMacosGlassApi(koffi) {
   function attachGlassControl(content, frame, control, items, label) {
     const glass = sendPtrRect(sendPtr(liquidGlassClass, selAlloc), selInitWithFrame, frame);
     if (!glass) return null;
-    sendVoidInt64(glass, selSetStyle, NS_GLASS_EFFECT_STYLE_REGULAR);
+    if (responds(control, selector('jiranConfigureGlass:'))) sendVoidPtr(control, selector('jiranConfigureGlass:'), glass);
+    else sendVoidInt64(glass, selSetStyle, NS_GLASS_EFFECT_STYLE_REGULAR);
     sendVoidPtr(glass, selector('setContentView:'), control);
     sendVoidPtrInt64Ptr(content, selAddSubviewPositionedRelativeTo, glass, 1, 0);
     return { view: glass, control, items, label };
   }
 
-  function createSwitch(content, frame, bridge, label) {
-    const control = sendPtrRect(sendPtr(objcGetClass('NSSwitch'), selAlloc), selInitWithFrame, frame);
+  function createCompareBar(content, frame, bridge, payload, label, onSelect) {
+    const barClass = loadMenuKit() && objcGetClass('JiranCompareBar');
+    if (!barClass) return null;
+    const control = sendPtrRect(sendPtr(barClass, selAlloc), selInitWithFrame, frame);
     if (!control) return null;
     sendPtr(control, selector('autorelease'));
+    const data = sendPtrStr(nsStringClass, selStringWithUTF8String, payload);
+    if (!sendBoolPtr(control, selector('configure:'), data)) return null;
+    sendVoidPtr(control, selector('setTarget:'), bridge.target);
+    sendVoidPtr(control, selector('setAction:'), selector('jiranAction:'));
+    const entry = attachGlassControl(content, frame, control, [], label);
+    if (!entry) return null;
+    entry.payload = payload;
+    bridge.actionHandlers.set(pointerKey(control), () => onSelect(Number(sendUint64(control, selector('actionIndex')))));
+    return entry;
+  }
+
+  function createSwitch(content, frame, bridge, label, controlSize) {
+    const control = sendPtrRect(sendPtr(objcGetClass('NSSwitch'), selAlloc), selInitWithFrame, frame);
+    if (!control) return null;
     sendVoidPtr(control, selector('setAccessibilityLabel:'), sendPtrStr(nsStringClass, selStringWithUTF8String, label));
     sendVoidPtr(control, selector('setTarget:'), bridge.target);
     sendVoidPtr(control, selector('setAction:'), selector('jiranAction:'));
-    return attachGlassControl(content, frame, control, [], label);
+    sendVoidInt64(control, selector('setControlSize:'), controlSize);
+    sendVoidPtrInt64Ptr(content, selAddSubviewPositionedRelativeTo, control, 1, 0);
+    return { view: control, control, items: [], label, controlSize };
   }
 
   function createSegmentGroup(content, frame, bridge, items, label) {
-    const control = sendPtr(sendPtr(objcGetClass('NSSegmentedControl'), selAlloc), selInit);
+    const segmentClass = (loadMenuKit() && objcGetClass('JiranSegments')) || objcGetClass('NSSegmentedControl');
+    const control = sendPtr(sendPtr(segmentClass, selAlloc), selInit);
     if (!control) return null;
     sendPtr(control, selector('autorelease'));
     sendVoidInt64(control, selector('setSegmentCount:'), items.length);
+    sendVoidInt64(control, selector('setTrackingMode:'), 0); // NSSegmentSwitchTrackingSelectOne
+    sendVoidBool(control, selector('setContinuous:'), false);
+    sendVoidInt64(control, selector('setSegmentDistribution:'), 2); // FillEqually
     sendVoidInt64(control, selector('setBorderShape:'), 1);
     if (responds(control, selector('setRole:'))) {
       // Each group switches the visible page, chart or settings pane.
@@ -825,7 +700,7 @@ function createMacosGlassApi(koffi) {
     const win = sendPtr(nativeView, selWindow);
     const key = pointerKey(win);
     const bridge = getObserverBridge();
-    if (!layout || !glassViews.has(key) || !bridge) {
+    if (!layout || !liquidGlassClass || !win || !bridge) {
       removeToolbarControl(key, slot);
       return false;
     }
@@ -838,7 +713,11 @@ function createMacosGlassApi(koffi) {
     const top = Math.round(layout.y * zoom);
     const width = Math.round(layout.width * zoom);
     const height = Math.round(layout.height * zoom);
-    if (index < 0 || left < 0 || top < 0 || width <= 0 || height <= 0
+    const isSwitch = switchSlots.includes(slot);
+    const switchSize = width >= 54 && height >= 24 ? 0 : width >= 44 && height >= 20 ? 1 : 2;
+    if (slot === 'comparebar' && (height < 44 || width < 300 + layout.models.length * 64)
+      || isSwitch && (width < 36 || height < 16)
+      || index < 0 || left < 0 || top < 0 || width <= 0 || height <= 0
       || left + width > bounds.size.width || top + height > bounds.size.height) {
       removeToolbarControl(key, slot);
       return false;
@@ -852,65 +731,61 @@ function createMacosGlassApi(koffi) {
     };
     const id = key + ':' + slot;
     let entry = toolbarControls.get(id);
-    if (!entry || entry.label !== label || entry.active !== active || entry.items.length !== items.length
+    const { models, start, clear, remove } = layout;
+    const payload = slot === 'comparebar' ? JSON.stringify({ label, models, start, clear, remove }) : undefined;
+    if (!entry || entry.payload !== payload || entry.label !== label || entry.active !== active || entry.items.length !== items.length
+      || (isSwitch && entry.controlSize !== switchSize)
       || items.some((item, i) => item.value !== entry.items[i].value || item.title !== entry.items[i].title)) {
       removeToolbarControl(key, slot);
-      if (segmented) entry = createSegmentGroup(content, frame, bridge, items, label);
-      else if (switchSlots.includes(slot)) entry = createSwitch(content, frame, bridge, label);
+      if (slot === 'comparebar') {
+        entry = createCompareBar(content, frame, bridge, payload, label, index => onSelect({ index, models }));
+      } else if (segmented) entry = createSegmentGroup(content, frame, bridge, items, label);
+      else if (isSwitch) entry = createSwitch(content, frame, bridge, label, switchSize);
       else if (popupSlots.includes(slot)) entry = createPopupPicker(content, frame, bridge, items, label);
       else entry = createToolbarButton(content, frame, bridge, slot, label, active);
       if (!entry) return false;
       toolbarControls.set(id, entry);
       if (entry.menu && onTracking) {
         let tracking = false;
-        let stopMotion;
         const unwatch = bridge.watchTracking(entry.menu, open => {
           if (tracking === open) return;
           tracking = open;
-          stopMotion?.();
-          if (!open) {
-            sendVoidBool(entry.control, selector('setHighlighted:'), false);
-            const cell = sendPtr(entry.control, selector('cell'));
-            if (cell) sendVoidBool(cell, selector('setHighlighted:'), false);
-            sendVoidBool(entry.control, selector('setNeedsDisplay:'), true);
-            const win = sendPtr(entry.control, selWindow);
-            if (win && sendPtr(win, selector('firstResponder')) === entry.control) {
-              sendBoolPtr(win, selector('makeFirstResponder:'), 0);
-            }
-          }
-          stopMotion = open ? beginMenuMotion(entry.reduceMotion, entry.control) : null;
           onTracking(open);
         });
         entry.stopTracking = () => {
           unwatch();
-          stopMotion?.();
           if (tracking) onTracking(false);
         };
       }
       const state = minimizeStates.get(key);
       if (state?.suppressed) hideViewsForMinimize(state, [entry.view]);
     }
-    if (entry.menu) entry.reduceMotion = layout.reduceMotion === true;
     const { view, control } = entry;
     // Scrolling the tool panel also reports the fixed chrome. Avoid native
     // layout and selection writes for controls whose frame and state match.
-    const frameKey = [frame.origin.x, frame.origin.y, width, height, index, interactive, layout.checked].join('/');
+    const frameKey = [frame.origin.x, frame.origin.y, width, height, index, interactive, layout.checked, layout.disabled].join('/');
     if (entry.frameKey === frameKey) return true;
     entry.frameKey = frameKey;
+    if (slot === 'comparebar') {
+      sendVoidRect(view, selSetFrame, frame);
+      sendVoidDouble(view, selSetCornerRadius, height / 2);
+      return true;
+    }
     // Use standard AppKit sizes as the user zooms the desktop.
-    const controlSize = height >= (entry.menu ? 36 : 38) ? 4 : height >= 32 ? 3 : 0;
+    const controlSize = isSwitch ? switchSize : height >= (entry.menu ? 36 : 38) ? 4 : height >= 32 ? 3 : 0;
     if (entry.controlSize !== controlSize) {
       sendVoidInt64(control, selector('setControlSize:'), controlSize);
       entry.controlSize = controlSize;
     }
     sendVoidRect(view, selSetFrame, frame);
-    if (segmented || switchSlots.includes(slot)) {
+    if (segmented) {
       sendVoidDouble(view, selSetCornerRadius, height / 2);
       if (responds(view, selector('setEffectIsInteractive:'))) {
         sendVoidBool(view, selector('setEffectIsInteractive:'), interactive === true);
       }
     }
-    if (switchSlots.includes(slot)) {
+    if (isSwitch) {
+      sendVoidBool(control, selector('setEnabled:'), !layout.disabled);
       const checked = () => Number(sendUint64(control, selector('state'))) === 1;
       if (checked() !== layout.checked) sendVoidInt64(control, selector('setState:'), layout.checked ? 1 : 0);
       bridge.actionHandlers.set(pointerKey(control), () => {
@@ -964,7 +839,7 @@ function createMacosGlassApi(koffi) {
       const backingView = ensureBackingView(state, frame);
       if (!backingView) return false;
       const hexColor = typeof state.getBackgroundHex === 'function' ? state.getBackgroundHex() : DEFAULT_BACKING_HEX;
-      applySolidBackingAppearance(backingView, state.nativeWindow, frame, hexColor, state.fullScreen);
+      applySolidBackingAppearance(backingView, frame, hexColor, state.fullScreen);
       sendVoidPtrInt64Ptr(state.contentView, selAddSubviewPositionedRelativeTo, backingView, NS_WINDOW_BELOW, 0);
       const effectViews = collectActiveEffectViews(state.nativeWindow, state.contentView, state.key, backingView);
       hideViewsForMinimize(state, effectViews);
@@ -1061,20 +936,13 @@ function createMacosGlassApi(koffi) {
     host ??= require('./macosPopover').createPopoverHost({
       objcGetClass, selector, optionalObjcFunc, sendPtr, sendPtrStr, sendPtrRect, sendVoid, sendVoidPtr,
       sendVoidInt64, sendVoidBool, sendVoidRect, sendBool, contentBounds, getObserverBridge, pointerKey,
-      beginMenuMotion, beginPopoverMotion,
-      filterPopoverClass: () => {
-        const workspace = sendPtr(objcGetClass('NSWorkspace'), selector('sharedWorkspace'));
-        if (!liquidGlassClass || sendBool(workspace, selector('accessibilityDisplayShouldReduceTransparency'))
-          || sendBool(workspace, selector('accessibilityDisplayShouldIncreaseContrast')) || !loadMenuKit()) return 0;
-        return objcGetClass('JiranFilterPopover');
-      }
+      popoverClass: () => loadMenuKit() && objcGetClass('JiranPopover')
     });
     return host;
   }
   let presentRange;
   let presentFilter;
   return {
-    beginMenuMotion,
     showRange(win, request) {
       presentRange ??= require('./macosRange').createRangePresenter({
         present: popoverHost(), koffi, objcGetClass, selector, optionalObjcFunc, sendPtr, sendPtrRect, sendVoidPtr,
@@ -1085,7 +953,7 @@ function createMacosGlassApi(koffi) {
     showFilter(win, request, onSelection) {
       presentFilter ??= require('./macosFilter').createFilterPresenter({
         present: popoverHost(), selector, objcGetClass, sendPtr, sendPtrRect, sendPtrTriple,
-        sendVoidPtr, sendVoidInt64, sendVoidBool, sendUint64
+        sendVoid, sendVoidPtr, sendVoidInt64, sendVoidBool, sendUint64
       });
       return presentFilter(win, nativeHandleValue(win), request, onSelection);
     },
@@ -1222,8 +1090,9 @@ function syncMacosRefreshButton(win, options) {
   }
 }
 
-const switchSlots = ['login', 'hidden', 'tray', 'insecure'];
+const switchSlots = ['compare', 'login', 'hidden', 'tray', 'insecure'];
 const segmentValues = {
+  columns: ['compact', 'full'],
   periods: ['today', 'yesterday', 'week', 'month', 'allTime', 'custom'],
   usage: ['tools', 'models', 'projects', 'sessions'],
   activity: ['all', 'year'],
@@ -1234,15 +1103,23 @@ const popupSlots = [
   'device', 'provider', 'usagesort', 'modelsort', 'trenddevice', 'trendrange', 'trendmetric', 'trendstack',
   'language', 'theme', 'currency', 'surface', 'motion', 'channel'
 ];
-const toolbarSlots = [...Object.keys(segmentValues), ...switchSlots, ...popupSlots, 'calendar', 'filter'];
+const toolbarSlots = [...Object.keys(segmentValues), ...switchSlots, ...popupSlots, 'calendar', 'filter', 'comparebar'];
 
 function validateToolbarSlot(slot, layout) {
   if (!toolbarSlots.includes(slot) || !layout || ![layout.x, layout.y, layout.width, layout.height].every(Number.isFinite)
     || layout.height <= 0 || layout.width <= 0
     || typeof layout.label !== 'string' || !layout.label || layout.label.length > 512) return null;
+  if (slot === 'comparebar') {
+    const { models, start, clear, remove } = layout;
+    const valid = text => typeof text === 'string' && text.length > 0 && text.length <= 512;
+    return layout.height <= 64 && layout.items === undefined && Array.isArray(models) && models.length <= 4
+      && Array.from(models).every(valid) && new Set(models).size === models.length && valid(start)
+      && (models.length ? valid(clear) && valid(remove) : clear === '' && remove === '') ? layout : null;
+  }
   if (layout.height > 46) return null;
   if (switchSlots.includes(slot)) {
-    return layout.items === undefined && typeof layout.checked === 'boolean' && layout.width <= 64 ? layout : null;
+    return layout.items === undefined && typeof layout.checked === 'boolean' && layout.width <= 64
+      && (layout.disabled === undefined || (slot === 'compare' && typeof layout.disabled === 'boolean')) ? layout : null;
   }
   const allowed = segmentValues[slot];
   if (popupSlots.includes(slot)) {
