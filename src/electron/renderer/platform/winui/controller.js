@@ -28,7 +28,7 @@ export function createController(bridge) {
     if (dialog) return resolve(null);
     dialog = { id: ++sequence, resolve };
     bridge.publishWorkspace({ type: 'dialog', id: sequence, message, initial,
-      accept: options.confirmLabel || tr('range.apply'), cancel: options.cancelLabel || tr('actions.cancel') });
+      accept: options.confirmLabel || tr(initial == null ? 'range.apply' : 'actions.save'), cancel: options.cancelLabel || tr('actions.cancel') });
   });
   const render = model => {
     try {
@@ -48,6 +48,7 @@ export function createController(bridge) {
     },
     presentation: {
       backgroundController: true,
+      detailStatus: render,
       controls: { periods: model => { chrome.periods = model; } },
       chrome: model => Object.assign(chrome, model),
       notify: message => bridge.publishWorkspace({ type: 'toast', message }),
@@ -63,7 +64,10 @@ export function createController(bridge) {
           if (event.key === 'range' && chrome.range && chrome.scoped && Array.isArray(event.value)) {
             dispatchAction('submitRange', ...event.value);
           } else if (event.key === 'period' && chrome.periods.items.some(item => item.value === event.value)) {
-            if (event.value !== 'custom') dispatchAction('selectPeriod', event.value);
+            if (event.value !== 'custom') {
+              dispatchAction('openRange', false);
+              dispatchAction('selectPeriod', event.value);
+            }
           } else if (event.key === 'refresh') dispatchAction('refresh');
           else actions.invoke(event.key, event.value);
         }

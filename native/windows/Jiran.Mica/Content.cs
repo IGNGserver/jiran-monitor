@@ -59,6 +59,7 @@ public sealed partial class Workspace
             HorizontalContentAlignment = HorizontalAlignment.Stretch
         };
         AutomationProperties.SetName(list, card.Text("title"));
+        lists.Add(list);
         foreach (var row in rows)
         {
             // Keep the command on the container. A recycled binding must never
@@ -140,12 +141,39 @@ public sealed partial class Workspace
         return grid;
     }
 
-    private void Repaint()
+    private readonly List<ListView> lists = new();
+
+    // WinUI gives each ListView its own ScrollViewer once the template loads.
+    private static ScrollViewer? Scroller(DependencyObject parent)
     {
-        var offset = Scroll.VerticalOffset;
+        if (parent is ScrollViewer viewer) return viewer;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); ++i)
+            if (Scroller(VisualTreeHelper.GetChild(parent, i)) is ScrollViewer child) return child;
+        return null;
+    }
+
+    private void Repaint(bool preserve = true)
+    {
+        var offset = preserve ? Scroll.VerticalOffset : 0;
+        var retained = new Dictionary<string, double>();
+        string? keyboardRow = null;
+        if (preserve && Root.XamlRoot != null)
+        {
+            if (FocusManager.GetFocusedElement(Root.XamlRoot) is ListViewItem { FocusState: FocusState.Keyboard, Tag: string key })
+                keyboardRow = key;
+            foreach (var list in lists)
+                if (list.Items.Count > 0 && Scroller(list) is { VerticalOffset: > 0 } scroller)
+                    retained[AutomationProperties.GetName(list)] = scroller.VerticalOffset;
+        }
+        lists.Clear();
         var view = page.Text("view");
         var reading = view is "usage" or "devices" or "trends";
         var body = Stack(14);
+        if (page["loading"] != null)
+        {
+            body.Children.Add(new ProgressBar { IsIndeterminate = true });
+            body.Children.Add(Label(page.Text("loading")));
+        }
         if (page["fields"] != null || page["buttons"] != null) body.Children.Add(Toolbar(page));
         if (page.Rows("metrics").Any()) body.Children.Add(reading ? Metrics() : Panel(Metrics()));
         var cards = page.Rows("cards").ToArray();
@@ -185,6 +213,20 @@ public sealed partial class Workspace
         else foreach (var card in cards) body.Children.Add(Card(card, reading));
         Body.Children.Clear();
         Body.Children.Add(body);
-        if (offset > 0) Scroll.ChangeView(null, offset, null, true);
+        if (offset > 0 || retained.Count > 0 || !string.IsNullOrEmpty(keyboardRow))
+        {
+            body.Loaded += (_, _) =>
+            {
+                if (!ReferenceEquals(body.Parent, Body)) return;
+                if (offset > 0) Scroll.ChangeView(null, offset, null, true);
+                foreach (var list in lists)
+                {
+                    if (retained.TryGetValue(AutomationProperties.GetName(list), out var y))
+                        Scroller(list)?.ChangeView(null, y, null, true);
+                    if (!string.IsNullOrEmpty(keyboardRow))
+                        list.Items.OfType<ListViewItem>().FirstOrDefault(item => item.Tag as string == keyboardRow)?.Focus(FocusState.Keyboard);
+                }
+            };
+        }
     }
 }

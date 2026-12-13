@@ -99,15 +99,17 @@ function trends(state, page, bind) {
 function quota(card, locale) {
   return {
     title: card.name, value: card.lowestRemaining == null ? '' : Math.round(card.lowestRemaining) + '%',
-    note: [card.plan, card.status, formatLimitHint(card), formatLimitNextRetry(card, locale),
+    note: [card.plan, card.status === 'ok' ? tr('accounts.statusOk') : '',
+      card.status === 'disabled' ? tr('accounts.statusDisabled') : '', formatLimitHint(card), formatLimitNextRetry(card, locale),
       card.updatedAt && formatRelative(card.updatedAt, locale)].filter(Boolean).join(' · '),
     warning: quotaAttentionLevel(card) !== 'none',
     warningText: formatLimitHint(card) || tr('limits.attention'),
     meters: card.windows.map(window => ({
-      title: localizeWindowLabel(window),
+      title: window.displayLabel || localizeWindowLabel(window),
       value: !window.showMeter && window.value || (window.remaining == null ? '—' : Math.round(window.remaining) + '%'),
       percent: window.showMeter ? window.remaining : null,
-      note: [window.detail, window.resetsAt && formatReset(window.resetsAt, locale)].filter(Boolean).join(' · ')
+      note: [window.showMeter && window.value, window.detail,
+        window.resetsAt && tr('limits.reset') + ' ' + formatReset(window.resetsAt, locale)].filter(Boolean).join(' · ')
     }))
   };
 }
@@ -204,6 +206,14 @@ export function makePage(model, chrome, bind) {
     } : null,
     cards: [], empty: tr('empty.usage'), save: tr('actions.save'), back: tr('actions.close')
   };
+  if (model.detailStatus) {
+    if (model.detailStatus === 'loading') page.loading = tr('loading');
+    else {
+      page.notice = tr('error.generic');
+      page.buttons = [{ title: tr('actions.retry'), key: bind('retryDetail') }];
+    }
+    return page;
+  }
   if (state.customPeriod && scoped) page.notice = tr('usage.customRangeGlobal');
   if (['usage', 'trends', 'overview'].includes(view)) filters(state, page, activePeriod({ applyAnalysis: false }), bind);
   if (view === 'overview') overview(state, page, stats, period, bind);

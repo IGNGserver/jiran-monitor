@@ -2340,6 +2340,13 @@ function render({ quiet = false } = {}) {
         const renderable = Boolean(previous) || Boolean(spec.deviceId);
         if (!renderable) {
           renderHero();
+          if (state.presentation?.detailStatus) {
+            state.presentation.detailStatus({
+              prefs: state.prefs, activePeriod, viewStats, locale: state.locale, quiet,
+              detailStatus: statsDetails.get(spec)?.error ? 'error' : 'loading'
+            });
+            return;
+          }
           // A background frame keeps whatever is painted. The skeleton and the
           // failure card belong to a user-driven first open only.
           if (!quiet) {
@@ -4027,6 +4034,7 @@ const workspace = createWorkspaceActions({
 
 bindWorkspaceActions({
   navigate: switchView,
+  retryDetail() { statsDetails.clear(); render(); },
   searchUsage(key, value) {
     if (!['modelQuery', 'projectQuery', 'sessionQuery'].includes(key)) return;
     state.prefs[key] = String(value).slice(0, 256);

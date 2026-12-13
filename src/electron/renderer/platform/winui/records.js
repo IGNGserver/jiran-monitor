@@ -27,6 +27,8 @@ function breakdown(metrics) {
   return [
     { title: tr('usage.output'), value: num(metrics.outputTokens) },
     { title: tr('usage.cacheRead'), value: num(metrics.cacheReadTokens) },
+    { title: tr('usage.cacheWrite'), value: num(metrics.cacheWriteTokens) },
+    { title: tr('usage.uncached'), value: num(metrics.uncachedInputTokens) },
     { title: tr('usage.cacheRate'), value: pct(metrics.cacheHitPercent) }
   ];
 }
@@ -121,6 +123,8 @@ export function usage(state, page, stats, period, bind) {
   } else if (tab === 'projects') {
     const query = String(prefs.projectQuery || '').trim().toLocaleLowerCase();
     const projects = projectRows(period, { incomplete: stats.projectsIncomplete && prefs.period === 'allTime' });
+    card.empty = tr('empty.projects');
+    if (state.customPeriod) page.notice = tr('usage.rangeDetailsUnavailable');
     if (projects.incomplete) page.notice = tr('projects.incomplete');
     card.rows = projects.rows.filter(row => (row.name + ' ' + row.key).toLocaleLowerCase().includes(query))
       .sort((a, b) => prefs.projectSort === 'cost-desc' ? b.cost - a.cost :
@@ -131,10 +135,13 @@ export function usage(state, page, stats, period, bind) {
     const source = online ? { ...period, sessions: Object.fromEntries(remote.rows.map(row => [row.key, row])) } : period;
     const sessions = sessionRows(source, online ? { limit: Math.max(200, remote.rows.length) } : {});
     const query = String(prefs.sessionQuery || '').trim().toLocaleLowerCase();
-    const rows = sessions.rows.filter(row => online || [row.key, row.name, row.sub, row.client].join(' ').toLocaleLowerCase().includes(query))
+    const rows = (online && remote.stale ? [] : sessions.rows).filter(row => online || [row.key, row.name, row.sub, row.client].join(' ').toLocaleLowerCase().includes(query))
       .sort((a, b) => prefs.sessionSort === 'tokens-desc' ? b.value - a.value :
         prefs.sessionSort === 'cost-desc' ? b.cost - a.cost : Date.parse(b.lastUsedAt) - Date.parse(a.lastUsedAt));
-    const selected = rows.find(row => row.key === prefs.selectedSessionId);
+    const id = prefs.selectedSessionId;
+    const selected = (!online || !remote.stale) && sessions.rows.find(row => row.key === id) || (id && period.sessions?.[id]
+      ? sessionRows({ ...period, sessions: { [id]: period.sessions[id] } }).rows[0] : null);
+    card.empty = tr(online && (remote.loading || remote.stale) ? 'loading' : 'empty.sessions');
     if (state.customPeriod) page.notice = tr('usage.rangeDetailsUnavailable');
     if (online && remote.error) page.notice = tr('error.generic');
     const total = online ? remote.total : sessions.total;
@@ -145,7 +152,14 @@ export function usage(state, page, stats, period, bind) {
     if (selected) {
       page.backKey = bind('selectRecord', [tab, '']);
       page.detail = { title: selected.name, note: [selected.sub, formatRelative(selected.lastUsedAt, state.locale)].join(' · '),
-        rows: [...breakdown(selected.metrics || {}), ...mapRows(selected.raw.models, selected.raw.modelCosts).map(quantity)] };
+        rows: [
+          { title: tr('stats.tokens'), value: num(selected.value) },
+          { title: tr('stats.cost'), value: money(selected.cost) },
+          { title: tr('analysis.client'), value: clientLabel(selected.client) },
+          { title: tr('analysis.project'), value: selected.raw?.projectLabel || selected.raw?.project || '—' },
+          ...breakdown(selected.metrics || {}),
+          ...mapRows(selected.raw?.models || {}, selected.raw?.modelCosts || {}, { kind: 'model' }).map(quantity)
+        ] };
     }
   }
 }

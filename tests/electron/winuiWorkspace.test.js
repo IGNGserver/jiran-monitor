@@ -118,3 +118,28 @@ test('native activity preserves gaps and distinguishes zero from an unavailable 
   assert.deepEqual(points.map(p => p.value), [10, 0, null, 20]);
   assert.equal(points.at(-1).gap, true);
 });
+
+test('detail loading and retries keep navigation available without stale metrics', () => {
+  const { page, registry } = fixture();
+  const status = page('usage', { usageTab: 'sessions' }, 'loading');
+  assert.ok(status.loading);
+  assert.equal(status.metrics, undefined);
+  assert.equal(status.nav.length, 6);
+  const error = page('usage', {}, 'error');
+  let retries = 0;
+  bindWorkspaceActions({ retryDetail: () => retries++ });
+  registry.invoke(error.buttons[0].key);
+  page('settings');
+  registry.invoke(error.buttons[0].key);
+  assert.equal(retries, 1);
+});
+
+test('native sessions hide a stale remote query and preserve the opened local detail', () => {
+  const { state, page } = fixture();
+  state.sessionAnalytics = { enabled: true, stale: true, rows: [
+    { key: 'other', totalTokens: 50, client: 'codex' }
+  ] };
+  const result = page('usage', { usageTab: 'sessions', selectedSessionId: 'example' });
+  assert.deepEqual(result.cards[0].rows, []);
+  assert.equal(result.detail.rows.at(-1).title, 'gpt-5.4');
+});

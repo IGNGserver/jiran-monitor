@@ -39,10 +39,10 @@ function fixture(locale = 'en') {
   const model = { activePeriod: () => period, viewStats: () => stats, prefs: state.prefs };
   configureViewContext({ state, tr, ...model, trendValue: (day, key) => day[key] || 0,
     formatTrendValue: n => n.toLocaleString(locale) });
-  function page(view, prefs = {}) {
+  function page(view, prefs = {}, detailStatus) {
     Object.assign(state.prefs, prefs, { view });
     registry.reset();
-    return makePage(model, {
+    return makePage({ ...model, detailStatus }, {
       scoped: ['overview', 'usage', 'devices'].includes(view), range: true, live: tr('stats.live.on'),
       periods: { selected: 'today', items: ['today', 'yesterday', 'week', 'month', 'allTime'].map(value =>
         ({ value, title: tr('period.' + value) })) }

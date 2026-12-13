@@ -77,7 +77,12 @@ public sealed partial class Workspace : Window
         };
         Dates.Click += (_, _) => OpenDates();
         Filter.Click += (_, _) => OpenFilter();
-        toast.Tick += (_, _) => { toast.Stop(); Notice.IsOpen = false; };
+        toast.Tick += (_, _) =>
+        {
+            toast.Stop();
+            Notice.Message = page.Text("notice");
+            Notice.IsOpen = Notice.Message != "";
+        };
         Root.LostFocus += (_, _) => Replay();
         Root.ActualThemeChanged += (_, _) =>
         {
@@ -221,8 +226,8 @@ public sealed partial class Workspace : Window
                 Notice.Message = frame.Text("notice");
                 Notice.IsOpen = Notice.Message != "";
             }
-            if (changed || !frame.Flag("quiet") || new[] { "fields", "cards", "metrics", "detail", "buttons" }
-                .Any(key => !JsonNode.DeepEquals(previous[key], frame[key]))) Repaint();
+            if (changed || previous.Text("theme") != frame.Text("theme") || !frame.Flag("quiet") || new[] { "fields", "cards", "metrics", "detail", "buttons", "loading" }
+                .Any(key => !JsonNode.DeepEquals(previous[key], frame[key]))) Repaint(!changed);
             if (changed) Scroll.ChangeView(null, 0, null, true);
             route = next;
             if (!ready)
