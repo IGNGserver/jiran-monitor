@@ -13,6 +13,7 @@ const path = require('node:path');
 const test = require('node:test');
 
 const {
+  applyI18n,
   MESSAGE_KEYS,
   SUPPORTED_LOCALES,
   resolveLocale,
@@ -95,4 +96,22 @@ test('translate interpolates params and falls back to the key', () => {
   const interpolated = translate('zh-TW', 'limits.accountsCount', { count: 2 });
   assert.ok(interpolated.includes('2') && !interpolated.includes('{count'), interpolated);
   assert.equal(translate('en', 'definitely.not.a.key'), 'definitely.not.a.key');
+});
+
+test('icon-only menu and management controls follow locale changes without replacing their icons', () => {
+  const controls = ['nav.menu', 'nav.settings'].map(key => ({
+    textContent: 'icon',
+    hasAttribute: name => name === 'title' && key === 'nav.settings',
+    getAttribute: name => name === 'data-i18n-aria' ? key : null,
+    setAttribute(name, value) { this[name] = value; }
+  }));
+  const root = { querySelectorAll: selector => selector === '[data-i18n-aria]' ? controls : [] };
+  for (const locale of SUPPORTED_LOCALES) {
+    applyI18n(root, locale);
+    assert.equal(controls[0]['aria-label'], translate(locale, 'nav.menu'));
+    assert.equal(controls[1]['aria-label'], translate(locale, 'nav.settings'));
+    assert.equal(controls[0].title, undefined);
+    assert.equal(controls[1].title, controls[1]['aria-label']);
+    assert.ok(controls.every(control => control.textContent === 'icon'));
+  }
 });

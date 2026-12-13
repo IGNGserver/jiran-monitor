@@ -152,6 +152,10 @@ if (design !== 'fluent') {
   applySystemAppearance(info?.systemAppearance);
   bridge.onSystemAppearance?.(applySystemAppearance);
 }
+if (design === 'windows' && surface === 'mica') {
+  const { installMicaWorkspace } = await import('./windows/mica.js');
+  installMicaWorkspace();
+}
 if (design === 'macos') {
   const { installGlassToolbar, installMacWorkspace } = await import('./macosToolbar.js');
   const { installMacPanels } = await import('./macosPanels.js');

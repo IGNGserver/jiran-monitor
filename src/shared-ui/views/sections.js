@@ -12,3 +12,9 @@ export function sectionHeading(title, { meta = '', action = '', icon = '' } = {}
 export function panel(title, body, meta = '', action = '') {
   return `<section class="panel">${sectionHeading(title, { meta, action })}${body}</section>`;
 }
+
+// The selected record is still owned by the Usage route. A modal pane keeps
+// the list in place underneath it and uses the same back action as the page.
+export function usageDetailPane(label, detail) {
+  return detail ? `<dialog class="usage-detail-pane" aria-label="${escapeHtml(label)}">${detail}</dialog>` : '';
+}

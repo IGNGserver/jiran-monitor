@@ -1,30 +1,414 @@
+/* DWM owns the wallpaper, inactive fallback and window edges. Leave the
+   caption and navigation on that same base, with one continuous reading layer. */
+body[data-window-surface="mica"] {
+  --fontFamilyBase: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  --font: var(--fontFamilyBase);
+  --sidebar-width: 224px;
+  --bg: light-dark(#f3f3f3, #202020);
+  --bg-elevated: light-dark(#fcfcfc, #323232);
+  --bg-soft: light-dark(#f6f6f6, #292929);
+  --text: light-dark(#191919, #f5f5f5);
+  --muted: light-dark(#565656, #ccc);
+  --line: light-dark(#00000012, #ffffff17);
+  --mica-edge: light-dark(#00000012, #0003);
+  --mica-fill: light-dark(#ffffffb3, #ffffff0f);
+  --mica-hover: color-mix(in srgb, var(--text) 5%, transparent);
+  --mica-pressed: color-mix(in srgb, var(--text) 8%, transparent);
+  /* Keep very bright and very dark personalization colors legible in both
+     themes. Hue follows the system, intensity is bounded on neutral surfaces. */
+  --mica-source: var(--system-accent, #0067c0);
+  --accent: light-dark(oklch(from var(--mica-source) .49 min(c, .17) h), oklch(from var(--mica-source) .81 min(c, .13) h));
+  --win-indicator: var(--accent);
+  --chart-series-1: var(--accent);
+  --accent-soft: color-mix(in srgb, var(--accent) 10%, transparent);
+  --colorBrandForeground1: var(--accent);
+  --colorBrandBackground: var(--accent);
+  --colorBrandBackgroundHover: color-mix(in srgb, var(--accent) 92%, var(--bg));
+  --colorBrandBackgroundPressed: color-mix(in srgb, var(--accent) 82%, var(--bg));
+  --colorNeutralForegroundOnBrand: light-dark(white, #121212);
+  --colorBrandStroke1: var(--accent);
+  --colorCompoundBrandBackground: var(--accent);
+  --colorCompoundBrandStroke: var(--accent);
+  color: var(--text);
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text) 28%, transparent) transparent;
+
+  & .desktop-window-title { font-weight: 400; }
+  & .desktop-window-strip { padding-right: max(144px, 100% - env(titlebar-area-width, 100%)); }
+  & .nav { gap: 12px; }
+  & .nav-group-label { color: var(--muted); font-weight: 400; letter-spacing: normal; }
+  & .nav-btn { color: var(--text); font-weight: 400; }
+  & .nav-btn.active { background: var(--mica-pressed); font-weight: 400; }
+  & .nav-ico { opacity: 1; }
+  & .sidebar-foot { border: 0; gap: 4px; padding: 0; margin: 0; }
+  & .stream-status { padding: 8px 12px; }
+  & .client-icon { background: transparent; }
+  & .stream-status .stream-dot { box-shadow: none; flex: none; }
+  & .stream-status-detail { font-size: 12px; }
+  & .desktop-sync-head { display: list-item; cursor: default; padding-block: 10px; min-height: 40px; }
+  & .desktop-sync-source { float: right; }
+  & .desktop-sync-grid { margin-bottom: 10px; }
+  & :is(.desktop-sync-head, .desktop-sync-source, .desktop-sync-row span, .desktop-sync-row strong) { font-size: 12px; }
+  & .desktop-sync-status:has([data-state="error"], [data-state="blocked"], [data-state="backoff"]) .desktop-sync-head { color: var(--bad); }
+  & .mica-menu { display: none; }
+}
+
 body[data-window-surface="mica"] .sidebar {
-  background: color-mix(in srgb, var(--colorNeutralBackground2) 22%, transparent);
+  background: color-mix(in srgb, var(--bg) 2%, transparent);
+  padding-block: 44px 12px;
+  gap: 8px;
 }
 
 body[data-window-surface="mica"] .main {
-  background: color-mix(in srgb, var(--bg-soft) 64%, transparent);
-}
-
-body[data-window-surface="mica"] .scope-commandbar {
-  background: color-mix(in srgb, var(--colorNeutralBackground1) 75%, transparent);
-  border-color: color-mix(in srgb, var(--colorNeutralStroke1) 70%, transparent);
-  box-shadow: none;
-}
-
-body[data-window-surface="mica"] .hero {
-  background: color-mix(in srgb, var(--colorNeutralBackground1) 75%, transparent);
-  border-color: color-mix(in srgb, var(--colorNeutralStroke1) 70%, transparent);
-  box-shadow: none;
-}
-
-body[data-window-surface="mica"] .panel {
-  background: color-mix(in srgb, var(--colorNeutralBackground1) 80%, transparent);
-  border-color: color-mix(in srgb, var(--colorNeutralStroke1) 75%, transparent);
-  box-shadow: none;
+  background: color-mix(in srgb, light-dark(white, #3a3a3a) 45%, transparent);
+  border-color: var(--mica-edge);
+  border-top-left-radius: 8px;
+  padding: 22px clamp(24px, 2.7vw, 40px) 32px;
+  scrollbar-gutter: stable;
 }
 
 body[data-window-surface="mica"] .desktop-sync-status {
-  background: color-mix(in srgb, var(--colorNeutralBackground1) 75%, transparent);
-  border-color: color-mix(in srgb, var(--colorNeutralStroke1) 70%, transparent);
+  display: block;
+  padding-block: 0;
+  background: color-mix(in srgb, var(--mica-fill) 60%, transparent);
+  border-color: var(--mica-edge);
+}
+
+@media (1008px <= width < 1100px) {
+  body[data-window-surface="mica"] { --sidebar-width: 188px; }
+}
+
+@media (860px < width < 1008px) {
+  body[data-window-surface="mica"] {
+    --sidebar-width: 52px;
+    & .mica-menu { display: inline-flex; align-self: flex-start; }
+    & .sidebar { position: absolute; inset: 36px auto 0 0; height: auto; width: 52px; padding: 6px; z-index: 20; }
+    & .main { grid-column: 2; }
+    & .nav-btn { padding-inline: 11px; }
+    & .sidebar:not(.mica-expanded) {
+      & .nav-group-label, & .desktop-sync-status, & .stream-status-detail { display: none; }
+      & .nav-label, & #streamStatusText { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+      & .stream-status { justify-content: center; }
+    }
+    & .mica-expanded {
+      width: 224px;
+      background: var(--bg-elevated);
+      border-radius: 0 8px 8px 0;
+      box-shadow: var(--shadow16);
+    }
+  }
+}
+
+@media (width <= 860px) {
+  body[data-window-surface="mica"] .main { border-radius: 0; border: 0; }
+}
+
+/* The scope controls sit directly on the reading layer. */
+body[data-window-surface="mica"] .scope-commandbar {
+  background: color-mix(in srgb, var(--mica-fill) 4%, transparent);
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  min-height: 36px;
+  margin-bottom: 16px;
+}
+
+body[data-window-surface="mica"] .hero {
+  flex: none;
+  background: color-mix(in srgb, var(--mica-fill) 96%, transparent);
+  border-color: var(--mica-edge);
+  min-height: 0;
+  padding-block: 16px;
+  margin-bottom: 12px;
+}
+
+body[data-window-surface="mica"] .panel {
+  background: color-mix(in srgb, var(--mica-fill) 96%, transparent);
+  border-color: var(--mica-edge);
+  padding: 16px 18px;
+}
+
+body[data-window-surface="mica"] {
+  & .main > .topbar { padding-bottom: 12px; }
+  & .page-meta { line-height: 16px; }
+  & .device-filter { font-weight: 400; }
+  & .period-tabs .choice-option.selected { background: transparent; }
+  & .period-tabs .choice-option:hover { background: var(--mica-hover); }
+  & :is(.content, .overview-workspace, .overview-health, .overview-breakdowns) { gap: 12px; }
+  & .hero-card { padding: 0 18px; box-shadow: none; justify-content: start; }
+  & .hero-card + .hero-card { border-left: 1px solid var(--line); }
+  & :is(.hero-note, .hero-label, .hero-scope) { font-size: 12px; line-height: 16px; font-weight: 400; }
+  & .hero-card:first-child .hero-value { font-size: 30px; line-height: 36px; }
+  & .hero-card:not(:first-child) .hero-value { font-size: 24px; line-height: 36px; }
+  & .hero-value { letter-spacing: normal; }
+  & .hero-live { display: flex; align-items: center; gap: 8px; }
+  & .hero-live::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--stale); }
+  &:has(.stream-status[data-state="live"]) .hero-live::before { background: var(--good); }
+  &:has(.stream-status[data-state="error"]) .hero-live::before { background: var(--bad); }
+  & .panel-head { margin-bottom: 12px; }
+  & .panel-title { font-size: 15px; line-height: 22px; }
+  & .overview-activity .panel { min-height: 0; }
+  & .overview-activity .chart-svg { min-width: 0; height: auto; }
+  & .activity-area { fill: var(--accent); fill-opacity: .09; }
+  & .activity-line { stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+  & .activity-day circle { fill: var(--accent); opacity: 0; }
+  & .activity-day:is(:last-of-type, :hover, .isolated) circle { opacity: 1; }
+  & .activity-day:hover rect { fill: var(--accent-soft); }
+  & .home-sparkline-pills { gap: 4px 12px; }
+  & .home-pill { padding: 0; }
+  & :is(.home-limit-bar, .meter, .share-meter) { height: 4px; background: var(--line); }
+  & .meter-ok > span { background: var(--accent); }
+  & .home-limit-card { padding-block: 12px; }
+  & .home-interactive-row, & .home-limit-card { box-shadow: none; }
+  & .home-interactive-row + .home-interactive-row { border-top: 1px solid var(--line); }
+  & .panel-head-action { color: var(--accent); box-shadow: none; font-weight: 400; }
+  & .nav-group:has([data-view="settings"]) .nav-group-label { display: none; }
+  & .nav-group:has([data-view="settings"]) { margin-top: auto; }
+  & .sidebar-foot { border-top: 1px solid var(--line); }
+  @media (width > 860px) {
+    & .overview-workspace { grid-template-columns: minmax(0, 1fr) minmax(254px, 33%); }
+    & .overview-health { grid-column: 2; grid-row: 1 / span 2; grid-template-columns: 1fr; }
+    & .overview-breakdowns { grid-column: 1; grid-row: 2; }
+  }
+  @media (860px < width < 1100px) {
+    & .overview-breakdowns { grid-template-columns: 1fr; }
+  }
+  @media (width <= 860px) {
+    & .hero { row-gap: 16px; }
+    & .hero-card:nth-child(3) { border-left: 0; }
+  }
+}
+
+/* Resource and usage lists share a selection treatment. Keep data density
+   high without nested cards, including in the tool/device inspectors. */
+body[data-window-surface="mica"] {
+  & :is(.usage-metric-strip, .summary-grid, .trends-toolbar) {
+    background: var(--mica-fill);
+    border-color: var(--mica-edge);
+  }
+  & .usage-tabpanel, & .session-detail-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  & .usage-metric-card { min-width: 0; padding: 12px 16px; }
+  & .usage-metric-card strong { font-size: 20px; line-height: 28px; letter-spacing: normal; overflow-wrap: anywhere; }
+  & :is(.devices-layout, .tools-layout, .provider-limit-groups, .trend-chart-layout) { gap: 12px; }
+  & :is(.tool-select-list, .usage-table) { gap: 2px; }
+  & :is(.tool-select-row, .usage-table-row, .device-list-row) {
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text);
+  }
+  & .tool-select-row { padding: 10px 12px; }
+  & :is(.tool-select-row.selected, .device-list-row.selected, .settings-section-link[aria-current], .trend-rank-row.is-isolated) {
+    background: var(--mica-pressed);
+    border-color: transparent;
+    box-shadow: inset 3px 0 var(--win-indicator);
+    color: var(--text);
+  }
+  & .usage-table-row[open] { background: var(--mica-hover); }
+  & .device-row-select[aria-current="true"] .row-name { color: var(--text); }
+  & :is(.usage-row-detail, .status-block, .empty-card) { background: var(--mica-hover); }
+  & :is(.row-value, .row-name, .home-limit-name, .limit-window-label, .home-limit-val) { font-weight: 600; }
+  & .home-limit-sub, & .limit-window-detail { font-size: 12px; }
+  & .limit-card { padding: 14px 0; }
+  & .limit-card-compact { padding-block: 10px; }
+  & .provider-limit-group > .panel-head { margin: 0; }
+  & .provider-limit-group .meter { margin-top: 8px; }
+  & .limit-window .meter.meter-stale > span { background: var(--stale); }
+  & .home-attention-bar { border-radius: 4px; }
+  & .chart-tip { background: var(--bg-elevated); color: var(--text); border: 1px solid var(--mica-edge); box-shadow: var(--shadow8); }
+  & .grid-line { vector-effect: non-scaling-stroke; }
+  & .axis-label { font: 12px var(--font); }
+  & .trend-plot .chart-svg { height: auto; }
+  & .trend-plot .axis-label { font-size: 15px; }
+  & .trend-ranking { padding-left: 12px; }
+  & .trends-toolbar { border: 0; padding: 0; background: transparent; gap: 10px; }
+  & .trends-filter-group > span { font-weight: 400; }
+  & :is(.trends-breakdown-table, .data-table) thead th { font-size: 12px; font-weight: 600; }
+  & :is(.trends-breakdown-table, .data-table) tbody tr:hover { background: var(--mica-hover); }
+  @media (width > 860px) {
+    & .devices-layout { grid-template-columns: minmax(264px, 36%) minmax(0, 1fr); }
+    & .tools-layout { grid-template-columns: minmax(264px, 41%) minmax(0, 1fr); }
+    & .trends-toolbar { grid-template-columns: minmax(148px, 1.3fr) repeat(3, minmax(106px, 1fr)) auto; }
+  }
+}
+
+/* Settings, input edges and transient surfaces. */
+body[data-window-surface="mica"] {
+  & .settings-section-nav { border: 0; padding: 0; }
+  & .settings-section-link { font-size: 14px; padding: 8px 12px; }
+  & .settings-sections > .panel { padding: 18px 22px; }
+  & .settings-sections .panel-title { font-size: 20px; line-height: 28px; }
+  & .desktop-settings-body > :is(.field, .desktop-setting-switch-row) { padding: 14px 0; }
+  & .desktop-settings-body > :last-child { padding-bottom: 4px; }
+  & .desktop-settings-body > .field > span, & .desktop-setting-switch-label { font-size: 14px; font-weight: 400; }
+  & .desktop-connection-feedback { border-radius: 4px; }
+  @media (width > 860px) {
+    & .settings-layout { grid-template-columns: minmax(150px, 22%) minmax(0, 920px); gap: 16px; }
+    & .desktop-settings-body > label.field:has(> fluent-dropdown) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(170px, 46%);
+      gap: 12px;
+      align-items: center;
+    }
+    & .desktop-settings-body > label.field > fluent-dropdown { width: 100%; }
+  }
+
+  & :is(.field input, .field textarea, fluent-dropdown, fluent-text-input) {
+    border-radius: 4px;
+    --colorNeutralStroke1: var(--mica-edge);
+    --colorNeutralStrokeAccessible: color-mix(in srgb, var(--text) 45%, transparent);
+  }
+  & .field :is(input:not([type="checkbox"]), textarea):not(:disabled) {
+    background: var(--mica-fill);
+    border: 1px solid var(--mica-edge);
+    border-bottom-color: color-mix(in srgb, var(--text) 45%, transparent);
+    &:focus { background: var(--bg-elevated); border-bottom-color: var(--accent); box-shadow: inset 0 -1px var(--accent); }
+  }
+  & :is(fluent-listbox[popover], .row-action-popover) {
+    background: var(--bg-elevated);
+    border: 1px solid var(--mica-edge);
+    border-radius: 8px;
+    box-shadow: var(--shadow16);
+  }
+  & .drawer-panel { border-radius: 8px 0 0 8px; }
+  & .usage-detail-pane {
+    inset: 36px 0 0 auto;
+    margin: 0;
+    width: min(680px, 82vw);
+    max-height: none;
+    height: calc(100dvh - 36px);
+    padding: 0 20px 24px;
+    border: 1px solid var(--mica-edge);
+    border-radius: 8px 0 0 8px;
+    background: var(--bg);
+    color: var(--text);
+    box-shadow: var(--shadow28);
+    overscroll-behavior: contain;
+    &::backdrop { top: 36px; background: #0003; }
+    & .model-detail-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    & .model-detail-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    & .model-detail-header { padding-top: 14px; flex-wrap: wrap; }
+    & .model-detail-header > div { min-width: 0; }
+    & .session-detail-view { padding-top: 14px; }
+    & .model-detail-back { justify-self: start; }
+    & .model-detail-back::part(content) { justify-content: flex-start; }
+    & .chart-svg { min-width: 0; height: auto; }
+  }
+}
+
+/* Motion tokens are read from the root by the shared Fluent animators.
+   Keep the shared zero-duration rules authoritative in reduced mode. */
+@media (prefers-reduced-motion: no-preference) {
+  html[data-window-surface="mica"]:not([data-motion="reduce"]) {
+    --durationFaster: 83ms;
+    --durationFast: 167ms;
+    --durationNormal: 250ms;
+    --durationSlow: 250ms;
+    --curveDecelerateMax: cubic-bezier(0, 0, 0, 1);
+  }
+}
+
+body[data-window-surface="mica"] {
+  & :is(.nav-btn, .home-interactive-row, .home-limit-card, .tool-select-row, .settings-section-link, .device-list-row,
+    .trend-rank-row, .panel-head-action, .usage-table-row, .model-source-row, .icon-btn):hover {
+    background-color: var(--mica-hover);
+  }
+  & :is(.nav-btn, .home-interactive-row, .home-limit-card, .tool-select-row, .device-list-row, .settings-section-link, .icon-btn):active {
+    background-color: var(--mica-pressed);
+    transform: none;
+  }
+  & :is(.icon-btn, .nav-btn) .ui-icon { transition: transform var(--durationFaster) var(--curveEasyEase); }
+  & :is(.icon-btn, .nav-btn):active .ui-icon { transform: scale(.9); }
+  & :is(.device-list-row, .tool-select-row, .usage-table-row, .model-source-row, .desktop-window-strip) {
+    transition: background-color var(--durationFaster), opacity var(--durationFast);
+  }
+  & .nav-btn:focus-visible, & summary:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+  & .sidebar.mica-expanded { animation: mica-reveal var(--durationFast) var(--curveDecelerateMid); }
+  & .usage-detail-pane[open] { animation: mica-slide var(--durationGentle) var(--curveDecelerateMid); }
+  & .usage-detail-pane[open]::backdrop { animation: mica-reveal var(--durationFast) var(--curveDecelerateMid); }
+  & .desktop-sync-status details[open] .desktop-sync-grid,
+  & .row-action-menu[open]:not([data-restored-open]) .row-action-popover {
+    animation: fluent-dropdown-enter var(--durationFast) var(--curveDecelerateMid);
+  }
+  & :is(.drawer, .popover).hidden :is(.drawer-panel, .popover-card) { transition-timing-function: var(--curveAccelerateMid); }
+  & .main, & .sidebar, & .nav { scrollbar-color: color-mix(in srgb, var(--text) 26%, transparent) transparent; }
+  & :is(.main, .sidebar, .nav):hover { scrollbar-color: color-mix(in srgb, var(--text) 48%, transparent) transparent; }
+  & .desktop-sync-status summary:hover { background: var(--mica-hover); }
+}
+
+@keyframes mica-slide {
+  from { opacity: 0; transform: translateX(32px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes mica-reveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  body[data-window-surface="mica"] {
+    --mica-fill: var(--bg-elevated);
+    & .app .sidebar { background: var(--bg); }
+    & .main { background: var(--bg-soft); }
+    & :is(.panel, .hero, .desktop-sync-status, .drawer-panel, .popover-card) { background: var(--bg-elevated); backdrop-filter: none; }
+  }
+}
+
+@media (forced-colors: active) {
+  body[data-window-surface="mica"] {
+    --text: CanvasText;
+    --muted: CanvasText;
+    --line: CanvasText;
+    --mica-edge: CanvasText;
+    --accent: Highlight;
+    --win-indicator: Highlight;
+    & :is(.tool-select-row.selected, .device-list-row.selected, .trend-rank-row.is-isolated) {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+    & .activity-area { fill: none; }
+    & .activity-line { stroke: CanvasText; }
+    & .activity-day circle { fill: CanvasText; }
+    & :is(.meter, .home-limit-bar, .share-meter) { background: Canvas; border: 1px solid CanvasText; height: 6px; }
+    & :is(.meter, .home-limit-bar, .share-meter) > span { background: Highlight !important; forced-color-adjust: none; }
+  }
+}
+
+body[data-window-surface="mica"] {
+  & .home-sparkline-controls .seg {
+    gap: 2px;
+    background: var(--mica-hover);
+    border-radius: 6px;
+    padding: 2px;
+  }
+  & .home-sparkline-controls .choice-option {
+    position: relative;
+    min-height: 28px;
+    padding: 3px 10px;
+    font-size: 12px;
+    &.selected { background: var(--bg-elevated); color: var(--text); border-color: var(--mica-edge); }
+    & fluent-radio { position: absolute; inset: 0; opacity: 0; }
+    &:has(fluent-radio:focus-visible) { outline: 2px solid var(--text); outline-offset: -2px; }
+  }
+  & .home-sparkline-controls .choice-option.selected::after {
+    content: "";
+    position: absolute;
+    inset: auto calc(50% - 7px) 0;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--win-indicator);
+  }
+  & .sidebar-foot:has(.desktop-sync-row:is([data-state="error"], [data-state="blocked"], [data-state="backoff"])) .stream-dot {
+    background: var(--bad);
+  }
+  @media (width <= 860px) {
+    & .mobile-bottom-nav { background: var(--bg-elevated); backdrop-filter: none; }
+    & .main { padding: 14px; }
+  }
+}
+
+@media (pointer: coarse) {
+  body[data-window-surface="mica"] :is(.nav-btn, .choice-option, .home-sparkline-controls .choice-option, .settings-section-link, .desktop-sync-head, .icon-btn) { min-height: 44px; }
 }

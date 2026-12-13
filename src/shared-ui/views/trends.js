@@ -106,12 +106,32 @@ function formatAxisTick(value, metric) {
   return formatCompact(value);
 }
 
-export function renderSparkline(daily, metric = 'tokens') {
+// Preserve missing days as gaps. An isolated observation still needs a dot
+// and every day keeps its own full-height hit target, including measured zero.
+function activityLine(points, baseline) {
+  const segments = [];
+  for (const point of points) {
+    const previous = segments.at(-1)?.at(-1);
+    if (!previous || point.time - previous.time !== 86400000) segments.push([]);
+    segments.at(-1).push(point);
+  }
+  return segments.map((segment) => {
+    const coords = segment.map(({ x, y }) => x + ',' + y).join(' ');
+    return `<polygon class="activity-area" points="${segment[0].x},${baseline} ${coords} ${segment.at(-1).x},${baseline}"/>
+      <polyline class="activity-line" fill="none" points="${coords}"/>`;
+  }).join('') + segments.map((segment) => segment.map((p) => `
+    <g class="activity-day${segment.length === 1 ? ' isolated' : ''}">
+      <rect class="chart-hit" fill="transparent" x="${p.x - p.slot / 2}" y="0" width="${p.slot}" height="${baseline + 6}" data-tip="${escapeHtml(p.tip)}"/>
+      <circle cx="${p.x}" cy="${p.y}" r="4" pointer-events="none"/>
+    </g>`).join('')).join('');
+}
+
+export function renderSparkline(daily, metric = 'tokens', { line = false } = {}) {
   if (!daily.length) return emptyHtml('empty.history');
   const unavailable = unavailableMetric(daily, metric);
   if (unavailable) return unavailable;
   const valueMetric = metric === 'cost' ? 'cost' : 'tokens';
-  const width = 720;
+  const width = line ? 540 : 720;
   const height = 240;
   const pad = { top: 18, right: 16, bottom: 32, left: 58 };
   const values = daily.map((day) => Number(day[valueMetric] || 0));
@@ -121,7 +141,7 @@ export function renderSparkline(daily, metric = 'tokens') {
   const innerH = height - pad.top - pad.bottom;
   const slot = innerW / Math.max(1, daily.length);
   const barW = Math.max(4, slot - 4);
-  const bars = daily.map((day, index) => {
+  const marks = daily.map((day, index) => {
     const tokens = Number(day.tokens || 0);
     const cost = Number(day.cost || 0);
     const value = Number(day[valueMetric] || 0);
@@ -133,20 +153,24 @@ export function renderSparkline(daily, metric = 'tokens') {
       `${formatNumber(tokens)} ${tr('stats.tokens')}`,
       cost ? formatCost(cost, appState().prefs.currency) : ''
     ]);
+    if (line) {
+      if (day[valueMetric] == null || !Number.isFinite(value)) return null;
+      return { time: Date.parse(day.date), x: x + barW / 2, y, slot, tip };
+    }
     return `<g class="chart-bar"><rect class="bar-seg chart-hit" x="${x}" y="${value > 0 ? y : height - pad.bottom - 2}" width="${barW}" height="${value > 0 ? h : 2}" rx="3" fill="var(--accent)" opacity="${value > 0 ? 0.9 : 0.25}" data-tip="${escapeHtml(tip)}"></rect></g>`;
-  }).join('');
+  });
   const labelDays = [daily[0], daily[Math.floor(daily.length / 2)], daily[daily.length - 1]].filter(Boolean);
-  const labels = labelDays.map((day) => {
+  const labels = (line ? [...new Set(labelDays)] : labelDays).map((day) => {
     const idx = daily.indexOf(day);
     const x = pad.left + idx * slot + slot / 2;
     return `<text class="axis-label" x="${x}" y="${height - 10}" text-anchor="middle">${escapeHtml(String(day.date || '').slice(5))}</text>`;
   }).join('');
   return `
     <div class="chart-wrap">
-      <svg class="chart-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="Usage trend">
+      <svg class="chart-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${line ? escapeHtml(tr('home.activity')) : 'Usage trend'}">
         ${renderYAxis({ pad, width, height, top, ticks, formatTick: (value) => formatAxisTick(value, valueMetric) })}
         <line class="axis-base" x1="${pad.left}" y1="${height - pad.bottom}" x2="${width - pad.right}" y2="${height - pad.bottom}" />
-        ${bars}
+        ${line ? activityLine(marks.filter(Boolean), height - pad.bottom) : marks.join('')}
         ${labels}
       </svg>
     </div>

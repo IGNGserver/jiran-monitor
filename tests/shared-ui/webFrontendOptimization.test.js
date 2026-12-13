@@ -444,3 +444,56 @@ test('devices, accounts, CSS tokens, HTML shell, and app.js interactive guards a
   assert.match(appSource, /row-action-menu\[open\]/);
   assert.match(appSource, /open-up/);
 });
+
+test('Mica shows only the reset time of the displayed quota window while current', () => {
+  const { state, stats } = setupContext();
+  const provider = stats.limits.providers[0];
+  stats.limits.providers = [provider];
+  provider.windows.push({ kind: 'weekly', remainingPercent: 70, resetsAt: '2026-12-10T12:00:00Z' });
+  assert.doesNotMatch(renderHome(), /limits\.reset/);
+  state.micaWorkspace = true;
+  assert.match(renderHome(), /limits\.reset/);
+  provider.stale = true;
+  assert.doesNotMatch(renderHome(), /limits\.reset/);
+  provider.stale = false;
+  provider.windows[0].remainingPercent = 50;
+  assert.doesNotMatch(renderHome(), /limits\.reset/);
+});
+
+test('Mica shows daily activity with gaps, isolated readings and measured zero', () => {
+  const { state } = setupContext();
+  state.history.daily = [
+    { date: '2026-12-01', tokens: 100 },
+    { date: '2026-12-02', tokens: 0 },
+    { date: '2026-12-03', tokens: null },
+    { date: '2026-12-04', tokens: 120 },
+    { date: '2026-12-06', tokens: 90 }
+  ];
+  const original = renderHome();
+  assert.match(original, /class="chart-bar"/);
+  assert.doesNotMatch(original, /class="activity-line"/);
+  state.micaWorkspace = true;
+  const html = renderHome().split('</svg>').find(fragment => fragment.includes('class="activity-line"'));
+  assert.equal((html.match(/class="activity-line"/g) || []).length, 3);
+  assert.equal((html.match(/class="activity-day isolated"/g) || []).length, 2);
+  assert.match(html, /data-tip="2026-12-02 · 0 stats.tokens/);
+  assert.doesNotMatch(html, /data-tip="2026-12-03 · 0 stats.tokens/);
+});
+
+test('Mica detail panes preserve the model or session list and its existing back action', () => {
+  const { state, period } = setupContext();
+  state.prefs.selectedModelId = 'claude-sonnet';
+  state.prefs.selectedSessionId = 'dev1:claude:s1';
+  for (const [kind, render] of [['model', renderModelWorkspace], ['session', renderUsageSessions]]) {
+    state.micaWorkspace = false;
+    const original = render(period);
+    assert.doesNotMatch(original, /<dialog/);
+    assert.ok(original.includes('data-close-' + kind));
+    state.micaWorkspace = true;
+    const withPane = render(period);
+    const [list, pane] = withPane.split('<dialog class="usage-detail-pane"');
+    assert.ok(list.includes('data-select-' + kind));
+    assert.ok(pane.includes(original));
+    assert.equal(withPane.match(/<dialog/g).length, 1);
+  }
+});

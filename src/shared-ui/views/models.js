@@ -1,5 +1,5 @@
 import { usageMetricCard } from './rows.js';
-import { panel } from './sections.js';
+import { panel, usageDetailPane } from './sections.js';
 import {
   modelAnalyticsRows,
   modelClientRows,
@@ -278,7 +278,8 @@ function frequentModels(period, query) {
 }
 
 export function renderModelWorkspace(period = activePeriod()) {
-  if (appState().prefs.selectedModelId) return renderModelDetail(period);
+  const detail = appState().prefs.selectedModelId ? renderModelDetail(period) : '';
+  if (detail && !appState().micaWorkspace) return detail;
   const prefs = appState().prefs;
   const rows = modelAnalyticsRows(period, { query: prefs.modelQuery, sort: prefs.modelSort });
   const compared = validComparedRows(rows, period);
@@ -297,7 +298,7 @@ export function renderModelWorkspace(period = activePeriod()) {
     ${mac ? frequentModels(period, prefs.modelQuery) : ''}
   </div>`;
 
-  return `${controls}${rows.some((row) => row.costEstimated) ? `<div class="notice model-comparison-note">${escapeHtml(tr('analysis.allocatedCost'))}</div>` : ''}${rows.length ? panel(tr('usage.tabs.models'), modelTable(rows, period, compared), tr('analysis.results', { count: rows.length })) : emptyHtml('empty.models')}${renderCompareBar(compared)}${renderComparisonDrawer(compared)}`;
+  return `${controls}${rows.some((row) => row.costEstimated) ? `<div class="notice model-comparison-note">${escapeHtml(tr('analysis.allocatedCost'))}</div>` : ''}${rows.length ? panel(tr('usage.tabs.models'), modelTable(rows, period, compared), tr('analysis.results', { count: rows.length })) : emptyHtml('empty.models')}${renderCompareBar(compared)}${renderComparisonDrawer(compared)}${usageDetailPane(tr('usage.tabs.models'), detail)}`;
 }
 
 export function modelRowsForExport() {

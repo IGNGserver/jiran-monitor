@@ -472,6 +472,7 @@ const state = {
   limitProvider: '',
   analysisFilterOpen: false,
   anchoredFilters: document.body.dataset.design === 'macos',
+  micaWorkspace: document.body.dataset.windowSurface === 'mica',
   modelCompareMode: false,
   modelCompareDrawerOpen: false,
   modelShowAllColumns: false,
@@ -2166,6 +2167,7 @@ function hasOpenTransientInteraction() {
   const content = els?.content;
   if (!content?.querySelector) return false;
   if (content.querySelector('#analysis-filter-panel:popover-open')) return true;
+  if (content.querySelector('dialog.usage-detail-pane[open]')) return true;
   if (content.querySelector('fluent-dropdown fluent-listbox:popover-open')) return true;
   if (content.querySelector('.management-drawer:not(.hidden)')) return true;
   // Only the scope the focused control belongs to counts: a draft abandoned by
