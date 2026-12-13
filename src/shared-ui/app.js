@@ -12,6 +12,12 @@ import {
   setFluentRadioGroupValue
 } from './core/fluent.js';
 import {
+  isThemeTransitioning,
+  resolveEffectiveTheme,
+  runThemeTransition,
+  withFrozenThemeTransitions
+} from './core/themeTransition.js';
+import {
   capabilities,
   clearSecret,
   confirmAction,
@@ -792,8 +798,7 @@ function setStreamStatus(status, meta = {}) {
 
 function applyTheme() {
   const pref = state.prefs.theme || 'system';
-  const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-  const theme = pref === 'system' ? (systemDark ? 'dark' : 'light') : pref;
+  const theme = resolveEffectiveTheme(pref);
   document.documentElement.dataset.theme = theme;
   const motionPreference = isCapable('desktopSettings')
     ? state.desktopSettings?.reduceMotion
@@ -805,7 +810,12 @@ function applyTheme() {
 }
 
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-  if ((state.prefs.theme || 'system') === 'system') applyTheme();
+  if ((state.prefs.theme || 'system') !== 'system' || isThemeTransitioning()) return;
+  void runThemeTransition({
+    targetTheme: resolveEffectiveTheme('system'),
+    apply: () => applyTheme(),
+    onFinish: () => renderDeferred()
+  });
 });
 
 function applyLocale() {
@@ -830,6 +840,7 @@ function adoptDesktopPrefs(settings) {
   if (!settings) return;
   const before = {
     language: state.prefs.language || 'auto',
+    theme: state.prefs.theme || 'system',
     currency: state.prefs.currency || 'USD'
   };
   let changed = false;
@@ -839,11 +850,24 @@ function adoptDesktopPrefs(settings) {
     changed = true;
   }
   if (!changed) return;
+  const localeChanged = before.language !== (state.prefs.language || 'auto')
+    || before.currency !== (state.prefs.currency || 'USD');
+  const themeChanged = before.theme !== (state.prefs.theme || 'system');
+  if (themeChanged && !isThemeTransitioning()) {
+    void runThemeTransition({
+      targetTheme: resolveEffectiveTheme(state.prefs.theme || 'system'),
+      apply: () => {
+        applyTheme();
+        if (localeChanged) applyLocale();
+      },
+      onFinish: () => renderDeferred()
+    });
+    return;
+  }
   applyTheme();
   // Labels and formatted costs are baked into the rendered content, so a locale
   // or currency change repaints it; a theme change is pure CSS.
-  if (before.language !== (state.prefs.language || 'auto')
-    || before.currency !== (state.prefs.currency || 'USD')) applyLocale();
+  if (localeChanged) applyLocale();
 }
 
 function showAuth(show) {
@@ -2061,6 +2085,9 @@ function settingsOptionList(options, selected) {
 
 async function saveWebSettingsForm(form) {
   const values = new FormData(form);
+  const previousLanguage = state.prefs.language || 'auto';
+  const previousCurrency = state.prefs.currency || 'USD';
+  const previousHomeLimit = state.prefs.homeLimitAccountCount;
   state.prefs.language = String(values.get('language') || 'auto');
   state.prefs.theme = String(values.get('theme') || 'system');
   state.prefs.currency = String(values.get('currency') || 'USD');
@@ -2080,8 +2107,18 @@ async function saveWebSettingsForm(form) {
   clearFormDraft('preferences');
   const nextSecret = String(values.get('secret') || '').trim();
   const secretChanged = nextSecret !== state.secret;
-  applyTheme();
-  applyLocale();
+  const localeChanged = previousLanguage !== state.prefs.language || previousCurrency !== state.prefs.currency;
+  const homeLimitChanged = previousHomeLimit !== state.prefs.homeLimitAccountCount;
+  if (!isCapable('desktopSettings')) syncFluentMotion(state.prefs.reduceMotion || 'system');
+  await runThemeTransition({
+    targetTheme: resolveEffectiveTheme(state.prefs.theme),
+    apply: () => {
+      applyTheme();
+      if (localeChanged) applyLocale();
+      else if (homeLimitChanged) render();
+    },
+    onFinish: () => renderDeferred()
+  });
   if (secretChanged) {
     const ok = await tryConnect(nextSecret, true, { persist: true });
     if (!ok) return false;
@@ -2201,7 +2238,7 @@ function queueDeferredRender() {
 function hasOpenTransientInteraction() {
   if (state?.searchComposing) return true;
   if (els.app?.hasAttribute?.('data-popup-open') || els.app?.hasAttribute?.('data-toolbar-menu-open')
-    || els.app?.hasAttribute?.('data-filter-open')) return true;
+    || els.app?.hasAttribute?.('data-filter-open') || els.app?.hasAttribute?.('data-theme-transitioning')) return true;
   const content = els?.content;
   if (!content?.querySelector) return false;
   if (content.querySelector('#analysis-filter-panel:popover-open')) return true;
@@ -2242,7 +2279,14 @@ let contentReadySignalled = false;
 function signalContentReady() {
   if (contentReadySignalled || !state.stats) return;
   contentReadySignalled = true;
-  getTransport().desktop?.signalContentReady?.();
+  const desktop = getTransport().desktop;
+  if (typeof desktop?.awaitThemeReady === 'function') {
+    void Promise.resolve(desktop.awaitThemeReady()).catch(() => {}).finally(() => {
+      desktop.signalContentReady?.();
+    });
+    return;
+  }
+  desktop?.signalContentReady?.();
 }
 
 function render({ quiet = false } = {}) {
@@ -4769,6 +4813,9 @@ function bindEvents() {
     });
   }
   els.saveSettingsBtn?.addEventListener('click', async () => {
+    const previousLanguage = state.prefs.language || 'auto';
+    const previousCurrency = state.prefs.currency || 'USD';
+    const previousHomeLimit = state.prefs.homeLimitAccountCount;
     state.prefs.language = els.languageSelect.value;
     state.prefs.theme = els.themeSelect.value;
     state.prefs.currency = els.currencySelect.value;
@@ -4784,13 +4831,22 @@ function bindEvents() {
     });
     const nextSecret = els.settingsSecret?.value.trim() || '';
     const secretChanged = nextSecret !== state.secret;
-    applyTheme();
-    applyLocale();
+    const localeChanged = previousLanguage !== state.prefs.language || previousCurrency !== state.prefs.currency;
+    const homeLimitChanged = previousHomeLimit !== state.prefs.homeLimitAccountCount;
+    openSettings(false);
+    await runThemeTransition({
+      targetTheme: resolveEffectiveTheme(state.prefs.theme),
+      apply: () => {
+        applyTheme();
+        if (localeChanged) applyLocale();
+        else if (homeLimitChanged) render();
+      },
+      onFinish: () => renderDeferred()
+    });
     if (secretChanged) {
       const ok = await tryConnect(nextSecret, true, { persist: true });
       if (!ok) return;
     }
-    openSettings(false);
     showToast(tr('toast.saved'));
   });
   els.signOutBtn?.addEventListener('click', () => {
@@ -4801,10 +4857,6 @@ function bindEvents() {
   els.authForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     await tryConnect(els.secretInput.value, els.rememberSecret.checked, { persist: true });
-  });
-
-  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-    if ((state.prefs.theme || 'system') === 'system') applyTheme();
   });
 }
 
@@ -4906,9 +4958,49 @@ function syncDesktopSettingsControls() {
 async function saveDesktopSettings(patch, form = null) {
   const desktop = getTransport().desktop;
   if (!desktop) return false;
-  const previousHubMode = state.desktopSettings?.hubMode === 'client' ? 'client' : 'local';
+  const previousSettings = state.desktopSettings || {};
+  const previousHubMode = previousSettings.hubMode === 'client' ? 'client' : 'local';
+  const previousSurface = previousSettings.windowSurface || 'regular';
+  const previousThemePref = state.prefs.theme || previousSettings.theme || 'system';
+  const surfaceChanging = patch?.windowSurface !== undefined && patch.windowSurface !== previousSurface;
+  const themeChanging = !surfaceChanging && patch?.theme !== undefined && patch.theme !== previousThemePref;
+  let themeOptimisticallyApplied = false;
   try {
-    const next = await desktop.updateSettings(patch);
+    let next;
+    if (surfaceChanging) {
+      const scrollTop = Math.max(0, Math.round(document.querySelector('.main')?.scrollTop || 0));
+      await desktop.prepareSurfaceTransition?.({
+        hash: window.location?.hash || '',
+        scrollTop
+      });
+      next = await desktop.updateSettings(patch);
+    } else if (themeChanging) {
+      if (patch.reduceMotion !== undefined) {
+        syncFluentMotion(patch.reduceMotion || 'system');
+      }
+      const nextThemePref = String(patch.theme || 'system');
+      const isSystemTarget = nextThemePref === 'system';
+      const targetTheme = isSystemTarget ? null : resolveEffectiveTheme(nextThemePref);
+      let updatePromise;
+      await runThemeTransition({
+        targetTheme,
+        force: isSystemTarget,
+        apply: () => {
+          state.prefs.theme = nextThemePref;
+          themeOptimisticallyApplied = true;
+          if (!isSystemTarget) applyTheme();
+        },
+        commit: () => {
+          updatePromise = desktop.updateSettings(patch);
+          return updatePromise;
+        },
+        afterCommit: isSystemTarget ? () => applyTheme() : undefined,
+        onFinish: () => renderDeferred()
+      });
+      next = await (updatePromise || desktop.updateSettings(patch));
+    } else {
+      next = await desktop.updateSettings(patch);
+    }
     if (next) state.desktopSettings = next;
     state.desktopConnectionError = null;
     clearDesktopSettingDraft(form);
@@ -4924,6 +5016,11 @@ async function saveDesktopSettings(patch, form = null) {
     renderDesktopConnectionError();
     return true;
   } catch (error) {
+    if (surfaceChanging) desktop.cancelSurfaceTransition?.();
+    if (themeOptimisticallyApplied) {
+      state.prefs.theme = previousThemePref;
+      withFrozenThemeTransitions(() => applyTheme());
+    }
     clearDesktopSettingDraft(form);
     syncDesktopSettingsControls();
     state.desktopConnectionError = {

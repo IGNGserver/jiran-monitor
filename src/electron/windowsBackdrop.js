@@ -39,19 +39,27 @@ function observeComposition(win, refresh) {
 // after the callback, coalesce notifications and release the global listener.
 function observeWindowsSurface(win, theme, onRefresh, observe = observeComposition) {
   let pending;
-  function refresh() {
+  let pendingSource = null;
+  function refresh(source = 'surface') {
+    // A surface/power/composition notification must never be downgraded to a
+    // theme-only echo when coalesced in the same turn.
+    if (pendingSource !== 'surface') pendingSource = source;
     if (pending) return;
     pending = setImmediate(() => {
+      const reason = pendingSource || 'surface';
       pending = null;
-      if (!win.isDestroyed()) onRefresh();
+      pendingSource = null;
+      if (!win.isDestroyed()) onRefresh(reason);
     });
   }
-  const compositionUnavailable = observe(win, refresh);
-  win.hookWindowMessage(0x001a, refresh); // WM_SETTINGCHANGE
-  win.hookWindowMessage(0x031e, refresh); // WM_DWMCOMPOSITIONCHANGED
-  theme.on('updated', refresh);
+  const onSurfaceEvent = () => refresh('surface');
+  const onThemeEvent = () => refresh('theme');
+  const compositionUnavailable = observe(win, onSurfaceEvent);
+  win.hookWindowMessage(0x001a, onSurfaceEvent); // WM_SETTINGCHANGE
+  win.hookWindowMessage(0x031e, onSurfaceEvent); // WM_DWMCOMPOSITIONCHANGED
+  theme.on('updated', onThemeEvent);
   win.once('closed', () => {
-    theme.off('updated', refresh);
+    theme.off('updated', onThemeEvent);
     clearImmediate(pending);
   });
   return {

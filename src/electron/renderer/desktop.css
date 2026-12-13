@@ -375,3 +375,141 @@ body[data-window-material] .popover-card {
     background: var(--bg-elevated);
   }
 }
+
+/* ==========================================================================
+   Cross-window interface style transition curtain
+   Both the retiring window and the replacement window share the exact same
+   opaque curtain color and centered spinner so OS compositor swaps remain
+   invisible behind a cohesive leave -> loading -> reveal sequence.
+   ========================================================================== */
+:root {
+  --surface-curtain-bg: #f5f5f5;
+  --surface-curtain-ring: rgba(0, 0, 0, 0.14);
+  --surface-curtain-ring-accent: var(--accent);
+}
+html[data-theme="dark"] {
+  --surface-curtain-bg: #1a1a1a;
+  --surface-curtain-ring: rgba(255, 255, 255, 0.16);
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme]) {
+    --surface-curtain-bg: #1a1a1a;
+    --surface-curtain-ring: rgba(255, 255, 255, 0.16);
+  }
+}
+
+.surface-transition-curtain {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  background: var(--surface-curtain-bg);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+.surface-transition-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.surface-transition-mark {
+  border-radius: 10px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+}
+
+.surface-transition-spinner {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 2px solid var(--surface-curtain-ring);
+  border-top-color: var(--surface-curtain-ring-accent);
+  animation: surface-curtain-spin 720ms linear infinite;
+}
+
+@keyframes surface-curtain-spin {
+  to { transform: rotate(360deg); }
+}
+
+html[data-surface-transition="leaving"] .app {
+  opacity: 0;
+  transform: scale(0.985);
+  pointer-events: none;
+  transition:
+    opacity 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-surface-transition="leaving"] .surface-transition-curtain {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: all;
+  transition: opacity 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-surface-transition="entering"] .app {
+  opacity: 0;
+  transform: translateY(8px) scale(0.992);
+  pointer-events: none;
+  transition: none;
+}
+
+html[data-surface-transition="entering"] .surface-transition-curtain {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: all;
+  transition: none;
+}
+
+html[data-surface-transition="revealing"] .app {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-surface-transition="revealing"] .surface-transition-curtain {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 220ms linear;
+}
+
+html[data-motion="reduce"][data-surface-transition] .app,
+html[data-motion="reduce"][data-surface-transition] .surface-transition-curtain {
+  transform: none;
+  transition: none;
+}
+
+html[data-motion="reduce"] .surface-transition-spinner {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion="full"])[data-surface-transition] .app,
+  html:not([data-motion="full"])[data-surface-transition] .surface-transition-curtain {
+    transform: none;
+    transition: none;
+  }
+  html:not([data-motion="full"]) .surface-transition-spinner {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .surface-transition-curtain {
+    background: Canvas;
+  }
+  .surface-transition-spinner {
+    border-color: CanvasText;
+    border-top-color: Highlight;
+  }
+}

@@ -335,7 +335,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     const key = JSON.stringify([innerWidth, innerHeight, next]);
     if (force !== true && key === lastRequest) {
       for (const slot of [...owners.keys()]) setOwner(slot, elements.get(slot));
-      return;
+      return Promise.resolve();
     }
     lastRequest = key;
     const request = ++revision;
@@ -350,7 +350,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
         body.removeAttribute('data-native-glass-fallback-' + slot);
       }
     }
-    bridge.setGlassToolbar(next).catch(() => []).then(attached => {
+    return bridge.setGlassToolbar(next).catch(() => []).then(attached => {
       if (disposed || request !== revision) return;
       for (const slot of slots) {
         const isAttached = Boolean(measured.get(slot)?.isConnected && attached?.includes(slot));
@@ -366,15 +366,15 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
   // Coalesce DOM mutations and resize notifications into one animation frame
   // so AppKit views never chase mid-hydration layouts across multiple IPC turns.
   function scheduleReport(force = false) {
-    if (disposed) return;
+    if (disposed) return Promise.resolve();
     if (force === true) {
       if (pendingFrame) cancelAnimationFrame(pendingFrame);
-      flushReport(true);
-      return;
+      return flushReport(true);
     }
     if (!pendingFrame) {
       pendingFrame = requestAnimationFrame(() => flushReport(false));
     }
+    return Promise.resolve();
   }
 
   const sizes = new ResizeObserver(() => scheduleReport());

@@ -21,7 +21,72 @@ if (!bridge) {
 // Icons ship with the shared UI assets. A relative path keeps `file://`
 // resolution working from both the dev checkout and an asar-packed build.
 configureIconBase('../../shared-ui/icons/clients');
-configureTransport(createIpcTransport(bridge));
+
+const urlParams = new URLSearchParams(location.search);
+const enteringSurfaceTransition = urlParams.get('surfaceTransition') === '1';
+const restoreScrollTop = Math.max(0, Math.round(Number(urlParams.get('scrollTop')) || 0));
+
+function prefersReducedMotion() {
+  const pref = document.documentElement.dataset.motion || 'system';
+  if (pref === 'reduce') return true;
+  if (pref === 'full') return false;
+  return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function nextAnimationFrame() {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
+
+function applyRestoredScrollTop() {
+  if (restoreScrollTop <= 0) return;
+  const main = document.querySelector('.main');
+  if (main) main.scrollTop = restoreScrollTop;
+}
+
+let resolveAfterRender;
+const afterRenderGate = new Promise((resolve) => { resolveAfterRender = resolve; });
+let leaveSafetyTimer = null;
+
+function cancelSurfaceTransition() {
+  if (leaveSafetyTimer !== null) {
+    clearTimeout(leaveSafetyTimer);
+    leaveSafetyTimer = null;
+  }
+  delete document.documentElement.dataset.surfaceTransition;
+  document.getElementById('app')?.removeAttribute('data-theme-transitioning');
+}
+
+async function prepareSurfaceTransition(state) {
+  if (leaveSafetyTimer !== null) clearTimeout(leaveSafetyTimer);
+  document.documentElement.dataset.surfaceTransition = 'leaving';
+  document.getElementById('app')?.setAttribute('data-theme-transitioning', '');
+  const notify = Promise.resolve(bridge.prepareSurfaceTransition?.(state)).catch(() => {});
+  const leaveDelay = prefersReducedMotion() ? Promise.resolve() : sleep(150);
+  leaveSafetyTimer = setTimeout(() => {
+    leaveSafetyTimer = null;
+    cancelSurfaceTransition();
+    bridge.cancelSurfaceTransition?.();
+  }, 3000);
+  await Promise.all([notify, leaveDelay]);
+}
+
+async function awaitThemeReady() {
+  await Promise.race([afterRenderGate, sleep(600)]);
+  applyRestoredScrollTop();
+  await nextAnimationFrame();
+  applyRestoredScrollTop();
+  await nextAnimationFrame();
+}
+
+configureTransport(createIpcTransport(bridge, {
+  prepareSurfaceTransition,
+  cancelSurfaceTransition,
+  awaitThemeReady
+}));
 
 // The renderer shell owns a real client-area title bar on every desktop OS.
 // Mark the platform before the shared stylesheet and app module render so the
@@ -65,7 +130,6 @@ function applySystemAppearance(appearance) {
 
 // A material change creates a fresh BrowserWindow. Keep the retiring window's
 // controls and styles intact until the replacement has finished its first paint.
-const urlParams = new URLSearchParams(location.search);
 applyPlatformClass(urlParams.get('platform'));
 const initialMacosGen = urlParams.get('macosGen');
 if (initialMacosGen) {
@@ -91,6 +155,46 @@ if (macosGen) {
   document.body.dataset.macosGen = document.documentElement.dataset.macosGen = macosGen;
 }
 const lifetime = windowLifetime();
+lifetime.own(() => {
+  if (leaveSafetyTimer !== null) {
+    clearTimeout(leaveSafetyTimer);
+    leaveSafetyTimer = null;
+  }
+});
+if (enteringSurfaceTransition) {
+  let revealed = false;
+  let revealCleanupTimer = null;
+  let revealFallbackTimer = null;
+  const finishReveal = () => {
+    if (revealCleanupTimer !== null) {
+      clearTimeout(revealCleanupTimer);
+      revealCleanupTimer = null;
+    }
+    delete document.documentElement.dataset.surfaceTransition;
+    document.getElementById('app')?.removeAttribute('data-theme-transitioning');
+  };
+  const revealCurtain = () => {
+    if (revealed) return;
+    revealed = true;
+    if (revealFallbackTimer !== null) {
+      clearTimeout(revealFallbackTimer);
+      revealFallbackTimer = null;
+    }
+    applyRestoredScrollTop();
+    if (prefersReducedMotion()) {
+      finishReveal();
+      return;
+    }
+    document.documentElement.dataset.surfaceTransition = 'revealing';
+    revealCleanupTimer = setTimeout(finishReveal, 260);
+  };
+  lifetime.own(bridge.onSurfaceReveal?.(revealCurtain));
+  revealFallbackTimer = setTimeout(revealCurtain, 2800);
+  lifetime.own(() => {
+    if (revealFallbackTimer !== null) clearTimeout(revealFallbackTimer);
+    if (revealCleanupTimer !== null) clearTimeout(revealCleanupTimer);
+  });
+}
 window.addEventListener('pagehide', event => {
   if (!event.persisted) lifetime.dispose();
 });
@@ -110,4 +214,10 @@ configurePresentation(entry.presentation);
 lifetime.own(() => configurePresentation());
 const afterRender = entry.mount({ bridge, info, macosGen, own: lifetime.own });
 await import('../../shared-ui/app.js');
-if (afterRender) requestAnimationFrame(afterRender);
+if (afterRender) {
+  requestAnimationFrame(() => {
+    Promise.resolve(afterRender()).catch(() => {}).finally(resolveAfterRender);
+  });
+} else {
+  resolveAfterRender();
+}

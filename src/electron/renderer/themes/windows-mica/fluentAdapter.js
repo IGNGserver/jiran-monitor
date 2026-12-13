@@ -56,6 +56,10 @@ export const SHADOW_STYLE_RULES = Object.freeze({
     :host([data-menu-open]) :where(slot[name='indicator'] > *, ::slotted([slot='indicator'])) {
       transform: translateY(1.5px);
     }
+    :host-context(html[data-theme-switching]) .control,
+    :host-context(html[data-theme-switching]) :where(slot[name='indicator'] > *, ::slotted([slot='indicator'])) {
+      transition: none !important;
+    }
   `,
   'fluent-listbox': `
     :host([popover]) {
@@ -148,6 +152,9 @@ export const SHADOW_STYLE_RULES = Object.freeze({
         forced-color-adjust: none;
       }
     }
+    :host-context(html[data-theme-switching]) {
+      transition: none !important;
+    }
   `,
   'tm-tablist': `
     :host {
@@ -199,6 +206,9 @@ export const SHADOW_STYLE_RULES = Object.freeze({
       outline: 2px solid var(--win-focus-outer, currentColor);
       outline-offset: 1px;
       box-shadow: 0 0 0 1px var(--win-focus-inner, transparent);
+    }
+    :host-context(html[data-theme-switching]) {
+      transition: none !important;
     }
   `,
   'fluent-switch': `
@@ -281,6 +291,10 @@ export const SHADOW_STYLE_RULES = Object.freeze({
         transition: none;
       }
     }
+    :host-context(html[data-theme-switching]),
+    :host-context(html[data-theme-switching]) .checked-indicator {
+      transition: none !important;
+    }
   `,
   'fluent-text-input': `
     .label {
@@ -314,6 +328,10 @@ export const SHADOW_STYLE_RULES = Object.freeze({
       transition-duration: 130ms;
       transition-timing-function: ${WIN11_EASE_ENTER};
       transition-delay: 0ms;
+    }
+    :host-context(html[data-theme-switching]) .root,
+    :host-context(html[data-theme-switching]) .root::after {
+      transition: none !important;
     }
   `
 });
