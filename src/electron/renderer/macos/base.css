@@ -3,43 +3,49 @@ body[data-design="macos"] {
   --fontFamilyBase: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --font: var(--fontFamilyBase);
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
-  --bg: light-dark(#f5f5f7, #1b1b1d);
-  --mac-gutter: clamp(20px, 2.25vw, 40px);
-  --mac-gap: clamp(14px, 1.2vw, 20px);
+  --bg: light-dark(#f5f5f7, #1c1c1e);
+  --mac-gutter: clamp(20px, 2.2vw, 32px);
+  --mac-gap: 16px;
   --mac-system-accent: var(--system-accent, #007aff);
-  --mac-navigation-tint: light-dark(color-mix(in srgb, var(--mac-system-accent) 77%, black), color-mix(in srgb, var(--mac-system-accent) 62%, white));
-  --mac-card: 16px;
-  --mac-inset: 11px;
-  --mac-control: 38px;
-  --mac-group: light-dark(#7878800e, #f2f2ff0d);
-  --mac-sidebar: light-dark(#ededec, #222224);
-  --sidebar-width: clamp(204px, 16vw, 232px);
-  --bg-soft: light-dark(#f2f2f5, #242426);
-  --bg-elevated: light-dark(#fff, #2c2c2e);
+  --mac-navigation-tint: light-dark(color-mix(in srgb, var(--mac-system-accent) 82%, black), color-mix(in srgb, var(--mac-system-accent) 68%, white));
+  --mac-card: 12px;
+  --mac-card-hero: 14px;
+  --mac-inset: 8px;
+  /* Toolbar chrome maps to NSControlSizeLarge (30pt); form controls to Regular (26pt). */
+  --mac-control: 30px;
+  --mac-control-form: 26px;
+  --mac-group: light-dark(rgb(120 120 128 / 0.06), rgb(242 242 255 / 0.06));
+  --mac-sidebar: light-dark(#ececed, #222224);
+  --sidebar-width: clamp(196px, 15.5vw, 224px);
+  --bg-soft: light-dark(#f0f0f3, #242426);
+  --bg-elevated: light-dark(#ffffff, #2c2c2e);
   --text: light-dark(#1d1d1f, #f5f5f7);
-  --muted: light-dark(#606067, #c0c0c6);
-  --line: light-dark(#3c3c4316, #ebebf51a);
-  --mac-divider: color-mix(in srgb, var(--text) 8%, transparent);
-  --mac-edge: color-mix(in srgb, var(--bg) 78%, transparent);
-  --mac-glint: inset 0 1px 1px light-dark(#ffffffd9, #ffffff36), inset 0 -1px 1px #0000000d;
-  --line-strong: light-dark(#3c3c433b, #ebebf53d);
-  --accent: light-dark(#0066cc, #66b2ff);
-  --accent-soft: color-mix(in srgb, var(--mac-system-accent) 14%, transparent);
+  --muted: light-dark(#636366, #aeaeb2);
+  --mac-separator: light-dark(rgb(60 60 67 / 0.12), rgb(255 255 255 / 0.12));
+  --line: var(--mac-separator);
+  --mac-divider: var(--mac-separator);
+  --mac-edge: color-mix(in srgb, var(--bg) 82%, transparent);
+  --mac-glint: inset 0 0.5px 0 light-dark(rgb(255 255 255 / 0.85), rgb(255 255 255 / 0.22)), inset 0 -0.5px 0 rgb(0 0 0 / 0.06);
+  --line-strong: light-dark(rgb(60 60 67 / 0.22), rgb(235 235 245 / 0.22));
+  --accent: light-dark(#0066cc, #5ac8fa);
+  --accent-soft: color-mix(in srgb, var(--mac-system-accent) 13%, transparent);
   /* Small status labels must stay legible on both cards and tinted badges. */
-  --good: light-dark(#106238, #76df9c);
-  --warn: light-dark(#874508, #ffd17b);
-  --bad: light-dark(#b42320, #ff928c);
-  --mac-track: light-dark(#7676801f, #76768047);
-  --mac-selection: light-dark(white, #626266);
-  --mac-lift: 0 1px 3px #00000012, 0 0 0 0.5px #0000000a;
-  --mac-focus: color-mix(in srgb, var(--mac-navigation-tint) 75%, transparent);
-  --borderRadiusMedium: 9px;
+  --good: light-dark(#106238, #6ee79c);
+  --warn: light-dark(#8a4606, #ffd17b);
+  --bad: light-dark(#b42320, #ff8f89);
+  --mac-track: light-dark(rgb(118 118 128 / 0.12), rgb(118 118 128 / 0.28));
+  --mac-selection: light-dark(#ffffff, #545458);
+  --mac-sidebar-selected: light-dark(rgb(0 0 0 / 0.08), rgb(255 255 255 / 0.14));
+  --mac-sidebar-hover: light-dark(rgb(0 0 0 / 0.045), rgb(255 255 255 / 0.06));
+  --mac-lift: 0 1px 2.5px rgb(0 0 0 / 0.1), 0 0 0 0.5px rgb(0 0 0 / 0.05);
+  --mac-focus: color-mix(in srgb, var(--mac-system-accent) 55%, transparent);
+  --borderRadiusMedium: 8px;
   --borderRadiusLarge: 12px;
-  --borderRadiusXLarge: 16px;
+  --borderRadiusXLarge: 14px;
   --radius: var(--mac-card);
   --radius-sm: var(--mac-inset);
   --colorBrandForeground1: var(--accent);
-  --colorBrandBackground: light-dark(#006bd6, #006bdc);
+  --colorBrandBackground: light-dark(#007aff, #0a84ff);
   --colorBrandBackground2: var(--accent-soft);
   --colorCompoundBrandBackground: var(--colorBrandBackground);
   --colorStrokeFocus2: var(--mac-focus);
@@ -47,6 +53,20 @@ body[data-design="macos"] {
   --chart-series-2: light-dark(#7852cd, #bf90ff);
   --chart-series-3: light-dark(#008784, #5ac8c4);
   font-family: var(--font);
+  font-size: 13px;
+  line-height: 18px;
+
+  /* Native macOS desktop interaction ergonomics: arrow cursor on controls,
+     selective text selection on data values only. */
+  & :is(button, a.nav-btn, a.settings-section-link, fluent-button, fluent-dropdown, fluent-switch, fluent-tab, fluent-radio, .choice-option, .mode-toggle, summary) {
+    cursor: default;
+  }
+  & :is(.sidebar, .topbar, .scope-commandbar, .usage-header-bar, .panel-head, .hero-label, .summary-label, .field > span) {
+    user-select: none;
+  }
+  & :is(.hero-value, .usage-metric-card strong, .row-name, .row-value, .data-table td, .model-identity strong, .device-detail-meta) {
+    user-select: text;
+  }
 
   /* The window clips both outside corners. Only the inner divider is drawn here. */
   & .app { background: var(--bg); grid-template-rows: minmax(0, 1fr); }
@@ -54,75 +74,160 @@ body[data-design="macos"] {
     background: var(--mac-sidebar);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    gap: 12px;
   }
   @media (width > 860px) {
     & .app .sidebar {
       margin: 0;
       height: auto;
       min-height: 0;
-      padding: calc(47px + var(--safe-top)) 10px 8px;
+      padding: calc(48px + var(--safe-top)) 10px 10px;
       border: 0;
       border-radius: 0;
-      box-shadow: inset -0.5px 0 light-dark(#d5d4d3, #ffffff21);
+      box-shadow: inset -0.5px 0 var(--mac-separator);
     }
   }
-  & .sidebar :is(.nav-ico, .nav-group-label) { display: none; }
-  & .nav-btn.active, & .settings-section-link[aria-current] {
+  & .nav { gap: 12px; padding: 2px 0; }
+  & .nav-group { display: flex; flex-direction: column; gap: 2px; }
+  & .nav-group-label {
+    display: block;
+    padding: 0 10px 4px;
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--muted);
+    opacity: 0.85;
+  }
+  & .nav-btn {
+    position: relative;
+    z-index: 0;
+    isolation: isolate;
+    padding: 4px 10px;
+    min-height: 28px;
+    gap: 8px;
+    border-radius: 8px;
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 500;
     color: var(--text);
-    background: var(--mac-track);
-    border-radius: 10px;
+    background: transparent;
+  }
+  & .nav-btn .nav-ico {
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 16px;
+    width: 16px;
+    height: 16px;
+    opacity: 1;
+    color: var(--mac-navigation-tint);
+    transition: color 140ms ease-out;
+  }
+  & .nav-btn .nav-ico .ui-icon {
+    width: 16px;
+    height: 16px;
+    stroke-width: 1.65;
+  }
+  & .nav-btn:hover:not(.active) { background: var(--mac-sidebar-hover); }
+  & .nav-btn.active {
+    color: var(--text);
+    background: transparent;
     font-weight: 600;
     box-shadow: none;
   }
-  & .sidebar .nav-btn.active {
-    border-radius: 9px;
-    color: white;
-    background: light-dark(#0070f5, #005bc9);
+  /* Paint the active pill in ::before so macosMotion.js can spring-glide the
+     capsule without shifting label or icon pixels. */
+  & .sidebar .nav-btn.active::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--mac-sidebar-selected);
   }
-  /* A custom system accent can be as light as yellow. Choose the foreground
-     against the actual selection, keeping the fixed pair on older engines. */
-  @supports (color: contrast-color(blue)) {
-    & .sidebar .nav-btn.active {
-      --selection-fill: color-mix(in srgb, var(--mac-system-accent) 88%, black);
-      background: var(--selection-fill);
-      color: contrast-color(var(--selection-fill));
-    }
-  }
-  &[data-window-inactive] .sidebar .nav-btn.active {
+  & .settings-section-link[aria-current] {
     color: var(--text);
-    background: var(--mac-track);
+    background: var(--accent-soft);
+    border-radius: 8px;
+    font-weight: 600;
+    box-shadow: none;
   }
-  & .settings-section-link[aria-current] { background: var(--accent-soft); }
   &[data-window-inactive] {
     --mac-navigation-tint: var(--muted);
     --accent-soft: var(--mac-track);
+    --mac-sidebar-selected: light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.08));
   }
-  & .nav-btn.active::before { content: none; }
+  &[data-window-inactive] .sidebar .nav-btn.active {
+    color: var(--muted);
+  }
+  & .brand { gap: 8px; padding: 0 8px 4px; }
+  & .brand-mark {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    box-shadow: 0 0.5px 1.5px rgb(0 0 0 / 0.14);
+  }
+  & .brand-copy { gap: 0; }
+  & .brand-copy strong { font-size: 13px; line-height: 16px; font-weight: 600; }
+  & .brand-copy span { font-size: 11px; line-height: 14px; color: var(--muted); }
+  & .sidebar-foot {
+    padding: 8px 2px 0;
+    gap: 6px;
+    border-top: 1px solid var(--mac-separator);
+  }
+  & .stream-status {
+    padding: 5px 8px;
+    min-height: 28px;
+    border-radius: 8px;
+    background: transparent;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 500;
+    gap: 7px;
+    flex-wrap: nowrap;
+  }
+  & .sidebar-foot[data-sync-available] .stream-status:hover {
+    background: var(--mac-sidebar-hover);
+  }
+  & .sidebar-foot[data-sync-available] .stream-status:focus-visible {
+    outline: 2px solid var(--mac-focus);
+    outline-offset: -1px;
+  }
+  & .sidebar-foot[data-sync-available] .stream-status::after {
+    content: "";
+    flex: none;
+    width: 5px;
+    height: 5px;
+    margin-inline-start: 2px;
+    border: solid var(--muted);
+    border-width: 1.5px 1.5px 0 0;
+    transform: rotate(45deg);
+    transition: transform 160ms ease-out;
+  }
+  & .sidebar-foot[data-sync-expanded] .stream-status::after {
+    transform: rotate(135deg);
+  }
+  & .sidebar-foot[data-sync-available]:not([data-sync-expanded]) .desktop-sync-status {
+    display: none;
+  }
   & .desktop-sync-status {
     border: 0;
     padding: 8px;
-    background: transparent;
-    gap: 5px;
+    border-radius: 8px;
+    background: var(--mac-group);
+    gap: 4px;
   }
-  & .desktop-sync-head { display: grid; gap: 2px; margin-bottom: 4px; font-size: 13px; font-weight: 600; }
-  & .desktop-sync-source, & .desktop-sync-row :is(span, strong) { font-size: 12px; }
-  & .stream-status { padding-inline: 8px; font-size: 13px; font-weight: 500; flex-wrap: wrap; }
-  & .page-title { letter-spacing: -0.025em; font-size: 23px; line-height: 30px; font-weight: 680; }
-  & .nav-btn { padding: 6px 10px; min-height: 36px; font-size: 15px; line-height: 21px; }
-  & .nav-btn:hover:not(.active) { background: var(--mac-group); }
-  & .nav { gap: 10px; }
-  & .brand { gap: 10px; }
-  & .brand-copy strong { font-size: 17px; }
-  & .brand-copy span { font-size: 13px; }
-  & .desktop-sync-row { line-height: 19px; }
-  @media (height < 760px) {
-    & .app .sidebar { gap: 12px; }
-    & .nav { gap: 6px; }
-    & .nav-btn { min-height: 33px; }
-  }
-  & .sidebar-foot { padding: 8px 4px 0; gap: 2px; }
+  & .desktop-sync-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-bottom: 2px; font-size: 11px; font-weight: 600; }
+  & .desktop-sync-source, & .desktop-sync-row :is(span, strong) { font-size: 11px; line-height: 16px; }
+  & .desktop-sync-row { line-height: 16px; }
   & .desktop-sync-row strong { font-variant-numeric: tabular-nums; }
-  & .stream-dot { box-shadow: none; }
+  & .stream-dot { width: 7px; height: 7px; box-shadow: none; }
+  @media (height < 760px) {
+    & .app .sidebar { gap: 8px; }
+    & .nav { gap: 8px; }
+    & .nav-btn { min-height: 26px; }
+  }
 
   /* macOS splits chrome and the reading area at the window level. */
   & .mac-workspace {
@@ -143,15 +248,17 @@ body[data-design="macos"] {
   }
   & .mac-workspace > .topbar {
     min-height: 52px;
-    padding: 12px 0 6px;
+    padding: 12px 0 8px;
+    align-items: center;
     grid-row: 1;
   }
-  &[data-native-glass-refresh] .mac-workspace > .topbar { padding-right: 105px; }
+  & .page-title { letter-spacing: -0.02em; font-size: 20px; line-height: 24px; font-weight: 700; }
+  &[data-native-glass-refresh] .mac-workspace > .topbar { padding-right: 104px; }
   & .mac-workspace .topbar-left > div {
     display: flex;
     align-items: baseline;
     flex-wrap: wrap;
-    gap: 2px 14px;
+    gap: 2px 12px;
   }
   /* Keep the same short scope line when the sidebar becomes a drawer. */
   & .page-meta, & .desktop-scope-meta:empty { display: none; }
@@ -159,48 +266,32 @@ body[data-design="macos"] {
     display: block;
     margin: 0;
     color: var(--muted);
-    font-size: 12px;
-    line-height: 18px;
+    font-size: 11px;
+    line-height: 14px;
     text-wrap: pretty;
   }
   & .mac-workspace > .scope-commandbar {
     grid-row: 2;
-    padding: 5px 0 13px;
-    gap: 10px;
+    padding: 0 0 10px;
+    gap: 8px;
     min-height: 0;
+    align-items: center;
   }
   /* Leave room for the checkmark to the left of the native picker title. */
   & .mac-workspace .device-filter,
   & .field.inline-field:has(> fluent-dropdown) {
-    gap: 20px;
+    gap: 10px;
     color: var(--muted);
     font-weight: 500;
-    font-size: 13px;
+    font-size: 12px;
   }
   & .mac-workspace #deviceFilter {
-    width: clamp(172px, 16vw, 222px);
+    width: clamp(156px, 15vw, 204px);
     height: var(--mac-control);
-  }
-  & :is(.device-filter, .trends-device-filter) fluent-dropdown {
     min-height: var(--mac-control);
   }
-  /* The native popup owns the whole button, including the bezel. */
-  &[data-native-glass-filter] .trends-toolbar .filter-trigger-btn { visibility: hidden; }
-  &[data-native-glass-device] #deviceFilter,
-  &[data-native-glass-usagesort] fluent-dropdown[data-usage-list-sort],
-  &[data-native-glass-modelsort] fluent-dropdown[data-model-sort-select],
-  &[data-native-glass-provider] fluent-dropdown[data-limit-provider],
-  &[data-native-glass-trenddevice] fluent-dropdown[data-trends-device],
-  &[data-native-glass-trendrange] fluent-dropdown[data-trends-setting="trendsRange"],
-  &[data-native-glass-trendmetric] fluent-dropdown[data-trends-setting="trendsMetric"],
-  &[data-native-glass-trendstack] fluent-dropdown[data-trends-setting="trendsStack"],
-  &[data-native-glass-language] fluent-dropdown[name="language"],
-  &[data-native-glass-theme] fluent-dropdown[name="theme"],
-  &[data-native-glass-currency] fluent-dropdown[name="currency"],
-  &[data-native-glass-surface] fluent-dropdown[name="windowSurface"],
-  &[data-native-glass-motion] fluent-dropdown[name="reduceMotion"],
-  &[data-native-glass-channel] fluent-dropdown[name="updateChannel"] {
-    visibility: hidden;
+  & .trends-device-filter fluent-dropdown {
+    min-height: var(--mac-control-form);
   }
   & .mac-workspace .main {
     grid-column: 1;
@@ -213,121 +304,119 @@ body[data-design="macos"] {
     overflow-y: auto;
     overflow-anchor: none;
   }
-  & .mac-workspace .main:has(.usage-header-bar) { scroll-padding-top: 60px; }
+  & .mac-workspace .main:has(.usage-header-bar) { scroll-padding-top: 52px; }
   & .content { gap: var(--mac-gap); }
 
+  /* Keep the Usage header bar transparent so cards scroll underneath the
+     floating native Liquid Glass tabs with a soft progressive top veil. */
   & .mac-workspace .usage-header-bar {
     position: sticky;
     top: 0;
     z-index: 8;
-    background: var(--bg);
+    background: linear-gradient(to bottom, var(--bg) 0%, color-mix(in srgb, var(--bg) 72%, transparent) 68%, transparent 100%);
     padding: 0 0 12px;
     margin: 0 0 calc(-1 * var(--mac-gap));
   }
-  /* Sample only the first few pixels of scrolling content. The grid overlay
-     and the sticky Usage bar share a single edge, even as scope rows wrap. */
-  & .mac-workspace:not(:has(.usage-header-bar))::after,
-  & .mac-workspace .usage-header-bar::after {
+  & .mac-workspace:not(:has(.usage-header-bar))::after {
     content: "";
     grid-area: 3 / 1;
     align-self: start;
     z-index: 7;
-    height: 19px;
+    height: 16px;
     pointer-events: none;
-    background: var(--mac-edge);
-    backdrop-filter: blur(8px) saturate(1.1);
-    mask-image: linear-gradient(black, transparent);
+    background: linear-gradient(to bottom, var(--bg), transparent);
     opacity: 0;
-    transition: opacity 125ms ease-out;
+    transition: opacity 140ms ease-out;
   }
-  & .mac-workspace .usage-header-bar::after {
-    position: absolute;
-    inset: 100% 0 auto;
-  }
-  & .mac-workspace[data-scrolled]:not(:has(.usage-header-bar))::after,
-  & .mac-workspace[data-scrolled] .usage-header-bar::after { opacity: 1; }
-  /* AppKit derives its control size and glass radius from this measured
-     slot. A smaller chart track also shrinks the native selection. */
-  & .mac-workspace :is(.period-tabs, .seg, .mode-toggle-group, .usage-header-bar .page-tabs) {
+  & .mac-workspace[data-scrolled]:not(:has(.usage-header-bar))::after { opacity: 1; }
+  /* AppKit derives its control size and glass radius from these measured slots. */
+  & .mac-workspace :is(.period-tabs, .usage-header-bar .page-tabs) {
     box-sizing: border-box;
     min-height: var(--mac-control);
-    padding: 3px;
-    border-radius: 22px;
+    height: var(--mac-control);
+    padding: 2px;
+    border-radius: 999px;
   }
-  & .mac-workspace :is(.period-tabs .choice-option, .seg .choice-option, fluent-radio-group .mode-toggle, .usage-header-bar .page-tab) {
-    min-height: calc(var(--mac-control) - 6px);
-    border-radius: 18px;
-    padding-inline: 14px;
+  & .mac-workspace :is(.period-tabs .choice-option, .usage-header-bar .page-tab) {
+    min-height: calc(var(--mac-control) - 4px);
+    border-radius: 999px;
+    padding-inline: 12px;
     font-size: 13px;
   }
   & .mac-workspace .usage-header-bar .filter-trigger-btn {
     height: var(--mac-control);
-    min-width: 94px;
-    padding-inline: 16px;
+    min-height: var(--mac-control);
+    min-width: 84px;
+    padding-inline: 14px;
+    font-size: 13px;
   }
-  & .mac-workspace #customRangeBtn { width: var(--mac-control); height: var(--mac-control); }
+  & .mac-workspace #customRangeBtn { width: var(--mac-control); height: var(--mac-control); min-width: var(--mac-control); }
 
-  /* Group data on opaque surfaces with a single hairline around each group. */
+  /* Group data on opaque single-layer cards with crisp hairline borders. */
   & :is(.hero, .usage-metric-strip, .trends-toolbar, .panel, .stat-card, .row-card) {
     border-radius: var(--mac-card);
-    border-color: var(--line);
-    box-shadow: 0 1px 2px #00000006;
+    border: 1px solid var(--mac-separator);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
     background-color: var(--bg-elevated);
+  }
+  & :is(.hero, .usage-metric-strip) {
+    border-radius: var(--mac-card-hero);
   }
   & :is(.hero-value, .usage-metric-card strong) {
     font-family: var(--font);
-    letter-spacing: -0.025em;
+    letter-spacing: -0.02em;
     font-variant-numeric: tabular-nums;
   }
-  & .panel { padding: clamp(16px, 1.35vw, 22px); }
+  & .panel { padding: 16px; }
   /* The dark-mode filter on monochrome logos also inverts an opaque tile. */
   & .client-icon { background: transparent; }
   & :is(.settings-sections, .devices-layout, .overview-workspace, .overview-health, .overview-breakdowns, .tools-layout) { gap: var(--mac-gap); }
   & .usage-detail-label, & .device-detail-section h3, & .limit-window-group-title {
-    font-size: 13px;
+    font-size: 12px;
+    line-height: 16px;
     font-weight: 600;
     letter-spacing: normal;
     text-transform: none;
     color: var(--muted);
   }
-  & .usage-detail-label-spaced { border-top: 1px solid var(--line); padding-top: 16px; }
+  & .usage-detail-label-spaced { border-top: 1px solid var(--mac-separator); padding-top: 14px; }
   & .token-mix { container-type: inline-size; gap: 8px; }
-  & .token-mix-head strong { font-family: var(--font); font-weight: 550; font-variant-numeric: tabular-nums; }
+  & .token-mix-head strong { font-family: var(--font); font-weight: 600; font-variant-numeric: tabular-nums; }
   @container (min-width: 340px) {
     & .token-mix-row {
       display: grid;
       grid-template-columns: minmax(75px, 1fr) minmax(40px, 2.2fr) minmax(78px, auto);
       align-items: center;
       gap: 12px;
-      min-height: 22px;
+      min-height: 20px;
     }
     & .token-mix-head { display: contents; }
     & .token-mix-head strong { grid-area: 1 / 3; text-align: end; }
     & .token-mix-row > .share-meter { grid-area: 1 / 2; margin: 0; }
   }
   & .share-list { gap: 0; }
-  & .share-row { padding: 9px 0; }
-  & .share-row + .share-row { border-top: 1px solid var(--line); }
+  & .share-row { padding: 8px 0; }
+  & .share-row + .share-row { border-top: 1px solid var(--mac-separator); }
   & .share-row > .row { background: transparent; padding: 0; }
-  & .share-row .row-copy { gap: 3px; }
+  & .share-row .row-copy { gap: 2px; }
   & .share-row > .share-meter { margin-block: 2px 0; }
   & :is(.token-mix-row, .share-row) > .share-meter { height: 4px; background: var(--mac-track); }
   & .trends-breakdown-table { min-width: 0; }
   & .trends-breakdown-table tbody tr:nth-child(even) { background: var(--mac-group); }
-  & .trends-breakdown-table th { font-size: 12px; font-weight: 550; }
+  & .trends-breakdown-table th { font-size: 11px; font-weight: 600; }
   & .trends-breakdown-table td { font-size: 13px; font-variant-numeric: tabular-nums; }
   & .desktop-settings-body .field .row-sub { line-height: 1.45; }
-  & .desktop-settings-body > .desktop-setting-switch-row { align-items: center; }
-  & .panel-title { font-size: 15px; line-height: 21px; font-weight: 600; letter-spacing: -.012em; overflow-wrap: anywhere; }
+  & .desktop-settings-body > .desktop-setting-switch-row { align-items: center; min-height: 36px; }
+  & .panel-title { font-size: 14px; line-height: 18px; font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; }
   & .panel-head { flex-wrap: wrap; gap: 4px 12px; }
-  & .panel-meta { font-size: 12px; font-weight: 400; overflow-wrap: anywhere; }
+  & .panel-meta { font-size: 11px; line-height: 14px; font-weight: 400; overflow-wrap: anywhere; }
   & .panel-head > .panel-meta { margin-inline-start: auto; }
   & :is(.hero, .usage-metric-strip) { box-shadow: none; }
   /* Clip the outside hairlines at the group edge. Internal separators then
      follow the grid even when the cards reflow into two or three rows. */
   & :is(.hero-card, .usage-metric-card) {
     border-inline: 0;
-    box-shadow: -1px 0 0 var(--mac-divider), 0 -1px 0 var(--mac-divider);
+    box-shadow: -1px 0 0 var(--mac-separator), 0 -1px 0 var(--mac-separator);
   }
   & :is(.model-source-row, .trend-rank-row, .home-interactive-row, .home-limit-card):focus-visible {
     outline: 2px solid var(--mac-focus);
@@ -440,18 +529,19 @@ body[data-design="macos"] {
   & .hero-card {
     container-type: inline-size;
     justify-content: flex-start;
-    gap: 5px;
+    padding: 14px 16px;
+    gap: 4px;
+    min-height: 0;
   }
-  & .hero-card:first-child .hero-value { font-size: clamp(24px, 11cqi, 32px); }
-  & .hero-card:not(:first-child) .hero-value { font-size: clamp(18px, 15cqi, 24px); }
-  & .hero-card .hero-value { line-height: 32px; }
-  & .hero-card .hero-live { font-weight: 550; letter-spacing: normal; }
+  & .hero-card:first-child .hero-value { font-size: clamp(22px, 10cqi, 26px); line-height: 30px; }
+  & .hero-card:not(:first-child) .hero-value { font-size: clamp(18px, 12cqi, 20px); line-height: 30px; }
+  & .hero-card .hero-live { font-size: 15px !important; font-weight: 600; letter-spacing: normal; }
   & .hero-scope { font-size: inherit; }
-  & .hero-note { font-size: 12px; }
+  & .hero-note { font-size: 11px; line-height: 14px; }
   & :is(.hero-label, .usage-metric-card > .summary-label) {
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 500;
-    line-height: 18px;
+    line-height: 16px;
     text-wrap: balance;
   }
   & .usage-tabpanel > .notice + .usage-metric-strip { margin-block-start: var(--mac-gap); }
@@ -466,11 +556,11 @@ body[data-design="macos"] {
     container-type: inline-size;
     grid-column: span 3;
     justify-content: flex-start;
-    padding: 16px clamp(14px, 2cqi, 20px);
-    gap: 5px;
+    padding: 14px clamp(12px, 1.8cqi, 16px);
+    gap: 4px;
     overflow-wrap: anywhere;
   }
-  & .usage-metric-card strong { font-size: clamp(17px, 12cqi, 24px); }
+  & .usage-metric-card strong { font-size: clamp(17px, 11cqi, 22px); line-height: 26px; }
   & .usage-metric-card .row-sub { white-space: normal; text-wrap: pretty; }
   & .model-detail-metrics > .usage-metric-card { grid-column: span 2; }
   @container metrics (width < 1140px) {
@@ -539,9 +629,10 @@ body[data-design="macos"] {
   & .data-table tbody tr:is(:nth-child(even), :hover) { background: var(--mac-group); }
   & .data-table tbody tr.is-compared { background: var(--accent-soft); }
   & :is(.row, .home-interactive-row) { box-shadow: none; }
-  & .row-name { font-weight: 560; }
-  & .share-meter { height: 6px; }
-  & .row-value { font-family: var(--font); font-variant-numeric: tabular-nums; }
+  & .row-name { font-size: 13px; line-height: 18px; font-weight: 500; }
+  & .row-sub, & .row-cost { font-size: 11px; line-height: 15px; }
+  & .share-meter { height: 5px; }
+  & .row-value { font-family: var(--font); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
   & :is(.tool-select-row[aria-pressed="true"], .tool-select-row.selected, .device-list-row.selected) {
     background: var(--accent-soft);
     border-color: transparent;
@@ -578,8 +669,8 @@ body[data-design="macos"] {
   }
   & .device-status-details[open] > summary::before { transform: rotate(135deg); }
 
-  /* Pop-up buttons use a paired chevron. Disable the inner stroke and
-     bottom focus strip via the component's tokens, leaving one focus ring. */
+  /* Pop-up buttons use a paired chevron and match macOS regular form controls.
+     Disable the inner Fluent stroke and bottom focus strip so one halo renders. */
   & fluent-dropdown {
     position: relative;
     --strokeWidthThin: 0px;
@@ -587,10 +678,12 @@ body[data-design="macos"] {
     --colorNeutralForeground3: transparent;
     --colorNeutralBackground1: transparent;
     --fontSizeBase300: 13px;
-    border: 1px solid transparent;
-    border-radius: 999px;
-    background: light-dark(#00000017, #ffffff10);
-    box-shadow: none;
+    min-height: var(--mac-control-form);
+    height: var(--mac-control-form);
+    border: 1px solid var(--line-strong);
+    border-radius: 7px;
+    background: light-dark(rgb(255 255 255 / 0.92), rgb(255 255 255 / 0.08));
+    box-shadow: 0 0.5px 1px rgb(0 0 0 / 0.06);
     color: var(--text);
   }
   & fluent-dropdown::after {
@@ -598,12 +691,13 @@ body[data-design="macos"] {
     position: absolute;
     z-index: 2;
     pointer-events: none;
-    inset-inline-end: 14px;
+    inset-inline-end: 10px;
     top: 50%;
     transform: translateY(-50%);
-    width: 10px;
-    height: 14px;
+    width: 8px;
+    height: 12px;
     background: currentColor;
+    opacity: 0.72;
     clip-path: polygon(0 30%, 50% 0, 100% 30%, 88% 39%, 50% 16%, 12% 39%, 0 30%,
       0 70%, 12% 61%, 50% 84%, 88% 61%, 100% 70%, 50% 100%, 0 70%);
   }
@@ -612,59 +706,67 @@ body[data-design="macos"] {
     overflow: hidden;
     text-overflow: ellipsis;
     min-width: 0;
+    min-height: 0;
+    padding-block: 0;
+    padding-inline: 10px 26px;
     outline: none;
   }
   & fluent-dropdown:is(:hover, [data-menu-open]):not([disabled]) {
-    background: light-dark(#00000023, #ffffff20);
+    background: light-dark(rgb(255 255 255 / 1), rgb(255 255 255 / 0.14));
   }
   & fluent-dropdown:not([data-menu-open]):has(:focus-visible), & .field :is(input, textarea):focus {
     outline: 3px solid var(--mac-focus);
-    outline-offset: 1px;
+    outline-offset: 0;
     box-shadow: none;
   }
-  & fluent-dropdown[disabled] { opacity: .6; box-shadow: none; }
+  & fluent-dropdown[disabled] { opacity: 0.55; box-shadow: none; }
   /* Shared fallback when a system menu can't be presented. */
   & fluent-listbox[popover], & .row-action-popover {
-    background: color-mix(in srgb, var(--bg-elevated) 76%, transparent);
+    background: color-mix(in srgb, var(--bg-elevated) 82%, transparent);
     backdrop-filter: blur(24px) saturate(1.28);
-    padding: 6px;
-    border: 1px solid var(--line);
-    border-radius: 18px;
-    box-shadow: inset 0 1px 0 #ffffff38, 0 8px 24px #00000020, 0 1px 4px #0000000d;
+    padding: 5px;
+    border: 1px solid var(--mac-separator);
+    border-radius: 12px;
+    box-shadow: inset 0 0.5px 0 rgb(255 255 255 / 0.25), 0 8px 24px rgb(0 0 0 / 0.2), 0 1px 4px rgb(0 0 0 / 0.08);
     transform-origin: center top;
   }
   & fluent-listbox[popover] fluent-option, & .row-action-popover fluent-button {
-    border-radius: 12px;
+    border-radius: 7px;
     overflow: clip;
   }
   @media (forced-colors: none) {
     & fluent-listbox[popover] fluent-option:is(:state(selected), :state(active), :hover):not(:state(disabled)),
     & .row-action-popover fluent-button:is(:hover, :focus-visible):not([disabled]) {
-      background: light-dark(#00000013, #ffffff26);
+      background: light-dark(rgb(0 0 0 / 0.08), rgb(255 255 255 / 0.15));
     }
   }
   & .row-action-popover { transform-origin: right top; }
   & .row-action-menu.open-up .row-action-popover { transform-origin: right bottom; }
 
-  /* Keep the focusable radio and tab nodes in place, including the non-native
-     period fallback used while an overlay is above the reading surface. */
+  /* In-card segmented controls stay in the DOM at 120Hz with a spring-gliding
+     ::before pill; toolbar tabs (.period-tabs / .page-tabs) serve as both layout
+     measurement slots and clean fallback when native glass is unavailable. */
   & :is(.seg, .mode-toggle-group, tm-tablist.page-tabs, .period-tabs) {
     gap: 2px;
-    padding: 3px;
-    border-radius: 18px;
+    padding: 2px;
+    border-radius: 999px;
     background: var(--mac-track);
     width: fit-content;
     max-width: 100%;
+    min-height: 28px;
   }
   & :is(:is(.seg, .period-tabs) .choice-option, fluent-radio-group .mode-toggle, .page-tabs fluent-tab) {
     position: relative;
+    z-index: 0;
+    isolation: isolate;
     background: transparent;
     color: var(--text);
-    min-height: 27px;
-    padding: 3px 13px;
+    min-height: 24px;
+    padding: 2px 12px;
     border: 0;
-    border-radius: 16px;
-    font-size: 13px;
+    border-radius: 999px;
+    font-size: 12px;
+    line-height: 16px;
     font-weight: 500;
     justify-content: center;
   }
@@ -677,17 +779,26 @@ body[data-design="macos"] {
     outline: 2px solid var(--mac-focus);
     outline-offset: -1px;
   }
-  & :is(:is(.seg, .period-tabs) .choice-option, fluent-radio-group .mode-toggle, .page-tabs fluent-tab):hover {
-    background: var(--line);
+  & :is(:is(.seg, .period-tabs) .choice-option, fluent-radio-group .mode-toggle, .page-tabs fluent-tab):hover:not(.selected):not([aria-selected="true"]) {
+    background: light-dark(rgb(0 0 0 / 0.045), rgb(255 255 255 / 0.06));
   }
   & :is(:is(.seg, .period-tabs) .choice-option.selected, fluent-radio-group .mode-toggle.selected, .mode-toggle-group .ghost-btn.active, .page-tabs fluent-tab[aria-selected="true"]) {
-    background: var(--mac-selection);
-    box-shadow: var(--mac-lift);
+    background: transparent;
     font-weight: 600;
   }
-  & .page-tabs fluent-tab { min-height: 30px; padding-inline: 16px; }
-  & tm-tablist.page-tabs::after, & .page-tabs fluent-tab::before, & .page-tabs fluent-tab::after { content: none; }
-  & .period-tabs .choice-option { border-radius: 20px; }
+  & :is(:is(.seg, .period-tabs) .choice-option.selected, fluent-radio-group .mode-toggle.selected, .mode-toggle-group .ghost-btn.active, .page-tabs fluent-tab[aria-selected="true"])::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--mac-selection);
+    box-shadow: var(--mac-lift);
+  }
+  & .page-tabs fluent-tab { min-height: 26px; padding-inline: 14px; font-size: 13px; }
+  & tm-tablist.page-tabs::after, & .page-tabs fluent-tab::after { content: none; }
+  & .page-tabs fluent-tab:not([aria-selected="true"])::before { content: none; }
+  & .period-tabs .choice-option { border-radius: 999px; font-size: 13px; }
 
   & fluent-button:where(:not(.home-interactive-row, .home-limit-card)) {
     --borderRadiusMedium: 999px;
@@ -701,12 +812,12 @@ body[data-design="macos"] {
     border-color: var(--line);
     box-shadow: var(--mac-lift);
   }
-  & #customRangeBtn { width: 36px; height: 36px; min-width: 36px; padding: 0; }
+  & #customRangeBtn { width: var(--mac-control); height: var(--mac-control); min-width: var(--mac-control); padding: 0; }
   & .panel-head-action {
     min-width: 0;
     padding-inline: 8px;
     box-shadow: none;
-    font-size: 13px;
+    font-size: 12px;
     color: var(--accent);
   }
   /* Measure the space left by the sidebar. Keep the filter next to the
@@ -715,11 +826,11 @@ body[data-design="macos"] {
   & .trends-toolbar {
     grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr)) auto;
     gap: 12px;
-    padding: 14px 16px 16px;
+    padding: 12px 16px;
   }
-  & .trends-toolbar .field > span { font-size: 13px; color: var(--muted); font-weight: 500; }
-  & .trends-toolbar :is(fluent-dropdown, .filter-trigger-btn) { min-height: var(--mac-control); }
-  & .trends-toolbar .filter-trigger-btn { justify-self: end; }
+  & .trends-toolbar .field > span { font-size: 11px; line-height: 14px; color: var(--muted); font-weight: 600; }
+  & .trends-toolbar :is(fluent-dropdown, .filter-trigger-btn) { min-height: var(--mac-control-form); height: var(--mac-control-form); }
+  & .trends-toolbar .filter-trigger-btn { justify-self: end; font-size: 12px; padding-inline: 12px; }
   @container trends-page (width < 790px) {
     & .trends-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
     & .trends-toolbar .field:nth-child(2) { grid-column: 2 / -1; }
@@ -779,37 +890,38 @@ body[data-design="macos"] {
     pointer-events: none;
   }
   & .model-toolbar input[type="search"] {
-    height: var(--mac-control);
-    padding-inline-start: 35px;
+    height: var(--mac-control-form);
+    min-height: var(--mac-control-form);
+    padding-inline-start: 32px;
     background: var(--mac-group);
     border-color: var(--line);
     box-shadow: none;
   }
-  & .model-toolbar-actions { gap: 10px 16px; max-width: 100%; }
+  & .model-toolbar-actions { gap: 10px 14px; max-width: 100%; }
   & .model-toolbar-actions fluent-button[data-export-models] { flex-shrink: 0; }
   & .model-compare-toggle {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 500;
-    min-height: var(--mac-control);
+    min-height: var(--mac-control-form);
   }
   & .model-toolbar-actions .mode-toggle-group { flex-wrap: nowrap; }
   & .model-toolbar-actions .mode-toggle { flex: 1 0 auto; white-space: nowrap; }
   & .model-compare-toggle fluent-switch {
-    width: 54px;
-    height: 24px;
+    width: 38px;
+    height: 22px;
     padding: 2px;
     box-shadow: none;
   }
   & .model-compare-toggle fluent-switch::part(checked-indicator) {
-    width: 32px;
-    height: 20px;
-    background: #fffffff5;
-    box-shadow: 0 1px 2px #00000020;
+    width: 18px;
+    height: 18px;
+    background: #ffffff;
+    box-shadow: 0 1px 2.5px rgb(0 0 0 / 0.22), 0 0 0 0.5px rgb(0 0 0 / 0.04);
   }
-  & .model-compare-toggle fluent-switch:state(checked)::part(checked-indicator) { margin-inline-start: calc(100% - 32px); }
+  & .model-compare-toggle fluent-switch:state(checked)::part(checked-indicator) { margin-inline-start: calc(100% - 18px); }
 
   /* The sticky slot keeps its space at the end of the table even when
      AppKit is drawing the controls. Keep the renderer usable on its own. */
@@ -856,16 +968,16 @@ body[data-design="macos"] {
   & .model-compare-bar {
     bottom: 14px;
     width: fit-content;
-    min-width: min(390px, 100%);
+    min-width: min(360px, 100%);
     max-width: 100%;
-    min-height: 56px;
+    min-height: 48px;
     margin: var(--mac-gap) auto 0;
-    padding: 9px 10px 9px 20px;
+    padding: 8px 10px 8px 16px;
     gap: 10px;
-    border: 1px solid var(--line);
-    border-radius: 28px;
+    border: 1px solid var(--mac-separator);
+    border-radius: 24px;
     background: var(--bg-elevated);
-    box-shadow: var(--mac-glint), 0 6px 20px #0000001a;
+    box-shadow: var(--mac-glint), 0 6px 20px rgb(0 0 0 / 0.12);
   }
   & .model-compare-bar-items { flex: 1 1 auto; }
   & .model-compare-bar-items > span { color: var(--text); font-size: 13px; white-space: nowrap; }
@@ -1005,79 +1117,93 @@ body[data-design="macos"] {
   }
   & .desktop-settings-body > .field > span, & .desktop-setting-switch-label { font-size: 13px; font-weight: 500; }
   & fluent-switch {
-    width: 44px;
-    height: 20px;
+    width: 38px;
+    height: 22px;
+    min-width: 38px;
+    min-height: 22px;
     padding: 2px;
     border: none;
     border-radius: 999px;
-    background: light-dark(#a1a1a9, #626268);
-    box-shadow: inset 0 1px 3px #00000026, inset 0 -1px 1px #ffffff40;
-    transition: background-color 160ms ease;
+    background: light-dark(rgb(120 120 128 / 0.28), rgb(120 120 128 / 0.42));
+    box-shadow: inset 0 0.5px 1.5px rgb(0 0 0 / 0.14);
+    transition: background-color 180ms ease-out;
   }
   & fluent-switch:state(checked) { background: var(--colorBrandBackground); }
   & fluent-switch::part(checked-indicator) {
-    width: 26px;
-    height: 16px;
+    width: 18px;
+    height: 18px;
     margin-inline-start: 0;
-    border-radius: 999px;
-    background: linear-gradient(155deg, #ffffffc9, #ffffff54 45%, #ffffff73 72%, #ffffffc2);
-    backdrop-filter: saturate(1.4) brightness(1.2);
-    box-shadow: inset 0 0 0 1px #ffffffdf, inset 0 -2px 3px #78869940, 0 1px 3px #00000040;
-    transition: margin-inline-start 185ms cubic-bezier(.2,.8,.2,1), scale 120ms ease;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 1px 2.5px rgb(0 0 0 / 0.22), 0 0 0 0.5px rgb(0 0 0 / 0.04);
+    transition: margin-inline-start 200ms cubic-bezier(0.22, 1, 0.36, 1), scale 120ms ease;
   }
-  & fluent-switch:state(checked)::part(checked-indicator) { margin-inline-start: calc(100% - 26px); }
-  & fluent-switch:active::part(checked-indicator) { scale: 1.08 1; }
+  & fluent-switch:state(checked)::part(checked-indicator) { margin-inline-start: calc(100% - 18px); }
+  & fluent-switch:active::part(checked-indicator) { scale: 1.12 0.96; }
   & fluent-switch:focus-visible { outline: 2px solid var(--mac-focus); outline-offset: 2px; }
   &[data-window-surface="liquid-glass"] {
-    & :is(.seg, .mode-toggle-group, tm-tablist.page-tabs, .period-tabs) {
-      background: linear-gradient(165deg, light-dark(#ffffffc9, #ffffff14), transparent 60%),
+    & :is(.period-tabs, tm-tablist.page-tabs) {
+      background: linear-gradient(165deg, light-dark(rgb(255 255 255 / 0.72), rgb(255 255 255 / 0.08)), transparent 60%),
         color-mix(in srgb, var(--bg-elevated) 56%, var(--mac-track));
-      box-shadow: var(--mac-glint), inset 0 0 0 1px var(--line), var(--mac-lift);
+      box-shadow: var(--mac-glint), inset 0 0 0 0.5px var(--mac-separator), var(--mac-lift);
     }
-    & :is(:is(.seg, .period-tabs) .choice-option.selected, fluent-radio-group .mode-toggle.selected, .mode-toggle-group .ghost-btn.active, .page-tabs fluent-tab[aria-selected="true"]) {
-      background: color-mix(in srgb, var(--text) 11%, transparent);
-      box-shadow: inset 0 1px 1px #ffffff40, inset 0 -1px 1px #00000008;
-    }
-    & :is(:is(.seg, .period-tabs) .choice-option, .mode-toggle-group .mode-toggle, .mode-toggle-group .ghost-btn, .page-tabs fluent-tab) {
+    & :is(.period-tabs .choice-option, .page-tabs fluent-tab) {
       transition: background-color 130ms ease-out, scale 130ms ease-out;
     }
-    & :is(:is(.seg, .period-tabs) .choice-option, .mode-toggle-group .mode-toggle, .mode-toggle-group .ghost-btn, .page-tabs fluent-tab):active {
-      scale: .97;
-      background: var(--accent-soft);
+    & :is(.period-tabs .choice-option, .page-tabs fluent-tab):active {
+      scale: 0.97;
     }
   }
-  & fluent-switch[disabled] { opacity: .55; }
+  & fluent-switch[disabled] { opacity: 0.5; }
 }
 
-/* Scroll edges blur moving content. For static groups a feathered stroke
-   gives the same visual hierarchy without a compositing layer per row. */
+/* Crisp macOS hairlines: 1px logical (0.5px on Retina displays). */
 body[data-design="macos"] {
-  & :is(.sidebar-foot, .share-row + .share-row, .row + .row, .usage-detail-label-spaced,
+  & :is(.share-row + .share-row, .row + .row, .usage-detail-label-spaced,
     .analysis-saved-row, .settings-sessions, .desktop-settings-body > :is(.field, .desktop-setting-switch-row)
     + :is(.field, .desktop-setting-switch-row)) {
-    border-top: 3px solid transparent;
-    border-image: linear-gradient(transparent, var(--mac-divider), transparent) 100% 0 0;
+    border-top: 1px solid var(--mac-separator);
   }
   & :is(.provider-limit-group > .panel-head, .limit-card:not(:last-child), .drawer-head,
     .account-list-head, .account-row, .pricing-table-head, .pricing-row, .settings-definition-list div,
     .model-source-row) {
-    border-bottom: 3px solid transparent;
-    border-image: linear-gradient(transparent, var(--mac-divider), transparent) 0 0 100%;
+    border-bottom: 1px solid var(--mac-separator);
   }
   & :is(.trend-ranking, .device-tool-model-group) {
-    border-left: 5px solid transparent;
-    border-image: linear-gradient(90deg, transparent, var(--mac-divider), transparent) 0 0 0 100%;
+    border-left: 1px solid var(--mac-separator);
   }
   & .settings-section-nav {
-    border-right: 5px solid transparent;
-    border-image: linear-gradient(90deg, transparent, var(--mac-divider), transparent) 0 100% 0 0;
+    border-right: 1px solid var(--mac-separator);
   }
   & :is(.trends-breakdown-table thead th, .settings-form .drawer-actions) {
-    background: color-mix(in srgb, var(--bg-elevated) 85%, transparent);
+    background: color-mix(in srgb, var(--bg-elevated) 88%, transparent);
     backdrop-filter: blur(12px);
     border: 0;
   }
   & .summary-chip { box-shadow: none; }
+}
+@media (resolution >= 2dppx) {
+  body[data-design="macos"] {
+    & :is(.hero, .usage-metric-strip, .trends-toolbar, .panel, .stat-card, .row-card) {
+      border-width: 0.5px;
+    }
+    & :is(.sidebar-foot, .share-row + .share-row, .row + .row, .usage-detail-label-spaced,
+      .analysis-saved-row, .settings-sessions, .desktop-settings-body > :is(.field, .desktop-setting-switch-row)
+      + :is(.field, .desktop-setting-switch-row)) {
+      border-top-width: 0.5px;
+    }
+    & :is(.provider-limit-group > .panel-head, .limit-card:not(:last-child), .drawer-head,
+      .account-list-head, .account-row, .pricing-table-head, .pricing-row, .settings-definition-list div,
+      .model-source-row) {
+      border-bottom-width: 0.5px;
+    }
+    & :is(.trend-ranking, .device-tool-model-group) {
+      border-left-width: 0.5px;
+    }
+    & .settings-section-nav {
+      border-right-width: 0.5px;
+    }
+  }
 }
 @media (width <= 860px) {
   /* On short windows the overview totals and wrapped scope controls must
@@ -1092,8 +1218,7 @@ body[data-design="macos"] {
   body[data-design="macos"] .trend-ranking {
     padding: 14px 0 0;
     border-left: 0;
-    border-top: 3px solid transparent;
-    border-image: linear-gradient(transparent, var(--mac-divider), transparent) 100% 0 0;
+    border-top: 1px solid var(--mac-separator);
   }
   body[data-design="macos"] .trend-ranking ol {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
@@ -1187,7 +1312,7 @@ body[data-design="macos"] {
     align-items: center;
     justify-content: center;
     gap: 6px;
-    min-height: 32px;
+    min-height: var(--mac-control);
     padding-inline: 14px;
     border: 1px solid var(--line);
     border-radius: 999px;
@@ -1266,7 +1391,7 @@ body[data-design="macos"] {
   & .calendar-days button[data-start][data-end] { background: none; }
   & .calendar-days button[data-start][data-end] span { background: var(--accent-soft); }
   & .calendar-head button:hover, & .calendar-days button:hover span { background: var(--mac-track); }
-  & .calendar-days button[aria-current] { color: var(--accent); font-weight: 650; }
+  & .calendar-days button[aria-current] { color: var(--accent); font-weight: 600; }
   & .range-calendar .calendar-days button[aria-pressed="true"] span { background: var(--colorBrandBackground); color: white; font-weight: 600; }
   & .range-calendar button:focus-visible { outline: 2px solid var(--mac-focus); outline-offset: -2px; }
 }
@@ -1317,17 +1442,8 @@ body[data-design="macos"] #rangePopover[data-native-loading] .range-progress {
   color: var(--muted);
 }
 
-/* Reserve the shared layout slots while AppKit owns their controls. */
-body[data-native-glass-activity] fluent-radio-group[name="activeDaysWindow"],
-body[data-native-glass-heatmap] fluent-radio-group[name="heatmapMetric"],
-body[data-native-glass-columns] fluent-radio-group[name="modelColumns"],
+/* Reserve the shared floating chrome layout slots while AppKit owns them. */
 body[data-native-glass-comparebar] .model-compare-bar,
-body[data-native-glass-compare] fluent-switch[name="modelCompare"],
-body[data-native-glass-sync] fluent-radio-group[name="hubMode"],
-body[data-native-glass-login] fluent-switch[name="startAtLogin"],
-body[data-native-glass-hidden] fluent-switch[name="startHidden"],
-body[data-native-glass-tray] fluent-switch[name="closeToTray"],
-body[data-native-glass-insecure] fluent-switch[name="allowInsecureHubHttp"],
 body[data-native-glass-periods] #periodTabs,
 body[data-native-glass-usage] .usage-header-bar .page-tabs,
 body[data-native-glass-calendar] #customRangeBtn,

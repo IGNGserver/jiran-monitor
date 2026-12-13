@@ -129,6 +129,10 @@ function applySystemAppearance(appearance) {
 // controls and styles intact until the replacement has finished its first paint.
 const urlParams = new URLSearchParams(location.search);
 applyPlatformClass(urlParams.get('platform'));
+const initialMacosGen = urlParams.get('macosGen');
+if (initialMacosGen) {
+  document.body.dataset.macosGen = document.documentElement.dataset.macosGen = initialMacosGen;
+}
 // A focus event can arrive while the initial app info and style sheets load.
 let latestAppearance;
 const stopAppearance = bridge.onSystemAppearance?.(value => {
@@ -143,7 +147,11 @@ try {
 }
 const platform = info?.platform || urlParams.get('platform');
 const surface = info?.effectiveWindowSurface || urlParams.get('windowSurface');
+const macosGen = info?.macosGen || initialMacosGen || '';
 applyPlatformClass(platform);
+if (macosGen) {
+  document.body.dataset.macosGen = document.documentElement.dataset.macosGen = macosGen;
+}
 let design = designFor(platform, surface);
 if (design !== 'fluent') {
   try {
@@ -164,15 +172,18 @@ if (design === 'windows' && surface === 'mica') {
   installMicaWorkspace();
 }
 if (design === 'macos') {
-  const { installGlassToolbar, installMacWorkspace } = await import('./macosToolbar.js');
+  const { installGlassToolbar, installMacWorkspace, installMacSidebarFooter } = await import('./macosToolbar.js');
   const { installMacPanels } = await import('./macosPanels.js');
   const { installMacPopups } = await import('./macosPopups.js');
+  const { installMacMotion } = await import('./macosMotion.js');
   installMacWorkspace();
+  installMacSidebarFooter();
   installMacPanels(bridge);
   installMacPopups(bridge);
   const reportGlassLayout = observeLiquidGlassSidebar(installGlassToolbar);
   reportGlassLayout();
   bridge.onSettingsPush?.(reportGlassLayout);
+  installMacMotion();
 }
 
 await import('../../shared-ui/app.js');

@@ -1,6 +1,36 @@
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
 
+// Keep ABI-sensitive alignment and CoreAnimation transitions in compiled AppKit
+// code rather than hardcoding architecture-varying enum values in JavaScript.
+@implementation NSTextField (JiranPopoverLayout)
+- (void)jiranAlignTrailing {
+    self.alignment = NSTextAlignmentRight;
+}
+@end
+
+@implementation NSView (JiranGlassTransition)
+- (void)jiranApplyContinuousCorners {
+    self.wantsLayer = YES;
+    if (@available(macOS 10.15, *)) {
+        self.layer.cornerCurve = kCACornerCurveContinuous;
+    }
+}
+
+- (void)jiranFadeIn:(double)duration {
+    if (duration <= 0) {
+        self.alphaValue = 1.0;
+        return;
+    }
+    self.alphaValue = 0.0;
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
+        ctx.duration = duration;
+        ctx.timingFunction = [CAMediaTimingFunction functionWithControlPoints:0.22f :1.0f :0.36f :1.0f];
+        self.animator.alphaValue = 1.0;
+    }];
+}
+@end
+
 // AppKit owns pointer tracking and the entire selection transition. The
 // toolbar also supports arrow navigation when it is first responder.
 @interface JiranSegments : NSSegmentedControl
@@ -110,21 +140,21 @@ API_AVAILABLE(macos(26.0))
     CGFloat mid = NSMidY(self.bounds);
     CGFloat right = NSWidth(self.bounds) - 10;
     CGFloat startWidth = ceil(self.startButton.intrinsicContentSize.width) + 14;
-    self.startButton.frame = NSMakeRect(right - startWidth, mid - 18, startWidth, 36);
+    self.startButton.frame = NSMakeRect(right - startWidth, mid - 15, startWidth, 30);
     right -= startWidth + 8;
     if (self.clearButton) {
         CGFloat width = ceil(self.clearButton.intrinsicContentSize.width) + 10;
-        self.clearButton.frame = NSMakeRect(right - width, mid - 16, width, 32);
+        self.clearButton.frame = NSMakeRect(right - width, mid - 14, width, 28);
         right -= width + 8;
     }
     NSSize size = self.summary.intrinsicContentSize;
-    self.summary.frame = NSMakeRect(18, round(mid - size.height / 2), ceil(size.width), size.height);
+    self.summary.frame = NSMakeRect(16, round(mid - size.height / 2), ceil(size.width), size.height);
     CGFloat x = NSMaxX(self.summary.frame) + 10;
     NSInteger remaining = self.chips.count;
     for (NSButton *chip in self.chips) {
         CGFloat share = floor((right - x + 6) / remaining) - 6;
         CGFloat width = MAX(0, MIN(share, ceil(chip.intrinsicContentSize.width) + 10));
-        chip.frame = NSMakeRect(x, mid - 15, width, 30);
+        chip.frame = NSMakeRect(x, mid - 13, width, 26);
         x += width + 6;
         remaining--;
     }

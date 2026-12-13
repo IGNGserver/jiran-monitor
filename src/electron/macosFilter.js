@@ -24,22 +24,27 @@ function validFilter(request) {
 
 function createFilterPresenter({
   present, selector, objcGetClass, sendPtr, sendPtrRect, sendPtrTriple, sendVoid, sendVoidPtr,
-  sendVoidInt64, sendVoidBool, sendUint64
+  sendVoidInt64, sendVoidBool, sendUint64, responds
 }) {
   return (win, nativeView, request, onSelection) => {
     if (!request) return present(win, nativeView, null, filterAnchor, { filter: true });
     if (!validFilter(request)) return null;
     const { fields, saved, locale } = request;
     const tr = key => t(locale, 'analysis.' + key);
-    const height = 132 + fields.length * 46 + (saved.length ? 46 : 0);
-    return present(win, nativeView, request, filterAnchor, { width: 384, height, filter: true }, controls => {
+    const rowStep = 34;
+    const height = 114 + fields.length * rowStep + (saved.length ? 36 : 0);
+    return present(win, nativeView, request, filterAnchor, { width: 356, height, filter: true }, controls => {
       const { add, label, close, string, frame, alloc, autorelease } = controls;
       const glass = Boolean(objcGetClass('NSGlassEffectView'));
-      function button(title, rect, action) {
+      function button(title, rect, action, primary = false) {
         const button = autorelease(sendPtrRect(alloc('NSButton'), selector('initWithFrame:'), rect));
         sendVoidInt64(button, selector('setBezelStyle:'), glass ? 16 : 1);
         sendVoidInt64(button, selector('setControlSize:'), 3);
         if (glass) sendVoidInt64(button, selector('setBorderShape:'), 1);
+        if (primary) {
+          const accent = sendPtr(objcGetClass('NSColor'), selector('controlAccentColor'));
+          if (accent) sendVoidPtr(button, selector('setBezelColor:'), accent);
+        }
         sendVoidPtr(button, selector('setTitle:'), string(title));
         return add(button, rect, action);
       }
@@ -53,7 +58,7 @@ function createFilterPresenter({
       function picker(title, titles, rect, selected, choose) {
         const control = autorelease(sendPtrRect(alloc('NSPopUpButton'), selector('initWithFrame:'), rect));
         sendVoidBool(control, selector('setBordered:'), true);
-        sendVoidInt64(control, selector('setControlSize:'), glass ? 4 : 3);
+        sendVoidInt64(control, selector('setControlSize:'), 0);
         const menu = sendPtr(control, selector('menu'));
         populate(menu, titles);
         sendVoidPtr(control, selector('setAccessibilityLabel:'), string(title));
@@ -64,19 +69,20 @@ function createFilterPresenter({
           if (index >= 0 && index < Number(sendUint64(control, selector('numberOfItems')))) choose(index);
         });
       }
-      const clear = button(tr('clear'), frame(16, 14, 110, 34), () => close('clear'));
-      button(tr('saveView'), frame(132, 14, 144, 34), () => close('save'));
-      const done = button(t(locale, 'actions.close'), frame(282, 14, 86, 34), () => close('cancel'));
+      const clear = button(tr('clear'), frame(16, 14, 96, 28), () => close('clear'));
+      button(tr('saveView'), frame(120, 14, 134, 28), () => close('save'));
+      const done = button(t(locale, 'actions.close'), frame(262, 14, 78, 28), () => close('cancel'), true);
       sendVoidPtr(done, selector('setKeyEquivalent:'), string('\x1b'));
       const selected = fields.map(field => field.selected);
       const updateClear = () => sendVoidBool(clear, selector('setEnabled:'),
         selected.some(Boolean) || (fields.length === 2 && request.projectActive));
       updateClear();
       const pickers = fields.map((field, i) => {
-        const y = height - 54 - i * 46;
+        const y = height - 42 - i * rowStep;
         const title = tr(field.name);
-        label(title, frame(18, y + 9, 83, 20));
-        const control = picker(title, field.items, frame(102, y, 266, 38), field.selected, index => {
+        const fieldLabel = label(title, frame(16, y + 4, 72, 18));
+        if (responds?.(fieldLabel, selector('jiranAlignTrailing'))) sendVoid(fieldLabel, selector('jiranAlignTrailing'));
+        const control = picker(title, field.items, frame(96, y, 244, 26), field.selected, index => {
           if (field.disabled || selected[i] === index) return;
           selected[i] = index;
           updateClear();
@@ -88,14 +94,14 @@ function createFilterPresenter({
       if (saved.length) {
         for (const [i, action] of ['apply', 'delete'].entries()) {
           const title = tr(i ? 'deleteSavedView' : 'savedViews');
-          picker(title, [title, ...saved], frame(16 + i * 180, 112, 172, 38), 0, index => {
+          picker(title, [title, ...saved], frame(16 + i * 166, 94, 158, 26), 0, index => {
             if (index) close(action, { index: index - 1 });
           });
         }
       }
       const hintText = () => tr(fields.length === 2 ? 'trendsScopeHint' : fields[0].disabled ? 'customDisabled' : 'snapshotHint');
       const hint = hintText();
-      const note = label(hint, frame(18, 54, 348, 52));
+      const note = label(hint, frame(16, 48, 324, 40));
       sendVoidBool(note, selector('setUsesSingleLineMode:'), false);
       sendVoidInt64(note, selector('setLineBreakMode:'), 0);
       sendVoidPtr(note, selector('setTextColor:'), sendPtr(objcGetClass('NSColor'), selector('secondaryLabelColor')));

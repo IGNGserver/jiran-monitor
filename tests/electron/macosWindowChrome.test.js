@@ -7,8 +7,12 @@ const test = require('node:test');
 
 const {
   MACOS_TRAFFIC_LIGHT_POSITION,
+  MACOS_26_TRAFFIC_LIGHT_POSITION,
+  MACOS_27_TRAFFIC_LIGHT_POSITION,
+  macosTrafficLightPosition,
   applyMacosNativeWindowButtons
 } = require('../../src/electron/macosWindowChrome');
+const { macosLiquidGlassGeneration } = require('../../src/electron/macosGlassMode');
 
 const ROOT = path.join(__dirname, '..', '..');
 
@@ -54,12 +58,38 @@ test('native traffic-light helper is inert off macOS', () => {
   assert.deepEqual(calls, []);
 });
 
+test('macOS Liquid Glass generation and traffic light positions differentiate macOS 26 and 27', () => {
+  assert.equal(macosLiquidGlassGeneration({ platform: 'darwin', osRelease: '24.5.0' }), '');
+  assert.equal(macosLiquidGlassGeneration({ platform: 'darwin', osRelease: '25.0.0' }), '26');
+  assert.equal(macosLiquidGlassGeneration({ platform: 'darwin', osRelease: '25.4.1' }), '26');
+  assert.equal(macosLiquidGlassGeneration({ platform: 'darwin', osRelease: '26.0.0' }), '27');
+  assert.equal(macosLiquidGlassGeneration({ platform: 'linux', osRelease: '25.0.0' }), '');
+
+  assert.deepEqual(macosTrafficLightPosition({ platform: 'darwin', surface: 'liquid-glass', osRelease: '25.1.0' }), MACOS_26_TRAFFIC_LIGHT_POSITION);
+  assert.deepEqual(macosTrafficLightPosition({ platform: 'darwin', surface: 'liquid-glass', osRelease: '26.0.0' }), MACOS_27_TRAFFIC_LIGHT_POSITION);
+  assert.deepEqual(macosTrafficLightPosition({ platform: 'darwin', surface: 'vibrancy', osRelease: '25.1.0' }), MACOS_TRAFFIC_LIGHT_POSITION);
+
+  for (const [osRelease, expected] of [['25.2.0', MACOS_26_TRAFFIC_LIGHT_POSITION], ['26.0.0', MACOS_27_TRAFFIC_LIGHT_POSITION]]) {
+    const calls = [];
+    const win = {
+      isDestroyed: () => false,
+      setWindowButtonPosition: (position) => calls.push(['position', position]),
+      setWindowButtonVisibility: (visible) => calls.push(['visibility', visible])
+    };
+    assert.equal(applyMacosNativeWindowButtons(win, { platform: 'darwin', surface: 'liquid-glass', osRelease }), true);
+    assert.deepEqual(calls, [['position', expected], ['visibility', true]]);
+  }
+});
+
 test('the main window uses native controls with an inset title bar on macOS', () => {
   const main = read('src', 'electron', 'main.js');
   // A normal window keeps its frame; on macOS the title bar is inset so the
   // traffic lights sit on the app's own toolbar above the sidebar.
-  assert.match(main, /applyMacosNativeWindowButtons\(win\)/);
+  assert.match(main, /applyMacosNativeWindowButtons\(win,\s*\{\s*surface,\s*osRelease:\s*os\.release\(\)\s*\}\)/);
   assert.match(main, /titleBarStyle: 'hiddenInset'/, 'macOS uses an inset title bar');
+  assert.match(main, /visualEffectState:\s*'followWindow'/, 'macOS window materials follow window active state');
+  assert.match(main, /AppleColorPreferencesChangedNotification/, 'macOS listens for live system accent color changes');
+  assert.match(main, /macosGen:/, 'loadWindowFile passes macOS generation synchronously for first paint');
   assert.match(main, /platform:\s*process\.platform/, 'loadWindowFile passes platform synchronously for first paint');
   assert.match(main, /win\.setVibrancy\(enabled \? 'under-window' : null\)/, 'vibrancy uses adaptive under-window material rather than HUD');
   assert.doesNotMatch(main, /setVisualEffectState\(/, 'dead BrowserWindow.setVisualEffectState calls are removed');

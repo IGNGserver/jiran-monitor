@@ -54,15 +54,21 @@ test('Mica keeps its tinted persistent surfaces', () => {
   assert.equal(strippedBreakdownRule, undefined, `${surface} must not strip glass card containers from overview breakdown panels`);
 });
 
-test('macOS keeps a solid canvas and limits vibrancy to the navigation pane', () => {
+test('macOS keeps a solid canvas, vibrancy sidebar, and dual-gen Liquid Glass sidebar', () => {
   const mac = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/macos/base.css'), 'utf8');
+  const liquid = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/macos/liquid-glass.css'), 'utf8');
   assert.match(mac, /--mac-sidebar:\s*light-dark\(#[0-9a-f]{6}, #[0-9a-f]{6}\)/i);
   assert.match(mac, /\.app \.sidebar\s*\{[^}]*background:\s*var\(--mac-sidebar\)[^}]*backdrop-filter:\s*none/);
-  assert.match(mac, /\.app \.sidebar\s*\{[^}]*margin:\s*0;[^}]*border-radius:\s*0;/);
+  assert.match(mac, /\.app \.sidebar\s*\{[^}]*margin:\s*0;[\s\S]*border-radius:\s*0;/);
   assert.match(mac, /\.app\s*\{\s*background:\s*var\(--bg\)/);
   assert.match(css, /\[data-window-surface="vibrancy"\] \.app \.sidebar\s*\{[^}]*background:\s*color-mix/);
-  assert.match(css, /\[data-window-surface="liquid-glass"\] \.main\s*\{[^}]*background:\s*var\(--bg\)/);
-  assert.doesNotMatch(css, /\[data-native-glass-sidebar\][^{]*\{[^}]*transparent/);
+  assert.match(liquid, /\[data-window-surface="liquid-glass"\] \.main\s*\{[^}]*background:\s*var\(--bg\)/);
+  assert.match(liquid, /\[data-window-surface="liquid-glass"\]\[data-native-glass-sidebar\] \.app\s*\{[^}]*background:\s*transparent/);
+  assert.match(liquid, /\[data-macos-gen="26"\] \.app \.sidebar\s*\{[^}]*margin:\s*10px 0 10px 10px;[^}]*border-radius:\s*16px;[^}]*corner-shape:\s*squircle/);
+  assert.match(liquid, /\[data-macos-gen="27"\] \.app \.sidebar\s*\{[^}]*margin:\s*0;[^}]*border-radius:\s*0;/);
+  assert.match(liquid, /\[data-macos-gen="27"\]\[data-native-glass-sidebar\]:not\(\[data-window-inactive\]\) \.app \.sidebar/);
+  assert.match(liquid, /data-native-glass-fallback-periods/);
+  assert.match(liquid, /data-native-glass-fallback-usage/);
   assert.match(mac, /\.mac-workspace > \.scope-commandbar\s*\{[^}]*grid-row:\s*2/);
   assert.match(mac, /\.mac-workspace \.main\s*\{[^}]*grid-row:\s*3[^}]*overflow-y:\s*auto/);
 });
@@ -75,15 +81,36 @@ test('compact Mac windows keep the overview totals and toolbar above long conten
   }
 });
 
-test('Mac chart and sync tracks follow the date track and the tool panel never opens the canvas', () => {
+test('Mac toolbar tabs use Large control height while in-card tracks stay in DOM and never open tool canvas', () => {
   const mac = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/macos/base.css'), 'utf8');
   assert.doesNotMatch(mac, /data-native-glass-tools|--tool-material-/);
-  const tracks = mac.match(/\.mac-workspace :is\(([^)]*\.period-tabs[^)]*)\)\s*\{([^}]*)\}/);
-  assert.ok(tracks);
-  for (const group of ['.seg', '.mode-toggle-group', '.usage-header-bar .page-tabs']) {
-    assert.ok(tracks[1].includes(group));
-  }
-  assert.match(tracks[2], /min-height:\s*var\(--mac-control\)/);
+  const toolbarTracks = mac.match(/\.mac-workspace :is\(([^)]*\.period-tabs[^)]*)\)\s*\{([^}]*)\}/);
+  assert.ok(toolbarTracks);
+  assert.ok(toolbarTracks[1].includes('.usage-header-bar .page-tabs'));
+  assert.match(toolbarTracks[2], /min-height:\s*var\(--mac-control\)/);
+  const segmentedTracks = mac.match(/& :is\(([^)]*\.seg[^)]*\.mode-toggle-group[^)]*)\)\s*\{([^}]*)\}/);
+  assert.ok(segmentedTracks, 'in-card segmented tracks share one capsule track definition');
+  assert.match(mac, /\.sidebar \.nav-btn\.active::before\s*\{/);
+  assert.match(mac, /\.nav-btn \.nav-ico\s*\{[^}]*width:\s*16px/);
+  assert.match(mac, /\.nav-group-label\s*\{[^}]*display:\s*block/);
+});
+
+test('macOS toolbar limits floating AppKit views to fixed chrome, coalesces reports, and wires spring motion', () => {
+  const renderer = path.join(__dirname, '../../src/electron/renderer');
+  const toolbar = fs.readFileSync(path.join(renderer, 'macosToolbar.js'), 'utf8');
+  const motion = fs.readFileSync(path.join(renderer, 'macosMotion.js'), 'utf8');
+  const boot = fs.readFileSync(path.join(renderer, 'boot.js'), 'utf8');
+  assert.match(toolbar, /const slots = \['comparebar', 'usage', 'device', 'calendar', 'filter', 'periods'\];/);
+  assert.match(toolbar, /function scheduleReport\(/);
+  assert.match(toolbar, /requestAnimationFrame\(\(\) => flushReport\(false\)\)/);
+  assert.match(toolbar, /export function installMacSidebarFooter\(/);
+  assert.doesNotMatch(toolbar, /:focus-visible\)/, 'keyboard focus must not tear down native floating chrome');
+  assert.match(motion, /prefers-reduced-motion: reduce/);
+  assert.match(motion, /pseudoElement:\s*'::before'/);
+  assert.match(motion, /settings-section-change/);
+  assert.match(boot, /urlParams\.get\('macosGen'\)/);
+  assert.match(boot, /installMacSidebarFooter\(\)/);
+  assert.match(boot, /installMacMotion\(\)/);
 });
 
 test('Original loads only the shared UI and desktop shell and has no transparent theme', () => {
