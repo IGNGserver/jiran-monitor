@@ -379,7 +379,7 @@ test('a scroll offset the rebuilt document cannot reach yet is retried', () => {
   const frames = [];
   let position = 0;
   let limit = 300;
-  const context = { Math, requestAnimationFrame: (callback) => { frames.push(callback); } };
+  const context = { Math, scrollRevision: 0, requestAnimationFrame: (callback) => { frames.push(callback); } };
   vm.createContext(context);
   vm.runInContext(`${source}; restoreScrollOffset;`, context);
   context.restoreScrollOffset(() => position, (top) => { position = Math.min(top, limit); }, 900);
@@ -387,6 +387,12 @@ test('a scroll offset the rebuilt document cannot reach yet is retried', () => {
   limit = 1200;
   frames.shift()();
   assert.equal(position, 900, 'the retry lands once the content is tall enough');
+  limit = 100;
+  context.restoreScrollOffset(() => position, top => { position = Math.min(top, limit); }, 800);
+  context.scrollRevision++;
+  limit = 900;
+  frames.shift()();
+  assert.equal(position, 100, 'an earlier page cannot restore scroll after navigation');
 });
 
 test('a history revision change keeps the painted document', () => {

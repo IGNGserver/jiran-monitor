@@ -2,16 +2,16 @@
  * macOS 26 (Tahoe) & macOS 27 (Golden Gate) Native Liquid Glass Design System
  *
  * - Authentic native sidebar glass hosted by AppKit NSSplitViewController
- *   (Path A) or Sidebar/AbuttedSidebar NSGlassEffectView (Path B) beneath
+ *   (Path A) or public NSGlassEffectView (Path B) beneath
  *   floating (macOS 26) and edge-to-edge (macOS 27) split shells while keeping
  *   the reading canvas opaque
  * - Achromatic macOS 26 floating glass sidebar (zero artificial accent wash)
  *   with unclipped floating elevation shadow over the workspace gutter,
- *   Finder/Notes-style neutral selection pills (no glass-on-glass), and soft
+ *   system accent selection, and soft
  *   scroll-edge nav fading
  * - Authentic macOS 26/27 proportions: 52pt unified toolbar, 32pt Large glass
  *   capsule toolbar controls, 28pt Regular glass form controls, 14px/16px cards
- * - Full AppKit/SwiftUI Liquid Glass coverage across fixed chrome and in-page
+ * - Full AppKit Liquid Glass coverage across fixed chrome and in-page
  *   tabs, pop-up buttons, switches, filter trigger, and model comparison bar,
  *   with aligned Liquid Glass DOM fallbacks during scroll or reduced transparency
  * ========================================================================== */
@@ -36,13 +36,9 @@ body[data-window-surface="liquid-glass"] {
     inset 0 -0.5px 0 rgb(0 0 0 / 0.06);
   --mac-track: light-dark(rgb(118 118 128 / 0.12), rgb(118 118 128 / 0.26));
   --mac-selection: light-dark(#ffffff, #545458);
-  --mac-sidebar-selected: light-dark(rgb(0 0 0 / 0.085), rgb(255 255 255 / 0.14));
+  --mac-sidebar-selected: var(--mac-system-accent);
   --mac-sidebar-hover: light-dark(rgb(0 0 0 / 0.045), rgb(255 255 255 / 0.07));
-  /* Brightened system accent for macOS 26/27 sidebar icons (Option A). */
-  --mac-navigation-tint: light-dark(
-    color-mix(in srgb, var(--mac-system-accent) 88%, black),
-    color-mix(in srgb, var(--mac-system-accent) 54%, white)
-  );
+  --mac-navigation-tint: var(--mac-system-accent);
   --mac-lift: 0 1px 3px rgb(0 0 0 / 0.09), 0 0 0 0.5px light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.08));
 
   /* --- macOS 26/27 Concentric Geometry & Control Scale --- */
@@ -123,7 +119,15 @@ body[data-window-surface="liquid-glass"] {
   }
   & .sidebar .nav-btn.active {
     font-weight: 500;
-    color: light-dark(rgb(0 0 0 / 0.94), rgb(255 255 255 / 0.96));
+    color: white;
+    /* Keep a light label on standard blue, and dark text on bright accents. */
+    color: contrast-color(color-mix(in srgb, var(--mac-sidebar-selected) 85%, black));
+  }
+  & .sidebar .nav-btn.active .nav-ico {
+    color: inherit;
+  }
+  &[data-window-inactive] .sidebar .nav-btn.active {
+    color: var(--text);
   }
   & .sidebar-foot {
     padding: 8px 0 0;
@@ -133,7 +137,7 @@ body[data-window-surface="liquid-glass"] {
     padding: 5px 8px;
   }
 
-  /* Clean Finder/Notes-style neutral selection pill (no glass-on-glass rim). */
+  /* Selection and the sidebar backdrop have independent materials. */
   & .sidebar .nav-btn.active::before {
     box-shadow: none;
   }
@@ -163,40 +167,31 @@ body[data-window-surface="liquid-glass"] {
   & fluent-dropdown {
     border-radius: var(--mac-dropdown-radius);
     border: 0.5px solid var(--mac-separator);
-    background: linear-gradient(165deg, light-dark(rgb(255 255 255 / 0.85), rgb(255 255 255 / 0.10)), transparent 60%),
-      var(--bg-elevated);
-    box-shadow: var(--mac-glint), var(--mac-lift);
-  }
-  & fluent-dropdown:is(:hover, [data-menu-open]):not([disabled]) {
-    background: linear-gradient(165deg, light-dark(rgb(255 255 255 / 0.96), rgb(255 255 255 / 0.16)), transparent 60%),
-      var(--bg-elevated);
-  }
-  & .mac-workspace #deviceFilter {
-    border-radius: 999px;
-    padding-inline: 2px;
+    background: var(--bg-elevated);
+    box-shadow: var(--mac-lift);
   }
   & :is(.seg, .mode-toggle-group, .period-tabs, tm-tablist.page-tabs) {
-    background: linear-gradient(165deg, light-dark(rgb(255 255 255 / 0.72), rgb(255 255 255 / 0.08)), transparent 60%),
-      color-mix(in srgb, var(--bg-elevated) 56%, var(--mac-track));
-    box-shadow: var(--mac-glint), inset 0 0 0 0.5px var(--mac-separator), var(--mac-lift);
+    background: var(--mac-track);
+    box-shadow: none;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
   & :is(.seg .choice-option, .mode-toggle-group .mode-toggle, .period-tabs .choice-option, .page-tabs fluent-tab) {
-    border-radius: 999px;
-    transition: background-color 130ms ease-out, scale 130ms ease-out;
-  }
-  & :is(.seg .choice-option, .mode-toggle-group .mode-toggle, .period-tabs .choice-option, .page-tabs fluent-tab):active {
-    scale: 0.97;
-  }
-  & :is(.seg .choice-option.selected, .mode-toggle-group .mode-toggle.selected, .period-tabs .choice-option.selected, .page-tabs fluent-tab[aria-selected="true"])::before {
-    box-shadow: var(--mac-glint), var(--mac-lift);
+    flex-shrink: 0;
+    font-weight: 500;
   }
   & :is(#customRangeBtn, #refreshBtn, button.filter-trigger-btn) {
     border-radius: 999px;
-    background: linear-gradient(165deg, light-dark(rgb(255 255 255 / 0.85), rgb(255 255 255 / 0.10)), transparent 60%),
-      var(--bg-elevated);
+    background: var(--bg-elevated);
     border: 0.5px solid var(--mac-separator);
-    box-shadow: var(--mac-glint), var(--mac-lift);
+    box-shadow: var(--mac-lift);
   }
+  & :is(.hero-value, .usage-metric-card strong, .row-value) {
+    font-variant-numeric: tabular-nums;
+  }
+  & .hero-card:first-child { min-height: 96px; }
+  & .range-status { min-height: 136px; }
+  & .usage-tabpanel > .range-status { min-height: 260px; }
 
   /* Deeper, softer reading-card elevation matching macOS 26/27 rounded geometry. */
   & :is(.hero, .usage-metric-strip, .trends-toolbar, .panel, .stat-card, .row-card) {
@@ -295,21 +290,9 @@ body[data-window-surface="liquid-glass"] {
     background: color-mix(in srgb, var(--mac-system-accent) 4%, light-dark(rgb(245 245 247 / 0.16), rgb(28 28 30 / 0.22)));
   }
 
-  /* Pre-hide fixed navigation chrome while the native bridge is live so HTML
-     fallback buttons never flash ahead of AppKit attach. Use opacity rather
-     than visibility: hidden so Chromium preserves -webkit-app-region: no-drag. */
-  body[data-window-surface="liquid-glass"][data-native-glass-sidebar]:not([data-native-glass-fallback-periods]) #periodTabs,
-  body[data-window-surface="liquid-glass"][data-native-glass-sidebar]:not([data-native-glass-fallback-calendar]) #customRangeBtn,
-  body[data-window-surface="liquid-glass"][data-native-glass-sidebar]:not([data-native-glass-fallback-refresh]) #refreshBtn,
-  body[data-window-surface="liquid-glass"][data-native-glass-sidebar]:not([data-native-glass-fallback-device]) #deviceFilter,
-  body[data-window-surface="liquid-glass"][data-native-glass-sidebar]:not([data-native-glass-fallback-usage]) .usage-header-bar .page-tabs,
-  body[data-window-surface="liquid-glass"][data-native-glass-sidebar]:not([data-native-glass-fallback-filter]) .usage-header-bar .filter-trigger-btn {
-    opacity: 0;
-    pointer-events: none;
-  }
 }
 
-/* Reserve DOM layout slots while AppKit / SwiftUI owns their Liquid Glass views.
+/* Reserve DOM layout slots while AppKit owns their Liquid Glass views.
    Keep opacity: 0 instead of visibility: hidden so -webkit-app-region: no-drag
    cutouts in the titlebar remain intact behind native controls. */
 body[data-window-surface="liquid-glass"][data-native-glass-comparebar] .model-compare-bar,
@@ -383,5 +366,30 @@ body[data-window-surface="liquid-glass"][data-native-glass-insecure] fluent-swit
       background: light-dark(#f8f8fa, #242426);
       box-shadow: 0 1px 4px light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.28));
     }
+  }
+}
+
+@media (forced-colors: active) {
+  body[data-window-surface="liquid-glass"] .sidebar .nav-btn.active {
+    --mac-sidebar-selected: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="reduce"]) body[data-window-surface="liquid-glass"] {
+    & details.usage-table-row::details-content {
+      interpolate-size: allow-keywords;
+      overflow: clip;
+      height: 0;
+      opacity: 0;
+      transition: height 180ms ease-out, opacity 140ms ease-out, content-visibility 180ms allow-discrete;
+    }
+    & details.usage-table-row[open]::details-content {
+      height: auto;
+      opacity: 1;
+    }
+    & details.usage-table-row[data-restored-open]::details-content { transition: none; }
   }
 }

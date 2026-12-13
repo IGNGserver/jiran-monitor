@@ -68,6 +68,7 @@ import {
 import { renderLimits } from './views/limits.js';
 import { renderHome } from './views/home.js';
 import { renderUsage, renderTokenMix } from './views/usage.js';
+import { rangeStatus } from './views/sections.js';
 import { renderDevices } from './views/devices.js';
 import {
   appUpdateInstallErrorText,
@@ -493,6 +494,7 @@ const state = {
   // Calendar presets (yesterday / this week) are fetched ranges, not snapshot
   // periods, so they carry their own request bookkeeping.
   presetRangeRequest: null,
+  presetController: null,
   presetRangeRequestKey: '',
   presetRangeSequence: 0,
   presetRangeFailedKey: '',
@@ -583,6 +585,7 @@ function activePeriod({ applyAnalysis = true } = {}) {
     periods: viewStats()?.periods
   });
   const period = resolved || {
+    unresolved: isPresetRangePeriod(state.prefs.period),
     totalTokens: 0,
     costUsd: 0,
     clients: {},
@@ -595,7 +598,7 @@ function activePeriod({ applyAnalysis = true } = {}) {
   // A Hub-wide range cannot be narrowed locally without pretending to have a
   // joint device×client×model fact. Fixed snapshots have that joint map and can
   // be filtered exactly; range filtering is negotiated separately with the Hub.
-  return applyAnalysis && !state.customPeriod ? filterPeriodByAnalysis(period, state.prefs) : period;
+  return applyAnalysis && !period.unresolved && !state.customPeriod ? filterPeriodByAnalysis(period, state.prefs) : period;
 }
 
 // The range API is what makes the calendar presets answerable; a Hub that does not
@@ -643,10 +646,7 @@ function normalizePeriodSelection() {
   // reached here by switching to a Hub that cannot answer presets at all.
   state.customRange = null;
   state.customPeriod = null;
-  state.presetRangeRequest = null;
-  state.presetRangeRequestKey = '';
-  state.presetRangeFailedKey = '';
-  state.presetRangeRetryAfter = 0;
+  cancelPresetRange();
 }
 
 function formatDuration(milliseconds) {
@@ -1631,6 +1631,7 @@ function restoreScrollRegions(regions) {
   }
 }
 
+let scrollRevision = 0;
 function captureRenderState() {
   draftScopes().forEach((form) => {
     const key = draftKeyForForm(form);
@@ -1696,16 +1697,21 @@ function findByIdentity(identity) {
  * offset; the content that restores the height (history, a chart, a detail
  * document) may land a frame later, and without the retry the position is lost.
  */
-function restoreScrollOffset(read, write, top, attempts = 2) {
+function restoreScrollOffset(read, write, top, attempts = 2, revision = scrollRevision) {
+  if (revision !== scrollRevision) return;
   write(top);
   if (attempts <= 0 || typeof requestAnimationFrame !== 'function') return;
   // Only a clamped write needs a retry. Re-applying an offset that already landed
   // would fight a user who starts scrolling on the next frame.
   if (Math.abs(read() - top) <= 1) return;
-  requestAnimationFrame(() => restoreScrollOffset(read, write, top, attempts - 1));
+  const clamped = read();
+  requestAnimationFrame(() => {
+    if (read() === clamped) restoreScrollOffset(read, write, top, attempts - 1, revision);
+  });
 }
 
 function restoreRenderState(snapshot) {
+  scrollRevision++;
   finishFluentRender(els.content, state.prefs.view);
   restoreFormDrafts();
   const remoteSecretInput = els.content.querySelector('[data-hub-secret-input]');
@@ -1893,9 +1899,9 @@ function renderHero() {
   }
   // The exact figure is always available on hover; the narrow hero card only
   // fits the compact form.
-  els.totalTokens.textContent = formatCompact(tokens);
-  els.totalTokens.title = formatNumber(tokens);
-  els.totalCost.textContent = formatCost(period.costUsd || 0, state.prefs.currency);
+  els.totalTokens.textContent = period.unresolved ? '—' : formatCompact(tokens);
+  els.totalTokens.title = period.unresolved ? '' : formatNumber(tokens);
+  els.totalCost.textContent = period.unresolved ? '—' : formatCost(period.costUsd || 0, state.prefs.currency);
   els.deviceCount.textContent = formatNumber(stats?.devices?.length || 0);
 }
 
@@ -2383,6 +2389,7 @@ function render({ quiet = false } = {}) {
   }
   renderPending = false;
   const renderState = captureRenderState();
+  renderState.quiet = quiet;
   renderChrome();
   if (typeof renderDesktopSyncStatus === 'function') renderDesktopSyncStatus();
   // A browser has to wait for its authorized Hub snapshot. The desktop host
@@ -2424,9 +2431,11 @@ function render({ quiet = false } = {}) {
           }
           // A background frame keeps whatever is painted. The skeleton and the
           // failure card belong to a user-driven first open only.
-          if (!quiet) {
-            const error = statsDetails.get(spec)?.error;
-            writeContentHtml(error ? managementError(tr('error.title'), error, 'retry-dashboard') : loadingHtml(), renderState);
+          const error = statsDetails.get(spec)?.error;
+          if (!quiet || error) {
+            const status = error ? managementError(tr('error.title'), error, 'retry-dashboard') : loadingHtml();
+            const fragment = state.prefs.view === 'usage' ? renderUsage({ detailStatus: status }) : status;
+            writeContentHtml(fragment, renderState);
           }
           return;
         }
@@ -2445,7 +2454,7 @@ function render({ quiet = false } = {}) {
         html = renderPage('usage', renderUsage, pageModel);
         break;
       case 'devices':
-        html = renderPage('devices', renderDevices, pageModel);
+        html = renderPage('devices', () => activePeriod()?.unresolved ? rangeStatus() : renderDevices(), pageModel);
         break;
       case 'limits':
         html = renderPage('limits', renderLimits, pageModel);
@@ -2497,7 +2506,9 @@ function writeContentHtml(html, renderState) {
     if (typeof renderDesktopConnectionError === 'function') renderDesktopConnectionError();
     return;
   }
-  els.content.innerHTML = html;
+  const commit = state.presentation?.commitContent;
+  if (commit) commit(els.content, html, { view, quiet: renderState.quiet, tab: state.prefs.usageTab });
+  else els.content.innerHTML = html;
   lastRenderedHtml = html;
   lastRenderedView = view;
   restoreRenderState(renderState);
@@ -3359,20 +3370,30 @@ async function applySavedAnalysisView(id) {
     patch[key] = view.preferences[key];
     state.prefs[key] = view.preferences[key];
   }
+  cancelPresetRange();
   state.prefs.period = allowedPeriod;
   state.customPeriod = null;
   state.customRange = null;
   savePrefs(patch);
   render();
   const preset = presetRangeWindow(allowedPeriod, new Date(), fleetTimeZone());
-  const sequence = ++state.presetRangeSequence;
-  if (preset) {
+  const sequence = state.presetRangeSequence;
+  if (view.customRange?.kind === 'custom' && view.customRange?.from && view.customRange?.to) {
+    const controller = new AbortController();
+    state.presetController = controller;
+    try {
+      const payload = await requestUsageRange(view.customRange, controller.signal);
+      if (sequence !== state.presetRangeSequence) return;
+      state.customRange = { ...view.customRange };
+      state.customPeriod = customPeriodFromRangePayload(payload);
+    } catch (error) {
+      if (sequence !== state.presetRangeSequence) return;
+      throw error;
+    } finally {
+      if (sequence === state.presetRangeSequence) state.presetController = null;
+    }
+  } else if (preset) {
     await loadPresetRange(preset, { notify: true });
-  } else if (view.customRange?.kind === 'custom' && view.customRange?.from && view.customRange?.to) {
-    state.customRange = { ...view.customRange };
-    const payload = await requestUsageRange(state.customRange);
-    if (sequence !== state.presetRangeSequence) return;
-    state.customPeriod = customPeriodFromRangePayload(payload);
   }
   if (['overview', 'trends'].includes(state.prefs.view)) await ensureHistory({ force: true });
   render({ quiet: true });
@@ -3676,7 +3697,7 @@ function customPeriodFromRangePayload(payload) {
 // label could answer with two days of data (and echo wrong `startDate`/`endDate`
 // back). The instants stay in the request so the event-ledger fallback can filter
 // by the caller's real window instead of the server's.
-async function requestUsageRange({ from, to, startDate, endDate, startHour, endHour }) {
+async function requestUsageRange({ from, to, startDate, endDate, startHour, endHour }, signal) {
   const instants = coerceRangeInstants({ from, to });
   if (!instants) throw new Error(tr('range.invalid'));
   const { from: fromInstant, to: toInstant } = instants;
@@ -3690,7 +3711,7 @@ async function requestUsageRange({ from, to, startDate, endDate, startHour, endH
     query.set('startHour', String(startHour));
     query.set('endHour', String(endHour));
   }
-  return fetchJson(`/api/usage/range?${query.toString()}`, { secret: state.secret });
+  return fetchJson(`/api/usage/range?${query.toString()}`, { secret: state.secret, signal });
 }
 
 async function applyCustomRange() {
@@ -3723,6 +3744,7 @@ async function applyCustomRange() {
       endHour: to.getHours()
     });
     if (attempt !== rangeSubmission || fromValue !== els.rangeFrom.value || toValue !== els.rangeTo.value) return;
+    cancelPresetRange();
     state.customRange = {
       kind: 'custom', from: from.toISOString(), to: to.toISOString(),
       startDate: localDayKey(from), endDate: localDayKey(new Date(to.getTime() - 1)),
@@ -3741,6 +3763,7 @@ async function applyCustomRange() {
 }
 
 function clearCustomRange() {
+  cancelPresetRange();
   state.customRange = null;
   state.customPeriod = null;
   // A preset has no snapshot period to fall back to, so clearing it lands on Day.
@@ -3754,6 +3777,16 @@ function clearCustomRange() {
 
 const PRESET_RANGE_RETRY_MS = 30_000;
 
+function cancelPresetRange() {
+  state.presetRangeSequence++;
+  state.presetController?.abort();
+  state.presetController = null;
+  state.presetRangeRequest = null;
+  state.presetRangeRequestKey = '';
+  state.presetRangeFailedKey = '';
+  state.presetRangeRetryAfter = 0;
+}
+
 function presetRangeKey(rangeWindow) {
   return `${rangeWindow.period}:${rangeWindow.startDate}:${rangeWindow.endDate}`;
 }
@@ -3766,7 +3799,8 @@ function presetRangeKey(rangeWindow) {
  * once `customRange` describes this window, nothing is pending.
  */
 function pendingPresetRangeWindow() {
-  if (!presetRangesEnabled()) return null;
+  if (!presetRangesEnabled() || state.customRange?.kind === 'custom'
+    || (state.presetController && !state.presetRangeRequestKey)) return null;
   const rangeWindow = presetRangeWindow(state.prefs.period, new Date(), fleetTimeZone());
   if (!rangeWindow) return null;
   if (presetRangeWindowMatches(rangeWindow, state.customRange)) return null;
@@ -3781,14 +3815,19 @@ function pendingPresetRangeWindow() {
  *
  * Deliberately not a poll: in local mode a range request runs tokscale, so it stays
  * a user action plus the snapshot-driven rollover check in pendingPresetRangeWindow().
- * A failure keeps the zeros rather than showing the previous window's numbers, and
+ * A failure exposes a retry state for this window, and
  * backs off before the next snapshot retries it — a background retry stays quiet,
  * because the toast belongs to the click that asked for the number.
  */
 function loadPresetRange(rangeWindow, { notify = false } = {}) {
+  cancelPresetRange();
+  const controller = new AbortController();
+  state.presetController = controller;
   const key = presetRangeKey(rangeWindow);
-  const sequence = ++state.presetRangeSequence;
+  const sequence = state.presetRangeSequence;
   state.presetRangeRequestKey = key;
+  const current = () => sequence === state.presetRangeSequence
+    && state.prefs.period === rangeWindow.period && state.customRange?.kind !== 'custom';
   const request = (async () => {
     try {
       const payload = await requestUsageRange({
@@ -3798,8 +3837,8 @@ function loadPresetRange(rangeWindow, { notify = false } = {}) {
         endDate: rangeWindow.endDate,
         startHour: 0,
         endHour: 23
-      });
-      if (sequence !== state.presetRangeSequence) return;
+      }, controller.signal);
+      if (!current()) return;
       state.customRange = {
         kind: rangeWindow.period,
         from: rangeWindow.from.toISOString(),
@@ -3810,7 +3849,7 @@ function loadPresetRange(rangeWindow, { notify = false } = {}) {
       state.customPeriod = customPeriodFromRangePayload(payload);
       state.presetRangeFailedKey = '';
     } catch (error) {
-      if (sequence !== state.presetRangeSequence) return;
+      if (!current()) return;
       if (error?.status === 401) showAuth(true);
       state.customRange = null;
       state.customPeriod = null;
@@ -3819,6 +3858,7 @@ function loadPresetRange(rangeWindow, { notify = false } = {}) {
       if (notify) showToast(tr('range.failed'));
     } finally {
       if (sequence === state.presetRangeSequence) {
+        state.presetController = null;
         state.presetRangeRequest = null;
         state.presetRangeRequestKey = '';
       }
@@ -3828,7 +3868,7 @@ function loadPresetRange(rangeWindow, { notify = false } = {}) {
   return request;
 }
 
-function switchView(viewId, { updateHistory = true, replace = false, tab = '', section = '' } = {}) {
+function switchView(viewId, { updateHistory = true, replace = false, tab = '', section = '', clearDetail = false } = {}) {
   const target = String(viewId || 'overview').trim().replace(/^\/+/, '');
   const legacy = LEGACY_ROUTE_ALIASES[`/${target}`];
   const validView = legacy?.view || normalizeViewId(target);
@@ -3846,10 +3886,16 @@ function switchView(viewId, { updateHistory = true, replace = false, tab = '', s
   state.modelCompareDrawerOpen = false;
   if (validView !== 'trends') state.trendsIsolatedSeries = '';
   if (validView !== 'settings') state.hubSecretDraft = '';
-  const changed = state.prefs.view !== validView
+  const resetDetail = clearDetail && validView === 'usage'
+    && Boolean(state.prefs.selectedModelId || state.prefs.selectedSessionId);
+  const changed = resetDetail || state.prefs.view !== validView
     || (validView === 'usage' && state.prefs.usageTab !== usageTab)
     || (validView === 'settings' && state.prefs.managementSection !== managementSection)
     || (validView === 'limits' && state.prefs.limitTab !== limitTab);
+  if (resetDetail) {
+    state.prefs.selectedModelId = '';
+    state.prefs.selectedSessionId = '';
+  }
   state.prefs.view = validView;
   if (validView === 'usage') state.prefs.usageTab = usageTab;
   if (validView === 'settings') {
@@ -3859,6 +3905,7 @@ function switchView(viewId, { updateHistory = true, replace = false, tab = '', s
   if (validView === 'limits') state.prefs.limitTab = limitTab;
   savePrefs({
     view: validView,
+    ...(resetDetail ? { selectedModelId: '', selectedSessionId: '' } : {}),
     usageTab: state.prefs.usageTab,
     managementTab: state.prefs.managementTab,
     managementSection: state.prefs.managementSection,
@@ -3878,6 +3925,7 @@ function switchView(viewId, { updateHistory = true, replace = false, tab = '', s
     // A newly selected destination starts at its heading. Background renders
     // still preserve the current scroll position in restoreRenderState.
     const scroller = document.querySelector('.main');
+    scrollRevision++;
     if (scroller) scroller.scrollTop = 0;
     animateNavigation(els.content);
   }
@@ -3942,7 +3990,7 @@ function selectRecord(tab, id) {
   const field = isModel ? 'selectedModelId' : 'selectedSessionId';
   const patch = id ? {
     selectedModelId: isModel ? id : '', selectedSessionId: isModel ? '' : id,
-    usageTab: tab, ...(isModel ? { analysisModel: '' } : {})
+    ...(isModel ? { analysisModel: '' } : {})
   } : { [field]: '' };
   Object.assign(state.prefs, patch);
   savePrefs(patch);
@@ -4104,7 +4152,7 @@ function isEditableSetting(name) {
 const workspace = createWorkspaceActions({
   state, savePrefs, render, animateDataUpdate, ensureHistory, switchView,
   deviceIdFromOptionValue, periodTabs, presetRangeWindow, fleetTimeZone,
-  loadPresetRange, openRange, syncUrlForView
+  loadPresetRange, cancelPresetRange, openRange, syncUrlForView
 });
 
 bindWorkspaceActions({
@@ -4368,8 +4416,7 @@ function bindEvents() {
     if (filterProject) {
       state.prefs.analysisProject = filterProject.dataset.filterProject || '';
       state.prefs.selectedModelId = '';
-      state.prefs.usageTab = 'projects';
-      savePrefs({ analysisProject: state.prefs.analysisProject, selectedModelId: '', usageTab: 'projects' });
+      savePrefs({ analysisProject: state.prefs.analysisProject, selectedModelId: '' });
       switchView('usage', { tab: 'projects' });
       return;
     }
@@ -4444,6 +4491,10 @@ function bindEvents() {
       const promptEvent = state.deferredInstall;
       state.deferredInstall = null;
       void promptEvent.prompt().then(() => promptEvent.userChoice).catch(() => {}).finally(() => refreshPwaUi());
+      return;
+    }
+    if (event.target.closest('[data-retry-range]')) {
+      workspace.selectPeriod(state.prefs.period);
       return;
     }
     const retryDashboard = event.target.closest('[data-retry-dashboard]');

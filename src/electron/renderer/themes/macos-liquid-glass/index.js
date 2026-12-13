@@ -2,14 +2,14 @@ import { installListNavigation } from '../../platform/listNavigation.js';
 import { installMacWorkspace, installMacSidebarFooter } from '../../platform/macos/workspace.js';
 import { installMacPanels } from '../../platform/macos/macosPanels.js';
 import { installMacPopups } from '../../platform/macos/macosPopups.js';
-import { installMacMotion } from '../../platform/macos/macosMotion.js';
+import { commitContent, revealSection } from '../../platform/macos/macosMotion.js';
 import { modelControls } from '../../platform/macos/controls.js';
 import { observeLiquidGlassSidebar } from './sidebar.js';
 
 const controls = {};
 export const presentation = {
   controls: { periods: model => { controls.periods = model; } },
-  filters: 'popover', rangeFocus: 'invoker', enterView: false, animateDisclosure: false,
+  commitContent, revealSection, filters: 'popover', rangeFocus: 'invoker', enterView: false, animateDisclosure: false,
   modelControls, searchIcon: true, suggestions: true, containCompareBar: true
 };
 
@@ -22,7 +22,7 @@ export function mount({ bridge, own }) {
   const report = observeLiquidGlassSidebar(bridge, own, showFilter, controls);
   const ready = report();
   own(bridge.onSettingsPush?.(() => { void report(); }));
-  installMacMotion();
+
   const afterRender = () => report(true);
   afterRender.ready = ready;
   afterRender.syncToolbar = () => report.syncToolbar(true);

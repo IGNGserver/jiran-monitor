@@ -3,7 +3,7 @@
 // Extracted from app.js so a view can be read and tested on its own. Renders from
 // the app's shared state; anything host-specific goes through transport/.
 
-import { panel, usageDetailPane, sectionHeading } from './sections.js';
+import { rangeStatus, panel, usageDetailPane, sectionHeading } from './sections.js';
 import {
   formatCost,
   formatCredits,
@@ -218,17 +218,17 @@ export function renderUsageSessions(period) {
   return `${rangeBanner}${countNotice}${error}${usageListControls('sessions', appState().prefs.sessionQuery, sort)}${panel(tr('usage.tabs.sessions'), `${loading}${renderUsageMetricRows(rows, { kind: 'session', showIcon: true, emptyKey: 'empty.sessions' })}${more}`)}${usageDetailPane(tr('usage.tabs.sessions'), detail)}`;
 }
 
-export function renderUsage() {
+export function renderUsage({ detailStatus = '' } = {}) {
   const period = activePeriod();
   const tab = ['tools', 'models', 'projects', 'sessions'].includes(appState().prefs.usageTab)
     ? appState().prefs.usageTab
     : 'tools';
-  const body = tab === 'tools'
+  const body = period.unresolved ? rangeStatus() : detailStatus || (tab === 'tools'
     ? renderTools()
     : tab === 'models'
       ? renderUsageModels(period)
       : tab === 'projects'
         ? renderUsageProjects(period)
-        : renderUsageSessions(period);
-  return `<header class="usage-header-bar">${renderUsageSubnav()}${renderAnalysisFilterTrigger()}</header>${renderAnalysisScopeBar({ compact: true, hideWhenIdle: true, showTrigger: false })}<section class="usage-tabpanel" id="usage-tabpanel" role="tabpanel" aria-labelledby="usage-tab-${tab}" tabindex="0">${renderHistoryScopeNotice()}${renderUsageMetricStrip(period)}${body}</section>`;
+        : renderUsageSessions(period));
+  return `<header class="usage-header-bar">${renderUsageSubnav()}${renderAnalysisFilterTrigger()}</header>${renderAnalysisScopeBar({ compact: true, hideWhenIdle: true, showTrigger: false })}<section class="usage-tabpanel" id="usage-tabpanel" role="tabpanel" aria-labelledby="usage-tab-${tab}" tabindex="0">${renderHistoryScopeNotice()}${period.unresolved ? '' : renderUsageMetricStrip(period)}${body}</section>`;
 }

@@ -73,6 +73,12 @@ function baseState(overrides = {}) {
 const toggleButtons = (html) => [...html.matchAll(/ghost-btn[^>]*data-account-mode="([a-z]+)"/g)].map(([, mode]) => mode);
 const has = (html, selector) => html.includes(selector);
 
+test('the account name placeholder preserves provider punctuation as text', () => {
+  const { renderAccounts } = loadAccounts();
+  globalThis.__accountState = baseState({ accountSelectedProvider: 'Lab "A" & B' });
+  assert.ok(has(renderAccounts(), 'placeholder="Lab &quot;A&quot; &amp; B-1"'));
+});
+
 test('adding codex renders only the browser sign-in wizard', () => {
   const { renderAccounts } = loadAccounts();
   globalThis.__accountState = baseState({ accountSelectedProvider: 'codex' });
