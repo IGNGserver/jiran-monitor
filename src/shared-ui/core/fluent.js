@@ -165,8 +165,7 @@ function motionEasing(token, fallback) {
 
 function enter(element, kind = 'fade', delay = 0) {
   if (!element || reduceMotion() || typeof element.animate !== 'function') return;
-  const surface = document.documentElement?.dataset?.windowSurface;
-  const offset = surface === 'mica' ? 18 : surface === 'acrylic' ? 20 : 6;
+  const offset = document.documentElement?.dataset?.windowSurface === 'acrylic' ? 20 : 6;
   const frames = kind === 'fade'
     ? [{ opacity: 0 }, { opacity: 1 }]
     : [{ opacity: 0, transform: `translateY(${offset}px)` }, { opacity: 1, transform: 'translateY(0)' }];
@@ -318,12 +317,20 @@ export function finishFluentRender(root, view) {
     && (changedView || !animatedChartViews.has(view));
   // The Usage tab indicator is fixed to a CSS anchor. Translating its
   // ancestor changes the fixed containing block for the life of the animation.
+  const micaSurface = document.documentElement?.dataset?.windowSurface === 'mica';
   if (changedView) {
     navigationAnimation?.cancel();
-    // On Usage, animate the tab panel beneath the sticky header bar so floating
-    // native chrome stays stationary while the content transitions cleanly.
-    const target = view === 'usage' ? root.querySelector('.usage-tabpanel') || root : root;
-    navigationAnimation = enter(target, 'enter');
+    navigationAnimation = null;
+    if (micaSurface) {
+      root.dispatchEvent(new CustomEvent('mica-view-enter', {
+        detail: { view, initial: !lastView }
+      }));
+    } else {
+      // On Usage, animate the tab panel beneath the sticky header bar so floating
+      // native chrome stays stationary while the content transitions cleanly.
+      const target = view === 'usage' ? root.querySelector('.usage-tabpanel') || root : root;
+      navigationAnimation = enter(target, 'enter');
+    }
   }
   // A data update no longer replays an entrance. `render()` is already
   // write-gated on identical HTML, so by the time we get here the user did see a
@@ -380,6 +387,8 @@ export function setupFluentInteractions() {
   });
   document.addEventListener('toggle', (event) => {
     if (event.target.tagName !== 'DETAILS' || !event.target.open) return;
+    // Windows 11 Mica owns its smooth height+opacity details transition in mica.js.
+    if (document.documentElement?.dataset?.windowSurface === 'mica') return;
     // A detail reopened by the render snapshot already had its content painted;
     // animating it again is the "my expand was undone and redone" flash. The
     // marker is set by `restoreRenderState` for exactly this open.

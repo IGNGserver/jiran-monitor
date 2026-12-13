@@ -26,7 +26,7 @@ function rules(text) {
 test('material modes blur only transient overlays', () => {
   const blurring = rules(css).filter((rule) => /backdrop-filter\s*:(?!\s*none)/.test(rule.body));
   assert.ok(blurring.length > 0, 'the overlay blur is still present');
-  const transientPattern = /(\.(drawer-panel|popover-card|usage-detail-pane|row-action-popover|chart-tip|mica-tooltip|acrylic-tooltip|model-compare-bar|inline-prompt|auth-card)|\.analysis-filter-panel:not\(\.hidden\)|fluent-listbox\[popover\](:popover-open)?|\.sidebar\.(mica|acrylic)-expanded|\.app\.nav-open \.sidebar)$/;
+  const transientPattern = /(\.(drawer-panel|popover-card|usage-detail-pane|row-action-popover|chart-tip|mica-tooltip|acrylic-tooltip|toast|model-compare-bar|inline-prompt|auth-card)|\.analysis-filter-panel:not\(\.hidden\)|\.mica-sync-flyout\[popover\]|#analysis-filter-panel\[popover\]|fluent-listbox\[popover\](:popover-open)?|\.sidebar\.(mica|acrylic)-expanded|\.app\.nav-open \.sidebar)$/;
   for (const rule of blurring) {
     const selectors = rule.selector.split(/,(?![^(]*\))/).map((part) => part.trim());
     for (const selector of selectors) {
@@ -67,7 +67,17 @@ test('Mica follows official WinUI 3 two-layer material hierarchy and solid fallb
   assert.match(mica, /--win-control-border-top:/);
   assert.match(mica, /--win-control-border-bottom:/);
   assert.match(mica, /--win-titlebar-height:\s*32px/);
+  assert.match(mica, /--win-accent-palette-dark1/);
+  assert.match(mica, /--win-accent-palette-light2/);
+  assert.match(mica, /--win-curve-enter:\s*cubic-bezier\(0\.05,\s*0\.95,\s*0\.15,\s*1\)/);
+  assert.match(mica, /--win-curve-exit:\s*cubic-bezier\(0\.7,\s*0,\s*1,\s*0\.5\)/);
+  assert.match(mica, /\.mica-sync-flyout\[popover\]/);
+  assert.match(mica, /#analysis-filter-panel\[popover\]/);
+  assert.match(mica, /tm-tablist fluent-tab\.active::after/);
+  assert.match(mica, /scrollbar-gutter:\s*stable/);
   assert.doesNotMatch(mica, /scrollbar-width:\s*thin/);
+  assert.doesNotMatch(mica, /font-weight:\s*500\b/, 'Windows Segoe UI Variable / YaHei UI avoid synthetic 500 weight');
+  assert.doesNotMatch(mica, /cubic-bezier\(0,\s*0,\s*0,\s*1\)/, 'Mica uses organic Win11 exponential curves instead of abrupt 0,0,0,1');
 
   const sidebarRule = rules(mica).find((entry) => entry.selector === `body[data-window-surface="${surface}"] .sidebar`);
   assert.ok(sidebarRule, 'mica .sidebar rule exists');
@@ -213,7 +223,8 @@ test('Mica behavior and motion only load for the resolved Windows Mica surface',
   const renderer = path.join(__dirname, '../../src/electron/renderer');
   const boot = fs.readFileSync(path.join(renderer, 'boot.js'), 'utf8');
   assert.match(boot, /if \(design === 'windows' && surface === 'mica'\) \{[^;]+import\('\.\/windows\/mica\.js'\)/);
-  assert.ok(boot.indexOf('installMicaWorkspace();') < boot.indexOf("await import('../../shared-ui/app.js')"));
+  assert.ok(boot.indexOf('installMicaWorkspace(bridge);') < boot.indexOf("await import('../../shared-ui/app.js')"));
+  assert.match(boot, /--win-accent-palette-/);
   const mica = fs.readFileSync(path.join(renderer, 'windows/mica.css'), 'utf8');
   assert.match(mica, /@media \(860px < width < 1008px\)/);
   assert.match(mica, /@media \(prefers-reduced-motion: no-preference\)/);
