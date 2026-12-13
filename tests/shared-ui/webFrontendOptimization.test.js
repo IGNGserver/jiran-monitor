@@ -337,8 +337,8 @@ test('overview hides idle filter bar, places activeDaysWindow in sparkline heade
   assert.match(html, /limits\.attentionSummary/);
 });
 
-test('on Mac the Usage and Trends filter buttons toggle the same persistent popover through their native invoker', () => {
-  const { state } = setupContext();
+test('on Mac and Windows Mica the Usage and Trends filter buttons toggle the same persistent popover through their native invoker', () => {
+  const { state, period } = setupContext();
   state.anchoredFilters = true;
   for (const view of ['usage', 'trends']) {
     state.prefs.view = view;
@@ -347,6 +347,16 @@ test('on Mac the Usage and Trends filter buttons toggle the same persistent popo
   }
   state.prefs.view = 'overview';
   assert.equal(renderAnalysisScopeBar({ hideWhenIdle: true, showTrigger: false }), '');
+
+  state.anchoredFilters = false;
+  state.micaWorkspace = true;
+  for (const view of ['usage', 'trends']) {
+    state.prefs.view = view;
+    assert.match(renderAnalysisFilterTrigger(), /<button[^>]*popovertarget="analysis-filter-panel"/);
+    assert.match(renderAnalysisScopeBar({ hideWhenIdle: true, showTrigger: false }), /id="analysis-filter-panel"[^>]*popover="auto" role="dialog"/);
+  }
+  // Mica keeps its own model workspace toolbar rather than Mac-only suggestion shortcuts.
+  assert.doesNotMatch(renderModelWorkspace(period), /data-model-suggestion/);
 });
 
 test('usage view merges tabs + filter trigger, shows Cost as 2nd KPI, and session detail avoids recursive open button', () => {

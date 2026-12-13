@@ -26,7 +26,7 @@ function rules(text) {
 test('material modes blur only transient overlays', () => {
   const blurring = rules(css).filter((rule) => /backdrop-filter\s*:(?!\s*none)/.test(rule.body));
   assert.ok(blurring.length > 0, 'the overlay blur is still present');
-  const transientPattern = /(\.(drawer-panel|popover-card|usage-detail-pane|row-action-popover|chart-tip|mica-tooltip)|fluent-listbox\[popover\](:popover-open)?|\.sidebar\.(mica|acrylic)-expanded|\.app\.nav-open \.sidebar)$/;
+  const transientPattern = /(\.(drawer-panel|popover-card|usage-detail-pane|row-action-popover|chart-tip|mica-tooltip|acrylic-tooltip|toast|model-compare-bar|inline-prompt|auth-card)|\.analysis-filter-panel:not\(\.hidden\)|\.mica-sync-flyout\[popover\]|#analysis-filter-panel\[popover\]|fluent-listbox\[popover\](:popover-open)?|\.sidebar\.(mica|acrylic)-expanded|\.app\.nav-open \.sidebar)$/;
   for (const rule of blurring) {
     const selectors = rule.selector.split(/,(?![^(]*\))/).map((part) => part.trim());
     for (const selector of selectors) {
@@ -37,16 +37,26 @@ test('material modes blur only transient overlays', () => {
 
 test('Acrylic uses full-height Win10 split shell, unified tokens, 2px controls and no Win11/Liquid leaks', () => {
   const acrylic = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/windows/acrylic.css'), 'utf8');
+  const boot = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/boot.js'), 'utf8');
   assert.match(acrylic, /& \.app \{\s*background: color-mix/);
   assert.match(acrylic, /& \.sidebar \{[^}]*background: transparent/);
   assert.match(acrylic, /& \.main \{[^}]*height: 100%[^}]*background: var\(--bg\)/);
   assert.match(acrylic, /& \.desktop-window-strip \{[^}]*height: 32px/);
   assert.match(acrylic, /--win10-control-radius:\s*2px/);
   assert.match(acrylic, /--colorBrandBackground:\s*var\(--accent-fill\)/);
+  assert.match(acrylic, /& \.nav-btn\.active::before \{[^}]*width:\s*4px;[^}]*height:\s*24px;[^}]*border-radius:\s*0/);
+  assert.match(acrylic, /& fluent-dropdown \{[^}]*border:\s*2px solid var\(--win10-control-border\)[\s\S]*--strokeWidthThin:\s*0px[\s\S]*--colorCompoundBrandStroke:\s*transparent/);
+  assert.match(acrylic, /& fluent-option \{[^}]*--colorNeutralBackground1:\s*transparent[\s\S]*background-color:\s*transparent/);
+  assert.match(acrylic, /& fluent-option:is\(:state\(selected\)/);
+  assert.match(acrylic, /& \.acrylic-sync-body \{[^}]*grid-template-rows:\s*0fr/);
+  assert.match(acrylic, /& \.desktop-sync-status\.acrylic-sync-open \.acrylic-sync-body \{[^}]*grid-template-rows:\s*1fr/);
+  assert.match(acrylic, /& \.range-calendar \{/);
   assert.match(acrylic, /data-window-inactive[\s\S]*?data-window-solid[^}]*background: var\(--acrylic-solid\)/);
   assert.match(acrylic, /forced-colors: active/);
   assert.doesNotMatch(acrylic, /font-weight:\s*500\b/, 'Win10 Segoe UI / YaHei UI have no 500 weight');
   assert.doesNotMatch(acrylic, /checked-indicator/, 'Win10 ToggleSwitch stays flat without specular glass gradients');
+  assert.match(boot, /if \(design === 'windows' && surface === 'acrylic'\) \{[\s\S]*import\('\.\/windows\/acrylic\.js'\)[\s\S]*import\('\.\/rangeCalendar\.js'\)/);
+  assert.ok(boot.indexOf('installAcrylicMotion({ installRangeCalendar });') < boot.indexOf("await import('../../shared-ui/app.js')"));
 });
 
 test('Mica follows official WinUI 3 two-layer material hierarchy and solid fallback', () => {
@@ -57,7 +67,17 @@ test('Mica follows official WinUI 3 two-layer material hierarchy and solid fallb
   assert.match(mica, /--win-control-border-top:/);
   assert.match(mica, /--win-control-border-bottom:/);
   assert.match(mica, /--win-titlebar-height:\s*32px/);
+  assert.match(mica, /--win-accent-palette-dark1/);
+  assert.match(mica, /--win-accent-palette-light2/);
+  assert.match(mica, /--win-curve-enter:\s*cubic-bezier\(0\.05,\s*0\.95,\s*0\.15,\s*1\)/);
+  assert.match(mica, /--win-curve-exit:\s*cubic-bezier\(0\.7,\s*0,\s*1,\s*0\.5\)/);
+  assert.match(mica, /\.mica-sync-flyout\[popover\]/);
+  assert.match(mica, /#analysis-filter-panel\[popover\]/);
+  assert.match(mica, /tm-tablist fluent-tab\.active::after/);
+  assert.match(mica, /scrollbar-gutter:\s*stable/);
   assert.doesNotMatch(mica, /scrollbar-width:\s*thin/);
+  assert.doesNotMatch(mica, /font-weight:\s*500\b/, 'Windows Segoe UI Variable / YaHei UI avoid synthetic 500 weight');
+  assert.doesNotMatch(mica, /cubic-bezier\(0,\s*0,\s*0,\s*1\)/, 'Mica uses organic Win11 exponential curves instead of abrupt 0,0,0,1');
 
   const sidebarRule = rules(mica).find((entry) => entry.selector === `body[data-window-surface="${surface}"] .sidebar`);
   assert.ok(sidebarRule, 'mica .sidebar rule exists');
@@ -102,11 +122,19 @@ test('macOS separates classic Vibrancy (macOS 15) and Liquid Glass (macOS 26/27)
   assert.match(mac, /fluent-switch::part\(checked-indicator\)\s*\{[^}]*radial-gradient/);
   assert.match(html, /id="streamStatusText"\s+data-i18n="status\.offline"/);
 
-  // vibrancy.css owns complete macOS 15 Sequoia proportions & classic rounded controls.
+  // vibrancy.css owns complete macOS 15 Sequoia proportions, classic segmented
+  // dividers, borderless toolbar icon buttons, frosted secondary Settings rail,
+  // and Sequoia DOM overlay styling without Liquid Glass droplet morphs.
   assert.match(vibrancy, /--mac-control:\s*28px/);
   assert.match(vibrancy, /--mac-control-form:\s*24px/);
   assert.match(vibrancy, /--mac-card:\s*10px/);
   assert.match(vibrancy, /--mac-seg-radius:\s*7px/);
+  assert.match(vibrancy, /--mac-glint:\s*none/);
+  assert.match(vibrancy, /--classic-selection:\s*oklch\(from var\(--mac-system-accent\)/);
+  assert.match(vibrancy, /:not\(:first-child\)::after\s*\{[^}]*width:\s*1px;[^}]*height:\s*12px/);
+  assert.match(vibrancy, /:is\(#customRangeBtn, #refreshBtn\)\s*\{[^}]*border:\s*0;[\s\S]*background:\s*transparent/);
+  assert.match(vibrancy, /\.mac-workspace:has\(\.settings-layout\)[\s\S]*\.settings-section-nav/);
+  assert.match(vibrancy, /#rangePopover \.popover-card,[\s\S]*#analysis-filter-panel\[popover\]\s*\{[^}]*border-radius:\s*10px/);
   assert.match(vibrancy, /\[data-window-surface="vibrancy"\] \.app \.sidebar\s*\{[^}]*margin:\s*0;[\s\S]*background:\s*color-mix/);
   assert.doesNotMatch(vibrancy, /data-native-glass-|data-macos-gen/);
 
@@ -153,6 +181,7 @@ test('Mac tabs use measured tracks and sidebar links have a full-width text sele
 test('macOS toolbar limits floating AppKit views to Liquid Glass chrome, coalesces reports, and isolates Vibrancy', () => {
   const renderer = path.join(__dirname, '../../src/electron/renderer');
   const toolbar = fs.readFileSync(path.join(renderer, 'macosToolbar.js'), 'utf8');
+  const panels = fs.readFileSync(path.join(renderer, 'macosPanels.js'), 'utf8');
   const motion = fs.readFileSync(path.join(renderer, 'macosMotion.js'), 'utf8');
   const boot = fs.readFileSync(path.join(renderer, 'boot.js'), 'utf8');
   assert.match(toolbar, /if \(!visible\(control, slot === 'compare'\)\) continue/);
@@ -168,7 +197,12 @@ test('macOS toolbar limits floating AppKit views to Liquid Glass chrome, coalesc
   assert.match(motion, /prefers-reduced-motion: reduce/);
   assert.doesNotMatch(motion, /translateY|pseudoElement/);
   assert.match(motion, /settings-section-change/);
+  assert.match(motion, /windowSurface === 'vibrancy'/);
+  assert.match(panels, /\{ nativeOverlays = true \}/);
   assert.match(boot, /urlParams\.get\('macosGen'\)/);
+  assert.match(boot, /const nativeOverlays = surface === 'liquid-glass' \|\| \(surface === 'vibrancy' && !macosGen\)/);
+  assert.match(boot, /installMacPanels\(bridge, \{ nativeOverlays \}\)/);
+  assert.match(boot, /if \(nativeOverlays\) installMacPopups\(bridge\)/);
   assert.match(boot, /installMacSidebarFooter\(\)/);
   assert.match(boot, /if \(surface === 'liquid-glass'\)\s*\{[\s\S]*observeLiquidGlassSidebar\(installGlassToolbar\)/);
   assert.match(boot, /installMacMotion\(\)/);
@@ -191,7 +225,8 @@ test('Mica behavior and motion only load for the resolved Windows Mica surface',
   const renderer = path.join(__dirname, '../../src/electron/renderer');
   const boot = fs.readFileSync(path.join(renderer, 'boot.js'), 'utf8');
   assert.match(boot, /if \(design === 'windows' && surface === 'mica'\) \{[^;]+import\('\.\/windows\/mica\.js'\)/);
-  assert.ok(boot.indexOf('installMicaWorkspace();') < boot.indexOf("await import('../../shared-ui/app.js')"));
+  assert.ok(boot.indexOf('installMicaWorkspace(bridge);') < boot.indexOf("await import('../../shared-ui/app.js')"));
+  assert.match(boot, /--win-accent-palette-/);
   const mica = fs.readFileSync(path.join(renderer, 'windows/mica.css'), 'utf8');
   assert.match(mica, /@media \(860px < width < 1008px\)/);
   assert.match(mica, /@media \(prefers-reduced-motion: no-preference\)/);

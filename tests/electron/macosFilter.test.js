@@ -108,11 +108,12 @@ test('native selections keep duplicate labels distinct, update live and route sa
   remove.action();
   assert.deepEqual(closed, [['apply', { index: 1 }], ['delete', { index: 0 }]]);
 
-  // Vibrancy mode suppresses NSBezelStyleGlass even when running on macOS 26+.
+  // Vibrancy mode suppresses NSBezelStyleGlass and uses Regular controlSize.
   controls.length = 0;
   show({}, {}, { ...request(), liquidGlass: false }, () => {});
   for (const { control } of controls.slice(0, 3)) {
     assert.equal(control['setBezelStyle:'], 1);
+    assert.equal(control['setControlSize:'], 0);
     assert.equal(control['setBorderShape:'], undefined);
   }
 });

@@ -691,7 +691,12 @@ function renderDesktopSyncStatus() {
         ? tr('settings.sync.healthState.unknown')
         : tr('settings.sync.healthState.ok');
     const primary = els.streamStatusText?.textContent?.trim() || '';
-    els.streamStatusDetail.textContent = detail === primary ? '' : detail;
+    const redundant = Boolean(detail && primary && (
+      detail === primary
+      || primary.toLocaleLowerCase().includes(detail.toLocaleLowerCase())
+      || (sourceState === 'offline' && els.streamStatus?.dataset?.state === 'offline')
+    ));
+    els.streamStatusDetail.textContent = redundant ? '' : detail;
   }
   renderDesktopConnectionError();
 }
@@ -1122,7 +1127,7 @@ function renderChrome() {
   const scopeMeta = [periodLabel, deviceScope, dataAsOf].filter(Boolean).join(' · ');
   const desc = String(viewDescription() || '').replace(/[。.]+$/u, '');
   const kicker = viewKicker();
-  if (els.desktopScopeMeta) els.desktopScopeMeta.textContent = scopeMeta;
+  if (els.desktopScopeMeta) els.desktopScopeMeta.textContent = scoped ? scopeMeta : '';
   els.pageMeta.textContent = [scoped ? '' : kicker, desc, scopeMeta].filter(Boolean).join(' · ');
   if (els.deviceFilter) {
     const current = state.prefs.deviceFilter || '';

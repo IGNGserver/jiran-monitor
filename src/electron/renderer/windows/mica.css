@@ -1,6 +1,7 @@
 /* Windows 11 Mica — aligned with official WinUI 3 (Common_themeresources_any.xaml)
- * layering, color ramps, directional ControlElevationBorderBrush strokes,
- * Segoe UI Variable optical typography, and transient In-App Acrylic flyouts.
+ * layering, real Win32 AccentPalette color ramps, directional ControlElevationBorderBrush
+ * strokes, Segoe UI Variable optical typography, unified SelectorBar navigation,
+ * fluid Win11 motion physics, and transient In-App Acrylic flyouts.
  * DWM owns the wallpaper sampling, 1px native border, 8px window corners, and
  * inactive solid fallback; CSS never applies backdrop-filter to persistent layers. */
 
@@ -21,6 +22,11 @@ body[data-window-surface="mica"] {
   --borderRadiusXLarge: 8px;
   --radius: 8px;
   --radius-sm: 4px;
+
+  /* --- Win11 Motion Curves (shared defaults, refined under reduced-motion query) --- */
+  --win-curve-enter: cubic-bezier(0.05, 0.95, 0.15, 1);
+  --win-curve-exit: cubic-bezier(0.7, 0, 1, 0.5);
+  --win-curve-spring: linear(0, 0.42 15%, 0.84 36%, 0.98 58%, 1.01 78%, 1 100%);
 
   /* --- WinUI 3 Solid & Layering Fills --- */
   --win-solid-base: light-dark(#f3f3f3, #202020);
@@ -58,7 +64,11 @@ body[data-window-surface="mica"] {
   );
   --win-strong-stroke: light-dark(rgba(0, 0, 0, 0.4458), rgba(255, 255, 255, 0.5442));
   --win-divider: light-dark(rgba(0, 0, 0, 0.0578), rgba(255, 255, 255, 0.0837));
-  --win-flyout-stroke: light-dark(rgba(0, 0, 0, 0.0578), rgba(0, 0, 0, 0.20));
+  --win-flyout-stroke: light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.085));
+  --win-flyout-rim: light-dark(
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.075)
+  );
 
   /* --- WinUI 3 Text Ramp (alpha-blended to harmonize with Mica tint) --- */
   --win-text-primary: light-dark(rgba(0, 0, 0, 0.8956), #ffffff);
@@ -72,24 +82,24 @@ body[data-window-surface="mica"] {
   --win-focus-outer: light-dark(rgba(0, 0, 0, 0.8956), #ffffff);
   --win-focus-inner: light-dark(rgba(255, 255, 255, 0.70), rgba(0, 0, 0, 0.70));
   --win-shadow-tooltip: light-dark(0 2px 4px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.24));
-  --win-shadow-flyout: light-dark(0 8px 16px rgba(0, 0, 0, 0.14), 0 8px 16px rgba(0, 0, 0, 0.26));
+  --win-shadow-flyout: light-dark(0 8px 16px rgba(0, 0, 0, 0.14), 0 8px 16px rgba(0, 0, 0, 0.28));
   --win-shadow-dialog: light-dark(0 32px 64px rgba(0, 0, 0, 0.1876), 0 32px 64px rgba(0, 0, 0, 0.37));
 
-  /* --- System Accent Ramp (tracks Windows personalization, AA-bounded) --- */
+  /* --- System Accent Ramp (uses real Win32 AccentPalette with AA-bounded oklch fallback) --- */
   --mica-source: var(--system-accent, #0067c0);
   --win-accent-default: light-dark(
-    oklch(from var(--mica-source) clamp(.39, l, .48) min(c, .18) h),
-    oklch(from var(--mica-source) clamp(.74, l, .82) min(c, .14) h)
+    var(--win-accent-palette-dark1, oklch(from var(--mica-source) clamp(.39, l, .48) min(c, .18) h)),
+    var(--win-accent-palette-light2, oklch(from var(--mica-source) clamp(.74, l, .82) min(c, .14) h))
   );
   --win-accent-hover: color-mix(in srgb, var(--win-accent-default) 90%, transparent);
   --win-accent-pressed: color-mix(in srgb, var(--win-accent-default) 80%, transparent);
   --win-accent-text: light-dark(
-    oklch(from var(--mica-source) clamp(.34, l, .44) min(c, .18) h),
-    oklch(from var(--mica-source) clamp(.78, l, .86) min(c, .13) h)
+    var(--win-accent-palette-dark2, oklch(from var(--mica-source) clamp(.34, l, .44) min(c, .18) h)),
+    var(--win-accent-palette-light3, oklch(from var(--mica-source) clamp(.78, l, .86) min(c, .13) h))
   );
   --win-accent-text-hover: light-dark(
-    oklch(from var(--mica-source) clamp(.28, l, .38) min(c, .18) h),
-    oklch(from var(--mica-source) clamp(.84, l, .90) min(c, .12) h)
+    var(--win-accent-palette-dark3, oklch(from var(--mica-source) clamp(.28, l, .38) min(c, .18) h)),
+    var(--win-accent-palette-light3, oklch(from var(--mica-source) clamp(.84, l, .90) min(c, .12) h))
   );
   --win-accent-text-pressed: color-mix(in srgb, var(--win-accent-text) 78%, transparent);
 
@@ -161,6 +171,7 @@ body[data-window-surface="mica"] {
   --colorBrandBackgroundHover: var(--win-accent-hover);
   --colorBrandBackgroundPressed: var(--win-accent-pressed);
   --colorBrandBackground2: var(--accent-soft);
+  --colorBrandBackground2Hover: color-mix(in srgb, var(--win-accent-default) 18%, transparent);
   --colorBrandStroke1: var(--win-accent-default);
   --colorCompoundBrandBackground: var(--win-accent-default);
   --colorCompoundBrandBackgroundHover: var(--win-accent-hover);
@@ -181,15 +192,15 @@ body[data-window-surface="mica"] {
   text-rendering: auto;
 }
 
-/* --- WinUI 3 Overlay-style Scrollbars (no legacy Win32 arrow rail) --- */
+/* --- WinUI 3 Slim Overlay-Style Scrollbars (stable gutter, zero layout shift) --- */
 body[data-window-surface="mica"],
 body[data-window-surface="mica"] * {
   scrollbar-width: auto;
 }
 
 body[data-window-surface="mica"] ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
   background: transparent;
 }
 
@@ -204,25 +215,25 @@ body[data-window-surface="mica"] ::-webkit-scrollbar-track {
 }
 
 body[data-window-surface="mica"] ::-webkit-scrollbar-thumb {
-  background-color: light-dark(rgba(0, 0, 0, 0.22), rgba(255, 255, 255, 0.24));
+  background-color: light-dark(rgba(0, 0, 0, 0.20), rgba(255, 255, 255, 0.22));
   border-radius: 999px;
-  border: 3px solid transparent;
+  border: 2px solid transparent;
   background-clip: content-box;
   min-height: 32px;
 }
 
 body[data-window-surface="mica"] :hover::-webkit-scrollbar-thumb {
-  background-color: light-dark(rgba(0, 0, 0, 0.42), rgba(255, 255, 255, 0.48));
+  background-color: light-dark(rgba(0, 0, 0, 0.42), rgba(255, 255, 255, 0.46));
 }
 
 body[data-window-surface="mica"] ::-webkit-scrollbar-thumb:hover {
-  border-width: 2px;
-  background-color: light-dark(rgba(0, 0, 0, 0.54), rgba(255, 255, 255, 0.60));
+  border-width: 1px;
+  background-color: light-dark(rgba(0, 0, 0, 0.56), rgba(255, 255, 255, 0.62));
 }
 
 body[data-window-surface="mica"] ::-webkit-scrollbar-thumb:active {
-  border-width: 2px;
-  background-color: light-dark(rgba(0, 0, 0, 0.62), rgba(255, 255, 255, 0.72));
+  border-width: 1px;
+  background-color: light-dark(rgba(0, 0, 0, 0.64), rgba(255, 255, 255, 0.74));
 }
 
 /* --- Fluent 20px SVG Icons (Regular & Filled) --- */
@@ -232,6 +243,10 @@ body[data-window-surface="mica"] .mica-fluent-icon {
   width: 16px;
   height: 16px;
   flex: 0 0 16px;
+}
+
+body[data-window-surface="mica"] .mica-chevron-up {
+  transform: rotate(180deg);
 }
 
 body[data-window-surface="mica"] .nav-ico {
@@ -297,12 +312,25 @@ body[data-window-surface="mica"][data-window-inactive] .desktop-window-icon {
   opacity: 0.42;
 }
 
+body[data-window-surface="mica"][data-window-inactive] .nav-btn.active::before {
+  opacity: 0.45;
+}
+
+body[data-window-surface="mica"][data-window-inactive] .nav-btn.active .nav-ico {
+  color: var(--win-text-secondary);
+}
+
 /* --- Two-Layer Mica Shell: Transparent NavigationView + LayerFillColorDefault Content --- */
+body[data-window-surface="mica"] .app {
+  transition: grid-template-columns 200ms var(--win-curve-enter);
+}
+
 body[data-window-surface="mica"] .sidebar {
   background: transparent;
   padding: calc(var(--win-titlebar-height) + 6px + var(--safe-top)) 4px 8px;
   gap: 4px;
-  transition: width var(--durationFast) var(--curveDecelerateMid);
+  overflow-x: hidden;
+  transition: width 200ms var(--win-curve-enter), box-shadow 180ms var(--win-curve-enter);
 }
 
 body[data-window-surface="mica"] .main {
@@ -315,7 +343,11 @@ body[data-window-surface="mica"] .main {
   border-bottom: 0;
   border-top-left-radius: 8px;
   padding: 24px clamp(24px, 3vw, 44px) 36px;
-  scrollbar-gutter: auto;
+  scrollbar-gutter: stable;
+}
+
+body[data-window-surface="mica"][data-window-maximized] .main {
+  border-top-left-radius: 6px;
 }
 
 body[data-window-surface="mica"] .mica-menu {
@@ -331,7 +363,7 @@ body[data-window-surface="mica"] .mica-menu {
 }
 
 body[data-window-surface="mica"] .nav {
-  gap: 10px;
+  gap: 8px;
   padding-inline: 0;
 }
 
@@ -346,7 +378,12 @@ body[data-window-surface="mica"] .nav-group-label {
   font-weight: 600;
   color: var(--win-text-tertiary);
   padding: 8px 12px 4px;
+  max-height: 28px;
+  opacity: 1;
+  overflow: hidden;
+  white-space: nowrap;
   letter-spacing: 0;
+  transition: max-height 180ms var(--win-curve-enter), opacity 130ms linear, padding 180ms var(--win-curve-enter);
 }
 
 body[data-window-surface="mica"] .nav-btn {
@@ -356,6 +393,9 @@ body[data-window-surface="mica"] .nav-btn {
   border-radius: 4px;
   color: var(--win-text-primary);
   font-weight: 400;
+  overflow: hidden;
+  white-space: nowrap;
+  transition: background-color var(--durationFaster) linear, color var(--durationFaster) linear;
 }
 
 body[data-window-surface="mica"] .nav-btn:hover {
@@ -386,6 +426,7 @@ body[data-window-surface="mica"] .nav-btn.active::before {
   width: 3px;
   border-radius: 2px;
   background: var(--win-indicator);
+  transition: opacity 150ms linear;
 }
 
 body[data-window-surface="mica"] .nav-btn.active .nav-ico {
@@ -402,7 +443,7 @@ body[data-window-surface="mica"] .nav-group:has([data-view="settings"]) .nav-gro
   display: none;
 }
 
-/* --- Sidebar Footer: Clean Fluent Sync Expander (zero browser <details> triangle) --- */
+/* --- Sidebar Footer: WinUI 3 In-App Acrylic Sync Flyout (zero layout shift on nav) --- */
 body[data-window-surface="mica"] .sidebar-foot {
   border-top: 1px solid var(--win-divider);
   margin: 0;
@@ -413,12 +454,15 @@ body[data-window-surface="mica"] .sidebar-foot {
 body[data-window-surface="mica"] .stream-status {
   min-height: 36px;
   padding: 6px 12px;
+  gap: 12px;
   border-radius: 4px;
   background: transparent;
   font-family: var(--win-font-small);
   font-size: 12px;
   line-height: 16px;
   color: var(--win-text-secondary);
+  overflow: hidden;
+  white-space: nowrap;
 }
 
 body[data-window-surface="mica"] .stream-status[data-state="live"] {
@@ -428,6 +472,7 @@ body[data-window-surface="mica"] .stream-status[data-state="live"] {
 body[data-window-surface="mica"] .stream-status .stream-dot {
   box-shadow: none;
   flex: none;
+  margin-inline: 4px;
 }
 
 body[data-window-surface="mica"] .stream-status-detail {
@@ -447,7 +492,7 @@ body[data-window-surface="mica"] .desktop-sync-status {
 body[data-window-surface="mica"] .mica-sync-toggle {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
   min-height: 36px;
   padding: 6px 12px;
@@ -461,9 +506,13 @@ body[data-window-surface="mica"] .mica-sync-toggle {
   font-weight: 400;
   text-align: left;
   cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  transition: background-color var(--durationFaster) linear, color var(--durationFaster) linear;
 }
 
-body[data-window-surface="mica"] .mica-sync-toggle:hover {
+body[data-window-surface="mica"] .mica-sync-toggle:hover,
+body[data-window-surface="mica"] .desktop-sync-status.mica-sync-open .mica-sync-toggle {
   background: var(--win-subtle-hover);
   color: var(--win-text-primary);
 }
@@ -476,6 +525,8 @@ body[data-window-surface="mica"] .mica-sync-toggle:active {
 body[data-window-surface="mica"] .mica-sync-ico {
   display: inline-grid;
   place-items: center;
+  width: 16px;
+  height: 16px;
   flex: none;
   color: currentColor;
 }
@@ -502,7 +553,8 @@ body[data-window-surface="mica"] .mica-sync-chevron {
   place-items: center;
   flex: none;
   color: var(--win-text-secondary);
-  transition: transform var(--durationFast) var(--curveDecelerateMid);
+  transform: rotate(180deg);
+  transition: transform 167ms var(--win-curve-enter);
 }
 
 body[data-window-surface="mica"] .mica-sync-chevron .mica-fluent-icon {
@@ -512,31 +564,80 @@ body[data-window-surface="mica"] .mica-sync-chevron .mica-fluent-icon {
 }
 
 body[data-window-surface="mica"] .desktop-sync-status.mica-sync-open .mica-sync-chevron {
-  transform: rotate(180deg);
+  transform: rotate(0deg);
 }
 
-body[data-window-surface="mica"] .desktop-sync-grid {
+body[data-window-surface="mica"] .mica-sync-flyout[popover] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  min-width: 228px;
+  max-width: min(300px, calc(100vw - 16px));
+  padding: 10px 12px 12px;
+  border: 1px solid var(--win-flyout-stroke);
+  border-radius: 8px;
+  box-shadow: var(--win-shadow-flyout), var(--win-flyout-rim);
+  color: var(--win-text-primary);
+  gap: 8px;
+  opacity: 0;
+  transform: translate(var(--flyout-enter-x, 0px), var(--flyout-enter-y, 8px)) scale(0.98);
+  transition:
+    opacity 90ms var(--win-curve-exit),
+    transform 90ms var(--win-curve-exit),
+    display 90ms allow-discrete,
+    overlay 90ms allow-discrete;
+}
+
+body[data-window-surface="mica"] .mica-sync-flyout[popover]:popover-open {
   display: grid;
-  gap: 6px;
-  margin: 4px 4px 2px;
-  padding: 10px 12px;
-  border: 1px solid var(--win-card-stroke);
-  border-radius: 6px;
-  background: var(--win-card-bg);
+  opacity: 1;
+  transform: translate(0, 0) scale(1);
+  transition:
+    opacity 120ms var(--win-curve-enter),
+    transform 190ms var(--win-curve-enter),
+    display 190ms allow-discrete,
+    overlay 190ms allow-discrete;
 }
 
-body[data-window-surface="mica"] .desktop-sync-status:not(.mica-sync-open) .desktop-sync-grid {
-  display: none;
+@starting-style {
+  body[data-window-surface="mica"] .mica-sync-flyout[popover]:popover-open {
+    opacity: 0;
+    transform: translate(var(--flyout-enter-x, 0px), var(--flyout-enter-y, 8px)) scale(0.98);
+  }
 }
 
-body[data-window-surface="mica"] .desktop-sync-status.mica-sync-open .desktop-sync-grid {
-  animation: fluent-dropdown-enter var(--durationFast) var(--curveDecelerateMid);
+body[data-window-surface="mica"] .mica-sync-flyout-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--win-divider);
+}
+
+body[data-window-surface="mica"] .mica-sync-flyout-title {
+  font-family: var(--win-font-small);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--win-text-primary);
+}
+
+body[data-window-surface="mica"] .mica-sync-flyout-source {
+  font-family: var(--win-font-small);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--win-text-tertiary);
 }
 
 body[data-window-surface="mica"] :is(.desktop-sync-row span, .desktop-sync-row strong) {
   font-family: var(--win-font-small);
   font-size: 12px;
-  line-height: 16px;
+  line-height: 18px;
+}
+
+body[data-window-surface="mica"] .desktop-sync-row span {
+  color: var(--win-text-secondary);
 }
 
 body[data-window-surface="mica"] .desktop-sync-status:has([data-state="error"], [data-state="blocked"], [data-state="backoff"]) .mica-sync-toggle {
@@ -547,7 +648,7 @@ body[data-window-surface="mica"] .sidebar-foot:has(.desktop-sync-row:is([data-st
   background: var(--bad);
 }
 
-/* --- Compact & Responsive NavigationView (Expanded <-> 48px Compact <-> Overlay) --- */
+/* --- Compact & Responsive NavigationView (Zero-Jump 48px Icon-Locked Collapse <-> Overlay) --- */
 @media (height < 680px) {
   body[data-window-surface="mica"] .nav-btn { min-height: 36px; }
 }
@@ -562,16 +663,18 @@ body[data-window-surface="mica"] .sidebar-foot:has(.desktop-sync-row:is([data-st
   body[data-window-surface="mica"].mica-nav-collapsed {
     --sidebar-width: 48px;
     & .nav-btn { padding-inline: 12px; justify-content: flex-start; }
-    & .nav-group-label, & .desktop-sync-grid, & .desktop-sync-source, & .mica-sync-chevron, & .stream-status-detail { display: none; }
-    & .nav-label, & #streamStatusText, & .mica-sync-title {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
+    & .nav-group-label {
+      max-height: 0;
+      opacity: 0;
+      padding-block: 0;
+      pointer-events: none;
     }
-    & .stream-status, & .mica-sync-toggle { justify-content: center; padding-inline: 0; }
+    & .desktop-sync-source, & .mica-sync-chevron, & .stream-status-detail { display: none; }
+    & .nav-label, & #streamStatusText, & .mica-sync-title {
+      opacity: 0;
+      pointer-events: none;
+    }
+    & .stream-status, & .mica-sync-toggle { justify-content: flex-start; padding-inline: 12px; }
   }
 }
 
@@ -589,22 +692,24 @@ body[data-window-surface="mica"] .sidebar-foot:has(.desktop-sync-row:is([data-st
     & .main { grid-column: 2; }
     & .nav-btn { padding-inline: 12px; }
     & .sidebar:not(.mica-expanded) {
-      & .nav-group-label, & .desktop-sync-grid, & .desktop-sync-source, & .mica-sync-chevron, & .stream-status-detail { display: none; }
-      & .nav-label, & #streamStatusText, & .mica-sync-title {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-        white-space: nowrap;
+      & .nav-group-label {
+        max-height: 0;
+        opacity: 0;
+        padding-block: 0;
+        pointer-events: none;
       }
-      & .stream-status, & .mica-sync-toggle { justify-content: center; padding-inline: 0; }
+      & .desktop-sync-source, & .mica-sync-chevron, & .stream-status-detail { display: none; }
+      & .nav-label, & #streamStatusText, & .mica-sync-title {
+        opacity: 0;
+        pointer-events: none;
+      }
+      & .stream-status, & .mica-sync-toggle { justify-content: flex-start; padding-inline: 12px; }
     }
     & .sidebar.mica-expanded {
       width: 240px;
       border-right: 1px solid var(--win-flyout-stroke);
       border-radius: 0 8px 8px 0;
-      box-shadow: var(--win-shadow-flyout);
+      box-shadow: var(--win-shadow-flyout), var(--win-flyout-rim);
     }
   }
 }
@@ -637,8 +742,8 @@ body[data-window-surface="mica"] .sidebar-foot:has(.desktop-sync-row:is([data-st
   font-size: 12px;
   line-height: 16px;
   white-space: nowrap;
-  box-shadow: var(--win-shadow-tooltip);
-  animation: mica-reveal var(--durationFaster) var(--curveDecelerateMid);
+  box-shadow: var(--win-shadow-tooltip), var(--win-flyout-rim);
+  animation: mica-tooltip-in 120ms var(--win-curve-enter);
 }
 
 .mica-tooltip[hidden] {
@@ -672,7 +777,7 @@ body[data-window-surface="mica"] .panel {
   padding: 16px 18px;
 }
 
-/* --- Typography Hierarchy, Scope SelectorBar & Overview --- */
+/* --- Typography Hierarchy, Unified Win11 SelectorBar & Overview --- */
 body[data-window-surface="mica"] {
   & .main > .topbar { padding-bottom: 12px; }
   & .page-title {
@@ -697,8 +802,28 @@ body[data-window-surface="mica"] {
   }
   & .client-icon { background: transparent; }
 
-  /* SelectorBar (today / yesterday / week / month / allTime) */
-  & .period-tabs .choice-option {
+  /* Unified Win11 SelectorBar: #periodTabs, chart .seg (全部/近一年, Token/费用),
+     Usage tm-tablist (概览/模型/工具/项目/会话), and Settings hubMode */
+  & .period-tabs,
+  & .home-sparkline-controls .seg,
+  & .toolbar-row .seg {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  & .period-tabs .choice-option,
+  & .home-sparkline-controls .choice-option,
+  & .toolbar-row .seg .choice-option {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     min-height: 32px;
     padding: 4px 12px;
     border: 0;
@@ -706,54 +831,16 @@ body[data-window-surface="mica"] {
     background: transparent;
     color: var(--win-text-secondary);
     font-weight: 400;
-  }
-  & .period-tabs .choice-option:hover {
-    background: var(--win-subtle-hover);
-    color: var(--win-text-primary);
-  }
-  & .period-tabs .choice-option:active {
-    background: var(--win-subtle-pressed);
-    color: var(--win-text-secondary);
-  }
-  & .period-tabs .choice-option.selected {
-    background: transparent;
-    color: var(--win-text-primary);
-    font-weight: 600;
-  }
-  & .period-tabs .choice-option.selected::after {
-    content: "";
-    position: absolute;
-    inset: auto calc(50% - 8px) 0;
-    height: 3px;
-    border-radius: 2px;
-    background: var(--win-indicator);
-  }
-  & :is(.choice-option, .settings-section-link, .ghost-btn, .primary-btn) {
-    border-radius: 4px;
-  }
-
-  /* Segmented control inside charts (clean WinUI Segmented — NO bottom underline hybrid) */
-  & .home-sparkline-controls .seg,
-  & .toolbar-row .seg {
-    gap: 2px;
-    padding: 2px;
-    border-radius: 6px;
-    border: 1px solid var(--win-card-stroke);
-    background: var(--win-card-bg-secondary);
+    cursor: pointer;
+    transition: background-color var(--durationFaster) linear, color var(--durationFaster) linear;
   }
   & .home-sparkline-controls .choice-option,
   & .toolbar-row .seg .choice-option {
-    position: relative;
     min-height: 28px;
-    padding: 3px 10px;
-    border-radius: 4px;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--win-text-secondary);
+    padding: 4px 10px;
     font-family: var(--win-font-small);
     font-size: 12px;
     line-height: 16px;
-    font-weight: 400;
   }
   & .home-sparkline-controls .choice-option fluent-radio,
   & .toolbar-row .seg .choice-option fluent-radio {
@@ -761,23 +848,76 @@ body[data-window-surface="mica"] {
     inset: 0;
     opacity: 0;
   }
+  & .period-tabs .choice-option:hover,
   & .home-sparkline-controls .choice-option:hover,
   & .toolbar-row .seg .choice-option:hover {
     background: var(--win-subtle-hover);
     color: var(--win-text-primary);
   }
+  & .period-tabs .choice-option:active,
+  & .home-sparkline-controls .choice-option:active,
+  & .toolbar-row .seg .choice-option:active {
+    background: var(--win-subtle-pressed);
+    color: var(--win-text-secondary);
+  }
+  & .period-tabs .choice-option.selected,
   & .home-sparkline-controls .choice-option.selected,
   & .toolbar-row .seg .choice-option.selected {
-    background: var(--win-control-bg);
+    background: transparent;
+    border-color: transparent;
     color: var(--win-text-primary);
     font-weight: 600;
-    border-color: var(--win-control-stroke);
-    border-top-color: var(--win-control-border-top);
-    border-bottom-color: var(--win-control-border-bottom);
   }
+  & .period-tabs .choice-option.selected:hover,
+  & .home-sparkline-controls .choice-option.selected:hover,
+  & .toolbar-row .seg .choice-option.selected:hover {
+    background: var(--win-subtle-hover);
+  }
+  & .period-tabs .choice-option.selected::after,
   & .home-sparkline-controls .choice-option.selected::after,
   & .toolbar-row .seg .choice-option.selected::after {
+    content: "";
+    position: absolute;
+    inset: auto calc(50% - 8px) 0;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--win-indicator);
+  }
+
+  /* Usage sub-tabs (tm-tablist / fluent-tab) — same Win11 SelectorBar */
+  & tm-tablist {
+    gap: 2px;
+    border: 0;
+  }
+  & tm-tablist::after {
+    display: none;
     content: none;
+  }
+  & tm-tablist fluent-tab {
+    position: relative;
+    min-height: 32px;
+    border-radius: 4px;
+    font-weight: 400;
+    color: var(--win-text-secondary);
+  }
+  & tm-tablist fluent-tab.active,
+  & tm-tablist fluent-tab[aria-selected="true"] {
+    color: var(--win-text-primary);
+    font-weight: 600;
+  }
+  & tm-tablist fluent-tab.active::after,
+  & tm-tablist fluent-tab[aria-selected="true"]::after {
+    content: "";
+    position: absolute;
+    inset: auto calc(50% - 8px) 0;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--win-indicator);
+    pointer-events: none;
+  }
+
+  & :is(.choice-option, .settings-section-link, .ghost-btn, .primary-btn) {
+    border-radius: 4px;
   }
 
   /* Overview metrics & cards */
@@ -903,10 +1043,11 @@ body[data-window-surface="mica"] {
   }
 }
 
-/* --- WinUI 3 Controls: Directional ControlElevationBorderBrush, ComboBox, Buttons, Switch, Inputs --- */
+/* --- WinUI 3 Controls: Buttons, ComboBox, Switch, CheckBox, Inputs, Badges, InfoBar --- */
 body[data-window-surface="mica"] {
   /* Standard & Secondary Buttons (Regular 400 weight, 32px height, directional elevation border) */
-  & fluent-button:not([appearance="transparent"]):not([appearance="subtle"]):not([appearance="primary"]):not(.home-interactive-row):not(.home-limit-card):not(.panel-head-action) {
+  & fluent-button:not([appearance="transparent"]):not([appearance="subtle"]):not([appearance="primary"]):not(.home-interactive-row):not(.home-limit-card):not(.panel-head-action),
+  & .filter-trigger-btn {
     --fontWeightSemibold: 400;
     --colorNeutralStroke1: transparent;
     --colorNeutralStroke1Hover: transparent;
@@ -916,6 +1057,42 @@ body[data-window-surface="mica"] {
     border: 1px solid var(--win-control-stroke);
     border-top-color: var(--win-control-border-top);
     border-bottom-color: var(--win-control-border-bottom);
+  }
+  & .filter-trigger-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 12px;
+    background: var(--win-control-bg);
+    color: var(--win-text-primary);
+    font-family: var(--win-font-text);
+    font-size: 13px;
+    font-weight: 400;
+    cursor: pointer;
+    transition: background-color var(--durationFaster) linear, border-color var(--durationFaster) linear, color var(--durationFaster) linear;
+  }
+  & .filter-trigger-btn:hover {
+    background: var(--win-control-bg-hover);
+  }
+  & .filter-trigger-btn:active,
+  & .filter-trigger-btn[aria-expanded="true"] {
+    background: var(--win-control-bg-pressed);
+    border-color: var(--win-control-stroke);
+    color: var(--win-text-secondary);
+  }
+  & .filter-trigger-btn[data-active] {
+    background: var(--win-accent-default);
+    border-color: transparent;
+    color: var(--win-text-on-accent);
+    box-shadow: var(--win-accent-border-shadow), var(--win-accent-border-bottom);
+  }
+  & .filter-trigger-btn[data-active]:hover {
+    background: var(--win-accent-hover);
+  }
+  & .filter-trigger-btn[data-active]:active {
+    background: var(--win-accent-pressed);
+    box-shadow: none;
+    color: var(--win-text-on-accent-pressed);
   }
   & fluent-button:not([appearance="transparent"]):not([appearance="subtle"]):not([appearance="primary"]):not(.home-interactive-row):not(.home-limit-card):not(.panel-head-action):active {
     border-color: var(--win-control-stroke);
@@ -949,7 +1126,7 @@ body[data-window-surface="mica"] {
     background: var(--win-subtle-pressed);
   }
 
-  /* WinUI 3 ComboBox (eliminates Fluent 2 Web thick dark bottom underline!) */
+  /* WinUI 3 ComboBox (Shadow DOM adoptedStyleSheets owns .control elevation & hover/pressed fills) */
   & fluent-dropdown {
     min-height: 32px;
     border-radius: 4px;
@@ -961,30 +1138,21 @@ body[data-window-surface="mica"] {
     --colorNeutralStroke1: var(--win-control-stroke);
     --colorNeutralStroke1Hover: var(--win-control-stroke);
     --colorNeutralStroke1Pressed: var(--win-control-stroke);
-    /* Turn Fluent Web's .control::before bottom line into Light bottom-elevation stroke,
-       and transparent in Dark where top elevation rim carries the highlight instead. */
-    --colorNeutralStrokeAccessible: light-dark(var(--win-control-stroke-elev), transparent);
-    --colorNeutralStrokeAccessibleHover: light-dark(var(--win-control-stroke-elev), transparent);
+    --colorNeutralStrokeAccessible: transparent;
+    --colorNeutralStrokeAccessibleHover: transparent;
     --colorNeutralStrokeAccessiblePressed: transparent;
     --colorCompoundBrandStroke: transparent;
-    box-shadow: light-dark(none, inset 0 1px 0 var(--win-control-stroke-elev));
   }
-  & fluent-dropdown:active {
-    box-shadow: none;
-  }
-  & .field fluent-dropdown {
-    min-height: 32px;
-  }
+  & .field fluent-dropdown,
   & .device-filter fluent-dropdown {
     min-height: 32px;
   }
 
-  /* ComboBox Option rows: 4px radius + left 3px x 16px Accent selection pill */
+  /* Fallback CSS ComboBox Option rows (Shadow DOM handles :state(selected) & checkmark gutter) */
   & fluent-option {
     position: relative;
     border-radius: 4px;
-    margin: 2px 4px;
-    padding-inline: 10px;
+    margin: 1px 0;
     min-height: 32px;
     color: var(--win-text-primary);
     --colorNeutralBackground1: transparent;
@@ -992,23 +1160,8 @@ body[data-window-surface="mica"] {
     --colorNeutralBackground1Pressed: var(--win-subtle-pressed);
     --colorNeutralBackground1Selected: var(--win-subtle-hover);
   }
-  & fluent-option[aria-selected="true"],
-  & fluent-option[selected] {
-    background: var(--win-subtle-hover);
-  }
-  & fluent-option[aria-selected="true"]::before,
-  & fluent-option[selected]::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    top: calc(50% - 8px);
-    width: 3px;
-    height: 16px;
-    border-radius: 2px;
-    background: var(--win-indicator);
-  }
 
-  /* WinUI 3 ToggleSwitch tactile thumb morph (scale/stretch without overriding shadow margin positioning) */
+  /* WinUI 3 ToggleSwitch (Shadow DOM owns exact 12->14->17px thumb geometry & hover fill) */
   & fluent-switch {
     --colorNeutralBackground1: var(--win-control-alt-secondary);
     --colorNeutralBackground1Hover: var(--win-control-alt-tertiary);
@@ -1018,15 +1171,44 @@ body[data-window-surface="mica"] {
     --colorNeutralForeground3Hover: var(--win-text-primary);
     --colorNeutralForeground3Pressed: var(--win-text-primary);
   }
-  & fluent-switch::part(checked-indicator) {
-    transform: scale(0.86);
-    transition: transform var(--durationFaster) var(--curveDecelerateMid), margin-inline-start var(--durationFast) var(--curveDecelerateMid), background-color var(--durationFaster);
+
+  /* WinUI 3 CheckBox (20px rounded-4px box with crisp checkmark) */
+  & input[type="checkbox"] {
+    appearance: none;
+    -webkit-appearance: none;
+    display: inline-grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    flex: none;
+    border-radius: 4px;
+    border: 1px solid var(--win-strong-stroke);
+    background: var(--win-control-alt-secondary);
+    cursor: pointer;
+    transition: background-color var(--durationFaster) linear, border-color var(--durationFaster) linear;
   }
-  & fluent-switch:hover:not([disabled])::part(checked-indicator) {
-    transform: scale(1);
+  & input[type="checkbox"]:hover:not(:disabled) {
+    background: var(--win-control-alt-tertiary);
   }
-  & fluent-switch:active:not([disabled])::part(checked-indicator) {
-    transform: scaleX(1.22) scaleY(0.86);
+  & input[type="checkbox"]:active:not(:disabled) {
+    background: var(--win-subtle-pressed);
+  }
+  & input[type="checkbox"]:checked {
+    border-color: var(--win-accent-default);
+    background-color: var(--win-accent-default);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill='none' stroke='%23ffffff' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round' d='M2.3 6.2 4.8 8.7 9.7 3.4'/%3E%3C/svg%3E");
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: 12px 12px;
+  }
+  & input[type="checkbox"]:checked:hover:not(:disabled) {
+    background-color: var(--win-accent-hover);
+    border-color: var(--win-accent-hover);
+  }
+  & input[type="checkbox"]:checked:active:not(:disabled) {
+    background-color: var(--win-accent-pressed);
+    border-color: var(--win-accent-pressed);
   }
 
   /* WinUI 3 TextBox & AutoSuggestBox (SearchBox) */
@@ -1047,6 +1229,7 @@ body[data-window-surface="mica"] {
     border-bottom-color: var(--win-strong-stroke);
     color: var(--win-text-primary);
     box-shadow: none;
+    transition: background-color var(--durationFaster) linear, border-color var(--durationFaster) linear;
   }
   & .field :is(input:not([type="checkbox"]), textarea):not(:disabled):hover,
   & .model-search-field input:hover,
@@ -1064,6 +1247,10 @@ body[data-window-surface="mica"] {
     box-shadow: inset 0 -1px 0 0 var(--win-accent-default);
     outline: none;
   }
+  /* Avoid duplicate Chromium calendar picker button inside WinUI 3 CalendarView flyout */
+  & #rangePopover input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+    display: none;
+  }
   & .model-search-field {
     position: relative;
   }
@@ -1077,6 +1264,72 @@ body[data-window-surface="mica"] {
   }
   & .model-search-field input {
     padding-right: 34px;
+  }
+
+  /* WinUI 3 InfoBadge & InfoBar */
+  & fluent-badge {
+    border-radius: 4px;
+    font-family: var(--win-font-small);
+    font-size: 12px;
+    font-weight: 400;
+  }
+  & fluent-message-bar {
+    border-radius: 4px;
+    border: 1px solid var(--win-card-stroke);
+    font-family: var(--win-font-text);
+    font-size: 13px;
+  }
+
+  /* Filter Chips, Saved Views & Compare Bar (Regular 400 weight) */
+  & .analysis-scope.is-compact {
+    border: 0;
+    background: transparent;
+  }
+  & .analysis-chip {
+    border-radius: 4px;
+    border: 1px solid color-mix(in srgb, var(--win-accent-default) 32%, transparent);
+    background: var(--accent-soft);
+    color: var(--win-accent-text);
+    font-family: var(--win-font-small);
+    font-size: 12px;
+    font-weight: 400;
+    transition: background-color var(--durationFaster) linear;
+  }
+  & .analysis-chip:hover {
+    background: var(--colorBrandBackground2Hover);
+  }
+  & .analysis-clear {
+    border-radius: 4px;
+    font-family: var(--win-font-small);
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--win-accent-text);
+  }
+  & .analysis-clear:hover {
+    background: var(--win-subtle-hover);
+    color: var(--win-accent-text-hover);
+  }
+  & .saved-view-pill {
+    border-radius: 4px;
+    border: 1px solid var(--win-control-stroke);
+    border-top-color: var(--win-control-border-top);
+    border-bottom-color: var(--win-control-border-bottom);
+    background: var(--win-control-bg);
+    font-family: var(--win-font-small);
+    font-size: 12px;
+  }
+  & .saved-view-apply:hover {
+    background: var(--win-subtle-hover);
+    color: var(--win-text-primary);
+  }
+  & .saved-view-delete {
+    border-left-color: var(--win-divider);
+  }
+  & .model-compare-bar {
+    border: 1px solid var(--win-flyout-stroke);
+    border-radius: 8px;
+    box-shadow: var(--win-shadow-flyout), var(--win-flyout-rim);
+    animation: mica-flyout-up 180ms var(--win-curve-enter);
   }
 }
 
@@ -1112,6 +1365,56 @@ body[data-window-surface="mica"] {
     color: var(--win-text-primary);
   }
   & .usage-table-row[open] { background: var(--win-card-bg-secondary); }
+  & .usage-row-chevron {
+    color: var(--win-text-secondary);
+    transition: transform 167ms var(--win-curve-enter);
+  }
+  & .usage-row-chevron .mica-fluent-icon {
+    width: 12px;
+    height: 12px;
+    flex: 0 0 12px;
+  }
+  /* Device client status Expander (replace raw browser triangle) */
+  & .device-status-details {
+    margin-top: 10px;
+    border-top: 1px solid var(--win-divider);
+    padding-top: 8px;
+  }
+  & .device-status-details > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 4px;
+    list-style: none;
+    color: var(--win-text-secondary);
+    font-family: var(--win-font-small);
+    font-size: 12px;
+    line-height: 16px;
+    cursor: pointer;
+    transition: background-color var(--durationFaster) linear, color var(--durationFaster) linear;
+  }
+  & .device-status-details > summary::-webkit-details-marker {
+    display: none;
+  }
+  & .device-status-details > summary::after {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(45deg) translateY(-1px);
+    transition: transform 167ms var(--win-curve-enter);
+    flex: none;
+  }
+  & .device-status-details[open] > summary::after {
+    transform: rotate(-135deg) translateY(-1px);
+  }
+  & .device-status-details > summary:hover {
+    background: var(--win-subtle-hover);
+    color: var(--win-text-primary);
+  }
   & .device-row-select[aria-current="true"] .row-name { color: var(--win-text-primary); }
   & :is(.usage-row-detail, .status-block, .empty-card) {
     background: var(--win-card-bg-secondary);
@@ -1201,17 +1504,19 @@ body[data-window-surface="mica"] {
   & .settings-desktop-stack .desktop-settings-body > .desktop-setting-switch-row:hover {
     background: var(--win-control-bg-hover);
   }
-  & .settings-desktop-stack .desktop-settings-body > label.field:has(> fluent-dropdown) {
+  & .settings-desktop-stack .desktop-settings-body > label.field:has(> fluent-dropdown),
+  & .settings-desktop-stack .desktop-settings-body > label.field:has(> input) {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) minmax(168px, 240px);
+    grid-template-columns: auto minmax(0, 1fr) minmax(168px, 260px);
     align-items: center;
     gap: 0 16px;
     min-height: 60px;
   }
-  & .settings-desktop-stack .desktop-settings-body > label.field:not(:has(> .mica-setting-icon)):has(> fluent-dropdown) {
-    grid-template-columns: minmax(0, 1fr) minmax(168px, 240px);
+  & .settings-desktop-stack .desktop-settings-body > label.field:not(:has(> .mica-setting-icon)):has(> fluent-dropdown),
+  & .settings-desktop-stack .desktop-settings-body > label.field:not(:has(> .mica-setting-icon)):has(> input) {
+    grid-template-columns: minmax(0, 1fr) minmax(168px, 260px);
   }
-  & .settings-desktop-stack .desktop-settings-body > label.field > fluent-dropdown {
+  & .settings-desktop-stack .desktop-settings-body > label.field > :is(fluent-dropdown, input) {
     width: 100%;
   }
   & .settings-desktop-stack .desktop-settings-body > label.field > span:not(.mica-setting-icon) {
@@ -1226,6 +1531,7 @@ body[data-window-surface="mica"] {
     align-items: center;
     gap: 0 16px;
     min-height: 60px;
+    transition: background-color var(--durationFaster) linear;
   }
   & .settings-desktop-stack .desktop-settings-body > .desktop-setting-switch-row:not(:has(> .mica-setting-icon)) {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -1279,51 +1585,94 @@ body[data-window-surface="mica"] {
     color: var(--win-text-secondary);
   }
   & .settings-desktop-stack .desktop-hub-secret {
-    gap: 10px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 10px 16px;
+    align-items: start;
+  }
+  & .settings-desktop-stack .desktop-hub-secret > .mica-setting-icon {
+    margin-top: 2px;
+  }
+  & .settings-desktop-stack .desktop-hub-secret > .desktop-setting-row {
+    grid-column: 2;
   }
   & .settings-desktop-stack fluent-text-input.field {
     max-width: none;
     width: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
   }
+  /* Hub Mode SettingsCard with Win11 SelectorBar options */
   & .settings-desktop-stack .mode-toggle-group {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
+    min-height: 60px;
+  }
+  & .settings-desktop-stack .mode-toggle-group > .mica-setting-icon {
+    margin-right: 10px;
   }
   & .settings-desktop-stack .mode-toggle {
-    min-height: 36px;
-    padding: 6px 14px;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+    padding: 5px 14px;
     border-radius: 4px;
-    border: 1px solid var(--win-control-stroke);
-    border-top-color: var(--win-control-border-top);
-    border-bottom-color: var(--win-control-border-bottom);
-    background: var(--win-control-bg);
-    color: var(--win-text-primary);
+    border: 0;
+    background: transparent;
+    color: var(--win-text-secondary);
     font-weight: 400;
+    cursor: pointer;
+    transition: background-color var(--durationFaster) linear, color var(--durationFaster) linear;
+  }
+  & .settings-desktop-stack .mode-toggle fluent-radio {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
   }
   & .settings-desktop-stack .mode-toggle:hover {
-    background: var(--win-control-bg-hover);
+    background: var(--win-subtle-hover);
+    color: var(--win-text-primary);
+  }
+  & .settings-desktop-stack .mode-toggle:active {
+    background: var(--win-subtle-pressed);
+    color: var(--win-text-secondary);
   }
   & .settings-desktop-stack .mode-toggle.selected {
-    background: var(--accent-soft);
-    border-color: var(--win-accent-default);
+    background: transparent;
+    border-color: transparent;
     color: var(--win-text-primary);
     font-weight: 600;
+  }
+  & .settings-desktop-stack .mode-toggle.selected:hover {
+    background: var(--win-subtle-hover);
+  }
+  & .settings-desktop-stack .mode-toggle.selected::after {
+    content: "";
+    position: absolute;
+    inset: auto calc(50% - 8px) 0;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--win-indicator);
   }
   & .desktop-connection-feedback { border-radius: 4px; }
   & .desktop-update-notice { border-radius: 4px; }
   @media (width <= 720px) {
-    & .settings-desktop-stack .desktop-settings-body > label.field:has(> fluent-dropdown) {
+    & .settings-desktop-stack .desktop-settings-body > label.field:has(> fluent-dropdown),
+    & .settings-desktop-stack .desktop-settings-body > label.field:has(> input) {
       grid-template-columns: auto minmax(0, 1fr);
       row-gap: 8px;
     }
-    & .settings-desktop-stack .desktop-settings-body > label.field:has(> fluent-dropdown) > fluent-dropdown {
+    & .settings-desktop-stack .desktop-settings-body > label.field:has(> fluent-dropdown) > fluent-dropdown,
+    & .settings-desktop-stack .desktop-settings-body > label.field:has(> input) > input {
       grid-column: 1 / -1;
     }
   }
 }
 
-/* --- Transient In-App Acrylic Overlays, Detail Pane & WinUI 3 CalendarView --- */
+/* --- Transient In-App Acrylic Overlays, Popovers, ContentDialog & CalendarView --- */
 body[data-window-surface="mica"] .drawer-panel,
 body[data-window-surface="mica"] .popover-card,
 body[data-window-surface="mica"] .usage-detail-pane,
@@ -1331,6 +1680,10 @@ body[data-window-surface="mica"] fluent-listbox[popover],
 body[data-window-surface="mica"] .row-action-popover,
 body[data-window-surface="mica"] .chart-tip,
 body[data-window-surface="mica"] .mica-tooltip,
+body[data-window-surface="mica"] .mica-sync-flyout[popover],
+body[data-window-surface="mica"] #analysis-filter-panel[popover],
+body[data-window-surface="mica"] .toast,
+body[data-window-surface="mica"] .model-compare-bar,
 body[data-window-surface="mica"] .sidebar.mica-expanded {
   background: var(--win-acrylic-flyout);
   backdrop-filter: blur(30px) saturate(1.25);
@@ -1340,8 +1693,108 @@ body[data-window-surface="mica"] .sidebar.mica-expanded {
 body[data-window-surface="mica"] :is(fluent-listbox[popover], .row-action-popover) {
   border: 1px solid var(--win-flyout-stroke);
   border-radius: 8px;
-  padding: 4px 0;
-  box-shadow: var(--win-shadow-flyout);
+  padding: 4px;
+  box-shadow: var(--win-shadow-flyout), var(--win-flyout-rim);
+}
+
+/* Anchored WinUI 3 Analysis Filter Flyout */
+body[data-window-surface="mica"] #analysis-filter-panel[popover] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(340px, calc(100vw - 16px));
+  padding: 16px;
+  border: 1px solid var(--win-flyout-stroke);
+  border-radius: 8px;
+  box-shadow: var(--win-shadow-flyout), var(--win-flyout-rim);
+  color: var(--win-text-primary);
+  opacity: 0;
+  transform: translateY(var(--flyout-enter-y, -8px)) scale(0.98);
+  transition:
+    opacity 90ms var(--win-curve-exit),
+    transform 90ms var(--win-curve-exit),
+    display 90ms allow-discrete,
+    overlay 90ms allow-discrete;
+}
+
+body[data-window-surface="mica"] #analysis-filter-panel[popover]:popover-open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity 120ms var(--win-curve-enter),
+    transform 190ms var(--win-curve-enter),
+    display 190ms allow-discrete,
+    overlay 190ms allow-discrete;
+}
+
+@starting-style {
+  body[data-window-surface="mica"] #analysis-filter-panel[popover]:popover-open {
+    opacity: 0;
+    transform: translateY(var(--flyout-enter-y, -8px)) scale(0.98);
+  }
+}
+
+body[data-window-surface="mica"] #analysis-filter-panel[popover][data-resumed] {
+  transition-duration: 0s;
+}
+
+body[data-window-surface="mica"] #analysis-filter-panel[popover] .analysis-filter-grid {
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+body[data-window-surface="mica"] #analysis-filter-panel[popover] .analysis-saved-row {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--win-divider);
+}
+
+/* Floating Win11 Acrylic Toast */
+body[data-window-surface="mica"] .toast {
+  border: 1px solid var(--win-flyout-stroke);
+  border-radius: 8px;
+  color: var(--win-text-primary);
+  font-family: var(--win-font-text);
+  font-size: 13px;
+  box-shadow: var(--win-shadow-flyout), var(--win-flyout-rim);
+}
+
+/* Genuine WinUI 3 ContentDialog for .inline-prompt */
+body[data-window-surface="mica"] .inline-prompt-backdrop {
+  background: var(--win-smoke);
+  animation: mica-reveal 140ms var(--win-curve-enter);
+}
+
+body[data-window-surface="mica"] .inline-prompt {
+  padding: 0;
+  gap: 0;
+  border: 1px solid var(--win-flyout-stroke);
+  border-radius: 8px;
+  background: var(--win-solid-quarternary);
+  color: var(--win-text-primary);
+  box-shadow: var(--win-shadow-dialog);
+  overflow: hidden;
+  animation: mica-dialog-in 210ms var(--win-curve-enter);
+}
+
+body[data-window-surface="mica"] .inline-prompt > h2 {
+  padding: 22px 24px 10px;
+  font-family: var(--win-font-display);
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+}
+
+body[data-window-surface="mica"] .inline-prompt > .inline-prompt-input {
+  margin: 4px 24px 22px;
+  width: calc(100% - 48px);
+}
+
+body[data-window-surface="mica"] .inline-prompt > .drawer-actions {
+  padding: 16px 24px;
+  background: var(--win-solid-secondary);
+  border-top: 1px solid var(--win-divider);
+  gap: 8px;
 }
 
 body[data-window-surface="mica"] .chart-tip {
@@ -1349,23 +1802,34 @@ body[data-window-surface="mica"] .chart-tip {
   border-radius: 4px;
   color: var(--win-text-primary);
   font-family: var(--win-font-small);
-  box-shadow: var(--win-shadow-tooltip);
+  box-shadow: var(--win-shadow-tooltip), var(--win-flyout-rim);
 }
 
-body[data-window-surface="mica"] .drawer-backdrop,
-body[data-window-surface="mica"] .popover {
+body[data-window-surface="mica"] .drawer-backdrop {
   background: var(--win-smoke);
 }
 
-body[data-window-surface="mica"] .drawer-panel,
-body[data-window-surface="mica"] .popover-card {
+/* Anchored #rangePopover WinUI 3 DatePicker Flyout (transparent light-dismiss shell) */
+body[data-window-surface="mica"] #rangePopover.popover {
+  background: transparent;
+}
+
+body[data-window-surface="mica"] #rangePopover .popover-card {
+  position: fixed;
+  margin: 0;
   border: 1px solid var(--win-flyout-stroke);
   border-radius: 8px;
-  box-shadow: var(--win-shadow-dialog);
+  box-shadow: var(--win-shadow-flyout), var(--win-flyout-rim);
+}
+
+body[data-window-surface="mica"] #rangePopover:not(.hidden) .popover-card {
+  animation: mica-flyout-down 190ms var(--win-curve-enter);
 }
 
 body[data-window-surface="mica"] .drawer-panel {
+  border: 1px solid var(--win-flyout-stroke);
   border-radius: 8px 0 0 8px;
+  box-shadow: var(--win-shadow-dialog), var(--win-flyout-rim);
 }
 
 body[data-window-surface="mica"] .usage-detail-pane {
@@ -1380,7 +1844,7 @@ body[data-window-surface="mica"] .usage-detail-pane {
   border-bottom: 0;
   border-radius: 8px 0 0 8px;
   color: var(--win-text-primary);
-  box-shadow: var(--win-shadow-dialog);
+  box-shadow: var(--win-shadow-dialog), var(--win-flyout-rim);
   overscroll-behavior: contain;
   &::backdrop { top: var(--win-titlebar-height); background: var(--win-smoke); }
   & .model-detail-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
@@ -1427,8 +1891,14 @@ body[data-window-surface="mica"] .range-calendar .calendar-head button {
   border-radius: 4px;
   background: transparent;
   color: var(--win-text-primary);
-  font-size: 16px;
-  line-height: 1;
+  cursor: pointer;
+  transition: background-color var(--durationFaster) linear;
+}
+
+body[data-window-surface="mica"] .range-calendar .calendar-head button .mica-fluent-icon {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 12px;
 }
 
 body[data-window-surface="mica"] .range-calendar .calendar-head button:hover {
@@ -1466,6 +1936,8 @@ body[data-window-surface="mica"] .range-calendar .calendar-days button {
   color: var(--win-text-primary);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color var(--durationFaster) linear, border-color var(--durationFaster) linear;
 }
 
 body[data-window-surface="mica"] .range-calendar .calendar-days button:hover {
@@ -1495,17 +1967,45 @@ body[data-window-surface="mica"] .range-calendar .calendar-days button[aria-pres
   font-weight: 600;
 }
 
-/* --- WinUI 3 Dual-Stroke Focus Visuals & Motion --- */
+/* --- WinUI 3 Dual-Stroke Focus Visuals & Win11 Motion Tokens --- */
 @media (prefers-reduced-motion: no-preference) {
   html[data-window-surface="mica"]:not([data-motion="reduce"]) {
     --durationFaster: 83ms;
-    --durationFast: 167ms;
-    --durationNormal: 250ms;
-    --durationGentle: 250ms;
-    --durationSlow: 250ms;
-    --curveDecelerateMax: cubic-bezier(0, 0, 0, 1);
-    --curveDecelerateMid: cubic-bezier(0, 0, 0, 1);
-    --curveAccelerateMid: cubic-bezier(1, 0, 1, 1);
+    --durationFast: 180ms;
+    --durationNormal: 220ms;
+    --durationGentle: 230ms;
+    --durationSlow: 280ms;
+    --curveDecelerateMax: cubic-bezier(0.05, 0.95, 0.15, 1);
+    --curveDecelerateMid: cubic-bezier(0.05, 0.95, 0.15, 1);
+    --curveAccelerateMid: cubic-bezier(0.7, 0, 1, 0.5);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body[data-window-surface="mica"] {
+    & .app,
+    & .sidebar,
+    & .nav-group-label,
+    & .mica-sync-flyout[popover],
+    & #analysis-filter-panel[popover],
+    & .usage-detail-pane {
+      transition: none;
+      animation: none;
+    }
+  }
+}
+
+html[data-window-surface="mica"][data-motion="reduce"] body {
+  & .app,
+  & .sidebar,
+  & .nav-group-label,
+  & .mica-sync-flyout[popover],
+  & #analysis-filter-panel[popover],
+  & .usage-detail-pane,
+  & .inline-prompt,
+  & .model-compare-bar {
+    transition: none;
+    animation: none;
   }
 }
 
@@ -1519,20 +2019,21 @@ body[data-window-surface="mica"] {
     transform: none;
   }
   & :is(.icon-btn, .nav-btn, .mica-sync-toggle) .ui-icon {
-    transition: transform var(--durationFaster) var(--curveDecelerateMid);
+    transition: transform var(--durationFaster) var(--win-curve-enter);
   }
   & :is(.icon-btn, .nav-btn, .mica-sync-toggle):active .ui-icon {
     transform: scale(0.92);
   }
   & :is(.device-list-row, .tool-select-row, .usage-table-row, .model-source-row, .desktop-window-strip) {
-    transition: background-color var(--durationFaster), color var(--durationFaster), opacity var(--durationFast);
+    transition: background-color var(--durationFaster) linear, color var(--durationFaster) linear, opacity var(--durationFast) linear;
   }
 
   /* WinUI 3 Dual-Stroke High-Contrast Focus Visual */
   & :where(button, a, summary, input, textarea, fluent-button, fluent-tab, fluent-radio-group, fluent-dropdown, fluent-text-input, fluent-switch):focus-visible,
   & .period-tabs .choice-option:has(fluent-radio:focus-visible),
   & .home-sparkline-controls .choice-option:has(fluent-radio:focus-visible),
-  & .toolbar-row .seg .choice-option:has(fluent-radio:focus-visible) {
+  & .toolbar-row .seg .choice-option:has(fluent-radio:focus-visible),
+  & .mode-toggle-group .mode-toggle:has(fluent-radio:focus-visible) {
     outline: 2px solid var(--win-focus-outer);
     outline-offset: 1px;
     box-shadow: 0 0 0 1px var(--win-focus-inner);
@@ -1541,19 +2042,18 @@ body[data-window-surface="mica"] {
     outline-offset: -2px;
   }
 
-  & .sidebar.mica-expanded { animation: mica-reveal var(--durationFast) var(--curveDecelerateMid); }
-  & .usage-detail-pane[open] { animation: mica-slide var(--durationGentle) var(--curveDecelerateMid); }
-  & .usage-detail-pane[open]::backdrop { animation: mica-reveal var(--durationFast) var(--curveDecelerateMid); }
+  & .usage-detail-pane[open] { animation: mica-slide 220ms var(--win-curve-enter); }
+  & .usage-detail-pane[open]::backdrop { animation: mica-reveal 160ms var(--win-curve-enter); }
   & .row-action-menu[open]:not([data-restored-open]) .row-action-popover {
-    animation: fluent-dropdown-enter var(--durationFast) var(--curveDecelerateMid);
+    animation: mica-flyout-down 167ms var(--win-curve-enter);
   }
   & :is(.drawer, .popover).hidden :is(.drawer-panel, .popover-card) {
-    transition-timing-function: var(--curveAccelerateMid);
+    transition-timing-function: var(--win-curve-exit);
   }
 }
 
 @keyframes mica-slide {
-  from { opacity: 0; transform: translateX(32px); }
+  from { opacity: 0; transform: translateX(24px); }
   to { opacity: 1; transform: none; }
 }
 
@@ -1562,17 +2062,38 @@ body[data-window-surface="mica"] {
   to { opacity: 1; }
 }
 
+@keyframes mica-tooltip-in {
+  from { opacity: 0; transform: translateX(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes mica-flyout-down {
+  from { opacity: 0; transform: translateY(-8px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes mica-flyout-up {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes mica-dialog-in {
+  from { opacity: 0; transform: scale(1.04); }
+  to { opacity: 1; transform: scale(1); }
+}
+
 /* --- Solid Fallback: Battery Saver, Reduced Transparency, High Contrast --- */
 body[data-window-surface="mica"][data-window-solid] {
   & .app { background: var(--win-solid-base); }
   & .sidebar { background: var(--win-solid-base); }
   & .main { background: var(--win-solid-tertiary); }
-  & :is(.panel, .hero, .usage-metric-strip, .summary-grid, .desktop-sync-grid,
-    .settings-desktop-stack .desktop-settings-body > :is(.field, .desktop-setting-switch-row, .desktop-setting-block, .mode-toggle-group, fluent-text-input)) {
+  & :is(.panel, .hero, .usage-metric-strip, .summary-grid,
+    .settings-desktop-stack .desktop-settings-body > :is(.field, .desktop-setting-switch-row, .desktop-setting-block, .mode-toggle-group)) {
     background: var(--win-solid-quarternary);
   }
   & :is(.drawer-panel, .popover-card, .usage-detail-pane, fluent-listbox[popover],
-    .row-action-popover, .chart-tip, .mica-tooltip, .sidebar.mica-expanded) {
+    .row-action-popover, .chart-tip, .mica-tooltip, .mica-sync-flyout[popover],
+    #analysis-filter-panel[popover], .toast, .model-compare-bar, .sidebar.mica-expanded) {
     background: var(--win-solid-quarternary);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
@@ -1589,7 +2110,8 @@ body[data-window-surface="mica"][data-window-solid] {
     & .sidebar { background: var(--win-solid-base); }
     & .main { background: var(--win-solid-tertiary); }
     & :is(.drawer-panel, .popover-card, .usage-detail-pane, fluent-listbox[popover],
-      .row-action-popover, .chart-tip, .mica-tooltip, .sidebar.mica-expanded) {
+      .row-action-popover, .chart-tip, .mica-tooltip, .mica-sync-flyout[popover],
+      #analysis-filter-panel[popover], .toast, .model-compare-bar, .sidebar.mica-expanded) {
       background: var(--win-solid-quarternary);
       backdrop-filter: none;
       -webkit-backdrop-filter: none;
@@ -1620,9 +2142,17 @@ body[data-window-surface="mica"][data-window-solid] {
       outline: 2px solid Highlight;
       outline-offset: -2px;
     }
-    & fluent-option[aria-selected="true"]::before,
-    & fluent-option[selected]::before {
+    & :is(.home-sparkline-controls .choice-option.selected,
+      .toolbar-row .seg .choice-option.selected,
+      tm-tablist fluent-tab.active,
+      tm-tablist fluent-tab[aria-selected="true"],
+      .settings-desktop-stack .mode-toggle.selected)::after {
       background: Highlight;
+      forced-color-adjust: none;
+    }
+    & input[type="checkbox"]:checked {
+      background-color: Highlight;
+      border-color: Highlight;
       forced-color-adjust: none;
     }
     & .activity-area { fill: none; }
@@ -1634,7 +2164,7 @@ body[data-window-surface="mica"][data-window-solid] {
 }
 
 @media (pointer: coarse) {
-  body[data-window-surface="mica"] :is(.nav-btn, .choice-option, .home-sparkline-controls .choice-option, .settings-section-link, .mica-sync-toggle, .icon-btn, fluent-dropdown) {
+  body[data-window-surface="mica"] :is(.nav-btn, .choice-option, .home-sparkline-controls .choice-option, .settings-section-link, .mica-sync-toggle, .icon-btn, fluent-dropdown, .filter-trigger-btn) {
     min-height: 44px;
   }
 }

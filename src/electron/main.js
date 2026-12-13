@@ -101,10 +101,22 @@ const {
 } = require('./runtimeConfig');
 const { runManualDeviceRefresh } = require('./deviceRuntimeCoordinator');
 const { applyWindowsChrome } = require('./windowsChrome');
+const {
+  closeWindowsPopup,
+  readWindowsAccentPalette,
+  showWindowsPopup,
+  windowsAnimationsEnabled
+} = require('./windowsNative');
 const { applyWindowsAccentBlur, observeWindowsSurface } = require('./windowsBackdrop');
 const { applyMacosNativeWindowButtons } = require('./macosWindowChrome');
 const { windowAppearance } = require('./windowAppearance');
-const { MACOS_GLASS_VIBRANCY, MACOS_GLASS_LIQUID, macosLiquidGlassAvailable, macosLiquidGlassGeneration } = require('./macosGlassMode');
+const {
+  MACOS_GLASS_VIBRANCY,
+  MACOS_GLASS_LIQUID,
+  macosLiquidGlassAvailable,
+  macosLiquidGlassGeneration,
+  macosNativeOverlaysEnabled
+} = require('./macosGlassMode');
 const {
   applyMacosGlass,
   syncMacosToolbar,
@@ -1007,6 +1019,14 @@ function nativeBlurEnabled(source = settings) {
   return effectiveWindowSurface(source) !== 'regular';
 }
 
+function macosNativeOverlaysAllowed(source = settings) {
+  return macosNativeOverlaysEnabled({
+    platform: process.platform,
+    osRelease: os.release(),
+    surface: effectiveWindowSurface(source)
+  });
+}
+
 function windowsTitleBarOverlayOptions(source = settings, { active = true } = {}) {
   const surface = resolveNativeSurface(source);
   const resolved = effectiveWindowSurface(source);
@@ -1066,11 +1086,14 @@ function applyNativeTheme(target = mainWindow, source = settings) {
 
 function macosMinimizeBackingOptions(win, source = settings) {
   const overrideSource = source === settings ? null : source;
-  const resolved = effectiveWindowSurface(overrideSource || settings);
   const macosGen = macosLiquidGlassGeneration({ platform: process.platform, osRelease: os.release() });
-  const cornerRadius = resolved === MACOS_GLASS_LIQUID
-    ? (macosGen === '26' ? 26 : 20)
-    : 12;
+  // Match the OS window mask corner radius on macOS 26/27 even in Vibrancy mode
+  // so minimize/restore backing never flashes 12pt corners inside a 26pt frame.
+  const cornerRadius = macosGen === '26'
+    ? 26
+    : macosGen === '27'
+      ? 20
+      : 12;
   return {
     fullScreen: Boolean(win.isFullScreen?.()),
     cornerRadius,
@@ -1097,7 +1120,7 @@ function applyNativeMaterialToWindow(win, source = settings) {
     // Keep Vibrancy and Original strictly isolated from NSGlassEffectView chrome.
     clearMacosGlass(win, { keepMinimizeBacking: enabled });
     if (typeof win.setVibrancy === 'function') {
-      win.setVibrancy(enabled ? 'under-window' : null);
+      win.setVibrancy(enabled ? 'sidebar' : null);
     }
     if (enabled) {
       syncMacosMinimizeBacking(win, macosMinimizeBackingOptions(win, source));
@@ -3226,10 +3249,12 @@ function loadWindowFile(target, options = {}) {
 function systemAppearance(win) {
   let accent;
   try { accent = systemPreferences.getAccentColor(); } catch {}
+  const accentPalette = process.platform === 'win32' ? readWindowsAccentPalette() : undefined;
   return {
     active: win.isFocused(),
     maximized: Boolean(win.isMaximized?.()),
     accent,
+    ...(accentPalette ? { accentPalette } : {}),
     solid: windowsSurfaceObservers.get(win)?.solid
   };
 }
@@ -3267,7 +3292,7 @@ function createWindow(boundsOverride, options = {}) {
     autoHideMenuBar: process.platform !== 'darwin',
     ...(macosGlass ? { transparent: true, visualEffectState: 'followWindow' } : {}),
     ...(macosGlass && surface === MACOS_GLASS_VIBRANCY
-      ? { vibrancy: 'under-window' }
+      ? { vibrancy: 'sidebar' }
       : {}),
     ...(backgroundMaterial ? { backgroundMaterial } : {}),
     webPreferences: {
@@ -3300,6 +3325,15 @@ function createWindow(boundsOverride, options = {}) {
           applyNativeTheme(win);
           publishAppearance();
         }));
+      }
+      if (surface === 'mica') {
+        const dismissPopup = () => closeWindowsPopup({ win });
+        win.on('blur', dismissPopup);
+        win.on('hide', dismissPopup);
+        win.on('minimize', dismissPopup);
+        win.on('move', dismissPopup);
+        win.on('resize', dismissPopup);
+        win.once('closed', dismissPopup);
       }
     }
     if (process.platform === 'darwin' && typeof systemPreferences.subscribeNotification === 'function') {
@@ -4228,14 +4262,14 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('window:range', (event, request) => {
     const win = mainWindow;
-    if (process.platform !== 'darwin' || !nativeBlurEnabled() || !win || win.isDestroyed() || event.sender !== win.webContents
+    if (process.platform !== 'darwin' || !macosNativeOverlaysAllowed() || !win || win.isDestroyed() || event.sender !== win.webContents
       || event.senderFrame !== win.webContents.mainFrame || (request && !win.isFocused())) return null;
     const payload = request ? { ...request, liquidGlass: effectiveWindowSurface() === MACOS_GLASS_LIQUID } : request;
     return loadMacosGlassApi()?.showRange?.(win, payload) ?? null;
   });
   ipcMain.handle('window:filter', (event, request) => {
     const win = mainWindow;
-    if (process.platform !== 'darwin' || !nativeBlurEnabled() || !win || win.isDestroyed() || event.sender !== win.webContents
+    if (process.platform !== 'darwin' || !macosNativeOverlaysAllowed() || !win || win.isDestroyed() || event.sender !== win.webContents
       || event.senderFrame !== win.webContents.mainFrame || (request && request.update !== true && !win.isFocused())) return null;
     // An existing filter may be edited while its calendar owns keyboard focus.
     // The popover host only accepts updates for the live filter session ID.
@@ -4246,9 +4280,27 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('window:popup', (event, request) => {
     const win = mainWindow;
-    if (process.platform !== 'darwin' || !nativeBlurEnabled() || !win || win.isDestroyed() || event.sender !== win.webContents
+    if (!win || win.isDestroyed() || event.sender !== win.webContents
       || event.senderFrame !== win.webContents.mainFrame || !win.isFocused()) return null;
-    return showMacPopup(require('electron').Menu, win, request);
+    if (process.platform === 'darwin') {
+      if (!macosNativeOverlaysAllowed()) return null;
+      return showMacPopup(require('electron').Menu, win, request);
+    }
+    if (process.platform === 'win32' && nativeBlurEnabled() && effectiveWindowSurface() === 'mica') {
+      let accent;
+      try { accent = systemPreferences.getAccentColor(); } catch {}
+      return showWindowsPopup(win, request, {
+        dark: nativeTheme.shouldUseDarkColors,
+        solid: Boolean(windowsSurfaceObservers.get(win)?.solid),
+        reducedMotion: motionPreferenceApi.shouldReduceMotion(
+          settings.reduceMotion,
+          !windowsAnimationsEnabled()
+        ),
+        accent,
+        accentPalette: readWindowsAccentPalette()
+      });
+    }
+    return null;
   });
   ipcMain.handle('window:glassToolbar', (event, layouts) => {
     const win = mainWindow;

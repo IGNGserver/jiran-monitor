@@ -2,7 +2,7 @@
 // a web view ancestor would leave those controls behind during navigation.
 export function installMacMotion() {
   const content = document.getElementById('content');
-  if (!content) return;
+  if (!content || document.body?.dataset?.windowSurface === 'vibrancy') return;
   const system = matchMedia('(prefers-reduced-motion: reduce)');
   const motionEnabled = () => {
     const preference = document.documentElement.dataset.motion;
