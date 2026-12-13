@@ -115,16 +115,24 @@ int main(int argc, const char *argv[]) {
 
             assert(!((BOOL (*)(id, SEL, id))objc_msgSend)(backdrop, syncSidebarSel, @"{}"));
 
-            NSString *floatingPayload = @"{\"x\":10,\"y\":10,\"width\":220,\"height\":700,\"radius\":16,\"floating\":true}";
+            NSString *floatingPayload = @"{\"x\":8,\"y\":8,\"width\":220,\"height\":704,\"radius\":16,\"floating\":true}";
             assert(((BOOL (*)(id, SEL, id))objc_msgSend)(backdrop, syncSidebarSel, floatingPayload));
             NSInteger floatingMode = ((NSInteger (*)(id, SEL))objc_msgSend)(backdrop, backdropModeSel);
             assert(floatingMode >= 1 && floatingMode <= 3);
+            assert(backdrop.subviews.count >= 2);
+            assert([backdrop.subviews.firstObject isKindOfClass:NSVisualEffectView.class]);
+            NSVisualEffectView *underlay = (NSVisualEffectView *)backdrop.subviews.firstObject;
+            assert(underlay.material == NSVisualEffectMaterialWindowBackground);
+            assert(underlay.blendingMode == NSVisualEffectBlendingModeBehindWindow);
+            assert([underlay hitTest:NSMakePoint(40, 40)] == nil);
+            assert(underlay.maskImage != nil);
             ((void (*)(id, SEL))objc_msgSend)(backdrop, refreshBackdropSel);
 
             NSString *abuttedPayload = @"{\"x\":0,\"y\":0,\"width\":224,\"height\":720,\"radius\":0,\"floating\":false}";
             assert(((BOOL (*)(id, SEL, id))objc_msgSend)(backdrop, syncSidebarSel, abuttedPayload));
             NSInteger abuttedMode = ((NSInteger (*)(id, SEL))objc_msgSend)(backdrop, backdropModeSel);
             assert(abuttedMode >= 1 && abuttedMode <= 3);
+            assert(underlay.maskImage == nil);
             ((void (*)(id, SEL))objc_msgSend)(backdrop, refreshBackdropSel);
 
             [backdrop removeFromSuperview];
