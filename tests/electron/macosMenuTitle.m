@@ -48,10 +48,14 @@ int main(int argc, const char *argv[]) {
 
         NSView *surface = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 120, 40)];
         SEL continuousSel = NSSelectorFromString(@"jiranApplyContinuousCorners");
+        SEL alignedFrameSel = NSSelectorFromString(@"jiranSetAlignmentFrame:");
         SEL fadeSel = NSSelectorFromString(@"jiranFadeIn:");
         assert([surface respondsToSelector:continuousSel]);
+        assert([surface respondsToSelector:alignedFrameSel]);
         assert([surface respondsToSelector:fadeSel]);
         ((void (*)(id, SEL))objc_msgSend)(surface, continuousSel);
+        ((void (*)(id, SEL, NSRect))objc_msgSend)(surface, alignedFrameSel, NSMakeRect(10, 12, 120, 32));
+        assert(NSWidth(surface.frame) >= 120 && NSHeight(surface.frame) >= 32);
         ((void (*)(id, SEL, double))objc_msgSend)(surface, fadeSel, 0.16);
 
         if (NSClassFromString(@"NSGlassEffectView") != nil) {
