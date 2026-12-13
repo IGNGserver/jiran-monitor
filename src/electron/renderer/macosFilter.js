@@ -16,13 +16,43 @@ export function installMacFilter(bridge, content) {
   function isCurrent() {
     return active && !active.closing && active.view === view() && panel() && trigger();
   }
+  function readFields(origin) {
+    return [...origin.querySelectorAll('[data-analysis-filter]')].map(dropdown => {
+      const options = [...dropdown.querySelectorAll('fluent-option')];
+      return {
+        name: dropdown.dataset.analysisFilter, disabled: dropdown.hasAttribute('disabled'),
+        selected: options.findIndex(option => option.hasAttribute('selected')),
+        items: options.map(option => option.textContent.trim()),
+        values: options.map(option => option.getAttribute('value'))
+      };
+    });
+  }
+  function displayFields(fields) {
+    return fields.map(({ name, disabled, selected, items }) => ({ name, disabled, selected, items }));
+  }
+  function projectActive() {
+    return Boolean(content.querySelector('[data-clear-analysis=project]'));
+  }
   new MutationObserver(() => {
     if (!active) return;
-    if (!isCurrent()) dismiss();
-    else trigger().setAttribute('aria-expanded', 'true');
+    if (!isCurrent()) return dismiss();
+    trigger().setAttribute('aria-expanded', 'true');
+    // Read the attributes produced by render(), before Fluent upgrades.
+    // Keep the value lookup local even if display titles are duplicates.
+    const session = active;
+    const fields = readFields(panel());
+    const project = projectActive();
+    if (session.project === project && JSON.stringify(fields) === JSON.stringify(session.fields)) return;
+    session.fields = fields;
+    session.project = project;
+    bridge.showFilter({
+      update: true, id: session.id, fields: displayFields(fields), saved: session.saved, projectActive: project
+    }).then(ok => {
+      if (!ok && active === session) dismiss();
+    }).catch(() => { if (active === session) dismiss(); });
   }).observe(content, { childList: true });
   document.addEventListener('keydown', event => {
-    if (active && event.key === 'Escape' && !event.isComposing) {
+    if (active && event.key === 'Escape' && !event.isComposing && !document.querySelector('#rangePopover:not(.hidden)')) {
       event.preventDefault();
       event.stopPropagation();
       dismiss();
@@ -51,27 +81,17 @@ export function installMacFilter(bridge, content) {
     event.preventDefault();
     if (active) return dismiss();
     const id = ++revision;
-    const fields = [...origin.querySelectorAll('[data-analysis-filter]')].map(dropdown => {
-      const options = [...dropdown.querySelectorAll('fluent-option')];
-      return {
-        name: dropdown.dataset.analysisFilter, disabled: Boolean(dropdown.disabled),
-        selected: options.findIndex(option => option.value === dropdown.value),
-        items: options.map(option => option.textContent.trim()),
-        values: options.map(option => option.value)
-      };
-    });
+    const fields = readFields(origin);
     const saved = [...origin.querySelectorAll('[data-apply-saved-view]')];
     const { x, y, width, height } = button.getBoundingClientRect();
     const motion = document.documentElement.dataset.motion;
-    active = { id, fields, view: view() };
+    active = { id, fields, view: view(), project: projectActive(), saved: saved.map(node => node.textContent.trim()) };
     app.setAttribute('data-filter-open', '');
     button.setAttribute('aria-expanded', 'true');
     const result = await bridge.showFilter({
       x, y, width, height, id, locale: document.documentElement.lang || 'en',
       reduceMotion: motion === 'reduce' || matchMedia('(prefers-reduced-motion: reduce)').matches,
-      fields: fields.map(({ name, disabled, selected, items }) => ({ name, disabled, selected, items })),
-      saved: saved.map(node => node.textContent.trim()),
-      projectActive: Boolean(content.querySelector('[data-clear-analysis=project]'))
+      fields: displayFields(fields), saved: active.saved, projectActive: active.project
     }).catch(() => null);
     const current = isCurrent();
     active = null;

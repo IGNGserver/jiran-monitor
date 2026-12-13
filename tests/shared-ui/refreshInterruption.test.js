@@ -199,6 +199,46 @@ test('the render snapshot restores open dropdowns, stable identities and nested 
   assert.match(appSource, /const sameClass = \[\.\.\.els\.content\.querySelectorAll\(`details\.\$\{entry\.value\.trim\(\)\.split\(\/\\s\+\/\)\.join\('\.'\)\}`\)\]/);
 });
 
+test('comparison focus follows model identity and stays in the removal surface while it exists', () => {
+  const control = (tag, model, scope = '') => ({
+    nodeType: 1,
+    dataset: { compareModel: model },
+    matches: selector => selector === tag + '[data-compare-model]',
+    closest(selector) {
+      return selector === '[data-compare-model]' || selector === scope ? this : null;
+    },
+    getAttribute: name => name === 'data-compare-model' ? model : null
+  });
+  const rows = ['a', 'b', 'c'].map(model => control('input', model));
+  const lists = { '[data-compare-model]': rows };
+  const context = {
+    document: {}, draftScopeFor: () => null, draftKeyForForm: () => '',
+    els: { content: { querySelectorAll: selector => lists[selector] || [] } }
+  };
+  vm.runInNewContext(appSource.slice(appSource.indexOf('const IDENTITY_ATTRIBUTES'),
+    appSource.indexOf('function restoreRenderState')), context);
+  const { describeActiveElement, findActiveElement } = context;
+  const checkbox = describeActiveElement(rows[1]);
+  const moved = control('input', 'b');
+  lists['[data-compare-model]'] = [moved, rows[2], rows[0]];
+  assert.equal(findActiveElement(checkbox), moved);
+
+  for (const scope of ['.model-compare-bar-items', '.model-compare-table']) {
+    const selector = scope + ' button[data-compare-model]';
+    const buttons = ['a', 'b', 'c'].map(model => control('button', model, scope));
+    lists[selector] = buttons;
+    const removal = describeActiveElement(buttons[1]);
+    lists[selector] = [buttons[1], buttons[0]];
+    assert.equal(findActiveElement(removal), buttons[1], 'the row checkbox has the same model key');
+    lists[selector] = [buttons[0], buttons[2]];
+    assert.equal(findActiveElement(removal), buttons[2], 'next model');
+    lists[selector] = [buttons[0]];
+    assert.equal(findActiveElement(removal), buttons[0], 'last remaining button');
+    lists[selector] = [];
+    assert.equal(findActiveElement(removal), moved, 'the drawer closes below two models');
+  }
+});
+
 test('reopening a detail does not replay its entrance animation', () => {
   assert.match(appSource, /match\.dataset\.restoredOpen = '1'/, 'the restore marks the open as programmatic');
   assert.match(appSource, /if \(match && !match\.open\)/, 'an already-open detail is not reassigned');

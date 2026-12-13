@@ -31,6 +31,8 @@ const ANALYSIS_ZH_CN = {
   'analysis.compareModels': '比较模型', 'analysis.exitCompare': '退出比较',
   'analysis.startCompare': '开始对比 ({count})', 'analysis.clearCompare': '清空已选',
   'analysis.compareSelected': '已选 {count} / 4 个模型', 'analysis.compareNeedTwo': '请至少选择 2 个模型进行对比。',
+  'analysis.modelColumns': '模型表格列',
+  'analysis.fullColumns': '完整列',
   'analysis.moreColumns': '详细列', 'analysis.compactColumns': '精简列',
   'analysis.deleteSavedView': '删除已保存视图', 'analysis.viewDeleted': '已删除分析视图',
   'analysis.trendsScopeHint': '基于当前趋势时间窗口内的历史数据筛选。',
@@ -72,6 +74,8 @@ const ANALYSIS_ZH_TW = {
   'analysis.compareModels': '比較模型', 'analysis.exitCompare': '退出比較',
   'analysis.startCompare': '開始對比 ({count})', 'analysis.clearCompare': '清空已選',
   'analysis.compareSelected': '已選 {count} / 4 個模型', 'analysis.compareNeedTwo': '請至少選擇 2 個模型進行對比。',
+  'analysis.modelColumns': '模型表格欄位',
+  'analysis.fullColumns': '完整欄',
   'analysis.moreColumns': '詳細欄', 'analysis.compactColumns': '精簡欄',
   'analysis.deleteSavedView': '刪除已儲存檢視', 'analysis.viewDeleted': '已刪除分析檢視',
   'analysis.trendsScopeHint': '依目前趨勢時間範圍內的歷史資料篩選。',
@@ -113,6 +117,8 @@ const ANALYSIS_JA = {
   'analysis.compareModels': 'モデルを比較', 'analysis.exitCompare': '比較を終了',
   'analysis.startCompare': '比較する ({count})', 'analysis.clearCompare': '選択をクリア',
   'analysis.compareSelected': '{count} / 4 モデル選択中', 'analysis.compareNeedTwo': '比較するには 2 つ以上のモデルを選択してください。',
+  'analysis.modelColumns': 'モデル表の列',
+  'analysis.fullColumns': '全列',
   'analysis.moreColumns': '詳細列', 'analysis.compactColumns': '簡易列',
   'analysis.deleteSavedView': '保存したビューを削除', 'analysis.viewDeleted': '保存したビューを削除しました',
   'analysis.trendsScopeHint': '選択中のトレンド期間のデータから絞り込みます。',
@@ -154,6 +160,8 @@ const ANALYSIS_KO = {
   'analysis.compareModels': '모델 비교', 'analysis.exitCompare': '비교 종료',
   'analysis.startCompare': '비교 ({count})', 'analysis.clearCompare': '선택 해제',
   'analysis.compareSelected': '{count} / 4개 선택됨', 'analysis.compareNeedTwo': '비교할 모델을 2개 이상 선택하세요.',
+  'analysis.modelColumns': '모델 표 열',
+  'analysis.fullColumns': '전체 열',
   'analysis.moreColumns': '상세 열', 'analysis.compactColumns': '간략히',
   'analysis.deleteSavedView': '저장된 보기 삭제', 'analysis.viewDeleted': '저장된 보기를 삭제했습니다',
   'analysis.trendsScopeHint': '선택한 추세 기간의 기록 데이터로 필터링합니다.',
@@ -229,6 +237,8 @@ const MESSAGES = {
     'analysis.clearCompare': 'Clear selection',
     'analysis.compareSelected': '{count} / 4 selected',
     'analysis.compareNeedTwo': 'Select at least 2 models to compare.',
+    'analysis.modelColumns': 'Model table columns',
+    'analysis.fullColumns': 'Full view',
     'analysis.moreColumns': 'More columns',
     'analysis.compactColumns': 'Compact view',
     'analysis.deleteSavedView': 'Delete saved view',
@@ -2011,6 +2021,8 @@ const PAGE_MESSAGES = {
     'usage.tabs.models': 'Models',
     'usage.tabs.projects': 'Projects',
     'usage.tabs.sessions': 'Sessions',
+    'usage.toolCount': '{count} tools',
+    'usage.modelCount': '{count} models',
     'usage.input': 'Input',
     'usage.output': 'Output',
     'usage.cacheRead': 'Cache read',
@@ -2236,6 +2248,8 @@ const PAGE_MESSAGES = {
     'usage.tabs.models': '模型',
     'usage.tabs.projects': '项目',
     'usage.tabs.sessions': '会话',
+    'usage.toolCount': '{count} 个工具',
+    'usage.modelCount': '{count} 个模型',
     'usage.input': '输入',
     'usage.output': '输出',
     'usage.cacheRead': '缓存读取',
@@ -2461,6 +2475,8 @@ const PAGE_MESSAGES = {
     'usage.tabs.models': '模型',
     'usage.tabs.projects': '專案',
     'usage.tabs.sessions': '工作階段',
+    'usage.toolCount': '{count} 個工具',
+    'usage.modelCount': '{count} 個模型',
     'usage.input': '輸入',
     'usage.output': '輸出',
     'usage.cacheRead': '快取讀取',
@@ -2686,6 +2702,8 @@ const PAGE_MESSAGES = {
     'usage.tabs.models': 'モデル',
     'usage.tabs.projects': 'プロジェクト',
     'usage.tabs.sessions': 'セッション',
+    'usage.toolCount': 'ツール {count} 件',
+    'usage.modelCount': 'モデル {count} 件',
     'usage.input': '入力',
     'usage.output': '出力',
     'usage.cacheRead': 'キャッシュ読込',
@@ -2911,6 +2929,8 @@ const PAGE_MESSAGES = {
     'usage.tabs.models': '모델',
     'usage.tabs.projects': '프로젝트',
     'usage.tabs.sessions': '세션',
+    'usage.toolCount': '도구 {count}개',
+    'usage.modelCount': '모델 {count}개',
     'usage.input': '입력',
     'usage.output': '출력',
     'usage.cacheRead': '캐시 읽기',
@@ -3195,9 +3215,25 @@ export function resolveLocale(preference = 'auto', preferredLanguages = null) {
   return 'en';
 }
 
+// English count labels vary by number. The other bundled languages keep
+// their own word order and counters in the locale catalog.
+const ENGLISH_SINGULAR = {
+  'usage.toolCount': '{count} tool',
+  'usage.modelCount': '{count} model',
+  'analysis.modelCount': '{count} model in scope',
+  'analysis.clientsCount': '{count} client',
+  'analysis.results': '{count} result',
+  'limits.accountsCount': '{count} account',
+  'limits.attentionSummary': '{count} account needs attention',
+  'data.sessionsOmitted': 'Details for {count} session were omitted.',
+  'data.projectsOmitted': 'Details for {count} project were omitted.',
+  'trends.range.days': '{count} day'
+};
+
 export function t(locale, key, params = {}) {
   const table = MESSAGES[locale] || MESSAGES.en;
-  let text = table[key] || MESSAGES.en[key] || key;
+  const singular = table === MESSAGES.en && Number(params.count) === 1 && Object.hasOwn(ENGLISH_SINGULAR, key);
+  let text = singular ? ENGLISH_SINGULAR[key] : table[key] || MESSAGES.en[key] || key;
   for (const [name, value] of Object.entries(params)) {
     text = text.replaceAll(`{${name}}`, String(value));
   }

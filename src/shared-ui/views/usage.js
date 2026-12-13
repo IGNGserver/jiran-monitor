@@ -85,7 +85,7 @@ export function renderUsageMetricStrip(period) {
   const componentsAvailable = period.metricAvailability?.components !== false;
   const cacheRate = !componentsAvailable || metrics.cacheHitPercent == null ? '—' : `${Math.round(metrics.cacheHitPercent)}%`;
   return `<div class="usage-metric-strip">
-    ${usageMetricCard(tr('stats.tokens'), formatNumber(metrics.totalTokens), `${counts.tools} ${tr('usage.tabs.tools').toLowerCase()} · ${counts.models} ${tr('usage.tabs.models').toLowerCase()}`)}
+    ${usageMetricCard(tr('stats.tokens'), formatNumber(metrics.totalTokens), `${tr('usage.toolCount', { count: counts.tools })} · ${tr('usage.modelCount', { count: counts.models })}`)}
     ${usageMetricCard(tr('stats.cost'), formatCost(period.costUsd || 0, appState().prefs.currency))}
     ${usageMetricCard(tr('usage.output'), componentsAvailable ? formatNumber(metrics.outputTokens) : '—', componentsAvailable ? `${formatNumber(metrics.inputTokens)} ${tr('usage.input').toLowerCase()}` : tr('data.unavailable'))}
     ${usageMetricCard(tr('usage.cacheRate'), cacheRate, componentsAvailable ? `${formatNumber(metrics.cacheReadTokens)} ${tr('usage.cacheRead').toLowerCase()}` : tr('data.unavailable'))}

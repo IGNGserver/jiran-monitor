@@ -22,13 +22,22 @@ export function installMacWorkspace() {
   }
   arrange();
   wide.addEventListener('change', arrange);
+  // Chromium can focus an off-screen sort button underneath a sticky name.
+  // Honor its scroll margin without moving the reading pane or the drawer.
+  document.addEventListener('focusin', event => {
+    const button = event.target.closest?.('.model-workspace-table .table-sort, .model-compare-table .icon-text-btn');
+    if (button?.matches(':focus-visible')) {
+      button.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
+    }
+  });
   main.addEventListener('scroll', () => {
     pane.toggleAttribute('data-scrolled', main.scrollTop > 0);
   }, { passive: true });
 }
 
-const switches = { login: 'startAtLogin', hidden: 'startHidden', tray: 'closeToTray', insecure: 'allowInsecureHubHttp' };
+const switches = { compare: 'modelCompare', login: 'startAtLogin', hidden: 'startHidden', tray: 'closeToTray', insecure: 'allowInsecureHubHttp' };
 const choices = {
+  columns: 'fluent-radio-group[name="modelColumns"]',
   periods: '#periodTabs',
   activity: 'fluent-radio-group[name="activeDaysWindow"]',
   heatmap: 'fluent-radio-group[name="heatmapMetric"]',
@@ -49,7 +58,7 @@ const popups = {
   motion: '[name="reduceMotion"]',
   channel: '[name="updateChannel"]'
 };
-const slots = ['usage', 'device', 'calendar', 'filter', ...Object.keys(switches), ...Object.keys(choices), ...Object.keys(popups)];
+const slots = ['comparebar', 'usage', 'device', 'calendar', 'filter', ...Object.keys(switches), ...Object.keys(choices), ...Object.keys(popups)];
 
 export function installGlassToolbar(bridge, controlsAvailable) {
   const body = document.body;
@@ -83,7 +92,17 @@ export function installGlassToolbar(bridge, controlsAvailable) {
   bridge.onToolbarAction((slot, value) => {
     if (!controlsAvailable() || !body.hasAttribute('data-native-glass-' + slot)) return;
     if (slot !== 'filter') content.querySelector('#analysis-filter-panel:popover-open')?.hidePopover();
-    if (Object.hasOwn(switches, slot)) {
+    if (slot === 'comparebar') {
+      const bar = content.querySelector('.model-compare-bar');
+      if (!bar) return;
+      const chips = [...bar.querySelectorAll('[data-compare-model]')];
+      // A scope change can replace the models before a native click arrives.
+      if (!value || value.models?.length !== chips.length
+        || chips.some((chip, i) => chip.dataset.compareModel !== value.models[i])) return;
+      const button = value.index === 0 ? bar.querySelector('[data-open-compare-drawer]')
+        : value.index === 1 ? bar.querySelector('[data-clear-compare]') : chips[value.index - 2];
+      if (button && !button.disabled) button.click();
+    } else if (Object.hasOwn(switches, slot)) {
       const control = toggle(slot);
       if (control && !control.disabled && control.checked !== value) control.click();
       requestAnimationFrame(report);
@@ -113,7 +132,10 @@ export function installGlassToolbar(bridge, controlsAvailable) {
 
   function layouts() {
     const next = {};
-    if (!body.hasAttribute('data-native-glass-sidebar') || !controlsAvailable()) return next;
+    if (!controlsAvailable()) return next;
+    const compact = !main.closest('.mac-workspace');
+    if (!compact && body.dataset.windowSurface === 'liquid-glass' && !body.hasAttribute('data-native-glass-sidebar')) return next;
+    const viewport = main.getBoundingClientRect();
     // AppKit popovers and menus stack above the toolbar. For a renderer
     // fallback, retire only slots actually covered by its top-layer panel.
     const covers = [...document.querySelectorAll('fluent-listbox:popover-open, #analysis-filter-panel:popover-open, .row-action-menu[open] .row-action-popover')]
@@ -123,8 +145,12 @@ export function installGlassToolbar(bridge, controlsAvailable) {
     function add(slot, element, details) {
       if (!element || !details.label || element.matches(':focus-visible')) return;
       const { x, y, width, height } = element.getBoundingClientRect();
+      // In compact windows the entire toolbar scrolls, and a wide,
+      // horizontally scrollable group must stay in the renderer.
+      if (compact && (y < Math.max(0, viewport.top) || y + height > Math.min(viewport.bottom, innerHeight)
+        || x < viewport.left || x + width > viewport.right || element.closest('[inert]'))) return;
       if (covers.some(r => r.left < x + width && r.right > x && r.top < y + height && r.bottom > y)) return;
-      if (height > 0 && height <= 46 && width > 0 && element.scrollWidth <= element.clientWidth + 1) {
+      if (height > 0 && height <= (slot === 'comparebar' ? 64 : 46) && width > 0 && element.scrollWidth <= element.clientWidth + 1) {
         next[slot] = { x, y, width, height, ...details };
       }
     }
@@ -136,7 +162,7 @@ export function installGlassToolbar(bridge, controlsAvailable) {
       add(slot, field, {
         label: field.getAttribute('aria-label') || field.closest('label')?.querySelector('span')?.textContent.trim(),
         items: options.map(option => ({ value: option.value, title: option.textContent.trim() })),
-        reduceMotion: !interactive, selected: field.value
+        selected: field.value
       });
     }
     if (!periods.classList.contains('hidden')) {
@@ -145,11 +171,10 @@ export function installGlassToolbar(bridge, controlsAvailable) {
     }
     // Never float a scrolling control over the fixed header, a clipped
     // settings section or an open dialog. The DOM keeps its layout slot.
-    const viewport = main.getBoundingClientRect();
     const bar = usageBar();
     const readingTop = Math.max(viewport.top, bar?.getBoundingClientRect().bottom ?? viewport.top);
-    function visible(control) {
-      if (!control || control.disabled || control.closest('[inert], [hidden], .hidden') || control.matches(':focus-within')) return false;
+    function visible(control, includeDisabled = false) {
+      if (!control || (!includeDisabled && control.disabled) || control.closest('[inert], [hidden], .hidden') || control.matches(':focus-within')) return false;
       const bounds = control.getBoundingClientRect();
       return bounds.height > 0 && bounds.top >= readingTop && bounds.bottom <= Math.min(innerHeight, viewport.bottom)
         && bounds.left >= viewport.left && bounds.right <= viewport.right;
@@ -160,9 +185,21 @@ export function installGlassToolbar(bridge, controlsAvailable) {
     }
     for (const slot of Object.keys(switches)) {
       const control = toggle(slot);
-      if (!visible(control)) continue;
+      if (!visible(control, slot === 'compare')) continue;
       const label = document.getElementById(control.getAttribute('aria-labelledby'));
-      add(slot, control, { label: label?.textContent.trim(), checked: control.checked, interactive });
+      add(slot, control, { label: label?.textContent.trim(), checked: control.checked, interactive,
+        ...(slot === 'compare' ? { disabled: Boolean(control.disabled) } : {}) });
+    }
+    const comparison = content.querySelector('.model-compare-bar');
+    if (!compact && visible(comparison)) {
+      const chips = [...comparison.querySelectorAll('[data-compare-model]')];
+      add('comparebar', comparison, {
+        label: comparison.querySelector('.model-compare-bar-items > span').textContent.trim(),
+        models: chips.map(chip => chip.dataset.compareModel),
+        remove: chips[0]?.title || '',
+        clear: comparison.querySelector('[data-clear-compare]')?.textContent.trim() || '',
+        start: comparison.querySelector('[data-open-compare-drawer]').textContent.trim()
+      });
     }
     for (const slot of Object.keys(choices)) {
       const control = groupFor(slot);
@@ -191,7 +228,7 @@ export function installGlassToolbar(bridge, controlsAvailable) {
     return next;
   }
 
-  function report() {
+  function report(force) {
     const header = usageBar();
     if (header !== observedHeader) {
       if (observedHeader) sizes.unobserve(observedHeader);
@@ -200,7 +237,7 @@ export function installGlassToolbar(bridge, controlsAvailable) {
     }
     const next = layouts();
     const key = JSON.stringify([innerWidth, innerHeight, next]);
-    if (key === lastRequest) return;
+    if (force !== true && key === lastRequest) return;
     lastRequest = key;
     for (const slot of slots) {
       if (!next[slot]) body.removeAttribute('data-native-glass-' + slot);
@@ -224,13 +261,13 @@ export function installGlassToolbar(bridge, controlsAvailable) {
   observer.observe(body, { attributes: true, attributeFilter: ['data-native-glass-sidebar'] });
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion'] });
   main.addEventListener('scroll', () => {
-    if (content.querySelector('fluent-switch, fluent-radio-group, fluent-dropdown, [data-analysis-toggle]')) report();
+    if (!main.closest('.mac-workspace') || content.querySelector('fluent-switch, fluent-radio-group, fluent-dropdown, [data-analysis-toggle]')) report();
   }, { passive: true });
   window.addEventListener('resize', report);
   document.addEventListener('toggle', report, true);
   for (const type of ['focusin', 'focusout']) {
     document.addEventListener(type, event => {
-      if (event.target.closest?.('#customRangeBtn, [data-analysis-toggle], fluent-switch, fluent-radio-group, fluent-dropdown')) requestAnimationFrame(report);
+      if (event.target.closest?.('.model-compare-bar, #customRangeBtn, [data-analysis-toggle], fluent-switch, fluent-radio-group, fluent-dropdown')) requestAnimationFrame(report);
     });
   }
   motion.addEventListener('change', report);

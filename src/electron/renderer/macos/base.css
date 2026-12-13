@@ -12,8 +12,8 @@ body[data-design="macos"] {
   --mac-inset: 11px;
   --mac-control: 38px;
   --mac-group: light-dark(#7878800e, #f2f2ff0d);
-  --mac-sidebar: light-dark(#e3e7f0, #1e1f29);
-  --sidebar-width: clamp(204px, 16vw, 236px);
+  --mac-sidebar: light-dark(#ededec, #222224);
+  --sidebar-width: clamp(204px, 16vw, 232px);
   --bg-soft: light-dark(#f2f2f5, #242426);
   --bg-elevated: light-dark(#fff, #2c2c2e);
   --text: light-dark(#1d1d1f, #f5f5f7);
@@ -25,6 +25,10 @@ body[data-design="macos"] {
   --line-strong: light-dark(#3c3c433b, #ebebf53d);
   --accent: light-dark(#0066cc, #66b2ff);
   --accent-soft: color-mix(in srgb, var(--mac-system-accent) 14%, transparent);
+  /* Small status labels must stay legible on both cards and tinted badges. */
+  --good: light-dark(#106238, #76df9c);
+  --warn: light-dark(#874508, #ffd17b);
+  --bad: light-dark(#b42320, #ff928c);
   --mac-track: light-dark(#7676801f, #76768047);
   --mac-selection: light-dark(white, #626266);
   --mac-lift: 0 1px 3px #00000012, 0 0 0 0.5px #0000000a;
@@ -44,7 +48,7 @@ body[data-design="macos"] {
   --chart-series-3: light-dark(#008784, #5ac8c4);
   font-family: var(--font);
 
-  /* Cover the entire native backing, including the gutter outside the rail. */
+  /* The window clips both outside corners. Only the inner divider is drawn here. */
   & .app { background: var(--bg); grid-template-rows: minmax(0, 1fr); }
   & .app .sidebar {
     background: var(--mac-sidebar);
@@ -53,34 +57,16 @@ body[data-design="macos"] {
   }
   @media (width > 860px) {
     & .app .sidebar {
-      margin: 8px 0 8px 8px;
+      margin: 0;
       height: auto;
       min-height: 0;
-      padding: calc(39px + var(--safe-top)) 9px 8px;
-      border: 1px solid light-dark(#3b496512, #ffffff20);
-      border-radius: 18px;
-      corner-shape: squircle;
+      padding: calc(47px + var(--safe-top)) 10px 8px;
+      border: 0;
+      border-radius: 0;
+      box-shadow: inset -0.5px 0 light-dark(#d5d4d3, #ffffff21);
     }
   }
-  & .nav-btn .nav-ico {
-    opacity: 1;
-    flex-basis: 20px;
-    width: 20px;
-    height: 20px;
-    color: white;
-    border-radius: 5px;
-    background: linear-gradient(#ffffff30, transparent 80%), var(--tile, #007aff);
-    box-shadow: inset 0 .5px #ffffff47, 0 .5px 1px #0001;
-  }
-  & #nav-usage { --tile: #5856d6; }
-  & #nav-trends { --tile: #189e62; }
-  & #nav-limits { --tile: #ed7716; }
-  & #nav-settings { --tile: #777982; }
-  & .nav-group-label {
-    font-size: 11px;
-    letter-spacing: 0;
-    font-weight: 600;
-  }
+  & .sidebar :is(.nav-ico, .nav-group-label) { display: none; }
   & .nav-btn.active, & .settings-section-link[aria-current] {
     color: var(--text);
     background: var(--mac-track);
@@ -89,8 +75,22 @@ body[data-design="macos"] {
     box-shadow: none;
   }
   & .sidebar .nav-btn.active {
-    border-radius: 17px;
-    background: light-dark(#cdd2dd, #393b49);
+    border-radius: 9px;
+    color: white;
+    background: light-dark(#0070f5, #005bc9);
+  }
+  /* A custom system accent can be as light as yellow. Choose the foreground
+     against the actual selection, keeping the fixed pair on older engines. */
+  @supports (color: contrast-color(blue)) {
+    & .sidebar .nav-btn.active {
+      --selection-fill: color-mix(in srgb, var(--mac-system-accent) 88%, black);
+      background: var(--selection-fill);
+      color: contrast-color(var(--selection-fill));
+    }
+  }
+  &[data-window-inactive] .sidebar .nav-btn.active {
+    color: var(--text);
+    background: var(--mac-track);
   }
   & .settings-section-link[aria-current] { background: var(--accent-soft); }
   &[data-window-inactive] {
@@ -98,29 +98,29 @@ body[data-design="macos"] {
     --accent-soft: var(--mac-track);
   }
   & .nav-btn.active::before { content: none; }
-  & .sidebar-foot { gap: 12px; }
   & .desktop-sync-status {
     border: 0;
     padding: 8px;
     background: transparent;
     gap: 5px;
   }
-  & .desktop-sync-head { flex-wrap: wrap; gap: 2px 8px; margin-bottom: 4px; }
-  & .desktop-sync-source, & .desktop-sync-row :is(span, strong) { font-size: 11px; }
-  & .stream-status { padding-inline: 8px; }
+  & .desktop-sync-head { display: grid; gap: 2px; margin-bottom: 4px; font-size: 13px; font-weight: 600; }
+  & .desktop-sync-source, & .desktop-sync-row :is(span, strong) { font-size: 12px; }
+  & .stream-status { padding-inline: 8px; font-size: 13px; font-weight: 500; flex-wrap: wrap; }
   & .page-title { letter-spacing: -0.025em; font-size: 23px; line-height: 30px; font-weight: 680; }
-  & .page-meta { color: var(--muted); }
-  & .nav-btn { padding: 6px 10px; min-height: 34px; gap: 10px; font-size: 13px; }
+  & .nav-btn { padding: 6px 10px; min-height: 36px; font-size: 15px; line-height: 21px; }
   & .nav-btn:hover:not(.active) { background: var(--mac-group); }
-  & .nav-ico .ui-icon { width: 15px; height: 15px; stroke-width: 1.95; }
-  & .nav-group-label { padding: 0 10px 4px; }
-  & .nav { gap: 18px; }
+  & .nav { gap: 10px; }
   & .brand { gap: 10px; }
-  & .brand-copy span { font-size: 11px; }
-  & .desktop-sync-head { display: grid; gap: 1px; font-size: 12px; font-weight: 600; }
-  & .desktop-sync-row { line-height: 16px; }
+  & .brand-copy strong { font-size: 17px; }
+  & .brand-copy span { font-size: 13px; }
+  & .desktop-sync-row { line-height: 19px; }
+  @media (height < 760px) {
+    & .app .sidebar { gap: 12px; }
+    & .nav { gap: 6px; }
+    & .nav-btn { min-height: 33px; }
+  }
   & .sidebar-foot { padding: 8px 4px 0; gap: 2px; }
-  & .stream-status { font-weight: 500; flex-wrap: wrap; }
   & .desktop-sync-row strong { font-variant-numeric: tabular-nums; }
   & .stream-dot { box-shadow: none; }
 
@@ -153,13 +153,15 @@ body[data-design="macos"] {
     flex-wrap: wrap;
     gap: 2px 14px;
   }
-  & .mac-workspace .page-meta { display: none; }
-  & .mac-workspace .desktop-scope-meta {
+  /* Keep the same short scope line when the sidebar becomes a drawer. */
+  & .page-meta, & .desktop-scope-meta:empty { display: none; }
+  & .desktop-scope-meta {
     display: block;
     margin: 0;
     color: var(--muted);
     font-size: 12px;
     line-height: 18px;
+    text-wrap: pretty;
   }
   & .mac-workspace > .scope-commandbar {
     grid-row: 2;
@@ -212,7 +214,7 @@ body[data-design="macos"] {
     overflow-anchor: none;
   }
   & .mac-workspace .main:has(.usage-header-bar) { scroll-padding-top: 60px; }
-  & .mac-workspace .content { gap: var(--mac-gap); }
+  & .content { gap: var(--mac-gap); }
 
   & .mac-workspace .usage-header-bar {
     position: sticky;
@@ -278,9 +280,11 @@ body[data-design="macos"] {
     font-variant-numeric: tabular-nums;
   }
   & .panel { padding: clamp(16px, 1.35vw, 22px); }
+  /* The dark-mode filter on monochrome logos also inverts an opaque tile. */
+  & .client-icon { background: transparent; }
   & :is(.settings-sections, .devices-layout, .overview-workspace, .overview-health, .overview-breakdowns, .tools-layout) { gap: var(--mac-gap); }
   & .usage-detail-label, & .device-detail-section h3, & .limit-window-group-title {
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
     letter-spacing: normal;
     text-transform: none;
@@ -308,26 +312,105 @@ body[data-design="macos"] {
   & .share-row .row-copy { gap: 3px; }
   & .share-row > .share-meter { margin-block: 2px 0; }
   & :is(.token-mix-row, .share-row) > .share-meter { height: 4px; background: var(--mac-track); }
+  & .trends-breakdown-table { min-width: 0; }
   & .trends-breakdown-table tbody tr:nth-child(even) { background: var(--mac-group); }
-  & .trends-breakdown-table th { font-weight: 550; }
+  & .trends-breakdown-table th { font-size: 12px; font-weight: 550; }
+  & .trends-breakdown-table td { font-size: 13px; font-variant-numeric: tabular-nums; }
   & .desktop-settings-body .field .row-sub { line-height: 1.45; }
   & .desktop-settings-body > .desktop-setting-switch-row { align-items: center; }
-  & .panel-title { font-size: 15px; line-height: 21px; letter-spacing: -.012em; overflow-wrap: anywhere; }
+  & .panel-title { font-size: 15px; line-height: 21px; font-weight: 600; letter-spacing: -.012em; overflow-wrap: anywhere; }
   & .panel-head { flex-wrap: wrap; gap: 4px 12px; }
   & .panel-meta { font-size: 12px; font-weight: 400; overflow-wrap: anywhere; }
   & .panel-head > .panel-meta { margin-inline-start: auto; }
   & :is(.hero, .usage-metric-strip) { box-shadow: none; }
-  & :is(.hero-card, .usage-metric-card) { border-inline: 0; }
+  /* Clip the outside hairlines at the group edge. Internal separators then
+     follow the grid even when the cards reflow into two or three rows. */
+  & :is(.hero-card, .usage-metric-card) {
+    border-inline: 0;
+    box-shadow: -1px 0 0 var(--mac-divider), 0 -1px 0 var(--mac-divider);
+  }
   & :is(.model-source-row, .trend-rank-row, .home-interactive-row, .home-limit-card):focus-visible {
     outline: 2px solid var(--mac-focus);
     outline-offset: -2px;
   }
-  & .data-table tbody tr:nth-child(even) { background: var(--mac-group); }
   & :is(.trend-rank-row.is-isolated, .model-source-row:hover) { background: var(--accent-soft); }
   & .home-limits-grid { gap: 0; }
+  & .home-attention-bar {
+    color: var(--warn);
+    background: color-mix(in srgb, var(--warn) 9%, var(--bg-elevated));
+    border: 0;
+  }
+  & .home-attention-bar.is-critical {
+    color: var(--bad);
+    background: color-mix(in srgb, var(--bad) 8%, var(--bg-elevated));
+  }
+  & .home-limit-head { flex-wrap: wrap; row-gap: 4px; }
+  & .home-limit-identity { flex-basis: min(134px, 100%); }
+  & .home-limit-trail { margin-inline-start: auto; }
+  & :is(.home-limit-name, .home-limit-sub, .trend-rank-name) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+  & .home-limit-sub { font-size: 12px; font-weight: 400; line-height: 1.4; }
+  & .trend-ranking-hint { font-size: 12px; line-height: 1.4; }
+  & .panel:has(> .trend-chart-layout) { container: trend-panel / inline-size; }
+  & .trend-chart-layout { grid-template-columns: minmax(0, 1.95fr) minmax(284px, 1fr); }
+  & .trend-rank-item { min-width: 0; }
+  & .trend-rank-row { min-height: 34px; }
+  & :is(.trend-rank-name, .trend-rank-value) { font-size: 13px; }
+  & :is(.trend-rank-share, .home-pill-label, .home-pill-val) { font-size: 12px; }
+  & .trend-rank-row.is-dimmed { opacity: 1; color: var(--muted); }
+  & .trend-rank-row.is-dimmed .swatch { opacity: .5; }
+  & .chart-wrap { container-type: inline-size; }
+  & .chart-svg:not(.chart-svg-heat) { height: clamp(188px, 35cqi, 270px); }
+  & .trend-plot .chart-svg { height: clamp(188px, 38cqi, 280px); }
+  /* Compensate for the SVG viewBox scaling down with the plot. Keep
+     space at the edges for the first and last labels. */
+  & .chart-svg:not(.chart-svg-heat) .axis-label { font-size: 12px; font-variant-numeric: tabular-nums; }
+  @container (width < 720px) {
+    & .chart-svg:not(.chart-svg-heat) { padding-inline: 6px; overflow: visible; }
+    & .chart-svg:not(.chart-svg-heat) .axis-label { font-size: 14px; }
+  }
+  @container (width < 600px) {
+    & .chart-svg:not(.chart-svg-heat) { min-width: 500px; padding-inline-start: 12px; }
+    & .chart-svg:not(.chart-svg-heat) .axis-label { font-size: 16px; }
+  }
+  & .model-detail-header > div:first-child { min-width: 0; }
+  & .model-detail-header > .page-commands { flex-shrink: 0; flex-wrap: wrap; max-width: 100%; }
+  & .model-detail-header .page-commands fluent-button { white-space: nowrap; }
+  & .model-detail-view { container: model-detail / inline-size; }
+  & .model-detail-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px), 1fr));
+    gap: var(--mac-gap);
+  }
+  & .model-detail-grid > div:not(.panel) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--mac-gap);
+  }
+  /* Allow 520 points for the chart plus the panel insets. */
+  & .model-detail-grid:has(.chart-wrap) { grid-template-columns: minmax(0, 1fr); }
+  @container model-detail (width >= 910px) {
+    & .model-detail-grid:has(.chart-wrap) { grid-template-columns: minmax(566px, 1.45fr) minmax(0, 1fr); }
+  }
   & .model-source-list, & .model-session-list { gap: 0; }
-  & .model-source-row { border-radius: 0; }
+  & .model-source-list { container-type: inline-size; }
+  & .model-source-row { font-variant-numeric: tabular-nums; }
+  & .model-source-row > span:first-child,
+  & .home-interactive-row[data-jump-device] .row-name,
+  & .tool-select-row .row-name,
+  & .device-row-select .row-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  @container (width < 340px) {
+    & .model-source-row { grid-template-columns: 1fr auto; row-gap: 3px; }
+    & .model-source-row > span:first-child { grid-column: 1 / -1; }
+  }
   & .provider-limit-groups { gap: var(--mac-gap); }
+  & .limit-health-strip + .view-toolbar { margin: 0; }
+  & :is(.home-limit-val, .limit-window, .trend-rank-row, .summary-chip) { font-variant-numeric: tabular-nums; }
   & .panel:has(> .limit-list) { container-type: inline-size; }
   & .provider-limit-group { padding-bottom: 0; }
   & .provider-limit-group > .panel-head { margin: 0; padding-bottom: 12px; }
@@ -352,26 +435,61 @@ body[data-design="macos"] {
     & :is(.limit-windows, .limit-window-group-items) { grid-template-columns: minmax(0, 1fr); }
   }
   & .panel-head { margin-bottom: 14px; }
-  & .hero { margin-bottom: var(--mac-gap); }
-  & .usage-tabpanel > .usage-metric-strip { margin-bottom: var(--mac-gap); }
-  & .usage-metric-card {
+  & .hero { margin-bottom: var(--mac-gap); min-height: 0; }
+  /* Align all four titles even when the token total has a cache note. */
+  & .hero-card {
+    container-type: inline-size;
     justify-content: flex-start;
-    padding: 16px 20px;
     gap: 5px;
-    box-shadow: none;
-    position: relative;
   }
-  & :is(.usage-metric-card, .hero-card) + :is(.usage-metric-card, .hero-card)::before {
-    content: "";
-    position: absolute;
-    inset: 17px auto 17px 0;
-    width: 5px;
-    background: linear-gradient(90deg, transparent, var(--mac-divider), transparent);
-    mask-image: linear-gradient(transparent, black 20%, black 80%, transparent);
+  & .hero-card:first-child .hero-value { font-size: clamp(24px, 11cqi, 32px); }
+  & .hero-card:not(:first-child) .hero-value { font-size: clamp(18px, 15cqi, 24px); }
+  & .hero-card .hero-value { line-height: 32px; }
+  & .hero-card .hero-live { font-weight: 550; letter-spacing: normal; }
+  & .hero-scope { font-size: inherit; }
+  & .hero-note { font-size: 12px; }
+  & :is(.hero-label, .usage-metric-card > .summary-label) {
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+    text-wrap: balance;
   }
-  & .hero-card { position: relative; box-shadow: none; }
+  & .usage-tabpanel > .notice + .usage-metric-strip { margin-block-start: var(--mac-gap); }
+  & .usage-tabpanel > .usage-metric-strip { margin-bottom: var(--mac-gap); }
+  /* Measure the reading column after the sidebar and gutters. Twelve tracks
+     allow complete rows for groups of three, four and six metrics. */
+  & .usage-metric-strip {
+    container: metrics / inline-size;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+  & .usage-metric-card {
+    container-type: inline-size;
+    grid-column: span 3;
+    justify-content: flex-start;
+    padding: 16px clamp(14px, 2cqi, 20px);
+    gap: 5px;
+    overflow-wrap: anywhere;
+  }
+  & .usage-metric-card strong { font-size: clamp(17px, 12cqi, 24px); }
+  & .usage-metric-card .row-sub { white-space: normal; text-wrap: pretty; }
+  & .model-detail-metrics > .usage-metric-card { grid-column: span 2; }
+  @container metrics (width < 1140px) {
+    & .model-detail-metrics > .usage-metric-card { grid-column: span 4; }
+  }
+  @container metrics (width < 760px) {
+    & .usage-metric-card { padding: 12px clamp(10px, 1.65cqi, 12px); }
+  }
+  @container metrics (width < 620px) {
+    & .usage-metric-card { grid-column: span 6; }
+  }
+  & :is(.device-summary-strip, .limit-health-strip) > .usage-metric-card { grid-column: span 4; }
+  @container metrics (width < 570px) {
+    & .model-detail-metrics > .usage-metric-card { grid-column: span 6; }
+  }
   & .summary-label { color: var(--muted); }
   & .tool-select-list, & .device-list { gap: 4px; }
+  & .tool-select-list { grid-template-columns: minmax(0, 1fr); }
+  & .tool-select-row .row-side { text-align: end; flex-shrink: 0; }
   & .devices-layout { align-items: start; gap: var(--mac-gap); }
   & .device-list-row, & .tool-select-row {
     border: none;
@@ -398,15 +516,28 @@ body[data-design="macos"] {
     color: var(--muted);
     background: var(--mac-track);
   }
-  & .badge.ok { color: light-dark(#167043, #76df9c); background: light-dark(#34c75920, #30d15829); }
-  & .badge.warn { color: light-dark(#8f5100, #ffd17b); background: #ff9f0a22; }
+  & .badge.ok { color: var(--good); background: light-dark(#34c75920, #30d15829); }
+  & .badge.warn { color: var(--warn); background: #ff9f0a22; }
   & :is(.badge.bad, .badge.error) { color: var(--bad); background: #ff453a20; }
-  & .device-stale-notice { border: none; background: #ff9f0a16; color: light-dark(#86510f, #ffd591); }
+  & .device-stale-notice { border: none; background: #ff9f0a16; color: var(--warn); }
   & .device-detail-breakdowns { gap: 14px; }
   & .empty-card { background: var(--mac-group); }
+  & .panel > :is(.empty-card, .empty-inline):only-of-type {
+    padding: 18px 8px;
+    background: transparent;
+    font-size: 13px;
+    color: var(--muted);
+    text-align: center;
+  }
+  /* Collapsed borders split the header at the edge of sticky columns. */
+  & .data-table { border-collapse: separate; border-spacing: 0; }
+  & .data-table thead th:first-child { border-start-start-radius: 9px; border-end-start-radius: 9px; }
+  & .data-table thead th:last-child { border-start-end-radius: 9px; border-end-end-radius: 9px; }
+  & .data-table :is(th, td) { border-bottom: 0; }
   & .data-table th { font-weight: 500; letter-spacing: normal; text-transform: none; }
   & .data-table td { font-variant-numeric: tabular-nums; }
-  & .data-table tbody tr:hover { background-color: var(--mac-group); }
+  & .data-table tbody tr:is(:nth-child(even), :hover) { background: var(--mac-group); }
+  & .data-table tbody tr.is-compared { background: var(--accent-soft); }
   & :is(.row, .home-interactive-row) { box-shadow: none; }
   & .row-name { font-weight: 560; }
   & .share-meter { height: 6px; }
@@ -415,7 +546,10 @@ body[data-design="macos"] {
     background: var(--accent-soft);
     border-color: transparent;
   }
-  & .tool-select-row[aria-pressed="true"] .row-name { color: var(--accent); }
+  & :is(.tool-select-row[aria-pressed="true"], .device-row-select[aria-current="true"]) .row-name {
+    color: var(--text);
+    font-weight: 600;
+  }
   & :is(.home-attention-bar, .notice, .empty-card, .page-notice, .usage-table-row, .model-source-row) { border-radius: 10px; }
   & .usage-table-row[open] { background: var(--accent-soft); border-color: transparent; }
   & .settings-sections h2:focus-visible { outline: 2px solid var(--mac-focus); outline-offset: 3px; border-radius: 5px; }
@@ -562,20 +696,44 @@ body[data-design="macos"] {
     --fontSizeBase300: 13px;
     border-radius: 999px;
   }
-  & fluent-button[appearance="secondary"]:not(.home-interactive-row, .home-limit-card), & #customRangeBtn {
+  & fluent-button[appearance="secondary"]:not(.home-interactive-row, .home-limit-card, .panel-head-action), & #customRangeBtn {
     background: var(--bg-elevated);
     border-color: var(--line);
     box-shadow: var(--mac-lift);
   }
   & #customRangeBtn { width: 36px; height: 36px; min-width: 36px; padding: 0; }
+  & .panel-head-action {
+    min-width: 0;
+    padding-inline: 8px;
+    box-shadow: none;
+    font-size: 13px;
+    color: var(--accent);
+  }
+  /* Measure the space left by the sidebar. Keep the filter next to the
+     last picker instead of giving it an otherwise empty third row. */
+  & .content:has(> .trends-toolbar) { container: trends-page / inline-size; }
+  & .trends-toolbar {
+    grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr)) auto;
+    gap: 12px;
+    padding: 14px 16px 16px;
+  }
+  & .trends-toolbar .field > span { font-size: 13px; color: var(--muted); font-weight: 500; }
   & .trends-toolbar :is(fluent-dropdown, .filter-trigger-btn) { min-height: var(--mac-control); }
   & .trends-toolbar .filter-trigger-btn { justify-self: end; }
+  @container trends-page (width < 790px) {
+    & .trends-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
+    & .trends-toolbar .field:nth-child(2) { grid-column: 2 / -1; }
+  }
+  @container trends-page (width < 500px) {
+    & .trends-toolbar { grid-template-columns: minmax(0, 1fr); }
+    & .trends-toolbar .field:nth-child(2) { grid-column: auto; }
+  }
   & .trends-toolbar ~ .panel .trend-loading { min-height: 280px; justify-content: center; }
   & .mac-workspace .main:has(.trends-toolbar) { scrollbar-gutter: stable; }
-  & :is(fluent-button[appearance="secondary"]:where(:not(.home-interactive-row, .home-limit-card)), #customRangeBtn):hover {
+  & :is(fluent-button[appearance="secondary"]:where(:not(.home-interactive-row, .home-limit-card, .panel-head-action)), #customRangeBtn):hover {
     background: color-mix(in srgb, var(--text) 6%, var(--bg-elevated));
   }
-  & :is(fluent-button[appearance="secondary"]:where(:not(.home-interactive-row, .home-limit-card)), #customRangeBtn):active { background: var(--line); }
+  & :is(fluent-button[appearance="secondary"]:where(:not(.home-interactive-row, .home-limit-card, .panel-head-action)), #customRangeBtn):active { background: var(--line); }
   /* Dashboard rows use their parent section as the only persistent surface. */
   & fluent-button:is(.home-interactive-row, .home-limit-card) {
     --borderRadiusMedium: var(--mac-inset);
@@ -627,13 +785,158 @@ body[data-design="macos"] {
     border-color: var(--line);
     box-shadow: none;
   }
-  & .model-toolbar-actions {
-    padding: 3px;
-    gap: 2px;
+  & .model-toolbar-actions { gap: 10px 16px; max-width: 100%; }
+  & .model-toolbar-actions fluent-button[data-export-models] { flex-shrink: 0; }
+  & .model-compare-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    min-height: var(--mac-control);
+  }
+  & .model-toolbar-actions .mode-toggle-group { flex-wrap: nowrap; }
+  & .model-toolbar-actions .mode-toggle { flex: 1 0 auto; white-space: nowrap; }
+  & .model-compare-toggle fluent-switch {
+    width: 54px;
+    height: 24px;
+    padding: 2px;
+    box-shadow: none;
+  }
+  & .model-compare-toggle fluent-switch::part(checked-indicator) {
+    width: 32px;
+    height: 20px;
+    background: #fffffff5;
+    box-shadow: 0 1px 2px #00000020;
+  }
+  & .model-compare-toggle fluent-switch:state(checked)::part(checked-indicator) { margin-inline-start: calc(100% - 32px); }
+
+  /* The sticky slot keeps its space at the end of the table even when
+     AppKit is drawing the controls. Keep the renderer usable on its own. */
+  & .model-compare-results { display: flow-root; }
+  & .table-scroll:has(> :is(.model-workspace-table, .model-compare-table)) {
+    container: model-table / inline-size scroll-state;
+  }
+  /* Keep identity and selection in view when reading the last metrics.
+     Leave the width scrollable if there is no room for two values. */
+  @container model-table (480px <= width < 1040px) {
+    & :is(.model-workspace-table, .model-compare-table) {
+      --pinned-check: 0px;
+      --pinned-name: clamp(184px, 33cqi, 226px);
+      &:has(.col-check) { --pinned-check: 44px; }
+      & :is(.col-check, .col-primary) {
+        position: sticky;
+        inset-inline-start: 0;
+        z-index: 1;
+      }
+      & .col-check { min-width: var(--pinned-check); }
+      & .col-primary {
+        inset-inline-start: var(--pinned-check);
+        width: var(--pinned-name);
+        min-width: var(--pinned-name);
+        max-width: var(--pinned-name);
+      }
+      & :is(.col-num, .col-action) button {
+        scroll-margin-inline: calc(var(--pinned-check) + var(--pinned-name) + 8px) 6px;
+      }
+      & tbody tr:is(:nth-child(even), :hover) { --row-tint: var(--mac-group); }
+      & tbody tr.is-compared { --row-tint: var(--accent-soft); }
+      & td:is(.col-check, .col-primary) {
+        background: linear-gradient(var(--row-tint, transparent) 0 0) var(--bg-elevated);
+      }
+    }
+    @container model-table scroll-state(scrollable: left) {
+      & .col-primary { box-shadow: inset -1px 0 var(--line-strong); }
+    }
+  }
+  @container (width < 700px) {
+    & .model-workspace-table:not(.is-expanded) :is(th, td) { padding-inline: 7px; }
+    & .model-workspace-table:not(.is-expanded) .col-primary { min-width: var(--pinned-name, 180px); }
+  }
+  & .model-compare-bar {
+    bottom: 14px;
+    width: fit-content;
+    min-width: min(390px, 100%);
     max-width: 100%;
-    border-radius: 20px;
-    background: var(--mac-group);
-    box-shadow: inset 0 0 0 1px var(--line);
+    min-height: 56px;
+    margin: var(--mac-gap) auto 0;
+    padding: 9px 10px 9px 20px;
+    gap: 10px;
+    border: 1px solid var(--line);
+    border-radius: 28px;
+    background: var(--bg-elevated);
+    box-shadow: var(--mac-glint), 0 6px 20px #0000001a;
+  }
+  & .model-compare-bar-items { flex: 1 1 auto; }
+  & .model-compare-bar-items > span { color: var(--text); font-size: 13px; white-space: nowrap; }
+  & .model-compare-bar .analysis-chip {
+    min-width: 0;
+    max-width: min(190px, 100%);
+    border: none;
+    border-radius: 16px;
+    color: var(--text);
+    background: var(--mac-track);
+    padding-inline: 12px 9px;
+  }
+  & .model-compare-bar .analysis-chip:hover { background: var(--accent-soft); }
+  & .model-compare-bar button:focus-visible,
+  & .model-workspace-table input[data-compare-model]:focus-visible {
+    outline: 2px solid var(--mac-focus);
+    outline-offset: 2px;
+  }
+  & .main:has(.model-compare-bar) { scroll-padding-bottom: 84px; }
+  & .model-workspace-table tbody tr.is-compared { background: var(--accent-soft); }
+  @media (width > 860px) {
+    & .model-compare-bar, & .model-compare-bar-items { flex-wrap: nowrap; }
+  }
+  @media (width <= 860px) {
+    & .model-compare-bar {
+      border-radius: 22px;
+      padding: 12px;
+    }
+    & .model-compare-bar-items {
+      flex-basis: 100%;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      padding: 4px;
+      scrollbar-width: thin;
+    }
+    & .model-compare-bar .analysis-chip { flex-shrink: 0; }
+    & .main:has(.model-compare-bar) { scroll-padding-bottom: 142px; }
+    & .model-compare-bar-actions { margin-inline-start: auto; }
+  }
+  @media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
+    & .model-compare-bar {
+      background: light-dark(#ffffffb8, #27272bc9);
+      backdrop-filter: blur(24px) saturate(150%);
+    }
+    & .model-workspace-table input[data-compare-model] {
+      appearance: none;
+      width: 19px;
+      height: 19px;
+      margin: 0;
+      border-radius: 6px;
+      border: 1px solid var(--line-strong);
+      background: var(--mac-track);
+      backdrop-filter: blur(10px) saturate(140%);
+      box-shadow: var(--mac-glint), 0 1px 2px #0000000d;
+    }
+    & .model-workspace-table input[data-compare-model]:checked {
+      background: var(--mac-system-accent);
+      border-color: transparent;
+    }
+    & .model-workspace-table input[data-compare-model]:checked::after {
+      content: "";
+      display: block;
+      width: 5px;
+      height: 10px;
+      margin: 2px auto 0;
+      border: solid white;
+      border-width: 0 2px 2px 0;
+      transform: rotate(45deg);
+    }
+    & .model-workspace-table input[data-compare-model]:disabled { opacity: .4; cursor: default; }
+    & .model-workspace-table input[data-compare-model]:enabled:hover { border-color: var(--mac-system-accent); }
   }
   & .model-toolbar-actions fluent-button[appearance="transparent"] {
     color: var(--text);
@@ -669,11 +972,20 @@ body[data-design="macos"] {
   & .model-suggestions button:hover { background: var(--mac-track); }
   & .model-suggestions button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--mac-focus); }
   & .model-toolbar :is(button, input):focus-visible { outline: 2px solid var(--mac-focus); outline-offset: 1px; }
-  @container (width < 620px) {
+  @container (width < 760px) {
     & .model-toolbar .model-search-field { flex-basis: 100%; max-width: none; }
+    & .model-toolbar-actions { width: 100%; }
+    & .model-toolbar-actions [data-export-models] { margin-inline-start: auto; }
     & .model-suggestions { flex-wrap: wrap; }
     & .model-suggestions button { max-width: 100%; }
-    & .model-toolbar-actions { order: 1; background: none; box-shadow: none; padding: 0; }
+  }
+  @media (width <= 720px) {
+    /* Pair the compact sort field with search, preserving keyboard order. */
+    & .model-toolbar .model-search-field { flex: 1 1 45%; }
+    & .model-toolbar-actions { display: contents; }
+    & .model-toolbar-actions .model-sort-mobile { flex: 1 1 45%; min-width: 0; }
+    & .model-sort-mobile fluent-dropdown { min-width: 0; }
+    & .model-toolbar input[type="search"] { min-height: var(--mac-control); font-size: 13px; }
   }
   & :is(.drawer-panel, .popover-card, .inline-prompt, .toast) {
     border: 1px solid var(--line);
@@ -684,14 +996,17 @@ body[data-design="macos"] {
   & #rangePopover .drawer-actions { flex-direction: row-reverse; justify-content: flex-start; }
   & .toast { border-radius: 14px; }
   & .desktop-settings-group { margin-top: 0; }
+  & .settings-section-link { font-size: 13px; line-height: 20px; border-radius: 9px; }
+  & .settings-section-link:hover:not([aria-current]) { background: var(--mac-group); }
+  & .settings-section-link:focus-visible { outline: 2px solid var(--mac-focus); outline-offset: -2px; }
   & .desktop-settings-body > :is(.field, .desktop-setting-switch-row) + :is(.field, .desktop-setting-switch-row) {
     padding-top: 12px;
     border-top: 1px solid var(--line);
   }
   & .desktop-settings-body > .field > span, & .desktop-setting-switch-label { font-size: 13px; font-weight: 500; }
   & fluent-switch {
-    width: 40px;
-    height: 22px;
+    width: 44px;
+    height: 20px;
     padding: 2px;
     border: none;
     border-radius: 999px;
@@ -701,16 +1016,16 @@ body[data-design="macos"] {
   }
   & fluent-switch:state(checked) { background: var(--colorBrandBackground); }
   & fluent-switch::part(checked-indicator) {
-    width: 18px;
-    height: 18px;
+    width: 26px;
+    height: 16px;
     margin-inline-start: 0;
     border-radius: 999px;
-    background: linear-gradient(145deg, #fff, #ffffffc9 68%, #fff);
-    backdrop-filter: saturate(1.35) blur(5px);
+    background: linear-gradient(155deg, #ffffffc9, #ffffff54 45%, #ffffff73 72%, #ffffffc2);
+    backdrop-filter: saturate(1.4) brightness(1.2);
     box-shadow: inset 0 0 0 1px #ffffffdf, inset 0 -2px 3px #78869940, 0 1px 3px #00000040;
     transition: margin-inline-start 185ms cubic-bezier(.2,.8,.2,1), scale 120ms ease;
   }
-  & fluent-switch:state(checked)::part(checked-indicator) { margin-inline-start: calc(100% - 18px); }
+  & fluent-switch:state(checked)::part(checked-indicator) { margin-inline-start: calc(100% - 26px); }
   & fluent-switch:active::part(checked-indicator) { scale: 1.08 1; }
   & fluent-switch:focus-visible { outline: 2px solid var(--mac-focus); outline-offset: 2px; }
   &[data-window-surface="liquid-glass"] {
@@ -745,7 +1060,7 @@ body[data-design="macos"] {
   }
   & :is(.provider-limit-group > .panel-head, .limit-card:not(:last-child), .drawer-head,
     .account-list-head, .account-row, .pricing-table-head, .pricing-row, .settings-definition-list div,
-    .model-source-row, .trends-breakdown-table tr > :is(th, td), .data-table :is(td, th)) {
+    .model-source-row) {
     border-bottom: 3px solid transparent;
     border-image: linear-gradient(transparent, var(--mac-divider), transparent) 0 0 100%;
   }
@@ -765,14 +1080,24 @@ body[data-design="macos"] {
   & .summary-chip { box-shadow: none; }
 }
 @media (width <= 860px) {
-  /* The wrapped scope row must reserve space for the calendar as well as
-     the device picker when the compact scrollport is shorter than its contents. */
-  body[data-design="macos"] .main > :is(.topbar, .scope-commandbar, .content) { flex-shrink: 0; }
+  /* On short windows the overview totals and wrapped scope controls must
+     scroll with the content. Otherwise overflow:hidden collapses the totals. */
+  body[data-design="macos"] .main > :is(.topbar, .scope-commandbar, .hero, .content) { flex-shrink: 0; }
   body[data-design="macos"] .settings-section-nav { border-right: 0; }
+}
+/* Keep the entire time axis visible when the sidebar leaves too little
+   room for the plot and a useful series list side by side. */
+@container trend-panel (width < 840px) {
+  body[data-design="macos"] .trend-chart-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   body[data-design="macos"] .trend-ranking {
+    padding: 14px 0 0;
     border-left: 0;
     border-top: 3px solid transparent;
     border-image: linear-gradient(transparent, var(--mac-divider), transparent) 100% 0 0;
+  }
+  body[data-design="macos"] .trend-ranking ol {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+    column-gap: 16px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -807,14 +1132,19 @@ body[data-design="macos"] {
 html[data-motion="reduce"] body[data-design="macos"] fluent-switch,
 html[data-motion="reduce"] body[data-design="macos"] fluent-switch::part(checked-indicator) { transition: none; }
 
-@media (width <= 1200px) {
-  body[data-design="macos"] .trends-toolbar .filter-trigger-btn { grid-column: 1 / -1; }
+@media (width > 860px) {
+  body[data-design="macos"] .settings-layout {
+    grid-template-columns: clamp(142px, 15vw, 200px) minmax(0, 940px);
+    gap: var(--mac-gap);
+  }
+  body[data-design="macos"] .settings-section-nav { top: 0; }
 }
-
 @media (width > 960px) {
   body[data-design="macos"] .tools-layout {
-    grid-template-columns: minmax(225px, 0.85fr) minmax(0, 1.65fr);
+    grid-template-columns: minmax(288px, 0.85fr) minmax(0, 1.65fr);
   }
+}
+@media (width >= 560px) {
   body[data-design="macos"] .desktop-settings-body > label.field:has(> fluent-dropdown) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(160px, 48%);
@@ -826,18 +1156,23 @@ html[data-motion="reduce"] body[data-design="macos"] fluent-switch::part(checked
 
 @media (prefers-contrast: more), (forced-colors: active) {
   body[data-design="macos"] {
+    --good: light-dark(#064725, #a9ffca);
+    --warn: light-dark(#653000, #ffe0a9);
+    --bad: light-dark(#851318, #ffc4bf);
+    --muted: light-dark(#424247, #dedee4);
     --line: var(--muted);
     --mac-divider: var(--muted);
     --mac-focus: Highlight;
     --mac-lift: none;
     --mac-track: var(--bg-soft);
   }
-  body[data-design="macos"] :is(.nav-btn.active, .choice-option.selected, .page-tabs fluent-tab[aria-selected="true"],
+  body[data-design="macos"] :is(.nav-btn.active, .settings-section-link[aria-current], .choice-option.selected, .page-tabs fluent-tab[aria-selected="true"],
     .mode-toggle.selected, .tool-select-row.selected, .device-list-row.selected) {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
-  body[data-design="macos"] :is(.model-suggestions button, .model-toolbar-actions, .app .sidebar) { border: 1px solid var(--line); }
+  body[data-design="macos"] :is(.model-suggestions button, .app .sidebar) { border: 1px solid var(--line); }
+  body[data-design="macos"] .home-attention-bar { border: 1px solid currentColor; }
   body[data-design="macos"] .model-suggestions [aria-pressed="true"] { outline: 2px solid Highlight; }
   body[data-design="macos"] fluent-dropdown { border-color: var(--line); }
   body[data-design="macos"] fluent-dropdown::after { forced-color-adjust: none; }
@@ -980,4 +1315,23 @@ body[data-design="macos"] #rangePopover[data-native-loading] .range-progress {
   gap: 10px;
   margin: 14px 0 4px;
   color: var(--muted);
+}
+
+/* Reserve the shared layout slots while AppKit owns their controls. */
+body[data-native-glass-activity] fluent-radio-group[name="activeDaysWindow"],
+body[data-native-glass-heatmap] fluent-radio-group[name="heatmapMetric"],
+body[data-native-glass-columns] fluent-radio-group[name="modelColumns"],
+body[data-native-glass-comparebar] .model-compare-bar,
+body[data-native-glass-compare] fluent-switch[name="modelCompare"],
+body[data-native-glass-sync] fluent-radio-group[name="hubMode"],
+body[data-native-glass-login] fluent-switch[name="startAtLogin"],
+body[data-native-glass-hidden] fluent-switch[name="startHidden"],
+body[data-native-glass-tray] fluent-switch[name="closeToTray"],
+body[data-native-glass-insecure] fluent-switch[name="allowInsecureHubHttp"],
+body[data-native-glass-periods] #periodTabs,
+body[data-native-glass-usage] .usage-header-bar .page-tabs,
+body[data-native-glass-calendar] #customRangeBtn,
+body[data-native-glass-filter] .usage-header-bar .filter-trigger-btn,
+body[data-native-glass-device] #deviceFilter {
+  visibility: hidden;
 }
