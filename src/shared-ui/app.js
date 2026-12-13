@@ -4757,7 +4757,7 @@ function bindEvents() {
     }
   });
 
-  els.customRangeBtn.addEventListener('click', () => openRange(true));
+  els.customRangeBtn.addEventListener('click', () => openRange(els.rangePopover.classList.contains('hidden')));
   els.rangeClose.addEventListener('click', () => openRange(false));
   els.rangeApply.addEventListener('click', () => void applyCustomRange());
   els.rangeClear.addEventListener('click', () => clearCustomRange());

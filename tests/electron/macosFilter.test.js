@@ -52,13 +52,15 @@ test('native selections keep duplicate labels distinct, update live and route sa
       bounds = size;
       build({
         add: (control, rect, action) => { controls.push({ control, rect, action }); return control; },
-        trackMenu: menu => menus.push(menu),
         onUpdate: callback => { update = callback; },
         close: (...args) => closed.push(args), label: () => ({}), frame: (x, y, width, height) => ({ x, y, width, height }),
         string: identity, autorelease: identity, alloc: () => ({})
       });
     },
-    selector: identity, objcGetClass: identity, sendPtr: identity, sendPtrRect: identity,
+    selector: identity, objcGetClass: identity, sendPtr: (control, method) => {
+      if (method === 'menu' && !menus.includes(control)) menus.push(control);
+      return control;
+    }, sendPtrRect: identity,
     sendPtrTriple: (menu, _method, title) => (menu.items ??= []).push(title),
     sendVoid: menu => { menu.items = []; }, sendVoidPtr: noop,
     sendVoidInt64: (c, method, value) => { c[method] = value; }, sendUint64: (c, method) => method === 'numberOfItems' ? c.items.length : c.selection,

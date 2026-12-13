@@ -63,7 +63,7 @@ function observeLiquidGlassSidebar(installGlassToolbar) {
   bridge.onWindowRefresh(() => {
     if (controlsAvailable() && !refresh.disabled) refresh.click();
   });
-  const reportToolbar = installGlassToolbar(bridge, controlsAvailable);
+  const reportToolbar = installGlassToolbar(bridge, () => !opaque.matches && controlsAvailable());
 
   let lastLayout;
   let revision = 0;
@@ -91,6 +91,8 @@ function observeLiquidGlassSidebar(installGlassToolbar) {
       if (request !== revision) return;
       body.toggleAttribute('data-native-glass-sidebar', Boolean(attached?.sidebar));
       body.toggleAttribute('data-native-glass-refresh', Boolean(attached?.refresh));
+      // Removing the glass sidebar also releases the old native toolbar.
+      if (!bounds) reportToolbar(true);
     }).catch(() => {
       if (request !== revision) return;
       body.removeAttribute('data-native-glass-sidebar');
@@ -163,11 +165,9 @@ if (design === 'macos') {
   installMacWorkspace();
   installMacPanels(bridge);
   installMacPopups(bridge);
-  if (surface === 'liquid-glass') {
-    const reportGlassLayout = observeLiquidGlassSidebar(installGlassToolbar);
-    reportGlassLayout();
-    bridge.onSettingsPush?.(reportGlassLayout);
-  }
+  const reportGlassLayout = observeLiquidGlassSidebar(installGlassToolbar);
+  reportGlassLayout();
+  bridge.onSettingsPush?.(reportGlassLayout);
 }
 
 await import('../../shared-ui/app.js');

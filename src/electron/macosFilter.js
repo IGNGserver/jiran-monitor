@@ -55,7 +55,6 @@ function createFilterPresenter({
         sendVoidBool(control, selector('setBordered:'), true);
         sendVoidInt64(control, selector('setControlSize:'), glass ? 4 : 3);
         const menu = sendPtr(control, selector('menu'));
-        controls.trackMenu(menu, control);
         populate(menu, titles);
         sendVoidPtr(control, selector('setAccessibilityLabel:'), string(title));
         sendVoidInt64(sendPtr(control, selector('cell')), selector('setLineBreakMode:'), 4);

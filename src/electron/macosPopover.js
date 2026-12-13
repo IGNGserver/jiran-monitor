@@ -20,7 +20,7 @@ function popoverAnchor(request, bounds, zoom, flipped, maxWidth) {
 function createPopoverHost({
   objcGetClass, selector, optionalObjcFunc, sendPtr, sendPtrStr, sendPtrRect, sendVoid, sendVoidPtr,
   sendVoidInt64, sendVoidBool, sendVoidRect, sendBool, contentBounds, getObserverBridge, pointerKey,
-  beginMenuMotion, beginPopoverMotion, glassPopoverClass
+  popoverClass
 }) {
   const ptr = 'uintptr_t';
   const sendObject = optionalObjcFunc('objc_msgSend', ptr, [ptr, ptr, ptr]);
@@ -57,7 +57,12 @@ function createPopoverHost({
       if (active !== filters || !previous?.update || previous.id !== request.id) return null;
       return previous.update(request);
     }
-    previous?.cancel();
+    if (previous) {
+      previous.cancel();
+      // A second calendar activation during the return animation must
+      // neither present another panel nor request the renderer fallback.
+      if (request && active === dates) return { action: 'cancel' };
+    }
     const bridge = getObserverBridge();
     if (!request || !later || !setArgument || !sendObject || !bridge || !nativeView) return null;
     const content = sendPtr(sendPtr(nativeView, selector('window')), selector('contentView'));
@@ -69,15 +74,6 @@ function createPopoverHost({
     const vc = autorelease(sendPtr(alloc('NSViewController'), selector('init')));
     sendVoidPtr(vc, selector('setView:'), root);
     const handlers = [];
-    const menuObservers = [];
-    function trackMenu(menu, control) {
-      let stop;
-      const unwatch = bridge.watchTracking(menu, open => {
-        stop?.();
-        stop = open ? beginMenuMotion(request.reduceMotion, control) : null;
-      });
-      menuObservers.push(() => { unwatch(); stop?.(); });
-    }
     function add(control, rect, action) {
       sendVoidRect(control, selector('setFrame:'), rect);
       sendVoidPtr(root, selector('addSubview:'), control);
@@ -100,11 +96,8 @@ function createPopoverHost({
     }
     const still = request.reduceMotion === true || sendBool(sendPtr(objcGetClass('NSWorkspace'),
       selector('sharedWorkspace')), selector('accessibilityDisplayShouldReduceMotion'));
-    // Date pickers need their own key window while the filter stays usable.
-    // Use the system transient popover for reduced-motion dates.
-    const panelClass = (size.filter || !still) && glassPopoverClass?.();
+    const panelClass = popoverClass?.();
     const popover = sendPtr(panelClass ? sendPtr(panelClass, selector('alloc')) : alloc('NSPopover'), selector('init'));
-    const notice = event => panelClass ? 'JiranGlassPopover' + event : 'NSPopover' + event + 'Notification';
     sendVoidPtr(popover, selector('setContentViewController:'), vc);
     if (panelClass) sendVoidBool(popover, selector('setDateEditor:'), active === dates);
     else sendVoidInt64(popover, selector('setBehavior:'), 1); // NSPopoverBehaviorTransient
@@ -121,10 +114,9 @@ function createPopoverHost({
     let cleanup;
     let update;
     try {
-      cleanup = build({ add, label, close, trackMenu, string, frame, alloc, autorelease,
+      cleanup = build({ add, label, close, string, frame, alloc, autorelease,
         onUpdate: callback => { update = callback; } });
     } catch (_) {
-      for (const stop of menuObservers) stop();
       for (const key of handlers) bridge.actionHandlers.delete(key);
       sendVoid(popover, selector('release'));
       return null;
@@ -132,13 +124,10 @@ function createPopoverHost({
     const cancel = () => close('cancel');
     return new Promise(resolve => {
       let checkShown;
-      let motion;
       function finish() {
         if (finished) return;
         finished = true;
         clearTimeout(checkShown);
-        motion?.restore();
-        motion = null;
         if (active.get(win)?.cancel === cancel) {
           active.delete(win);
           if (active === dates) filters.get(win)?.calendar?.(false);
@@ -150,9 +139,7 @@ function createPopoverHost({
         }
         // Never release an AppKit sender inside its action/notification.
         setImmediate(() => {
-          for (const stop of menuObservers) stop();
           stopWatching();
-          stopClosing?.();
           sendVoid(popover, selector('release'));
         });
         resolve(result);
@@ -160,22 +147,13 @@ function createPopoverHost({
       // Once shown, a quick dismissal must never start the fallback editor
       // while AppKit is still animating the native window out.
       const stopWatching = bridge.watchTracking(popover, shown => {
-        if (shown) {
-          clearTimeout(checkShown);
-          // Start before the child window is ordered front, once per session.
-          if (panelClass && !motion) {
-            motion = beginPopoverMotion?.(still, root, content, anchor, sendPtr(popover, selector('surface')));
-          }
-        } else {
-          finish();
-        }
+        if (!shown) return finish();
+        clearTimeout(checkShown);
+        if (panelClass && active === filters && dates.has(win)) sendVoidBool(popover, selector('setCalendarOpen:'), true);
       }, [
-        [notice('WillShow'), 'jiranMenuOpened:'],
-        [notice('DidClose'), 'jiranMenuClosed:']
+        ['NSPopoverDidShowNotification', 'jiranMenuOpened:'],
+        ['NSPopoverDidCloseNotification', 'jiranMenuClosed:']
       ]);
-      const stopClosing = panelClass ? bridge.watchTracking(popover, () => motion?.close(), [
-        [notice('WillClose'), 'jiranMenuClosed:']
-      ]) : null;
       active.set(win, {
         cancel, id: request.id, update,
         calendar: panelClass && active === filters ? open => sendVoidBool(popover, selector('setCalendarOpen:'), open) : null
