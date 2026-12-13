@@ -26,7 +26,7 @@ function rules(text) {
 test('material modes blur only transient overlays', () => {
   const blurring = rules(css).filter((rule) => /backdrop-filter\s*:(?!\s*none)/.test(rule.body));
   assert.ok(blurring.length > 0, 'the overlay blur is still present');
-  const transientPattern = /(\.(drawer-panel|popover-card|usage-detail-pane|row-action-popover|chart-tip|mica-tooltip)|fluent-listbox\[popover\](:popover-open)?|\.sidebar\.(mica|acrylic)-expanded|\.app\.nav-open \.sidebar)$/;
+  const transientPattern = /(\.(drawer-panel|popover-card|usage-detail-pane|row-action-popover|chart-tip|mica-tooltip|acrylic-tooltip|model-compare-bar|inline-prompt|auth-card)|\.analysis-filter-panel:not\(\.hidden\)|fluent-listbox\[popover\](:popover-open)?|\.sidebar\.(mica|acrylic)-expanded|\.app\.nav-open \.sidebar)$/;
   for (const rule of blurring) {
     const selectors = rule.selector.split(/,(?![^(]*\))/).map((part) => part.trim());
     for (const selector of selectors) {
@@ -37,16 +37,26 @@ test('material modes blur only transient overlays', () => {
 
 test('Acrylic uses full-height Win10 split shell, unified tokens, 2px controls and no Win11/Liquid leaks', () => {
   const acrylic = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/windows/acrylic.css'), 'utf8');
+  const boot = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/boot.js'), 'utf8');
   assert.match(acrylic, /& \.app \{\s*background: color-mix/);
   assert.match(acrylic, /& \.sidebar \{[^}]*background: transparent/);
   assert.match(acrylic, /& \.main \{[^}]*height: 100%[^}]*background: var\(--bg\)/);
   assert.match(acrylic, /& \.desktop-window-strip \{[^}]*height: 32px/);
   assert.match(acrylic, /--win10-control-radius:\s*2px/);
   assert.match(acrylic, /--colorBrandBackground:\s*var\(--accent-fill\)/);
+  assert.match(acrylic, /& \.nav-btn\.active::before \{[^}]*width:\s*4px;[^}]*height:\s*24px;[^}]*border-radius:\s*0/);
+  assert.match(acrylic, /& fluent-dropdown \{[^}]*border:\s*2px solid var\(--win10-control-border\)[\s\S]*--strokeWidthThin:\s*0px[\s\S]*--colorCompoundBrandStroke:\s*transparent/);
+  assert.match(acrylic, /& fluent-option \{[^}]*--colorNeutralBackground1:\s*transparent[\s\S]*background-color:\s*transparent/);
+  assert.match(acrylic, /& fluent-option:is\(:state\(selected\)/);
+  assert.match(acrylic, /& \.acrylic-sync-body \{[^}]*grid-template-rows:\s*0fr/);
+  assert.match(acrylic, /& \.desktop-sync-status\.acrylic-sync-open \.acrylic-sync-body \{[^}]*grid-template-rows:\s*1fr/);
+  assert.match(acrylic, /& \.range-calendar \{/);
   assert.match(acrylic, /data-window-inactive[\s\S]*?data-window-solid[^}]*background: var\(--acrylic-solid\)/);
   assert.match(acrylic, /forced-colors: active/);
   assert.doesNotMatch(acrylic, /font-weight:\s*500\b/, 'Win10 Segoe UI / YaHei UI have no 500 weight');
   assert.doesNotMatch(acrylic, /checked-indicator/, 'Win10 ToggleSwitch stays flat without specular glass gradients');
+  assert.match(boot, /if \(design === 'windows' && surface === 'acrylic'\) \{[\s\S]*import\('\.\/windows\/acrylic\.js'\)[\s\S]*import\('\.\/rangeCalendar\.js'\)/);
+  assert.ok(boot.indexOf('installAcrylicMotion({ installRangeCalendar });') < boot.indexOf("await import('../../shared-ui/app.js')"));
 });
 
 test('Mica follows official WinUI 3 two-layer material hierarchy and solid fallback', () => {

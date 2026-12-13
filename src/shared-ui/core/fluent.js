@@ -165,7 +165,8 @@ function motionEasing(token, fallback) {
 
 function enter(element, kind = 'fade', delay = 0) {
   if (!element || reduceMotion() || typeof element.animate !== 'function') return;
-  const offset = document.documentElement?.dataset?.windowSurface === 'mica' ? 18 : 6;
+  const surface = document.documentElement?.dataset?.windowSurface;
+  const offset = surface === 'mica' ? 18 : surface === 'acrylic' ? 20 : 6;
   const frames = kind === 'fade'
     ? [{ opacity: 0 }, { opacity: 1 }]
     : [{ opacity: 0, transform: `translateY(${offset}px)` }, { opacity: 1, transform: 'translateY(0)' }];
@@ -386,6 +387,8 @@ export function setupFluentInteractions() {
       delete event.target.dataset.restoredOpen;
       return;
     }
+    // Windows Acrylic drives disclosure height and opacity via CSS ::details-content.
+    if (document.documentElement?.dataset?.windowSurface === 'acrylic') return;
     enter(event.target.querySelector('.usage-row-detail, .device-detail-body'), 'enter');
   }, true);
 }
