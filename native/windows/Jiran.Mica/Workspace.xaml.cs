@@ -30,7 +30,6 @@ public sealed partial class Workspace : Window
         trace("backdrop");
         SystemBackdrop = new MicaBackdrop();
         ExtendsContentIntoTitleBar = true;
-        SetTitleBar(Caption);
         trace("title");
         if (File.Exists(System.IO.Path.Combine(AppContext.BaseDirectory, "Jiran.ico")))
             AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Jiran.ico"));
@@ -222,7 +221,13 @@ public sealed partial class Workspace : Window
                 .Any(key => !JsonNode.DeepEquals(previous[key], frame[key]))) Repaint();
             if (changed) Scroll.ChangeView(null, 0, null, true);
             route = next;
-            if (!ready) { ready = true; send(new { type = "ready" }); }
+            if (!ready)
+            {
+                Content = Root;
+                SetTitleBar(Caption);
+                ready = true;
+                send(new { type = "ready" });
+            }
         }
         finally { updating = false; }
     }

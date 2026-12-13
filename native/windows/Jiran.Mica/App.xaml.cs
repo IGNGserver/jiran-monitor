@@ -35,7 +35,7 @@ public partial class App : Application
         catch (Exception error) { Send(new { type = "error", reason = error.ToString() }); Exit(); return; }
         Trace("window");
         var queue = window.DispatcherQueue;
-        _ = Task.Run(() => Read(queue));
+        new Thread(() => Read(queue)) { IsBackground = true, Name = "Workspace input" }.Start();
     }
 
     private void Trace(string stage)
@@ -45,26 +45,29 @@ public partial class App : Application
 
     private void Send(object message)
     {
-        try { output.WriteLine(JsonSerializer.Serialize(message)); }
+        try { lock (output) output.WriteLine(JsonSerializer.Serialize(message)); }
         catch (IOException) { Exit(); }
     }
 
     // Only the owning Electron process has these anonymous pipe handles.
-    private async Task Read(Microsoft.UI.Dispatching.DispatcherQueue queue)
+    private void Read(Microsoft.UI.Dispatching.DispatcherQueue queue)
     {
-        using var input = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8);
+        Trace("reader");
         try
         {
-            while (await input.ReadLineAsync() is string line)
+            using var input = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8);
+            while (input.ReadLine() is string line)
             {
                 var message = JsonNode.Parse(line)!.AsObject();
-                if (!queue.TryEnqueue(() => {
+                Trace("queued " + message.Text("type"));
+                if (!queue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.High, () => {
                     try { Trace(message.Text("type")); window!.Receive(message); }
                     catch (Exception e) { Send(new { type = "error", reason = e.GetType().Name + e.StackTrace }); Exit(); }
                 })) break;
             }
         }
-        finally { queue.TryEnqueue(Exit); }
+        catch (Exception e) { Trace(e.GetType().Name + e.StackTrace); }
+        finally { Trace("eof"); queue.TryEnqueue(Exit); }
     }
 }
 

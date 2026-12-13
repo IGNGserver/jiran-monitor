@@ -33,8 +33,6 @@ public sealed partial class Workspace
     private void BuildShell()
     {
         var clear = new SolidColorBrush(Colors.Transparent);
-        Navigation.Resources["NavigationViewContentBackground"] = clear;
-        Navigation.Resources["NavigationViewContentGridBorderThickness"] = new Thickness(0);
         Add(Root, Caption);
         Add(Root, Navigation, true);
         var surface = new Grid { Padding = new Thickness(28, 16, 20, 0) };
@@ -58,6 +56,5 @@ public sealed partial class Workspace
         Add(surface, Tools);
         Scroll.Content = Body;
         Add(surface, Scroll, true);
-        Content = Root;
     }
 }

@@ -99,3 +99,11 @@ test('the native action registry only accepts current settings and current devic
   registry.invoke(command);
   assert.deepEqual(calls, [['windowSurface', 'regular'], { selectDevice: 'demo0' }]);
 });
+
+test('overview ranks device totals within the current analysis filter', () => {
+  const { state, page } = fixture();
+  state.stats.devices[0].periods.today.clients = { codex: 400, claude: 300 };
+  state.stats.devices[1].periods.today.clients = { codex: 200, claude: 500 };
+  assert.deepEqual(page('overview', { analysisClient: 'codex' }).cards[3].rows.map(r => [r.title, r.value]),
+    [['Workstation', '400'], ['Laptop', '200']]);
+});

@@ -1,12 +1,13 @@
 import {
   ALL_DEVICES_OPTION_VALUE, ALL_PROVIDERS_OPTION_VALUE, clientLabel, countActiveDays,
-  clampHomeLimitAccountCount, deviceRows, deviceOptionValue, historyDaily, limitCards, modelRows,
+  clampHomeLimitAccountCount, deviceOptionValue, historyDaily, limitCards, modelRows,
   quotaAttentionLevel, toolRows
 } from '../../../../shared-ui/core/data.js';
 import { analysisFilters, filterHistoryForAnalysis, topNWithOther } from '../../../../shared-ui/core/analysis.js';
 import { formatCompact, formatReset, formatNumber, formatRelative, toDatetimeLocalValue } from '../../../../shared-ui/core/format.js';
 import { syncHealthStateLabel, syncHealthFailureLabel } from '../../../../shared-ui/core/syncHealth.js';
 import { appState, tr, viewHelper } from '../../../../shared-ui/core/viewContext.js';
+import { homeDeviceRows } from '../../../../shared-ui/views/home.js';
 import { optionsFor } from '../../../../shared-ui/views/analysis.js';
 import { historySource } from '../../../../shared-ui/views/trends.js';
 import { groupLimitCards, limitStatusRank, formatLimitHint, formatLimitNextRetry, localizeWindowLabel } from '../../../../shared-ui/views/limits.js';
@@ -154,8 +155,7 @@ function overview(state, page, stats, period, bind) {
       rows: limits.slice(0, clampHomeLimitAccountCount(prefs.homeLimitAccountCount, 3)).map(card =>
         ({ ...quota(card, locale), meters: [], percent: card.lowestRemaining })) },
     { title: tr('home.tools'), key: jump('tool'), rows: toolRows(period).slice(0, 5).map(quantity) },
-    { title: tr('home.devices'), key: jump('devices'), rows: deviceRows(stats, state.customPeriod ? 'today' : prefs.period)
-      .slice(0, 5).map(row => ({ ...quantity(row), note: row.platformDisplay })) },
+    { title: tr('home.devices'), key: jump('devices'), rows: homeDeviceRows(stats).map(row => ({ ...quantity(row), note: row.platformDisplay })) },
     { title: tr('home.models'), key: jump('model'), rows: modelRows(period).slice(0, 5).map(quantity) },
     { title: tr('home.heatmap'), heat: true, points: series(daily.slice(-90), metric), empty: tr('empty.history'),
       fields: [{ key: bind('setChoice', ['heatmapMetric']), selected: metric, title: tr('home.heatmapMetric'),
