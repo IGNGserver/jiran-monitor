@@ -12,7 +12,7 @@ body[data-design="macos"] {
   --mac-inset: 11px;
   --mac-control: 38px;
   --mac-group: light-dark(#7878800e, #f2f2ff0d);
-  --mac-sidebar: light-dark(#ededec, #1e1f26);
+  --mac-sidebar: light-dark(#ededec, #222224);
   --sidebar-width: clamp(204px, 16vw, 232px);
   --bg-soft: light-dark(#f2f2f5, #242426);
   --bg-elevated: light-dark(#fff, #2c2c2e);
@@ -79,6 +79,15 @@ body[data-design="macos"] {
     color: white;
     background: light-dark(#0070f5, #005bc9);
   }
+  /* A custom system accent can be as light as yellow. Choose the foreground
+     against the actual selection, keeping the fixed pair on older engines. */
+  @supports (color: contrast-color(blue)) {
+    & .sidebar .nav-btn.active {
+      --selection-fill: color-mix(in srgb, var(--mac-system-accent) 88%, black);
+      background: var(--selection-fill);
+      color: contrast-color(var(--selection-fill));
+    }
+  }
   &[data-window-inactive] .sidebar .nav-btn.active {
     color: var(--text);
     background: var(--mac-track);
@@ -89,32 +98,29 @@ body[data-design="macos"] {
     --accent-soft: var(--mac-track);
   }
   & .nav-btn.active::before { content: none; }
-  & .sidebar-foot { gap: 12px; }
   & .desktop-sync-status {
     border: 0;
     padding: 8px;
     background: transparent;
     gap: 5px;
   }
-  & .desktop-sync-head { flex-wrap: wrap; gap: 2px 8px; margin-bottom: 4px; }
+  & .desktop-sync-head { display: grid; gap: 2px; margin-bottom: 4px; font-size: 13px; font-weight: 600; }
   & .desktop-sync-source, & .desktop-sync-row :is(span, strong) { font-size: 12px; }
-  & .stream-status { padding-inline: 8px; font-size: 13px; }
+  & .stream-status { padding-inline: 8px; font-size: 13px; font-weight: 500; flex-wrap: wrap; }
   & .page-title { letter-spacing: -0.025em; font-size: 23px; line-height: 30px; font-weight: 680; }
-  & .page-meta { color: var(--muted); }
   & .nav-btn { padding: 6px 10px; min-height: 36px; font-size: 15px; line-height: 21px; }
   & .nav-btn:hover:not(.active) { background: var(--mac-group); }
-  & .nav { gap: 18px; }
+  & .nav { gap: 10px; }
   & .brand { gap: 10px; }
   & .brand-copy strong { font-size: 17px; }
   & .brand-copy span { font-size: 13px; }
-  & .desktop-sync-head { display: grid; gap: 1px; font-size: 14px; font-weight: 600; }
-  & .desktop-sync-row { line-height: 18px; }
+  & .desktop-sync-row { line-height: 19px; }
   @media (height < 760px) {
-    & .app .sidebar, & .nav { gap: 12px; }
+    & .app .sidebar { gap: 12px; }
+    & .nav { gap: 6px; }
     & .nav-btn { min-height: 33px; }
   }
   & .sidebar-foot { padding: 8px 4px 0; gap: 2px; }
-  & .stream-status { font-weight: 500; flex-wrap: wrap; }
   & .desktop-sync-row strong { font-variant-numeric: tabular-nums; }
   & .stream-dot { box-shadow: none; }
 
@@ -147,13 +153,15 @@ body[data-design="macos"] {
     flex-wrap: wrap;
     gap: 2px 14px;
   }
-  & .mac-workspace .page-meta { display: none; }
-  & .mac-workspace .desktop-scope-meta {
+  /* Keep the same short scope line when the sidebar becomes a drawer. */
+  & .page-meta, & .desktop-scope-meta:empty { display: none; }
+  & .desktop-scope-meta {
     display: block;
     margin: 0;
     color: var(--muted);
     font-size: 12px;
     line-height: 18px;
+    text-wrap: pretty;
   }
   & .mac-workspace > .scope-commandbar {
     grid-row: 2;
@@ -206,7 +214,7 @@ body[data-design="macos"] {
     overflow-anchor: none;
   }
   & .mac-workspace .main:has(.usage-header-bar) { scroll-padding-top: 60px; }
-  & .mac-workspace .content { gap: var(--mac-gap); }
+  & .content { gap: var(--mac-gap); }
 
   & .mac-workspace .usage-header-bar {
     position: sticky;
@@ -272,9 +280,11 @@ body[data-design="macos"] {
     font-variant-numeric: tabular-nums;
   }
   & .panel { padding: clamp(16px, 1.35vw, 22px); }
+  /* The dark-mode filter on monochrome logos also inverts an opaque tile. */
+  & .client-icon { background: transparent; }
   & :is(.settings-sections, .devices-layout, .overview-workspace, .overview-health, .overview-breakdowns, .tools-layout) { gap: var(--mac-gap); }
   & .usage-detail-label, & .device-detail-section h3, & .limit-window-group-title {
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
     letter-spacing: normal;
     text-transform: none;
@@ -302,11 +312,13 @@ body[data-design="macos"] {
   & .share-row .row-copy { gap: 3px; }
   & .share-row > .share-meter { margin-block: 2px 0; }
   & :is(.token-mix-row, .share-row) > .share-meter { height: 4px; background: var(--mac-track); }
+  & .trends-breakdown-table { min-width: 0; }
   & .trends-breakdown-table tbody tr:nth-child(even) { background: var(--mac-group); }
-  & .trends-breakdown-table th { font-weight: 550; }
+  & .trends-breakdown-table th { font-size: 12px; font-weight: 550; }
+  & .trends-breakdown-table td { font-size: 13px; font-variant-numeric: tabular-nums; }
   & .desktop-settings-body .field .row-sub { line-height: 1.45; }
   & .desktop-settings-body > .desktop-setting-switch-row { align-items: center; }
-  & .panel-title { font-size: 15px; line-height: 21px; letter-spacing: -.012em; overflow-wrap: anywhere; }
+  & .panel-title { font-size: 15px; line-height: 21px; font-weight: 600; letter-spacing: -.012em; overflow-wrap: anywhere; }
   & .panel-head { flex-wrap: wrap; gap: 4px 12px; }
   & .panel-meta { font-size: 12px; font-weight: 400; overflow-wrap: anywhere; }
   & .panel-head > .panel-meta { margin-inline-start: auto; }
@@ -321,9 +333,17 @@ body[data-design="macos"] {
     outline: 2px solid var(--mac-focus);
     outline-offset: -2px;
   }
-  & .data-table tbody tr:nth-child(even) { background: var(--mac-group); }
   & :is(.trend-rank-row.is-isolated, .model-source-row:hover) { background: var(--accent-soft); }
   & .home-limits-grid { gap: 0; }
+  & .home-attention-bar {
+    color: var(--warn);
+    background: color-mix(in srgb, var(--warn) 9%, var(--bg-elevated));
+    border: 0;
+  }
+  & .home-attention-bar.is-critical {
+    color: var(--bad);
+    background: color-mix(in srgb, var(--bad) 8%, var(--bg-elevated));
+  }
   & .home-limit-head { flex-wrap: wrap; row-gap: 4px; }
   & .home-limit-identity { flex-basis: min(134px, 100%); }
   & .home-limit-trail { margin-inline-start: auto; }
@@ -338,11 +358,23 @@ body[data-design="macos"] {
   & .trend-chart-layout { grid-template-columns: minmax(0, 1.95fr) minmax(284px, 1fr); }
   & .trend-rank-item { min-width: 0; }
   & .trend-rank-row { min-height: 34px; }
+  & :is(.trend-rank-name, .trend-rank-value) { font-size: 13px; }
+  & :is(.trend-rank-share, .home-pill-label, .home-pill-val) { font-size: 12px; }
   & .trend-rank-row.is-dimmed { opacity: 1; color: var(--muted); }
   & .trend-rank-row.is-dimmed .swatch { opacity: .5; }
   & .chart-wrap { container-type: inline-size; }
+  & .chart-svg:not(.chart-svg-heat) { height: clamp(188px, 35cqi, 270px); }
+  & .trend-plot .chart-svg { height: clamp(188px, 38cqi, 280px); }
+  /* Compensate for the SVG viewBox scaling down with the plot. Keep
+     space at the edges for the first and last labels. */
+  & .chart-svg:not(.chart-svg-heat) .axis-label { font-size: 12px; font-variant-numeric: tabular-nums; }
   @container (width < 720px) {
-    & .chart-svg:not(.chart-svg-heat) .axis-label { font-size: 13px; }
+    & .chart-svg:not(.chart-svg-heat) { padding-inline: 6px; overflow: visible; }
+    & .chart-svg:not(.chart-svg-heat) .axis-label { font-size: 14px; }
+  }
+  @container (width < 600px) {
+    & .chart-svg:not(.chart-svg-heat) { min-width: 500px; padding-inline-start: 12px; }
+    & .chart-svg:not(.chart-svg-heat) .axis-label { font-size: 16px; }
   }
   & .model-detail-header > div:first-child { min-width: 0; }
   & .model-detail-header > .page-commands { flex-shrink: 0; flex-wrap: wrap; max-width: 100%; }
@@ -367,6 +399,7 @@ body[data-design="macos"] {
   & .model-source-row { font-variant-numeric: tabular-nums; }
   & .model-source-row > span:first-child,
   & .home-interactive-row[data-jump-device] .row-name,
+  & .tool-select-row .row-name,
   & .device-row-select .row-name {
     white-space: normal;
     overflow-wrap: anywhere;
@@ -376,6 +409,8 @@ body[data-design="macos"] {
     & .model-source-row > span:first-child { grid-column: 1 / -1; }
   }
   & .provider-limit-groups { gap: var(--mac-gap); }
+  & .limit-health-strip + .view-toolbar { margin: 0; }
+  & :is(.home-limit-val, .limit-window, .trend-rank-row, .summary-chip) { font-variant-numeric: tabular-nums; }
   & .panel:has(> .limit-list) { container-type: inline-size; }
   & .provider-limit-group { padding-bottom: 0; }
   & .provider-limit-group > .panel-head { margin: 0; padding-bottom: 12px; }
@@ -400,7 +435,25 @@ body[data-design="macos"] {
     & :is(.limit-windows, .limit-window-group-items) { grid-template-columns: minmax(0, 1fr); }
   }
   & .panel-head { margin-bottom: 14px; }
-  & .hero { margin-bottom: var(--mac-gap); }
+  & .hero { margin-bottom: var(--mac-gap); min-height: 0; }
+  /* Align all four titles even when the token total has a cache note. */
+  & .hero-card {
+    container-type: inline-size;
+    justify-content: flex-start;
+    gap: 5px;
+  }
+  & .hero-card:first-child .hero-value { font-size: clamp(24px, 11cqi, 32px); }
+  & .hero-card:not(:first-child) .hero-value { font-size: clamp(18px, 15cqi, 24px); }
+  & .hero-card .hero-value { line-height: 32px; }
+  & .hero-card .hero-live { font-weight: 550; letter-spacing: normal; }
+  & .hero-scope { font-size: inherit; }
+  & .hero-note { font-size: 12px; }
+  & :is(.hero-label, .usage-metric-card > .summary-label) {
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+    text-wrap: balance;
+  }
   & .usage-tabpanel > .notice + .usage-metric-strip { margin-block-start: var(--mac-gap); }
   & .usage-tabpanel > .usage-metric-strip { margin-bottom: var(--mac-gap); }
   /* Measure the reading column after the sidebar and gutters. Twelve tracks
@@ -435,6 +488,8 @@ body[data-design="macos"] {
   }
   & .summary-label { color: var(--muted); }
   & .tool-select-list, & .device-list { gap: 4px; }
+  & .tool-select-list { grid-template-columns: minmax(0, 1fr); }
+  & .tool-select-row .row-side { text-align: end; flex-shrink: 0; }
   & .devices-layout { align-items: start; gap: var(--mac-gap); }
   & .device-list-row, & .tool-select-row {
     border: none;
@@ -467,9 +522,22 @@ body[data-design="macos"] {
   & .device-stale-notice { border: none; background: #ff9f0a16; color: var(--warn); }
   & .device-detail-breakdowns { gap: 14px; }
   & .empty-card { background: var(--mac-group); }
+  & .panel > :is(.empty-card, .empty-inline):only-of-type {
+    padding: 18px 8px;
+    background: transparent;
+    font-size: 13px;
+    color: var(--muted);
+    text-align: center;
+  }
+  /* Collapsed borders split the header at the edge of sticky columns. */
+  & .data-table { border-collapse: separate; border-spacing: 0; }
+  & .data-table thead th:first-child { border-start-start-radius: 9px; border-end-start-radius: 9px; }
+  & .data-table thead th:last-child { border-start-end-radius: 9px; border-end-end-radius: 9px; }
+  & .data-table :is(th, td) { border-bottom: 0; }
   & .data-table th { font-weight: 500; letter-spacing: normal; text-transform: none; }
   & .data-table td { font-variant-numeric: tabular-nums; }
-  & .data-table tbody tr:hover { background-color: var(--mac-group); }
+  & .data-table tbody tr:is(:nth-child(even), :hover) { background: var(--mac-group); }
+  & .data-table tbody tr.is-compared { background: var(--accent-soft); }
   & :is(.row, .home-interactive-row) { box-shadow: none; }
   & .row-name { font-weight: 560; }
   & .share-meter { height: 6px; }
@@ -478,7 +546,10 @@ body[data-design="macos"] {
     background: var(--accent-soft);
     border-color: transparent;
   }
-  & .tool-select-row[aria-pressed="true"] .row-name { color: var(--accent); }
+  & :is(.tool-select-row[aria-pressed="true"], .device-row-select[aria-current="true"]) .row-name {
+    color: var(--text);
+    font-weight: 600;
+  }
   & :is(.home-attention-bar, .notice, .empty-card, .page-notice, .usage-table-row, .model-source-row) { border-radius: 10px; }
   & .usage-table-row[open] { background: var(--accent-soft); border-color: transparent; }
   & .settings-sections h2:focus-visible { outline: 2px solid var(--mac-focus); outline-offset: 3px; border-radius: 5px; }
@@ -625,20 +696,44 @@ body[data-design="macos"] {
     --fontSizeBase300: 13px;
     border-radius: 999px;
   }
-  & fluent-button[appearance="secondary"]:not(.home-interactive-row, .home-limit-card), & #customRangeBtn {
+  & fluent-button[appearance="secondary"]:not(.home-interactive-row, .home-limit-card, .panel-head-action), & #customRangeBtn {
     background: var(--bg-elevated);
     border-color: var(--line);
     box-shadow: var(--mac-lift);
   }
   & #customRangeBtn { width: 36px; height: 36px; min-width: 36px; padding: 0; }
+  & .panel-head-action {
+    min-width: 0;
+    padding-inline: 8px;
+    box-shadow: none;
+    font-size: 13px;
+    color: var(--accent);
+  }
+  /* Measure the space left by the sidebar. Keep the filter next to the
+     last picker instead of giving it an otherwise empty third row. */
+  & .content:has(> .trends-toolbar) { container: trends-page / inline-size; }
+  & .trends-toolbar {
+    grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr)) auto;
+    gap: 12px;
+    padding: 14px 16px 16px;
+  }
+  & .trends-toolbar .field > span { font-size: 13px; color: var(--muted); font-weight: 500; }
   & .trends-toolbar :is(fluent-dropdown, .filter-trigger-btn) { min-height: var(--mac-control); }
   & .trends-toolbar .filter-trigger-btn { justify-self: end; }
+  @container trends-page (width < 790px) {
+    & .trends-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
+    & .trends-toolbar .field:nth-child(2) { grid-column: 2 / -1; }
+  }
+  @container trends-page (width < 500px) {
+    & .trends-toolbar { grid-template-columns: minmax(0, 1fr); }
+    & .trends-toolbar .field:nth-child(2) { grid-column: auto; }
+  }
   & .trends-toolbar ~ .panel .trend-loading { min-height: 280px; justify-content: center; }
   & .mac-workspace .main:has(.trends-toolbar) { scrollbar-gutter: stable; }
-  & :is(fluent-button[appearance="secondary"]:where(:not(.home-interactive-row, .home-limit-card)), #customRangeBtn):hover {
+  & :is(fluent-button[appearance="secondary"]:where(:not(.home-interactive-row, .home-limit-card, .panel-head-action)), #customRangeBtn):hover {
     background: color-mix(in srgb, var(--text) 6%, var(--bg-elevated));
   }
-  & :is(fluent-button[appearance="secondary"]:where(:not(.home-interactive-row, .home-limit-card)), #customRangeBtn):active { background: var(--line); }
+  & :is(fluent-button[appearance="secondary"]:where(:not(.home-interactive-row, .home-limit-card, .panel-head-action)), #customRangeBtn):active { background: var(--line); }
   /* Dashboard rows use their parent section as the only persistent surface. */
   & fluent-button:is(.home-interactive-row, .home-limit-card) {
     --borderRadiusMedium: var(--mac-inset);
@@ -901,6 +996,9 @@ body[data-design="macos"] {
   & #rangePopover .drawer-actions { flex-direction: row-reverse; justify-content: flex-start; }
   & .toast { border-radius: 14px; }
   & .desktop-settings-group { margin-top: 0; }
+  & .settings-section-link { font-size: 13px; line-height: 20px; border-radius: 9px; }
+  & .settings-section-link:hover:not([aria-current]) { background: var(--mac-group); }
+  & .settings-section-link:focus-visible { outline: 2px solid var(--mac-focus); outline-offset: -2px; }
   & .desktop-settings-body > :is(.field, .desktop-setting-switch-row) + :is(.field, .desktop-setting-switch-row) {
     padding-top: 12px;
     border-top: 1px solid var(--line);
@@ -962,7 +1060,7 @@ body[data-design="macos"] {
   }
   & :is(.provider-limit-group > .panel-head, .limit-card:not(:last-child), .drawer-head,
     .account-list-head, .account-row, .pricing-table-head, .pricing-row, .settings-definition-list div,
-    .model-source-row, .trends-breakdown-table tr > :is(th, td), .data-table :is(td, th)) {
+    .model-source-row) {
     border-bottom: 3px solid transparent;
     border-image: linear-gradient(transparent, var(--mac-divider), transparent) 0 0 100%;
   }
@@ -991,7 +1089,6 @@ body[data-design="macos"] {
    room for the plot and a useful series list side by side. */
 @container trend-panel (width < 840px) {
   body[data-design="macos"] .trend-chart-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  body[data-design="macos"] .trend-plot .chart-svg { height: clamp(188px, 38cqi, 280px); }
   body[data-design="macos"] .trend-ranking {
     padding: 14px 0 0;
     border-left: 0;
@@ -1035,14 +1132,19 @@ body[data-design="macos"] {
 html[data-motion="reduce"] body[data-design="macos"] fluent-switch,
 html[data-motion="reduce"] body[data-design="macos"] fluent-switch::part(checked-indicator) { transition: none; }
 
-@media (width <= 1200px) {
-  body[data-design="macos"] .trends-toolbar .filter-trigger-btn { grid-column: 1 / -1; }
+@media (width > 860px) {
+  body[data-design="macos"] .settings-layout {
+    grid-template-columns: clamp(142px, 15vw, 200px) minmax(0, 940px);
+    gap: var(--mac-gap);
+  }
+  body[data-design="macos"] .settings-section-nav { top: 0; }
 }
-
 @media (width > 960px) {
   body[data-design="macos"] .tools-layout {
-    grid-template-columns: minmax(225px, 0.85fr) minmax(0, 1.65fr);
+    grid-template-columns: minmax(288px, 0.85fr) minmax(0, 1.65fr);
   }
+}
+@media (width >= 560px) {
   body[data-design="macos"] .desktop-settings-body > label.field:has(> fluent-dropdown) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(160px, 48%);
@@ -1064,12 +1166,13 @@ html[data-motion="reduce"] body[data-design="macos"] fluent-switch::part(checked
     --mac-lift: none;
     --mac-track: var(--bg-soft);
   }
-  body[data-design="macos"] :is(.nav-btn.active, .choice-option.selected, .page-tabs fluent-tab[aria-selected="true"],
+  body[data-design="macos"] :is(.nav-btn.active, .settings-section-link[aria-current], .choice-option.selected, .page-tabs fluent-tab[aria-selected="true"],
     .mode-toggle.selected, .tool-select-row.selected, .device-list-row.selected) {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
   body[data-design="macos"] :is(.model-suggestions button, .app .sidebar) { border: 1px solid var(--line); }
+  body[data-design="macos"] .home-attention-bar { border: 1px solid currentColor; }
   body[data-design="macos"] .model-suggestions [aria-pressed="true"] { outline: 2px solid Highlight; }
   body[data-design="macos"] fluent-dropdown { border-color: var(--line); }
   body[data-design="macos"] fluent-dropdown::after { forced-color-adjust: none; }
