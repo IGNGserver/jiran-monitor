@@ -46,8 +46,12 @@ function createMockObjcHarness(options = {}) {
   const SEGMENTS_CLASS = 0x9201n;
   const SEGMENTS = 0x9202n;
   const PERIOD_GLASS = 0x9203n;
+  const SWIFT_TABS_CLASS = 0x9211n;
+  const SWIFT_TABS = 0x9212n;
   let switchState = 0;
   let selectedSegment = -1;
+  let swiftSelectedSegment = 0;
+  const swiftPayloads = [];
   const ACCESSORY = 0x9102n;
   const ACCESSORY_CLASS = 0x9103n;
   const refreshBounds = { origin: { x: 0, y: 0 }, size: { width: 80, height: 30 } };
@@ -85,6 +89,8 @@ function createMockObjcHarness(options = {}) {
   const cgColors = new Map();
   const supportsClearColor = options.supportsClearColor !== false;
   const enableMinimizeBridge = options.enableMinimizeBridge === true;
+  const nativeTabRole = options.nativeTabRole !== false;
+  const swiftGlassTabs = options.swiftGlassTabs === true;
   let hasVibrantView = options.hasVibrantView === true;
 
   const koffi = {
@@ -113,6 +119,7 @@ function createMockObjcHarness(options = {}) {
             if (name === 'NSImage' || name === 'NSButton') return 0x9110n;
             if (name === 'NSSwitch') return SWITCH_CLASS;
             if (name === 'NSSegmentedControl') return SEGMENTS_CLASS;
+            if (name === 'JiranGlassTabs') return swiftGlassTabs ? SWIFT_TABS_CLASS : 0n;
             if (name === 'NSTitlebarAccessoryViewController') return ACCESSORY_CLASS;
             if (name === 'NSString') return NSSTRING_CLASS;
             if (name === 'NSObject') return NSOBJECT_CLASS;
@@ -165,6 +172,17 @@ function createMockObjcHarness(options = {}) {
             if (name === 'initWithFrame:' && recv === SWITCH) return SWITCH;
             if (name === 'alloc' && recv === SEGMENTS_CLASS) return SEGMENTS;
             if (name === 'init' && recv === SEGMENTS) return SEGMENTS;
+            if (name === 'alloc' && recv === SWIFT_TABS_CLASS) return SWIFT_TABS;
+            if (name === 'initWithFrame:' && recv === SWIFT_TABS) return SWIFT_TABS;
+            if (name === 'configure:' && recv === SWIFT_TABS) {
+              const raw = createdStrings.get(args[0]);
+              const parsed = JSON.parse(raw);
+              swiftPayloads.push(parsed);
+              swiftSelectedSegment = parsed.selected;
+              return true;
+            }
+            if (name === 'setSelectedSegment:' && recv === SWIFT_TABS) swiftSelectedSegment = args[0];
+            if (name === 'selectedSegment' && recv === SWIFT_TABS) return swiftSelectedSegment;
             if (name === 'setState:' && recv === SWITCH) switchState = args[0];
             if (name === 'state' && recv === SWITCH) return switchState;
             if (name === 'setSelectedSegment:' && recv === SEGMENTS) selectedSegment = args[0];
@@ -236,13 +254,22 @@ function createMockObjcHarness(options = {}) {
               observers.length = 0;
             }
             if (name === 'object' && recv === 0xD001n) return NATIVE_WINDOW;
+            if (name === 'instancesRespondToSelector:') {
+              const targetSel = namesBySelector.get(args[0]);
+              if (recv === SEGMENTS_CLASS && targetSel === 'setRole:') return nativeTabRole;
+              return false;
+            }
             if (name === 'respondsToSelector:') {
               const targetSel = namesBySelector.get(args[0]);
+              if (targetSel === 'setRole:') return nativeTabRole;
               return [
+                'instancesRespondToSelector:',
                 'setStyle:',
                 'setBorderShape:',
-                'setRole:',
+                'setInteractive:',
                 'setEffectIsInteractive:',
+                'jiranApplyContinuousCorners',
+                'jiranFadeIn:',
                 'setCornerRadius:',
                 'setMasksToBounds:',
                 'setOpaque:',
@@ -304,7 +331,7 @@ function createMockObjcHarness(options = {}) {
       CONTENT_VIEW,
       GLASS_VIEW,
       PERIOD_GLASS,
-      SWITCH, SEGMENTS,
+      SWITCH, SEGMENTS, SWIFT_TABS,
       BACKING_VIEW,
       BACKING_LAYER,
       VIBRANT_VIEW,
@@ -327,6 +354,11 @@ function createMockObjcHarness(options = {}) {
       selectedSegment = index;
       methodImps.get('jiranAction:')(OBSERVER_INSTANCE, 0n, SEGMENTS);
     },
+    selectSwiftSegment(index) {
+      swiftSelectedSegment = index;
+      methodImps.get('jiranAction:')(OBSERVER_INSTANCE, 0n, SWIFT_TABS);
+    },
+    swiftPayloads,
     postWindowNotification,
     getGlassSuperview: () => glassSuperview,
     makeWindow
@@ -730,4 +762,55 @@ test('the titlebar refresh action is reused on resize and detached with its side
   assert.equal(calls('removeFromParentViewController').length, 2);
   harness.pressRefresh();
   assert.equal(clicks, 1);
+});
+
+test('macOS 26 uses SwiftUI JiranGlassTabs directly without double-wrapping NSGlassEffectView', () => {
+  const harness = createMockObjcHarness({ enableMinimizeBridge: true, nativeTabRole: false, swiftGlassTabs: true });
+  const api = createMacosGlassApi(harness.koffi);
+  const { NATIVE_VIEW, CONTENT_VIEW, GLASS_VIEW, SWIFT_TABS } = harness.constants;
+  api.apply(NATIVE_VIEW, 'liquid-glass', { sidebar: SIDEBAR });
+  assert.ok(harness.calls.some(([name, recv]) => name === 'jiranApplyContinuousCorners' && recv === GLASS_VIEW));
+
+  const chosen = [];
+  const layout = {
+    x: 260, y: 84, width: 280, height: 30, label: 'Usage', selected: 'tools', interactive: true,
+    items: [{ value: 'tools', title: 'Tools' }, { value: 'models', title: 'Models' }]
+  };
+  assert.equal(api.syncToolbarControl(NATIVE_VIEW, 'usage', layout, 1, v => chosen.push(v)), true);
+  assert.equal(harness.calls.filter(([name]) => name === 'setContentView:').length, 0,
+    'SwiftUI JiranGlassTabs must not be wrapped in a second NSGlassEffectView');
+  assert.ok(harness.calls.some(([name, recv, view]) => name === 'addSubview:positioned:relativeTo:' && recv === CONTENT_VIEW && view === SWIFT_TABS));
+  assert.ok(harness.calls.some(([name, recv, duration]) => name === 'jiranFadeIn:' && recv === SWIFT_TABS && duration === 0.16));
+  assert.deepEqual(harness.swiftPayloads, [{
+    titles: ['Tools', 'Models'], selected: 0, label: 'Usage', interactive: true, fontSize: 13
+  }]);
+
+  harness.selectSwiftSegment(1);
+  assert.deepEqual(chosen, ['models']);
+  assert.equal(api.syncToolbarControl(NATIVE_VIEW, 'usage', { ...layout, selected: 'models', interactive: false }, 1, () => {}), true);
+  assert.deepEqual(harness.calls.filter(([name]) => name === 'setInteractive:').at(-1), ['setInteractive:', SWIFT_TABS, false]);
+  api.syncToolbarControl(NATIVE_VIEW, 'usage', null, 1, () => {});
+  assert.deepEqual(harness.calls.filter(([name]) => name === 'release').at(-1), ['release', SWIFT_TABS]);
+});
+
+test('macOS control sizing maps 30pt toolbar controls to Large (3) and supports 26pt minimize corner radius', () => {
+  const harness = createMockObjcHarness({ enableMinimizeBridge: true });
+  const api = createMacosGlassApi(harness.koffi);
+  const win = harness.makeWindow();
+  const { NATIVE_VIEW, SEGMENTS, BACKING_LAYER } = harness.constants;
+  api.apply(NATIVE_VIEW, 'liquid-glass', { sidebar: SIDEBAR });
+  const base = {
+    x: 240, y: 80, width: 260, label: 'Period', selected: 'today', interactive: true,
+    items: [{ value: 'today', title: 'Day' }, { value: 'month', title: 'Month' }]
+  };
+  api.syncToolbarControl(NATIVE_VIEW, 'periods', { ...base, height: 30 }, 1, () => {});
+  assert.deepEqual(harness.calls.filter(([m]) => m === 'setControlSize:').at(-1), ['setControlSize:', SEGMENTS, 3]);
+  api.syncToolbarControl(NATIVE_VIEW, 'periods', { ...base, height: 26 }, 1, () => {});
+  assert.deepEqual(harness.calls.filter(([m]) => m === 'setControlSize:').at(-1), ['setControlSize:', SEGMENTS, 0]);
+  api.syncToolbarControl(NATIVE_VIEW, 'periods', { ...base, height: 38 }, 1, () => {});
+  assert.deepEqual(harness.calls.filter(([m]) => m === 'setControlSize:').at(-1), ['setControlSize:', SEGMENTS, 4]);
+
+  assert.equal(syncMacosMinimizeBacking(win, { platform: 'darwin', api, cornerRadius: 26, getBackgroundHex: () => '#f5f5f7' }), true);
+  harness.postWindowNotification('NSWindowWillMiniaturizeNotification');
+  assert.ok(harness.calls.some(([m, recv, val]) => m === 'setCornerRadius:' && recv === BACKING_LAYER && val === 26));
 });

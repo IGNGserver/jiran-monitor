@@ -311,9 +311,10 @@ export function finishFluentRender(root, view) {
   // ancestor changes the fixed containing block for the life of the animation.
   if (changedView) {
     navigationAnimation?.cancel();
-    // Native Trends controls are positioned from the first layout. A
-    // translated ancestor leaves them displaced until the next measurement.
-    navigationAnimation = view === 'usage' || view === 'trends' ? null : enter(root, 'enter');
+    // On Usage, animate the tab panel beneath the sticky header bar so floating
+    // native chrome stays stationary while the content transitions cleanly.
+    const target = view === 'usage' ? root.querySelector('.usage-tabpanel') || root : root;
+    navigationAnimation = enter(target, 'enter');
   }
   // A data update no longer replays an entrance. `render()` is already
   // write-gated on identical HTML, so by the time we get here the user did see a

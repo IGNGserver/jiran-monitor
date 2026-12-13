@@ -29,7 +29,7 @@ test('the main window is framed, resizable and present in the taskbar', () => {
   assert.equal(transparentMatches.length, 1, 'transparent: true is only permitted for macOS glass mode');
   assert.match(
     body,
-    /const macosGlass = process\.platform === 'darwin' && glass;[\s\S]*\.\.\.\(macosGlass \? \{ transparent: true, visualEffectState: 'active' \} : \{\}\),/,
+    /const macosGlass = process\.platform === 'darwin' && glass;[\s\S]*\.\.\.\(macosGlass \? \{ transparent: true, visualEffectState: 'followWindow' \} : \{\}\),/,
     'window transparency is scoped strictly to macOS glass mode'
   );
   assert.doesNotMatch(body, /skipTaskbar/, 'a normal window appears in the taskbar/Dock');

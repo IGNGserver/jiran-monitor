@@ -104,7 +104,7 @@ const { applyWindowsChrome } = require('./windowsChrome');
 const { applyWindowsAccentBlur, observeAcrylic } = require('./windowsBackdrop');
 const { applyMacosNativeWindowButtons } = require('./macosWindowChrome');
 const { windowAppearance } = require('./windowAppearance');
-const { MACOS_GLASS_VIBRANCY, MACOS_GLASS_LIQUID, macosLiquidGlassAvailable } = require('./macosGlassMode');
+const { MACOS_GLASS_VIBRANCY, MACOS_GLASS_LIQUID, macosLiquidGlassAvailable, macosLiquidGlassGeneration } = require('./macosGlassMode');
 const {
   applyMacosGlass,
   syncMacosRefreshButton,
@@ -1033,8 +1033,10 @@ function applyNativeTheme(target = mainWindow, source = settings) {
 
 function macosMinimizeBackingOptions(win, source = settings) {
   const overrideSource = source === settings ? null : source;
+  const macosGen = macosLiquidGlassGeneration({ platform: process.platform, osRelease: os.release() });
   return {
     fullScreen: Boolean(win.isFullScreen?.()),
+    cornerRadius: macosGen === '26' ? 26 : 16,
     getBackgroundHex: () => resolveNativeSurface(overrideSource || settings).background,
     onRestore: () => {
       if (win.isDestroyed?.()) return;
@@ -3222,7 +3224,7 @@ function createWindow(boundsOverride, options = {}) {
     backgroundColor: glass ? '#00000000' : nativeSurface.background,
     icon: APP_ICON_PATH,
     autoHideMenuBar: process.platform !== 'darwin',
-    ...(macosGlass ? { transparent: true, visualEffectState: 'active' } : {}),
+    ...(macosGlass ? { transparent: true, visualEffectState: 'followWindow' } : {}),
     ...(macosGlass && surface === MACOS_GLASS_VIBRANCY
       ? { vibrancy: 'under-window' }
       : {}),
@@ -3255,6 +3257,12 @@ function createWindow(boundsOverride, options = {}) {
       systemPreferences.on('accent-color-changed', publishAppearance);
       win.once('closed', () => systemPreferences.off('accent-color-changed', publishAppearance));
     }
+    if (process.platform === 'darwin' && typeof systemPreferences.subscribeNotification === 'function') {
+      const accentSub = systemPreferences.subscribeNotification('AppleColorPreferencesChangedNotification', publishAppearance);
+      win.once('closed', () => {
+        try { systemPreferences.unsubscribeNotification(accentSub); } catch (_) {}
+      });
+    }
     if (surface === 'acrylic') {
       acrylicWindows.set(win, observeAcrylic(win, nativeTheme, () => {
         if (win !== mainWindow) return;
@@ -3265,7 +3273,7 @@ function createWindow(boundsOverride, options = {}) {
   }
   idleWindowParkedInTray = false;
   applyNativeTheme(win);
-  applyMacosNativeWindowButtons(win);
+  applyMacosNativeWindowButtons(win, { surface, osRelease: os.release() });
   applyWindowsChrome(win, { surface });
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (isAllowedExternalUrl(url)) shell.openExternal(url);
@@ -3314,6 +3322,7 @@ function createWindow(boundsOverride, options = {}) {
     win.hide();
   });
   win.webContents.on('before-input-event', handleZoomShortcut);
+  const macosGen = macosLiquidGlassGeneration({ platform: process.platform, osRelease: os.release() });
   loadWindowFile(win, {
     waitForContent: options.waitForContent === true,
     inactive: options.inactive === true,
@@ -3321,7 +3330,8 @@ function createWindow(boundsOverride, options = {}) {
     query: {
       ...initialRendererViewStateQuery(rendererViewState),
       platform: process.platform,
-      windowSurface: surface
+      windowSurface: surface,
+      ...(macosGen ? { macosGen } : {})
     }
   });
 }
@@ -3919,7 +3929,8 @@ function appDiagnosticsInfo() {
     loginItemSupported: loginItemEnabledHere(),
     loginItemOpenAtLogin: currentLoginItemState(),
     effectiveWindowSurface: effectiveWindowSurface(settings),
-    windowSurfaces: appearance().options
+    windowSurfaces: appearance().options,
+    macosGen: macosLiquidGlassGeneration({ platform: process.platform, osRelease: os.release() })
   };
 }
 

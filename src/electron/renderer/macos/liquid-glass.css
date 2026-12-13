@@ -1,7 +1,57 @@
-/* The navigation and data surfaces stay solid underneath the
-   AppKit toolbar, switches and menus. */
+/* macOS 26 (Tahoe) & macOS 27 (Golden Gate) native Liquid Glass surfaces.
+ * AppKit composites NSGlassEffectView beneath the sidebar while the reading
+ * workspace remains an opaque, high-contrast canvas. */
 body[data-window-surface="liquid-glass"] .main {
   background: var(--bg);
+}
+
+@media (width > 860px) and (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
+  body[data-window-surface="liquid-glass"][data-native-glass-sidebar] .app {
+    background: transparent;
+    overflow: hidden;
+  }
+
+  body[data-window-surface="liquid-glass"][data-native-glass-sidebar] .app .sidebar {
+    background: light-dark(rgb(255 255 255 / 0.04), rgb(0 0 0 / 0.04));
+    box-shadow: none;
+  }
+
+  /* macOS 26 (Tahoe): floating inset glass sidebar with concentric 16pt corners. */
+  body[data-window-surface="liquid-glass"][data-macos-gen="26"] .app .sidebar {
+    margin: 10px 0 10px 10px;
+    padding: calc(44px + var(--safe-top)) 10px 10px;
+    border-radius: 16px;
+    corner-shape: squircle;
+    box-shadow:
+      inset 0 0 0 0.5px light-dark(rgb(255 255 255 / 0.6), rgb(255 255 255 / 0.14)),
+      0 2px 10px light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.24));
+  }
+
+  body[data-window-surface="liquid-glass"][data-macos-gen="26"] .sidebar .nav-btn {
+    border-radius: 10px;
+  }
+
+  /* macOS 27 (Golden Gate): edge-to-edge glass sidebar with subtle active tint. */
+  body[data-window-surface="liquid-glass"][data-macos-gen="27"] .app .sidebar {
+    margin: 0;
+    padding: calc(52px + var(--safe-top)) 10px 10px;
+    border-radius: 0;
+    box-shadow: inset -0.5px 0 var(--mac-separator);
+  }
+
+  body[data-window-surface="liquid-glass"][data-macos-gen="27"][data-native-glass-sidebar]:not([data-window-inactive]) .app .sidebar {
+    background: color-mix(in srgb, var(--mac-system-accent) 4%, transparent);
+  }
+
+  /* Pre-hide floating navigation chrome while the native bridge is live so
+   * HTML fallback buttons never flash 1–2 frames ahead of AppKit attach. */
+  body[data-window-surface="liquid-glass"][data-native-glass-sidebar]:not([data-native-glass-fallback-periods]) #periodTabs,
+  body[data-window-surface="liquid-glass"][data-native-glass-sidebar]:not([data-native-glass-fallback-calendar]) #customRangeBtn,
+  body[data-window-surface="liquid-glass"][data-native-glass-sidebar]:not([data-native-glass-fallback-device]) #deviceFilter,
+  body[data-window-surface="liquid-glass"][data-native-glass-sidebar]:not([data-native-glass-fallback-usage]) .usage-header-bar .page-tabs,
+  body[data-window-surface="liquid-glass"][data-native-glass-sidebar]:not([data-native-glass-fallback-filter]) .usage-header-bar .filter-trigger-btn {
+    visibility: hidden;
+  }
 }
 
 @media (width > 860px) {

@@ -128,6 +128,7 @@ function createMacosGlassApi(koffi) {
   const selSetBackgroundColor = selector('setBackgroundColor:');
   const selClearColor = selector('clearColor');
   const selRespondsToSelector = selector('respondsToSelector:');
+  const selInstancesRespondToSelector = selector('instancesRespondToSelector:');
   const selRelease = selector('release');
   const selInit = selector('init');
   const selVibrantView = selector('vibrantView');
@@ -175,6 +176,10 @@ function createMacosGlassApi(koffi) {
 
   function responds(object, sel) {
     return Boolean(object && sendBoolPtr(object, selRespondsToSelector, sel));
+  }
+
+  function instancesRespond(cls, sel) {
+    return Boolean(cls && responds(cls, selInstancesRespondToSelector) && sendBoolPtr(cls, selInstancesRespondToSelector, sel));
   }
 
   function contentBounds(contentView) {
@@ -266,6 +271,10 @@ function createMacosGlassApi(koffi) {
       sendVoidPtrInt64Ptr(contentView, selAddSubviewPositionedRelativeTo, glassView, NS_WINDOW_BELOW, 0);
       sendVoidUint64(glassView, selSetAutoresizingMask, NS_VIEW_HEIGHT_SIZABLE);
       if (responds(glassView, selSetStyle)) sendVoidInt64(glassView, selSetStyle, NS_GLASS_EFFECT_STYLE_REGULAR);
+      loadMenuKit();
+      if (responds(glassView, selector('jiranApplyContinuousCorners'))) {
+        sendVoid(glassView, selector('jiranApplyContinuousCorners'));
+      }
       const minimizeState = minimizeStates.get(key);
       if (minimizeState?.suppressed) hideViewsForMinimize(minimizeState, [glassView]);
     }
@@ -290,7 +299,7 @@ function createMacosGlassApi(koffi) {
     }
   }
 
-  function applySolidBackingAppearance(backingView, frame, hexColor, fullScreen) {
+  function applySolidBackingAppearance(backingView, frame, hexColor, fullScreen, cornerRadius = DEFAULT_WINDOW_CORNER_RADIUS) {
     if (!backingView) return;
     sendVoidRect(backingView, selSetFrame, frame);
     sendVoidUint64(backingView, selSetAutoresizingMask, NS_VIEW_WIDTH_SIZABLE | NS_VIEW_HEIGHT_SIZABLE);
@@ -301,7 +310,7 @@ function createMacosGlassApi(koffi) {
       const nsColor = sendPtrDoubles4(nsColorClass, selColorWithSRGBRedGreenBlueAlpha, red, green, blue, 1.0);
       const cgColor = nsColor && responds(nsColor, selCGColor) ? sendPtr(nsColor, selCGColor) : 0;
       if (cgColor) sendVoidPtr(layer, selSetBackgroundColor, cgColor);
-      const radius = fullScreen ? 0 : DEFAULT_WINDOW_CORNER_RADIUS;
+      const radius = fullScreen ? 0 : (Number.isFinite(cornerRadius) && cornerRadius >= 0 ? cornerRadius : DEFAULT_WINDOW_CORNER_RADIUS);
       if (responds(layer, selSetCornerRadius)) sendVoidDouble(layer, selSetCornerRadius, radius);
       if (responds(layer, selSetMasksToBounds)) sendVoidBool(layer, selSetMasksToBounds, radius > 0);
     }
@@ -622,8 +631,41 @@ function createMacosGlassApi(koffi) {
     return { view: control, control, items: [], label, controlSize };
   }
 
-  function createSegmentGroup(content, frame, bridge, items, label) {
-    const segmentClass = (loadMenuKit() && objcGetClass('JiranSegments')) || objcGetClass('NSSegmentedControl');
+  function createSwiftGlassTabs(content, frame, bridge, items, label, selectedIndex, interactive, zoom) {
+    loadMenuKit();
+    const tabsClass = objcGetClass('JiranGlassTabs');
+    if (!tabsClass) return null;
+    const control = sendPtrRect(sendPtr(tabsClass, selAlloc), selInitWithFrame, frame);
+    if (!control) return null;
+    const payload = JSON.stringify({
+      titles: items.map(item => item.title),
+      selected: selectedIndex,
+      label,
+      interactive: interactive === true,
+      fontSize: Math.max(11, Math.min(16, 13 * zoom))
+    });
+    const data = sendPtrStr(nsStringClass, selStringWithUTF8String, payload);
+    if (!sendBoolPtr(control, selector('configure:'), data)) {
+      sendVoid(control, selRelease);
+      return null;
+    }
+    sendVoidPtr(control, selector('setTarget:'), bridge.target);
+    sendVoidPtr(control, selector('setAction:'), selector('jiranAction:'));
+    sendVoidPtrInt64Ptr(content, selAddSubviewPositionedRelativeTo, control, 1, 0);
+    return { view: control, control, items, label, swiftTabs: true };
+  }
+
+  function createSegmentGroup(content, frame, bridge, items, label, selectedIndex = 0, interactive = true, zoom = 1) {
+    // macOS 27 introduces NSSegmentedControl.role = .tabs with native Liquid Glass
+    // selection lensing. macOS 26 lacks that property, so use the SwiftUI
+    // JiranGlassTabs control backed by GlassEffectContainer + .glassEffect().
+    const nsSegmentedClass = objcGetClass('NSSegmentedControl');
+    const nativeTabRoleSupported = instancesRespond(nsSegmentedClass, selector('setRole:'));
+    if (!nativeTabRoleSupported) {
+      const swiftEntry = createSwiftGlassTabs(content, frame, bridge, items, label, selectedIndex, interactive, zoom);
+      if (swiftEntry) return swiftEntry;
+    }
+    const segmentClass = (loadMenuKit() && objcGetClass('JiranSegments')) || nsSegmentedClass;
     const control = sendPtr(sendPtr(segmentClass, selAlloc), selInit);
     if (!control) return null;
     sendPtr(control, selector('autorelease'));
@@ -634,7 +676,7 @@ function createMacosGlassApi(koffi) {
     sendVoidInt64(control, selector('setBorderShape:'), 1);
     if (responds(control, selector('setRole:'))) {
       // Each group switches the visible page, chart or settings pane.
-      // The Tabs role lets AppKit animate its neutral glass selection.
+      // The Tabs role lets AppKit animate its neutral glass selection on macOS 27+.
       sendVoidInt64(control, selector('setRole:'), 1); // NSSegmentedControlRoleTabs
     }
     sendVoidPtr(control, selector('setAccessibilityLabel:'), sendPtrStr(nsStringClass, selStringWithUTF8String, label));
@@ -715,7 +757,7 @@ function createMacosGlassApi(koffi) {
     const height = Math.round(layout.height * zoom);
     const isSwitch = switchSlots.includes(slot);
     const switchSize = width >= 54 && height >= 24 ? 0 : width >= 44 && height >= 20 ? 1 : 2;
-    if (slot === 'comparebar' && (height < 44 || width < 300 + layout.models.length * 64)
+    if (slot === 'comparebar' && (height < 40 || width < 300 + layout.models.length * 64)
       || isSwitch && (width < 36 || height < 16)
       || index < 0 || left < 0 || top < 0 || width <= 0 || height <= 0
       || left + width > bounds.size.width || top + height > bounds.size.height) {
@@ -733,17 +775,19 @@ function createMacosGlassApi(koffi) {
     let entry = toolbarControls.get(id);
     const { models, start, clear, remove } = layout;
     const payload = slot === 'comparebar' ? JSON.stringify({ label, models, start, clear, remove }) : undefined;
+    let createdNow = false;
     if (!entry || entry.payload !== payload || entry.label !== label || entry.active !== active || entry.items.length !== items.length
       || (isSwitch && entry.controlSize !== switchSize)
       || items.some((item, i) => item.value !== entry.items[i].value || item.title !== entry.items[i].title)) {
       removeToolbarControl(key, slot);
       if (slot === 'comparebar') {
         entry = createCompareBar(content, frame, bridge, payload, label, index => onSelect({ index, models }));
-      } else if (segmented) entry = createSegmentGroup(content, frame, bridge, items, label);
+      } else if (segmented) entry = createSegmentGroup(content, frame, bridge, items, label, index, interactive, zoom);
       else if (isSwitch) entry = createSwitch(content, frame, bridge, label, switchSize);
       else if (popupSlots.includes(slot)) entry = createPopupPicker(content, frame, bridge, items, label);
       else entry = createToolbarButton(content, frame, bridge, slot, label, active);
       if (!entry) return false;
+      createdNow = true;
       toolbarControls.set(id, entry);
       if (entry.menu && onTracking) {
         let tracking = false;
@@ -759,20 +803,39 @@ function createMacosGlassApi(koffi) {
       }
       const state = minimizeStates.get(key);
       if (state?.suppressed) hideViewsForMinimize(state, [entry.view]);
+      else if (interactive === true && ['usage', 'filter', 'comparebar'].includes(slot)
+        && responds(entry.view, selector('jiranFadeIn:'))) {
+        sendVoidDouble(entry.view, selector('jiranFadeIn:'), 0.16);
+      }
     }
     const { view, control } = entry;
     // Scrolling the tool panel also reports the fixed chrome. Avoid native
     // layout and selection writes for controls whose frame and state match.
     const frameKey = [frame.origin.x, frame.origin.y, width, height, index, interactive, layout.checked, layout.disabled].join('/');
-    if (entry.frameKey === frameKey) return true;
+    if (!createdNow && entry.frameKey === frameKey) return true;
     entry.frameKey = frameKey;
     if (slot === 'comparebar') {
       sendVoidRect(view, selSetFrame, frame);
       sendVoidDouble(view, selSetCornerRadius, height / 2);
       return true;
     }
-    // Use standard AppKit sizes as the user zooms the desktop.
-    const controlSize = isSwitch ? switchSize : height >= (entry.menu ? 36 : 38) ? 4 : height >= 32 ? 3 : 0;
+    if (entry.swiftTabs) {
+      sendVoidRect(view, selSetFrame, frame);
+      if (responds(control, selector('setInteractive:'))) {
+        sendVoidBool(control, selector('setInteractive:'), interactive === true);
+      }
+      if (Number(sendUint64(control, selector('selectedSegment'))) !== index) {
+        sendVoidInt64(control, selector('setSelectedSegment:'), index);
+      }
+      bridge.actionHandlers.set(pointerKey(control), () => {
+        const item = items[Number(sendUint64(control, selector('selectedSegment')))];
+        if (item) onSelect(item.value);
+      });
+      return true;
+    }
+    // Use standard macOS desktop sizes: Regular (0) below 28pt, Large (3) for
+    // 28–35pt toolbar chrome, and ExtraLarge (4) only when zoomed >= 36pt.
+    const controlSize = isSwitch ? switchSize : height >= 36 ? 4 : height >= 28 ? 3 : 0;
     if (entry.controlSize !== controlSize) {
       sendVoidInt64(control, selector('setControlSize:'), controlSize);
       entry.controlSize = controlSize;
@@ -839,7 +902,7 @@ function createMacosGlassApi(koffi) {
       const backingView = ensureBackingView(state, frame);
       if (!backingView) return false;
       const hexColor = typeof state.getBackgroundHex === 'function' ? state.getBackgroundHex() : DEFAULT_BACKING_HEX;
-      applySolidBackingAppearance(backingView, frame, hexColor, state.fullScreen);
+      applySolidBackingAppearance(backingView, frame, hexColor, state.fullScreen, state.cornerRadius);
       sendVoidPtrInt64Ptr(state.contentView, selAddSubviewPositionedRelativeTo, backingView, NS_WINDOW_BELOW, 0);
       const effectViews = collectActiveEffectViews(state.nativeWindow, state.contentView, state.key, backingView);
       hideViewsForMinimize(state, effectViews);
@@ -909,6 +972,7 @@ function createMacosGlassApi(koffi) {
         suppressed: false,
         hiddenViews: [],
         fullScreen: options.fullScreen === true,
+        cornerRadius: Number.isFinite(options.cornerRadius) ? options.cornerRadius : DEFAULT_WINDOW_CORNER_RADIUS,
         getBackgroundHex: typeof options.getBackgroundHex === 'function' ? options.getBackgroundHex : null,
         onRestore: typeof options.onRestore === 'function' ? options.onRestore : null
       };
@@ -921,6 +985,7 @@ function createMacosGlassApi(koffi) {
     } else {
       state.contentView = contentView;
       state.fullScreen = options.fullScreen === true;
+      if (Number.isFinite(options.cornerRadius)) state.cornerRadius = options.cornerRadius;
       if (typeof options.getBackgroundHex === 'function') state.getBackgroundHex = options.getBackgroundHex;
       if (typeof options.onRestore === 'function') state.onRestore = options.onRestore;
     }
@@ -945,15 +1010,15 @@ function createMacosGlassApi(koffi) {
   return {
     showRange(win, request) {
       presentRange ??= require('./macosRange').createRangePresenter({
-        present: popoverHost(), koffi, objcGetClass, selector, optionalObjcFunc, sendPtr, sendPtrRect, sendVoidPtr,
-        sendVoidInt64, sendVoidBool, sendDouble, sendBool, pointerKey
+        present: popoverHost(), koffi, objcGetClass, selector, optionalObjcFunc, sendPtr, sendPtrRect, sendVoid, sendVoidPtr,
+        sendVoidInt64, sendVoidBool, sendDouble, sendBool, responds, pointerKey
       });
       return presentRange(win, nativeHandleValue(win), request);
     },
     showFilter(win, request, onSelection) {
       presentFilter ??= require('./macosFilter').createFilterPresenter({
         present: popoverHost(), selector, objcGetClass, sendPtr, sendPtrRect, sendPtrTriple,
-        sendVoid, sendVoidPtr, sendVoidInt64, sendVoidBool, sendUint64
+        sendVoid, sendVoidPtr, sendVoidInt64, sendVoidBool, sendUint64, responds
       });
       return presentFilter(win, nativeHandleValue(win), request, onSelection);
     },
@@ -1183,6 +1248,7 @@ function syncMacosMinimizeBacking(win, options = {}) {
     const nativeView = nativeHandleValue(win);
     const ok = api.syncMinimizeBacking(nativeView, {
       fullScreen: options.fullScreen ?? Boolean(win.isFullScreen?.()),
+      cornerRadius: options.cornerRadius,
       getBackgroundHex: options.getBackgroundHex,
       onRestore: options.onRestore
     }) === true;

@@ -64,7 +64,8 @@ test('native selections keep duplicate labels distinct, update live and route sa
     sendPtrTriple: (menu, _method, title) => (menu.items ??= []).push(title),
     sendVoid: menu => { menu.items = []; }, sendVoidPtr: noop,
     sendVoidInt64: (c, method, value) => { c[method] = value; }, sendUint64: (c, method) => method === 'numberOfItems' ? c.items.length : c.selection,
-    sendVoidBool: (c, method, value) => { if (method === 'setEnabled:') c.enabled = value; }
+    sendVoidBool: (c, method, value) => { if (method === 'setEnabled:') c.enabled = value; },
+    responds: () => true
   });
   const item = request();
   item.fields[1].disabled = true;
@@ -74,7 +75,7 @@ test('native selections keep duplicate labels distinct, update live and route sa
   assert.ok(bounds.filter);
   for (const [i, { rect, control }] of controls.entries()) {
     assert.ok(rect.x >= 0 && rect.y >= 0 && rect.x + rect.width <= bounds.width && rect.y + rect.height <= bounds.height);
-    assert.equal(control['setControlSize:'], i < 3 ? 3 : 4);
+    assert.equal(control['setControlSize:'], i < 3 ? 3 : 0);
     for (const { rect: other } of controls.slice(0, i)) {
       assert.ok(rect.x >= other.x + other.width || other.x >= rect.x + rect.width ||
         rect.y >= other.y + other.height || other.y >= rect.y + rect.height, 'native controls do not overlap');

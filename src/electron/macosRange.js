@@ -17,8 +17,8 @@ function isRangeReturn(code, modifiers) {
 }
 
 function createRangePresenter({
-  present, koffi, objcGetClass, selector, optionalObjcFunc, sendPtr, sendPtrRect, sendVoidPtr,
-  sendVoidInt64, sendVoidBool, sendDouble, sendBool, pointerKey
+  present, koffi, objcGetClass, selector, optionalObjcFunc, sendPtr, sendPtrRect, sendVoid, sendVoidPtr,
+  sendVoidInt64, sendVoidBool, sendDouble, sendBool, responds, pointerKey
 }) {
   const sendDate = optionalObjcFunc('objc_msgSend', 'uintptr_t', ['uintptr_t', 'uintptr_t', 'double']);
   const ptr = 'uintptr_t';
@@ -48,14 +48,16 @@ function createRangePresenter({
   }
   register(rangePicker);
 
-  return (win, nativeView, request) => present(win, nativeView, request, rangeAnchor, { width: 358, height: 168 }, controls => {
+  return (win, nativeView, request) => present(win, nativeView, request, rangeAnchor, { width: 348, height: 156 }, controls => {
     const { add, label, close, string, frame, alloc, autorelease } = controls;
+    const glass = Boolean(objcGetClass('NSGlassEffectView'));
     const tr = key => t(request.locale, key);
     const locale = sendObject(objcGetClass('NSLocale'), selector('localeWithLocaleIdentifier:'), string(request.locale));
     function picker(key, ms, y) {
       const text = tr(key);
-      label(text, frame(16, y + 4, 72, 20));
-      const rect = frame(92, y, 248, 28);
+      const fieldLabel = label(text, frame(16, y + 3, 66, 18));
+      if (responds?.(fieldLabel, selector('jiranAlignTrailing'))) sendVoid(fieldLabel, selector('jiranAlignTrailing'));
+      const rect = frame(90, y, 242, 26);
       const control = autorelease(sendPtrRect(alloc(className), selector('initWithFrame:'), rect));
       sendVoidInt64(control, selector('setDatePickerStyle:'), 0); // Text field and stepper
       sendVoidInt64(control, selector('setDatePickerElements:'), 0x00e0 | 0x000c); // YMD + hour, minute
@@ -65,10 +67,16 @@ function createRangePresenter({
       sendVoidPtr(control, selector('setDateValue:'), sendDate(objcGetClass('NSDate'), selector('dateWithTimeIntervalSince1970:'), ms / 1000));
       return add(control, rect, validate);
     }
-    function button(key, x, action, shortcut) {
-      const rect = frame(x, 12, 92, 32);
+    function button(key, x, width, action, shortcut, primary = false) {
+      const rect = frame(x, 14, width, 28);
       const control = autorelease(sendPtrRect(alloc('NSButton'), selector('initWithFrame:'), rect));
-      sendVoidInt64(control, selector('setBezelStyle:'), 1);
+      sendVoidInt64(control, selector('setBezelStyle:'), glass ? 16 : 1);
+      sendVoidInt64(control, selector('setControlSize:'), 3);
+      if (glass) sendVoidInt64(control, selector('setBorderShape:'), 1);
+      if (primary) {
+        const accent = sendPtr(objcGetClass('NSColor'), selector('controlAccentColor'));
+        if (accent) sendVoidPtr(control, selector('setBezelColor:'), accent);
+      }
       sendVoidPtr(control, selector('setTitle:'), string(tr(key)));
       if (shortcut) sendVoidPtr(control, selector('setKeyEquivalent:'), string(shortcut));
       return add(control, rect, action);
@@ -87,14 +95,14 @@ function createRangePresenter({
       sendVoidBool(apply, selector('setEnabled:'), valid);
       return valid;
     }
-    const from = picker('range.from', request.from, 120);
-    const to = picker('range.to', request.to, 82);
-    const summary = label('', frame(16, 51, 326, 21));
-    button('range.clear', 12, () => close('clear'));
-    button('actions.cancel', 159, () => close('cancel'), '\x1b');
+    const from = picker('range.from', request.from, 112);
+    const to = picker('range.to', request.to, 78);
+    const summary = label('', frame(16, 48, 316, 20));
+    button('range.clear', 16, 86, () => close('clear'));
+    button('actions.cancel', 158, 82, () => close('cancel'), '\x1b');
     const submit = () => { if (validate()) close('apply', { from: read(from), to: read(to) }); };
     for (const control of [from, to]) actions.set(pointerKey(control), submit);
-    const apply = button('range.apply', 254, submit, '\r');
+    const apply = button('range.apply', 248, 84, submit, '\r', true);
     validate();
 
     return key => actions.delete(key);
