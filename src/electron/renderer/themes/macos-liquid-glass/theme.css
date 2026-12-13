@@ -14,6 +14,10 @@
  * ========================================================================== */
 
 body[data-window-surface="liquid-glass"] {
+  & :is(.tool-select-row, .device-row-select):focus-visible {
+    outline: 2px solid var(--mac-focus);
+    outline-offset: -2px;
+  }
   /* --- Liquid Glass Neutrals, Specular Glints & Accent Ramp --- */
   --bg: light-dark(#f5f5f7, #1c1c1e);
   --bg-soft: light-dark(#ededf1, #242426);

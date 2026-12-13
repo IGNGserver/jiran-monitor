@@ -66,7 +66,7 @@ function install(extraElements = {}, options = {}) {
     addEventListener(name, fn) { events[name] = fn; },
     removeEventListener(name) { delete events[name]; }
   };
-  const source = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/windows/acrylic.js'), 'utf8');
+  const source = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/themes/windows-acrylic/workspace.js'), 'utf8');
   const ctx = {
     document,
     __options: options,

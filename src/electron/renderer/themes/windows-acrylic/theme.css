@@ -296,7 +296,7 @@ body[data-design="windows"][data-window-surface="acrylic"] {
     font-weight: 600;
     box-shadow: none;
   }
-  & .nav-btn:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+  & :is(.nav-btn, .tool-select-row, .device-row-select):focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
   /* Win10 1903–20H2 NavigationView left accent indicator (4px x 24px sharp bar). */
   & .nav-btn.active::before {
     top: calc(50% - 12px);

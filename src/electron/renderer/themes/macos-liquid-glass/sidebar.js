@@ -1,0 +1,64 @@
+import { installGlassToolbar } from './toolbar.js';
+
+export function observeLiquidGlassSidebar(bridge, own, showFilter, controls) {
+  const body = document.body;
+  const sidebar = document.getElementById('navigationPane');
+  const compact = window.matchMedia('(max-width: 860px)');
+  const opaque = window.matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)');
+  const refresh = document.getElementById('refreshBtn');
+  function controlsAvailable() {
+    if (refresh.closest('[inert]:not([data-native-owner])')) return false;
+    // A closing dialog remains painted during its exit transition.
+    return Array.from(document.querySelectorAll('[aria-modal="true"]'))
+      .every(dialog => dialog.matches('#rangePopover[data-native-pending]') ||
+        dialog.closest('[hidden], .hidden, [aria-hidden="true"]'));
+  }
+  const reportToolbar = installGlassToolbar(bridge, () => !opaque.matches && controlsAvailable(), own, showFilter, controls);
+
+  let lastLayout;
+  let revision = 0;
+
+  function reportLayout(force = false) {
+    if (body.dataset.windowSurface !== 'liquid-glass') return;
+    let bounds = null;
+    if (!compact.matches && !opaque.matches) {
+      const { x, y, width, height } = sidebar.getBoundingClientRect();
+      const radius = Number.parseFloat(getComputedStyle(sidebar).borderTopLeftRadius);
+      bounds = { x, y, width, height, radius };
+    } else {
+      body.removeAttribute('data-native-glass-sidebar');
+    }
+
+    reportToolbar(force === true);
+    const layout = JSON.stringify([bounds, document.documentElement.lang]);
+    if (force !== true && layout === lastLayout) return;
+    const request = ++revision;
+    lastLayout = layout;
+    bridge.setLiquidGlassSidebar(bounds).then((attached) => {
+      if (request !== revision) return;
+      body.toggleAttribute('data-native-glass-sidebar', Boolean(attached?.sidebar));
+      // Removing the glass sidebar also releases the old native toolbar.
+      if (!bounds) reportToolbar(true);
+    }).catch(() => {
+      if (request !== revision) return;
+      body.removeAttribute('data-native-glass-sidebar');
+    });
+  }
+
+  const observer = new MutationObserver(reportLayout);
+  observer.observe(body, { childList: true });
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+  for (const id of ['rangePopover', 'settingsDrawer', 'app']) {
+    observer.observe(document.getElementById(id), { attributes: true, attributeFilter: ['aria-hidden', 'inert', 'data-native-pending'] });
+  }
+  observer.observe(document.getElementById('content'), { childList: true });
+  const size = new ResizeObserver(reportLayout);
+  size.observe(sidebar);
+  own(() => { revision++; size.disconnect(); observer.disconnect(); });
+  document.addEventListener('visibilitychange', () => reportLayout());
+  window.addEventListener('resize', () => reportLayout());
+  window.addEventListener('focus', () => reportLayout(true));
+  compact.addEventListener('change', () => reportLayout());
+  opaque.addEventListener('change', () => reportLayout());
+  return reportLayout;
+}

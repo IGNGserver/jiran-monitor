@@ -337,12 +337,12 @@ body.is-mac fluent-button, body.is-mac fluent-text-input { -webkit-app-region: n
    ========================================================================== */
 
 /* 1. Base Reset & Pass-through for translucent/material window modes */
-html:is([data-window-surface="acrylic"], [data-window-surface="mica"], [data-window-surface="vibrancy"], [data-window-surface="liquid-glass"]),
-body:is([data-window-surface="acrylic"], [data-window-surface="mica"], [data-window-surface="vibrancy"], [data-window-surface="liquid-glass"]) {
+html[data-window-material],
+body[data-window-material] {
   background: transparent !important;
 }
 
-body:is([data-window-surface="acrylic"], [data-window-surface="mica"], [data-window-surface="vibrancy"], [data-window-surface="liquid-glass"]) .desktop-window-strip {
+body[data-window-material] .desktop-window-strip {
   background: transparent;
   backdrop-filter: none;
 }
@@ -356,8 +356,8 @@ body:is([data-window-surface="acrylic"], [data-window-surface="mica"], [data-win
    blurs that sample page content are pinned by desktopMaterialCss.test.js. */
 
 /* Transient popovers & drawers in translucent modes maintain higher contrast */
-body:is([data-window-surface="acrylic"], [data-window-surface="mica"], [data-window-surface="vibrancy"], [data-window-surface="liquid-glass"]) .drawer-panel,
-body:is([data-window-surface="acrylic"], [data-window-surface="mica"], [data-window-surface="vibrancy"], [data-window-surface="liquid-glass"]) .popover-card {
+body[data-window-material] .drawer-panel,
+body[data-window-material] .popover-card {
   background: color-mix(in srgb, var(--colorNeutralBackground1) 94%, transparent);
   backdrop-filter: blur(32px);
   -webkit-backdrop-filter: blur(32px);
@@ -367,10 +367,10 @@ body:is([data-window-surface="acrylic"], [data-window-surface="mica"], [data-win
 
 /* Never depend on seeing through the window to read controls or data. */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
-  body:is([data-design="windows"], [data-design="macos"]) .app {
+  body[data-window-material] .app {
     background: var(--bg);
   }
-  body:is([data-design="windows"], [data-design="macos"]) :is(.desktop-sync-status, .popover-card, .drawer-panel) {
+  body[data-window-material] :is(.desktop-sync-status, .popover-card, .drawer-panel) {
     backdrop-filter: none;
     background: var(--bg-elevated);
   }

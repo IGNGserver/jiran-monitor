@@ -1,3 +1,4 @@
+import { quotaSummary } from '../core/overviewModel.js';
 // Overview view: the fleet summary a user lands on.
 //
 // Extracted from app.js so a view can be read and tested on its own. Renders from
@@ -180,15 +181,10 @@ export function renderHome() {
         const pct = remaining == null ? 0 : Math.max(0, Math.min(100, Math.round(remaining)));
         const badgeHtml = isAbnormal ? formatLimitBadge(card) : '';
         const hintText = isAbnormal ? formatLimitHint(card) : '';
-        const provider = clientLabel(card.provider);
-        const reset = appState().micaWorkspace && !hintText && !card.stale && remaining != null
-          ? card.windows.find((w) => w.showMeter !== false && w.remaining === remaining)?.resetsAt
-          : null;
-        const subParts = [
-          appState().micaWorkspace && provider === card.name ? '' : provider,
-          hintText || card.plan || '',
-          reset ? `${tr('limits.reset')} ${formatReset(reset, appState().locale)}` : ''
-        ].filter(Boolean);
+        const summary = quotaSummary(card, clientLabel(card.provider), hintText);
+        const subParts = (appState().presentation?.quotaLines?.(summary, reset =>
+          tr('limits.reset') + ' ' + formatReset(reset, appState().locale))
+          ?? [summary.provider, summary.detail]).filter(Boolean);
         const cardClass = `home-limit-card${isAbnormal ? ` has-attention attention-${attention}` : ''}`;
         return `
           <fluent-button appearance="secondary" type="button" class="${cardClass}" data-jump-view="limits"${hintText ? ` title="${escapeHtml(hintText)}"` : ''}>
@@ -242,7 +238,7 @@ export function renderHome() {
       ? `<div class="history-load-status" role="alert"><span>${escapeHtml(tr('error.generic'))}</span><fluent-button appearance="transparent" type="button" data-retry-history>${tr('actions.retry')}</fluent-button></div>`
       : historyNotice || `<div class="empty-inline" role="status">${tr('empty.history')}</div>`;
   const sparklineBlock = hasHistory
-    ? `${historyNotice}${sparklineHeader}${renderSparkline(daily, 'tokens', { line: appState().micaWorkspace })}`
+    ? `${historyNotice}${sparklineHeader}${renderSparkline(daily, 'tokens', { line: appState().presentation?.activityChart === 'line' })}`
     : historyStateBlock;
 
   const heatmapBody = heatDaily.length

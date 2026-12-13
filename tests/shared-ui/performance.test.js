@@ -61,6 +61,7 @@ test('hidden snapshots avoid DOM work and restore only the latest state', () => 
     els: { content }, captureRenderState: () => ({}), restoreRenderState() {},
     isCapable: () => false,
     renderChrome() {}, renderHero() {},
+    renderPage: require('../../src/shared-ui/core/presentation').renderPage, activePeriod() {}, viewStats() {},
     renderHome: () => String(context.state.stats.value)
   };
   vm.createContext(context);

@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { showMacPopup } = require('../../src/electron/macosPopup');
+const { showCommandMenu } = require('../../src/electron/commandMenu');
 
 const win = { getContentSize: () => [900, 650], webContents: { getZoomFactor: () => 1.5 } };
 const request = {
@@ -25,7 +25,7 @@ test('pop-up buttons anchor the checked choice at the zoomed control and expose 
     options.callback();
     items[0].click();
   });
-  assert.equal(await showMacPopup(menu, win, request), 0);
+  assert.equal(await showCommandMenu(menu, win, request), 0);
 });
 
 test('action menus have no selection and dismissal never invokes an action', async () => {
@@ -34,13 +34,13 @@ test('action menus have no selection and dismissal never invokes an action', asy
     assert.ok(items.every(item => item.checked === undefined));
     options.callback();
   });
-  assert.equal(await showMacPopup(menu, win, { ...request, selected: -1 }), -1);
+  assert.equal(await showCommandMenu(menu, win, { ...request, selected: -1 }), -1);
 });
 
 test('unsupported menus fall back to the shared control', () => {
   for (const invalid of [{ x: NaN }, { y: Infinity }, { items: [] }, { selected: 3 },
     { items: [null] }, { items: Array(513).fill(request.items[0]) }]) {
-    assert.equal(showMacPopup(null, win, { ...request, ...invalid }), null);
+    assert.equal(showCommandMenu(null, win, { ...request, ...invalid }), null);
   }
 });
 
@@ -52,5 +52,5 @@ test('native menu keeps the system presentation and accepts duplicate device tit
     options.callback();
   });
   const item = { label: 'Studio', disabled: false };
-  assert.equal(await showMacPopup(menu, win, { ...request, items: [item, item], selected: 0 }), 1);
+  assert.equal(await showCommandMenu(menu, win, { ...request, items: [item, item], selected: 0 }), 1);
 });

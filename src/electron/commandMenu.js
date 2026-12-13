@@ -2,7 +2,7 @@
 
 // The renderer owns values and commands. Never pass arbitrary template fields
 // (especially roles, accelerators or submenus) through to the application menu.
-function showMacPopup(Menu, win, request) {
+function showCommandMenu(Menu, win, request) {
   const { x, y, items, selected } = request || {};
   if (!Array.isArray(items) || !items.length || items.length > 512
     || !items.every(item => typeof item?.label === 'string' && item.label.length > 0
@@ -23,10 +23,10 @@ function showMacPopup(Menu, win, request) {
     menu.popup({
       window: win, x: position(x, width), y: position(y, height),
       ...(selected >= 0 ? { positioningItem: selected } : {}),
-      // Allow the action dispatched by AppKit on dismissal to run first.
+      // Allow the action dispatched by the native menu on dismissal to run first.
       callback: () => setImmediate(() => resolve(-1))
     });
   });
 }
 
-module.exports = { showMacPopup };
+module.exports = { showCommandMenu };

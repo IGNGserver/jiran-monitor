@@ -2038,7 +2038,7 @@ body[data-window-surface="mica"] {
     outline-offset: 1px;
     box-shadow: 0 0 0 1px var(--win-focus-inner);
   }
-  & :is(.nav-btn, .mica-sync-toggle, summary):focus-visible {
+  & :is(.nav-btn, .mica-sync-toggle, summary, .tool-select-row, .device-row-select):focus-visible {
     outline-offset: -2px;
   }
 

@@ -1,7 +1,7 @@
 'use strict';
 // Generate offline 20px Fluent System Icons (Regular + Filled) for the
 // Windows 11 Mica shell from the pinned @fluentui/svg-icons package.
-// Keeping this bundle under src/electron/renderer/windows/ leaves Original,
+// Keeping this bundle under src/electron/renderer/themes/windows-mica/ leaves Original,
 // Hub Web and macOS icons untouched.
 
 const fs = require('node:fs');
@@ -10,7 +10,7 @@ const path = require('node:path');
 const ROOT = path.resolve(__dirname, '..');
 const ICONS_DIR = process.env.FLUENT_SVG_ICONS_DIR
   || path.join(ROOT, 'node_modules', '@fluentui', 'svg-icons', 'icons');
-const TARGET = path.join(ROOT, 'src', 'electron', 'renderer', 'windows', 'micaIcons.js');
+const TARGET = path.join(ROOT, 'src', 'electron', 'renderer', 'themes', 'windows-mica', 'micaIcons.js');
 
 // Map shared UI icon names and Windows SettingsCard semantic keys to official
 // Fluent System Icons 20px names.

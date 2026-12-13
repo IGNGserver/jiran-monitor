@@ -1,116 +1,4 @@
-// Keep the unified 52pt macOS toolbar outside the reading scrollport.
-// .main remains the shared renderer's scroll owner, including during quiet refreshes.
-export function installMacWorkspace() {
-  const main = document.querySelector('.main');
-  const title = main.querySelector('.topbar');
-  const scope = main.querySelector('.scope-commandbar');
-  const device = document.getElementById('deviceFilter');
-  const pane = document.createElement('div');
-  pane.className = 'mac-workspace';
-  const toolbar = document.createElement('div');
-  toolbar.className = 'mac-toolbar';
-  const wide = matchMedia('(width > 860px)');
-
-  // Hide the redundant device picker in single-device local mode so the unified
-  // toolbar stays a calm single 52pt row; reveal automatically in multi-device
-  // fleets or whenever an explicit device filter is active.
-  function syncSingleDeviceScope() {
-    if (!scope || !device) return;
-    const options = device.querySelectorAll('fluent-option');
-    const selected = device.value || device.querySelector('fluent-option[selected]')?.getAttribute('value') || '';
-    const singleDevice = options.length <= 2 && (!selected || selected === 'scope:all');
-    scope.toggleAttribute('data-single-device', singleDevice);
-  }
-
-  function arrange() {
-    if (wide.matches && !pane.isConnected) {
-      main.before(pane);
-      pane.append(toolbar);
-      toolbar.moveBefore(title, null);
-      toolbar.moveBefore(scope, null);
-      pane.moveBefore(main, null);
-    } else if (!wide.matches && pane.isConnected) {
-      main.moveBefore(scope, main.firstChild);
-      main.moveBefore(title, scope);
-      pane.parentNode.moveBefore(main, pane);
-      pane.remove();
-    }
-    syncSingleDeviceScope();
-  }
-  arrange();
-  wide.addEventListener('change', arrange);
-
-  if (device) {
-    const deviceObserver = new MutationObserver(syncSingleDeviceScope);
-    deviceObserver.observe(device, { childList: true, subtree: true, attributes: true, attributeFilter: ['selected', 'value'] });
-    device.addEventListener('change', syncSingleDeviceScope);
-  }
-
-  // Chromium can focus an off-screen sort button underneath a sticky name.
-  // Honor its scroll margin without moving the reading pane or the drawer.
-  document.addEventListener('focusin', event => {
-    const button = event.target.closest?.('.model-workspace-table .table-sort, .model-compare-table .icon-text-btn');
-    if (button?.matches(':focus-visible')) {
-      button.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
-    }
-  });
-  main.addEventListener('scroll', () => {
-    pane.toggleAttribute('data-scrolled', main.scrollTop > 0);
-  }, { passive: true });
-}
-
-// Keep the sidebar footer a single calm status row by default. Expanding shows
-// the four sync channels on demand, and error/backoff states surface automatically.
-export function installMacSidebarFooter() {
-  const foot = document.querySelector('.sidebar-foot');
-  const status = document.getElementById('streamStatus');
-  const sync = document.getElementById('desktopSyncStatus');
-  if (!foot || !status || !sync) return;
-
-  let userToggled = false;
-  let userExpanded = false;
-
-  function hasAlert() {
-    return Boolean(sync.querySelector('[data-state="error"], [data-state="blocked"], [data-state="backoff"]'));
-  }
-
-  function updateDisclosure() {
-    const available = !sync.classList.contains('hidden');
-    foot.toggleAttribute('data-sync-available', available);
-    const expanded = available && (userToggled ? userExpanded : hasAlert());
-    foot.toggleAttribute('data-sync-expanded', expanded);
-    if (available) {
-      status.setAttribute('role', 'button');
-      status.setAttribute('tabindex', '0');
-      status.setAttribute('aria-controls', 'desktopSyncStatus');
-      status.setAttribute('aria-expanded', String(expanded));
-    } else {
-      status.removeAttribute('role');
-      status.removeAttribute('tabindex');
-      status.removeAttribute('aria-controls');
-      status.removeAttribute('aria-expanded');
-    }
-  }
-
-  function toggle() {
-    if (sync.classList.contains('hidden')) return;
-    userToggled = true;
-    userExpanded = !foot.hasAttribute('data-sync-expanded');
-    updateDisclosure();
-  }
-
-  status.addEventListener('click', toggle);
-  status.addEventListener('keydown', event => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      toggle();
-    }
-  });
-
-  const observer = new MutationObserver(updateDisclosure);
-  observer.observe(sync, { attributes: true, subtree: true, attributeFilter: ['class', 'data-state'] });
-  updateDisclosure();
-}
+import { dispatchAction } from '../../../../shared-ui/core/presentation.js';
 
 // Mount official macOS Liquid Glass AppKit/SwiftUI controls across both fixed
 // toolbar chrome and in-page tabs, dropdowns, switches, and filter buttons
@@ -152,7 +40,7 @@ const slots = [
   ...Object.keys(switches), ...Object.keys(choices), ...Object.keys(popups)
 ];
 
-export function installGlassToolbar(bridge, controlsAvailable) {
+export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, controls) {
   const body = document.body;
   const content = document.getElementById('content');
   const periods = document.getElementById('periodTabs');
@@ -168,6 +56,8 @@ export function installGlassToolbar(bridge, controlsAvailable) {
   const popup = slot => slot === 'device' ? device : content.querySelector('fluent-dropdown' + popups[slot]);
   const filterButton = () => content.querySelector('.usage-header-bar [data-analysis-toggle], .trends-toolbar [data-analysis-toggle]');
   let lastRequest = '{}';
+  let revision = 0;
+  let disposed = false;
   let observedHeader;
   let pendingFrame = 0;
   let lastScrollTop = main.scrollTop;
@@ -185,7 +75,7 @@ export function installGlassToolbar(bridge, controlsAvailable) {
   // AppKit can end tracking just before sending the chosen item. Keep
   // deferred stats out of that gap, including when another menu opens.
   let menuRelease;
-  bridge.onDeviceMenuTracking(open => {
+  own(bridge.onDeviceMenuTracking(open => {
     const app = document.getElementById('app');
     cancelAnimationFrame(menuRelease);
     if (open) app.setAttribute('data-toolbar-menu-open', '');
@@ -193,9 +83,9 @@ export function installGlassToolbar(bridge, controlsAvailable) {
       app.removeAttribute('data-toolbar-menu-open');
       document.dispatchEvent(new Event('toggle'));
     });
-  });
+  }));
 
-  bridge.onToolbarAction((slot, value) => {
+  own(bridge.onToolbarAction((slot, value) => {
     if (!controlsAvailable() || !body.hasAttribute('data-native-glass-' + slot)) return;
     if (slot !== 'filter') content.querySelector('#analysis-filter-panel:popover-open')?.hidePopover();
     if (slot === 'comparebar') {
@@ -205,42 +95,72 @@ export function installGlassToolbar(bridge, controlsAvailable) {
       // A scope change can replace the models before a native click arrives.
       if (!value || value.models?.length !== chips.length
         || chips.some((chip, i) => chip.dataset.compareModel !== value.models[i])) return;
-      const button = value.index === 0 ? bar.querySelector('[data-open-compare-drawer]')
-        : value.index === 1 ? bar.querySelector('[data-clear-compare]') : chips[value.index - 2];
-      if (button && !button.disabled) button.click();
+      if (value.index === 0) dispatchAction('openComparison');
+      else if (value.index === 1) dispatchAction('clearComparison');
+      else if (chips[value.index - 2]) dispatchAction('toggleComparison', value.models[value.index - 2]);
     } else if (Object.hasOwn(switches, slot)) {
       const control = toggle(slot);
-      if (control && !control.disabled && Boolean(control.checked) !== value) control.click();
-      scheduleReport();
+      if (!control || control.disabled || typeof value !== 'boolean' || Boolean(control.checked) === value) return;
+      if (slot === 'compare') dispatchAction('setCompareMode', value);
+      else dispatchAction('saveSetting', switches[slot], value);
     } else if (Object.hasOwn(choices, slot)) {
+      if (slot === 'periods') {
+        const model = controls.periods;
+        if (!model?.items.some(item => item.value === value)) return;
+        if (value === 'custom') dispatchAction('toggleRange');
+        else if (model.selected !== value) dispatchAction('selectPeriod', value);
+        return;
+      }
       const group = groupFor(slot);
       const radio = group && [...group.querySelectorAll('fluent-radio')]
         .find(item => (item.value || item.getAttribute('value')) === value);
-      if (radio && !radio.disabled && !group.disabled) {
-        if (slot === 'periods' && value === 'custom') calendar.click();
-        else if ((group.value || group.getAttribute('value')) !== value) radio.click();
+      if (!radio || radio.disabled || group.disabled) return;
+      if ((group.value || group.getAttribute('value')) !== value) {
+        if (slot === 'columns') dispatchAction('setColumns', value);
+        else if (slot === 'sync') dispatchAction('saveSetting', 'hubMode', value);
+        else dispatchAction('setChoice', group.dataset.selection, value);
       }
-      scheduleReport();
     } else if (slot === 'usage') {
       const tabs = usageBar()?.querySelectorAll('[data-usage-tab]') || [];
-      Array.from(tabs).find(item => item.dataset.usageTab === value)?.click();
-      scheduleReport();
+      if (Array.from(tabs).some(tab => tab.dataset.usageTab === value)) dispatchAction('selectUsageTab', value);
     } else if (slot === 'device' || Object.hasOwn(popups, slot)) {
       const field = popup(slot);
-      if (!field || field.disabled || field.closest('[hidden], .hidden, [inert]')) return;
-      const index = field.enabledOptions.findIndex(option => (option.value || option.getAttribute('value')) === value);
-      if (index >= 0 && field.value !== value) field.selectOption(index, true);
-      scheduleReport();
+      if (!field || field.disabled || field.closest('[hidden], .hidden, [inert]:not([data-native-owner])')) return;
+      if (field.value === value || !field.enabledOptions.some(option => (option.value || option.getAttribute('value')) === value)) return;
+      if (slot === 'device' || slot === 'trenddevice') dispatchAction('selectDevice', value);
+      else if (slot === 'provider') dispatchAction('selectProvider', value);
+      else if (slot === 'modelsort') dispatchAction('setSort', 'models', value);
+      else if (slot === 'usagesort') dispatchAction('setSort', field.dataset.usageListSort, value);
+      else if (field.dataset.trendsSetting) dispatchAction('setTrend', field.dataset.trendsSetting, value);
+      else dispatchAction('saveSetting', field.getAttribute('name'), value);
     } else if (slot === 'calendar') {
-      calendar.click();
+      dispatchAction('toggleRange');
     } else if (slot === 'refresh') {
-      if (refresh && !refresh.disabled) refresh.click();
+      if (refresh && !refresh.disabled) dispatchAction('refresh');
     } else if (slot === 'filter') {
-      filterButton()?.click();
+      void showFilter();
     }
-  });
+    scheduleReport();
+  }));
 
-  function layouts() {
+  // The slot owns only the inert attribute it set. Never release a modal
+  // ancestor or transfer keyboard focus while a native request is pending.
+  const owners = new Map();
+  function setOwner(slot, element) {
+    const previous = owners.get(slot);
+    if (previous === element) return;
+    if (previous) {
+      previous.removeAttribute('data-native-owner');
+      previous.inert = false;
+      owners.delete(slot);
+    }
+    if (!element || element.inert) return;
+    element.setAttribute('data-native-owner', slot);
+    element.inert = true;
+    owners.set(slot, element);
+  }
+
+  function layouts(elements) {
     const next = {};
     if (body.dataset.windowSurface !== 'liquid-glass' || !controlsAvailable()) return next;
     const compact = !main.closest('.mac-workspace');
@@ -254,14 +174,15 @@ export function installGlassToolbar(bridge, controlsAvailable) {
     const interactive = preference === 'full' || (preference !== 'reduce' && !motion.matches);
 
     function add(slot, element, details) {
-      if (!element || !details.label) return;
+      if (!element || !details.label || element.matches(':focus-within') || element.closest('[inert]:not([data-native-owner])')) return;
       const { x, y, width, height } = element.getBoundingClientRect();
       // In compact windows the entire toolbar scrolls, and a wide,
       // horizontally scrollable group must stay in the renderer.
       if (compact && (scrolling || y < Math.max(0, viewport.top) || y + height > Math.min(viewport.bottom, innerHeight)
-        || x < viewport.left || x + width > viewport.right || element.closest('[inert]'))) return;
+        || x < viewport.left || x + width > viewport.right || element.closest('[inert]:not([data-native-owner])'))) return;
       if (covers.some(r => r.left < x + width && r.right > x && r.top < y + height && r.bottom > y)) return;
       if (height > 0 && height <= (slot === 'comparebar' ? 64 : 46) && width > 0 && element.scrollWidth <= element.clientWidth + 1) {
+        elements.set(slot, element);
         next[slot] = { x, y, width, height, ...details };
       }
     }
@@ -310,7 +231,7 @@ export function installGlassToolbar(bridge, controlsAvailable) {
     const readingTop = Math.max(viewport.top, bar?.getBoundingClientRect().bottom ?? viewport.top);
     function visible(control, includeDisabled = false) {
       if (scrolling) return false;
-      if (!control || (!includeDisabled && control.disabled) || control.closest('[inert], [hidden], .hidden')
+      if (!control || (!includeDisabled && control.disabled) || control.closest('[inert]:not([data-native-owner]), [hidden], .hidden')
         || control.matches(':focus-within')) return false;
       const bounds = control.getBoundingClientRect();
       return bounds.height > 0 && bounds.top >= readingTop && bounds.bottom <= Math.min(innerHeight, viewport.bottom)
@@ -350,9 +271,13 @@ export function installGlassToolbar(bridge, controlsAvailable) {
       });
     }
 
+    if (controls.periods && !periods.classList.contains('hidden')) {
+      add('periods', periods, { ...controls.periods, interactive });
+    }
     for (const slot of Object.keys(choices)) {
+      if (slot === 'periods') continue;
       const control = groupFor(slot);
-      if (control === periods ? periods.classList.contains('hidden') : !visible(control)) continue;
+      if (!visible(control)) continue;
       // A just-rendered Fluent group already has its value attribute before
       // the element upgrades. Don't drop the native tab during that interval.
       const items = [...control.querySelectorAll('fluent-radio')].map(item => ({
@@ -393,6 +318,9 @@ export function installGlassToolbar(bridge, controlsAvailable) {
     return false;
   }
 
+  // A quiet render can replace the nodes while AppKit is attaching an
+  // identical layout. Apply the reply to the latest measured controls.
+  let measured;
   function flushReport(force = false) {
     pendingFrame = 0;
     const header = usageBar();
@@ -401,12 +329,19 @@ export function installGlassToolbar(bridge, controlsAvailable) {
       if (header) sizes.observe(header);
       observedHeader = header;
     }
-    const next = layouts();
+    const elements = new Map();
+    const next = layouts(elements);
+    measured = elements;
     const key = JSON.stringify([innerWidth, innerHeight, next]);
-    if (force !== true && key === lastRequest) return;
+    if (force !== true && key === lastRequest) {
+      for (const slot of [...owners.keys()]) setOwner(slot, elements.get(slot));
+      return;
+    }
     lastRequest = key;
+    const request = ++revision;
     for (const slot of slots) {
       if (!next[slot]) {
+        setOwner(slot, null);
         body.removeAttribute('data-native-glass-' + slot);
         if (prehideSlots.has(slot)) {
           body.toggleAttribute('data-native-glass-fallback-' + slot, slotPresent(slot));
@@ -416,9 +351,10 @@ export function installGlassToolbar(bridge, controlsAvailable) {
       }
     }
     bridge.setGlassToolbar(next).catch(() => []).then(attached => {
-      if (lastRequest !== key) return;
+      if (disposed || request !== revision) return;
       for (const slot of slots) {
-        const isAttached = attached.includes(slot);
+        const isAttached = Boolean(measured.get(slot)?.isConnected && attached?.includes(slot));
+        setOwner(slot, isAttached ? measured.get(slot) : null);
         body.toggleAttribute('data-native-glass-' + slot, isAttached);
         if (prehideSlots.has(slot)) {
           body.toggleAttribute('data-native-glass-fallback-' + slot, slotPresent(slot) && !isAttached);
@@ -430,6 +366,7 @@ export function installGlassToolbar(bridge, controlsAvailable) {
   // Coalesce DOM mutations and resize notifications into one animation frame
   // so AppKit views never chase mid-hydration layouts across multiple IPC turns.
   function scheduleReport(force = false) {
+    if (disposed) return;
     if (force === true) {
       if (pendingFrame) cancelAnimationFrame(pendingFrame);
       flushReport(true);
@@ -485,7 +422,7 @@ export function installGlassToolbar(bridge, controlsAvailable) {
   }, { passive: true });
   for (const type of ['focusin', 'focusout']) {
     document.addEventListener(type, event => {
-      if (event.target.closest?.('.model-compare-bar, .trends-toolbar [data-analysis-toggle], fluent-switch, fluent-radio-group:not(#periodTabs), fluent-dropdown:not(#deviceFilter)')) {
+      if (event.target.closest?.('.model-compare-bar, [data-analysis-toggle], fluent-switch, fluent-radio-group, fluent-dropdown, .page-tabs, #customRangeBtn, #refreshBtn')) {
         scheduleReport();
       }
     });
@@ -493,5 +430,14 @@ export function installGlassToolbar(bridge, controlsAvailable) {
   window.addEventListener('resize', () => scheduleReport());
   document.addEventListener('toggle', () => scheduleReport(), true);
   motion.addEventListener('change', () => scheduleReport());
+  own(() => {
+    disposed = true;
+    for (const slot of [...owners.keys()]) setOwner(slot, null);
+    clearTimeout(scrollIdleTimer);
+    cancelAnimationFrame(pendingFrame);
+    cancelAnimationFrame(menuRelease);
+    sizes.disconnect();
+    observer.disconnect();
+  });
   return scheduleReport;
 }

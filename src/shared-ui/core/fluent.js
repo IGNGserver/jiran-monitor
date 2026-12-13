@@ -1,3 +1,4 @@
+import { presentation } from './presentation.js';
 import {
   Listbox,
   Tablist, TablistTemplate, TablistStyles
@@ -165,7 +166,7 @@ function motionEasing(token, fallback) {
 
 function enter(element, kind = 'fade', delay = 0) {
   if (!element || reduceMotion() || typeof element.animate !== 'function') return;
-  const offset = document.documentElement?.dataset?.windowSurface === 'acrylic' ? 20 : 6;
+  const offset = presentation().enterOffset ?? 6;
   const frames = kind === 'fade'
     ? [{ opacity: 0 }, { opacity: 1 }]
     : [{ opacity: 0, transform: `translateY(${offset}px)` }, { opacity: 1, transform: 'translateY(0)' }];
@@ -216,9 +217,7 @@ function settingsNavigation(root) {
   const layout = root.querySelector('.settings-layout');
   if (!layout || layout.querySelector('.settings-section-nav')) return;
   const sections = [...layout.querySelectorAll('.settings-form, .desktop-settings-group, [data-settings-section]')];
-  // Windows 11 Mica renders desktop settings as one continuous SettingsCard
-  // stack (matching Windows Settings) instead of a nested secondary rail.
-  if (document.body?.dataset?.windowSurface === 'mica'
+  if (presentation().settings === 'stack'
     && sections.length > 0
     && sections.every((section) => Boolean(section.dataset.desktopGroup))) {
     return;
@@ -317,18 +316,12 @@ export function finishFluentRender(root, view) {
     && (changedView || !animatedChartViews.has(view));
   // The Usage tab indicator is fixed to a CSS anchor. Translating its
   // ancestor changes the fixed containing block for the life of the animation.
-  const micaSurface = document.documentElement?.dataset?.windowSurface === 'mica';
-  // On macOS, split-view sidebar switches replace content immediately without
-  // Fluent 2's upward slide, keeping floating native controls rock-steady.
-  const isMacosDesign = document.body?.dataset?.design === 'macos';
+  const { enterView } = presentation();
   if (changedView) {
     navigationAnimation?.cancel();
     navigationAnimation = null;
-    if (micaSurface) {
-      root.dispatchEvent(new CustomEvent('mica-view-enter', {
-        detail: { view, initial: !lastView }
-      }));
-    } else if (!isMacosDesign) {
+    if (enterView) enterView({ root, view, initial: !lastView });
+    else if (enterView !== false) {
       // On Usage, animate the tab panel beneath the sticky header bar so floating
       // native chrome stays stationary while the content transitions cleanly.
       const target = view === 'usage' ? root.querySelector('.usage-tabpanel') || root : root;
@@ -390,8 +383,6 @@ export function setupFluentInteractions() {
   });
   document.addEventListener('toggle', (event) => {
     if (event.target.tagName !== 'DETAILS' || !event.target.open) return;
-    // Windows 11 Mica owns its smooth height+opacity details transition in mica.js.
-    if (document.documentElement?.dataset?.windowSurface === 'mica') return;
     // A detail reopened by the render snapshot already had its content painted;
     // animating it again is the "my expand was undone and redone" flash. The
     // marker is set by `restoreRenderState` for exactly this open.
@@ -399,10 +390,7 @@ export function setupFluentInteractions() {
       delete event.target.dataset.restoredOpen;
       return;
     }
-    // Windows Acrylic drives disclosure height and opacity via CSS ::details-content;
-    // macOS expands disclosures immediately without Fluent 2's upward slide.
-    if (document.documentElement?.dataset?.windowSurface === 'acrylic'
-      || document.body?.dataset?.design === 'macos') return;
+    if (presentation().animateDisclosure === false) return;
     enter(event.target.querySelector('.usage-row-detail, .device-detail-body'), 'enter');
   }, true);
 }
