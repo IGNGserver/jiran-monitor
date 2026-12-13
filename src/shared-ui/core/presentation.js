@@ -1,4 +1,4 @@
-// Each document installs one presentation before app startup. Hub and Original
+// Each document installs one presentation before app startup. Hub and Classic
 // use the default renderers without any dependency on the desktop registry.
 let current = Object.freeze({});
 let actions;

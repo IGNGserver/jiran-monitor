@@ -166,10 +166,9 @@ function motionEasing(token, fallback) {
 
 function enter(element, kind = 'fade', delay = 0) {
   if (!element || reduceMotion() || typeof element.animate !== 'function') return;
-  const offset = presentation().enterOffset ?? 6;
   const frames = kind === 'fade'
     ? [{ opacity: 0 }, { opacity: 1 }]
-    : [{ opacity: 0, transform: `translateY(${offset}px)` }, { opacity: 1, transform: 'translateY(0)' }];
+    : [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }];
   return element.animate(frames, {
     duration: motionDuration(kind === 'fade' ? 'durationFast' : 'durationGentle', kind === 'fade' ? 150 : 250),
     delay,

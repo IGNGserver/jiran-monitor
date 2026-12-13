@@ -53,11 +53,9 @@ test('Windows integrates native controls with the desktop surface', () => {
   assert.match(main, /setTitleBarOverlay\(windowsTitleBarOverlayOptions\(source,\s*\{\s*active\s*\}\)\)/, 'theme and focus changes should update the native overlay');
   const { themeFor } = require('../../src/electron/renderer/registry');
   assert.equal(themeFor('win32', 'regular').captionHeight ?? 36, 36);
-  for (const id of ['mica', 'acrylic']) {
-    const profile = themeFor('win32', id);
-    assert.equal(profile.captionHeight, 32);
-    for (const tone of Object.values(profile.caption)) assert.notEqual(tone.glyph, tone.inactiveGlyph);
-  }
+  const mica = themeFor('win32', 'mica');
+  assert.equal(mica.captionHeight, 32);
+  for (const tone of Object.values(mica.caption)) assert.notEqual(tone.glyph, tone.inactiveGlyph);
 });
 
 test('the app no longer declares itself as a macOS accessory', () => {

@@ -54,7 +54,6 @@ async function run() {
     const win = new BrowserWindow({
       width: 1180, height: 780, show: false,
       ...(profile.design === 'macos' ? { transparent: true, titleBarStyle: 'hiddenInset', visualEffectState: 'followWindow' } : {}),
-      ...(profile.vibrancy ? { vibrancy: profile.vibrancy } : {}),
       ...(profile.backgroundMaterial ? { backgroundMaterial: profile.backgroundMaterial } : {}),
       webPreferences: { preload: path.join(__dirname, 'theme-smoke-preload.js'), backgroundThrottling: false }
     });

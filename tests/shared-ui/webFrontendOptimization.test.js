@@ -15,7 +15,7 @@ const { renderLimits } = require('../../src/shared-ui/views/limits.js');
 const { renderDevices } = require('../../src/shared-ui/views/devices.js');
 const { renderAccounts } = require('../../src/shared-ui/views/accounts.js');
 
-const { presentation: classic } = require('../../src/electron/renderer/themes/macos-vibrancy/index');
+const { presentation: liquidGlass } = require('../../src/electron/renderer/themes/macos-liquid-glass/index');
 const { presentation: mica } = require('../../src/electron/renderer/themes/windows-mica/index');
 const REPO_ROOT = path.join(__dirname, '..', '..');
 
@@ -249,7 +249,7 @@ test('usage captions use localized counters and distinguish one item in English'
 test('Mac model shortcuts reflect the top three positive totals independent of text search and sort', () => {
   const { state, period } = setupContext();
   assert.doesNotMatch(renderModelWorkspace(period), /data-model-suggestion/);
-  state.presentation = classic;
+  state.presentation = liquidGlass;
   state.prefs.modelQuery = 'gpt-5';
   state.prefs.modelSort = 'name-asc';
   const html = renderModelWorkspace(period);
@@ -341,7 +341,7 @@ test('overview hides idle filter bar, places activeDaysWindow in sparkline heade
 
 test('on Mac and Windows Mica the Usage and Trends filter buttons toggle the same persistent popover through their native invoker', () => {
   const { state, period } = setupContext();
-  state.presentation = classic;
+  state.presentation = liquidGlass;
   for (const view of ['usage', 'trends']) {
     state.prefs.view = view;
     assert.match(renderAnalysisFilterTrigger(), /<button[^>]*popovertarget="analysis-filter-panel"/);

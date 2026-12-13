@@ -43,7 +43,7 @@ test('each registered theme loads only its declared assets and disposes them onc
   }
 });
 
-test('partial stylesheet failure removes every link before mounting Original', async t => {
+test('partial stylesheet failure removes every link before mounting Classic', async t => {
   const warn = t.mock.method(console, 'warn', () => {});
   const removed = [];
   const result = await prepareTheme('win32', 'mica', (file, track) => {

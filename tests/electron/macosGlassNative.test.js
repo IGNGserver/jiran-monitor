@@ -679,12 +679,13 @@ test('minimize backing hides NSGlassEffectView and inserts solid backing across 
   assert.ok(harness.calls.some(([name, recv, arg]) => name === 'addSubview:positioned:relativeTo:' && recv === CONTENT_VIEW && arg === BACKING_VIEW));
 });
 
-test('minimize backing protects vibrancy windows, supports reveal fallback, and detaches cleanly', () => {
-  const harness = createMockObjcHarness({ enableMinimizeBridge: true, hasVibrantView: true });
+test('minimize backing supports reveal safeguard and detaches cleanly', () => {
+  const harness = createMockObjcHarness({ enableMinimizeBridge: true });
   const api = createMacosGlassApi(harness.koffi);
   const win = harness.makeWindow();
   let restoreCalls = 0;
 
+  assert.equal(applyMacosGlass(win, 'liquid-glass', { platform: 'darwin', api, sidebar: SIDEBAR }), true);
   assert.equal(syncMacosMinimizeBacking(win, {
     platform: 'darwin',
     api,
@@ -693,16 +694,12 @@ test('minimize backing protects vibrancy windows, supports reveal fallback, and 
   }), true);
 
   harness.postWindowNotification('NSWindowWillMiniaturizeNotification');
-  assert.equal(harness.getBackingStats().vibrantHidden, true, 'Electron vibrantView is hidden while minimized');
+  assert.equal(harness.getBackingStats().glassHidden, true, 'Liquid Glass view is hidden while minimized');
   assert.equal(harness.getBackingStats().backingHidden, false);
 
-  // Toggling liquid-glass -> vibrancy via clearMacosGlass(..., { keepMinimizeBacking: true }) retains observer.
-  assert.equal(clearMacosGlass(win, { platform: 'darwin', api, keepMinimizeBacking: true }), false);
-  assert.equal(harness.getBackingStats().observerCount, 2);
-
-  // Reveal safeguard restores hidden vibrantView if Notification was missed.
+  // Reveal safeguard restores hidden glass view if Notification was missed.
   assert.equal(restoreMacosMinimizeBacking(win, { platform: 'darwin', api }), true);
-  assert.equal(harness.getBackingStats().vibrantHidden, false);
+  assert.equal(harness.getBackingStats().glassHidden, false);
   assert.equal(restoreCalls, 1);
   assert.equal(restoreMacosMinimizeBacking(win, { platform: 'darwin', api }), false);
 
@@ -890,22 +887,23 @@ test('macOS control sizing maps 28pt forms to Regular (0), 30–32pt toolbars to
   assert.ok(harness.calls.some(([m, recv, val]) => m === 'setCornerRadius:' && recv === BACKING_LAYER && val === 26));
 });
 
-test('classic restoration waits for AppKit layout and ignores a closed window', async () => {
+test('deferred restoration waits for AppKit layout and ignores a closed window', async () => {
   for (const close of [false, true]) {
-    const harness = createMockObjcHarness({ enableMinimizeBridge: true, hasVibrantView: true });
+    const harness = createMockObjcHarness({ enableMinimizeBridge: true });
     const api = createMacosGlassApi(harness.koffi);
     const win = harness.makeWindow();
     let restores = 0;
+    assert.ok(applyMacosGlass(win, 'liquid-glass', { platform: 'darwin', api, sidebar: SIDEBAR }));
     assert.ok(syncMacosMinimizeBacking(win, {
       platform: 'darwin', api, deferRestore: true, onRestore: () => restores++
     }));
     harness.postWindowNotification('NSWindowWillMiniaturizeNotification');
     harness.postWindowNotification('NSWindowDidDeminiaturizeNotification');
     assert.equal(restores, 0);
-    assert.ok(harness.getBackingStats().vibrantHidden);
+    assert.ok(harness.getBackingStats().glassHidden);
     if (close) win.emitClosed();
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(restores, close ? 0 : 1);
-    if (!close) assert.equal(harness.getBackingStats().vibrantHidden, false);
+    if (!close) assert.equal(harness.getBackingStats().glassHidden, false);
   }
 });

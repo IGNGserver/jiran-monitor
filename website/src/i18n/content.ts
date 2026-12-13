@@ -158,7 +158,7 @@ const zh = {
         badge: '桌面客户端',
         title: '原生桌面端',
         os: 'macOS 12+ · Windows 10/11 · Linux x64',
-        desc: '支持「仅本机离线」与「连接自建 Hub」两种模式。后台独立进程采集不卡界面，原生适配 macOS 毛玻璃与 Windows 云母 / 亚克力窗口材质。',
+        desc: '支持「仅本机离线」与「连接自建 Hub」两种模式。后台独立进程采集不卡界面，原生适配 macOS 液态玻璃与 Windows 11 云母窗口材质。',
       },
       {
         id: 'pwa',
@@ -217,7 +217,7 @@ const zh = {
         label: 'macOS',
         badge: 'macOS 12+ · Apple Developer ID 签名与公证',
         items: [
-          { asset: 'macArm' as const, title: 'macOS Apple Silicon (.dmg)', sub: '推荐 M1 / M2 / M3 / M4 芯片 Mac 使用 · 原生窗口毛玻璃材质' },
+          { asset: 'macArm' as const, title: 'macOS Apple Silicon (.dmg)', sub: '推荐 M1 / M2 / M3 / M4 芯片 Mac 使用 · 支持 macOS 液态玻璃材质' },
           { asset: 'macIntel' as const, title: 'macOS Intel (.dmg)', sub: '适用于 x86_64 架构 Mac' },
         ],
         note: '已通过 Apple Developer ID 签名与公证，拖入 Applications 即可离线使用。',
@@ -443,7 +443,7 @@ const en: typeof zh = {
         badge: 'Desktop App',
         title: 'Native Desktop Client',
         os: 'macOS 12+ · Windows 10/11 · Linux x64',
-        desc: 'Clean two-mode design: offline Local-only mode or Hub sync client. Background worker scanning keeps the UI smooth, with native macOS Vibrancy and Windows Mica / Acrylic.',
+        desc: 'Clean two-mode design: offline Local-only mode or Hub sync client. Background worker scanning keeps the UI smooth, with native macOS Liquid Glass and Windows 11 Mica.',
       },
       {
         id: 'pwa',
@@ -502,7 +502,7 @@ const en: typeof zh = {
         label: 'macOS',
         badge: 'macOS 12+ · Apple Developer ID Notarized',
         items: [
-          { asset: 'macArm' as const, title: 'macOS Apple Silicon (.dmg)', sub: 'Recommended for M1 / M2 / M3 / M4 Macs · Native window vibrancy' },
+          { asset: 'macArm' as const, title: 'macOS Apple Silicon (.dmg)', sub: 'Recommended for M1 / M2 / M3 / M4 Macs · Native macOS Liquid Glass' },
           { asset: 'macIntel' as const, title: 'macOS Intel (.dmg)', sub: 'For Intel x86_64 Macs' },
         ],
         note: 'Signed with Apple Developer ID and notarized by Apple. Drag into Applications to start offline.',

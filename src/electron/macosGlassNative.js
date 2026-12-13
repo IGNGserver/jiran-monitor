@@ -3,7 +3,7 @@
 // Electron exposes the native NSView handle on macOS, but not AppKit's
 // NSGlassEffectView. Use the Objective-C runtime through the already bundled
 // koffi dependency. The bridge is deliberately lazy and best-effort: older
-// macOS versions simply fall back to Electron's documented vibrancy material.
+// macOS versions simply fall back to the Classic desktop theme.
 
 const modeApi = require('./macosGlassMode');
 
@@ -131,7 +131,6 @@ function createMacosGlassApi(koffi) {
   const selInstancesRespondToSelector = selector('instancesRespondToSelector:');
   const selRelease = selector('release');
   const selInit = selector('init');
-  const selVibrantView = selector('vibrantView');
   const selSubviews = selector('subviews');
   const selCount = selector('count');
   const selObjectAtIndex = selector('objectAtIndex:');
@@ -160,7 +159,6 @@ function createMacosGlassApi(koffi) {
   const toolbarControls = new Map();
   const minimizeStates = new Map();
   const liquidGlassClass = objcGetClass('NSGlassEffectView');
-  const nsVisualEffectClass = objcGetClass('NSVisualEffectView');
   const nsViewClass = objcGetClass('NSView');
   const nsColorClass = objcGetClass('NSColor');
   const nsStringClass = objcGetClass('NSString');
@@ -355,24 +353,18 @@ function createMacosGlassApi(koffi) {
 
     pushIfEffectView(glassViews.get(key));
     for (const slot of toolbarSlots) pushIfEffectView(toolbarControls.get(key + ':' + slot)?.view);
-    if (responds(nativeWindow, selVibrantView)) {
-      pushIfEffectView(sendPtr(nativeWindow, selVibrantView));
-    }
 
-    if ((nsVisualEffectClass || liquidGlassClass) && responds(contentView, selSubviews)) {
+    if (liquidGlassClass && responds(contentView, selSubviews)) {
       const subviews = sendPtr(contentView, selSubviews);
       if (subviews) {
         const count = Number(sendUint64(subviews, selCount));
         for (let index = 0; index < count; index += 1) {
           const child = sendPtrUint64(subviews, selObjectAtIndex, BigInt(index));
           if (!child || child === excludeView) continue;
-          const isVisualEffect = Boolean(
-            nsVisualEffectClass && responds(child, selIsKindOfClass) && sendBoolPtr(child, selIsKindOfClass, nsVisualEffectClass)
-          );
           const isLiquidGlass = Boolean(
-            liquidGlassClass && responds(child, selIsKindOfClass) && sendBoolPtr(child, selIsKindOfClass, liquidGlassClass)
+            responds(child, selIsKindOfClass) && sendBoolPtr(child, selIsKindOfClass, liquidGlassClass)
           );
-          if (isVisualEffect || isLiquidGlass) pushIfEffectView(child);
+          if (isLiquidGlass) pushIfEffectView(child);
         }
       }
     }
@@ -1009,30 +1001,9 @@ function createMacosGlassApi(koffi) {
     });
     return host;
   }
-  let masks;
-  function classicSymbols() {
-    if (masks) return masks;
-    masks = {};
-    const kit = loadMenuKit();
-    if (!kit) return masks;
-    const names = {
-      sidebar: 'sidebar.left', refresh: 'arrow.clockwise',
-      overview: 'house', usage: 'chart.bar', trends: 'chart.line.uptrend.xyaxis',
-      devices: 'desktopcomputer', limits: 'gauge', settings: 'gearshape'
-    };
-    let symbol;
-    try { symbol = kit.func('JiranSymbolMask', 'str', ['str']); }
-    catch { return masks; }
-    for (const [id, name] of Object.entries(names)) {
-      const png = symbol(name);
-      if (png) masks[id] = png;
-    }
-    return masks;
-  }
   let presentRange;
   let presentFilter;
   return {
-    classicSymbols,
     showRange(win, request) {
       presentRange ??= require('./macosRange').createRangePresenter({
         present: popoverHost(), koffi, objcGetClass, selector, optionalObjcFunc, sendPtr, sendPtrRect, sendVoid, sendVoidPtr,
@@ -1156,13 +1127,13 @@ function applyMacosGlass(win, style, options = {}) {
   const api = options.api || loadMacosGlassApi();
   if (!api) return false;
   try {
-    const normalizedStyle = modeApi.normalizeMacosGlassStyle(style);
+    const isLiquid = style === modeApi.MACOS_GLASS_LIQUID;
     const nativeView = nativeHandleValue(win);
-    const ok = api.apply(nativeView, normalizedStyle, {
+    const ok = api.apply(nativeView, isLiquid ? modeApi.MACOS_GLASS_LIQUID : null, {
       sidebar: options.sidebar,
       zoomFactor: options.zoomFactor
     }) === true;
-    if (ok && normalizedStyle === modeApi.MACOS_GLASS_LIQUID) {
+    if (ok && isLiquid) {
       const key = typeof api.windowKeyFor === 'function' ? api.windowKeyFor(nativeView) : null;
       if (key) registerWindowCleanup(win, api, key, 'glass');
     } else if (ok) {

@@ -107,7 +107,7 @@ const {
   showWindowsPopup,
   windowsAnimationsEnabled
 } = require('./windowsNative');
-const { applyWindowsAccentBlur, observeWindowsSurface } = require('./windowsBackdrop');
+const { observeWindowsSurface } = require('./windowsBackdrop');
 const { applyMacosNativeWindowButtons } = require('./macosWindowChrome');
 const { windowAppearance } = require('./windowAppearance');
 const {
@@ -1019,9 +1019,9 @@ function windowsTitleBarOverlayOptions(source = settings, { active = true } = {}
   const tone = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
   const materialColors = profile.caption?.[tone];
   return {
-    // In native-backdrop (Mica) and Acrylic modes, keeping the overlay
-    // background transparent lets the window material flow behind the caption
-    // controls, using the standard 32px Windows 10/11 title-bar height.
+    // In native-backdrop (Mica) mode, keeping the overlay background
+    // transparent lets the window material flow behind the caption controls,
+    // using the standard 32px Windows 11 title-bar height.
     color: materialColors ? '#00000000' : surface.background,
     symbolColor: materialColors
       ? (active ? materialColors.glyph : materialColors.inactiveGlyph)
@@ -1044,11 +1044,7 @@ function applyNativeTheme(target = mainWindow, source = settings) {
   const surface = resolveNativeSurface(source);
   const material = appearance().material(source?.windowSurface);
   const observer = windowsSurfaceObservers.get(target);
-  let opaque = !material.enabled || Boolean(observer?.requiresSolid());
-  if (material.useLegacyAccent) {
-    if (opaque) applyWindowsAccentBlur(target, { clear: true });
-    else opaque = !applyWindowsAccentBlur(target, { dark: nativeTheme.shouldUseDarkColors });
-  }
+  const opaque = !material.enabled || Boolean(observer?.requiresSolid());
   if (observer) observer.solid = opaque;
   if (target && !target.isDestroyed?.()) {
     const tone = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
@@ -1062,8 +1058,8 @@ function applyNativeTheme(target = mainWindow, source = settings) {
 function macosMinimizeBackingOptions(win, source = settings) {
   const overrideSource = source === settings ? null : source;
   const macosGen = macosLiquidGlassGeneration({ platform: process.platform, osRelease: os.release() });
-  // Match the OS window mask corner radius on macOS 26/27 even in Vibrancy mode
-  // so minimize/restore backing never flashes 12pt corners inside a 26pt frame.
+  // Match the OS window mask corner radius on macOS 26/27 so minimize/restore
+  // backing never flashes mismatched corners.
   const cornerRadius = macosGen === '26'
     ? 26
     : macosGen === '27'
@@ -1072,7 +1068,6 @@ function macosMinimizeBackingOptions(win, source = settings) {
   return {
     fullScreen: Boolean(win.isFullScreen?.()),
     cornerRadius,
-    deferRestore: Boolean(appearance().profile(source?.windowSurface).vibrancy),
     getBackgroundHex: () => resolveNativeSurface(overrideSource || settings).background,
     onRestore: () => {
       if (win.isDestroyed?.()) return;
@@ -1084,23 +1079,15 @@ function macosMinimizeBackingOptions(win, source = settings) {
 
 function applyNativeMaterialToWindow(win, source = settings) {
   if (!win || win.isDestroyed?.()) return;
-  const enabled = nativeBlurEnabled(source);
   if (process.platform === 'darwin') {
     const profile = appearance().profile(source?.windowSurface);
     if (profile.nativeToolbar) {
       // The renderer reports the sidebar once its layout is available.
-      if (typeof win.setVibrancy === 'function') win.setVibrancy(null);
       syncMacosMinimizeBacking(win, macosMinimizeBackingOptions(win, source));
       return;
     }
-    // Keep Vibrancy and Original strictly isolated from NSGlassEffectView chrome.
-    clearMacosGlass(win, { keepMinimizeBacking: enabled });
-    if (typeof win.setVibrancy === 'function') {
-      win.setVibrancy(profile.vibrancy ?? null);
-    }
-    if (enabled) {
-      syncMacosMinimizeBacking(win, macosMinimizeBackingOptions(win, source));
-    }
+    // Keep Classic strictly isolated from NSGlassEffectView chrome.
+    clearMacosGlass(win);
   }
   // Windows: backgroundMaterial is locked in at window creation. setBackgroundMaterial('none')
   // does not restore layered-window transparency once DWM SystemBackdrop has been engaged,
@@ -3257,9 +3244,9 @@ function createWindow(boundsOverride, options = {}) {
   // A normal application window: framed, resizable, minimizable, and present in
   // the taskbar/Dock. The widget-era build's borderless always-on-top chrome is gone, so
   // `frame: false`, `skipTaskbar` and the fixed collapsed size have no remaining caller.
-  // On macOS, glass modes (`vibrancy` and `liquid-glass`) must enable window transparency
+  // On macOS, Liquid Glass mode (`liquid-glass`) must enable window transparency
   // at construction time so Chromium clears transparent WebContents pixels between frames and
-  // AppKit lets NSGlassEffectView / NSVisualEffectView sample behind the clear NSWindow.
+  // AppKit lets NSGlassEffectView sample behind the clear NSWindow.
   const win = new BrowserWindow({
     width: bounds.width,
     height: bounds.height,
@@ -3274,9 +3261,6 @@ function createWindow(boundsOverride, options = {}) {
     icon: APP_ICON_PATH,
     autoHideMenuBar: process.platform !== 'darwin',
     ...(macosGlass ? { transparent: true, visualEffectState: 'followWindow' } : {}),
-    ...(macosGlass && profile.vibrancy
-      ? { vibrancy: profile.vibrancy }
-      : {}),
     ...(backgroundMaterial ? { backgroundMaterial } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -3383,9 +3367,7 @@ function createWindow(boundsOverride, options = {}) {
     if (!win.isDestroyed() && !win.isMinimized()) restoreMacosMinimizeBacking(win);
   };
   const restoreMinimizeBackingOnReveal = () => {
-    if (process.platform !== 'darwin') return;
-    if (profile.vibrancy) setImmediate(restoreAfterReveal);
-    else restoreAfterReveal();
+    if (process.platform === 'darwin') restoreAfterReveal();
   };
   win.on('show', clearHiddenWindowIdleTeardown);
   win.on('restore', clearHiddenWindowIdleTeardown);
@@ -4291,8 +4273,7 @@ app.whenReady().then(() => {
     const win = mainWindow;
     if (process.platform !== 'darwin' || !macosNativeOverlaysAllowed() || !win || win.isDestroyed() || event.sender !== win.webContents
       || event.senderFrame !== win.webContents.mainFrame || (request && !win.isFocused())) return null;
-    const payload = request ? { ...request, liquidGlass: Boolean(appearance().profile(settings.windowSurface).nativeToolbar) } : request;
-    return loadMacosGlassApi()?.showRange?.(win, payload) ?? null;
+    return loadMacosGlassApi()?.showRange?.(win, request) ?? null;
   });
   ipcMain.handle('window:filter', (event, request) => {
     const win = mainWindow;
@@ -4300,8 +4281,7 @@ app.whenReady().then(() => {
       || event.senderFrame !== win.webContents.mainFrame || (request && request.update !== true && !win.isFocused())) return null;
     // An existing filter may be edited while its calendar owns keyboard focus.
     // The popover host only accepts updates for the live filter session ID.
-    const payload = request ? { ...request, liquidGlass: Boolean(appearance().profile(settings.windowSurface).nativeToolbar) } : request;
-    return loadMacosGlassApi()?.showFilter?.(win, payload, (id, field, index) => {
+    return loadMacosGlassApi()?.showFilter?.(win, request, (id, field, index) => {
       if (!win.isDestroyed()) win.webContents.send('window:filterSelection', id, field, index);
     }) ?? null;
   });
@@ -4314,9 +4294,6 @@ app.whenReady().then(() => {
       return showCommandMenu(require('electron').Menu, win, request);
     }
     const profile = appearance().profile(settings.windowSurface);
-    if (profile.commandMenu && request?.selected === -1) {
-      return showCommandMenu(require('electron').Menu, win, request);
-    }
     if (profile.nativePopup) {
       let accent;
       try { accent = systemPreferences.getAccentColor(); } catch {}
@@ -4365,9 +4342,6 @@ app.whenReady().then(() => {
   ipcMain.handle('app:getInfo', (event) => {
     const info = appDiagnosticsInfo();
     const win = nativeBlurEnabled() && BrowserWindow.fromWebContents(event.sender);
-    if (win && appearance().profile(info.effectiveWindowSurface).vibrancy) {
-      info.classicSymbols = loadMacosGlassApi()?.classicSymbols();
-    }
     return win ? { ...info, systemAppearance: systemAppearance(win) } : info;
   });
   ipcMain.handle('clipboard:write', (_event, text) => {

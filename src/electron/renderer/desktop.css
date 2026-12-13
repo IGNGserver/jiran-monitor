@@ -348,7 +348,7 @@ body[data-window-material] .desktop-window-strip {
 }
 
 /* Persistent surfaces carry no CSS backdrop-filter unless it is visible. The OS
-   material (Mica/Acrylic/vibrancy/liquid glass) is composited by the window
+   material (Mica / Liquid Glass) is composited by the window
    server *under* the web contents, so Chromium's backdrop-filter only sees the
    page's own backdrop — transparent, or a uniform tint — and blurring that is a
    no-op that still costs every element its own render surface and a blur pass

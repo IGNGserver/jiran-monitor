@@ -109,14 +109,4 @@ test('native selections keep duplicate labels distinct, update live and route sa
   remove.control.selection = 1;
   remove.action();
   assert.deepEqual(closed, [['apply', { index: 1 }], ['delete', { index: 0 }]]);
-
-  // Vibrancy mode suppresses NSBezelStyleGlass on both action buttons and pickers
-  // and uses Regular controlSize across all controls.
-  controls.length = 0;
-  show({}, {}, { ...request(), liquidGlass: false }, () => {});
-  for (const [i, { control }] of controls.entries()) {
-    assert.equal(control['setBezelStyle:'], i < 3 ? 1 : undefined);
-    assert.equal(control['setControlSize:'], 0);
-    assert.equal(control['setBorderShape:'], undefined);
-  }
 });
