@@ -163,6 +163,13 @@ if (design === 'windows' && surface === 'mica') {
   const { installMicaWorkspace } = await import('./windows/mica.js');
   installMicaWorkspace();
 }
+if (design === 'windows' && surface === 'acrylic') {
+  const [{ installAcrylicMotion }, { installRangeCalendar }] = await Promise.all([
+    import('./windows/acrylic.js'),
+    import('./rangeCalendar.js')
+  ]);
+  installAcrylicMotion({ installRangeCalendar });
+}
 if (design === 'macos') {
   const { installGlassToolbar, installMacWorkspace, installMacSidebarFooter } = await import('./macosToolbar.js');
   const { installMacPanels } = await import('./macosPanels.js');
@@ -182,8 +189,3 @@ if (design === 'macos') {
 }
 
 await import('../../shared-ui/app.js');
-
-if (design === 'windows' && surface === 'acrylic') {
-  const { installAcrylicMotion } = await import('./windows/acrylic.js');
-  installAcrylicMotion();
-}
