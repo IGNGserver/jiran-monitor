@@ -11,6 +11,7 @@ public sealed partial class Workspace : Window
     {
         this.send = send;
         InitializeComponent();
+        SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop();
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(Caption);
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1180, 780));

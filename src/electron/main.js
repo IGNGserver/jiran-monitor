@@ -3285,7 +3285,6 @@ function createWindow(boundsOverride, options = {}) {
   const winUI = process.platform === 'win32' && surface === 'mica' && !winUIFailed
     && fs.existsSync(workspacePath(app));
   const win = new BrowserWindow({
-    ...(winUI ? { skipTaskbar: true } : {}),
     width: bounds.width,
     height: bounds.height,
     ...(typeof bounds.x === 'number' ? { x: bounds.x, y: bounds.y } : {}),
