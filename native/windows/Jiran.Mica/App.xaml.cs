@@ -10,13 +10,21 @@ public partial class App : Application
     private Workspace? window;
     private readonly StreamWriter output = new(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
 
-    public App() => InitializeComponent();
+    public App()
+    {
+        UnhandledException += (_, args) =>
+        {
+            Send(new { type = "error", reason = args.Exception.GetType().Name + args.Exception.StackTrace });
+        };
+        InitializeComponent();
+    }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         try { window = new Workspace(Send); }
         catch (Exception error) { Send(new { type = "error", reason = error.ToString() }); Exit(); return; }
-        _ = Task.Run(Read);
+        var queue = window.DispatcherQueue;
+        _ = Task.Run(() => Read(queue));
     }
 
     private void Send(object message)
@@ -26,9 +34,8 @@ public partial class App : Application
     }
 
     // Only the owning Electron process has these anonymous pipe handles.
-    private async Task Read()
+    private async Task Read(Microsoft.UI.Dispatching.DispatcherQueue queue)
     {
-        var queue = window!.DispatcherQueue;
         using var input = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8);
         try
         {
@@ -36,7 +43,7 @@ public partial class App : Application
             {
                 var message = JsonNode.Parse(line)!.AsObject();
                 if (!queue.TryEnqueue(() => {
-                    try { window.Receive(message); }
+                    try { window!.Receive(message); }
                     catch (Exception e) { Send(new { type = "error", reason = e.GetType().Name + e.StackTrace }); Exit(); }
                 })) break;
             }

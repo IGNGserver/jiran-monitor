@@ -39,15 +39,24 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: npm
       - run: npm ci
-      - name: Build and verify Windows native popup DLL
+      - name: Build and verify the WinUI workspace and native fallback
         if: matrix.os == 'windows-latest'
         run: |
           node scripts/build-windows-native.js
           node scripts/build-winui.js
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:WINUI_SCREENSHOTS = "$env:RUNNER_TEMP/winui-screens"
           node scripts/browser/winui-smoke.js
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node -e "const assert=require('node:assert/strict'); const path=require('node:path'); const koffi=require('koffi'); const lib=koffi.load(path.resolve('build/native/JiranWinNative.dll')); const ver=lib.func('uint32_t jiran_win_native_version()'); assert.equal(ver(), 1);"
+      - name: Save native UI review screenshots
+        if: always() && matrix.os == 'windows-latest'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: winui-screens
+          path: ${{ runner.temp }}/winui-screens/*.png
+          retention-days: 3
+          if-no-files-found: ignore
       # Keep CI on the same gate developers use locally: this includes the
       # product-scope, shared-UI boundary, renderer CSS and Android Fluent guards
       # in addition to lint and the Node test suite.

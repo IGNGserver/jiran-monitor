@@ -24,6 +24,8 @@ function installFixture({ info, stats, theme }) {
     tokens: 10000 + (i * 7919) % 40000, cost: 0.1 * (i + 1)
   }));
   window.tokenMonitor = {
+    publishWorkspace: frame => { host.frame = frame; },
+    onWorkspaceEvent: callback => { host.command = callback; },
     getAppInfo: async () => info,
     getSettings: async () => settings,
     updateSettings: async patch => {
@@ -92,6 +94,41 @@ async function exerciseNativeBridge(page) {
   await page.locator('#nav-overview').click();
 }
 
+async function exerciseWinUI(browser, desktop, stats, errors) {
+  const page = await browser.newPage();
+  const info = { platform: 'win32', effectiveWindowSurface: 'mica', windowSurfaces: ['regular', 'mica'], loginItemSupported: true };
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  await page.addInitScript(installFixture, { info, stats, theme: 'light' });
+  await page.goto(desktop + '?platform=win32&winUI=1&windowSurface=mica');
+  await page.waitForFunction(() => window.nativeFixture.frame?.metrics?.[0]?.tip === '120,000', null, { timeout: 6000 });
+  for (const view of ['usage', 'trends', 'devices', 'limits', 'settings', 'overview']) {
+    await page.evaluate(view => {
+      const { frame, command } = window.nativeFixture;
+      command({ type: 'command', key: frame.nav.find(item => item.value === view).key, view: frame.view });
+    }, view);
+    await page.waitForFunction(id => window.nativeFixture.frame?.view === id, view, { timeout: 5000 });
+    if (view === 'usage') {
+      for (const tab of ['models', 'projects', 'sessions', 'tools']) {
+        await page.evaluate(value => {
+          const { frame, command } = window.nativeFixture;
+          command({ type: 'command', key: frame.tabs.key, view: frame.view, value });
+        }, tab);
+        await page.waitForFunction(tab => window.nativeFixture.frame?.tabs?.selected === tab, tab, { timeout: 5000 });
+      }
+    }
+    if (view === 'settings') {
+      await page.evaluate(() => {
+        const { frame, command } = window.nativeFixture;
+        const key = frame.cards.flatMap(c => c.settings).find(field => field.id === 'closeToTray').key;
+        command({ type: 'command', key, view: frame.view, value: false });
+      });
+      await page.waitForFunction(() => window.nativeFixture.settings.closeToTray === false);
+    }
+  }
+  await page.close();
+}
+
 async function run() {
   const repository = new MemoryRepository();
   const period = { totalTokens: 120000, costUsd: 4, clients: { codex: 80000, claude: 40000 }, models: { example: 120000 } };
@@ -106,6 +143,7 @@ async function run() {
     await hub.start();
     const base = 'http://127.0.0.1:' + hub.server.address().port;
     const stats = await (await fetch(base + '/api/stats')).json();
+    await exerciseWinUI(browser, desktop, stats, errors);
     for (const theme of ['light', 'dark']) {
       const options = { colorScheme: theme, reducedMotion: 'reduce', serviceWorkers: 'block',
         viewport: { width: 1180, height: 780 } };
