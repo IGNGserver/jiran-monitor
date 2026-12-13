@@ -101,7 +101,7 @@ const {
 } = require('./runtimeConfig');
 const { runManualDeviceRefresh } = require('./deviceRuntimeCoordinator');
 const { applyWindowsChrome } = require('./windowsChrome');
-const { applyWindowsAccentBlur, observeAcrylic } = require('./windowsBackdrop');
+const { applyWindowsAccentBlur, observeWindowsSurface } = require('./windowsBackdrop');
 const { applyMacosNativeWindowButtons } = require('./macosWindowChrome');
 const { windowAppearance } = require('./windowAppearance');
 const { MACOS_GLASS_VIBRANCY, MACOS_GLASS_LIQUID, macosLiquidGlassAvailable, macosLiquidGlassGeneration } = require('./macosGlassMode');
@@ -962,6 +962,13 @@ const NATIVE_SURFACE = Object.freeze({
   dark: { background: '#141414', glyph: '#ffffff' }
 });
 
+// WinUI 3 Mica solid fallback (`SolidBackgroundFillColorBase`) and active /
+// inactive caption glyph tones (`TextFillColorPrimary` / `TextFillColorDisabled`).
+const MICA_NATIVE_SURFACE = Object.freeze({
+  light: { background: '#f3f3f3', glyph: '#1a1a1a', inactiveGlyph: '#9a9a9a' },
+  dark: { background: '#202020', glyph: '#ffffff', inactiveGlyph: '#717171' }
+});
+
 // Setting `themeSource` first is what lets the system-drawn parts — scrollbars,
 // context menus, the macOS menu bar — agree with a forced in-app theme, and it is
 // also how the resolved surface below reads the user's choice back.
@@ -994,39 +1001,47 @@ function nativeBlurEnabled(source = settings) {
   return effectiveWindowSurface(source) !== 'regular';
 }
 
-function windowsTitleBarOverlayOptions(source = settings) {
+function windowsTitleBarOverlayOptions(source = settings, { active = true } = {}) {
   const surface = resolveNativeSurface(source);
-  const glass = nativeBlurEnabled(source);
+  const resolved = effectiveWindowSurface(source);
+  const glass = resolved !== 'regular';
+  const mica = resolved === 'mica';
+  const micaColors = MICA_NATIVE_SURFACE[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'];
   return {
     // In native-backdrop (Mica/Acrylic) and glass mode, keeping the overlay
     // background transparent lets the window material flow behind the caption controls.
     color: glass ? '#00000000' : surface.background,
-    symbolColor: surface.glyph,
-    height: 36
+    symbolColor: mica ? (active ? micaColors.glyph : micaColors.inactiveGlyph) : surface.glyph,
+    height: mica ? 32 : 36
   };
 }
 
 function applyWindowsTitleBarOverlay(target = mainWindow, source = settings) {
   if (process.platform !== 'win32' || !target || target.isDestroyed?.()) return;
   if (typeof target.setTitleBarOverlay !== 'function') return;
-  try { target.setTitleBarOverlay(windowsTitleBarOverlayOptions(source)); } catch (_) {}
+  const active = typeof target.isFocused === 'function' ? target.isFocused() : true;
+  try { target.setTitleBarOverlay(windowsTitleBarOverlayOptions(source, { active })); } catch (_) {}
 }
 
 // The old and replacement windows can overlap during a material change.
-const acrylicWindows = new WeakMap();
+const windowsSurfaceObservers = new WeakMap();
 
 function applyNativeTheme(target = mainWindow, source = settings) {
   const surface = resolveNativeSurface(source);
   const material = appearance().material(source?.windowSurface);
-  const acrylic = acrylicWindows.get(target);
-  let opaque = !material.enabled || Boolean(acrylic?.requiresSolid());
+  const observer = windowsSurfaceObservers.get(target);
+  let opaque = !material.enabled || Boolean(observer?.requiresSolid());
   if (material.useLegacyAccent) {
     if (opaque) applyWindowsAccentBlur(target, { clear: true });
     else opaque = !applyWindowsAccentBlur(target, { dark: nativeTheme.shouldUseDarkColors });
   }
-  if (acrylic) acrylic.solid = opaque;
+  if (observer) observer.solid = opaque;
   if (target && !target.isDestroyed?.()) {
-    try { target.setBackgroundColor(opaque ? surface.background : '#00000000'); } catch (_) {}
+    const fallbackBg = material.surface === 'mica'
+      ? MICA_NATIVE_SURFACE[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'].background
+      : surface.background;
+    try { target.setBackgroundColor(opaque ? fallbackBg : '#00000000'); } catch (_) {}
+    applyWindowsChrome(target, { surface: material.surface, dark: nativeTheme.shouldUseDarkColors });
   }
   applyWindowsTitleBarOverlay(target, source);
 }
@@ -3190,7 +3205,12 @@ function loadWindowFile(target, options = {}) {
 function systemAppearance(win) {
   let accent;
   try { accent = systemPreferences.getAccentColor(); } catch {}
-  return { active: win.isFocused(), accent, solid: acrylicWindows.get(win)?.solid };
+  return {
+    active: win.isFocused(),
+    maximized: Boolean(win.isMaximized?.()),
+    accent,
+    solid: windowsSurfaceObservers.get(win)?.solid
+  };
 }
 
 function createWindow(boundsOverride, options = {}) {
@@ -3240,22 +3260,24 @@ function createWindow(boundsOverride, options = {}) {
     const publishAppearance = () => {
       if (!win.webContents.isDestroyed()) win.webContents.send('window:systemAppearance', systemAppearance(win));
     };
-    win.on('focus', publishAppearance);
-    win.on('blur', publishAppearance);
+    const handleFocusChange = () => {
+      if (process.platform === 'win32' && surface === 'mica') applyWindowsTitleBarOverlay(win, settings);
+      publishAppearance();
+    };
+    win.on('focus', handleFocusChange);
+    win.on('blur', handleFocusChange);
+    win.on('maximize', publishAppearance);
+    win.on('unmaximize', publishAppearance);
     if (process.platform === 'win32') {
-      if (surface === 'mica') {
-        // Match the native caption glyphs when the OS changes theme while
-        // the app is running. Avoid setting themeSource again from 'updated'.
-        const updateCaption = () => {
-          if (win.isDestroyed()) return;
-          const colors = NATIVE_SURFACE[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'];
-          win.setTitleBarOverlay({ symbolColor: colors.glyph });
-        };
-        nativeTheme.on('updated', updateCaption);
-        win.once('closed', () => nativeTheme.off('updated', updateCaption));
-      }
       systemPreferences.on('accent-color-changed', publishAppearance);
       win.once('closed', () => systemPreferences.off('accent-color-changed', publishAppearance));
+      if (surface === 'acrylic' || surface === 'mica') {
+        windowsSurfaceObservers.set(win, observeWindowsSurface(win, nativeTheme, () => {
+          if (win !== mainWindow) return;
+          applyNativeTheme(win);
+          publishAppearance();
+        }));
+      }
     }
     if (process.platform === 'darwin' && typeof systemPreferences.subscribeNotification === 'function') {
       const accentSub = systemPreferences.subscribeNotification('AppleColorPreferencesChangedNotification', publishAppearance);
@@ -3263,18 +3285,11 @@ function createWindow(boundsOverride, options = {}) {
         try { systemPreferences.unsubscribeNotification(accentSub); } catch (_) {}
       });
     }
-    if (surface === 'acrylic') {
-      acrylicWindows.set(win, observeAcrylic(win, nativeTheme, () => {
-        if (win !== mainWindow) return;
-        applyNativeTheme(win);
-        publishAppearance();
-      }));
-    }
   }
   idleWindowParkedInTray = false;
   applyNativeTheme(win);
   applyMacosNativeWindowButtons(win, { surface, osRelease: os.release() });
-  applyWindowsChrome(win, { surface });
+  applyWindowsChrome(win, { surface, dark: nativeTheme.shouldUseDarkColors });
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (isAllowedExternalUrl(url)) shell.openExternal(url);
     return { action: 'deny' };

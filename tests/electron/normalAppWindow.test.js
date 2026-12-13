@@ -50,8 +50,9 @@ test('the window has a usable minimum size for the sidebar layout', () => {
 test('Windows integrates native controls with the desktop surface', () => {
   assert.match(main, /titleBarStyle:\s*'hidden'/, 'Windows should let the renderer own the title-bar surface');
   assert.match(main, /titleBarOverlay:\s*windowsTitleBarOverlayOptions\(settings\)/, 'native Windows controls should overlay the shared surface');
-  assert.match(main, /setTitleBarOverlay\(windowsTitleBarOverlayOptions\(source\)\)/, 'theme changes should update the native overlay');
-  assert.match(main, /height:\s*36/, 'the renderer and native controls need one shared title-bar height');
+  assert.match(main, /setTitleBarOverlay\(windowsTitleBarOverlayOptions\(source,\s*\{\s*active\s*\}\)\)/, 'theme and focus changes should update the native overlay');
+  assert.match(main, /height:\s*mica\s*\?\s*32\s*:\s*36/, 'Mica uses the standard 32px Windows 11 title bar while legacy surfaces keep 36px');
+  assert.match(main, /MICA_NATIVE_SURFACE[\s\S]*inactiveGlyph/, 'Mica dims native caption glyphs when inactive');
 });
 
 test('the app no longer declares itself as a macOS accessory', () => {

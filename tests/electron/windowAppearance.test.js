@@ -121,3 +121,49 @@ test('legacy Acrylic can be cleared and falls back on native errors', () => {
   assert.equal(applyWindowsAccentBlur(win, { ...opts, api: { clear() { throw Error(); } } }), false);
   assert.equal(applyWindowsAccentBlur(win, { ...opts, api: { apply() { throw Error(); } }, clear: false }), false);
 });
+
+test('Windows DWM chrome restores native 1px border for Mica and syncs immersive dark mode', () => {
+  const {
+    applyWindowsChrome,
+    DWMWA_USE_IMMERSIVE_DARK_MODE,
+    DWMWA_WINDOW_CORNER_PREFERENCE,
+    DWMWCP_DONOTROUND,
+    DWMWCP_ROUND,
+    DWMWA_BORDER_COLOR,
+    DWMWA_COLOR_DEFAULT,
+    DWMWA_COLOR_NONE
+  } = require('../../src/electron/windowsChrome');
+
+  const record = (surface, dark) => {
+    const calls = [];
+    const win = { isDestroyed: () => false, getNativeWindowHandle: () => Buffer.alloc(8) };
+    const api = {
+      DwmSetWindowAttribute(_hwnd, attribute, buf) {
+        calls.push([attribute, buf.readUInt32LE(0)]);
+        return 0;
+      }
+    };
+    assert.equal(applyWindowsChrome(win, { surface, dark, api, platform: 'win32' }), true);
+    return calls;
+  };
+
+  assert.deepEqual(record('mica', true), [
+    [DWMWA_USE_IMMERSIVE_DARK_MODE, 1],
+    [DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND],
+    [DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT]
+  ]);
+  assert.deepEqual(record('mica', false), [
+    [DWMWA_USE_IMMERSIVE_DARK_MODE, 0],
+    [DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND],
+    [DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT]
+  ]);
+  assert.deepEqual(record('acrylic', true), [
+    [DWMWA_USE_IMMERSIVE_DARK_MODE, 1],
+    [DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND]
+  ]);
+  assert.deepEqual(record('regular', false), [
+    [DWMWA_USE_IMMERSIVE_DARK_MODE, 0],
+    [DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND],
+    [DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE]
+  ]);
+});

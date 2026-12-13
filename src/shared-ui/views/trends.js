@@ -127,7 +127,7 @@ function dateLabels(daily, left, slot, width, y) {
 
 // Preserve missing days as gaps. An isolated observation still needs a dot
 // and every day keeps its own full-height hit target, including measured zero.
-function activityLine(points, baseline) {
+function activityLine(points, baseline, topY) {
   const segments = [];
   for (const point of points) {
     const previous = segments.at(-1)?.at(-1);
@@ -140,6 +140,7 @@ function activityLine(points, baseline) {
       <polyline class="activity-line" fill="none" points="${coords}"/>`;
   }).join('') + segments.map((segment) => segment.map((p) => `
     <g class="activity-day${segment.length === 1 ? ' isolated' : ''}">
+      <line class="activity-guide" x1="${p.x}" y1="${topY}" x2="${p.x}" y2="${baseline}" pointer-events="none"/>
       <rect class="chart-hit" fill="transparent" x="${p.x - p.slot / 2}" y="0" width="${p.slot}" height="${baseline + 6}" data-tip="${escapeHtml(p.tip)}"/>
       <circle cx="${p.x}" cy="${p.y}" r="4" pointer-events="none"/>
     </g>`).join('')).join('');
@@ -182,7 +183,7 @@ export function renderSparkline(daily, metric = 'tokens', { line = false } = {})
       <svg class="chart-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${line ? escapeHtml(tr('home.activity')) : `${escapeHtml(tr('nav.trends'))} · ${escapeHtml(tr(valueMetric === 'cost' ? 'stats.cost' : 'stats.tokens'))}`}">
         ${renderYAxis({ pad, width, height, top, ticks, labels })}
         <line class="axis-base" x1="${pad.left}" y1="${height - pad.bottom}" x2="${width - pad.right}" y2="${height - pad.bottom}" />
-        ${line ? activityLine(marks.filter(Boolean), height - pad.bottom) : marks.join('')}
+        ${line ? activityLine(marks.filter(Boolean), height - pad.bottom, pad.top) : marks.join('')}
         ${dateLabels(daily, left, slot, width, height - 10)}
       </svg>
     </div>

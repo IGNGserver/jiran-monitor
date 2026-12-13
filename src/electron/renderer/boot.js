@@ -120,6 +120,7 @@ function applySystemAppearance(appearance) {
   if (!appearance) return;
   document.body.toggleAttribute('data-window-inactive', !appearance.active);
   document.body.toggleAttribute('data-window-solid', Boolean(appearance.solid));
+  document.body.toggleAttribute('data-window-maximized', Boolean(appearance.maximized));
   if (/^[0-9a-f]{8}$/i.test(appearance.accent)) {
     document.body.style.setProperty('--system-accent', `#${appearance.accent.slice(0, 6)}`);
   }

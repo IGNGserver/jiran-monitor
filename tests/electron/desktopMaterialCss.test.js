@@ -26,10 +26,11 @@ function rules(text) {
 test('material modes blur only transient overlays', () => {
   const blurring = rules(css).filter((rule) => /backdrop-filter\s*:(?!\s*none)/.test(rule.body));
   assert.ok(blurring.length > 0, 'the overlay blur is still present');
+  const transientPattern = /(\.(drawer-panel|popover-card|usage-detail-pane|row-action-popover|chart-tip|mica-tooltip)|fluent-listbox\[popover\]|\.sidebar\.mica-expanded)$/;
   for (const rule of blurring) {
     const selectors = rule.selector.split(/,(?![^(]*\))/).map((part) => part.trim());
     for (const selector of selectors) {
-      assert.match(selector, /\.(drawer-panel|popover-card)$/, `persistent surface must not blur: ${selector}`);
+      assert.match(selector, transientPattern, `persistent surface must not blur: ${selector}`);
     }
   }
 });
@@ -43,13 +44,35 @@ test('Acrylic uses one continuous tint and an opaque reading surface', () => {
   assert.match(acrylic, /forced-colors: active/);
 });
 
-test('Mica keeps its tinted persistent surfaces', () => {
+test('Mica follows official WinUI 3 two-layer material hierarchy and solid fallback', () => {
   const surface = 'mica';
-  for (const part of ['.sidebar', '.panel', '.hero', '.scope-commandbar']) {
-    const rule = rules(css).find((entry) => entry.selector === `body[data-window-surface="${surface}"] ${part}`);
+  const mica = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/windows/mica.css'), 'utf8');
+  assert.match(mica, /--win-layer-default:\s*light-dark\(rgba\(255,\s*255,\s*255,\s*0\.50\),\s*rgba\(58,\s*58,\s*58,\s*0\.30\)\)/);
+  assert.match(mica, /--win-card-bg:\s*light-dark\(rgba\(255,\s*255,\s*255,\s*0\.70\),\s*rgba\(255,\s*255,\s*255,\s*0\.0512\)\)/);
+  assert.match(mica, /--win-control-border-top:/);
+  assert.match(mica, /--win-control-border-bottom:/);
+  assert.match(mica, /--win-titlebar-height:\s*32px/);
+  assert.doesNotMatch(mica, /scrollbar-width:\s*thin/);
+
+  const sidebarRule = rules(mica).find((entry) => entry.selector === `body[data-window-surface="${surface}"] .sidebar`);
+  assert.ok(sidebarRule, 'mica .sidebar rule exists');
+  assert.match(sidebarRule.body, /background:\s*transparent/);
+
+  const mainRule = rules(mica).find((entry) => entry.selector === `body[data-window-surface="${surface}"] .main`);
+  assert.ok(mainRule, 'mica .main rule exists');
+  assert.match(mainRule.body, /background:\s*var\(--win-layer-default\)/);
+
+  for (const part of ['.panel', '.hero']) {
+    const rule = rules(mica).find((entry) => entry.selector === `body[data-window-surface="${surface}"] ${part}`);
     assert.ok(rule, `${surface} ${part} rule exists`);
-    assert.match(rule.body, /background:\s*color-mix/, `${surface} ${part} keeps its translucent tint`);
+    assert.match(rule.body, /background:\s*var\(--win-card-bg\)/, `${surface} ${part} uses CardBackgroundFillColorDefault`);
   }
+
+  const commandBarRule = rules(mica).find((entry) => entry.selector === `body[data-window-surface="${surface}"] .scope-commandbar`);
+  assert.ok(commandBarRule, 'mica .scope-commandbar rule exists');
+  assert.match(commandBarRule.body, /background:\s*transparent/);
+
+  assert.match(mica, /body\[data-window-surface="mica"\]\[data-window-solid\]/);
   const strippedBreakdownRule = rules(css).find((entry) => entry.selector === `body[data-window-surface="${surface}"] .overview-breakdowns .panel`);
   assert.equal(strippedBreakdownRule, undefined, `${surface} must not strip glass card containers from overview breakdown panels`);
 });

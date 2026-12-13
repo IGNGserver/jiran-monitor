@@ -165,9 +165,10 @@ function motionEasing(token, fallback) {
 
 function enter(element, kind = 'fade', delay = 0) {
   if (!element || reduceMotion() || typeof element.animate !== 'function') return;
+  const offset = document.documentElement?.dataset?.windowSurface === 'mica' ? 18 : 6;
   const frames = kind === 'fade'
     ? [{ opacity: 0 }, { opacity: 1 }]
-    : [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }];
+    : [{ opacity: 0, transform: `translateY(${offset}px)` }, { opacity: 1, transform: 'translateY(0)' }];
   return element.animate(frames, {
     duration: motionDuration(kind === 'fade' ? 'durationFast' : 'durationGentle', kind === 'fade' ? 150 : 250),
     delay,
@@ -215,6 +216,13 @@ function settingsNavigation(root) {
   const layout = root.querySelector('.settings-layout');
   if (!layout || layout.querySelector('.settings-section-nav')) return;
   const sections = [...layout.querySelectorAll('.settings-form, .desktop-settings-group, [data-settings-section]')];
+  // Windows 11 Mica renders desktop settings as one continuous SettingsCard
+  // stack (matching Windows Settings) instead of a nested secondary rail.
+  if (document.body?.dataset?.windowSurface === 'mica'
+    && sections.length > 0
+    && sections.every((section) => Boolean(section.dataset.desktopGroup))) {
+    return;
+  }
   const nav = document.createElement('nav');
   nav.className = 'settings-section-nav';
   nav.setAttribute('aria-label', document.getElementById('pageTitle').textContent);

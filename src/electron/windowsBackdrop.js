@@ -156,7 +156,9 @@ function observeComposition(win, refresh) {
 
 // A native message can arrive during window creation. Defer DWM calls until
 // after the callback, coalesce notifications and release the global listener.
-function observeAcrylic(win, theme, onRefresh, observe = observeComposition) {
+// Shared by Windows Mica and Acrylic so both react to Battery Saver, DWM
+// composition changes, reduced transparency and high-contrast toggles.
+function observeWindowsSurface(win, theme, onRefresh, observe = observeComposition) {
   let pending;
   function refresh() {
     if (pending) return;
@@ -182,7 +184,8 @@ function observeAcrylic(win, theme, onRefresh, observe = observeComposition) {
 }
 
 module.exports = {
-  observeAcrylic,
+  observeAcrylic: observeWindowsSurface,
+  observeWindowsSurface,
   DARK_ACCENT_ARGB,
   DEFAULT_ACCENT_ARGB,
   LIGHT_ACCENT_ARGB,
