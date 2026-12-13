@@ -42,15 +42,23 @@ public sealed partial class Workspace
 
     private static void Selectors(SelectorBar bar, JsonNode? field)
     {
-        bar.Items.Clear();
         bar.Visibility = VisibilityFor(field != null);
         AutomationProperties.SetName(bar, field.Text("title") + field.Text("label"));
+        // Keep the template, focus and in-flight selection indicator attached.
+        // A custom range can append/remove a single option.
+        int index = 0;
+        SelectorBarItem? selected = null;
         foreach (var option in field.Rows("items"))
         {
-            var item = new SelectorBarItem { Text = option.Text("title"), Tag = option.Text("value") };
-            bar.Items.Add(item);
-            if (option.Text("value") == field.Text("selected")) bar.SelectedItem = item;
+            var key = option.Text("value");
+            if (index >= bar.Items.Count || bar.Items[index].Tag as string != key)
+                bar.Items.Insert(index, new SelectorBarItem { Tag = key });
+            var item = bar.Items[index++];
+            if (item.Text != option.Text("title")) item.Text = option.Text("title");
+            if (key == field.Text("selected")) selected = item;
         }
+        if (!ReferenceEquals(bar.SelectedItem, selected)) bar.SelectedItem = selected;
+        while (bar.Items.Count > index) bar.Items.RemoveAt(bar.Items.Count - 1);
     }
 
     private Button ActionButton(JsonNode action)
@@ -114,7 +122,7 @@ public sealed partial class Workspace
                 Choices(box, field);
                 Track(box);
                 box.SelectionChanged += (_, _) => {
-                    if (box.SelectedItem is ComboBoxItem item && item.Tag?.ToString() != value) Command(key, item.Tag);
+                    if (box.SelectedItem is ComboBoxItem item) Command(key, item.Tag);
                 };
                 element = box;
                 break;

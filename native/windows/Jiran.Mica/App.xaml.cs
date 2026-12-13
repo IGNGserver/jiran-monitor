@@ -42,7 +42,7 @@ public partial class App : Application
             while (input.ReadLine() is string line)
             {
                 var message = JsonNode.Parse(line)!.AsObject();
-                if (!queue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.High, () => {
+                if (!queue.TryEnqueue(() => {
                     try { window!.Receive(message); }
                     catch (Exception e) { Send(new { type = "error", reason = e.GetType().Name + e.StackTrace }); Exit(); }
                 })) break;

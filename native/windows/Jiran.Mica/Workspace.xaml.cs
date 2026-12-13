@@ -17,7 +17,7 @@ public sealed partial class Workspace : Window
     private JsonObject page = new();
     private JsonObject? pending;
     private bool updating, ready, showing, minimized;
-    private int tracking;
+    private int tracking, selection;
     private string route = "", language = "";
     private readonly DispatcherTimer toast = new() { Interval = TimeSpan.FromSeconds(4) };
     private readonly DispatcherTimer bounds = new() { Interval = TimeSpan.FromMilliseconds(350) };
@@ -59,7 +59,8 @@ public sealed partial class Workspace : Window
         Navigation.Loaded += (_, _) => SelectRoute();
         Navigation.ItemInvoked += (_, e) =>
         {
-            if (e.InvokedItemContainer is NavigationViewItem item && item.Tag is string key) Command(key);
+            if (e.InvokedItemContainer is NavigationViewItem item && item.Tag is string key)
+                Command(key, selectionChange: true);
         };
         Navigation.BackRequested += (_, _) => Command(page.Text("backKey"));
         Devices.SelectionChanged += (_, _) =>
@@ -69,11 +70,11 @@ public sealed partial class Workspace : Window
         Track(Devices);
         Periods.SelectionChanged += (_, _) =>
         {
-            if (Periods.SelectedItem?.Tag is string key && !updating) Command("period", key);
+            if (Periods.SelectedItem?.Tag is string key && !updating) Command("period", key, true);
         };
         Tabs.SelectionChanged += (_, _) =>
         {
-            if (Tabs.SelectedItem?.Tag is string key) Command(page["tabs"].Text("key"), key);
+            if (Tabs.SelectedItem?.Tag is string key) Command(page["tabs"].Text("key"), key, true);
         };
         Dates.Click += (_, _) => OpenDates();
         Filter.Click += (_, _) => OpenFilter();
@@ -88,15 +89,16 @@ public sealed partial class Workspace : Window
         {
             if (!ready || updating) return;
             SyncCaption();
-            if (!Busy()) Repaint();
+            if (!Busy()) Repaint(new JsonObject(), false);
         };
     }
 
-    private void Command(string key, object? value = null)
+    private void Command(string key, object? value = null, bool selectionChange = false)
     {
         if (updating || string.IsNullOrEmpty(key)) return;
         pending = null;
-        send(new { type = "command", key, value, view = page.Text("view") });
+        if (selectionChange) selection++;
+        send(new { type = "command", key, value, selection, view = page.Text("view") });
     }
 
     private void Replay()
@@ -148,6 +150,8 @@ public sealed partial class Workspace : Window
                 toast.Stop(); toast.Start();
                 break;
             case "page":
+                // Don't rewind a fast series of native clicks on earlier replies.
+                if (frame.Int("selection") < selection) break;
                 if (frame.Flag("quiet") && Busy()) pending = frame;
                 else Apply(frame);
                 break;
@@ -226,8 +230,9 @@ public sealed partial class Workspace : Window
                 Notice.Message = frame.Text("notice");
                 Notice.IsOpen = Notice.Message != "";
             }
-            if (changed || previous.Text("theme") != frame.Text("theme") || !frame.Flag("quiet") || new[] { "fields", "cards", "metrics", "detail", "buttons", "loading" }
-                .Any(key => !JsonNode.DeepEquals(previous[key], frame[key]))) Repaint(!changed);
+            bool navigation = previous.Text("view") != view;
+            bool restyle = previous.Text("theme") != frame.Text("theme") || previous.Text("locale") != language;
+            Repaint(navigation || restyle ? new JsonObject() : previous, ready && navigation);
             if (changed) Scroll.ChangeView(null, 0, null, true);
             route = next;
             if (!ready)

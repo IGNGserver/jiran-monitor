@@ -87,7 +87,19 @@ base. Use WinUI theme resources for the reading surface and cards. Give a list a
 its detail pane a common reading surface. Let WinUI manage inactive and high-contrast
 states, popup surfaces, switch tracking, selection indicators, key handling and focus.
 Use the [Windows controls catalog](https://learn.microsoft.com/windows/apps/design/controls/)
-to select controls. The plots use WinUI shapes for data and provide text alternatives.
+to select controls. Preserve the native selector item instances and their focus when changing selection.
+The controller echoes the window's selection sequence. A pending navigation can supersede an earlier
+reply, but commands on records still require the current view and a registered key.
+Update metrics, cards and keyed list items in place. Animate only the changed content with
+composition translation and opacity (250 ms on navigation, 167 ms within a page). Skip motion
+for quiet frames, reduced motion and disabled Windows animations.
+
+The plot uses calendar dates in the reporting zone. For dense bars the available width determines
+whether to combine readings into Monday-based weeks or calendar months. The axis names the unit.
+Clip the first and last bucket to the selected interval, mark partial data and preserve gaps.
+Never aggregate the source history in place. Each colour has one path. The mouse and keyboard
+share a readout with exact values, series and shares. Use Left/Right, Home/End and Escape.
+Check the calendar logic with `dotnet run --project tests/windows/MicaPlot -c Release` in scratch.
 
 Electron creates one hidden controller for the window. The controller runs shared
 workspace actions and exports only display fields and stable command keys. The C#
