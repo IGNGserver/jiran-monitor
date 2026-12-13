@@ -68,7 +68,7 @@ function observeLiquidGlassSidebar(installGlassToolbar) {
   let lastLayout;
   let revision = 0;
 
-  function reportLayout() {
+  function reportLayout(force = false) {
     if (body.dataset.windowSurface !== 'liquid-glass') return;
     let bounds = null;
     if (!compact.matches && !opaque.matches && !body.hasAttribute('data-macos27-style')) {
@@ -79,9 +79,11 @@ function observeLiquidGlassSidebar(installGlassToolbar) {
       body.removeAttribute('data-native-glass-sidebar');
     }
 
-    reportToolbar();
+    reportToolbar(force === true);
     const layout = JSON.stringify([bounds, document.documentElement.lang]);
-    if (layout === lastLayout) return;
+    // With solid navigation, a focus refresh only needs to remeasure controls.
+    // Sending null again would tear down the toolbar that just regained focus.
+    if (layout === lastLayout && (!bounds || force !== true)) return;
     const request = ++revision;
     lastLayout = layout;
     bridge.setLiquidGlassSidebar(bounds).then((attached) => {
@@ -109,10 +111,11 @@ function observeLiquidGlassSidebar(installGlassToolbar) {
   }
   observer.observe(document.getElementById('content'), { childList: true });
   new ResizeObserver(reportLayout).observe(sidebar);
-  document.addEventListener('visibilitychange', reportLayout);
-  window.addEventListener('resize', reportLayout);
-  compact.addEventListener('change', reportLayout);
-  opaque.addEventListener('change', reportLayout);
+  document.addEventListener('visibilitychange', () => reportLayout());
+  window.addEventListener('resize', () => reportLayout());
+  window.addEventListener('focus', () => reportLayout(true));
+  compact.addEventListener('change', () => reportLayout());
+  opaque.addEventListener('change', () => reportLayout());
   return reportLayout;
 }
 
@@ -121,7 +124,7 @@ function applySystemAppearance(appearance) {
   document.body.toggleAttribute('data-window-inactive', !appearance.active);
   document.body.toggleAttribute('data-window-solid', Boolean(appearance.solid));
   document.body.toggleAttribute('data-window-maximized', Boolean(appearance.maximized));
-  if (/^[0-9a-f]{8}$/i.test(appearance.accent)) {
+  if (/^[0-9a-f]{6}([0-9a-f]{2})?$/i.test(appearance.accent)) {
     document.body.style.setProperty('--system-accent', `#${appearance.accent.slice(0, 6)}`);
   }
   if (document.body.dataset.design === 'macos') {
@@ -192,6 +195,7 @@ if (design === 'windows' && surface === 'acrylic') {
   ]);
   installAcrylicMotion({ installRangeCalendar });
 }
+let reportGlassLayout;
 if (design === 'macos') {
   const { installGlassToolbar, installMacWorkspace, installMacSidebarFooter } = await import('./macosToolbar.js');
   const { installMacPanels } = await import('./macosPanels.js');
@@ -212,11 +216,14 @@ if (design === 'macos') {
   if (nativeOverlays) installMacPopups(bridge);
   // Keep Frosted Glass (Vibrancy) strictly isolated from Liquid Glass native chrome.
   if (surface === 'liquid-glass') {
-    const reportGlassLayout = observeLiquidGlassSidebar(installGlassToolbar);
+    reportGlassLayout = observeLiquidGlassSidebar(installGlassToolbar);
     reportGlassLayout();
-    bridge.onSettingsPush?.(reportGlassLayout);
+    bridge.onSettingsPush?.(() => reportGlassLayout());
   }
   installMacMotion();
 }
 
 await import('../../shared-ui/app.js');
+if (reportGlassLayout) {
+  requestAnimationFrame(() => reportGlassLayout(true));
+}

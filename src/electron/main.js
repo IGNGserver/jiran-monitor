@@ -119,6 +119,7 @@ const {
 } = require('./macosGlassMode');
 const {
   applyMacosGlass,
+  refreshMacosGlass,
   syncMacosToolbar,
   loadMacosGlassApi,
   clearMacosGlass,
@@ -3193,10 +3194,14 @@ function revealWindow(target = mainWindow, options = {}) {
   if (!target || target.isDestroyed() || target.isVisible()) return;
   const inactive = options.inactive === true;
   if (inactive && typeof target.showInactive === 'function') {
+    pendingActiveReveal.delete(target);
     target.showInactive();
     return;
   }
   target.show();
+  if (process.platform === 'darwin' && typeof target.focus === 'function') {
+    target.focus();
+  }
 }
 
 function loadWindowFile(target, options = {}) {
@@ -3257,13 +3262,14 @@ function macSidebarColors() {
     return {};
   }
 }
+const pendingActiveReveal = new WeakSet();
 
 function systemAppearance(win) {
   let accent;
   try { accent = systemPreferences.getAccentColor(); } catch {}
   const accentPalette = process.platform === 'win32' ? readWindowsAccentPalette() : undefined;
   return {
-    active: win.isFocused(),
+    active: pendingActiveReveal.has(win) || win.isFocused(),
     ...macSidebarColors(),
     maximized: Boolean(win.isMaximized?.()),
     accent,
@@ -3315,20 +3321,59 @@ function createWindow(boundsOverride, options = {}) {
     }
   });
   mainWindow = win;
+  if (!startHidden && options.inactive !== true) {
+    pendingActiveReveal.add(win);
+  }
   if (glass) {
+    let revealSyncTimer = null;
+    const clearRevealSyncTimer = () => {
+      if (revealSyncTimer) {
+        clearTimeout(revealSyncTimer);
+        revealSyncTimer = null;
+      }
+    };
     const publishAppearance = () => {
       if (!win.webContents.isDestroyed()) win.webContents.send('window:systemAppearance', systemAppearance(win));
     };
     const handleFocusChange = () => {
+      pendingActiveReveal.delete(win);
+      clearRevealSyncTimer();
       if (process.platform === 'win32' && (surface === 'mica' || surface === 'acrylic')) {
         applyWindowsTitleBarOverlay(win, settings);
       }
+      if (process.platform === 'darwin' && surface === MACOS_GLASS_LIQUID) {
+        refreshMacosGlass(win);
+      }
       publishAppearance();
+    };
+    const handleRevealAppearance = () => {
+      if (process.platform === 'darwin' && surface === MACOS_GLASS_LIQUID) {
+        refreshMacosGlass(win);
+      }
+      publishAppearance();
+      clearRevealSyncTimer();
+      revealSyncTimer = setTimeout(() => {
+        revealSyncTimer = null;
+        pendingActiveReveal.delete(win);
+        if (!win.isDestroyed()) {
+          if (process.platform === 'darwin' && surface === MACOS_GLASS_LIQUID) {
+            refreshMacosGlass(win);
+          }
+          publishAppearance();
+        }
+      }, 80);
     };
     win.on('focus', handleFocusChange);
     win.on('blur', handleFocusChange);
+    win.on('show', handleRevealAppearance);
+    win.on('restore', handleRevealAppearance);
     win.on('maximize', publishAppearance);
     win.on('unmaximize', publishAppearance);
+    win.webContents.on('did-finish-load', publishAppearance);
+    win.once('closed', () => {
+      pendingActiveReveal.delete(win);
+      clearRevealSyncTimer();
+    });
     if (process.platform === 'win32') {
       systemPreferences.on('accent-color-changed', publishAppearance);
       win.once('closed', () => systemPreferences.off('accent-color-changed', publishAppearance));

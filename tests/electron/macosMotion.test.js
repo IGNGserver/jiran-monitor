@@ -41,7 +41,7 @@ function workspace() {
   const system = { matches: false, addEventListener(_, callback) { events.system = callback; } };
   const dataset = {};
   vm.runInNewContext(source.replace('export function', 'function') + '\ninstallMacMotion();', {
-    document: { getElementById: () => content, documentElement: { dataset } },
+    document: { body: { dataset: { windowSurface: 'liquid-glass' }, hasAttribute: name => name === 'data-macos27-style' }, getElementById: () => content, documentElement: { dataset } },
     matchMedia: () => system,
     MutationObserver: class {
       constructor(callback) { events.preference = callback; }

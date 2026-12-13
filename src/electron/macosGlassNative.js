@@ -138,6 +138,7 @@ function createMacosGlassApi(koffi) {
   const selIsKindOfClass = selector('isKindOfClass:');
   const selIsHidden = selector('isHidden');
   const selSetHidden = selector('setHidden:');
+  const selSetNeedsDisplay = selector('setNeedsDisplay:');
   const selSetWantsLayer = selector('setWantsLayer:');
   const selLayer = selector('layer');
   const selSetMasksToBounds = selector('setMasksToBounds:');
@@ -281,6 +282,32 @@ function createMacosGlassApi(koffi) {
     if (responds(glassView, selSetCornerRadius)) {
       const cornerRadius = Math.min(radius * zoomFactor, frameWidth / 2, frameHeight / 2);
       sendVoidDouble(glassView, selSetCornerRadius, cornerRadius);
+    }
+    if (responds(glassView, selSetNeedsDisplay)) {
+      sendVoidBool(glassView, selSetNeedsDisplay, true);
+    }
+    return true;
+  }
+
+  function refreshGlass(nativeView) {
+    if (!nativeView || !liquidGlassClass) return false;
+    const nativeWindow = sendPtr(nativeView, selWindow);
+    if (!nativeWindow) return false;
+    const key = pointerKey(nativeWindow);
+    const glassView = glassViews.get(key);
+    if (!glassView) return false;
+    ensureWindowTransparentBacking(nativeWindow);
+    if (responds(glassView, selSetStyle)) {
+      sendVoidInt64(glassView, selSetStyle, NS_GLASS_EFFECT_STYLE_REGULAR);
+    }
+    if (responds(glassView, selSetNeedsDisplay)) {
+      sendVoidBool(glassView, selSetNeedsDisplay, true);
+    }
+    for (const slot of toolbarSlots) {
+      const entry = toolbarControls.get(key + ':' + slot);
+      if (entry?.view && responds(entry.view, selSetNeedsDisplay)) {
+        sendVoidBool(entry.view, selSetNeedsDisplay, true);
+      }
     }
     return true;
   }
@@ -588,7 +615,7 @@ function createMacosGlassApi(koffi) {
       selected: selectedIndex,
       label,
       interactive: interactive === true,
-      fontSize: Math.max(11, Math.min(16, 13 * zoom)),
+      fontSize: Math.max(11, Math.min(16, (frame.size.height < 30 ? 12 : 13) * zoom)),
       height: frame.size.height
     });
     const data = sendPtrStr(nsStringClass, selStringWithUTF8String, payload);
@@ -715,9 +742,10 @@ function createMacosGlassApi(koffi) {
     const height = Math.round(layout.height * zoom);
     const isSwitch = switchSlots.includes(slot);
     const switchSize = width >= 54 && height >= 24 ? 0 : width >= 44 && height >= 20 ? 1 : 2;
-    // Standard macOS 26/27 desktop sizes: Regular (0) below 28pt, Large (3) for
-    // 28–35pt toolbar chrome (default 32pt), ExtraLarge (4) when zoomed >= 36pt.
-    const controlSize = isSwitch ? switchSize : height >= 36 ? 4 : height >= 28 ? 3 : 0;
+    // Standard macOS 26/27 desktop sizes: Regular (0) for 24–29pt form controls
+    // (default 28pt), Large (3) for 30–35pt toolbar chrome (default 32pt),
+    // ExtraLarge (4) when zoomed >= 36pt.
+    const controlSize = isSwitch ? switchSize : height >= 36 ? 4 : height >= 30 ? 3 : 0;
     if (slot === 'comparebar' && (height < 40 || width < 300 + layout.models.length * 64)
       || isSwitch && (width < 36 || height < 16)
       || index < 0 || left < 0 || top < 0 || width <= 0 || height <= 0
@@ -764,16 +792,22 @@ function createMacosGlassApi(koffi) {
       }
       const state = minimizeStates.get(key);
       if (state?.suppressed) hideViewsForMinimize(state, [entry.view]);
-      else if (interactive === true && ['usage', 'filter', 'comparebar'].includes(slot)
-        && responds(entry.view, selector('jiranFadeIn:'))) {
-        sendVoidDouble(entry.view, selector('jiranFadeIn:'), 0.16);
-      }
     }
     const { view, control } = entry;
     // Scrolling the tool panel also reports the fixed chrome. Avoid native
-    // layout and selection writes for controls whose frame and state match.
+    // layout writes when the frame and state match, while still reconciling
+    // native selection drift if an earlier click was ignored by the renderer.
     const frameKey = [frame.origin.x, frame.origin.y, width, height, index, interactive, layout.checked, layout.disabled].join('/');
-    if (!createdNow && entry.frameKey === frameKey) return true;
+    if (!createdNow && entry.frameKey === frameKey) {
+      if (segmented && Number(sendUint64(control, selector('selectedSegment'))) !== index) {
+        sendVoidInt64(control, selector('setSelectedSegment:'), index);
+      } else if (entry.menu && Number(sendUint64(control, selector('indexOfSelectedItem'))) !== index) {
+        sendVoidInt64(control, selector('selectItemAtIndex:'), index);
+      } else if (isSwitch && (Number(sendUint64(control, selector('state'))) === 1) !== layout.checked) {
+        sendVoidInt64(control, selector('setState:'), layout.checked ? 1 : 0);
+      }
+      return true;
+    }
     entry.frameKey = frameKey;
     if (slot === 'comparebar') {
       sendVoidRect(view, selSetFrame, frame);
@@ -789,6 +823,7 @@ function createMacosGlassApi(koffi) {
         sendVoidInt64(control, selector('setSelectedSegment:'), index);
       }
       bridge.actionHandlers.set(pointerKey(control), () => {
+        entry.frameKey = null;
         const item = items[Number(sendUint64(control, selector('selectedSegment')))];
         if (item) onSelect(item.value);
       });
@@ -826,6 +861,7 @@ function createMacosGlassApi(koffi) {
         sendVoidInt64(control, selector('selectItemAtIndex:'), index);
       }
       bridge.actionHandlers.set(pointerKey(control), () => {
+        entry.frameKey = null;
         const item = items[Number(sendUint64(control, selector('indexOfSelectedItem')))];
         if (item) onSelect(item.value);
       });
@@ -842,6 +878,7 @@ function createMacosGlassApi(koffi) {
       sendVoidInt64(control, selector('setSelectedSegment:'), index);
     }
     bridge.actionHandlers.set(pointerKey(control), () => {
+      entry.frameKey = null;
       const item = items[Number(sendUint64(control, selector('selectedSegment')))];
       if (item) onSelect(item.value);
     });
@@ -993,6 +1030,9 @@ function createMacosGlassApi(koffi) {
       const nativeWindow = nativeView && sendPtr(nativeView, selWindow);
       if (nativeWindow) removeGlassByKey(pointerKey(nativeWindow));
       return true;
+    },
+    refresh(nativeView) {
+      return refreshGlass(nativeView);
     },
     clear(nativeView) {
       if (!nativeView) return false;
@@ -1248,6 +1288,18 @@ function clearMacosMinimizeBacking(win, options = {}) {
   }
 }
 
+function refreshMacosGlass(win, options = {}) {
+  if ((options.platform || process.platform) !== 'darwin') return false;
+  if (!win || win.isDestroyed?.()) return false;
+  const api = options.api || loadMacosGlassApi();
+  if (!api || typeof api.refresh !== 'function') return false;
+  try {
+    return api.refresh(nativeHandleValue(win)) === true;
+  } catch (_) {
+    return false;
+  }
+}
+
 function macosLiquidGlassSupported(options = {}) {
   const api = options.api || loadMacosGlassApi();
   return Boolean(api?.supported);
@@ -1257,6 +1309,7 @@ module.exports = {
   createMacosGlassApi,
   loadMacosGlassApi,
   applyMacosGlass,
+  refreshMacosGlass,
   syncMacosToolbar,
   validateToolbarSlot,
   clearMacosGlass,

@@ -46,12 +46,23 @@ private struct JiranGlassTabsView: View {
             .buttonSizing(.flexible)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         }
+        .ignoresSafeArea()
         .transaction { transaction in
             if !model.interactive {
                 transaction.animation = nil
             }
         }
         .accessibilityLabel(model.accessibilityLabel)
+    }
+}
+
+@available(macOS 26.0, *)
+private final class JiranGlassTabsHostingView<Content: View>: NSHostingView<Content> {
+    override var isOpaque: Bool { false }
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
     }
 }
 
@@ -68,7 +79,7 @@ public final class JiranGlassTabs: NSView {
     @objc public var action: Selector?
 
     private let model = JiranGlassTabsModel()
-    private var hostingView: NSHostingView<JiranGlassTabsView>?
+    private var hostingView: JiranGlassTabsHostingView<JiranGlassTabsView>?
 
     public override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -83,6 +94,16 @@ public final class JiranGlassTabs: NSView {
 
     public override var isOpaque: Bool { false }
     public override var acceptsFirstResponder: Bool { true }
+    public override var mouseDownCanMoveWindow: Bool { false }
+
+    public override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
+    }
+
+    public override func layout() {
+        super.layout()
+        hostingView?.frame = bounds
+    }
 
     @objc(selectedSegment)
     public func selectedSegment() -> Int {
@@ -133,14 +154,17 @@ public final class JiranGlassTabs: NSView {
             let root = JiranGlassTabsView(model: model) { [weak self] index in
                 self?.activateSegment(index)
             }
-            let host = NSHostingView(rootView: root)
+            let host = JiranGlassTabsHostingView(rootView: root)
             host.sizingOptions = []
+            host.safeAreaRegions = []
             host.wantsLayer = true
             host.layer?.backgroundColor = NSColor.clear.cgColor
             host.frame = bounds
             host.autoresizingMask = [.width, .height]
             addSubview(host)
             hostingView = host
+        } else {
+            hostingView?.frame = bounds
         }
         return true
     }

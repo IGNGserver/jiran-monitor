@@ -7,9 +7,10 @@
  * - Opaque outer canvas mask on macOS 26 floating sidebar so all 10pt margins
  *   and 4 rounded corners never expose unblurred background windows
  * - Authentic macOS 26/27 proportions: 52pt unified toolbar, 32pt Large glass
- *   capsule toolbar controls, 28pt form controls, 14px/16px concentric cards
- * - All 7 floating AppKit/SwiftUI chrome slots (comparebar, usage, device,
- *   calendar, filter, periods, refresh) owned exclusively by this mode
+ *   capsule toolbar controls, 28pt Regular glass form controls, 14px/16px cards
+ * - Full AppKit/SwiftUI Liquid Glass coverage across fixed chrome and in-page
+ *   tabs, pop-up buttons, switches, filter trigger, and model comparison bar,
+ *   with aligned Liquid Glass DOM fallbacks during scroll or reduced transparency
  * ========================================================================== */
 
 body[data-window-surface="liquid-glass"] {
@@ -38,13 +39,13 @@ body[data-window-surface="liquid-glass"] {
   --mac-card: 14px;
   --mac-card-hero: 16px;
   --mac-inset: 10px;
-  /* Toolbar chrome maps to macOS 26/27 NSControlSizeLarge (32pt); form controls to 28pt. */
+  /* Toolbar chrome maps to macOS 26/27 NSControlSizeLarge (32pt); form controls to Regular (28pt). */
   --mac-control: 32px;
   --mac-control-form: 28px;
   --mac-nav-height: 32px;
   --mac-nav-radius: 10px;
   --mac-seg-radius: 999px;
-  --mac-dropdown-radius: 8px;
+  --mac-dropdown-radius: 999px;
   --mac-btn-radius: 999px;
   --borderRadiusMedium: 10px;
   --borderRadiusLarge: 14px;
@@ -71,30 +72,51 @@ body[data-window-surface="liquid-glass"] {
     --mac-nav-radius: 9px;
   }
 
-  /* Specular glass pill polish on active sidebar item & fallback toolbar capsules. */
+  /* The blue layout uses the system blue ramp and dims on blur. */
   & .sidebar .nav-btn.active {
     box-shadow:
-      inset 0 0.5px 0 light-dark(rgb(255 255 255 / 0.65), rgb(255 255 255 / 0.14)),
-      0 0.5px 1.5px rgb(0 0 0 / 0.05);
+      inset 0 0.5px 0 light-dark(rgb(255 255 255 / 0.72), rgb(255 255 255 / 0.18)),
+      0 0.5px 1.5px rgb(0 0 0 / 0.06),
+      0 0 0 0.5px color-mix(in srgb, var(--mac-system-accent) 20%, transparent);
   }
-  & .mac-workspace #deviceFilter {
-    border-radius: 999px;
-    padding-inline: 2px;
+  &[data-window-inactive] {
+    --mac-sidebar-selected: light-dark(rgb(0 0 0 / 0.055), rgb(255 255 255 / 0.09));
+  }
+  &[data-window-inactive] .sidebar .nav-btn.active {
+    box-shadow:
+      inset 0 0.5px 0 light-dark(rgb(255 255 255 / 0.45), rgb(255 255 255 / 0.08));
+  }
+
+  /* Liquid Glass capsule chrome for all pop-up buttons, segmented tabs, and action buttons. */
+  & fluent-dropdown {
+    border-radius: var(--mac-dropdown-radius);
+    border: 0.5px solid var(--mac-separator);
     background: linear-gradient(165deg, light-dark(rgb(255 255 255 / 0.85), rgb(255 255 255 / 0.10)), transparent 60%),
       var(--bg-elevated);
     box-shadow: var(--mac-glint), var(--mac-lift);
   }
-  & :is(.period-tabs, tm-tablist.page-tabs) {
+  & fluent-dropdown:is(:hover, [data-menu-open]):not([disabled]) {
+    background: linear-gradient(165deg, light-dark(rgb(255 255 255 / 0.96), rgb(255 255 255 / 0.16)), transparent 60%),
+      var(--bg-elevated);
+  }
+  & .mac-workspace #deviceFilter {
+    border-radius: 999px;
+    padding-inline: 2px;
+  }
+  & :is(.seg, .mode-toggle-group, .period-tabs, tm-tablist.page-tabs) {
     background: linear-gradient(165deg, light-dark(rgb(255 255 255 / 0.72), rgb(255 255 255 / 0.08)), transparent 60%),
       color-mix(in srgb, var(--bg-elevated) 56%, var(--mac-track));
     box-shadow: var(--mac-glint), inset 0 0 0 0.5px var(--mac-separator), var(--mac-lift);
   }
-  & :is(.period-tabs .choice-option, .page-tabs fluent-tab) {
+  & :is(.seg .choice-option, .mode-toggle-group .mode-toggle, .period-tabs .choice-option, .page-tabs fluent-tab) {
     border-radius: 999px;
     transition: background-color 130ms ease-out, scale 130ms ease-out;
   }
-  & :is(.period-tabs .choice-option, .page-tabs fluent-tab):active {
+  & :is(.seg .choice-option, .mode-toggle-group .mode-toggle, .period-tabs .choice-option, .page-tabs fluent-tab):active {
     scale: 0.97;
+  }
+  & :is(.seg .choice-option.selected, .mode-toggle-group .mode-toggle.selected, .period-tabs .choice-option.selected, .page-tabs fluent-tab[aria-selected="true"])::before {
+    box-shadow: var(--mac-glint), var(--mac-lift);
   }
   & :is(#customRangeBtn, #refreshBtn, button.filter-trigger-btn) {
     border-radius: 999px;
@@ -141,6 +163,10 @@ body[data-window-surface="liquid-glass"] {
       0 0 0 40px var(--bg);
   }
 
+  body[data-window-surface="liquid-glass"][data-macos-gen="26"][data-native-glass-sidebar]:not([data-window-inactive]) .app .sidebar {
+    background: color-mix(in srgb, var(--mac-system-accent) 3%, light-dark(rgb(255 255 255 / 0.04), rgb(0 0 0 / 0.04)));
+  }
+
   /* Extend the sidebar drag strip across the 10pt top floating gutter. */
   body[data-window-surface="liquid-glass"]:where(:not([data-macos27-style]))[data-macos-gen="26"] .app .sidebar::before {
     inset: -10px -10px auto -10px;
@@ -153,29 +179,47 @@ body[data-window-surface="liquid-glass"] {
     margin: 0;
     padding: calc(52px + var(--safe-top)) 10px 10px;
     border-radius: 0;
-    background: light-dark(rgb(245 245 247 / 0.16), rgb(28 28 30 / 0.22));
     box-shadow:
       inset -0.5px 0 light-dark(rgb(0 0 0 / 0.14), rgb(255 255 255 / 0.14)),
       inset 0 0.5px 0 light-dark(rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.10));
+  }
+
+  body[data-window-surface="liquid-glass"][data-macos-gen="27"][data-native-glass-sidebar] .app .sidebar {
+    background: light-dark(rgb(245 245 247 / 0.16), rgb(28 28 30 / 0.22));
   }
 
   body[data-window-surface="liquid-glass"][data-macos-gen="27"][data-native-glass-sidebar]:not([data-window-inactive]) .app .sidebar {
     background: color-mix(in srgb, var(--mac-blue, var(--mac-system-accent)) 4%, light-dark(rgb(245 245 247 / 0.16), rgb(28 28 30 / 0.22)));
   }
 
-  /* Pre-hide floating navigation chrome while the native bridge is live so
-     HTML fallback buttons never flash 1–2 frames ahead of AppKit attach. */
+  /* Pre-hide fixed navigation chrome while the native bridge is live so HTML
+     fallback buttons never flash ahead of AppKit attach. Use opacity rather
+     than visibility: hidden so Chromium preserves -webkit-app-region: no-drag. */
   body[data-window-surface="liquid-glass"]:is([data-native-glass-sidebar], [data-macos27-style]):not([data-native-glass-fallback-periods]) #periodTabs,
   body[data-window-surface="liquid-glass"]:is([data-native-glass-sidebar], [data-macos27-style]):not([data-native-glass-fallback-calendar]) #customRangeBtn,
   body[data-window-surface="liquid-glass"]:is([data-native-glass-sidebar], [data-macos27-style]):not([data-native-glass-fallback-refresh]) #refreshBtn,
   body[data-window-surface="liquid-glass"]:is([data-native-glass-sidebar], [data-macos27-style]):not([data-native-glass-fallback-device]) #deviceFilter,
   body[data-window-surface="liquid-glass"]:is([data-native-glass-sidebar], [data-macos27-style]):not([data-native-glass-fallback-usage]) .usage-header-bar .page-tabs,
   body[data-window-surface="liquid-glass"]:is([data-native-glass-sidebar], [data-macos27-style]):not([data-native-glass-fallback-filter]) .usage-header-bar .filter-trigger-btn {
-    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
   }
 }
 
-/* Reserve the shared floating chrome layout slots while AppKit owns them. */
+/* Reserve DOM layout slots while AppKit / SwiftUI owns their Liquid Glass views.
+   Keep opacity: 0 instead of visibility: hidden so -webkit-app-region: no-drag
+   cutouts in the titlebar remain intact behind native controls. */
+body[data-window-surface="liquid-glass"][data-native-glass-comparebar] .model-compare-bar,
+body[data-window-surface="liquid-glass"][data-native-glass-periods] #periodTabs,
+body[data-window-surface="liquid-glass"][data-native-glass-usage] .usage-header-bar .page-tabs,
+body[data-window-surface="liquid-glass"][data-native-glass-activity] fluent-radio-group[name="activeDaysWindow"],
+body[data-window-surface="liquid-glass"][data-native-glass-heatmap] fluent-radio-group[name="heatmapMetric"],
+body[data-window-surface="liquid-glass"][data-native-glass-columns] fluent-radio-group[name="modelColumns"],
+body[data-window-surface="liquid-glass"][data-native-glass-sync] fluent-radio-group[name="hubMode"],
+body[data-window-surface="liquid-glass"][data-native-glass-calendar] #customRangeBtn,
+body[data-window-surface="liquid-glass"][data-native-glass-refresh] #refreshBtn,
+body[data-window-surface="liquid-glass"][data-native-glass-filter] :is(.usage-header-bar, .trends-toolbar) .filter-trigger-btn,
+body[data-window-surface="liquid-glass"][data-native-glass-device] #deviceFilter,
 body[data-window-surface="liquid-glass"][data-native-glass-provider] fluent-dropdown[data-limit-provider],
 body[data-window-surface="liquid-glass"][data-native-glass-usagesort] fluent-dropdown[data-usage-list-sort],
 body[data-window-surface="liquid-glass"][data-native-glass-modelsort] fluent-dropdown[data-model-sort-select],
@@ -189,24 +233,14 @@ body[data-window-surface="liquid-glass"][data-native-glass-currency] fluent-drop
 body[data-window-surface="liquid-glass"][data-native-glass-surface] fluent-dropdown[name="windowSurface"],
 body[data-window-surface="liquid-glass"][data-native-glass-motion] fluent-dropdown[name="reduceMotion"],
 body[data-window-surface="liquid-glass"][data-native-glass-channel] fluent-dropdown[name="updateChannel"],
-body[data-window-surface="liquid-glass"][data-native-glass-activity] fluent-radio-group[name="activeDaysWindow"],
-body[data-window-surface="liquid-glass"][data-native-glass-heatmap] fluent-radio-group[name="heatmapMetric"],
-body[data-window-surface="liquid-glass"][data-native-glass-columns] fluent-radio-group[name="modelColumns"],
 body[data-window-surface="liquid-glass"][data-native-glass-compare] fluent-switch[name="modelCompare"],
-body[data-window-surface="liquid-glass"][data-native-glass-sync] fluent-radio-group[name="hubMode"],
 body[data-window-surface="liquid-glass"][data-native-glass-style27] fluent-switch[name="macos27Style"],
 body[data-window-surface="liquid-glass"][data-native-glass-login] fluent-switch[name="startAtLogin"],
 body[data-window-surface="liquid-glass"][data-native-glass-hidden] fluent-switch[name="startHidden"],
 body[data-window-surface="liquid-glass"][data-native-glass-tray] fluent-switch[name="closeToTray"],
-body[data-window-surface="liquid-glass"][data-native-glass-insecure] fluent-switch[name="allowInsecureHubHttp"],
-body[data-window-surface="liquid-glass"][data-native-glass-comparebar] .model-compare-bar,
-body[data-window-surface="liquid-glass"][data-native-glass-periods] #periodTabs,
-body[data-window-surface="liquid-glass"][data-native-glass-usage] .usage-header-bar .page-tabs,
-body[data-window-surface="liquid-glass"][data-native-glass-calendar] #customRangeBtn,
-body[data-window-surface="liquid-glass"][data-native-glass-refresh] #refreshBtn,
-body[data-window-surface="liquid-glass"][data-native-glass-filter] :is(.usage-header-bar, .trends-toolbar) .filter-trigger-btn,
-body[data-window-surface="liquid-glass"][data-native-glass-device] #deviceFilter {
-  visibility: hidden;
+body[data-window-surface="liquid-glass"][data-native-glass-insecure] fluent-switch[name="allowInsecureHubHttp"] {
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* Jiran's macOS 27 layout. The sidebar is a solid reading surface.
@@ -262,7 +296,7 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
       background: var(--mac-sidebar);
       box-shadow: inset -1px 0 var(--line);
     }
-    & :is(.seg, .mode-toggle-group, tm-tablist.page-tabs, .period-tabs, #deviceFilter, #customRangeBtn, #refreshBtn, button.filter-trigger-btn) {
+    & :is(.seg, .mode-toggle-group, tm-tablist.page-tabs, .period-tabs, fluent-dropdown, #deviceFilter, #customRangeBtn, #refreshBtn, button.filter-trigger-btn) {
       background: var(--bg-soft);
       box-shadow: none;
     }

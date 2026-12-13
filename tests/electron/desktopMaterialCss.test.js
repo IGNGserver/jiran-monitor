@@ -114,6 +114,10 @@ test('macOS separates classic Vibrancy (macOS 15) and Liquid Glass (macOS 26/27)
   assert.doesNotMatch(mac, /data-native-glass-/);
   assert.match(mac, /\.app \.sidebar\s*\{[^}]*background:\s*var\(--mac-sidebar\)[^}]*backdrop-filter:\s*none/);
   assert.match(mac, /\.sidebar \.nav-btn\.active\s*\{[^}]*background:\s*var\(--mac-sidebar-selected\)/);
+  assert.match(mac, /\.nav-btn\s*\{[^}]*transition:\s*none/);
+  assert.match(mac, /& fluent-dropdown\s*\{[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;[\s\S]*--spacingVerticalSNudge:\s*0px;[\s\S]*--spacingHorizontalMNudge:\s*0px;/);
+  assert.match(mac, /\.trends-toolbar :is\(\.trends-device-filter,\s*\.trends-filter-group\)\s*\{[^}]*display:\s*grid;[^}]*gap:\s*5px/);
+  assert.match(mac, /fluent-radio\s*\{[^}]*width:\s*100%;[^}]*height:\s*100%;/);
   assert.match(mac, /\.mac-workspace > \.mac-toolbar\s*\{[^}]*grid-row:\s*1;[\s\S]*min-height:\s*52px/);
   assert.match(mac, /\.scope-commandbar\[data-single-device\] \.device-filter\s*\{\s*display:\s*none;\s*\}/);
   assert.match(mac, /\.mac-workspace \.main\s*\{[^}]*grid-row:\s*2[^}]*overflow-y:\s*auto/);
@@ -144,15 +148,28 @@ test('macOS separates classic Vibrancy (macOS 15) and Liquid Glass (macOS 26/27)
   assert.match(liquid, /--mac-control-form:\s*28px/);
   assert.match(liquid, /--mac-card:\s*14px/);
   assert.match(liquid, /--mac-seg-radius:\s*999px/);
+  assert.match(liquid, /--mac-dropdown-radius:\s*999px/);
+  assert.match(liquid, /--mac-selection-fill:\s*color-mix\(in srgb, var\(--mac-blue/);
+  assert.match(liquid, /&\[data-window-inactive\]\s*\{[^}]*--mac-sidebar-selected:/);
+  assert.match(liquid, /& fluent-dropdown\s*\{[^}]*border-radius:\s*var\(--mac-dropdown-radius\)/);
+  assert.match(liquid, /& :is\(\.seg,\s*\.mode-toggle-group,\s*\.period-tabs,\s*tm-tablist\.page-tabs\)/);
   assert.match(liquid, /\[data-window-surface="liquid-glass"\][\s\S]*& \.main\s*\{\s*background:\s*var\(--bg\)/);
   assert.match(liquid, /\[data-window-surface="liquid-glass"\]\[data-native-glass-sidebar\] \.app\s*\{[^}]*background:\s*transparent/);
   assert.match(liquid, /\[data-macos-gen="26"\] \.app \.sidebar\s*\{[^}]*margin:\s*10px;[^}]*border-radius:\s*16px;[\s\S]*0 0 0 40px var\(--bg\)/);
+  assert.match(liquid, /\[data-macos-gen="26"\]\[data-native-glass-sidebar\]:not\(\[data-window-inactive\]\) \.app \.sidebar/);
   assert.match(liquid, /\[data-macos-gen="27"\] \.app \.sidebar\s*\{[^}]*margin:\s*0;[^}]*border-radius:\s*0;/);
+  assert.match(liquid, /\[data-macos-gen="27"\]\[data-native-glass-sidebar\] \.app \.sidebar\s*\{[^}]*background:/);
   assert.match(liquid, /\[data-macos-gen="27"\]\[data-native-glass-sidebar\]:not\(\[data-window-inactive\]\) \.app \.sidebar/);
+  assert.doesNotMatch(liquid.replace(/\/\*[\s\S]*?\*\//g, ''), /visibility:\s*hidden/, 'native slot placeholders must use opacity: 0 so -webkit-app-region: no-drag stays intact');
   for (const slot of ['periods', 'calendar', 'refresh', 'device', 'usage', 'filter']) {
     assert.match(liquid, new RegExp(`data-native-glass-fallback-${slot}`));
   }
-  for (const slot of ['comparebar', 'periods', 'usage', 'calendar', 'refresh', 'filter', 'device', 'compare', 'columns', 'sync', 'motion']) {
+  for (const slot of [
+    'comparebar', 'periods', 'usage', 'activity', 'heatmap', 'columns', 'sync',
+    'calendar', 'refresh', 'filter', 'device', 'provider', 'usagesort', 'modelsort',
+    'trenddevice', 'trendrange', 'trendmetric', 'trendstack', 'language', 'theme',
+    'currency', 'surface', 'motion', 'channel', 'style27', 'compare', 'login', 'hidden', 'tray', 'insecure'
+  ]) {
     assert.match(liquid, new RegExp(`data-native-glass-${slot}`));
   }
 });
@@ -190,7 +207,7 @@ test('Mac tabs use measured tracks and sidebar links have a full-width text sele
   assert.match(mac, /\.nav-group-label, & \.nav-btn \.nav-ico\s*\{[^}]*display:\s*none/);
 });
 
-test('macOS toolbar limits floating AppKit views to Liquid Glass chrome, coalesces reports, and isolates Vibrancy', () => {
+test('macOS toolbar mounts all Liquid Glass slots with scroll handoff, isolates Vibrancy, and omits sidebar/page-switch animations', () => {
   const renderer = path.join(__dirname, '../../src/electron/renderer');
   const toolbar = fs.readFileSync(path.join(renderer, 'macosToolbar.js'), 'utf8');
   const panels = fs.readFileSync(path.join(renderer, 'macosPanels.js'), 'utf8');
@@ -199,18 +216,24 @@ test('macOS toolbar limits floating AppKit views to Liquid Glass chrome, coalesc
   assert.match(toolbar, /if \(!visible\(control, slot === 'compare'\)\) continue/);
   assert.match(toolbar, /bounds.top >= readingTop/);
   assert.match(toolbar, /if \(visible\(field\)\) addPopup/);
-  assert.doesNotMatch(motion, /installSegmentedSpring/);
+  const fluent = fs.readFileSync(path.join(__dirname, '../../src/shared-ui/core/fluent.js'), 'utf8');
+  for (const group of ['switches', 'choices', 'popups']) {
+    assert.match(toolbar, new RegExp(`\\.\\.\\.Object\\.keys\\(${group}\\)`));
+  }
+  assert.match(toolbar, /\.trends-toolbar \[data-analysis-toggle\]/);
   assert.match(toolbar, /toolbar\.className = 'mac-toolbar'/);
   assert.match(toolbar, /data-single-device/);
   assert.match(toolbar, /function scheduleReport\(/);
   assert.match(toolbar, /requestAnimationFrame\(\(\) => flushReport\(false\)\)/);
+  assert.match(toolbar, /addEventListener\('scrollend'/);
   assert.match(toolbar, /export function installMacSidebarFooter\(/);
   assert.doesNotMatch(toolbar, /:focus-visible\)/, 'keyboard focus must not tear down native floating chrome');
   assert.match(motion, /prefers-reduced-motion: reduce/);
-  assert.doesNotMatch(motion, /translateY|pseudoElement/);
-  assert.match(motion, /settings-section-change/);
+  assert.match(motion, /pseudoElement:\s*'::before'/);
   assert.match(motion, /windowSurface === 'vibrancy'/);
   assert.match(panels, /\{ nativeOverlays = true \}/);
+  assert.doesNotMatch(motion, /primaryNav|installSidebarSpring|translateY/, 'macOS sidebar and page switches must not play non-native spring or slide animations');
+  assert.match(fluent, /dataset\?\.design === 'macos'/, 'shared Fluent view enter animation must stay disabled on macOS');
   assert.match(boot, /urlParams\.get\('macosGen'\)/);
   assert.match(boot, /const nativeOverlays = surface === 'liquid-glass' \|\| \(surface === 'vibrancy' && !macosGen\)/);
   assert.match(boot, /installMacPanels\(bridge, \{ nativeOverlays \}\)/);
@@ -218,6 +241,7 @@ test('macOS toolbar limits floating AppKit views to Liquid Glass chrome, coalesc
   assert.match(boot, /installMacSidebarFooter\(\)/);
   assert.match(boot, /if \(surface === 'liquid-glass'\)\s*\{[\s\S]*observeLiquidGlassSidebar\(installGlassToolbar\)/);
   assert.match(boot, /installMacMotion\(\)/);
+  assert.match(boot, /window\.addEventListener\('focus',\s*\(\) => reportLayout\(true\)\)/);
 });
 
 test('Original loads only the shared UI and desktop shell and has no transparent theme', () => {

@@ -112,7 +112,19 @@ export function installMacSidebarFooter() {
   updateDisclosure();
 }
 
-const switches = { style27: 'macos27Style', compare: 'modelCompare', login: 'startAtLogin', hidden: 'startHidden', tray: 'closeToTray', insecure: 'allowInsecureHubHttp' };
+// Mount official macOS Liquid Glass AppKit/SwiftUI controls across both fixed
+// toolbar chrome and in-page tabs, dropdowns, switches, and filter buttons
+// (strictly isolated from Classic Vibrancy). While .main actively scrolls,
+// scrolling in-content slots hand off seamlessly to the pixel-aligned Liquid
+// Glass DOM fallback at 120Hz and re-attach as soon as scrolling settles.
+const switches = {
+  style27: 'macos27Style',
+  compare: 'modelCompare',
+  login: 'startAtLogin',
+  hidden: 'startHidden',
+  tray: 'closeToTray',
+  insecure: 'allowInsecureHubHttp'
+};
 const choices = {
   columns: 'fluent-radio-group[name="modelColumns"]',
   periods: '#periodTabs',
@@ -135,7 +147,11 @@ const popups = {
   motion: '[name="reduceMotion"]',
   channel: '[name="updateChannel"]'
 };
-const slots = ['comparebar', 'usage', 'device', 'calendar', 'filter', 'refresh', ...Object.keys(switches), ...Object.keys(choices), ...Object.keys(popups)];
+const prehideSlots = new Set(['periods', 'calendar', 'refresh', 'device', 'usage', 'filter']);
+const slots = [
+  'comparebar', 'usage', 'device', 'calendar', 'filter', 'refresh',
+  ...Object.keys(switches), ...Object.keys(choices), ...Object.keys(popups)
+];
 
 export function installGlassToolbar(bridge, controlsAvailable) {
   const body = document.body;
@@ -155,6 +171,9 @@ export function installGlassToolbar(bridge, controlsAvailable) {
   let lastRequest = '{}';
   let observedHeader;
   let pendingFrame = 0;
+  let lastScrollTop = main.scrollTop;
+  let scrolling = false;
+  let scrollIdleTimer = 0;
 
   function deviceSlotVisible() {
     if (!device || !periods || periods.classList.contains('hidden')) return false;
@@ -192,23 +211,25 @@ export function installGlassToolbar(bridge, controlsAvailable) {
       if (button && !button.disabled) button.click();
     } else if (Object.hasOwn(switches, slot)) {
       const control = toggle(slot);
-      if (control && !control.disabled && control.checked !== value) control.click();
+      if (control && !control.disabled && Boolean(control.checked) !== value) control.click();
       scheduleReport();
     } else if (Object.hasOwn(choices, slot)) {
       const group = groupFor(slot);
-      const radio = group && [...group.querySelectorAll('fluent-radio')].find(item => item.value === value);
+      const radio = group && [...group.querySelectorAll('fluent-radio')]
+        .find(item => (item.value || item.getAttribute('value')) === value);
       if (radio && !radio.disabled && !group.disabled) {
         if (slot === 'periods' && value === 'custom') calendar.click();
-        else if (group.value !== value) radio.click();
+        else if ((group.value || group.getAttribute('value')) !== value) radio.click();
       }
       scheduleReport();
     } else if (slot === 'usage') {
       const tabs = usageBar()?.querySelectorAll('[data-usage-tab]') || [];
       Array.from(tabs).find(item => item.dataset.usageTab === value)?.click();
+      scheduleReport();
     } else if (slot === 'device' || Object.hasOwn(popups, slot)) {
       const field = popup(slot);
       if (!field || field.disabled || field.closest('[hidden], .hidden, [inert]')) return;
-      const index = field.enabledOptions.findIndex(option => option.value === value);
+      const index = field.enabledOptions.findIndex(option => (option.value || option.getAttribute('value')) === value);
       if (index >= 0 && field.value !== value) field.selectOption(index, true);
       scheduleReport();
     } else if (slot === 'calendar') {
@@ -232,30 +253,42 @@ export function installGlassToolbar(bridge, controlsAvailable) {
       .map(node => node.getBoundingClientRect());
     const preference = document.documentElement.dataset.motion;
     const interactive = preference === 'full' || (preference !== 'reduce' && !motion.matches);
+
     function add(slot, element, details) {
       if (!element || !details.label) return;
       const { x, y, width, height } = element.getBoundingClientRect();
       // In compact windows the entire toolbar scrolls, and a wide,
       // horizontally scrollable group must stay in the renderer.
-      if (compact && (y < Math.max(0, viewport.top) || y + height > Math.min(viewport.bottom, innerHeight)
+      if (compact && (scrolling || y < Math.max(0, viewport.top) || y + height > Math.min(viewport.bottom, innerHeight)
         || x < viewport.left || x + width > viewport.right || element.closest('[inert]'))) return;
       if (covers.some(r => r.left < x + width && r.right > x && r.top < y + height && r.bottom > y)) return;
-      // A pop-up button truncates its title within its bezel. Its listbox
-      // intrinsic width is unrelated to the space available for the button.
+      // A native pop-up truncates its selection even if the listbox is wider.
       const fits = element.matches('fluent-dropdown') || element.scrollWidth <= element.clientWidth + 1;
       if (height > 0 && height <= (slot === 'comparebar' ? 64 : 46) && width > 0 && fits) {
         next[slot] = { x, y, width, height, ...details };
       }
     }
+
     function addPopup(slot, field) {
       const options = [...field.querySelectorAll('fluent-option')];
       // Preserve disabled items, complex lists and custom inputs in the
       // existing menu path rather than presenting an incomplete menu.
       if (field.multiple || field.isCombobox || options.some(option => option.hidden || option.disabled)) return;
+      const items = options.map(option => ({
+        value: option.value || option.getAttribute('value') || '',
+        title: option.textContent.trim()
+      }));
+      const selectedOption = options.find(option => option.selected || option.hasAttribute('selected'));
+      const selected = field.value
+        || selectedOption?.value
+        || selectedOption?.getAttribute('value')
+        || items[0]?.value
+        || '';
+      if (!items.length || !selected) return;
       add(slot, field, {
         label: field.getAttribute('aria-label') || field.closest('label')?.querySelector('span')?.textContent.trim(),
-        items: options.map(option => ({ value: option.value, title: option.textContent.trim() })),
-        selected: field.value
+        items,
+        selected
       });
     }
 
@@ -273,27 +306,40 @@ export function installGlassToolbar(bridge, controlsAvailable) {
         add('calendar', calendar, { label: calendar.getAttribute('aria-label'), interactive });
       }
     }
+
     // Never float a scrolling control over the fixed header, a clipped
-    // settings section or an open dialog. The DOM keeps its layout slot.
+    // settings section, or while .main is actively scrolling.
     const bar = usageBar();
     const readingTop = Math.max(viewport.top, bar?.getBoundingClientRect().bottom ?? viewport.top);
     function visible(control, includeDisabled = false) {
-      if (!control || (!includeDisabled && control.disabled) || control.closest('[inert], [hidden], .hidden') || control.matches(':focus-within')) return false;
+      if (scrolling) return false;
+      if (!control || (!includeDisabled && control.disabled) || control.closest('[inert], [hidden], .hidden')
+        || control.matches(':focus-within')) return false;
       const bounds = control.getBoundingClientRect();
       return bounds.height > 0 && bounds.top >= readingTop && bounds.bottom <= Math.min(innerHeight, viewport.bottom)
         && bounds.left >= viewport.left && bounds.right <= viewport.right;
     }
+
     for (const slot of Object.keys(popups)) {
       const field = popup(slot);
       if (visible(field)) addPopup(slot, field);
     }
+
     for (const slot of Object.keys(switches)) {
       const control = toggle(slot);
       if (!visible(control, slot === 'compare')) continue;
       const label = document.getElementById(control.getAttribute('aria-labelledby'));
-      add(slot, control, { label: label?.textContent.trim(), checked: control.checked, interactive,
-        ...(slot === 'compare' ? { disabled: Boolean(control.disabled) } : {}) });
+      const checked = typeof control.checked === 'boolean'
+        ? control.checked
+        : control.hasAttribute('checked');
+      add(slot, control, {
+        label: label?.textContent.trim(),
+        checked,
+        interactive,
+        ...(slot === 'compare' ? { disabled: Boolean(control.disabled) } : {})
+      });
     }
+
     const comparison = content.querySelector('.model-compare-bar');
     if (!compact && visible(comparison)) {
       const chips = [...comparison.querySelectorAll('[data-compare-model]')];
@@ -302,31 +348,37 @@ export function installGlassToolbar(bridge, controlsAvailable) {
         models: chips.map(chip => chip.dataset.compareModel),
         remove: chips[0]?.title || '',
         clear: comparison.querySelector('[data-clear-compare]')?.textContent.trim() || '',
-        start: comparison.querySelector('[data-open-compare-drawer]').textContent.trim(), interactive
+        start: comparison.querySelector('[data-open-compare-drawer]').textContent.trim(),
+        interactive
       });
     }
+
     for (const slot of Object.keys(choices)) {
       const control = groupFor(slot);
-      if (!control) continue;
       if (control === periods ? periods.classList.contains('hidden') : !visible(control)) continue;
       // A just-rendered Fluent group already has its value attribute before
       // the element upgrades. Don't drop the native tab during that interval.
       const items = [...control.querySelectorAll('fluent-radio')].map(item => ({
-        value: item.value || item.getAttribute('value'), title: item.closest('label').textContent.trim()
+        value: item.value || item.getAttribute('value'),
+        title: item.closest('label').textContent.trim()
       }));
       const selected = control.value || control.getAttribute('value');
-      if (!items.length || !selected) continue;
-      add(slot, control, { label: control.getAttribute('aria-label'), items, selected, interactive });
+      if (items.length && selected) {
+        add(slot, control, { label: control.getAttribute('aria-label'), items, selected, interactive });
+      }
     }
+
     const group = bar?.querySelector('.page-tabs');
     if (group) {
       const tabs = [...group.querySelectorAll('[data-usage-tab]')];
       add('usage', group, {
         items: tabs.map(tab => ({ value: tab.dataset.usageTab, title: tab.textContent.trim() })),
         selected: tabs.find(tab => tab.classList.contains('active'))?.dataset.usageTab,
-        label: group.getAttribute('aria-label'), interactive
+        label: group.getAttribute('aria-label'),
+        interactive
       });
     }
+
     const filter = filterButton();
     if (filter && (bar || visible(filter))) {
       add('filter', filter, { label: filter.textContent.trim(), active: filter.hasAttribute('data-active'), interactive });
@@ -341,7 +393,6 @@ export function installGlassToolbar(bridge, controlsAvailable) {
     if (slot === 'calendar') return Boolean(calendar && !calendar.classList.contains('hidden') && !periods.classList.contains('hidden'));
     if (slot === 'usage') return Boolean(usageBar()?.querySelector('.page-tabs'));
     if (slot === 'filter') return Boolean(usageBar()?.querySelector('[data-analysis-toggle]'));
-    if (slot === 'comparebar') return Boolean(content.querySelector('.model-compare-bar'));
     return false;
   }
 
@@ -360,12 +411,10 @@ export function installGlassToolbar(bridge, controlsAvailable) {
     for (const slot of slots) {
       if (!next[slot]) {
         body.removeAttribute('data-native-glass-' + slot);
-        // When the DOM slot exists but is temporarily ineligible for AppKit
-        // (e.g. modal open, covered by popover, overflow), reveal the HTML
-        // fallback immediately; when the view doesn't mount the slot at all,
-        // clear the fallback flag so returning to the view stays flicker-free.
-        body.toggleAttribute('data-native-glass-fallback-' + slot, slotPresent(slot));
-      } else {
+        if (prehideSlots.has(slot)) {
+          body.toggleAttribute('data-native-glass-fallback-' + slot, slotPresent(slot));
+        }
+      } else if (prehideSlots.has(slot)) {
         body.removeAttribute('data-native-glass-fallback-' + slot);
       }
     }
@@ -374,7 +423,9 @@ export function installGlassToolbar(bridge, controlsAvailable) {
       for (const slot of slots) {
         const isAttached = attached.includes(slot);
         body.toggleAttribute('data-native-glass-' + slot, isAttached);
-        body.toggleAttribute('data-native-glass-fallback-' + slot, slotPresent(slot) && !isAttached);
+        if (prehideSlots.has(slot)) {
+          body.toggleAttribute('data-native-glass-fallback-' + slot, slotPresent(slot) && !isAttached);
+        }
       }
     });
   }
@@ -403,13 +454,44 @@ export function installGlassToolbar(bridge, controlsAvailable) {
   if (calendar) observer.observe(calendar, { attributes: true, attributeFilter: ['class', 'aria-label'] });
   if (scope) observer.observe(scope, { attributes: true, attributeFilter: ['data-single-device', 'class'] });
   sizes.observe(content);
-  observer.observe(content, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'checked', 'disabled', 'selected'] });
+  observer.observe(content, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['hidden', 'checked', 'disabled', 'selected', 'value', 'data-active']
+  });
   content.addEventListener('change', () => scheduleReport());
   observer.observe(body, { attributes: true, attributeFilter: ['data-native-glass-sidebar', 'data-macos27-style'] });
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion'] });
-  main.addEventListener('scroll', () => scheduleReport(), { passive: true });
+  main.addEventListener('scroll', () => {
+    if (Math.abs(main.scrollTop - lastScrollTop) < 1 && !scrolling) return;
+    lastScrollTop = main.scrollTop;
+    const hasScrollingControls = !main.closest('.mac-workspace')
+      || Boolean(content.querySelector('fluent-switch, fluent-radio-group, fluent-dropdown, .trends-toolbar [data-analysis-toggle], .model-compare-bar'));
+    if (!hasScrollingControls) return;
+    if (!scrolling) {
+      scrolling = true;
+      scheduleReport();
+    }
+    clearTimeout(scrollIdleTimer);
+    scrollIdleTimer = setTimeout(() => {
+      scrolling = false;
+      scheduleReport();
+    }, 120);
+  }, { passive: true });
+  main.addEventListener('scrollend', () => {
+    clearTimeout(scrollIdleTimer);
+    if (scrolling) {
+      scrolling = false;
+      scheduleReport();
+    }
+  }, { passive: true });
   for (const type of ['focusin', 'focusout']) {
-    content.addEventListener(type, () => scheduleReport());
+    document.addEventListener(type, event => {
+      if (event.target.closest?.('.model-compare-bar, .trends-toolbar [data-analysis-toggle], fluent-switch, fluent-radio-group:not(#periodTabs), fluent-dropdown:not(#deviceFilter)')) {
+        scheduleReport();
+      }
+    });
   }
   window.addEventListener('resize', () => scheduleReport());
   document.addEventListener('toggle', () => scheduleReport(), true);
