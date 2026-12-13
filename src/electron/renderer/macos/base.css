@@ -7,12 +7,14 @@ body[data-design="macos"] {
   --mac-gutter: clamp(20px, 2.2vw, 32px);
   --mac-gap: 16px;
   --mac-system-accent: var(--system-accent, #007aff);
-  --mac-navigation-tint: light-dark(color-mix(in srgb, var(--mac-system-accent) 82%, black), color-mix(in srgb, var(--mac-system-accent) 68%, white));
+  --mac-reading-width: 1560px;
+  /* Maintain readable selection text across custom system accents. */
+  --mac-selection-fill: color-mix(in srgb, var(--mac-system-accent) 90%, black);
   --mac-card: 12px;
   --mac-card-hero: 14px;
   --mac-inset: 8px;
-  /* Toolbar chrome maps to NSControlSizeLarge (30pt); form controls to Regular (26pt). */
-  --mac-control: 30px;
+  /* Reserve the same measured slot for each native tab group. */
+  --mac-control: 38px;
   --mac-control-form: 26px;
   --mac-group: light-dark(rgb(120 120 128 / 0.06), rgb(242 242 255 / 0.06));
   --mac-sidebar: light-dark(#ececed, #222224);
@@ -38,7 +40,7 @@ body[data-design="macos"] {
   --mac-sidebar-selected: light-dark(rgb(0 0 0 / 0.08), rgb(255 255 255 / 0.14));
   --mac-sidebar-hover: light-dark(rgb(0 0 0 / 0.045), rgb(255 255 255 / 0.06));
   --mac-lift: 0 1px 2.5px rgb(0 0 0 / 0.1), 0 0 0 0.5px rgb(0 0 0 / 0.05);
-  --mac-focus: color-mix(in srgb, var(--mac-system-accent) 55%, transparent);
+  --mac-focus: light-dark(color-mix(in srgb, var(--mac-system-accent) 55%, black), color-mix(in srgb, var(--mac-system-accent) 60%, white));
   --borderRadiusMedium: 8px;
   --borderRadiusLarge: 12px;
   --borderRadiusXLarge: 14px;
@@ -89,24 +91,15 @@ body[data-design="macos"] {
   }
   & .nav { gap: 12px; padding: 2px 0; }
   & .nav-group { display: flex; flex-direction: column; gap: 2px; }
-  & .nav-group-label {
-    display: block;
-    padding: 0 10px 4px;
-    font-size: 11px;
-    line-height: 14px;
-    font-weight: 600;
-    letter-spacing: 0;
-    text-transform: none;
-    color: var(--muted);
-    opacity: 0.85;
-  }
+  & .nav-group-label, & .nav-btn .nav-ico { display: none; }
+  & .nav-btn:focus-visible { outline: 2px solid var(--mac-focus); outline-offset: -3px; }
+  & .nav-btn.active:focus-visible { outline-color: currentColor; }
   & .nav-btn {
     position: relative;
     z-index: 0;
     isolation: isolate;
     padding: 4px 10px;
-    min-height: 28px;
-    gap: 8px;
+    min-height: 32px;
     border-radius: 8px;
     font-size: 13px;
     line-height: 18px;
@@ -114,22 +107,11 @@ body[data-design="macos"] {
     color: var(--text);
     background: transparent;
   }
-  & .nav-btn .nav-ico {
-    display: inline-grid;
-    place-items: center;
-    flex: 0 0 16px;
-    width: 16px;
-    height: 16px;
-    opacity: 1;
-    color: var(--mac-navigation-tint);
-    transition: color 140ms ease-out;
-  }
-  & .nav-btn .nav-ico .ui-icon {
-    width: 16px;
-    height: 16px;
-    stroke-width: 1.65;
-  }
   & .nav-btn:hover:not(.active) { background: var(--mac-sidebar-hover); }
+  &:not([data-window-inactive]) .sidebar .nav-btn.active {
+    --mac-sidebar-selected: var(--mac-selection-fill);
+    color: contrast-color(var(--mac-selection-fill));
+  }
   & .nav-btn.active {
     color: var(--text);
     background: transparent;
@@ -137,11 +119,12 @@ body[data-design="macos"] {
     box-shadow: none;
   }
   /* Paint the active pill in ::before so macosMotion.js can spring-glide the
-     capsule without shifting label or icon pixels. */
+     capsule without shifting the text. */
   & .sidebar .nav-btn.active::before {
     content: "";
     position: absolute;
     inset: 0;
+    width: auto;
     z-index: -1;
     border-radius: inherit;
     background: var(--mac-sidebar-selected);
@@ -154,7 +137,6 @@ body[data-design="macos"] {
     box-shadow: none;
   }
   &[data-window-inactive] {
-    --mac-navigation-tint: var(--muted);
     --accent-soft: var(--mac-track);
     --mac-sidebar-selected: light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.08));
   }
@@ -226,7 +208,7 @@ body[data-design="macos"] {
   @media (height < 760px) {
     & .app .sidebar { gap: 8px; }
     & .nav { gap: 8px; }
-    & .nav-btn { min-height: 26px; }
+    & .nav-btn { min-height: 30px; }
   }
 
   /* macOS splits chrome and the reading area at the window level. */
@@ -240,7 +222,7 @@ body[data-design="macos"] {
     background: var(--bg);
   }
   & .mac-workspace > :is(.topbar, .scope-commandbar) {
-    width: min(calc(100% - 2 * var(--mac-gutter)), 1560px);
+    width: min(calc(100% - 2 * var(--mac-gutter)), var(--mac-reading-width));
     margin: 0 auto;
     background: transparent;
     border: none;
@@ -286,7 +268,7 @@ body[data-design="macos"] {
     font-size: 12px;
   }
   & .mac-workspace #deviceFilter {
-    width: clamp(156px, 15vw, 204px);
+    width: clamp(164px, 15vw, 204px);
     height: var(--mac-control);
     min-height: var(--mac-control);
   }
@@ -304,7 +286,12 @@ body[data-design="macos"] {
     overflow-y: auto;
     overflow-anchor: none;
   }
-  & .mac-workspace .main:has(.usage-header-bar) { scroll-padding-top: 52px; }
+  & .mac-workspace .main { scroll-padding-top: 20px; }
+  & .mac-workspace .main:has(.usage-header-bar) { scroll-padding-top: 62px; }
+  & .mac-workspace .main > :is(.hero, .content) {
+    width: 100%;
+    max-width: var(--mac-reading-width);
+  }
   & .content { gap: var(--mac-gap); }
 
   /* Keep the Usage header bar transparent so cards scroll underneath the
@@ -487,7 +474,7 @@ body[data-design="macos"] {
   & .model-source-list { container-type: inline-size; }
   & .model-source-row { font-variant-numeric: tabular-nums; }
   & .model-source-row > span:first-child,
-  & .home-interactive-row[data-jump-device] .row-name,
+  & .home-interactive-row:is([data-jump-device], [data-select-model]) .row-name,
   & .tool-select-row .row-name,
   & .device-row-select .row-name {
     white-space: normal;
@@ -743,9 +730,7 @@ body[data-design="macos"] {
   & .row-action-popover { transform-origin: right top; }
   & .row-action-menu.open-up .row-action-popover { transform-origin: right bottom; }
 
-  /* In-card segmented controls stay in the DOM at 120Hz with a spring-gliding
-     ::before pill; toolbar tabs (.period-tabs / .page-tabs) serve as both layout
-     measurement slots and clean fallback when native glass is unavailable. */
+  /* Each track reserves its native slot and remains usable when clipped. */
   & :is(.seg, .mode-toggle-group, tm-tablist.page-tabs, .period-tabs) {
     gap: 2px;
     padding: 2px;
@@ -753,7 +738,7 @@ body[data-design="macos"] {
     background: var(--mac-track);
     width: fit-content;
     max-width: 100%;
-    min-height: 28px;
+    min-height: var(--mac-control);
   }
   & :is(:is(.seg, .period-tabs) .choice-option, fluent-radio-group .mode-toggle, .page-tabs fluent-tab) {
     position: relative;
@@ -910,18 +895,18 @@ body[data-design="macos"] {
   & .model-toolbar-actions .mode-toggle-group { flex-wrap: nowrap; }
   & .model-toolbar-actions .mode-toggle { flex: 1 0 auto; white-space: nowrap; }
   & .model-compare-toggle fluent-switch {
-    width: 38px;
-    height: 22px;
+    width: 54px;
+    height: 24px;
     padding: 2px;
     box-shadow: none;
   }
   & .model-compare-toggle fluent-switch::part(checked-indicator) {
-    width: 18px;
-    height: 18px;
+    width: 32px;
+    height: 20px;
     background: #ffffff;
     box-shadow: 0 1px 2.5px rgb(0 0 0 / 0.22), 0 0 0 0.5px rgb(0 0 0 / 0.04);
   }
-  & .model-compare-toggle fluent-switch:state(checked)::part(checked-indicator) { margin-inline-start: calc(100% - 18px); }
+  & .model-compare-toggle fluent-switch:state(checked)::part(checked-indicator) { margin-inline-start: calc(100% - 32px); }
 
   /* The sticky slot keeps its space at the end of the table even when
      AppKit is drawing the controls. Keep the renderer usable on its own. */
@@ -979,7 +964,7 @@ body[data-design="macos"] {
     background: var(--bg-elevated);
     box-shadow: var(--mac-glint), 0 6px 20px rgb(0 0 0 / 0.12);
   }
-  & .model-compare-bar-items { flex: 1 1 auto; }
+  & .model-compare-bar-items { flex: 1 1 auto; min-width: 0; }
   & .model-compare-bar-items > span { color: var(--text); font-size: 13px; white-space: nowrap; }
   & .model-compare-bar .analysis-chip {
     min-width: 0;
@@ -996,9 +981,9 @@ body[data-design="macos"] {
     outline: 2px solid var(--mac-focus);
     outline-offset: 2px;
   }
-  & .main:has(.model-compare-bar) { scroll-padding-bottom: 84px; }
+  & .main:has(.model-compare-bar) { scroll-padding-bottom: 100px; }
   & .model-workspace-table tbody tr.is-compared { background: var(--accent-soft); }
-  @media (width > 860px) {
+  @media (width >= 560px) {
     & .model-compare-bar, & .model-compare-bar-items { flex-wrap: nowrap; }
   }
   @media (width <= 860px) {
@@ -1007,15 +992,18 @@ body[data-design="macos"] {
       padding: 12px;
     }
     & .model-compare-bar-items {
-      flex-basis: 100%;
       flex-wrap: nowrap;
       overflow-x: auto;
       padding: 4px;
+      scroll-padding-inline: 4px;
       scrollbar-width: thin;
     }
     & .model-compare-bar .analysis-chip { flex-shrink: 0; }
-    & .main:has(.model-compare-bar) { scroll-padding-bottom: 142px; }
     & .model-compare-bar-actions { margin-inline-start: auto; }
+  }
+  @media (width < 560px) {
+    & .model-compare-bar-items { flex-basis: 100%; }
+    & .main:has(.model-compare-bar) { scroll-padding-bottom: 142px; }
   }
   @media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
     & .model-compare-bar {
@@ -1034,7 +1022,9 @@ body[data-design="macos"] {
       box-shadow: var(--mac-glint), 0 1px 2px #0000000d;
     }
     & .model-workspace-table input[data-compare-model]:checked {
-      background: var(--mac-system-accent);
+      background: var(--mac-selection-fill);
+      color: white;
+      color: contrast-color(var(--mac-selection-fill));
       border-color: transparent;
     }
     & .model-workspace-table input[data-compare-model]:checked::after {
@@ -1043,7 +1033,7 @@ body[data-design="macos"] {
       width: 5px;
       height: 10px;
       margin: 2px auto 0;
-      border: solid white;
+      border: solid currentColor;
       border-width: 0 2px 2px 0;
       transform: rotate(45deg);
     }
@@ -1288,6 +1278,10 @@ html[data-motion="reduce"] body[data-design="macos"] fluent-switch::part(checked
     --line: var(--muted);
     --mac-divider: var(--muted);
     --mac-focus: Highlight;
+    &:not([data-window-inactive]) .sidebar .nav-btn.active {
+      --mac-sidebar-selected: Highlight;
+      color: HighlightText;
+    }
     --mac-lift: none;
     --mac-track: var(--bg-soft);
   }
@@ -1404,6 +1398,8 @@ body[data-design="macos"] {
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
   body[data-design="macos"] {
     --mac-glint: none;
+    & .mobile-bottom-nav { backdrop-filter: none; background: var(--bg-elevated); }
+    & .mac-workspace .usage-header-bar { background: var(--bg); }
     & .mac-workspace::after, & .mac-workspace .usage-header-bar::after { display: none; }
     & .mac-workspace[data-scrolled] .usage-header-bar,
     & .mac-workspace[data-scrolled]:not(:has(.usage-header-bar)) .main { box-shadow: 0 -1px 0 var(--line); }
@@ -1442,12 +1438,34 @@ body[data-design="macos"] #rangePopover[data-native-loading] .range-progress {
   color: var(--muted);
 }
 
-/* Reserve the shared floating chrome layout slots while AppKit owns them. */
+/* Reserve the shared layout slots while AppKit owns their controls. */
+body[data-native-glass-provider] fluent-dropdown[data-limit-provider],
+body[data-native-glass-usagesort] fluent-dropdown[data-usage-list-sort],
+body[data-native-glass-modelsort] fluent-dropdown[data-model-sort-select],
+body[data-native-glass-trenddevice] fluent-dropdown[data-trends-device],
+body[data-native-glass-trendrange] fluent-dropdown[data-trends-setting="trendsRange"],
+body[data-native-glass-trendmetric] fluent-dropdown[data-trends-setting="trendsMetric"],
+body[data-native-glass-trendstack] fluent-dropdown[data-trends-setting="trendsStack"],
+body[data-native-glass-language] fluent-dropdown[name="language"],
+body[data-native-glass-theme] fluent-dropdown[name="theme"],
+body[data-native-glass-currency] fluent-dropdown[name="currency"],
+body[data-native-glass-surface] fluent-dropdown[name="windowSurface"],
+body[data-native-glass-motion] fluent-dropdown[name="reduceMotion"],
+body[data-native-glass-channel] fluent-dropdown[name="updateChannel"],
+body[data-native-glass-activity] fluent-radio-group[name="activeDaysWindow"],
+body[data-native-glass-heatmap] fluent-radio-group[name="heatmapMetric"],
+body[data-native-glass-columns] fluent-radio-group[name="modelColumns"],
 body[data-native-glass-comparebar] .model-compare-bar,
+body[data-native-glass-compare] fluent-switch[name="modelCompare"],
+body[data-native-glass-sync] fluent-radio-group[name="hubMode"],
+body[data-native-glass-login] fluent-switch[name="startAtLogin"],
+body[data-native-glass-hidden] fluent-switch[name="startHidden"],
+body[data-native-glass-tray] fluent-switch[name="closeToTray"],
+body[data-native-glass-insecure] fluent-switch[name="allowInsecureHubHttp"],
 body[data-native-glass-periods] #periodTabs,
 body[data-native-glass-usage] .usage-header-bar .page-tabs,
 body[data-native-glass-calendar] #customRangeBtn,
-body[data-native-glass-filter] .usage-header-bar .filter-trigger-btn,
+body[data-native-glass-filter] :is(.usage-header-bar, .trends-toolbar) .filter-trigger-btn,
 body[data-native-glass-device] #deviceFilter {
   visibility: hidden;
 }

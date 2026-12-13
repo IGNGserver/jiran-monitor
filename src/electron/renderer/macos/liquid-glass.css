@@ -31,7 +31,7 @@ body[data-window-surface="liquid-glass"] .main {
     border-radius: 10px;
   }
 
-  /* macOS 27 (Golden Gate): edge-to-edge glass sidebar with subtle active tint. */
+  /* macOS 27 (Golden Gate): edge-to-edge Settings sidebar with window-owned corners. */
   body[data-window-surface="liquid-glass"][data-macos-gen="27"] .app .sidebar {
     margin: 0;
     padding: calc(52px + var(--safe-top)) 10px 10px;
@@ -39,8 +39,8 @@ body[data-window-surface="liquid-glass"] .main {
     box-shadow: inset -0.5px 0 var(--mac-separator);
   }
 
-  body[data-window-surface="liquid-glass"][data-macos-gen="27"][data-native-glass-sidebar]:not([data-window-inactive]) .app .sidebar {
-    background: color-mix(in srgb, var(--mac-system-accent) 4%, transparent);
+  body[data-window-surface="liquid-glass"][data-macos-gen="27"][data-native-glass-sidebar] .app .sidebar {
+    background: var(--mac-sidebar);
   }
 
   /* Pre-hide floating navigation chrome while the native bridge is live so

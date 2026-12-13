@@ -94,7 +94,7 @@ test('macOS keeps a solid canvas, vibrancy sidebar, and dual-gen Liquid Glass si
   assert.match(liquid, /\[data-window-surface="liquid-glass"\]\[data-native-glass-sidebar\] \.app\s*\{[^}]*background:\s*transparent/);
   assert.match(liquid, /\[data-macos-gen="26"\] \.app \.sidebar\s*\{[^}]*margin:\s*10px 0 10px 10px;[^}]*border-radius:\s*16px;[^}]*corner-shape:\s*squircle/);
   assert.match(liquid, /\[data-macos-gen="27"\] \.app \.sidebar\s*\{[^}]*margin:\s*0;[^}]*border-radius:\s*0;/);
-  assert.match(liquid, /\[data-macos-gen="27"\]\[data-native-glass-sidebar\]:not\(\[data-window-inactive\]\) \.app \.sidebar/);
+  assert.match(liquid, /\[data-macos-gen="27"\]\[data-native-glass-sidebar\] \.app \.sidebar\s*\{[^}]*background:\s*var\(--mac-sidebar\)/);
   assert.match(liquid, /data-native-glass-fallback-periods/);
   assert.match(liquid, /data-native-glass-fallback-usage/);
   assert.match(mac, /\.mac-workspace > \.scope-commandbar\s*\{[^}]*grid-row:\s*2/);
@@ -109,7 +109,7 @@ test('compact Mac windows keep the overview totals and toolbar above long conten
   }
 });
 
-test('Mac toolbar tabs use Large control height while in-card tracks stay in DOM and never open tool canvas', () => {
+test('Mac tabs share a measured slot and sidebar links have a full-width text selection', () => {
   const mac = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/macos/base.css'), 'utf8');
   assert.doesNotMatch(mac, /data-native-glass-tools|--tool-material-/);
   const toolbarTracks = mac.match(/\.mac-workspace :is\(([^)]*\.period-tabs[^)]*)\)\s*\{([^}]*)\}/);
@@ -119,16 +119,21 @@ test('Mac toolbar tabs use Large control height while in-card tracks stay in DOM
   const segmentedTracks = mac.match(/& :is\(([^)]*\.seg[^)]*\.mode-toggle-group[^)]*)\)\s*\{([^}]*)\}/);
   assert.ok(segmentedTracks, 'in-card segmented tracks share one capsule track definition');
   assert.match(mac, /\.sidebar \.nav-btn\.active::before\s*\{/);
-  assert.match(mac, /\.nav-btn \.nav-ico\s*\{[^}]*width:\s*16px/);
-  assert.match(mac, /\.nav-group-label\s*\{[^}]*display:\s*block/);
+  assert.match(mac, /\.sidebar \.nav-btn\.active::before\s*\{[^}]*width:\s*auto/);
+  assert.match(mac, /\.nav-group-label, & \.nav-btn \.nav-ico\s*\{[^}]*display:\s*none/);
+  assert.match(mac, /--mac-control:\s*38px/);
+  assert.match(segmentedTracks[2], /min-height:\s*var\(--mac-control\)/);
 });
 
-test('macOS toolbar limits floating AppKit views to fixed chrome, coalesces reports, and wires spring motion', () => {
+test('macOS coalesces native control updates, excludes clipped slots and leaves tracking to the system', () => {
   const renderer = path.join(__dirname, '../../src/electron/renderer');
   const toolbar = fs.readFileSync(path.join(renderer, 'macosToolbar.js'), 'utf8');
   const motion = fs.readFileSync(path.join(renderer, 'macosMotion.js'), 'utf8');
   const boot = fs.readFileSync(path.join(renderer, 'boot.js'), 'utf8');
-  assert.match(toolbar, /const slots = \['comparebar', 'usage', 'device', 'calendar', 'filter', 'periods'\];/);
+  assert.match(toolbar, /if \(!visible\(control, slot === 'compare'\)\) continue/);
+  assert.match(toolbar, /bounds.top >= readingTop/);
+  assert.match(toolbar, /if \(visible\(field\)\) addPopup/);
+  assert.doesNotMatch(motion, /installSegmentedSpring/);
   assert.match(toolbar, /function scheduleReport\(/);
   assert.match(toolbar, /requestAnimationFrame\(\(\) => flushReport\(false\)\)/);
   assert.match(toolbar, /export function installMacSidebarFooter\(/);

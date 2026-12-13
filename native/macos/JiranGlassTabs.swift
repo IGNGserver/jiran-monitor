@@ -18,76 +18,26 @@ private struct JiranGlassTabsView: View {
     @ObservedObject var model: JiranGlassTabsModel
     let onSelect: (Int) -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-    @Namespace private var tabNamespace
-    @State private var hoveredIndex: Int? = nil
-
     var body: some View {
-        let barGlass: Glass = .regular.interactive(model.interactive)
-        let activeFill = colorScheme == .dark
-            ? Color.white.opacity(0.18)
-            : Color.white.opacity(0.92)
-        let activeStroke = colorScheme == .dark
-            ? Color.white.opacity(0.14)
-            : Color.black.opacity(0.06)
-        let activeShadow = Color.black.opacity(colorScheme == .dark ? 0.28 : 0.10)
-
-        GlassEffectContainer(spacing: 4) {
-            HStack(spacing: 2) {
-                ForEach(Array(model.titles.enumerated()), id: \.offset) { index, title in
-                    let isSelected = model.selectedIndex == index
-                    let isHovered = hoveredIndex == index && !isSelected
-                    Button {
-                        onSelect(index)
-                    } label: {
-                        Text(title)
-                            .font(.system(size: model.fontSize, weight: isSelected ? .semibold : .medium))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-                            .padding(.horizontal, 10)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .background {
-                        if isSelected {
-                            Capsule()
-                                .fill(activeFill)
-                                .overlay(Capsule().strokeBorder(activeStroke, lineWidth: 0.5))
-                                .shadow(color: activeShadow, radius: 2.5, x: 0, y: 1)
-                                .matchedGeometryEffect(id: "jiran-glass-tab-pill", in: tabNamespace)
-                        } else if isHovered {
-                            Capsule()
-                                .fill(Color.primary.opacity(0.06))
-                        }
-                    }
-                    .onHover { inside in
-                        if inside {
-                            hoveredIndex = index
-                        } else if hoveredIndex == index {
-                            hoveredIndex = nil
-                        }
-                    }
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
-                }
+        Picker(model.accessibilityLabel, selection: Binding(
+            get: { model.selectedIndex },
+            set: { onSelect($0) }
+        )) {
+            ForEach(model.titles.indices, id: \.self) { index in
+                Text(model.titles[index]).tag(index)
             }
-            .padding(2.5)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .glassEffect(barGlass, in: Capsule())
         }
-        .accessibilityElement(children: .contain)
+        .labelsHidden()
+        .pickerStyle(.segmented)
+        .font(.system(size: model.fontSize))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .glassEffect(.regular.interactive(model.interactive), in: Capsule())
         .accessibilityLabel(model.accessibilityLabel)
     }
 }
 
-/// Native macOS 26 (Tahoe) Liquid Glass segmented tab bar backed by SwiftUI's
-/// `GlassEffectContainer`, `.glassEffect(.regular.interactive(), in: Capsule())`,
-/// and `matchedGeometryEffect` sliding lens transitions.
-///
-/// On macOS 27+, AppKit's `NSSegmentedControl.role = .tabs` provides native
-/// Liquid Glass tabs directly; `macosGlassNative.js` selects between the two
-/// at runtime so both macOS 26 and macOS 27 render their authentic OS controls.
+/// macOS 26 supplies the selection indicator and tracking through SwiftUI.
+/// On macOS 27 and later the bridge uses NSSegmentedControl with the tabs role.
 @available(macOS 26.0, *)
 @objc(JiranGlassTabs)
 public final class JiranGlassTabs: NSView {
@@ -119,13 +69,7 @@ public final class JiranGlassTabs: NSView {
     @objc(setSelectedSegment:)
     public func setSelectedSegment(_ index: Int) {
         guard index >= 0, index < model.titles.count, index != model.selectedIndex else { return }
-        if model.interactive && window != nil {
-            withAnimation(.spring(duration: 0.28, bounce: 0.14)) {
-                model.selectedIndex = index
-            }
-        } else {
-            model.selectedIndex = index
-        }
+        model.selectedIndex = index
     }
 
     @objc(setInteractive:)
@@ -172,15 +116,7 @@ public final class JiranGlassTabs: NSView {
 
     private func activateSegment(_ index: Int) {
         guard index >= 0, index < model.titles.count else { return }
-        if index != model.selectedIndex {
-            if model.interactive {
-                withAnimation(.spring(duration: 0.28, bounce: 0.14)) {
-                    model.selectedIndex = index
-                }
-            } else {
-                model.selectedIndex = index
-            }
-        }
+        setSelectedSegment(index)
         if let action = action {
             NSApplication.shared.sendAction(action, to: target, from: self)
         }

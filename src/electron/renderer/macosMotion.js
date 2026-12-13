@@ -1,5 +1,5 @@
-// Native-paced macOS spring transitions for sidebar navigation, in-card
-// segmented controls, Usage sub-tabs, and Settings section switches.
+// Native-paced macOS spring transitions for sidebar navigation,
+// Usage sub-tabs, and Settings section switches.
 // Keeps floating native chrome stationary while content panels cross-fade.
 
 const SPRING_EASING = 'linear(0, 0.36 14%, 0.78 34%, 0.96 58%, 1.01 78%, 1 100%)';
@@ -15,8 +15,8 @@ function motionEnabled() {
 function animatePanelReveal(element, duration = 180) {
   if (!element || !motionEnabled() || typeof element.animate !== 'function') return;
   element.animate([
-    { opacity: 0, transform: 'translateY(3px)' },
-    { opacity: 1, transform: 'translateY(0)' }
+    { opacity: 0 },
+    { opacity: 1 }
   ], { duration, easing: CONTENT_EASING });
 }
 
@@ -46,47 +46,6 @@ function installSidebarSpring() {
   observer.observe(nav, { subtree: true, childList: true, attributeFilter: ['class'] });
 }
 
-function installSegmentedSpring(content) {
-  const lastByGroup = new Map();
-  let lastRect = null;
-  let lastGroupName = '';
-
-  content.addEventListener('pointerdown', event => {
-    const option = event.target.closest?.('.seg .choice-option, .mode-toggle-group .mode-toggle');
-    if (!option) return;
-    const group = option.closest('fluent-radio-group');
-    const name = group?.getAttribute('name');
-    if (!name) return;
-    const current = group.querySelector('.selected');
-    if (current && current !== option) {
-      lastGroupName = name;
-      lastRect = current.getBoundingClientRect();
-      lastByGroup.set(name, current.querySelector('fluent-radio')?.value || '');
-    }
-  }, true);
-
-  const observer = new MutationObserver(() => {
-    if (!lastGroupName || !lastRect) return;
-    const group = content.querySelector(`fluent-radio-group[name="${CSS.escape(lastGroupName)}"]`);
-    const next = group?.querySelector('.selected');
-    const nextValue = next?.querySelector('fluent-radio')?.value || '';
-    if (!next || nextValue === lastByGroup.get(lastGroupName)) return;
-    const from = lastRect;
-    lastRect = null;
-    lastGroupName = '';
-    if (!motionEnabled() || !next.getClientRects().length) return;
-    const to = next.getBoundingClientRect();
-    const dx = from.left - to.left;
-    const sx = to.width > 0 ? from.width / to.width : 1;
-    if (Math.abs(dx) < 1) return;
-    next.animate([
-      { transform: `translateX(${dx}px) scaleX(${sx})` },
-      { transform: 'translateX(0) scaleX(1)' }
-    ], { pseudoElement: '::before', duration: 220, easing: SPRING_EASING });
-  });
-  observer.observe(content, { subtree: true, childList: true, attributeFilter: ['class', 'value'] });
-}
-
 function installSubViewTransitions(content) {
   let lastUsageTab = content.querySelector('.usage-tabpanel')?.getAttribute('aria-labelledby') || '';
   const observer = new MutationObserver(() => {
@@ -108,6 +67,5 @@ export function installMacMotion() {
   const content = document.getElementById('content');
   if (!content) return;
   installSidebarSpring();
-  installSegmentedSpring(content);
   installSubViewTransitions(content);
 }

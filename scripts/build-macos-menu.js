@@ -1,6 +1,6 @@
 'use strict';
 
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -15,6 +15,11 @@ function buildMacMenu(dir) {
   const out = path.join(dir, 'JiranMenu.dylib');
   fs.mkdirSync(dir, { recursive: true });
 
+  // Some Apple Silicon Command Line Tools ship an ARM-only Swift back
+  // deployment runtime. Keep the AppKit implementation on unsupported
+  // slices without raising the deployment target for older Intel Macs.
+  const { paths } = JSON.parse(execFileSync('/usr/bin/xcrun', ['swiftc', '-print-target-info'], { encoding: 'utf8' }));
+  const support = path.join(paths.runtimeResourcePath, 'macosx', 'libswiftCompatibility56.a');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jiran-mac-native-'));
   try {
     const slices = [];
@@ -28,6 +33,15 @@ function buildMacMenu(dir) {
         '-arch', arch, `-mmacosx-version-min=${MIN_MACOS}`,
         objcSource, '-o', objcObj
       ], { stdio: 'inherit' });
+
+      if (fs.existsSync(support) && spawnSync('/usr/bin/xcrun', ['lipo', support, '-verify_arch', arch]).status === 1) {
+        execFileSync('/usr/bin/xcrun', [
+          'clang', '-dynamiclib', '-target', target, '-framework', 'AppKit', '-framework', 'QuartzCore',
+          '-install_name', '@rpath/JiranMenu.dylib', objcObj, '-o', sliceDylib
+        ], { stdio: 'inherit' });
+        slices.push(sliceDylib);
+        continue;
+      }
 
       execFileSync('/usr/bin/xcrun', [
         'swiftc', '-emit-library', '-parse-as-library', '-O',

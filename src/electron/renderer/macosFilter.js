@@ -58,10 +58,6 @@ export function installMacFilter(bridge, content) {
       dismiss();
     }
   }, true);
-  document.querySelector('.main').addEventListener('scroll', () => {
-    if (active?.view === 'trends') dismiss();
-  }, { passive: true });
-
   bridge.onFilterSelection((id, field, index) => {
     if (!isCurrent() || active.id !== id) return;
     const entry = active.fields[field];
@@ -110,4 +106,7 @@ export function installMacFilter(bridge, content) {
     }
     document.dispatchEvent(new Event('toggle'));
   }, true);
+  return (movingOnly = false) => {
+    if (!movingOnly || active?.view === 'trends') dismiss();
+  };
 }

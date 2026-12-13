@@ -1694,9 +1694,10 @@ fluent-badge.badge { border-radius: var(--borderRadiusMedium); font-size: var(--
   .app { grid-template-columns: minmax(0, 1fr); padding-bottom: 0; }
   .main { padding: calc(var(--spacingVerticalL) + var(--safe-top)) var(--spacingHorizontalL) calc(var(--spacingVerticalXXL) + var(--safe-bottom)); }
   .sidebar { position: fixed; z-index: 30; top: 0; bottom: 0; left: 0; width: min(300px, 88vw); height: 100dvh; background: var(--bg-elevated); box-shadow: var(--shadow64); transform: translateX(-105%); visibility: hidden; transition: transform var(--durationNormal) var(--curveDecelerateMid), visibility var(--durationNormal); padding: calc(24px + var(--safe-top)) 12px calc(24px + var(--safe-bottom)); }
-  .app.nav-open .sidebar { transform: translateX(0); visibility: visible; }
+  .app.nav-open .sidebar { transform: translateX(0); visibility: visible; transition-property: transform; }
   .mobile-only { display: inline-flex; }
-  .nav-scrim { z-index: 25; }
+  /* Cover the bottom navigation (28), leaving the drawer (30) interactive. */
+  .nav-scrim { z-index: 29; }
   .topbar { padding-bottom: 16px; }
   .topbar-left { align-items: start; gap: 12px; }
   .page-title { font-size: 24px; line-height: 32px; }

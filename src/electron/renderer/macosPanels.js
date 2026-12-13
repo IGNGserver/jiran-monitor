@@ -30,7 +30,7 @@ export function installMacPanels(bridge) {
   card.append(progress);
   const calendarButton = document.getElementById('customRangeBtn');
   const content = document.getElementById('content');
-  installMacFilter(bridge, content);
+  const dismissFilter = installMacFilter(bridge, content);
   const filterButton = () => content.querySelector('[data-analysis-toggle]');
   const updateCalendar = installRangeCalendar(range);
   let openFilter;
@@ -101,6 +101,21 @@ export function installMacPanels(bridge) {
     if (!error.classList.contains('hidden') && range.matches('[data-native-pending], [data-native-loading]')) resumeCalendar();
   }).observe(error, { attributes: true, attributeFilter: ['class'] });
   new MutationObserver(showRange).observe(range, { attributes: true, attributeFilter: ['aria-hidden'] });
+
+  // NSPopover is anchored in window coordinates. Keep both editors open
+  // across reading scrolls only when their toolbar stays in place.
+  const main = document.querySelector('.main');
+  function dismissEditors() {
+    dismissFilter();
+    if (presenting) range.querySelector('#rangeClose').click();
+  }
+  main.addEventListener('scroll', () => {
+    if (!main.closest('.mac-workspace')) dismissEditors();
+    else dismissFilter(true); // Only the Trends filter scrolls in the wide workspace.
+  }, { passive: true });
+  new MutationObserver(() => {
+    if (main.inert) dismissEditors();
+  }).observe(main, { attributes: true, attributeFilter: ['inert'] });
 
   document.addEventListener('beforetoggle', event => {
     const panel = event.target;

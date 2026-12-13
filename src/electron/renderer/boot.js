@@ -55,6 +55,9 @@ function observeLiquidGlassSidebar(installGlassToolbar) {
   const refresh = document.getElementById('refreshBtn');
   function controlsAvailable() {
     if (refresh.closest('[inert]')) return false;
+    // AppKit sits above the document. Keep it out of the way until the
+    // compact sidebar has actually finished sliding off the reading pane.
+    if (compact.matches && getComputedStyle(sidebar).visibility === 'visible') return false;
     // A closing dialog remains painted during its exit transition.
     return Array.from(document.querySelectorAll('[aria-modal="true"]'))
       .every(dialog => dialog.matches('#rangePopover[data-native-pending]') ||
@@ -101,6 +104,12 @@ function observeLiquidGlassSidebar(installGlassToolbar) {
   }
 
   const observer = new MutationObserver(reportLayout);
+  observer.observe(sidebar, { attributes: true, attributeFilter: ['aria-modal'] });
+  for (const type of ['transitionend', 'transitioncancel']) {
+    sidebar.addEventListener(type, event => {
+      if (event.target === sidebar && event.propertyName === 'visibility') reportLayout();
+    });
+  }
   observer.observe(body, { childList: true });
   observer.observe(refresh, { attributes: true, attributeFilter: ['disabled', 'aria-busy'] });
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });

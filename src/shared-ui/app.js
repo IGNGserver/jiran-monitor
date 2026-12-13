@@ -498,6 +498,7 @@ const state = {
   toastTimer: null,
   navOpen: false,
   overlayFocus: {
+    navigation: null,
     settings: null,
     range: null
   },
@@ -853,7 +854,7 @@ const OVERLAY_FOCUSABLE = 'a[href], button:not([disabled]), fluent-button:not([d
 function overlayFocusable(root) {
   if (!root) return [];
   return [...root.querySelectorAll(OVERLAY_FOCUSABLE)]
-    .filter((element) => !element.hidden && !element.closest('[hidden], .hidden'));
+    .filter((element) => !element.hidden && !element.closest('[hidden], .hidden, [inert]') && element.getClientRects().length > 0);
 }
 
 function restoreOverlayFocus(key) {
@@ -871,7 +872,7 @@ function trapOverlayFocus(event) {
     : els.content.querySelector('.management-drawer:not(.hidden) [role="dialog"]')
       || (!els.settingsDrawer.classList.contains('hidden')
         ? els.settingsDrawer.querySelector('.drawer-panel')
-        : null);
+        : state.navOpen ? document.getElementById('navigationPane') : null);
   if (!root || event.key !== 'Tab') return false;
   const focusable = overlayFocusable(root);
   if (!focusable.length) {
@@ -918,21 +919,34 @@ function isMobileNav() {
   return window.matchMedia('(max-width: 860px)').matches;
 }
 
-function openNav(open) {
+function openNav(open, opener = els.menuToggle) {
   const wasOpen = state.navOpen;
-  state.navOpen = Boolean(open) && isMobileNav();
+  const compact = isMobileNav();
+  state.navOpen = Boolean(open) && compact;
   const pane = document.getElementById('navigationPane');
-  pane?.toggleAttribute('inert', isMobileNav() && !state.navOpen);
+  const bottom = document.getElementById('mobileBottomNav');
+  pane?.toggleAttribute('inert', compact && !state.navOpen);
   document.querySelector('.main')?.toggleAttribute('inert', state.navOpen);
+  bottom?.toggleAttribute('inert', state.navOpen);
+  bottom?.querySelector('[data-view="more"]')?.setAttribute('aria-expanded', String(state.navOpen));
   pane?.setAttribute('role', state.navOpen ? 'dialog' : 'complementary');
   if (state.navOpen) pane?.setAttribute('aria-modal', 'true');
   else pane?.removeAttribute('aria-modal');
-  if (state.navOpen && !wasOpen) requestAnimationFrame(() => pane?.querySelector('a')?.focus());
-  if (wasOpen && !state.navOpen) els.menuToggle?.focus();
   els.app.classList.toggle('nav-open', state.navOpen);
   document.body.classList.toggle('nav-open', state.navOpen);
   if (els.navScrim) els.navScrim.classList.toggle('hidden', !state.navOpen);
   if (els.menuToggle) els.menuToggle.setAttribute('aria-expanded', state.navOpen ? 'true' : 'false');
+  const currentLink = () => els.primaryNav.querySelector('[aria-current="page"]') || els.primaryNav.querySelector('a');
+  if (state.navOpen && !wasOpen) {
+    state.overlayFocus.navigation = opener;
+    requestAnimationFrame(() => {
+      if (state.navOpen) currentLink()?.focus();
+    });
+  } else if (wasOpen && !state.navOpen) {
+    // The compact triggers disappear when resizing to a wide window.
+    if (!compact) state.overlayFocus.navigation = currentLink();
+    restoreOverlayFocus('navigation');
+  }
 }
 
 function isStandaloneDisplay() {
@@ -1153,7 +1167,7 @@ function renderMobileNav() {
       event.preventDefault();
       const targetView = btn.dataset.view;
       if (targetView === 'more') {
-        openNav(!state.navOpen);
+        openNav(!state.navOpen, btn);
       } else {
         switchView(targetView);
       }
@@ -1173,14 +1187,18 @@ function renderMobileNav() {
   ];
 
   const navHtml = items.map((item) => `
-    <a href="${isCapable('desktopSettings') ? '#' : ''}${VIEW_PATHS[item.id] || '#'}" class="mobile-nav-item ${item.active ? 'active' : ''}" data-view="${item.id}" ${item.active ? 'aria-current="page"' : ''}>
+    <a href="${isCapable('desktopSettings') ? '#' : ''}${VIEW_PATHS[item.id] || '#'}" class="mobile-nav-item ${item.active ? 'active' : ''}" data-view="${item.id}" ${item.active ? 'aria-current="page"' : ''} ${item.id === 'more' ? 'aria-haspopup="dialog" aria-controls="navigationPane"' : ''}>
       <span class="mobile-nav-icon">${uiIcon(item.icon)}</span>
       <span class="mobile-nav-label">${escapeHtml(item.label)}</span>
     </a>
   `).join('');
   // Only the active marker changes between frames; rewriting the whole bar on a
   // stats tick dropped the tap feedback on whichever item the user was touching.
-  writeHtmlIfChanged(nav, navHtml);
+  if (writeHtmlIfChanged(nav, navHtml)) {
+    const more = nav.querySelector('[data-view="more"]');
+    more.setAttribute('aria-expanded', String(state.navOpen));
+    if (state.overlayFocus.navigation?.dataset?.view === 'more') state.overlayFocus.navigation = more;
+  }
 }
 
 function rowHtml(row, { showIcon = false, sub } = {}) {
@@ -4808,7 +4826,8 @@ function bindEvents() {
     }
   });
   window.addEventListener('resize', () => {
-    if (!isMobileNav()) openNav(false);
+    if (state.navOpen && !isMobileNav()) openNav(false);
+    else if (!state.navOpen) document.getElementById('navigationPane')?.toggleAttribute('inert', isMobileNav());
     refreshPwaUi();
   });
 
