@@ -356,8 +356,8 @@ body:is([data-window-surface="acrylic"], [data-window-surface="mica"], [data-win
    blurs that sample page content are pinned by desktopMaterialCss.test.js. */
 
 /* Transient popovers & drawers in translucent modes maintain higher contrast */
-body:is([data-window-surface="acrylic"], [data-window-surface="mica"], [data-window-surface="vibrancy"]) .drawer-panel,
-body:is([data-window-surface="acrylic"], [data-window-surface="mica"], [data-window-surface="vibrancy"]) .popover-card {
+body:is([data-window-surface="acrylic"], [data-window-surface="mica"], [data-window-surface="vibrancy"], [data-window-surface="liquid-glass"]) .drawer-panel,
+body:is([data-window-surface="acrylic"], [data-window-surface="mica"], [data-window-surface="vibrancy"], [data-window-surface="liquid-glass"]) .popover-card {
   background: color-mix(in srgb, var(--colorNeutralBackground1) 94%, transparent);
   backdrop-filter: blur(32px);
   -webkit-backdrop-filter: blur(32px);

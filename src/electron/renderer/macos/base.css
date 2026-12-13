@@ -1,28 +1,40 @@
-/* Desktop presentation only. The shared controls keep their form semantics. */
+/* Shared macOS shell contract.
+ * Keeps cross-generation desktop ergonomics, unified 52pt workspace framing,
+ * container layouts, and accessibility invariants here so Classic Vibrancy
+ * (macOS 15) and Liquid Glass (macOS 26/27) each own their complete visual
+ * language without cross-contaminating one another. */
 body[data-design="macos"] {
   --fontFamilyBase: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --font: var(--fontFamilyBase);
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* Baseline defaults overridden by vibrancy.css (macOS 15) and liquid-glass.css (macOS 26/27). */
   --bg: light-dark(#f5f5f7, #1c1c1e);
-  --mac-gutter: clamp(20px, 2.2vw, 32px);
-  --mac-gap: 16px;
-  --mac-system-accent: var(--system-accent, #007aff);
-  --mac-reading-width: 1560px;
-  /* Maintain readable selection text across custom system accents. */
-  --mac-selection-fill: color-mix(in srgb, var(--mac-system-accent) 90%, black);
-  --mac-card: 12px;
-  --mac-card-hero: 14px;
-  --mac-inset: 8px;
-  /* Reserve the same measured slot for each native tab group. */
-  --mac-control: 38px;
-  --mac-control-form: 26px;
-  --mac-group: light-dark(rgb(120 120 128 / 0.06), rgb(242 242 255 / 0.06));
-  --mac-sidebar: light-dark(#ececed, #222224);
-  --sidebar-width: clamp(196px, 15.5vw, 224px);
   --bg-soft: light-dark(#f0f0f3, #242426);
   --bg-elevated: light-dark(#ffffff, #2c2c2e);
   --text: light-dark(#1d1d1f, #f5f5f7);
   --muted: light-dark(#636366, #aeaeb2);
+  --mac-gutter: clamp(20px, 2.2vw, 32px);
+  --mac-gap: 16px;
+  --mac-system-accent: var(--system-accent, #007aff);
+  --mac-selection-fill: color-mix(in srgb, var(--mac-system-accent) 90%, black);
+  --mac-navigation-tint: light-dark(
+    color-mix(in srgb, var(--mac-system-accent) 82%, black),
+    color-mix(in srgb, var(--mac-system-accent) 68%, white)
+  );
+  --mac-card: 12px;
+  --mac-card-hero: 14px;
+  --mac-inset: 8px;
+  --mac-control: 30px;
+  --mac-control-form: 26px;
+  --mac-nav-height: 28px;
+  --mac-nav-radius: 8px;
+  --mac-seg-radius: 8px;
+  --mac-dropdown-radius: 7px;
+  --mac-btn-radius: 8px;
+  --mac-group: light-dark(rgb(120 120 128 / 0.06), rgb(242 242 255 / 0.06));
+  --mac-sidebar: light-dark(#ececed, #222224);
+  --sidebar-width: clamp(204px, 16vw, 232px);
   --mac-separator: light-dark(rgb(60 60 67 / 0.12), rgb(255 255 255 / 0.12));
   --line: var(--mac-separator);
   --mac-divider: var(--mac-separator);
@@ -31,7 +43,6 @@ body[data-design="macos"] {
   --line-strong: light-dark(rgb(60 60 67 / 0.22), rgb(235 235 245 / 0.22));
   --accent: light-dark(#0066cc, #5ac8fa);
   --accent-soft: color-mix(in srgb, var(--mac-system-accent) 13%, transparent);
-  /* Small status labels must stay legible on both cards and tinted badges. */
   --good: light-dark(#106238, #6ee79c);
   --warn: light-dark(#8a4606, #ffd17b);
   --bad: light-dark(#b42320, #ff8f89);
@@ -51,6 +62,7 @@ body[data-design="macos"] {
   --colorBrandBackground2: var(--accent-soft);
   --colorCompoundBrandBackground: var(--colorBrandBackground);
   --colorStrokeFocus2: var(--mac-focus);
+  --colorScrollbarOverlay: light-dark(rgb(0 0 0 / 0.22), rgb(255 255 255 / 0.24));
   --chart-series-1: light-dark(#007aff, #409cff);
   --chart-series-2: light-dark(#7852cd, #bf90ff);
   --chart-series-3: light-dark(#008784, #5ac8c4);
@@ -58,20 +70,35 @@ body[data-design="macos"] {
   font-size: 13px;
   line-height: 18px;
 
-  /* Native macOS desktop interaction ergonomics: arrow cursor on controls,
-     selective text selection on data values only. */
+  /* Native macOS desktop ergonomics: subtle overlay-like scrollbars, arrow cursor
+     on controls, selective text selection on data values only. */
+  & * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--colorScrollbarOverlay) transparent;
+  }
+  & ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  & ::-webkit-scrollbar-thumb {
+    border: 1px solid transparent;
+    background-color: var(--colorScrollbarOverlay);
+  }
   & :is(button, a.nav-btn, a.settings-section-link, fluent-button, fluent-dropdown, fluent-switch, fluent-tab, fluent-radio, .choice-option, .mode-toggle, summary) {
     cursor: default;
   }
-  & :is(.sidebar, .topbar, .scope-commandbar, .usage-header-bar, .panel-head, .hero-label, .summary-label, .field > span) {
+  & :is(.sidebar, .mac-toolbar, .topbar, .scope-commandbar, .usage-header-bar, .panel-head, .hero-label, .summary-label, .field > span) {
     user-select: none;
   }
   & :is(.hero-value, .usage-metric-card strong, .row-name, .row-value, .data-table td, .model-identity strong, .device-detail-meta) {
     user-select: text;
   }
 
-  /* The window clips both outside corners. Only the inner divider is drawn here. */
-  & .app { background: var(--bg); grid-template-rows: minmax(0, 1fr); }
+  /* Window shell & sidebar structural skeleton. */
+  & .app {
+    background: var(--bg);
+    grid-template-rows: minmax(0, 1fr);
+  }
   & .app .sidebar {
     background: var(--mac-sidebar);
     backdrop-filter: none;
@@ -80,10 +107,12 @@ body[data-design="macos"] {
   }
   @media (width > 860px) {
     & .app .sidebar {
+      position: relative;
+      z-index: 1;
       margin: 0;
       height: auto;
       min-height: 0;
-      padding: calc(48px + var(--safe-top)) 10px 10px;
+      padding: calc(52px + var(--safe-top)) 10px 10px;
       border: 0;
       border-radius: 0;
       box-shadow: inset -0.5px 0 var(--mac-separator);
@@ -96,8 +125,9 @@ body[data-design="macos"] {
   & .nav-btn.active:focus-visible { outline-color: currentColor; }
   & .nav-btn {
     padding: 4px 10px;
-    min-height: 32px;
-    border-radius: 8px;
+    min-height: var(--mac-nav-height);
+    gap: 8px;
+    border-radius: var(--mac-nav-radius);
     font-size: 13px;
     line-height: 18px;
     font-weight: 500;
@@ -121,7 +151,7 @@ body[data-design="macos"] {
   & .settings-section-link[aria-current] {
     color: var(--text);
     background: var(--accent-soft);
-    border-radius: 8px;
+    border-radius: var(--mac-nav-radius);
     font-weight: 600;
     box-shadow: none;
   }
@@ -150,7 +180,7 @@ body[data-design="macos"] {
   & .stream-status {
     padding: 5px 8px;
     min-height: 28px;
-    border-radius: 8px;
+    border-radius: var(--mac-nav-radius);
     background: transparent;
     font-size: 12px;
     line-height: 16px;
@@ -158,6 +188,7 @@ body[data-design="macos"] {
     gap: 7px;
     flex-wrap: nowrap;
   }
+  & .stream-status-detail:empty { display: none; }
   & .sidebar-foot[data-sync-available] .stream-status:hover {
     background: var(--mac-sidebar-hover);
   }
@@ -176,6 +207,9 @@ body[data-design="macos"] {
     transform: rotate(45deg);
     transition: transform 160ms ease-out;
   }
+  & .sidebar-foot[data-sync-available] .stream-status:has(.stream-status-detail:empty)::after {
+    margin-inline-start: auto;
+  }
   & .sidebar-foot[data-sync-expanded] .stream-status::after {
     transform: rotate(135deg);
   }
@@ -185,7 +219,7 @@ body[data-design="macos"] {
   & .desktop-sync-status {
     border: 0;
     padding: 8px;
-    border-radius: 8px;
+    border-radius: var(--mac-inset);
     background: var(--mac-group);
     gap: 4px;
   }
@@ -197,39 +231,94 @@ body[data-design="macos"] {
   @media (height < 760px) {
     & .app .sidebar { gap: 8px; }
     & .nav { gap: 8px; }
-    & .nav-btn { min-height: 30px; }
   }
 
-  /* macOS splits chrome and the reading area at the window level. */
+  /* Unified 52pt macOS toolbar above an independent reading scrollport. */
   & .mac-workspace {
+    position: relative;
+    z-index: 2;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
     height: 100%;
     min-height: 0;
     min-width: 0;
     background: var(--bg);
   }
-  & .mac-workspace > :is(.topbar, .scope-commandbar) {
-    width: min(calc(100% - 2 * var(--mac-gutter)), var(--mac-reading-width));
-    margin: 0 auto;
-    background: transparent;
-    border: none;
-    box-shadow: none;
-  }
-  & .mac-workspace > .topbar {
-    min-height: 52px;
-    padding: 12px 0 8px;
-    align-items: center;
+  & .mac-workspace > .mac-toolbar {
     grid-row: 1;
+    container: mac-toolbar / inline-size;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    width: min(calc(100% - 2 * var(--mac-gutter)), 1560px);
+    min-height: 52px;
+    margin: 0 auto;
+    padding: 10px 0;
+    -webkit-app-region: drag;
   }
-  & .page-title { letter-spacing: -0.02em; font-size: 22px; line-height: 28px; font-weight: 700; }
-  &[data-native-glass-refresh] .mac-workspace > .topbar { padding-right: 104px; }
-  & .mac-workspace .topbar-left > div {
+  & .mac-toolbar :is(button, fluent-button, fluent-dropdown, fluent-radio-group, .period-tabs, .device-filter, input, a) {
+    -webkit-app-region: no-drag;
+  }
+  & .mac-toolbar > .topbar {
+    display: contents;
+  }
+  & .mac-toolbar .topbar-left {
+    order: 1;
+    margin-inline-end: auto;
+    min-width: 0;
+    flex: 1 1 140px;
+    align-items: center;
+  }
+  & .mac-toolbar .topbar-left > div {
     display: flex;
     align-items: baseline;
     flex-wrap: wrap;
-    gap: 2px 12px;
+    gap: 2px 10px;
+    min-width: 0;
+  }
+  & .mac-toolbar > .scope-commandbar {
+    order: 2;
+    flex: 0 1 auto;
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    min-height: 0;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+  }
+  & .mac-toolbar > .scope-commandbar:has(> .period-tabs.hidden) {
+    display: none;
+  }
+  & .scope-commandbar[data-single-device] .device-filter {
+    display: none;
+  }
+  & .mac-toolbar .page-commands {
+    order: 3;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  @container mac-toolbar (width < 700px) {
+    & .mac-toolbar > .scope-commandbar:not([data-single-device]) {
+      order: 4;
+      flex: 1 0 100%;
+      justify-content: flex-end;
+      padding-bottom: 2px;
+    }
+  }
+  & .page-title {
+    font-size: 19px;
+    line-height: 22px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
   }
   /* Keep the same short scope line when the sidebar becomes a drawer. */
   & .page-meta, & .desktop-scope-meta:empty { display: none; }
@@ -239,86 +328,124 @@ body[data-design="macos"] {
     color: var(--muted);
     font-size: 12px;
     line-height: 16px;
-    text-wrap: pretty;
-    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
-  & .mac-workspace > .scope-commandbar {
-    grid-row: 2;
-    padding: 0 0 10px;
-    gap: 8px;
-    min-height: 0;
-    align-items: center;
-  }
-  /* Leave room for the checkmark to the left of the native picker title. */
   & .mac-workspace .device-filter,
   & .field.inline-field:has(> fluent-dropdown) {
-    gap: 10px;
+    gap: 8px;
     color: var(--muted);
     font-weight: 500;
     font-size: 12px;
+    margin-right: 0;
   }
   & .mac-workspace #deviceFilter {
-    width: clamp(164px, 15vw, 204px);
+    width: clamp(144px, 14vw, 192px);
     height: var(--mac-control);
     min-height: var(--mac-control);
   }
   & .trends-device-filter fluent-dropdown {
     min-height: var(--mac-control-form);
+    height: var(--mac-control-form);
   }
   & .mac-workspace .main {
     grid-column: 1;
-    grid-row: 3;
+    grid-row: 2;
     width: 100%;
     display: block;
     min-height: 0;
-    padding: 0 var(--mac-gutter) 24px;
+    padding: 4px var(--mac-gutter) 24px;
     overflow-x: hidden;
     overflow-y: auto;
     overflow-anchor: none;
   }
-  & .mac-workspace .main { scroll-padding-top: 20px; }
-  & .mac-workspace .main:has(.usage-header-bar) { scroll-padding-top: 62px; }
-  & .mac-workspace .main > :is(.hero, .content) {
-    width: 100%;
-    max-width: var(--mac-reading-width);
+  & .mac-workspace .main:has(.usage-header-bar) { scroll-padding-top: 52px; }
+  & .content {
+    container: mac-content / inline-size;
+    gap: var(--mac-gap);
   }
-  & .content { gap: var(--mac-gap); }
 
-  /* Keep the Usage header bar transparent so cards scroll underneath the
-     floating native Liquid Glass tabs with a soft progressive top veil. */
+  /* Restore 2-column Overview layout whenever the reading column itself has
+     room (including the default 1180x780 desktop window), overriding app.css's
+     1200px viewport breakpoint that collapsed Overview prematurely. */
+  @container mac-content (width >= 820px) {
+    & .overview-workspace {
+      grid-template-columns: minmax(0, 1fr) minmax(264px, 316px);
+    }
+    & .overview-health {
+      grid-column: 2;
+      grid-row: 1 / span 2;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    & .overview-breakdowns {
+      grid-column: 1;
+      grid-row: 2;
+    }
+  }
+  @container mac-content (width < 820px) {
+    & .overview-workspace {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    & .overview-health {
+      grid-column: 1;
+      grid-row: auto;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    & .overview-breakdowns {
+      grid-column: 1;
+      grid-row: 2;
+    }
+  }
+  @container mac-content (width < 560px) {
+    & .overview-health,
+    & .overview-breakdowns {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  /* Soft scroll-edge effect beneath the toolbar and Usage sub-tab header. */
   & .mac-workspace .usage-header-bar {
     position: sticky;
     top: 0;
     z-index: 8;
-    background: linear-gradient(to bottom, var(--bg) 0%, color-mix(in srgb, var(--bg) 72%, transparent) 68%, transparent 100%);
+    background: linear-gradient(to bottom, var(--bg) 0%, color-mix(in srgb, var(--bg) 74%, transparent) 68%, transparent 100%);
     padding: 0 0 12px;
     margin: 0 0 calc(-1 * var(--mac-gap));
   }
   & .mac-workspace:not(:has(.usage-header-bar))::after {
     content: "";
-    grid-area: 3 / 1;
+    grid-area: 2 / 1;
     align-self: start;
     z-index: 7;
-    height: 16px;
+    height: 18px;
     pointer-events: none;
     background: linear-gradient(to bottom, var(--bg), transparent);
     opacity: 0;
     transition: opacity 140ms ease-out;
   }
   & .mac-workspace[data-scrolled]:not(:has(.usage-header-bar))::after { opacity: 1; }
-  /* AppKit derives its control size and glass radius from these measured slots. */
+
+  /* Toolbar control layout slots (measured directly by AppKit in Liquid Glass
+     and rendered directly by DOM in Vibrancy and fallback modes). */
   & .mac-workspace :is(.period-tabs, .usage-header-bar .page-tabs) {
     box-sizing: border-box;
     min-height: var(--mac-control);
     height: var(--mac-control);
     padding: 2px;
-    border-radius: 999px;
+    border-radius: var(--mac-seg-radius);
+    align-items: center;
   }
   & .mac-workspace :is(.period-tabs .choice-option, .usage-header-bar .page-tab) {
     min-height: calc(var(--mac-control) - 4px);
-    border-radius: 999px;
-    padding-inline: 12px;
+    height: calc(var(--mac-control) - 4px);
+    border-radius: calc(var(--mac-seg-radius) - 1.5px);
+    padding: 0 12px;
     font-size: 13px;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
   & .mac-workspace .usage-header-bar .filter-trigger-btn {
     height: var(--mac-control);
@@ -327,9 +454,22 @@ body[data-design="macos"] {
     padding-inline: 14px;
     font-size: 13px;
   }
-  & .mac-workspace #customRangeBtn { width: var(--mac-control); height: var(--mac-control); min-width: var(--mac-control); }
+  & .mac-workspace :is(#customRangeBtn, #refreshBtn) {
+    width: var(--mac-control);
+    height: var(--mac-control);
+    min-width: var(--mac-control);
+    min-height: var(--mac-control);
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  & .mac-workspace :is(#customRangeBtn, #refreshBtn) .ui-icon {
+    width: 16px;
+    height: 16px;
+  }
 
-  /* Group data on opaque single-layer cards with crisp hairline borders. */
+  /* Reading surfaces & shared view grids. */
   & :is(.hero, .usage-metric-strip, .trends-toolbar, .panel, .stat-card, .row-card) {
     border-radius: var(--mac-card);
     border: 1px solid var(--mac-separator);
@@ -338,6 +478,7 @@ body[data-design="macos"] {
   }
   & :is(.hero, .usage-metric-strip) {
     border-radius: var(--mac-card-hero);
+    box-shadow: none;
   }
   & :is(.hero-value, .usage-metric-card strong) {
     font-family: var(--font);
@@ -389,12 +530,9 @@ body[data-design="macos"] {
   & .desktop-settings-body .field .row-sub { line-height: 1.45; }
   & .desktop-settings-body > .desktop-setting-switch-row { align-items: center; min-height: 36px; }
   & .panel-title { font-size: 15px; line-height: 20px; font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; }
-  & .panel-head { flex-wrap: wrap; gap: 4px 12px; }
+  & .panel-head { flex-wrap: wrap; gap: 4px 12px; margin-bottom: 14px; }
   & .panel-meta { font-size: 12px; line-height: 16px; font-weight: 400; overflow-wrap: anywhere; }
   & .panel-head > .panel-meta { margin-inline-start: auto; }
-  & :is(.hero, .usage-metric-strip) { box-shadow: none; }
-  /* Clip the outside hairlines at the group edge. Internal separators then
-     follow the grid even when the cards reflow into two or three rows. */
   & :is(.hero-card, .usage-metric-card) {
     border-inline: 0;
     box-shadow: -1px 0 0 var(--mac-separator), 0 -1px 0 var(--mac-separator);
@@ -431,20 +569,18 @@ body[data-design="macos"] {
   & :is(.trend-rank-name, .trend-rank-value) { font-size: 13px; }
   & :is(.trend-rank-share, .home-pill-label, .home-pill-val) { font-size: 12px; }
   & .trend-rank-row.is-dimmed { opacity: 1; color: var(--muted); }
-  & .trend-rank-row.is-dimmed .swatch { opacity: .5; }
+  & .trend-rank-row.is-dimmed .swatch { opacity: 0.5; }
   & .chart-wrap { container-type: inline-size; }
   & .chart-svg:not(.chart-svg-heat) { height: clamp(188px, 35cqi, 270px); }
   & .trend-plot .chart-svg { height: clamp(188px, 38cqi, 280px); }
-  /* Compensate for the SVG viewBox scaling down with the plot. Keep
-     space at the edges for the first and last labels. */
   & .chart-svg:not(.chart-svg-heat) .axis-label { font-size: 12px; font-variant-numeric: tabular-nums; }
   @container (width < 720px) {
     & .chart-svg:not(.chart-svg-heat) { padding-inline: 6px; overflow: visible; }
     & .chart-svg:not(.chart-svg-heat) .axis-label { font-size: 14px; }
   }
   @container (width < 600px) {
-    & .chart-svg:not(.chart-svg-heat) { min-width: 500px; padding-inline-start: 12px; }
-    & .chart-svg:not(.chart-svg-heat) .axis-label { font-size: 16px; }
+    & .chart-svg:not(.chart-svg-heat) { min-width: 410px; padding-inline: 12px 8px; }
+    & .chart-svg:not(.chart-svg-heat) .axis-label { font-size: 17px; }
   }
   & .model-detail-header > div:first-child { min-width: 0; }
   & .model-detail-header > .page-commands { flex-shrink: 0; flex-wrap: wrap; max-width: 100%; }
@@ -459,7 +595,6 @@ body[data-design="macos"] {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--mac-gap);
   }
-  /* Allow 520 points for the chart plus the panel insets. */
   & .model-detail-grid:has(.chart-wrap) { grid-template-columns: minmax(0, 1fr); }
   @container model-detail (width >= 910px) {
     & .model-detail-grid:has(.chart-wrap) { grid-template-columns: minmax(566px, 1.45fr) minmax(0, 1fr); }
@@ -504,9 +639,7 @@ body[data-design="macos"] {
   @container (max-width: 360px) {
     & :is(.limit-windows, .limit-window-group-items) { grid-template-columns: minmax(0, 1fr); }
   }
-  & .panel-head { margin-bottom: 14px; }
   & .hero { margin-bottom: var(--mac-gap); min-height: 0; }
-  /* Align all four titles even when the token total has a cache note. */
   & .hero-card {
     container-type: inline-size;
     justify-content: flex-start;
@@ -527,8 +660,6 @@ body[data-design="macos"] {
   }
   & .usage-tabpanel > .notice + .usage-metric-strip { margin-block-start: var(--mac-gap); }
   & .usage-tabpanel > .usage-metric-strip { margin-bottom: var(--mac-gap); }
-  /* Measure the reading column after the sidebar and gutters. Twelve tracks
-     allow complete rows for groups of three, four and six metrics. */
   & .usage-metric-strip {
     container: metrics / inline-size;
     grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -610,7 +741,6 @@ body[data-design="macos"] {
     color: var(--muted);
     text-align: center;
   }
-  /* Collapsed borders split the header at the edge of sticky columns. */
   & .data-table { border-collapse: separate; border-spacing: 0; }
   & .data-table thead th:first-child { border-start-start-radius: 9px; border-end-start-radius: 9px; }
   & .data-table thead th:last-child { border-start-end-radius: 9px; border-end-end-radius: 9px; }
@@ -663,8 +793,7 @@ body[data-design="macos"] {
   & .device-status-details[open] > summary { margin-bottom: 0; }
   & .device-status-details .status-tags { margin-top: 8px; }
 
-  /* Pop-up buttons use a paired chevron and match macOS regular form controls.
-     Disable the inner Fluent stroke and bottom focus strip so one halo renders. */
+  /* Pop-up buttons: paired chevron, single halo, surface-specific radius. */
   & fluent-dropdown {
     position: relative;
     --strokeWidthThin: 0px;
@@ -675,7 +804,7 @@ body[data-design="macos"] {
     min-height: var(--mac-control-form);
     height: var(--mac-control-form);
     border: 1px solid var(--line-strong);
-    border-radius: 7px;
+    border-radius: var(--mac-dropdown-radius);
     background: light-dark(rgb(255 255 255 / 0.92), rgb(255 255 255 / 0.08));
     box-shadow: 0 0.5px 1px rgb(0 0 0 / 0.06);
     color: var(--text);
@@ -701,8 +830,11 @@ body[data-design="macos"] {
     text-overflow: ellipsis;
     min-width: 0;
     min-height: 0;
+    height: 100%;
     padding-block: 0;
     padding-inline: 10px 26px;
+    display: flex;
+    align-items: center;
     outline: none;
   }
   & fluent-dropdown:is(:hover, [data-menu-open]):not([disabled]) {
@@ -714,9 +846,10 @@ body[data-design="macos"] {
     box-shadow: none;
   }
   & fluent-dropdown[disabled] { opacity: 0.55; box-shadow: none; }
-  /* Shared fallback when a system menu can't be presented. */
+
+  /* Shared fallback when a system NSMenu cannot be presented. */
   & fluent-listbox[popover], & .row-action-popover {
-    background: color-mix(in srgb, var(--bg-elevated) 82%, transparent);
+    background: color-mix(in srgb, var(--bg-elevated) 84%, transparent);
     backdrop-filter: blur(24px) saturate(1.28);
     padding: 5px;
     border: 1px solid var(--mac-separator);
@@ -739,9 +872,11 @@ body[data-design="macos"] {
 
   /* Each track reserves its native slot and remains usable when clipped. */
   & :is(.seg, .mode-toggle-group, tm-tablist.page-tabs, .period-tabs) {
+    display: inline-flex;
+    align-items: center;
     gap: 2px;
     padding: 2px;
-    border-radius: 999px;
+    border-radius: var(--mac-seg-radius);
     background: var(--mac-track);
     width: fit-content;
     max-width: 100%;
@@ -751,16 +886,21 @@ body[data-design="macos"] {
     position: relative;
     z-index: 0;
     isolation: isolate;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
     background: transparent;
     color: var(--text);
+    height: 24px;
     min-height: 24px;
-    padding: 2px 12px;
+    padding: 0 12px;
     border: 0;
-    border-radius: 999px;
+    border-radius: calc(var(--mac-seg-radius) - 1.5px);
     font-size: 12px;
-    line-height: 16px;
+    line-height: 1;
     font-weight: 500;
-    justify-content: center;
+    white-space: nowrap;
   }
   & :is(:is(.seg, .period-tabs) .choice-option, fluent-radio-group .mode-toggle) fluent-radio {
     position: absolute;
@@ -782,6 +922,8 @@ body[data-design="macos"] {
     content: "";
     position: absolute;
     inset: 0;
+    width: auto;
+    height: auto;
     z-index: -1;
     border-radius: inherit;
     background: var(--mac-selection);
@@ -790,39 +932,62 @@ body[data-design="macos"] {
   & .page-tabs fluent-tab { min-height: 26px; padding-inline: 14px; font-size: 13px; }
   & tm-tablist.page-tabs::after, & .page-tabs fluent-tab::after { content: none; }
   & .page-tabs fluent-tab:not([aria-selected="true"])::before { content: none; }
-  & .period-tabs .choice-option { border-radius: 999px; font-size: 13px; }
+  & .period-tabs .choice-option { font-size: 13px; }
 
+  /* Buttons aligned with in-card controls and toolbar slots. */
   & fluent-button:where(:not(.home-interactive-row, .home-limit-card)) {
-    --borderRadiusMedium: 999px;
-    --borderRadiusLarge: 999px;
-    --borderRadiusSmall: 999px;
+    --borderRadiusMedium: var(--mac-btn-radius);
+    --borderRadiusLarge: var(--mac-btn-radius);
+    --borderRadiusSmall: var(--mac-btn-radius);
     --fontSizeBase300: 13px;
-    border-radius: 999px;
+    border-radius: var(--mac-btn-radius);
   }
-  & fluent-button[appearance="secondary"]:not(.home-interactive-row, .home-limit-card, .panel-head-action), & #customRangeBtn {
+  & fluent-button[appearance="secondary"]:not(.home-interactive-row, .home-limit-card, .panel-head-action),
+  & :is(#customRangeBtn, #refreshBtn) {
     background: var(--bg-elevated);
     border-color: var(--line);
     box-shadow: var(--mac-lift);
   }
-  & #customRangeBtn { width: var(--mac-control); height: var(--mac-control); min-width: var(--mac-control); padding: 0; }
+  & :is(#customRangeBtn, #refreshBtn) {
+    width: var(--mac-control);
+    height: var(--mac-control);
+    min-width: var(--mac-control);
+    min-height: var(--mac-control);
+    padding: 0;
+  }
+  /* Match 28px in-card segmented controls so header actions align dead-center. */
   & .panel-head-action {
     min-width: 0;
-    padding-inline: 8px;
+    min-height: 28px;
+    height: 28px;
+    padding-inline: 10px;
     box-shadow: none;
     font-size: 12px;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
     color: var(--accent);
   }
-  /* Measure the space left by the sidebar. Keep the filter next to the
-     last picker instead of giving it an otherwise empty third row. */
+  & .home-sparkline-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  /* Trends toolbar & responsive filters. */
   & .content:has(> .trends-toolbar) { container: trends-page / inline-size; }
   & .trends-toolbar {
     grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr)) auto;
     gap: 12px;
     padding: 12px 16px;
   }
-  & .trends-toolbar .field > span { font-size: 11px; line-height: 14px; color: var(--muted); font-weight: 600; }
+  & .trends-toolbar .field { grid-template-columns: minmax(0, 1fr); }
+  & .trends-toolbar .field > span { font-size: 12px; line-height: 16px; color: var(--muted); font-weight: 600; }
   & .trends-toolbar :is(fluent-dropdown, .filter-trigger-btn) { min-height: var(--mac-control-form); height: var(--mac-control-form); }
   & .trends-toolbar .filter-trigger-btn { justify-self: end; font-size: 12px; padding-inline: 12px; }
+  @container trends-page (790px <= width < 900px) {
+    & .trends-toolbar { grid-template-columns: minmax(0, 1.18fr) repeat(3, minmax(0, 1fr)) auto; }
+  }
   @container trends-page (width < 790px) {
     & .trends-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
     & .trends-toolbar .field:nth-child(2) { grid-column: 2 / -1; }
@@ -833,11 +998,12 @@ body[data-design="macos"] {
   }
   & .trends-toolbar ~ .panel .trend-loading { min-height: 280px; justify-content: center; }
   & .mac-workspace .main:has(.trends-toolbar) { scrollbar-gutter: stable; }
-  & :is(fluent-button[appearance="secondary"]:where(:not(.home-interactive-row, .home-limit-card, .panel-head-action)), #customRangeBtn):hover {
+  & :is(fluent-button[appearance="secondary"]:where(:not(.home-interactive-row, .home-limit-card, .panel-head-action)), #customRangeBtn, #refreshBtn):hover {
     background: color-mix(in srgb, var(--text) 6%, var(--bg-elevated));
   }
-  & :is(fluent-button[appearance="secondary"]:where(:not(.home-interactive-row, .home-limit-card, .panel-head-action)), #customRangeBtn):active { background: var(--line); }
-  /* Dashboard rows use their parent section as the only persistent surface. */
+  & :is(fluent-button[appearance="secondary"]:where(:not(.home-interactive-row, .home-limit-card, .panel-head-action)), #customRangeBtn, #refreshBtn):active {
+    background: var(--line);
+  }
   & fluent-button:is(.home-interactive-row, .home-limit-card) {
     --borderRadiusMedium: var(--mac-inset);
     --borderRadiusLarge: var(--mac-inset);
@@ -915,14 +1081,11 @@ body[data-design="macos"] {
   }
   & .model-compare-toggle fluent-switch:state(checked)::part(checked-indicator) { margin-inline-start: calc(100% - 32px); }
 
-  /* The sticky slot keeps its space at the end of the table even when
-     AppKit is drawing the controls. Keep the renderer usable on its own. */
+  /* Model table pinning & sticky comparison bar. */
   & .model-compare-results { display: flow-root; }
   & .table-scroll:has(> :is(.model-workspace-table, .model-compare-table)) {
     container: model-table / inline-size scroll-state;
   }
-  /* Keep identity and selection in view when reading the last metrics.
-     Leave the width scrollable if there is no room for two values. */
   @container model-table (480px <= width < 1040px) {
     & :is(.model-workspace-table, .model-compare-table) {
       --pinned-check: 0px;
@@ -1045,7 +1208,7 @@ body[data-design="macos"] {
       border-width: 0 2px 2px 0;
       transform: rotate(45deg);
     }
-    & .model-workspace-table input[data-compare-model]:disabled { opacity: .4; cursor: default; }
+    & .model-workspace-table input[data-compare-model]:disabled { opacity: 0.4; cursor: default; }
     & .model-workspace-table input[data-compare-model]:enabled:hover { border-color: var(--mac-system-accent); }
   }
   & .model-toolbar-actions fluent-button[appearance="transparent"] {
@@ -1090,7 +1253,6 @@ body[data-design="macos"] {
     & .model-suggestions button { max-width: 100%; }
   }
   @media (width <= 720px) {
-    /* Pair the compact sort field with search, preserving keyboard order. */
     & .model-toolbar .model-search-field { flex: 1 1 45%; }
     & .model-toolbar-actions { display: contents; }
     & .model-toolbar-actions .model-sort-mobile { flex: 1 1 45%; min-width: 0; }
@@ -1106,7 +1268,7 @@ body[data-design="macos"] {
   & #rangePopover .drawer-actions { flex-direction: row-reverse; justify-content: flex-start; }
   & .toast { border-radius: 14px; }
   & .desktop-settings-group { margin-top: 0; }
-  & .settings-section-link { font-size: 13px; line-height: 20px; border-radius: 9px; }
+  & .settings-section-link { font-size: 13px; line-height: 20px; border-radius: var(--mac-nav-radius); }
   & .settings-section-link:hover:not([aria-current]) { background: var(--mac-group); }
   & .settings-section-link:focus-visible { outline: 2px solid var(--mac-focus); outline-offset: -2px; }
   & .desktop-settings-body > :is(.field, .desktop-setting-switch-row) + :is(.field, .desktop-setting-switch-row) {
@@ -1114,44 +1276,43 @@ body[data-design="macos"] {
     border-top: 1px solid var(--line);
   }
   & .desktop-settings-body > .field > span, & .desktop-setting-switch-label { font-size: 13px; font-weight: 500; }
+
+  /* Project control rule: all switch sliders use Liquid Glass thumb material,
+     with crisp solid degradation under reduced transparency / high contrast. */
   & fluent-switch {
-    width: 38px;
+    width: 40px;
     height: 22px;
-    min-width: 38px;
+    min-width: 40px;
     min-height: 22px;
     padding: 2px;
     border: none;
     border-radius: 999px;
-    background: light-dark(rgb(120 120 128 / 0.28), rgb(120 120 128 / 0.42));
+    background: light-dark(rgb(120 120 128 / 0.24), rgb(120 120 128 / 0.42));
     box-shadow: inset 0 0.5px 1.5px rgb(0 0 0 / 0.14);
     transition: background-color 180ms ease-out;
   }
   & fluent-switch:state(checked) { background: var(--colorBrandBackground); }
   & fluent-switch::part(checked-indicator) {
-    width: 18px;
+    width: 22px;
     height: 18px;
     margin-inline-start: 0;
-    border-radius: 50%;
-    background: #ffffff;
-    box-shadow: 0 1px 2.5px rgb(0 0 0 / 0.22), 0 0 0 0.5px rgb(0 0 0 / 0.04);
+    border-radius: 999px;
+    background: radial-gradient(
+      120% 90% at 32% 22%,
+      rgb(255 255 255 / 0.98),
+      rgb(255 255 255 / 0.84) 58%,
+      rgb(235 240 248 / 0.72) 100%
+    );
+    box-shadow:
+      inset 0 0.5px 0.5px rgb(255 255 255 / 0.95),
+      inset 0 -0.5px 1px rgb(0 0 0 / 0.12),
+      0 1.5px 4px rgb(0 0 0 / 0.22),
+      0 0 0 0.5px rgb(0 0 0 / 0.06);
     transition: margin-inline-start 200ms cubic-bezier(0.22, 1, 0.36, 1), scale 120ms ease;
   }
-  & fluent-switch:state(checked)::part(checked-indicator) { margin-inline-start: calc(100% - 18px); }
-  & fluent-switch:active::part(checked-indicator) { scale: 1.12 0.96; }
+  & fluent-switch:state(checked)::part(checked-indicator) { margin-inline-start: calc(100% - 22px); }
+  & fluent-switch:active::part(checked-indicator) { scale: 1.14 0.95; }
   & fluent-switch:focus-visible { outline: 2px solid var(--mac-focus); outline-offset: 2px; }
-  &[data-window-surface="liquid-glass"] {
-    & :is(.period-tabs, tm-tablist.page-tabs) {
-      background: linear-gradient(165deg, light-dark(rgb(255 255 255 / 0.72), rgb(255 255 255 / 0.08)), transparent 60%),
-        color-mix(in srgb, var(--bg-elevated) 56%, var(--mac-track));
-      box-shadow: var(--mac-glint), inset 0 0 0 0.5px var(--mac-separator), var(--mac-lift);
-    }
-    & :is(.period-tabs .choice-option, .page-tabs fluent-tab) {
-      transition: background-color 130ms ease-out, scale 130ms ease-out;
-    }
-    & :is(.period-tabs .choice-option, .page-tabs fluent-tab):active {
-      scale: 0.97;
-    }
-  }
   & fluent-switch[disabled] { opacity: 0.5; }
 }
 
@@ -1204,13 +1365,9 @@ body[data-design="macos"] {
   }
 }
 @media (width <= 860px) {
-  /* On short windows the overview totals and wrapped scope controls must
-     scroll with the content. Otherwise overflow:hidden collapses the totals. */
   body[data-design="macos"] .main > :is(.topbar, .scope-commandbar, .hero, .content) { flex-shrink: 0; }
   body[data-design="macos"] .settings-section-nav { border-right: 0; }
 }
-/* Keep the entire time axis visible when the sidebar leaves too little
-   room for the plot and a useful series list side by side. */
 @container trend-panel (width < 840px) {
   body[data-design="macos"] .trend-chart-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   body[data-design="macos"] .trend-ranking {
@@ -1265,21 +1422,21 @@ body[data-design="macos"] {
     & .row-action-menu::details-content { transition: content-visibility 155ms allow-discrete; }
     & :is(fluent-listbox[popover], .row-action-popover) {
       transition: scale 360ms linear(0, .33 12%, .82 28%, 1.045 55%, 1 100%), opacity 155ms ease-out,
-        border-radius 315ms cubic-bezier(.48,0,.32,1),
+        border-radius 315ms cubic-bezier(.48, 0, .32, 1),
         display 155ms allow-discrete, overlay 155ms allow-discrete;
     }
     & :is(fluent-listbox[popover]:not(:popover-open), .row-action-menu:not([open]) .row-action-popover) {
       pointer-events: none;
       opacity: 0;
-      scale: .32;
+      scale: 0.32;
       border-radius: 42px;
-      transition-timing-function: cubic-bezier(.28,0,.36,1), ease-out, ease-out, linear, linear;
+      transition-timing-function: cubic-bezier(.28, 0, .36, 1), ease-out, ease-out, linear, linear;
       transition-duration: 155ms, 140ms, 120ms, 155ms, 155ms;
     }
     @starting-style {
       & :is(fluent-listbox[popover]:popover-open, .row-action-menu[open] .row-action-popover) {
         opacity: 0;
-        scale: .32;
+        scale: 0.32;
         border-radius: 42px;
       }
     }
@@ -1354,7 +1511,7 @@ body[data-design="macos"] {
     min-height: var(--mac-control);
     padding-inline: 14px;
     border: 1px solid var(--line);
-    border-radius: 999px;
+    border-radius: var(--mac-btn-radius);
     background: var(--bg-elevated);
     box-shadow: var(--mac-lift);
     color: var(--text);
@@ -1379,17 +1536,17 @@ body[data-design="macos"] {
     background: color-mix(in srgb, var(--bg-elevated) 90%, transparent);
     backdrop-filter: blur(22px) saturate(1.25);
     box-shadow: 0 10px 32px #00000024, 0 1px 4px #00000012;
-    transition: opacity 120ms ease-out, transform 180ms cubic-bezier(.2,.8,.25,1), display 180ms allow-discrete, overlay 180ms allow-discrete;
+    transition: opacity 120ms ease-out, transform 180ms cubic-bezier(.2, .8, .25, 1), display 180ms allow-discrete, overlay 180ms allow-discrete;
   }
   & #rangePopover { transition: opacity 145ms ease-out, display 145ms allow-discrete; }
   & #rangePopover.hidden { pointer-events: none; }
   & #rangePopover.hidden .popover-card, & #analysis-filter-panel[popover]:not(:popover-open) {
     opacity: 0;
-    transform: translateY(var(--panel-return, -4px)) scale(.91);
+    transform: translateY(var(--panel-return, -4px)) scale(0.91);
   }
   & #analysis-filter-panel[popover][data-resumed] { transition-duration: 0s; }
   & #analysis-filter-panel[popover] .analysis-filter-grid { grid-template-columns: 1fr; gap: 10px; }
-  & #analysis-filter-panel .analysis-filter-field { display: grid; grid-template-columns: minmax(68px, .55fr) minmax(0, 1.45fr); align-items: center; }
+  & #analysis-filter-panel .analysis-filter-field { display: grid; grid-template-columns: minmax(68px, 0.55fr) minmax(0, 1.45fr); align-items: center; }
   & #analysis-filter-panel .analysis-saved-row { padding-top: 12px; margin-top: 14px; }
   & #rangePopover :is(.popover-head, .popover-body) { padding: 0; border: 0; background: none; }
   & #rangePopover .popover-body { display: grid; overflow: visible; gap: 9px; margin-top: 12px; }
@@ -1437,7 +1594,7 @@ body[data-design="macos"] {
 @starting-style {
   body[data-design="macos"] #analysis-filter-panel:popover-open:not([data-resumed]), body[data-design="macos"] #rangePopover:not(.hidden) .popover-card {
     opacity: 0;
-    transform: translateY(var(--panel-return, -4px)) scale(.91);
+    transform: translateY(var(--panel-return, -4px)) scale(0.91);
   }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
@@ -1455,12 +1612,8 @@ body[data-design="macos"] {
     & fluent-switch { box-shadow: none; }
     & fluent-switch::part(checked-indicator) {
       backdrop-filter: none;
-      background: white;
-      box-shadow: none;
-    }
-    &[data-window-surface="liquid-glass"] :is(.seg, .mode-toggle-group, tm-tablist.page-tabs, .period-tabs) {
-      background: var(--bg-soft);
-      box-shadow: none;
+      background: #ffffff;
+      box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.25);
     }
   }
   body[data-design="macos"] fluent-listbox:popover-open, body[data-design="macos"] .row-action-popover,
@@ -1471,7 +1624,7 @@ body[data-design="macos"] {
   }
 }
 
-/* AppKit owns the visible dialog while the shared form holds its draft. */
+/* AppKit owns the visible date range popover while the shared form holds its draft. */
 body[data-design="macos"] #rangePopover[data-native-pending] { display: none; transition: none; }
 body[data-design="macos"] #rangePopover .range-progress,
 body[data-design="macos"] #rangePopover[data-native-loading] .popover-body { display: none; }
@@ -1481,36 +1634,4 @@ body[data-design="macos"] #rangePopover[data-native-loading] .range-progress {
   gap: 10px;
   margin: 14px 0 4px;
   color: var(--muted);
-}
-
-/* Reserve the shared layout slots while AppKit owns their controls. */
-body[data-native-glass-provider] fluent-dropdown[data-limit-provider],
-body[data-native-glass-usagesort] fluent-dropdown[data-usage-list-sort],
-body[data-native-glass-modelsort] fluent-dropdown[data-model-sort-select],
-body[data-native-glass-trenddevice] fluent-dropdown[data-trends-device],
-body[data-native-glass-trendrange] fluent-dropdown[data-trends-setting="trendsRange"],
-body[data-native-glass-trendmetric] fluent-dropdown[data-trends-setting="trendsMetric"],
-body[data-native-glass-trendstack] fluent-dropdown[data-trends-setting="trendsStack"],
-body[data-native-glass-language] fluent-dropdown[name="language"],
-body[data-native-glass-theme] fluent-dropdown[name="theme"],
-body[data-native-glass-currency] fluent-dropdown[name="currency"],
-body[data-native-glass-surface] fluent-dropdown[name="windowSurface"],
-body[data-native-glass-motion] fluent-dropdown[name="reduceMotion"],
-body[data-native-glass-channel] fluent-dropdown[name="updateChannel"],
-body[data-native-glass-activity] fluent-radio-group[name="activeDaysWindow"],
-body[data-native-glass-heatmap] fluent-radio-group[name="heatmapMetric"],
-body[data-native-glass-columns] fluent-radio-group[name="modelColumns"],
-body[data-native-glass-comparebar] .model-compare-bar,
-body[data-native-glass-compare] fluent-switch[name="modelCompare"],
-body[data-native-glass-sync] fluent-radio-group[name="hubMode"],
-body[data-native-glass-login] fluent-switch[name="startAtLogin"],
-body[data-native-glass-hidden] fluent-switch[name="startHidden"],
-body[data-native-glass-tray] fluent-switch[name="closeToTray"],
-body[data-native-glass-insecure] fluent-switch[name="allowInsecureHubHttp"],
-body[data-native-glass-periods] #periodTabs,
-body[data-native-glass-usage] .usage-header-bar .page-tabs,
-body[data-native-glass-calendar] #customRangeBtn,
-body[data-native-glass-filter] :is(.usage-header-bar, .trends-toolbar) .filter-trigger-btn,
-body[data-native-glass-device] #deviceFilter {
-  visibility: hidden;
 }

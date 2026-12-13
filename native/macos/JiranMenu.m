@@ -17,6 +17,31 @@
     }
 }
 
+- (void)jiranSetAlignmentFrame:(NSRect)targetRect {
+    NSRect aligned = targetRect;
+    if ([self isKindOfClass:NSPopUpButton.class] || [self isKindOfClass:NSButton.class]) {
+        NSSize intrinsic = self.intrinsicContentSize;
+        NSEdgeInsets insets = self.alignmentRectInsets;
+        if (intrinsic.height > 0 && intrinsic.height != NSViewNoIntrinsicMetric) {
+            CGFloat intrinsicAlignedH = intrinsic.height - insets.top - insets.bottom;
+            if (intrinsicAlignedH > 0 && fabs(intrinsicAlignedH - aligned.size.height) > 0.5) {
+                aligned.origin.y += round((aligned.size.height - intrinsicAlignedH) * 0.5);
+                aligned.size.height = intrinsicAlignedH;
+            }
+        }
+        // Keep square circular icon button slots strictly square after adopting
+        // AppKit's intrinsic bezel height so glass circles never squash.
+        if (![self isKindOfClass:NSPopUpButton.class] &&
+            fabs(targetRect.size.width - targetRect.size.height) <= 1.0 &&
+            fabs(aligned.size.width - aligned.size.height) > 0.5) {
+            CGFloat side = aligned.size.height;
+            aligned.origin.x += round((aligned.size.width - side) * 0.5);
+            aligned.size.width = side;
+        }
+    }
+    self.frame = [self frameForAlignmentRect:aligned];
+}
+
 - (void)jiranFadeIn:(double)duration {
     if (duration <= 0) {
         self.alphaValue = 1.0;

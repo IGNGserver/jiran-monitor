@@ -1,17 +1,33 @@
-// Keep the title and scope controls outside the scrollport. .main remains
-// the shared renderer's scroll owner, including during a quiet refresh.
+// Keep the unified 52pt macOS toolbar outside the reading scrollport.
+// .main remains the shared renderer's scroll owner, including during quiet refreshes.
 export function installMacWorkspace() {
   const main = document.querySelector('.main');
   const title = main.querySelector('.topbar');
   const scope = main.querySelector('.scope-commandbar');
+  const device = document.getElementById('deviceFilter');
   const pane = document.createElement('div');
   pane.className = 'mac-workspace';
+  const toolbar = document.createElement('div');
+  toolbar.className = 'mac-toolbar';
   const wide = matchMedia('(width > 860px)');
+
+  // Hide the redundant device picker in single-device local mode so the unified
+  // toolbar stays a calm single 52pt row; reveal automatically in multi-device
+  // fleets or whenever an explicit device filter is active.
+  function syncSingleDeviceScope() {
+    if (!scope || !device) return;
+    const options = device.querySelectorAll('fluent-option');
+    const selected = device.value || device.querySelector('fluent-option[selected]')?.getAttribute('value') || '';
+    const singleDevice = options.length <= 2 && (!selected || selected === 'scope:all');
+    scope.toggleAttribute('data-single-device', singleDevice);
+  }
+
   function arrange() {
     if (wide.matches && !pane.isConnected) {
       main.before(pane);
-      pane.moveBefore(title, null);
-      pane.moveBefore(scope, null);
+      pane.append(toolbar);
+      toolbar.moveBefore(title, null);
+      toolbar.moveBefore(scope, null);
       pane.moveBefore(main, null);
     } else if (!wide.matches && pane.isConnected) {
       main.moveBefore(scope, main.firstChild);
@@ -19,9 +35,17 @@ export function installMacWorkspace() {
       pane.parentNode.moveBefore(main, pane);
       pane.remove();
     }
+    syncSingleDeviceScope();
   }
   arrange();
   wide.addEventListener('change', arrange);
+
+  if (device) {
+    const deviceObserver = new MutationObserver(syncSingleDeviceScope);
+    deviceObserver.observe(device, { childList: true, subtree: true, attributes: true, attributeFilter: ['selected', 'value'] });
+    device.addEventListener('change', syncSingleDeviceScope);
+  }
+
   // Chromium can focus an off-screen sort button underneath a sticky name.
   // Honor its scroll margin without moving the reading pane or the drawer.
   document.addEventListener('focusin', event => {
@@ -111,7 +135,7 @@ const popups = {
   motion: '[name="reduceMotion"]',
   channel: '[name="updateChannel"]'
 };
-const slots = ['comparebar', 'usage', 'device', 'calendar', 'filter', ...Object.keys(switches), ...Object.keys(choices), ...Object.keys(popups)];
+const slots = ['comparebar', 'usage', 'device', 'calendar', 'filter', 'refresh', ...Object.keys(switches), ...Object.keys(choices), ...Object.keys(popups)];
 
 export function installGlassToolbar(bridge, controlsAvailable) {
   const body = document.body;
@@ -119,6 +143,8 @@ export function installGlassToolbar(bridge, controlsAvailable) {
   const periods = document.getElementById('periodTabs');
   const device = document.getElementById('deviceFilter');
   const calendar = document.getElementById('customRangeBtn');
+  const refresh = document.getElementById('refreshBtn');
+  const scope = document.querySelector('.scope-commandbar');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const usageBar = () => content.querySelector('.usage-header-bar');
   const main = document.querySelector('.main');
@@ -129,6 +155,14 @@ export function installGlassToolbar(bridge, controlsAvailable) {
   let lastRequest = '{}';
   let observedHeader;
   let pendingFrame = 0;
+
+  function deviceSlotVisible() {
+    if (!device || !periods || periods.classList.contains('hidden')) return false;
+    const field = device.closest('.device-filter');
+    if (field?.classList.contains('hidden')) return false;
+    if (scope?.hasAttribute('data-single-device')) return false;
+    return true;
+  }
 
   // AppKit can end tracking just before sending the chosen item. Keep
   // deferred stats out of that gap, including when another menu opens.
@@ -179,6 +213,8 @@ export function installGlassToolbar(bridge, controlsAvailable) {
       scheduleReport();
     } else if (slot === 'calendar') {
       calendar.click();
+    } else if (slot === 'refresh') {
+      if (refresh && !refresh.disabled) refresh.click();
     } else if (slot === 'filter') {
       filterButton()?.click();
     }
@@ -186,9 +222,9 @@ export function installGlassToolbar(bridge, controlsAvailable) {
 
   function layouts() {
     const next = {};
-    if (!controlsAvailable()) return next;
+    if (body.dataset.windowSurface !== 'liquid-glass' || !controlsAvailable()) return next;
     const compact = !main.closest('.mac-workspace');
-    if (!compact && body.dataset.windowSurface === 'liquid-glass' && !body.hasAttribute('data-native-glass-sidebar')) return next;
+    if (!compact && !body.hasAttribute('data-native-glass-sidebar')) return next;
     const viewport = main.getBoundingClientRect();
     // AppKit popovers and menus stack above the toolbar. For a renderer
     // fallback, retire only slots actually covered by its top-layer panel.
@@ -222,9 +258,20 @@ export function installGlassToolbar(bridge, controlsAvailable) {
         selected: field.value
       });
     }
+
+    if (refresh && !refresh.classList.contains('hidden')) {
+      add('refresh', refresh, {
+        label: refresh.getAttribute('aria-label') || refresh.title || 'Refresh',
+        disabled: Boolean(refresh.disabled),
+        interactive
+      });
+    }
+
     if (!periods.classList.contains('hidden')) {
-      addPopup('device', device);
-      add('calendar', calendar, { label: calendar.getAttribute('aria-label'), interactive });
+      if (deviceSlotVisible()) addPopup('device', device);
+      if (!calendar.classList.contains('hidden')) {
+        add('calendar', calendar, { label: calendar.getAttribute('aria-label'), interactive });
+      }
     }
     // Never float a scrolling control over the fixed header, a clipped
     // settings section or an open dialog. The DOM keeps its layout slot.
@@ -268,6 +315,7 @@ export function installGlassToolbar(bridge, controlsAvailable) {
         value: item.value || item.getAttribute('value'), title: item.closest('label').textContent.trim()
       }));
       const selected = control.value || control.getAttribute('value');
+      if (!items.length || !selected) continue;
       add(slot, control, { label: control.getAttribute('aria-label'), items, selected, interactive });
     }
     const group = bar?.querySelector('.page-tabs');
@@ -287,9 +335,10 @@ export function installGlassToolbar(bridge, controlsAvailable) {
   }
 
   function slotPresent(slot) {
+    if (slot === 'refresh') return Boolean(refresh && !refresh.classList.contains('hidden'));
     if (slot === 'periods') return Boolean(periods && !periods.classList.contains('hidden'));
-    if (slot === 'device') return Boolean(device && !periods.classList.contains('hidden'));
-    if (slot === 'calendar') return Boolean(calendar && !periods.classList.contains('hidden'));
+    if (slot === 'device') return deviceSlotVisible();
+    if (slot === 'calendar') return Boolean(calendar && !calendar.classList.contains('hidden') && !periods.classList.contains('hidden'));
     if (slot === 'usage') return Boolean(usageBar()?.querySelector('.page-tabs'));
     if (slot === 'filter') return Boolean(usageBar()?.querySelector('[data-analysis-toggle]'));
     if (slot === 'comparebar') return Boolean(content.querySelector('.model-compare-bar'));
@@ -344,12 +393,15 @@ export function installGlassToolbar(bridge, controlsAvailable) {
   }
 
   const sizes = new ResizeObserver(() => scheduleReport());
-  for (const node of [periods, device, calendar, document.querySelector('.scope-commandbar'), document.querySelector('.topbar')]) {
+  for (const node of [periods, device, calendar, refresh, scope, document.querySelector('.mac-toolbar'), document.querySelector('.topbar')].filter(Boolean)) {
     sizes.observe(node);
   }
   const observer = new MutationObserver(() => scheduleReport());
   observer.observe(periods, { attributes: true, attributeFilter: ['value', 'class'], childList: true });
-  observer.observe(device, { childList: true, subtree: true, attributes: true, attributeFilter: ['title', 'selected'] });
+  observer.observe(device, { childList: true, subtree: true, attributes: true, attributeFilter: ['title', 'selected', 'value'] });
+  if (refresh) observer.observe(refresh, { attributes: true, attributeFilter: ['disabled', 'aria-label', 'title', 'class'] });
+  if (calendar) observer.observe(calendar, { attributes: true, attributeFilter: ['class', 'aria-label'] });
+  if (scope) observer.observe(scope, { attributes: true, attributeFilter: ['data-single-device', 'class'] });
   sizes.observe(content);
   observer.observe(content, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'checked', 'disabled', 'selected'] });
   content.addEventListener('change', () => scheduleReport());

@@ -7,6 +7,7 @@ const test = require('node:test');
 
 const {
   MACOS_TRAFFIC_LIGHT_POSITION,
+  MACOS_VIBRANCY_TRAFFIC_LIGHT_POSITION,
   MACOS_26_TRAFFIC_LIGHT_POSITION,
   MACOS_27_TRAFFIC_LIGHT_POSITION,
   macosTrafficLightPosition,
@@ -58,7 +59,7 @@ test('native traffic-light helper is inert off macOS', () => {
   assert.deepEqual(calls, []);
 });
 
-test('macOS Liquid Glass generation and traffic light positions differentiate macOS 26 and 27', () => {
+test('macOS traffic light positions differentiate Original, Vibrancy, macOS 26, and macOS 27', () => {
   assert.equal(macosLiquidGlassGeneration({ platform: 'darwin', osRelease: '24.5.0' }), '');
   assert.equal(macosLiquidGlassGeneration({ platform: 'darwin', osRelease: '25.0.0' }), '26');
   assert.equal(macosLiquidGlassGeneration({ platform: 'darwin', osRelease: '25.4.1' }), '26');
@@ -67,16 +68,21 @@ test('macOS Liquid Glass generation and traffic light positions differentiate ma
 
   assert.deepEqual(macosTrafficLightPosition({ platform: 'darwin', surface: 'liquid-glass', osRelease: '25.1.0' }), MACOS_26_TRAFFIC_LIGHT_POSITION);
   assert.deepEqual(macosTrafficLightPosition({ platform: 'darwin', surface: 'liquid-glass', osRelease: '26.0.0' }), MACOS_27_TRAFFIC_LIGHT_POSITION);
-  assert.deepEqual(macosTrafficLightPosition({ platform: 'darwin', surface: 'vibrancy', osRelease: '25.1.0' }), MACOS_TRAFFIC_LIGHT_POSITION);
+  assert.deepEqual(macosTrafficLightPosition({ platform: 'darwin', surface: 'vibrancy', osRelease: '25.1.0' }), MACOS_VIBRANCY_TRAFFIC_LIGHT_POSITION);
+  assert.deepEqual(macosTrafficLightPosition({ platform: 'darwin', surface: 'regular', osRelease: '25.1.0' }), MACOS_TRAFFIC_LIGHT_POSITION);
 
-  for (const [osRelease, expected] of [['25.2.0', MACOS_26_TRAFFIC_LIGHT_POSITION], ['26.0.0', MACOS_27_TRAFFIC_LIGHT_POSITION]]) {
+  for (const [surface, osRelease, expected] of [
+    ['vibrancy', '25.2.0', MACOS_VIBRANCY_TRAFFIC_LIGHT_POSITION],
+    ['liquid-glass', '25.2.0', MACOS_26_TRAFFIC_LIGHT_POSITION],
+    ['liquid-glass', '26.0.0', MACOS_27_TRAFFIC_LIGHT_POSITION]
+  ]) {
     const calls = [];
     const win = {
       isDestroyed: () => false,
       setWindowButtonPosition: (position) => calls.push(['position', position]),
       setWindowButtonVisibility: (visible) => calls.push(['visibility', visible])
     };
-    assert.equal(applyMacosNativeWindowButtons(win, { platform: 'darwin', surface: 'liquid-glass', osRelease }), true);
+    assert.equal(applyMacosNativeWindowButtons(win, { platform: 'darwin', surface, osRelease }), true);
     assert.deepEqual(calls, [['position', expected], ['visibility', true]]);
   }
 });
@@ -91,6 +97,10 @@ test('the main window uses native controls with an inset title bar on macOS', ()
   assert.match(main, /AppleColorPreferencesChangedNotification/, 'macOS listens for live system accent color changes');
   assert.match(main, /macosGen:/, 'loadWindowFile passes macOS generation synchronously for first paint');
   assert.match(main, /platform:\s*process\.platform/, 'loadWindowFile passes platform synchronously for first paint');
+  assert.match(main, /ipcMain\.handle\('window:glassToolbar'[\s\S]*effectiveWindowSurface\(\) !== MACOS_GLASS_LIQUID\) return \[\];/,
+    'Liquid Glass toolbar IPC must stay isolated from Vibrancy mode');
+  assert.match(main, /liquidGlass: effectiveWindowSurface\(\) === MACOS_GLASS_LIQUID/,
+    'native popovers must respect the active macOS surface rather than OS class presence alone');
   assert.match(main, /win\.setVibrancy\(enabled \? 'under-window' : null\)/, 'vibrancy uses adaptive under-window material rather than HUD');
   assert.doesNotMatch(main, /setVisualEffectState\(/, 'dead BrowserWindow.setVisualEffectState calls are removed');
   assert.match(main, /previousRuntimeSettings\.windowSurface !== settings\.windowSurface\) \{\s*rebuildWindow\(\)/, 'material changes must detach previous native views');

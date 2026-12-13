@@ -10,6 +10,7 @@ private final class JiranGlassTabsModel: ObservableObject {
     @Published var selectedIndex: Int = 0
     @Published var interactive: Bool = true
     @Published var fontSize: CGFloat = 13
+    @Published var controlSize: ControlSize = .large
     @Published var accessibilityLabel: String = ""
 }
 
@@ -19,25 +20,47 @@ private struct JiranGlassTabsView: View {
     let onSelect: (Int) -> Void
 
     var body: some View {
-        Picker(model.accessibilityLabel, selection: Binding(
+        let selection = Binding<Int>(
             get: { model.selectedIndex },
-            set: { onSelect($0) }
-        )) {
-            ForEach(model.titles.indices, id: \.self) { index in
-                Text(model.titles[index]).tag(index)
+            set: { next in
+                guard next >= 0, next < model.titles.count, next != model.selectedIndex else { return }
+                onSelect(next)
+            }
+        )
+
+        // Delegate segment chrome, Liquid Glass lensing, tracking, and release
+        // physics entirely to Apple's official SwiftUI segmented Picker inside a
+        // GlassEffectContainer — never paint a custom capsule fill over it.
+        GlassEffectContainer {
+            Picker(model.accessibilityLabel, selection: selection) {
+                ForEach(Array(model.titles.enumerated()), id: \.offset) { index, title in
+                    Text(title)
+                        .font(.system(size: model.fontSize, weight: .medium))
+                        .lineLimit(1)
+                        .tag(index)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(model.controlSize)
+            .buttonSizing(.flexible)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        }
+        .transaction { transaction in
+            if !model.interactive {
+                transaction.animation = nil
             }
         }
-        .labelsHidden()
-        .pickerStyle(.segmented)
-        .font(.system(size: model.fontSize))
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .glassEffect(.regular.interactive(model.interactive), in: Capsule())
         .accessibilityLabel(model.accessibilityLabel)
     }
 }
 
-/// macOS 26 supplies the selection indicator and tracking through SwiftUI.
-/// On macOS 27 and later the bridge uses NSSegmentedControl with the tabs role.
+/// Native macOS 26 (Tahoe) Liquid Glass segmented tab bar backed by SwiftUI's
+/// official `GlassEffectContainer` and `.pickerStyle(.segmented)`.
+///
+/// On macOS 27+, AppKit's `NSSegmentedControl.role = .tabs` provides native
+/// Liquid Glass tabs directly; `macosGlassNative.js` selects between the two
+/// at runtime so both macOS 26 and macOS 27 render their authentic OS controls.
 @available(macOS 26.0, *)
 @objc(JiranGlassTabs)
 public final class JiranGlassTabs: NSView {
@@ -69,7 +92,13 @@ public final class JiranGlassTabs: NSView {
     @objc(setSelectedSegment:)
     public func setSelectedSegment(_ index: Int) {
         guard index >= 0, index < model.titles.count, index != model.selectedIndex else { return }
-        model.selectedIndex = index
+        var transaction = Transaction()
+        if !model.interactive || window == nil {
+            transaction.disablesAnimations = true
+        }
+        withTransaction(transaction) {
+            model.selectedIndex = index
+        }
     }
 
     @objc(setInteractive:)
@@ -90,12 +119,14 @@ public final class JiranGlassTabs: NSView {
         let clampedSelected = max(0, min(titles.count - 1, selectedRaw))
         let interactive = (json["interactive"] as? NSNumber)?.boolValue ?? true
         let fontSize = CGFloat((json["fontSize"] as? NSNumber)?.doubleValue ?? 13.0)
+        let height = CGFloat((json["height"] as? NSNumber)?.doubleValue ?? Double(bounds.height))
         let label = (json["label"] as? String) ?? ""
 
         model.titles = titles
         model.selectedIndex = clampedSelected
         model.interactive = interactive
         model.fontSize = max(11, min(16, fontSize))
+        model.controlSize = height >= 28 ? .large : .regular
         model.accessibilityLabel = label
 
         if hostingView == nil {
@@ -116,7 +147,15 @@ public final class JiranGlassTabs: NSView {
 
     private func activateSegment(_ index: Int) {
         guard index >= 0, index < model.titles.count else { return }
-        setSelectedSegment(index)
+        if index != model.selectedIndex {
+            var transaction = Transaction()
+            if !model.interactive {
+                transaction.disablesAnimations = true
+            }
+            withTransaction(transaction) {
+                model.selectedIndex = index
+            }
+        }
         if let action = action {
             NSApplication.shared.sendAction(action, to: target, from: self)
         }

@@ -685,11 +685,13 @@ function renderDesktopSyncStatus() {
     els.desktopSnapshotSource.textContent = `${tr(sourceChannel)} · ${syncHealthStateLabel(sourceState, tr)}`;
   }
   if (els.streamStatusDetail) {
-    els.streamStatusDetail.textContent = source.includes('cache')
+    const detail = source.includes('cache')
       ? tr('settings.sync.healthState.offline')
       : source === 'empty'
         ? tr('settings.sync.healthState.unknown')
         : tr('settings.sync.healthState.ok');
+    const primary = els.streamStatusText?.textContent?.trim() || '';
+    els.streamStatusDetail.textContent = detail === primary ? '' : detail;
   }
   renderDesktopConnectionError();
 }
