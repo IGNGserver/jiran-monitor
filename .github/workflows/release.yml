@@ -95,7 +95,11 @@ jobs:
               dist/*.zip
               dist/latest-mac.yml
               dist/*.blockmap
-          - os: macos-15-intel
+          # macos-15-intel still runs the macOS 15 SDK, which cannot compile the
+          # macOS 26 AppKit symbols the native menu uses. macos-26 carries that
+          # SDK, and the same host cross-builds the x64 bundle from the one
+          # universal JiranMenu.dylib that build-macos-menu.js already emits.
+          - os: macos-26
             target: mac
             arch: x64
             dist_script: dist:mac:x64
