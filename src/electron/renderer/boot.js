@@ -131,6 +131,16 @@ function applySystemAppearance(appearance) {
 // A material change creates a fresh BrowserWindow. Keep the retiring window's
 // controls and styles intact until the replacement has finished its first paint.
 applyPlatformClass(urlParams.get('platform'));
+const initialTheme = urlParams.get('resolvedTheme');
+if (initialTheme === 'light' || initialTheme === 'dark') {
+  document.documentElement.dataset.theme = initialTheme;
+}
+const initialSurface = urlParams.get('windowSurface');
+if (initialSurface && initialSurface !== 'regular') {
+  for (const node of [document.body, document.documentElement]) {
+    node.setAttribute('data-window-material', '');
+  }
+}
 const initialMacosGen = urlParams.get('macosGen');
 if (initialMacosGen) {
   document.body.dataset.macosGen = document.documentElement.dataset.macosGen = initialMacosGen;
@@ -149,6 +159,10 @@ try {
 }
 const platform = info?.platform || urlParams.get('platform');
 const surface = info?.effectiveWindowSurface || urlParams.get('windowSurface');
+const resolvedTheme = info?.resolvedTheme || initialTheme;
+if (resolvedTheme === 'light' || resolvedTheme === 'dark') {
+  document.documentElement.dataset.theme = resolvedTheme;
+}
 const macosGen = info?.macosGen || initialMacosGen || '';
 applyPlatformClass(platform);
 if (macosGen) {
@@ -213,8 +227,15 @@ else {
 configurePresentation(entry.presentation);
 lifetime.own(() => configurePresentation());
 const afterRender = entry.mount({ bridge, info, macosGen, own: lifetime.own });
+// Let native window materials (e.g. macOS Liquid Glass sidebar) attach before
+// cold-start reveal so the first on-screen frame never composites gray chrome.
+if (afterRender?.ready) {
+  try { await afterRender.ready; } catch { /* CSS fallback stays operable */ }
+}
+void document.body.offsetHeight;
 await import('../../shared-ui/app.js');
-if (afterRender) {
+bridge.signalChromeReady?.();
+if (typeof afterRender === 'function') {
   requestAnimationFrame(() => {
     Promise.resolve(afterRender()).catch(() => {}).finally(resolveAfterRender);
   });

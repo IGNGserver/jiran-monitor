@@ -19,8 +19,8 @@ export function observeLiquidGlassSidebar(bridge, own, showFilter, controls) {
   let revision = 0;
 
   function reportLayout(force = false) {
-    if (body.dataset.windowSurface !== 'liquid-glass') return Promise.resolve();
-    if (document.documentElement.dataset.surfaceTransition === 'leaving') return Promise.resolve();
+    if (body.dataset.windowSurface !== 'liquid-glass') return Promise.resolve(false);
+    if (document.documentElement.dataset.surfaceTransition === 'leaving') return Promise.resolve(false);
     let bounds = null;
     if (!compact.matches && !opaque.matches) {
       const { x, y, width, height } = sidebar.getBoundingClientRect();
@@ -35,15 +35,17 @@ export function observeLiquidGlassSidebar(bridge, own, showFilter, controls) {
     if (force !== true && layout === lastLayout) return Promise.resolve(toolbarSync);
     const request = ++revision;
     lastLayout = layout;
-    return bridge.setLiquidGlassSidebar(bounds).then((attached) => {
-      if (request !== revision) return;
-      body.toggleAttribute('data-native-glass-sidebar', Boolean(attached?.sidebar));
+    return Promise.resolve(bridge.setLiquidGlassSidebar(bounds)).then((attached) => {
+      if (request !== revision) return false;
+      const isAttached = Boolean(attached?.sidebar);
+      body.toggleAttribute('data-native-glass-sidebar', isAttached);
       // Removing the glass sidebar also releases the old native toolbar; when
       // newly attached, refresh toolbar slots now that the sidebar is live.
-      return reportToolbar(true);
+      return Promise.resolve(reportToolbar(true)).then(() => isAttached);
     }).catch(() => {
-      if (request !== revision) return;
+      if (request !== revision) return false;
       body.removeAttribute('data-native-glass-sidebar');
+      return false;
     });
   }
 

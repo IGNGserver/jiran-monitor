@@ -159,6 +159,7 @@ contextBridge.exposeInMainWorld('tokenMonitor', {
   downloadAppUpdate: () => ipcRenderer.invoke('appUpdate:download'),
   installAppUpdate: () => ipcRenderer.invoke('appUpdate:install'),
   dismissAppUpdate: (version) => ipcRenderer.invoke('appUpdate:dismiss', version),
+  signalChromeReady: () => ipcRenderer.send('window:chromeReady'),
   signalContentReady: () => ipcRenderer.send('window:contentReady'),
   prepareSurfaceTransition: (state) => ipcRenderer.invoke('window:prepareSurfaceTransition', state),
   cancelSurfaceTransition: () => ipcRenderer.send('window:cancelSurfaceTransition'),

@@ -103,6 +103,11 @@ test('the main window uses native controls with an inset title bar on macOS', ()
   assert.match(main, /win\.on\('restore',\s*handleRevealAppearance\)/, 'window restore must re-publish system appearance and refresh Liquid Glass');
   assert.match(main, /win\.webContents\.on\('did-finish-load',\s*publishAppearance\)/, 'finished load must publish fresh system appearance');
   assert.match(main, /refreshMacosGlass\(win\)/, 'focus and reveal must refresh macOS NSGlassEffectView');
+  assert.match(main, /nativeTheme\?\.on\?\.\('updated'/, 'macOS Liquid Glass must refresh when OS light/dark appearance changes');
+  assert.match(main, /ipcMain\.on\('window:chromeReady',\s*onChromeReady\)/, 'cold-start Liquid Glass window waits for chrome and sidebar glass before first reveal');
+  assert.match(main, /waitForChrome:\s*options\.waitForContent !== true && Boolean\(profile\.nativeToolbar\)/, 'cold-start Liquid Glass enables waitForChrome reveal gating');
+  assert.match(main, /resolvedTheme/, 'loadWindowFile passes resolved light/dark theme synchronously for first paint');
+  assert.match(main, /attachedLiquidGlassWindows\.add\(win\)/, 'first Liquid Glass sidebar attachment refreshes transparent backing and appearance');
   assert.match(main, /AppleColorPreferencesChangedNotification/, 'macOS listens for live system accent color changes');
   assert.match(main, /macosGen:/, 'loadWindowFile passes macOS generation synchronously for first paint');
   assert.match(main, /platform:\s*process\.platform/, 'loadWindowFile passes platform synchronously for first paint');
