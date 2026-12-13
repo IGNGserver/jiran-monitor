@@ -59,6 +59,7 @@ public sealed partial class Workspace : Window
             send(new { type = "bounds", x = pos.X, y = pos.Y, width = size.Width, height = size.Height });
         };
         Refresh.Click += (_, _) => Command("refresh");
+        Navigation.Loaded += (_, _) => SelectRoute();
         Navigation.ItemInvoked += (_, e) =>
         {
             if (e.InvokedItemContainer is NavigationViewItem item && item.Tag is string key) Command(key);
@@ -192,7 +193,7 @@ public sealed partial class Workspace : Window
             }
             Title = Caption.Title = frame.Text("brand");
             if (Navigation.PaneFooter is Button status) status.Content = frame.Text("live");
-            if (routes.TryGetValue(view, out var item)) Navigation.SelectedItem = item;
+            if (Navigation.IsLoaded) SelectRoute();
             Navigation.IsBackButtonVisible = frame["backKey"] != null
                 ? NavigationViewBackButtonVisible.Visible : NavigationViewBackButtonVisible.Collapsed;
             Navigation.IsBackEnabled = frame["backKey"] != null;
@@ -230,6 +231,12 @@ public sealed partial class Workspace : Window
             }
         }
         finally { updating = false; }
+    }
+
+    private void SelectRoute()
+    {
+        if (routes.TryGetValue(page.Text("view"), out var item) && Navigation.SelectedItem != item)
+            Navigation.SelectedItem = item;
     }
 
     private void BuildNavigation()

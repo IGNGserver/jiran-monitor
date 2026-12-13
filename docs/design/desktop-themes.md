@@ -8,10 +8,10 @@ The Hub and Classic use the default shared views.
 
 Paths below are relative to `src/electron/renderer/`.
 
-| Theme | Package under `themes/` | Window and control ownership |
+| Theme | Presentation | Window and control ownership |
 | --- | --- | --- |
 | Classic | `classic` | Shared Fluent 2 UI, available everywhere and the only choice on Linux, Windows 10 and macOS ≤ 15 |
-| Mica | `windows-mica` | Windows 11 (Build ≥ 22621) DWM backdrop, Win32 popup DLL, optional Fluent shadow styling, SelectorBar motion and detail dialogs |
+| Mica | `platform/winui` and `native/windows/Jiran.Mica` | Windows 11 build 22621 or later. A WinUI 3 window owns the backdrop, layout, controls, flyouts and keyboard focus |
 | Liquid Glass | `macos-liquid-glass` | macOS 26/27 native sidebar and AppKit or SwiftUI controls when eligible. DOM controls during scrolling, clipping or attachment failure |
 
 A package can replace a view, style existing markup, or install native presenters.
@@ -72,11 +72,36 @@ export function mount({ bridge, own }) {
 - Liquid Glass owns the fallback control only after a successful attachment. Obsolete
   replies cannot claim new controls. A focused DOM control, modal ancestor, covered region
   or scrolling content keeps its HTML interaction. Suspend quiet refreshes during tracking.
-- Mica still uses DirectComposition and Direct2D for its native popup and Fluent web
-  components for the content. Before adopting WinUI XAML controls, validate runtime
-  packaging, keyboard routing, scaling, focus restoration and teardown in an Electron host.
-  Likewise, a full NSToolbar replacement needs its own window layout and focus validation.
-  The current Mac adapter measures DOM anchors and uses real system controls at those bounds.
+
+## Windows Mica
+
+Build the Windows helper with the .NET 8 SDK and NuGet access. Run
+`node scripts/build-winui.js` in the Windows build workspace after `npm ci`.
+Development and Windows packaging invoke this automatically. The x64 helper ships with
+the .NET runtime and Windows App SDK in `resources/native/winui/`. Keep its resources,
+language packs and native libraries beside the executable.
+
+The [Mica design guidance](https://learn.microsoft.com/windows/apps/design/style/mica)
+places one system backdrop at the window base. Keep the title and navigation on that
+base. Use WinUI theme resources for the reading surface and cards. Give a list and
+its detail pane a common reading surface. Let WinUI manage inactive and high-contrast
+states, popup surfaces, switch tracking, selection indicators, key handling and focus.
+Use the [Windows controls catalog](https://learn.microsoft.com/windows/apps/design/controls/)
+to select controls. The plots use WinUI shapes for data and provide text alternatives.
+
+Electron creates one hidden controller for the window. The controller runs shared
+workspace actions and exports only display fields and stable command keys. The C#
+process owns the visible window. The parent starts it with inherited standard streams.
+One UTF-8 JSON object per line carries the initial physical bounds, page frames, visibility,
+dialogs and notifications. The child reports readiness, visibility, commands, dialog
+results, close requests and changes in physical bounds. Only the current window can
+publish frames. Only registered commands for the current page can act on its data.
+Keep Hub credentials out of page frames and diagnostic output.
+
+The parent defers snapshots while hidden and replays the latest state on restore.
+A material change replaces both processes' window state. Closing the pipe terminates
+the helper. If it is missing or fails during startup or operation, the current session
+can recover through the shared renderer. The saved preference survives a restart.
 
 ## Verification
 
@@ -91,3 +116,14 @@ or `node scripts/build-windows-native.js` on Windows. The smoke uses hidden wind
 a temporary profile and fixture data. Linux can use `xvfb-run -a`. Check actual compositing,
 pointer tracking, scaling, narrow windows, screen readers and accessibility preferences in
 an interactive desktop session before accepting visual changes.
+
+
+On Windows run `node scripts/browser/winui-smoke.js` after building the helper.
+Set `WINUI_SMOKE_ONLY=1` when running `node scripts/browser/native-theme-smoke.js`
+to test the Electron controller, its visible WinUI child and tray restoration.
+Set `WINUI_SCREENSHOTS` to an empty scratch directory to check UI Automation and
+capture the fixture window for all six pages. CI uploads these images for three days.
+Use a Windows 11 desktop to check 100%, 150% and 200% DPI, a change of monitor,
+system accent, transparency disabled, high contrast, Narrator and keyboard navigation.
+Check tray close and restore, quit, a Classic → Mica → Classic round trip and clean
+startup without a machine-wide Windows App SDK installation.

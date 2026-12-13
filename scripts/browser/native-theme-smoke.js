@@ -39,7 +39,58 @@ async function waitFor(win, expression) {
   throw new Error('Timed out waiting for ' + expression);
 }
 
+async function checkWinUI() {
+  const { workspacePath, startWinUI } = require('../../src/electron/winuiHost');
+  const win = new BrowserWindow({
+    show: false, width: 1180, height: 780,
+    webPreferences: { preload: path.join(__dirname, 'theme-smoke-preload.js'), backgroundThrottling: false }
+  });
+  let failed = false;
+  let page;
+  const session = startWinUI(win, {
+    executable: workspacePath(app), bounds: { width: 1180, height: 780 },
+    fallback() { failed = true; }
+  });
+  const until = async check => {
+    for (let i = 0; i < 160; i++) {
+      assert.equal(failed, false, 'native process exited or fell back');
+      if (check()) return;
+      await delay(80);
+    }
+    throw Error('WinUI did not acknowledge the controller');
+  };
+  ipcMain.handle('smoke:info', () => ({
+    platform: 'win32', effectiveWindowSurface: 'mica', windowSurfaces: ['regular', 'mica']
+  }));
+  function forward(event, frame) {
+    assert.equal(event.sender, win.webContents);
+    if (frame.type === 'page') page = frame;
+    session.publish(frame);
+  }
+  ipcMain.on('smoke:frame', forward);
+  try {
+    session.show();
+    await win.loadFile(path.resolve(__dirname, '../../src/electron/renderer/index.html'),
+      { query: { platform: 'win32', windowSurface: 'mica', winUI: '1' } });
+    await until(() => session.visible && page?.view === 'overview');
+    win.webContents.send('winui:event', { type: 'command', view: page.view,
+      key: page.nav.find(item => item.value === 'settings').key, value: null });
+    await until(() => page?.view === 'settings');
+    session.hide();
+    assert.equal(session.visible, false);
+    session.show();
+    await until(() => session.visible);
+    assert.equal(win.isVisible(), false, 'controller must stay hidden');
+    console.log('PASS Electron controller + WinUI, settings and tray restore');
+  } finally {
+    win.destroy();
+    ipcMain.removeListener('smoke:frame', forward);
+    ipcMain.removeHandler('smoke:info');
+  }
+}
+
 async function run() {
+  if (process.platform === 'win32' && process.env.WINUI_SMOKE_ONLY === '1') return checkWinUI();
   const platform = process.platform;
   const osRelease = os.release();
   const macosGen = macosLiquidGlassGeneration({ platform, osRelease });

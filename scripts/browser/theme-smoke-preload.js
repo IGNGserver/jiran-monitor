@@ -8,6 +8,12 @@ const noop = () => () => {};
 const settings = { language: 'en', theme: 'system', hubMode: 'local' };
 
 contextBridge.exposeInMainWorld('tokenMonitor', {
+  publishWorkspace: frame => ipcRenderer.send('smoke:frame', frame),
+  onWorkspaceEvent: callback => {
+    const listener = (_, event) => callback(event);
+    ipcRenderer.on('winui:event', listener);
+    return () => ipcRenderer.removeListener('winui:event', listener);
+  },
   getAppInfo: () => ipcRenderer.invoke('smoke:info'),
   getSettings: async () => settings,
   updateSettings: async patch => Object.assign(settings, patch),

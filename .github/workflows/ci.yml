@@ -48,6 +48,9 @@ jobs:
           $env:WINUI_SCREENSHOTS = "$env:RUNNER_TEMP/winui-screens"
           node scripts/browser/winui-smoke.js
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:WINUI_SMOKE_ONLY = "1"
+          node scripts/browser/native-theme-smoke.js
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node -e "const assert=require('node:assert/strict'); const path=require('node:path'); const koffi=require('koffi'); const lib=koffi.load(path.resolve('build/native/JiranWinNative.dll')); const ver=lib.func('uint32_t jiran_win_native_version()'); assert.equal(ver(), 1);"
       - name: Save native UI review screenshots
         if: always() && matrix.os == 'windows-latest'
