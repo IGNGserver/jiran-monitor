@@ -10,7 +10,7 @@ const SEQUOIA_EASING = 'cubic-bezier(0.2, 0.8, 0.25, 1)';
 function fallbackMotionEnabled() {
   const pref = document.documentElement.dataset.motion || 'system';
   if (pref === 'reduce') return false;
-  if (pref === 'full') return true;
+  if (pref === 'full' && !document.body.hasAttribute('data-macos27-style')) return true;
   return !matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
@@ -22,7 +22,13 @@ function installSegmentedSpring(content, { vibrancy = false } = {}) {
   const duration = vibrancy ? 140 : 220;
   const easing = vibrancy ? SEQUOIA_EASING : SPRING_EASING;
 
+  function resetPress() {
+    if (!document.body.hasAttribute('data-macos27-style')) return;
+    lastRect = null;
+    lastGroupName = '';
+  }
   function capturePointerDown(event) {
+    resetPress();
     const option = event.target.closest?.('.period-tabs .choice-option, .seg .choice-option, .mode-toggle-group .mode-toggle');
     if (!option) return;
     const group = option.closest('fluent-radio-group');
@@ -37,6 +43,7 @@ function installSegmentedSpring(content, { vibrancy = false } = {}) {
   }
 
   content.addEventListener('pointerdown', capturePointerDown, true);
+  content.addEventListener('pointercancel', resetPress, true);
   periodTabs?.addEventListener('pointerdown', capturePointerDown, true);
 
   function findGroup(name) {
@@ -49,7 +56,8 @@ function installSegmentedSpring(content, { vibrancy = false } = {}) {
     const group = findGroup(lastGroupName);
     const next = group?.querySelector('.selected');
     const nextValue = next?.querySelector('fluent-radio')?.value || '';
-    if (!next || nextValue === lastByGroup.get(lastGroupName)) return;
+    if (!next) return resetPress();
+    if (nextValue === lastByGroup.get(lastGroupName)) return;
     const from = lastRect;
     lastRect = null;
     lastGroupName = '';
@@ -67,6 +75,29 @@ function installSegmentedSpring(content, { vibrancy = false } = {}) {
   if (periodTabs) observer.observe(periodTabs, { subtree: true, childList: true, attributeFilter: ['class', 'value'] });
 }
 
+// The shared chart tooltip lives on body, outside the scrolling page.
+// A stationary pointer need not send a move when its chart scrolls away.
+function installChartTipDismissal(content) {
+  function dismiss() {
+    if (!document.body.hasAttribute('data-macos27-style')) return;
+    const tip = document.getElementById('chartTip');
+    if (tip && !tip.classList.contains('hidden')) tip.classList.add('hidden');
+  }
+  content.addEventListener('pointerout', event => {
+    const hit = event.target.closest?.('[data-tip]');
+    if (hit && !hit.contains(event.relatedTarget)) dismiss();
+  });
+  document.addEventListener('scroll', dismiss, { capture: true, passive: true });
+  document.addEventListener('pointerdown', dismiss, true);
+  document.addEventListener('beforetoggle', dismiss, true);
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') dismiss();
+  }, true);
+  window.addEventListener('blur', dismiss);
+  window.addEventListener('resize', dismiss);
+  return dismiss;
+}
+
 // AppKit controls are siblings of the web view. Changing the position of
 // a web view ancestor would leave those controls behind during navigation.
 export function installMacMotion() {
@@ -75,36 +106,50 @@ export function installMacMotion() {
   const vibrancy = document.body.dataset.windowSurface === 'vibrancy';
   installSegmentedSpring(content, { vibrancy });
   if (vibrancy) return;
+  const dismissChartTip = installChartTipDismissal(content);
   const system = matchMedia('(prefers-reduced-motion: reduce)');
-  const motionEnabled = () => {
-    const preference = document.documentElement.dataset.motion;
-    return preference !== 'reduce' && (preference === 'full' || !system.matches);
-  };
-  let active;
+  const contrast = matchMedia('(prefers-contrast: more), (forced-colors: active)');
+  const motionEnabled = () => document.body.hasAttribute('data-macos27-style')
+    && document.documentElement.dataset.motion !== 'reduce' && !system.matches && !contrast.matches;
+  const active = new Set();
   let previous;
   let settingsSection;
 
+  function stopReadingMotion() {
+    for (const animation of active) animation.cancel();
+    active.clear();
+  }
+
   function reveal(element, duration) {
-    active?.cancel();
-    active = undefined;
-    if (!element || !document.body.hasAttribute('data-macos27-style') || !motionEnabled()) return;
-    // Keep the incoming text readable even on rapid keyboard navigation.
-    const animation = element.animate([{ opacity: 0.5 }, { opacity: 1 }], {
-      duration, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)'
-    });
-    active = animation;
-    animation.onfinish = animation.oncancel = () => {
-      if (active === animation) active = undefined;
-    };
+    const interrupted = active.size > 0;
+    stopReadingMotion();
+    if (!element || !motionEnabled()) return;
+    // A translucent ancestor also fades the opaque background of sticky
+    // tools, while its AppKit siblings remain at full opacity.
+    const controls = '.trends-toolbar, .model-toolbar, .model-compare-bar, fluent-dropdown, fluent-switch, fluent-radio-group';
+    const regions = element.querySelector?.(controls)
+      ? Array.from(element.children).filter(child => !child.matches(controls) && !child.querySelector(controls))
+      : [element];
+    for (const region of regions) {
+      const animation = region.animate([{ opacity: interrupted ? 0.92 : 0.8 }, { opacity: 1 }], {
+        duration: interrupted ? 80 : duration, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)'
+      });
+      active.add(animation);
+      animation.onfinish = animation.oncancel = () => active.delete(animation);
+    }
   }
 
   function syncMotion() {
-    if (!motionEnabled()) active?.cancel();
+    if (!motionEnabled()) stopReadingMotion();
   }
   system.addEventListener('change', syncMotion);
-  new MutationObserver(syncMotion).observe(document.documentElement, { attributeFilter: ['data-motion'] });
+  contrast.addEventListener('change', syncMotion);
+  const observer = new MutationObserver(syncMotion);
+  observer.observe(document.documentElement, { attributeFilter: ['data-motion'] });
+  observer.observe(document.body, { attributeFilter: ['data-macos27-style'] });
 
   content.addEventListener('workspace-rendered', ({ detail: { view, quiet } }) => {
+    dismissChartTip();
     const panel = view === 'usage' && content.querySelector('.usage-tabpanel');
     const tab = panel ? panel.getAttribute('aria-labelledby') : '';
     const detail = Boolean(panel && panel.querySelector('.model-detail-view'));
@@ -116,9 +161,9 @@ export function installMacMotion() {
 
     if (!last || quiet) return;
     if (last.view !== view) {
-      reveal(panel || content, 155);
+      reveal(panel || content, 130);
     } else if (tab && last.tab && (last.tab !== tab || last.detail !== detail)) {
-      reveal(panel, 140);
+      reveal(panel, 115);
     } else if (selection && last.selection && selection !== last.selection) {
       reveal(content.querySelector(':is(.tools-layout, .devices-layout) > .panel:last-child'), 125);
     }

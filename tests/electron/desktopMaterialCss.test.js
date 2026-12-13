@@ -178,11 +178,18 @@ test('macOS 27 uses opaque navigation without losing native controls', () => {
   const renderer = file => fs.readFileSync(path.join(__dirname, '../../src/electron/renderer', file), 'utf8');
   const liquid = renderer('macos/liquid-glass.css');
   const style = liquid.split('body[data-window-surface="liquid-glass"][data-macos27-style] {')[1];
+  assert.match(style, /\.mac-workspace:not\(:has\(\.usage-header-bar\)\)::after,[^{]+\.topbar::after\s*\{[^}]*background: none;[^}]*border-top: var\(--mac-hairline\)/);
+  assert.match(style, /\.mac-workspace \.usage-header-bar\s*\{[^}]*background: var\(--bg\);/);
   assert.match(style, /--mac-sidebar: light-dark\(#[\da-f]{6}, #[\da-f]{6}\)/);
   assert.match(style, /\.app \.sidebar\s*\{[^}]*background: var\(--mac-sidebar\);[^}]*backdrop-filter: none/);
   assert.match(style, /\.mac-toolbar > \.scope-commandbar\s*\{[^}]*flex: 1 0 100%/);
   assert.match(renderer('boot.js'), /!opaque\.matches && !body\.hasAttribute\('data-macos27-style'\)/);
-  assert.match(renderer('macosToolbar.js'), /!body\.hasAttribute\('data-macos27-style'\) && !body\.hasAttribute\('data-native-glass-sidebar'\)/);
+  assert.match(renderer('macosToolbar.js'), /!compact && !split && !body\.hasAttribute\('data-native-glass-sidebar'\)/);
+  assert.match(style, /\.desktop-setting-switch-row > fluent-switch\s*\{[^}]*width: 54px;[^}]*height: 24px;/);
+  assert.match(style, /\.mac-workspace \.model-toolbar\s*\{[^}]*position: sticky;/);
+  assert.match(style, /\.main \.trends-toolbar\s*\{[^}]*position: sticky;[^}]*top: var\(--mac-compact-title, 0px\)/);
+  assert.match(style, /\[data-mac-pinned-trends\][\s\S]*?scroll-padding-top: calc\([^;]+--mac-tools-height/);
+  assert.match(style, /\.main fluent-dropdown\s*\{[^}]*background: var\(--mac-track\);[^}]*box-shadow: none/);
   assert.match(liquid, /data-native-glass-style27\] fluent-switch\[name="macos27Style"\]/);
 });
 

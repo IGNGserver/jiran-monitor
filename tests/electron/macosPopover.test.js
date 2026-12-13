@@ -6,8 +6,24 @@ const test = require('node:test');
 const { createPopoverHost } = require('../../src/electron/macosPopover');
 const { rangeAnchor } = require('../../src/electron/macosRange');
 
+test('date and filter anchors follow the scale applied to the split window', () => {
+  const host = createPopoverHost({
+    selector: name => name, optionalObjcFunc: () => () => {},
+    sendPtr: x => x, sendBool: () => false, contentBounds: () => ({}),
+    getObserverBridge: () => ({})
+  });
+  const win = { webContents: { getZoomFactor: () => 1 } };
+  const scales = [];
+  const anchor = (_, bounds, zoom) => { scales.push(zoom); return null; };
+  for (const filter of [false, true]) {
+    host(win, 1, { nativeZoom: 1.35 }, anchor, { filter });
+    host(win, 1, {}, anchor, { filter });
+  }
+  assert.deepEqual(scales, [1.35, 1, 1.35, 1]);
+});
+
 test('the calendar toggles a single system popover and honors motion preferences', async () => {
-  for (const mode of ['full', 'reduce', 'system-reduce', 'no-glass']) {
+  for (const mode of ['full', 'reduce', 'system-reduce', 'no-glass', 'split', 'moved', 'resized']) {
     const win = Object.assign(new EventEmitter(), { webContents: { getZoomFactor: () => 1 } });
     const observers = new Map();
     const queued = [];
@@ -31,15 +47,26 @@ test('the calendar toggles a single system popover and honors motion preferences
         }
       })
     });
+    const split = ['split', 'moved', 'resized'].includes(mode);
     const toggle = () => host(win, 1, {
+      split,
       x: 830, y: 62, width: 38, height: 38, from: 0, to: 1000, locale: 'en', reduceMotion: mode === 'reduce'
     }, rangeAnchor, { width: 358, height: 168 }, noop);
     const result = toggle();
-    assert.equal(flags['setAnimates:'], mode === 'full' || mode === 'no-glass');
+    assert.equal(flags['setAnimates:'], split || mode === 'full' || mode === 'no-glass');
     if (mode !== 'no-glass') assert.equal(flags['setDateEditor:'], true);
     observers.get('NSPopoverDidShowNotification')(true);
-    assert.deepEqual(await toggle(), { action: 'cancel' });
-    assert.deepEqual(await toggle(), { action: 'cancel' });
+    if (mode === 'moved') {
+      host(win, 1, { anchorLost: true }, rangeAnchor, {});
+      assert.equal(flags['setAnimates:'], false);
+    } else if (mode === 'resized') {
+      win.emit('resize');
+      assert.equal(flags['setAnimates:'], false);
+    } else {
+      assert.deepEqual(await toggle(), { action: 'cancel' });
+      assert.deepEqual(await toggle(), { action: 'cancel' });
+      if (split) assert.equal(flags['setAnimates:'], true);
+    }
     assert.deepEqual(queued, ['invoke', 'close']);
     observers.get('NSPopoverDidCloseNotification')(false);
     assert.deepEqual(await result, { action: 'cancel' });

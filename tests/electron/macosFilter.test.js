@@ -120,3 +120,73 @@ test('native selections keep duplicate labels distinct, update live and route sa
     assert.equal(control['setBorderShape:'], undefined);
   }
 });
+
+test('split filters stay with stationary buttons and retire on a new tab or a moving anchor', async () => {
+  const fs = require('node:fs');
+  const vm = require('node:vm');
+  const source = fs.readFileSync(require.resolve('../../src/electron/renderer/macosFilter.js'), 'utf8');
+  const events = {};
+  const requests = [];
+  let tab = 'tools';
+  let y = 110;
+  let finish;
+  let split = true;
+  const button = {
+    getBoundingClientRect: () => ({ x: 100, y, width: 64, height: 32 }),
+    closest: () => null, setAttribute() {}
+  };
+  const panel = { matches: () => false, querySelectorAll: () => [] };
+  const content = {
+    querySelector(selector) {
+      if (selector === '.usage-header-bar') return tab && {};
+      if (selector === '.usage-tabpanel') return { getAttribute: () => tab };
+      if (selector.startsWith('[data-analysis-toggle]')) return button;
+      if (selector.startsWith('#analysis-filter-panel')) return panel;
+    }
+  };
+  const bridge = {
+    onFilterSelection() {},
+    async showFilter(options) {
+      requests.push(options);
+      if (options?.fields) return new Promise(resolve => { finish = resolve; });
+      finish({ action: 'cancel' });
+    }
+  };
+  const check = vm.runInNewContext(source.replaceAll('export function', 'function') + '\ninstallMacFilter(bridge, content)', {
+    bridge, content, Event,
+    document: {
+      body: { hasAttribute: () => split },
+      documentElement: { dataset: {} },
+      getElementById: () => ({ setAttribute() {}, removeAttribute() {} }),
+      addEventListener(name, fn) { events[name] = fn; }, dispatchEvent() {}
+    },
+    matchMedia: () => ({ matches: false }),
+    MutationObserver: class { constructor(fn) { events.render = fn; } observe() {} }
+  });
+  const open = () => events.click({ target: { closest: () => button }, preventDefault() {} });
+  const tools = open();
+  check(true);
+  assert.equal(requests.length, 1);
+  tab = 'models';
+  events.render();
+  assert.equal(requests[1].anchorLost, true);
+  assert.equal(requests[1].id, requests[0].id);
+  await tools;
+
+  tab = '';
+  const trends = open();
+  check(true);
+  assert.equal(requests.length, 3);
+  y -= 25;
+  check(true);
+  check(true);
+  assert.equal(requests.length, 4);
+  assert.equal(requests[3].id, requests[2].id);
+  await trends;
+
+  split = false;
+  const unified = open();
+  check(true);
+  assert.equal(requests.at(-1), null);
+  await unified;
+});

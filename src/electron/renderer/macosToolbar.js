@@ -54,9 +54,51 @@ export function installMacWorkspace() {
       button.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
     }
   });
-  main.addEventListener('scroll', () => {
-    pane.toggleAttribute('data-scrolled', main.scrollTop > 0);
-  }, { passive: true });
+  const splitLayout = () => document.body.hasAttribute('data-macos27-style');
+  function syncScrollEdge() {
+    const scrolled = main.scrollTop > 0;
+    pane.toggleAttribute('data-scrolled', scrolled);
+    title.toggleAttribute('data-scrolled', splitLayout() && !wide.matches && scrolled);
+  }
+  main.addEventListener('scroll', syncScrollEdge, { passive: true });
+  wide.addEventListener('change', syncScrollEdge);
+  syncScrollEdge();
+
+  const content = document.getElementById('content');
+  content.addEventListener('workspace-rendered', () => {
+    if (splitLayout()) adaptReadingLabels(content);
+  });
+  // A style change can reuse the current page without a shared render.
+  const styleObserver = new MutationObserver(() => {
+    syncScrollEdge();
+    if (splitLayout()) return adaptReadingLabels(content);
+    for (const strip of content.querySelectorAll('.usage-metric-strip[data-long-figure]')) {
+      strip.removeAttribute('data-long-figure');
+    }
+    for (const gap of content.querySelectorAll('wbr.mac-account-break')) gap.remove();
+  });
+  styleObserver.observe(document.body, { attributes: true, attributeFilter: ['data-macos27-style'] });
+}
+
+function adaptReadingLabels(content) {
+  // Make room for grouped totals without measuring the page on each refresh.
+  // The container decides how many columns fit, including after a zoom change.
+  for (const strip of content.querySelectorAll('.usage-metric-strip')) {
+    const values = strip.querySelectorAll('.usage-metric-card > strong');
+    strip.toggleAttribute('data-long-figure', Array.from(values).some(value => value.textContent.trim().length >= 14));
+  }
+  // A discretionary break before the domain avoids stranding a short suffix.
+  // The original address stays intact for copying and accessibility.
+  for (const label of content.querySelectorAll('.home-limit-name, .limit-head .row-name')) {
+    if (label.childElementCount) continue;
+    const text = label.textContent;
+    const at = text.lastIndexOf('@');
+    if (at > 0 && at < text.length - 1) {
+      const gap = document.createElement('wbr');
+      gap.className = 'mac-account-break';
+      label.replaceChildren(text.slice(0, at), gap, text.slice(at));
+    }
+  }
 }
 
 // Keep the sidebar footer a single calm status row by default. Expanding shows
@@ -114,9 +156,8 @@ export function installMacSidebarFooter() {
 
 // Mount official macOS Liquid Glass AppKit/SwiftUI controls across both fixed
 // toolbar chrome and in-page tabs, dropdowns, switches, and filter buttons
-// (strictly isolated from Classic Vibrancy). While .main actively scrolls,
-// scrolling in-content slots hand off seamlessly to the pixel-aligned Liquid
-// Glass DOM fallback at 120Hz and re-attach as soon as scrolling settles.
+// (strictly isolated from Classic Vibrancy). The split layout tracks visible
+// slots during scrolling. Only the unified layout hands them off until idle.
 const switches = {
   style27: 'macos27Style',
   compare: 'modelCompare',
@@ -148,18 +189,27 @@ const popups = {
   channel: '[name="updateChannel"]'
 };
 const prehideSlots = new Set(['periods', 'calendar', 'refresh', 'device', 'usage', 'filter']);
+const splitPrehideSlots = ['navigation', 'filter', 'comparebar', ...Object.keys(choices), ...Object.keys(switches), ...Object.keys(popups)];
+const navigationKeys = [
+  'view', 'usageTab', 'managementSection', 'managementTab', 'selectedModelId', 'selectedSessionId',
+  'selectedDeviceId', 'selectedToolId', 'modelCompare', 'period', 'deviceFilter',
+  'analysisClient', 'analysisModel', 'analysisProject', 'trendsRange', 'trendsMetric', 'trendsStack',
+  'modelSort', 'sessionSort', 'projectSort', 'activeDaysWindow', 'heatmapMetric'
+];
 const slots = [
-  'comparebar', 'usage', 'device', 'calendar', 'filter', 'refresh',
+  'comparebar', 'usage', 'device', 'calendar', 'filter', 'refresh', 'navigation',
   ...Object.keys(switches), ...Object.keys(choices), ...Object.keys(popups)
 ];
 
-export function installGlassToolbar(bridge, controlsAvailable) {
+export function installGlassToolbar(bridge, controlsAvailable, prefs) {
   const body = document.body;
   const content = document.getElementById('content');
   const periods = document.getElementById('periodTabs');
   const device = document.getElementById('deviceFilter');
   const calendar = document.getElementById('customRangeBtn');
   const refresh = document.getElementById('refreshBtn');
+  const navigation = document.getElementById('menuToggle');
+  const titleBar = document.querySelector('.topbar');
   const scope = document.querySelector('.scope-commandbar');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const usageBar = () => content.querySelector('.usage-header-bar');
@@ -169,11 +219,15 @@ export function installGlassToolbar(bridge, controlsAvailable) {
   const popup = slot => slot === 'device' ? device : content.querySelector('fluent-dropdown' + popups[slot]);
   const filterButton = () => content.querySelector('.usage-header-bar [data-analysis-toggle], .trends-toolbar [data-analysis-toggle]');
   let lastRequest = '{}';
+  let requestId = 0;
+  const rejected = new Set();
   let observedHeader;
+  let observedTools;
   let pendingFrame = 0;
   let lastScrollTop = main.scrollTop;
   let scrolling = false;
   let scrollIdleTimer = 0;
+  const splitLayout = () => body.hasAttribute('data-macos27-style');
 
   function deviceSlotVisible() {
     if (!device || !periods || periods.classList.contains('hidden')) return false;
@@ -236,6 +290,8 @@ export function installGlassToolbar(bridge, controlsAvailable) {
       calendar.click();
     } else if (slot === 'refresh') {
       if (refresh && !refresh.disabled) refresh.click();
+    } else if (slot === 'navigation' && splitLayout() && !main.closest('.mac-workspace')) {
+      navigation?.click();
     } else if (slot === 'filter') {
       filterButton()?.click();
     }
@@ -245,21 +301,28 @@ export function installGlassToolbar(bridge, controlsAvailable) {
     const next = {};
     if (body.dataset.windowSurface !== 'liquid-glass' || !controlsAvailable()) return next;
     const compact = !main.closest('.mac-workspace');
-    if (!compact && !body.hasAttribute('data-macos27-style') && !body.hasAttribute('data-native-glass-sidebar')) return next;
+    const split = splitLayout();
+    if (!compact && !split && !body.hasAttribute('data-native-glass-sidebar')) return next;
+    const handoff = scrolling && !split;
     const viewport = main.getBoundingClientRect();
+    // The compact split title stays above scrolling content. AppKit views
+    // live outside Chromium's stacking order, so clip at its actual edge.
+    const compactTitle = compact && split && titleBar;
+    const clipTop = compactTitle ? compactTitle.getBoundingClientRect().bottom : viewport.top;
     // AppKit popovers and menus stack above the toolbar. For a renderer
     // fallback, retire only slots actually covered by its top-layer panel.
     const covers = [...document.querySelectorAll('fluent-listbox:popover-open, #analysis-filter-panel:popover-open, .row-action-menu[open] .row-action-popover')]
       .map(node => node.getBoundingClientRect());
     const preference = document.documentElement.dataset.motion;
-    const interactive = preference === 'full' || (preference !== 'reduce' && !motion.matches);
+    const interactive = preference !== 'reduce' && (!motion.matches || (!split && preference === 'full'));
 
     function add(slot, element, details) {
       if (!element || !details.label) return;
       const { x, y, width, height } = element.getBoundingClientRect();
       // In compact windows the entire toolbar scrolls, and a wide,
       // horizontally scrollable group must stay in the renderer.
-      if (compact && (scrolling || y < Math.max(0, viewport.top) || y + height > Math.min(viewport.bottom, innerHeight)
+      const top = slot === 'navigation' || slot === 'refresh' ? viewport.top : clipTop;
+      if (compact && (handoff || y < Math.max(0, top) || y + height > Math.min(viewport.bottom, innerHeight)
         || x < viewport.left || x + width > viewport.right || element.closest('[inert]'))) return;
       if (covers.some(r => r.left < x + width && r.right > x && r.top < y + height && r.bottom > y)) return;
       // A native pop-up truncates its selection even if the listbox is wider.
@@ -292,6 +355,9 @@ export function installGlassToolbar(bridge, controlsAvailable) {
       });
     }
 
+    if (compactTitle && navigation && !navigation.matches(':focus-visible')) {
+      add('navigation', navigation, { label: navigation.getAttribute('aria-label'), interactive });
+    }
     if (refresh && !refresh.classList.contains('hidden')) {
       add('refresh', refresh, {
         label: refresh.getAttribute('aria-label') || refresh.title || 'Refresh',
@@ -307,12 +373,11 @@ export function installGlassToolbar(bridge, controlsAvailable) {
       }
     }
 
-    // Never float a scrolling control over the fixed header, a clipped
-    // settings section, or while .main is actively scrolling.
+    // Never float a scrolling control over the header or a clipped section.
     const bar = usageBar();
     const readingTop = Math.max(viewport.top, bar?.getBoundingClientRect().bottom ?? viewport.top);
     function visible(control, includeDisabled = false) {
-      if (scrolling) return false;
+      if (handoff) return false;
       if (!control || (!includeDisabled && control.disabled) || control.closest('[inert], [hidden], .hidden')
         || control.matches(':focus-within')) return false;
       const bounds = control.getBoundingClientRect();
@@ -341,7 +406,7 @@ export function installGlassToolbar(bridge, controlsAvailable) {
     }
 
     const comparison = content.querySelector('.model-compare-bar');
-    if (!compact && visible(comparison)) {
+    if ((split || !compact) && visible(comparison)) {
       const chips = [...comparison.querySelectorAll('[data-compare-model]')];
       add('comparebar', comparison, {
         label: comparison.querySelector('.model-compare-bar-items > span').textContent.trim(),
@@ -404,12 +469,40 @@ export function installGlassToolbar(bridge, controlsAvailable) {
       if (header) sizes.observe(header);
       observedHeader = header;
     }
+    const split = splitLayout();
+    const tools = split ? content.querySelector(header ? '.model-toolbar' : '.trends-toolbar') : null;
+    if (tools !== observedTools) {
+      if (observedTools) sizes.unobserve(observedTools);
+      if (tools) sizes.observe(tools);
+      observedTools = tools;
+    }
+    // Account for wrapping, localization and zoom when keeping keyboard
+    // focus clear of the pinned search row. These do not change on scroll.
+    const pinned = tools && getComputedStyle(tools).position === 'sticky';
+    body.toggleAttribute('data-mac-pinned-trends', Boolean(pinned && !header));
+    if (tools || (header && split)) {
+      const tabsHeight = (header?.offsetHeight || 0) + 'px';
+      const toolsHeight = pinned ? tools.offsetHeight + 'px' : '0px';
+      if (main.style.getPropertyValue('--mac-tabs-height') !== tabsHeight) main.style.setProperty('--mac-tabs-height', tabsHeight);
+      if (main.style.getPropertyValue('--mac-tools-height') !== toolsHeight) main.style.setProperty('--mac-tools-height', toolsHeight);
+    } else if (main.style.getPropertyValue('--mac-tools-height')) {
+      main.style.removeProperty('--mac-tabs-height');
+      main.style.removeProperty('--mac-tools-height');
+    }
     const next = layouts();
-    const key = JSON.stringify([innerWidth, innerHeight, next]);
+    const key = JSON.stringify([innerWidth, innerHeight, split, next]);
     if (force !== true && key === lastRequest) return;
     lastRequest = key;
+    const request = ++requestId;
+    // Suppress the first fallback paint only while an eligible native view
+    // is being mounted. A clipped slot or a failed request stays usable.
+    const pending = split ? splitPrehideSlots.filter(slot => next[slot]
+      && !rejected.has(slot) && !body.hasAttribute('data-native-glass-' + slot)) : [];
+    if (pending.length) body.setAttribute('data-mac-pending-controls', pending.join(' '));
+    else body.removeAttribute('data-mac-pending-controls');
     for (const slot of slots) {
       if (!next[slot]) {
+        rejected.delete(slot);
         body.removeAttribute('data-native-glass-' + slot);
         if (prehideSlots.has(slot)) {
           body.toggleAttribute('data-native-glass-fallback-' + slot, slotPresent(slot));
@@ -419,9 +512,12 @@ export function installGlassToolbar(bridge, controlsAvailable) {
       }
     }
     bridge.setGlassToolbar(next).catch(() => []).then(attached => {
-      if (lastRequest !== key) return;
+      if (request !== requestId) return;
+      rejected.clear();
+      body.removeAttribute('data-mac-pending-controls');
       for (const slot of slots) {
         const isAttached = attached.includes(slot);
+        if (split && next[slot] && !isAttached) rejected.add(slot);
         body.toggleAttribute('data-native-glass-' + slot, isAttached);
         if (prehideSlots.has(slot)) {
           body.toggleAttribute('data-native-glass-fallback-' + slot, slotPresent(slot) && !isAttached);
@@ -443,8 +539,52 @@ export function installGlassToolbar(bridge, controlsAvailable) {
     }
   }
 
+  // The AppKit views and the document have different compositors. Commit
+  // user navigation once the shared render has restored scroll and focus,
+  // before a synchronous settings write can occupy the main thread.
+  let commit;
+  function commitBeforePaint() {
+    if (!commit) {
+      commit = Promise.resolve().then(() => {
+        commit = null;
+        if (!splitLayout()) return;
+        if (pendingFrame) cancelAnimationFrame(pendingFrame);
+        flushReport(false);
+      });
+    }
+    return commit;
+  }
+  content.addEventListener('workspace-rendered', ({ detail }) => {
+    if (splitLayout() && !detail.quiet) commitBeforePaint();
+  });
+  content.addEventListener('settings-section-change', () => {
+    if (splitLayout()) commitBeforePaint();
+  });
+
+  // A tab click saves the cleared detail and the new route separately.
+  // Scope and sort changes can also replace the controls in a single turn.
+  // Merge only same-turn navigation patches. Keep the original persistence
+  // promise and error handling, even if native layout fails.
+  if (prefs) {
+    const save = prefs.save.bind(prefs);
+    let batch;
+    prefs.save = (patch = {}) => {
+      if (!splitLayout() || (!batch && !navigationKeys.some(key => Object.hasOwn(patch, key)))) return save(patch);
+      if (!batch) {
+        const changes = {};
+        const persist = () => {
+          batch = null;
+          return save(changes);
+        };
+        batch = { changes, result: commitBeforePaint().then(persist, persist) };
+      }
+      Object.assign(batch.changes, patch);
+      return batch.result;
+    };
+  }
+
   const sizes = new ResizeObserver(() => scheduleReport());
-  for (const node of [periods, device, calendar, refresh, scope, document.querySelector('.mac-toolbar'), document.querySelector('.topbar')].filter(Boolean)) {
+  for (const node of [periods, device, calendar, refresh, scope, document.querySelector('.mac-toolbar'), titleBar].filter(Boolean)) {
     sizes.observe(node);
   }
   const observer = new MutationObserver(() => scheduleReport());
@@ -466,9 +606,18 @@ export function installGlassToolbar(bridge, controlsAvailable) {
   main.addEventListener('scroll', () => {
     if (Math.abs(main.scrollTop - lastScrollTop) < 1 && !scrolling) return;
     lastScrollTop = main.scrollTop;
+    // All Trends slots belong to its stationary filter row. Resize, focus,
+    // popover and render events still reconcile the complete toolbar.
+    if (splitLayout() && body.hasAttribute('data-mac-pinned-trends') && observedTools?.isConnected) return;
     const hasScrollingControls = !main.closest('.mac-workspace')
       || Boolean(content.querySelector('fluent-switch, fluent-radio-group, fluent-dropdown, .trends-toolbar [data-analysis-toggle], .model-compare-bar'));
     if (!hasScrollingControls) return;
+    if (splitLayout()) {
+      // Keep AppKit tracking the same views. Once pinned, identical frames
+      // are discarded by flushReport without another trip to the main process.
+      scheduleReport();
+      return;
+    }
     if (!scrolling) {
       scrolling = true;
       scheduleReport();
@@ -488,7 +637,8 @@ export function installGlassToolbar(bridge, controlsAvailable) {
   }, { passive: true });
   for (const type of ['focusin', 'focusout']) {
     document.addEventListener(type, event => {
-      if (event.target.closest?.('.model-compare-bar, .trends-toolbar [data-analysis-toggle], fluent-switch, fluent-radio-group:not(#periodTabs), fluent-dropdown:not(#deviceFilter)')) {
+      if ((splitLayout() && event.target === navigation)
+        || event.target.closest?.('.model-compare-bar, .trends-toolbar [data-analysis-toggle], fluent-switch, fluent-radio-group:not(#periodTabs), fluent-dropdown:not(#deviceFilter)')) {
         scheduleReport();
       }
     });

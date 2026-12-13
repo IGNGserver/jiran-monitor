@@ -1,7 +1,7 @@
 // Place both panels using the actual toolbar slot, including when AppKit
 // draws that slot above WebContents. Coordinates stay in renderer CSS pixels.
 import { toDatetimeLocalValue } from '../../shared-ui/core/format.js';
-import { installMacFilter } from './macosFilter.js';
+import { anchorMoved, installMacFilter } from './macosFilter.js';
 import { installRangeCalendar } from './rangeCalendar.js';
 
 function place(panel, anchor) {
@@ -45,6 +45,7 @@ export function installMacPanels(bridge, { nativeOverlays = true } = {}) {
   sizes.observe(card);
   let revision = 0;
   let presenting = false;
+  let rangeAnchor;
   const from = range.querySelector('#rangeFrom');
   const to = range.querySelector('#rangeTo');
   async function showRange() {
@@ -52,7 +53,10 @@ export function installMacPanels(bridge, { nativeOverlays = true } = {}) {
     range.removeAttribute('data-native-loading');
     if (range.classList.contains('hidden')) {
       if (range.hasAttribute('data-native-pending')) {
-        if (presenting) bridge.showRange(null).catch(() => {});
+        if (presenting) {
+          const lost = document.body.hasAttribute('data-macos27-style') && anchorMoved(calendarButton, rangeAnchor);
+          bridge.showRange(lost ? { anchorLost: true } : null).catch(() => {});
+        }
         presenting = false;
         range.removeAttribute('data-native-pending');
       }
@@ -64,7 +68,8 @@ export function installMacPanels(bridge, { nativeOverlays = true } = {}) {
     }
     // Keep the shared form open for quiet-render deferral, but never paint
     // a second dialog or transfer keyboard focus behind the system picker.
-    const { x, y, width, height } = calendarButton.getBoundingClientRect();
+    rangeAnchor = calendarButton.getBoundingClientRect();
+    const { x, y, width, height } = rangeAnchor;
     const motion = document.documentElement.dataset.motion;
     presenting = true;
     range.setAttribute('data-native-pending', '');
@@ -113,10 +118,20 @@ export function installMacPanels(bridge, { nativeOverlays = true } = {}) {
     dismissFilter?.();
     if (presenting) range.querySelector('#rangeClose').click();
   }
+  function checkAnchors() {
+    if (!document.body.hasAttribute('data-macos27-style')) return;
+    dismissFilter?.(true);
+    if (presenting && anchorMoved(calendarButton, rangeAnchor)) range.querySelector('#rangeClose').click();
+  }
   main.addEventListener('scroll', () => {
-    if (!main.closest('.mac-workspace')) dismissEditors();
-    else dismissFilter?.(true); // Only the Trends filter scrolls in the wide workspace.
+    if (document.body.hasAttribute('data-macos27-style')) checkAnchors();
+    else if (!main.closest('.mac-workspace')) dismissEditors();
+    else dismissFilter?.(true);
   }, { passive: true });
+  window.addEventListener('resize', checkAnchors);
+  content.addEventListener('workspace-rendered', () => {
+    if (presenting) queueMicrotask(checkAnchors);
+  });
   new MutationObserver(() => {
     if (main.inert) dismissEditors();
   }).observe(main, { attributes: true, attributeFilter: ['inert'] });

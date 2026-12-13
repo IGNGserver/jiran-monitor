@@ -1,6 +1,45 @@
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
 
+// The app theme can differ from the desktop. Resolve dynamic NSColors within
+// each drawing appearance, without changing NSApp or a window's appearance.
+static NSDictionary *JiranColors(NSAppearanceName name) {
+    NSMutableDictionary *colors = [NSMutableDictionary dictionary];
+    [[NSAppearance appearanceNamed:name] performAsCurrentDrawingAppearance:^{
+        NSDictionary<NSString *, NSColor *> *roles = @{
+            @"accent": NSColor.controlAccentColor, @"label": NSColor.labelColor,
+            @"separator": NSColor.separatorColor, @"window": NSColor.windowBackgroundColor,
+            @"blue": NSColor.systemBlueColor, @"purple": NSColor.systemPurpleColor,
+            @"teal": NSColor.systemTealColor, @"orange": NSColor.systemOrangeColor,
+            @"pink": NSColor.systemPinkColor, @"green": NSColor.systemGreenColor,
+            @"indigo": NSColor.systemIndigoColor, @"brown": NSColor.systemBrownColor,
+            @"red": NSColor.systemRedColor
+        };
+        for (NSString *key in roles) {
+            NSColor *color = [roles[key] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+            if (!color) continue;
+            colors[key] = [NSString stringWithFormat:@"#%02lX%02lX%02lX%02lX",
+                lround(color.redComponent * 255), lround(color.greenComponent * 255),
+                lround(color.blueComponent * 255), lround(color.alphaComponent * 255)];
+        }
+    }];
+    return colors;
+}
+
+size_t JiranReadColors(void *output, size_t capacity) {
+    @autoreleasepool {
+        BOOL contrast = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
+        NSDictionary *pair = @{
+            @"light": JiranColors(contrast ? NSAppearanceNameAccessibilityHighContrastAqua : NSAppearanceNameAqua),
+            @"dark": JiranColors(contrast ? NSAppearanceNameAccessibilityHighContrastDarkAqua : NSAppearanceNameDarkAqua)
+        };
+        NSData *json = [NSJSONSerialization dataWithJSONObject:pair options:0 error:NULL];
+        if (!output || json.length > capacity) return 0;
+        [json getBytes:output length:json.length];
+        return json.length;
+    }
+}
+
 // Keep ABI-sensitive alignment and CoreAnimation transitions in compiled AppKit
 // code rather than hardcoding architecture-varying enum values in JavaScript.
 @implementation NSTextField (JiranPopoverLayout)
@@ -85,6 +124,7 @@
 // owns the selection and resolves each button index against its current rows.
 API_AVAILABLE(macos(26.0))
 @interface JiranCompareBar : NSView
+@property(nonatomic) BOOL split;
 @property(nonatomic, weak) id target;
 @property(nonatomic) SEL action;
 @property(nonatomic) NSInteger actionIndex;
@@ -95,17 +135,19 @@ API_AVAILABLE(macos(26.0))
 
 @implementation JiranCompareBar
 - (void)jiranConfigureGlass:(NSGlassEffectView *)glass {
-    // Clear lets AppKit refract live table glyphs along the capsule rim.
-    glass.style = NSGlassEffectViewStyleClear;
+    // Regular protects text over the table. Separate the capsule from pale
+    // rows with an exterior shadow, leaving the entire rim to AppKit.
+    glass.style = self.split ? NSGlassEffectViewStyleRegular : NSGlassEffectViewStyleClear;
     glass.wantsLayer = YES;
     glass.layer.shadowColor = NSColor.blackColor.CGColor;
-    glass.layer.shadowOpacity = .15;
-    glass.layer.shadowRadius = 9;
+    glass.layer.shadowOpacity = self.split ? .16 : .15;
+    glass.layer.shadowRadius = self.split ? 8 : 9;
     glass.layer.shadowOffset = CGSizeMake(0, -3);
 }
 
 // Quiet the scrolling rows directly behind the labels, leaving the rim clear.
 - (void)drawRect:(NSRect)dirtyRect {
+    if (self.split) return;
     NSColor *base = NSColor.windowBackgroundColor;
     NSColor *edge = [base colorWithAlphaComponent:0];
     NSColor *center = [base colorWithAlphaComponent:.62];
@@ -123,7 +165,7 @@ API_AVAILABLE(macos(26.0))
     NSButton *button = [NSButton buttonWithTitle:title target:self action:@selector(activate:)];
     button.tag = index;
     if (@available(macOS 26.0, *)) {
-        button.bezelStyle = (NSBezelStyle)16; // NSBezelStyleGlass
+        button.bezelStyle = self.split ? NSBezelStylePush : NSBezelStyleGlass;
     } else {
         button.bezelStyle = NSBezelStyleFlexiblePush;
     }
@@ -138,27 +180,51 @@ API_AVAILABLE(macos(26.0))
                                                         options:0 error:nil];
     if (!data) return NO;
     NSArray<NSString *> *models = data[@"models"];
-    self.summary = [NSTextField labelWithString:data[@"label"]];
-    self.summary.font = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
-    [self addSubview:self.summary];
-    self.chips = [NSMutableArray array];
-    for (NSString *model in models) {
-        NSButton *chip = [self button:model index:2 + self.chips.count];
-        chip.image = [NSImage imageWithSystemSymbolName:@"xmark" accessibilityDescription:nil];
-        chip.imagePosition = NSImageTrailing;
-        chip.imageScaling = NSImageScaleProportionallyDown;
-        chip.font = [NSFont systemFontOfSize:12];
+    self.split = [data[@"split"] boolValue];
+    BOOL animateInsertion = self.split && self.summary && [data[@"animate"] boolValue]
+        && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+    if (!self.summary) {
+        self.summary = [NSTextField labelWithString:data[@"label"]];
+        self.summary.font = self.split
+            ? [NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightMedium]
+            : [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
+        [self addSubview:self.summary];
+        self.chips = [NSMutableArray array];
+    }
+    self.summary.stringValue = data[@"label"];
+    while (self.chips.count > models.count) {
+        [self.chips.lastObject removeFromSuperview];
+        [self.chips removeLastObject];
+    }
+    for (NSUInteger i = 0; i < models.count; i++) {
+        NSString *model = models[i];
+        if (i == self.chips.count) {
+            NSButton *chip = [self button:model index:2 + i];
+            chip.image = [NSImage imageWithSystemSymbolName:@"xmark" accessibilityDescription:nil];
+            chip.imagePosition = NSImageTrailing;
+            chip.imageScaling = NSImageScaleProportionallyDown;
+            chip.font = [NSFont systemFontOfSize:12];
+            [self.chips addObject:chip];
+            if (animateInsertion) [chip jiranFadeIn:.12];
+        }
+        NSButton *chip = self.chips[i];
+        chip.title = model;
         chip.toolTip = [NSString stringWithFormat:@"%@ %@", data[@"remove"], model];
         chip.accessibilityLabel = chip.toolTip;
-        [self.chips addObject:chip];
     }
     if (models.count) {
-        self.clearButton = [self button:data[@"clear"] index:1];
+        if (!self.clearButton) self.clearButton = [self button:data[@"clear"] index:1];
+        self.clearButton.title = data[@"clear"];
         self.clearButton.bordered = NO;
+        if (self.split) self.clearButton.contentTintColor = NSColor.labelColor;
+    } else if (self.clearButton) {
+        [self.clearButton removeFromSuperview];
+        self.clearButton = nil;
     }
-    self.startButton = [self button:data[@"start"] index:0];
+    if (!self.startButton) self.startButton = [self button:data[@"start"] index:0];
+    self.startButton.title = data[@"start"];
     self.startButton.enabled = models.count >= 2;
-    if (self.startButton.enabled) self.startButton.bezelColor = NSColor.controlAccentColor;
+    self.startButton.bezelColor = self.startButton.enabled ? NSColor.controlAccentColor : nil;
     self.needsLayout = YES;
     return YES;
 }
@@ -167,9 +233,10 @@ API_AVAILABLE(macos(26.0))
     [super layout];
     if (!self.startButton) return;
     CGFloat mid = NSMidY(self.bounds);
-    CGFloat right = NSWidth(self.bounds) - 10;
+    CGFloat startHeight = self.split ? 32 : 30;
+    CGFloat right = NSWidth(self.bounds) - (self.split ? round(mid - startHeight / 2) : 10);
     CGFloat startWidth = ceil(self.startButton.intrinsicContentSize.width) + 14;
-    self.startButton.frame = NSMakeRect(right - startWidth, mid - 15, startWidth, 30);
+    self.startButton.frame = NSMakeRect(right - startWidth, mid - startHeight / 2, startWidth, startHeight);
     right -= startWidth + 8;
     if (self.clearButton) {
         CGFloat width = ceil(self.clearButton.intrinsicContentSize.width) + 10;
@@ -177,11 +244,27 @@ API_AVAILABLE(macos(26.0))
         right -= width + 8;
     }
     NSSize size = self.summary.intrinsicContentSize;
-    self.summary.frame = NSMakeRect(16, round(mid - size.height / 2), ceil(size.width), size.height);
+    self.summary.frame = NSMakeRect(self.split ? 18 : 16, round(mid - size.height / 2), ceil(size.width), size.height);
     CGFloat x = NSMaxX(self.summary.frame) + 10;
     NSInteger remaining = self.chips.count;
+    // Reserve short names first so a long name gets the same space in
+    // either selection order. Keep the buttons in their original order.
+    CGFloat limit = CGFLOAT_MAX;
+    if (self.split && remaining) {
+        CGFloat available = right - x - 6 * (remaining - 1);
+        NSMutableArray<NSNumber *> *widths = [NSMutableArray array];
+        for (NSButton *chip in self.chips) [widths addObject:@(ceil(chip.intrinsicContentSize.width) + 10)];
+        [widths sortUsingSelector:@selector(compare:)];
+        NSInteger count = remaining;
+        for (NSNumber *width in widths) {
+            limit = floor(available / count);
+            if (width.doubleValue >= limit) break;
+            available -= width.doubleValue;
+            count--;
+        }
+    }
     for (NSButton *chip in self.chips) {
-        CGFloat share = floor((right - x + 6) / remaining) - 6;
+        CGFloat share = self.split ? limit : floor((right - x + 6) / remaining) - 6;
         CGFloat width = MAX(0, MIN(share, ceil(chip.intrinsicContentSize.width) + 10));
         chip.frame = NSMakeRect(x, mid - 13, width, 26);
         x += width + 6;

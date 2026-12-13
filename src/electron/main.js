@@ -603,9 +603,33 @@ function persistBoundsSoon() {
   }, 300);
 }
 
-function applyZoomFactor(target = mainWindow) {
+// Hash navigation can reset Electron's reported zoom to 1 while Chromium
+// still paints at the applied scale. Keep the exact per-window factor for
+// the split layout, including appearance previews and keyboard shortcuts.
+const appliedMacZoom = new WeakMap();
+function applyZoomFactor(target = mainWindow, value = settings.zoomFactor) {
   if (!target || target.isDestroyed()) return;
-  target.webContents.setZoomFactor(clampZoom(settings.zoomFactor));
+  const zoom = clampZoom(value);
+  target.webContents.setZoomFactor(zoom);
+  if (process.platform === 'darwin') {
+    const changed = appliedMacZoom.get(target) !== zoom;
+    appliedMacZoom.set(target, zoom);
+    // Keep the scale available if the split layout is enabled in this window.
+    if (changed && effectiveWindowSurface() === MACOS_GLASS_LIQUID) {
+      target.webContents.send('window:systemAppearance', systemAppearance(target));
+    }
+  }
+}
+
+function macosControlZoom(win, split = appearance().macos27Style(settings)) {
+  return split ? appliedMacZoom.get(win) : undefined;
+}
+
+function macosEditorRequest(win, request) {
+  if (!request) return request;
+  const split = appearance().macos27Style(settings);
+  if (request.anchorLost === true) return split ? { anchorLost: true, id: request.id } : null;
+  return { ...request, split, liquidGlass: effectiveWindowSurface() === MACOS_GLASS_LIQUID, nativeZoom: macosControlZoom(win, split) };
 }
 
 function setZoomFactor(value) {
@@ -3254,13 +3278,14 @@ function loadWindowFile(target, options = {}) {
   });
 }
 
-function macSidebarColors() {
+function macWindowColors() {
   if (process.platform !== 'darwin') return {};
+  const colors = {};
   try {
-    return { sidebarBlue: systemPreferences.getSystemColor('blue') };
-  } catch {
-    return {};
-  }
+    colors.sidebarBlue = systemPreferences.getSystemColor('blue');
+  } catch {}
+  if (appearance().macos27Style(settings)) colors.macColors = loadMacosGlassApi()?.readColors?.();
+  return colors;
 }
 const pendingActiveReveal = new WeakSet();
 
@@ -3270,7 +3295,8 @@ function systemAppearance(win) {
   const accentPalette = process.platform === 'win32' ? readWindowsAccentPalette() : undefined;
   return {
     active: pendingActiveReveal.has(win) || win.isFocused(),
-    ...macSidebarColors(),
+    ...(process.platform === 'darwin' ? { nativeZoom: appliedMacZoom.get(win) ?? clampZoom(settings.zoomFactor) } : {}),
+    ...macWindowColors(),
     maximized: Boolean(win.isMaximized?.()),
     accent,
     ...(accentPalette ? { accentPalette } : {}),
@@ -4284,6 +4310,10 @@ app.whenReady().then(() => {
     } else {
       applyNativeTheme(mainWindow, settings);
       applyNativeMaterial();
+      if (process.platform === 'darwin' && mainWindow && !mainWindow.isDestroyed()
+          && appearance().macos27Style(previousRuntimeSettings) !== appearance().macos27Style(settings)) {
+        mainWindow.webContents.send('window:systemAppearance', systemAppearance(mainWindow));
+      }
     }
     const runtimeChange = classifySettingsChange(previousRuntimeSettings, settings);
     // Pause is not a structural change (same mode, same config) but it does decide
@@ -4315,7 +4345,7 @@ app.whenReady().then(() => {
       applyNativeMaterial(candidate);
     }
     if (patch && patch.zoomFactor !== undefined && mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.setZoomFactor(clampZoom(patch.zoomFactor));
+      applyZoomFactor(mainWindow, patch.zoomFactor);
     }
     return true;
   });
@@ -4325,17 +4355,17 @@ app.whenReady().then(() => {
   ipcMain.handle('window:range', (event, request) => {
     const win = mainWindow;
     if (process.platform !== 'darwin' || !macosNativeOverlaysAllowed() || !win || win.isDestroyed() || event.sender !== win.webContents
-      || event.senderFrame !== win.webContents.mainFrame || (request && !win.isFocused())) return null;
-    const payload = request ? { ...request, liquidGlass: effectiveWindowSurface() === MACOS_GLASS_LIQUID } : request;
+      || event.senderFrame !== win.webContents.mainFrame || (request && request.anchorLost !== true && !win.isFocused())) return null;
+    const payload = macosEditorRequest(win, request);
     return loadMacosGlassApi()?.showRange?.(win, payload) ?? null;
   });
   ipcMain.handle('window:filter', (event, request) => {
     const win = mainWindow;
     if (process.platform !== 'darwin' || !macosNativeOverlaysAllowed() || !win || win.isDestroyed() || event.sender !== win.webContents
-      || event.senderFrame !== win.webContents.mainFrame || (request && request.update !== true && !win.isFocused())) return null;
+      || event.senderFrame !== win.webContents.mainFrame || (request && request.update !== true && request.anchorLost !== true && !win.isFocused())) return null;
     // An existing filter may be edited while its calendar owns keyboard focus.
     // The popover host only accepts updates for the live filter session ID.
-    const payload = request ? { ...request, liquidGlass: effectiveWindowSurface() === MACOS_GLASS_LIQUID } : request;
+    const payload = macosEditorRequest(win, request);
     return loadMacosGlassApi()?.showFilter?.(win, payload, (id, field, index) => {
       if (!win.isDestroyed()) win.webContents.send('window:filterSelection', id, field, index);
     }) ?? null;
@@ -4346,7 +4376,7 @@ app.whenReady().then(() => {
       || event.senderFrame !== win.webContents.mainFrame || !win.isFocused()) return null;
     if (process.platform === 'darwin') {
       if (!macosNativeOverlaysAllowed()) return null;
-      return showMacPopup(require('electron').Menu, win, request);
+      return showMacPopup(require('electron').Menu, win, request, macosControlZoom(win));
     }
     if (process.platform === 'win32' && nativeBlurEnabled() && effectiveWindowSurface() === 'mica') {
       let accent;
@@ -4368,18 +4398,20 @@ app.whenReady().then(() => {
     const win = mainWindow;
     if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents
       || event.senderFrame !== win.webContents.mainFrame || effectiveWindowSurface() !== MACOS_GLASS_LIQUID) return [];
+    const split = appearance().macos27Style(settings);
     return syncMacosToolbar(win, layouts, (slot, value) => {
       if (!win.isDestroyed()) win.webContents.send('window:toolbarAction', slot, value);
     }, open => {
       if (!win.isDestroyed()) win.webContents.send('window:deviceMenuTracking', open);
-    });
+    }, split, macosControlZoom(win, split));
   });
   ipcMain.handle('window:liquidGlassSidebar', (event, sidebar) => {
     const win = mainWindow;
     if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents
       || event.senderFrame !== win.webContents.mainFrame || effectiveWindowSurface() !== MACOS_GLASS_LIQUID) return false;
     if (sidebar === null) {
-      clearMacosGlass(win, { keepMinimizeBacking: true });
+      // The opaque split sidebar has no bearing on the AppKit toolbar's lifetime.
+      clearMacosGlass(win, { keepMinimizeBacking: true, keepToolbar: appearance().macos27Style(settings) });
       return false;
     }
     if (appearance().macos27Style(settings)) return false;

@@ -18,7 +18,7 @@ if (!bridge) {
 // Icons ship with the shared UI assets. A relative path keeps `file://`
 // resolution working from both the dev checkout and an asar-packed build.
 configureIconBase('../../shared-ui/icons/clients');
-configureTransport(createIpcTransport(bridge));
+const transport = configureTransport(createIpcTransport(bridge));
 
 // The renderer shell owns a real client-area title bar on every desktop OS.
 // Mark the platform before the shared stylesheet and app module render so the
@@ -63,7 +63,7 @@ function observeLiquidGlassSidebar(installGlassToolbar) {
       .every(dialog => dialog.matches('#rangePopover[data-native-pending]') ||
         dialog.closest('[hidden], .hidden, [aria-hidden="true"]'));
   }
-  const reportToolbar = installGlassToolbar(bridge, () => !opaque.matches && controlsAvailable());
+  const reportToolbar = installGlassToolbar(bridge, () => !opaque.matches && controlsAvailable(), transport.prefs);
 
   let lastLayout;
   let revision = 0;
@@ -89,8 +89,8 @@ function observeLiquidGlassSidebar(installGlassToolbar) {
     bridge.setLiquidGlassSidebar(bounds).then((attached) => {
       if (request !== revision) return;
       body.toggleAttribute('data-native-glass-sidebar', Boolean(attached?.sidebar));
-      // Removing the glass sidebar also releases the old native toolbar.
-      if (!bounds) reportToolbar(true);
+      // The split layout keeps its independent AppKit controls throughout.
+      if (!bounds && !body.hasAttribute('data-macos27-style')) reportToolbar(true);
     }).catch(() => {
       if (request !== revision) return;
       body.removeAttribute('data-native-glass-sidebar');
@@ -119,6 +119,19 @@ function observeLiquidGlassSidebar(installGlassToolbar) {
   return reportLayout;
 }
 
+function applyMacColors(style, palette) {
+  const hex = /^#[a-f0-9]{8}$/i;
+  for (const role of ['accent', 'label', 'window', 'separator', 'blue', 'purple', 'teal',
+    'orange', 'pink', 'green', 'indigo', 'brown', 'red']) {
+    const light = palette?.light?.[role];
+    const dark = palette?.dark?.[role];
+    const key = '--mac-native-' + role;
+    if (hex.test(light) && hex.test(dark)) {
+      style.setProperty(key, `light-dark(${light}, ${dark})`);
+    } else style.removeProperty(key);
+  }
+}
+
 function applySystemAppearance(appearance) {
   if (!appearance) return;
   document.body.toggleAttribute('data-window-inactive', !appearance.active);
@@ -128,6 +141,12 @@ function applySystemAppearance(appearance) {
     document.body.style.setProperty('--system-accent', `#${appearance.accent.slice(0, 6)}`);
   }
   if (document.body.dataset.design === 'macos') {
+    if (document.body.dataset.windowSurface === 'liquid-glass') {
+      applyMacColors(document.body.style, appearance.macColors);
+    }
+    if (Number.isFinite(appearance.nativeZoom) && appearance.nativeZoom > 0) {
+      document.body.style.setProperty('--mac-applied-zoom', String(appearance.nativeZoom));
+    }
     if (/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(appearance.sidebarBlue)) {
       document.body.style.setProperty('--mac-blue', appearance.sidebarBlue);
     } else document.body.style.removeProperty('--mac-blue');

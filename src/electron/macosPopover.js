@@ -53,6 +53,10 @@ function createPopoverHost({
   return function present(win, nativeView, request, getAnchor, size, build) {
     const active = size?.filter ? filters : dates;
     const previous = active.get(win);
+    if (request?.anchorLost === true) {
+      if (active === dates || previous?.id === request.id) previous?.invalidate();
+      return null;
+    }
     if (request?.update === true) {
       if (active !== filters || !previous?.update || previous.id !== request.id) return null;
       return previous.update(request);
@@ -68,7 +72,7 @@ function createPopoverHost({
     const content = sendPtr(sendPtr(nativeView, selector('window')), selector('contentView'));
     if (!content || !sendPtr(content, selector('window'))) return null;
     const flipped = sendBool(content, selector('isFlipped'));
-    const anchor = getAnchor(request, contentBounds(content), win.webContents.getZoomFactor(), flipped);
+    const anchor = getAnchor(request, contentBounds(content), request.nativeZoom ?? win.webContents.getZoomFactor(), flipped);
     if (!anchor) return null;
     const root = autorelease(sendPtrRect(alloc('NSView'), selector('initWithFrame:'), frame(0, 0, size.width, size.height)));
     const vc = autorelease(sendPtr(alloc('NSViewController'), selector('init')));
@@ -122,6 +126,13 @@ function createPopoverHost({
       return null;
     }
     const cancel = () => close('cancel');
+    // A normal dismissal animates back to its trigger. After navigation
+    // or resize there is no longer a valid destination for that animation.
+    const invalidate = () => {
+      if (finished || closing) return;
+      if (request.split) sendVoidBool(popover, selector('setAnimates:'), false);
+      cancel();
+    };
     return new Promise(resolve => {
       let checkShown;
       function finish() {
@@ -132,7 +143,7 @@ function createPopoverHost({
           active.delete(win);
           if (active === dates) filters.get(win)?.calendar?.(false);
         }
-        for (const event of ['hide', 'closed', 'resize']) win.removeListener(event, cancel);
+        for (const event of ['hide', 'closed', 'resize']) win.removeListener(event, invalidate);
         for (const key of handlers) {
           bridge.actionHandlers.delete(key);
           cleanup?.(key);
@@ -155,11 +166,11 @@ function createPopoverHost({
         ['NSPopoverDidCloseNotification', 'jiranMenuClosed:']
       ]);
       active.set(win, {
-        cancel, id: request.id, update,
+        cancel, invalidate, id: request.id, update,
         calendar: panelClass && active === filters ? open => sendVoidBool(popover, selector('setCalendarOpen:'), open) : null
       });
       if (active === dates) filters.get(win)?.calendar?.(true);
-      for (const event of ['hide', 'closed', 'resize']) win.once(event, cancel);
+      for (const event of ['hide', 'closed', 'resize']) win.once(event, invalidate);
       try {
         queueShow(popover, anchor, content, flipped ? 3 : 1);
         // An anchor can disappear during the run-loop turn. AppKit does
