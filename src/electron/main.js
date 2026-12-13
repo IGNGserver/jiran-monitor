@@ -973,12 +973,19 @@ const NATIVE_SURFACE = Object.freeze({
   dark: { background: '#141414', glyph: '#ffffff' }
 });
 
+let suppressNativeThemeUpdatedUntil = 0;
+
 // Setting `themeSource` first is what lets the system-drawn parts — scrollbars,
 // context menus, the macOS menu bar — agree with a forced in-app theme, and it is
 // also how the resolved surface below reads the user's choice back.
 function resolveNativeSurface(source = settings) {
   const theme = source?.theme === 'light' || source?.theme === 'dark' ? source.theme : 'system';
-  if (nativeTheme.themeSource !== theme) nativeTheme.themeSource = theme;
+  if (nativeTheme.themeSource !== theme) {
+    // Suppress the echo emitted by our own themeSource write so observers do not
+    // run a redundant second native refresh in the next tick.
+    suppressNativeThemeUpdatedUntil = Date.now() + 120;
+    nativeTheme.themeSource = theme;
+  }
   return NATIVE_SURFACE[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'];
 }
 
@@ -1082,7 +1089,9 @@ function applyNativeMaterialToWindow(win, source = settings) {
   if (process.platform === 'darwin') {
     const profile = appearance().profile(source?.windowSurface);
     if (profile.nativeToolbar) {
-      // The renderer reports the sidebar once its layout is available.
+      // The renderer reports the sidebar once its layout is available; if glass
+      // views are already attached, refresh them so light/dark changes repaint cleanly.
+      refreshMacosGlass(win);
       syncMacosMinimizeBacking(win, macosMinimizeBackingOptions(win, source));
       return;
     }
@@ -3206,7 +3215,10 @@ function loadWindowFile(target, options = {}) {
     reveal();
   });
   const filePath = path.join(__dirname, 'renderer', 'index.html');
-  const load = options.query ? target.loadFile(filePath, { query: options.query }) : target.loadFile(filePath);
+  const loadOptions = {};
+  if (options.query) loadOptions.query = options.query;
+  if (options.hash) loadOptions.hash = String(options.hash).replace(/^#/, '');
+  const load = Object.keys(loadOptions).length > 0 ? target.loadFile(filePath, loadOptions) : target.loadFile(filePath);
   load.catch((error) => {
     console.log(`[window] renderer load failed: ${error.message}`);
     reveal();
@@ -3214,6 +3226,7 @@ function loadWindowFile(target, options = {}) {
 }
 
 const pendingActiveReveal = new WeakSet();
+let pendingSurfaceTransition = null;
 
 function systemAppearance(win) {
   let accent;
@@ -3326,8 +3339,9 @@ function createWindow(boundsOverride, options = {}) {
       systemPreferences.on('accent-color-changed', publishAppearance);
       win.once('closed', () => systemPreferences.off('accent-color-changed', publishAppearance));
       if (profile.design === 'windows') {
-        windowsSurfaceObservers.set(win, observeWindowsSurface(win, nativeTheme, () => {
+        windowsSurfaceObservers.set(win, observeWindowsSurface(win, nativeTheme, (reason) => {
           if (win !== mainWindow) return;
+          if (reason === 'theme' && Date.now() < suppressNativeThemeUpdatedUntil) return;
           applyNativeTheme(win);
           publishAppearance();
         }));
@@ -3402,14 +3416,23 @@ function createWindow(boundsOverride, options = {}) {
   });
   win.webContents.on('before-input-event', handleZoomShortcut);
   const macosGen = macosLiquidGlassGeneration({ platform: process.platform, osRelease: os.release() });
+  const surfaceTransition = options.waitForContent === true ? pendingSurfaceTransition : null;
+  if (options.waitForContent === true) pendingSurfaceTransition = null;
+  const resolvedTheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+  const reduceMotion = motionPreferenceApi.normalize(settings.reduceMotion);
   loadWindowFile(win, {
     waitForContent: options.waitForContent === true,
     inactive: options.inactive === true,
     startHidden,
+    ...(surfaceTransition?.hash ? { hash: surfaceTransition.hash } : {}),
     query: {
       ...initialRendererViewStateQuery(rendererViewState),
       platform: process.platform,
       windowSurface: surface,
+      resolvedTheme,
+      reduceMotion,
+      ...(surfaceTransition ? { surfaceTransition: '1' } : {}),
+      ...(surfaceTransition?.scrollTop > 0 ? { scrollTop: String(surfaceTransition.scrollTop) } : {}),
       ...(macosGen ? { macosGen } : {})
     }
   });
@@ -3767,13 +3790,23 @@ function rebuildWindow() {
   const wasFocused = mainWindow.isFocused();
   const old = mainWindow;
   old.removeAllListeners('close');
+  pendingSurfaceTransition ||= { hash: '', scrollTop: 0 };
   // Build the new window first so total window count never drops to 0
   // (otherwise window-all-closed fires and quits the app on Windows).
   createWindow(bounds, { waitForContent: true, inactive: !wasFocused });
-  mainWindow.once('show', () => {
-    clearMacosGlass(old);
-    if (!old.isDestroyed()) old.destroy();
-    if (wasFocused && !mainWindow.isDestroyed()) mainWindow.focus();
+  const nextWin = mainWindow;
+  nextWin.once('show', () => {
+    const finishHandoff = () => {
+      clearMacosGlass(old);
+      if (!old.isDestroyed()) old.destroy();
+      if (wasFocused && !nextWin.isDestroyed()) nextWin.focus();
+      if (!nextWin.isDestroyed() && !nextWin.webContents.isDestroyed()) {
+        try { nextWin.webContents.send('window:surfaceReveal'); } catch (_) {}
+      }
+    };
+    // Let the OS compositor commit the revealed curtain window before tearing
+    // down the retiring curtain window underneath, eliminating any swap flash.
+    setTimeout(finishHandoff, 32);
   });
 }
 
@@ -4269,6 +4302,24 @@ app.whenReady().then(() => {
   ipcMain.on('window:viewState', (_event, patch) => {
     updateRendererViewState(patch);
   });
+  ipcMain.handle('window:prepareSurfaceTransition', (event, state) => {
+    const win = mainWindow;
+    if (!win || win.isDestroyed() || event.sender !== win.webContents
+      || event.senderFrame !== win.webContents.mainFrame) return { ok: false };
+    const hash = typeof state?.hash === 'string' ? state.hash.slice(0, 1024) : '';
+    const scrollTop = Math.max(0, Math.min(1_000_000, Math.round(Number(state?.scrollTop) || 0)));
+    pendingSurfaceTransition = { hash, scrollTop };
+    if (process.platform === 'darwin' && appearance().profile(settings.windowSurface).nativeToolbar) {
+      // Detach floating AppKit toolbar controls before the curtain covers the
+      // retiring window so native glass views do not linger over the transition.
+      try { syncMacosToolbar(win, {}, () => {}, () => {}); } catch (_) {}
+    }
+    return { ok: true };
+  });
+  ipcMain.on('window:cancelSurfaceTransition', (event) => {
+    if (mainWindow && !mainWindow.isDestroyed() && event.sender !== mainWindow.webContents) return;
+    pendingSurfaceTransition = null;
+  });
   ipcMain.handle('window:range', (event, request) => {
     const win = mainWindow;
     if (process.platform !== 'darwin' || !macosNativeOverlaysAllowed() || !win || win.isDestroyed() || event.sender !== win.webContents
@@ -4504,6 +4555,14 @@ app.whenReady().then(() => {
     if (settings?.hubMode === 'client') {
       void recoverNow({ forceStream: true }).catch((error) => console.log(`[sync] unlock recovery failed: ${error.message}`));
     }
+  });
+  nativeTheme?.on?.('updated', () => {
+    if (Date.now() < suppressNativeThemeUpdatedUntil) return;
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    // Windows material windows already refresh through observeWindowsSurface.
+    if (windowsSurfaceObservers.has(mainWindow)) return;
+    applyNativeTheme(mainWindow, settings);
+    applyNativeMaterialToWindow(mainWindow, settings);
   });
   startMode();
   app.on('activate', () => {

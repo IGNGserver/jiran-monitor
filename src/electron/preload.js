@@ -160,6 +160,9 @@ contextBridge.exposeInMainWorld('tokenMonitor', {
   installAppUpdate: () => ipcRenderer.invoke('appUpdate:install'),
   dismissAppUpdate: (version) => ipcRenderer.invoke('appUpdate:dismiss', version),
   signalContentReady: () => ipcRenderer.send('window:contentReady'),
+  prepareSurfaceTransition: (state) => ipcRenderer.invoke('window:prepareSurfaceTransition', state),
+  cancelSurfaceTransition: () => ipcRenderer.send('window:cancelSurfaceTransition'),
+  onSurfaceReveal: (callback) => subscribeWindowEvent('window:surfaceReveal', callback),
   setViewState: (patch) => ipcRenderer.send('window:viewState', patch),
   onAppUpdatePush: (callback) => {
     const listener = (_event, payload) => { try { callback(payload); } catch (_) {} };

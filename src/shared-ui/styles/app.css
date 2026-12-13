@@ -50,6 +50,54 @@ html[data-theme="dark"] {
   --chart-series-8: #e68c60;
   --chart-series-other: var(--colorNeutralForeground3);
 }
+/* Pre-hydration dark fallback while the HTML shell is parsing before JS writes
+   `data-theme`, preventing a light-canvas flash on dark systems. */
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme]) {
+    color-scheme: dark;
+    --bg: #141414;
+    --bg-elevated: #292929;
+    --bg-soft: #1f1f1f;
+    --text: #ffffff;
+    --muted: #d6d6d6;
+    --line: #525252;
+    --line-strong: #666666;
+    --colorNeutralBackground1: #292929;
+    --colorNeutralBackground2: #1f1f1f;
+    --colorNeutralBackground3: #141414;
+    --colorNeutralForeground1: #ffffff;
+    --colorNeutralForeground2: #d6d6d6;
+  }
+}
+/* Freeze scattered per-control CSS transitions during the single frame where
+   `data-theme` flips so surfaces and controls update in lockstep without color lag. */
+html[data-theme-switching],
+html[data-theme-switching] *,
+html[data-theme-switching] *::before,
+html[data-theme-switching] *::after {
+  transition: none !important;
+}
+/* View Transitions A1: cohesive 220ms GPU cross-fade for light/dark theme switches.
+   Keep the old snapshot solid underneath and fade the new snapshot linearly on top
+   (`mix-blend-mode: normal`) so there is no midpoint transparency dip or flash. */
+::view-transition-group(root) {
+  animation-duration: 220ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+::view-transition-old(root) {
+  animation: none;
+  z-index: 1;
+  mix-blend-mode: normal;
+}
+::view-transition-new(root) {
+  animation: jiran-theme-reveal 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  z-index: 2;
+  mix-blend-mode: normal;
+}
+@keyframes jiran-theme-reveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
 
 * { box-sizing: border-box; }
 html, body {
@@ -1743,6 +1791,11 @@ html[data-motion="reduce"] {
 }
 html[data-motion="reduce"] fluent-spinner { --duration: 0s; opacity: 0.72; }
 @media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(root),
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 0ms;
+  }
   html:not([data-motion="full"]) *, html:not([data-motion="full"]) *::before, html:not([data-motion="full"]) *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
   html:not([data-motion="full"]) {
     --durationUltraFast: 0ms; --durationFaster: 0ms; --durationFast: 0ms; --durationNormal: 0ms;
