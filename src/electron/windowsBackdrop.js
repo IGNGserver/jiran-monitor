@@ -1,13 +1,20 @@
 'use strict';
 
-// Electron's documented Windows Acrylic uses DWMWA_SYSTEMBACKDROP_TYPE. The
-// alternate Accent mode deliberately uses the AccentBlurBehind recipe:
-// DwmEnableBlurBehindWindow plus the undocumented
-// SetWindowCompositionAttribute(WCA_ACCENT_POLICY) API. Keep every call lazy
-// and best-effort so an unsupported Windows build can fall back to solid.
+// Windows 10 Acrylic uses the AccentBlurBehind recipe across Windows 10 and
+// Windows 11: DwmEnableBlurBehindWindow + DwmExtendFrameIntoClientArea +
+// SetWindowCompositionAttribute(WCA_ACCENT_POLICY, ACCENT_ENABLE_ACRYLICBLURBEHIND).
+// GradientColor is packed in Win32 ABGR byte order (0xAABBGGRR) and uses
+// AccentFlags = 2 so DWM honors the custom tint color and opacity directly.
+// Keep every call lazy and best-effort so an unsupported build falls back to solid.
 
-const DARK_ACCENT_ARGB = 0x3a232323;
-const LIGHT_ACCENT_ARGB = 0x48f5f5f5;
+function rgbaToAbgr(r, g, b, alpha) {
+  return (((alpha & 0xff) << 24) | ((b & 0xff) << 16) | ((g & 0xff) << 8) | (r & 0xff)) >>> 0;
+}
+
+// Official Windows 10 NavigationViewExpandedPaneBackground / AcrylicWindow tint:
+// Dark #1F1F1F @ ~60% (0x99), Light #F2F2F2 @ ~65% (0xA6).
+const DARK_ACCENT_ARGB = rgbaToAbgr(0x1f, 0x1f, 0x1f, 0x99);
+const LIGHT_ACCENT_ARGB = rgbaToAbgr(0xf2, 0xf2, 0xf2, 0xa6);
 const DEFAULT_ACCENT_ARGB = DARK_ACCENT_ARGB;
 
 function windowsAccentArgb({ dark = true } = {}) {
@@ -16,6 +23,7 @@ function windowsAccentArgb({ dark = true } = {}) {
 
 const WCA_ACCENT_POLICY = 19;
 const ACCENT_ENABLE_ACRYLICBLURBEHIND = 4;
+const ACCENT_FLAG_USE_GRADIENT = 2;
 const DWM_BB_ENABLE = 0x1;
 const DWM_BB_BLURREGION = 0x2;
 const DWM_BB_TRANSITIONONMAXIMIZED = 0x4;
@@ -68,7 +76,12 @@ function createAccentApi(koffi) {
   const DeleteObject = gdi32.func('bool DeleteObject(void *object)');
 
   function setAccent(hwnd, state, argb) {
-    const accent = { AccentState: state, AccentFlags: 0, GradientColor: argb >>> 0, AnimationId: 0 };
+    const accent = {
+      AccentState: state,
+      AccentFlags: state ? ACCENT_FLAG_USE_GRADIENT : 0,
+      GradientColor: argb >>> 0,
+      AnimationId: 0
+    };
     return Boolean(SetWindowCompositionAttribute(hwnd, {
       Attrib: WCA_ACCENT_POLICY,
       pvData: koffi.as(accent, 'TOKEN_MONITOR_ACCENT_POLICY *'),
@@ -186,6 +199,8 @@ function observeWindowsSurface(win, theme, onRefresh, observe = observeCompositi
 module.exports = {
   observeAcrylic: observeWindowsSurface,
   observeWindowsSurface,
+  rgbaToAbgr,
+  ACCENT_FLAG_USE_GRADIENT,
   DARK_ACCENT_ARGB,
   DEFAULT_ACCENT_ARGB,
   LIGHT_ACCENT_ARGB,

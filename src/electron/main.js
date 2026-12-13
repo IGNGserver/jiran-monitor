@@ -969,6 +969,13 @@ const MICA_NATIVE_SURFACE = Object.freeze({
   dark: { background: '#202020', glyph: '#ffffff', inactiveGlyph: '#717171' }
 });
 
+// Windows 10 Acrylic solid fallback (`SystemChromeMediumColor`) and active /
+// inactive caption glyph tones over the opaque right reading canvas.
+const ACRYLIC_NATIVE_SURFACE = Object.freeze({
+  light: { background: '#e6e6e6', glyph: '#000000', inactiveGlyph: '#666666' },
+  dark: { background: '#2b2b2b', glyph: '#ffffff', inactiveGlyph: '#808080' }
+});
+
 // Setting `themeSource` first is what lets the system-drawn parts — scrollbars,
 // context menus, the macOS menu bar — agree with a forced in-app theme, and it is
 // also how the resolved surface below reads the user's choice back.
@@ -1006,13 +1013,22 @@ function windowsTitleBarOverlayOptions(source = settings, { active = true } = {}
   const resolved = effectiveWindowSurface(source);
   const glass = resolved !== 'regular';
   const mica = resolved === 'mica';
-  const micaColors = MICA_NATIVE_SURFACE[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'];
+  const acrylic = resolved === 'acrylic';
+  const tone = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+  const materialColors = mica
+    ? MICA_NATIVE_SURFACE[tone]
+    : acrylic
+      ? ACRYLIC_NATIVE_SURFACE[tone]
+      : null;
   return {
-    // In native-backdrop (Mica/Acrylic) and glass mode, keeping the overlay
-    // background transparent lets the window material flow behind the caption controls.
+    // In native-backdrop (Mica) and Acrylic modes, keeping the overlay
+    // background transparent lets the window material flow behind the caption
+    // controls, using the standard 32px Windows 10/11 title-bar height.
     color: glass ? '#00000000' : surface.background,
-    symbolColor: mica ? (active ? micaColors.glyph : micaColors.inactiveGlyph) : surface.glyph,
-    height: mica ? 32 : 36
+    symbolColor: materialColors
+      ? (active ? materialColors.glyph : materialColors.inactiveGlyph)
+      : surface.glyph,
+    height: mica || acrylic ? 32 : 36
   };
 }
 
@@ -1037,9 +1053,12 @@ function applyNativeTheme(target = mainWindow, source = settings) {
   }
   if (observer) observer.solid = opaque;
   if (target && !target.isDestroyed?.()) {
+    const tone = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
     const fallbackBg = material.surface === 'mica'
-      ? MICA_NATIVE_SURFACE[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'].background
-      : surface.background;
+      ? MICA_NATIVE_SURFACE[tone].background
+      : material.surface === 'acrylic'
+        ? ACRYLIC_NATIVE_SURFACE[tone].background
+        : surface.background;
     try { target.setBackgroundColor(opaque ? fallbackBg : '#00000000'); } catch (_) {}
     applyWindowsChrome(target, { surface: material.surface, dark: nativeTheme.shouldUseDarkColors });
   }
@@ -3261,7 +3280,9 @@ function createWindow(boundsOverride, options = {}) {
       if (!win.webContents.isDestroyed()) win.webContents.send('window:systemAppearance', systemAppearance(win));
     };
     const handleFocusChange = () => {
-      if (process.platform === 'win32' && surface === 'mica') applyWindowsTitleBarOverlay(win, settings);
+      if (process.platform === 'win32' && (surface === 'mica' || surface === 'acrylic')) {
+        applyWindowsTitleBarOverlay(win, settings);
+      }
       publishAppearance();
     };
     win.on('focus', handleFocusChange);

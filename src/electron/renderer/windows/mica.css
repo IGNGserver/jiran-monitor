@@ -306,9 +306,13 @@ body[data-window-surface="mica"] .sidebar {
 }
 
 body[data-window-surface="mica"] .main {
+  align-self: end;
+  width: 100%;
   height: calc(100% - var(--win-titlebar-height));
   background: var(--win-layer-default);
-  border-color: var(--win-card-stroke);
+  border: 1px solid var(--win-card-stroke);
+  border-right: 0;
+  border-bottom: 0;
   border-top-left-radius: 8px;
   padding: 24px clamp(24px, 3vw, 44px) 36px;
   scrollbar-gutter: auto;
@@ -607,6 +611,7 @@ body[data-window-surface="mica"] .sidebar-foot:has(.desktop-sync-row:is([data-st
 
 @media (width <= 860px) {
   body[data-window-surface="mica"] .mica-menu { display: none; }
+  body[data-window-surface="mica"] .app .sidebar { background: var(--bg-elevated); }
   body[data-window-surface="mica"] .main {
     border-radius: 0;
     border: 0;
@@ -716,10 +721,15 @@ body[data-window-surface="mica"] {
     font-weight: 600;
   }
   & .period-tabs .choice-option.selected::after {
+    content: "";
+    position: absolute;
     inset: auto calc(50% - 8px) 0;
     height: 3px;
     border-radius: 2px;
     background: var(--win-indicator);
+  }
+  & :is(.choice-option, .settings-section-link, .ghost-btn, .primary-btn) {
+    border-radius: 4px;
   }
 
   /* Segmented control inside charts (clean WinUI Segmented — NO bottom underline hybrid) */
@@ -1200,6 +1210,9 @@ body[data-window-surface="mica"] {
   }
   & .settings-desktop-stack .desktop-settings-body > label.field:not(:has(> .mica-setting-icon)):has(> fluent-dropdown) {
     grid-template-columns: minmax(0, 1fr) minmax(168px, 240px);
+  }
+  & .settings-desktop-stack .desktop-settings-body > label.field > fluent-dropdown {
+    width: 100%;
   }
   & .settings-desktop-stack .desktop-settings-body > label.field > span:not(.mica-setting-icon) {
     font-size: 14px;

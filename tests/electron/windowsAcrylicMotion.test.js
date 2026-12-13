@@ -95,3 +95,48 @@ test('selection motion follows the rebuilt nav once and ignores unchanged identi
   select('usage', 72);
   assert.deepEqual(transitions, [['translate(0px, -42px)', '::before']]);
 });
+
+test('Reveal 2.0 illuminates adjacent controls within proximity and handles Reveal Press', () => {
+  const { events, frames } = install();
+  function makeControl(left, top, width = 100, height = 40) {
+    const attrs = {};
+    const vars = {};
+    const node = {
+      isConnected: true,
+      matches: () => false,
+      closest: (sel) => (sel.includes('#navigationPane') ? group : node),
+      getBoundingClientRect: () => ({ left, top, right: left + width, bottom: top + height, width, height }),
+      style: { setProperty(k, v) { vars[k] = v; } },
+      toggleAttribute(k, v) { if (v) attrs[k] = true; else delete attrs[k]; },
+      removeAttribute(k) { delete attrs[k]; },
+      attrs,
+      vars
+    };
+    return node;
+  }
+  const nearA = makeControl(0, 0);
+  const nearB = makeControl(0, 44);
+  const farC = makeControl(0, 400);
+  const group = {
+    isConnected: true,
+    querySelectorAll: () => [nearA, nearB, farC]
+  };
+
+  events.pointermove({ target: nearA, clientX: 50, clientY: 20 });
+  assert.equal(frames.size, 1);
+  [...frames.values()][0]();
+  frames.clear();
+
+  assert.equal(nearA.attrs['data-reveal'], true);
+  assert.equal(nearA.attrs['data-reveal-near'], true);
+  assert.equal(nearB.attrs['data-reveal'], undefined);
+  assert.equal(nearB.attrs['data-reveal-near'], true, 'adjacent item within 128px gets spillover border');
+  assert.equal(nearB.vars['--reveal-x'], '50px');
+  assert.equal(nearB.vars['--reveal-y'], '-24px');
+  assert.equal(farC.attrs['data-reveal-near'], undefined, 'distant item stays unlit');
+
+  events.pointerdown({ target: nearA, clientX: 60, clientY: 18 });
+  assert.equal(nearA.attrs['data-reveal-press'], true);
+  events.pointerup({});
+  assert.equal(nearA.attrs['data-reveal-press'], undefined);
+});

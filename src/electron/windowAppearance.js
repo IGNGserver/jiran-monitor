@@ -37,8 +37,8 @@ function windowAppearance({ platform, osRelease, liquidSupported = false } = {})
     return {
       surface,
       enabled,
-      backgroundMaterial: enabled && nativeBackdrop ? surface : null,
-      useLegacyAccent: enabled && windows && !nativeBackdrop
+      backgroundMaterial: surface === 'mica' && nativeBackdrop ? 'mica' : null,
+      useLegacyAccent: surface === 'acrylic' && windows
     };
   }
 

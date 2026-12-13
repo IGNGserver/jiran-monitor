@@ -62,12 +62,11 @@ function applyWindowsChrome(win, { surface, dark, api: customApi, platform } = {
       setUintAttribute(api, hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, dark ? 1 : 0);
     }
     setUintAttribute(api, hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, square ? DWMWCP_DONOTROUND : DWMWCP_ROUND);
-    if (square) return true;
     setUintAttribute(
       api,
       hwnd,
       DWMWA_BORDER_COLOR,
-      surface === 'mica' ? DWMWA_COLOR_DEFAULT : DWMWA_COLOR_NONE
+      surface === 'mica' || square ? DWMWA_COLOR_DEFAULT : DWMWA_COLOR_NONE
     );
     return true;
   } catch {

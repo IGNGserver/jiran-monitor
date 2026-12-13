@@ -1,168 +1,1232 @@
-/* One continuous tint behind the caption and navigation. DWM supplies the
-   blur and grain. The document is opaque, including the empty scroll area. */
+/* ==========================================================================
+   Windows 10 Fluent Design System (Acrylic, 1903–20H2 / WinUI 2.2–2.5)
+   - Full-height Background Acrylic left NavigationView pane (HostBackdrop via
+     Win32 ACCENT_ENABLE_ACRYLICBLURBEHIND + subtle monochrome grain)
+   - Full-height opaque right content canvas (#FFFFFF Light / #171717 Dark)
+   - 32px standard Win10 UWP title bar + 2px micro-rounded controls (0px panes)
+   - Unified system accent ramp mapped across all Fluent Web Component tokens
+   - True Win10 Type Ramp (Segoe UI / Semilight / Microsoft YaHei UI, no 500)
+   - Proximity Reveal Highlight (border spillover + hover fill + press burst)
+   ========================================================================== */
+
 html[data-window-surface="acrylic"] {
   --fontFamilyBase: "Segoe UI", "Microsoft YaHei UI", "Microsoft JhengHei UI", "Yu Gothic UI", "Malgun Gothic", sans-serif;
-  --durationGentle: 240ms;
-  --curveDecelerateMax: cubic-bezier(.1, .9, .2, 1);
+  --fontFamilyDisplay: "Segoe UI Semilight", "Segoe UI", "Microsoft YaHei UI", "Microsoft JhengHei UI", "Yu Gothic UI", "Malgun Gothic", sans-serif;
+  --fontFamilyMonospace: "Cascadia Mono", Consolas, "Courier New", monospace;
+  /* Windows 10 Segoe UI & Microsoft YaHei UI ship 300/350/400/600/700, not 500. */
+  --fontWeightMedium: 600;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-window-surface="acrylic"]:not([data-motion="reduce"]) {
+    --durationUltraFast: 50ms;
+    --durationFaster: 83ms;
+    --durationFast: 167ms;
+    --durationNormal: 250ms;
+    --durationGentle: 250ms;
+    --durationSlow: 300ms;
+    --curveDecelerateMax: cubic-bezier(0.1, 0.9, 0.2, 1);
+    --curveDecelerateMid: cubic-bezier(0.1, 0.9, 0.2, 1);
+    --curveAccelerateMax: cubic-bezier(0.9, 0.1, 1, 0.2);
+    --curveAccelerateMid: cubic-bezier(0.9, 0.1, 1, 0.2);
+    --curveEasyEase: cubic-bezier(0.33, 0, 0.67, 1);
+  }
 }
 
 body[data-design="windows"][data-window-surface="acrylic"] {
   --fontFamilyBase: inherit;
   --font: var(--fontFamilyBase);
-  --borderRadiusSmall: 0px;
-  --borderRadiusMedium: 0px;
-  --borderRadiusLarge: 0px;
-  --borderRadiusXLarge: 0px;
+  --display: var(--fontFamilyDisplay);
+  --mono: var(--fontFamilyMonospace);
+  --sidebar-width: 256px;
+
+  /* Win10 1903–20H2 geometry: 0px structural panes, 2px interactive controls/overlays. */
+  --win10-pane-radius: 0px;
+  --win10-control-radius: 2px;
+  --borderRadiusNone: 0px;
+  --borderRadiusSmall: 2px;
+  --borderRadiusMedium: 2px;
+  --borderRadiusLarge: 2px;
+  --borderRadiusXLarge: 2px;
+  --borderRadius2XLarge: 2px;
+  --borderRadius3XLarge: 2px;
   --radius: 0px;
-  --radius-sm: 0px;
-  --bg: light-dark(#fff, #1d1d1d);
-  --bg-elevated: var(--bg);
-  --bg-soft: light-dark(#f5f5f5, #292929);
-  --text: light-dark(#171717, #f5f5f5);
-  --muted: light-dark(#595959, #c2c2c2);
-  --line: light-dark(#0000001a, #ffffff26);
-  --acrylic-solid: light-dark(#f3f3f3, #202020);
-  --acrylic-hover: color-mix(in srgb, var(--text) 6%, transparent);
-  --acrylic-press: color-mix(in srgb, var(--text) 12%, transparent);
-  --acrylic-accent: var(--system-accent, light-dark(#0078d4, #60cdff));
-  /* Keep a pale/yellow or near-black system colour visible on the pane. */
+  --radius-sm: 2px;
+
+  /* Windows 10 ThemeResources neutral ramp (Light #FFF/#F2F2F2/#E6E6E6, Dark #171717/#1F1F1F/#2B2B2B). */
+  --bg: light-dark(#ffffff, #171717);
+  --bg-soft: light-dark(#f2f2f2, #1f1f1f);
+  --bg-elevated: light-dark(#f2f2f2, #2b2b2b);
+  --acrylic-solid: light-dark(#e6e6e6, #2b2b2b);
+  --acrylic-overlay-bg: light-dark(rgb(242 242 242 / 82%), rgb(38 38 38 / 84%));
+  --acrylic-noise: url("data:image/png;base64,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");
+  --text: light-dark(#000000, #ffffff);
+  --muted: light-dark(rgb(0 0 0 / 60%), rgb(255 255 255 / 60%));
+  --line: light-dark(rgb(0 0 0 / 14%), rgb(255 255 255 / 16%));
+  --line-strong: light-dark(rgb(0 0 0 / 28%), rgb(255 255 255 / 28%));
+  --win10-control-border: light-dark(rgb(0 0 0 / 40%), rgb(255 255 255 / 40%));
+  --win10-control-border-hover: light-dark(rgb(0 0 0 / 62%), rgb(255 255 255 / 66%));
+  --win10-control-bg: light-dark(rgb(0 0 0 / 12%), rgb(255 255 255 / 14%));
+  --win10-control-bg-hover: light-dark(rgb(0 0 0 / 16%), rgb(255 255 255 / 20%));
+  --win10-control-bg-press: light-dark(rgb(0 0 0 / 26%), rgb(255 255 255 / 28%));
+  --acrylic-hover: light-dark(rgb(0 0 0 / 6%), rgb(255 255 255 / 8%));
+  --acrylic-press: light-dark(rgb(0 0 0 / 12%), rgb(255 255 255 / 14%));
+
+  /* Reveal Highlight light tokens (border spillover + hover fill + press burst). */
+  --reveal-border: light-dark(rgb(0 0 0 / 34%), rgb(255 255 255 / 38%));
+  --reveal-border-active: light-dark(rgb(0 0 0 / 50%), rgb(255 255 255 / 56%));
+  --reveal-fill: light-dark(rgb(255 255 255 / 46%), rgb(255 255 255 / 11%));
+  --reveal-press-fill: light-dark(rgb(0 0 0 / 12%), rgb(255 255 255 / 22%));
+
+  /* Unified Windows 10 system accent color ramp across ALL UI + Fluent Web Components. */
+  --acrylic-accent: var(--system-accent, #0078d4);
+  --accent-fill: light-dark(
+    oklch(from var(--acrylic-accent) clamp(.42, l, .54) c h),
+    oklch(from var(--acrylic-accent) clamp(.46, l, .58) c h));
+  --accent-fill-hover: light-dark(
+    oklch(from var(--accent-fill) calc(l + .05) c h),
+    oklch(from var(--accent-fill) calc(l + .07) c h));
+  --accent-fill-press: light-dark(
+    oklch(from var(--accent-fill) calc(l - .07) c h),
+    oklch(from var(--accent-fill) calc(l - .06) c h));
+  --accent-text: light-dark(
+    oklch(from var(--acrylic-accent) min(l, .48) c h),
+    oklch(from var(--acrylic-accent) max(l, .75) c h));
   --win-indicator: light-dark(
-    oklch(from var(--acrylic-accent) min(l, .54) c h),
+    oklch(from var(--acrylic-accent) min(l, .52) c h),
     oklch(from var(--acrylic-accent) max(l, .76) c h));
+  --accent: var(--accent-text);
+  --accent-soft: color-mix(in srgb, var(--accent-fill) 18%, transparent);
+  --chart-series-1: var(--win-indicator);
+
+  /* Remap Fluent 2 Web Component tokens so every control speaks Windows 10. */
+  --colorNeutralForeground1: var(--text);
+  --colorNeutralForeground1Hover: var(--text);
+  --colorNeutralForeground1Pressed: var(--text);
+  --colorNeutralForeground1Selected: var(--text);
+  --colorNeutralForeground2: var(--muted);
+  --colorNeutralForeground2Hover: var(--text);
+  --colorNeutralForeground2Pressed: var(--text);
+  --colorNeutralForeground2Selected: var(--text);
+  --colorNeutralForeground3: var(--muted);
+  --colorNeutralForeground4: var(--muted);
+  --colorNeutralForegroundDisabled: light-dark(rgb(0 0 0 / 38%), rgb(255 255 255 / 38%));
+  --colorNeutralForegroundOnBrand: #ffffff;
+  --colorNeutralBackground1: var(--bg);
+  --colorNeutralBackground1Hover: var(--acrylic-hover);
+  --colorNeutralBackground1Pressed: var(--acrylic-press);
+  --colorNeutralBackground1Selected: var(--acrylic-hover);
+  --colorNeutralBackground2: var(--bg-soft);
+  --colorNeutralBackground3: var(--bg-soft);
+  --colorNeutralBackground3Hover: var(--acrylic-hover);
+  --colorNeutralBackground3Pressed: var(--acrylic-press);
+  --colorNeutralBackgroundDisabled: light-dark(rgb(0 0 0 / 6%), rgb(255 255 255 / 8%));
+  --colorSubtleBackgroundHover: var(--acrylic-hover);
+  --colorSubtleBackgroundPressed: var(--acrylic-press);
+  --colorNeutralStroke1: var(--win10-control-border);
+  --colorNeutralStroke1Hover: var(--win10-control-border-hover);
+  --colorNeutralStroke1Pressed: var(--win10-control-border-hover);
+  --colorNeutralStroke2: var(--line);
+  --colorNeutralStrokeAccessible: var(--win10-control-border);
+  --colorNeutralStrokeAccessibleHover: var(--win10-control-border-hover);
+  --colorBrandBackground: var(--accent-fill);
+  --colorBrandBackgroundHover: var(--accent-fill-hover);
+  --colorBrandBackgroundPressed: var(--accent-fill-press);
+  --colorBrandBackgroundSelected: var(--accent-fill-press);
+  --colorBrandBackground2: var(--accent-soft);
+  --colorBrandBackground2Hover: color-mix(in srgb, var(--accent-fill) 26%, transparent);
+  --colorBrandBackground2Pressed: color-mix(in srgb, var(--accent-fill) 34%, transparent);
+  --colorBrandForeground1: var(--accent-text);
+  --colorBrandForeground2: var(--accent-text);
+  --colorBrandForegroundLink: var(--accent-text);
+  --colorBrandForegroundLinkHover: var(--text);
+  --colorBrandForegroundLinkPressed: var(--accent-fill-press);
+  --colorBrandStroke1: var(--win-indicator);
+  --colorCompoundBrandBackground: var(--accent-fill);
+  --colorCompoundBrandBackgroundHover: var(--accent-fill-hover);
+  --colorCompoundBrandBackgroundPressed: var(--accent-fill-press);
+  --colorCompoundBrandForeground1: var(--accent-text);
+  --colorCompoundBrandStroke: var(--win-indicator);
+  --colorStrokeFocus2: var(--text);
+  --colorScrollbarOverlay: light-dark(rgb(0 0 0 / 34%), rgb(255 255 255 / 38%));
+
+  /* Win10 ThemeShadow (32px flyouts & 128px dialogs/drawers). */
+  --shadow8: light-dark(
+    0 2px 6px rgb(0 0 0 / 12%),
+    0 2px 8px rgb(0 0 0 / 34%));
+  --shadow16: light-dark(
+    0 8px 16px rgb(0 0 0 / 16%),
+    0 8px 20px rgb(0 0 0 / 44%));
+  --shadow28: light-dark(
+    0 14px 28px rgb(0 0 0 / 20%),
+    0 14px 32px rgb(0 0 0 / 52%));
+  --shadow64: light-dark(
+    0 24px 48px rgb(0 0 0 / 24%),
+    0 24px 56px rgb(0 0 0 / 60%));
+
   color: var(--text);
+  font-size: 14px;
+  line-height: 20px;
   font-variant-numeric: tabular-nums;
 
+  /* ------------------------------------------------------------------------
+     1. Window Shell: Full-height Acrylic Left Pane + Full-height Opaque Right Canvas
+     ------------------------------------------------------------------------ */
   & .app {
-    background: color-mix(in srgb, var(--acrylic-solid) 52%, transparent);
-    transition: background-color 160ms ease-out;
+    background: color-mix(in srgb, var(--acrylic-solid) 14%, transparent);
+    transition: background-color 100ms ease-out;
   }
-  &[data-window-inactive] .app, &[data-window-solid] .app { background: var(--acrylic-solid); }
-  &[data-window-solid] :is(.drawer-panel, .popover-card) {
-    background: var(--bg);
-    backdrop-filter: none;
+  &[data-window-inactive] .app,
+  &[data-window-solid] .app {
+    background: var(--acrylic-solid);
   }
-  & .desktop-window-title { font-weight: 400; }
-  & .desktop-window-context { font-size: 12px; }
+  &[data-window-inactive] .desktop-window-strip { opacity: .55; }
+
+  /* 32px Win10 UWP title bar (icon + crisp Regular title over left Acrylic pane). */
+  & .desktop-window-strip {
+    height: 32px;
+    gap: 8px;
+    padding: 0 138px 0 12px;
+    color: var(--text);
+  }
+  & .desktop-window-title {
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+  & .desktop-window-context { display: none; }
+
+  /* NavigationView Left Pane (Background Acrylic + subtle physical grain + 1px seam). */
   & .sidebar {
+    position: relative;
+    height: 100%;
     background: transparent;
-    padding: calc(44px + var(--safe-top)) 0 12px;
-    gap: 12px;
+    background-image: var(--acrylic-noise);
+    background-repeat: repeat;
+    background-size: 48px 48px;
+    border-right: 1px solid var(--line);
+    padding: calc(32px + var(--safe-top)) 0 8px;
+    gap: 0;
     scroll-padding-top: 40px;
   }
-  & .nav { gap: 16px; }
-  & .nav-group { gap: 0; }
-  & .nav-group-label { padding: 6px 20px; font-weight: 400; color: var(--text); }
+  &[data-window-inactive] .sidebar,
+  &[data-window-solid] .sidebar {
+    background-image: none;
+  }
+
+  /* 48x40 Win10 NavigationView hamburger toggle aligned to the 48px icon column. */
+  & .acrylic-menu {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 40px;
+    min-width: 48px;
+    min-height: 40px;
+    margin: 0 0 4px;
+    padding: 0;
+    border-radius: var(--win10-control-radius);
+    color: var(--text);
+    background: transparent;
+    border: 0;
+    flex: none;
+  }
+  & .acrylic-menu:hover { background: var(--acrylic-hover); }
+  & .acrylic-menu:active { background: var(--acrylic-press); }
+
+  & .nav {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-bottom: 4px;
+  }
+  & .nav-group { display: grid; gap: 0; }
+  & .nav-group-label {
+    padding: 8px 16px 4px;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 600;
+    letter-spacing: 0;
+    color: var(--muted);
+  }
+  /* Win10 NavigationView: Settings item anchored at the bottom above a 1px divider. */
+  & .nav-group:last-child {
+    margin-top: auto;
+    border-top: 1px solid var(--line);
+    padding-top: 4px;
+  }
   & .nav-group:last-child .nav-group-label { display: none; }
-  & .nav-group:last-child { border-top: 1px solid var(--line); padding-top: 10px; }
+
+  /* 40px NavigationViewItem with fixed 48px left icon slot (0px shift on collapse). */
   & .nav-btn {
-    min-height: 42px;
-    gap: 16px;
-    padding-inline: 20px;
-    border-radius: 0;
+    position: relative;
+    min-height: 40px;
+    padding: 0 16px 0 0;
+    gap: 0;
+    border-radius: var(--win10-control-radius);
+    color: var(--text);
+    font-size: 14px;
+    line-height: 20px;
     font-weight: 400;
   }
-  & .nav-btn:is(:hover, .active) { background: var(--acrylic-hover); }
-  & .nav-btn:active { background: var(--acrylic-press); }
-  & .nav-btn:focus-visible { outline-offset: -2px; }
-  & .nav-btn.active::before { top: calc(50% - 12px); bottom: auto; height: 24px; width: 4px; border-radius: 0; }
-  & .sidebar-foot { margin-inline: 18px; padding: 10px 0 0; }
-  & .stream-status { padding: 0; }
-  & .desktop-sync-status { background: transparent; padding: 8px 0; border: 0; gap: 5px; }
-  & :is(.desktop-sync-row span, .desktop-sync-source, .stream-status-detail) { color: var(--text); font-size: 12px; }
+  & .nav-ico {
+    width: 48px;
+    height: 40px;
+    flex: 0 0 48px;
+    opacity: 1;
+  }
+  & .nav-ico .ui-icon { width: 16px; height: 16px; }
+  & .nav-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  & .nav-btn:hover { background-color: var(--acrylic-hover); color: var(--text); }
+  & .nav-btn:active { background-color: var(--acrylic-press); }
+  & .nav-btn.active {
+    background-color: var(--acrylic-hover);
+    color: var(--text);
+    font-weight: 600;
+    box-shadow: none;
+  }
+  & .nav-btn:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+  /* Win10 NavigationView left accent indicator (3px x 24px square bar). */
+  & .nav-btn.active::before {
+    top: calc(50% - 12px);
+    bottom: auto;
+    left: 0;
+    width: 3px;
+    height: 24px;
+    border-radius: 0;
+    background: var(--win-indicator);
+    z-index: 2;
+  }
 
+  /* Quiet sidebar footer aligned to the 48px column. */
+  & .sidebar-foot {
+    border-top: 1px solid var(--line);
+    margin: 4px 0 0;
+    padding: 6px 0 2px;
+    gap: 2px;
+  }
+  & .stream-status {
+    min-height: 36px;
+    padding: 6px 16px 6px 0;
+    gap: 0;
+    border-radius: var(--win10-control-radius);
+    background: transparent;
+    color: var(--text);
+    font-size: 12px;
+    line-height: 16px;
+  }
+  & .stream-status .stream-dot {
+    width: 8px;
+    height: 8px;
+    margin-inline: 20px;
+    flex: none;
+    box-shadow: none;
+  }
+  & .stream-status-detail { font-size: 12px; color: var(--muted); }
+  & .desktop-sync-status {
+    display: block;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    padding: 0 16px 0 0;
+    gap: 4px;
+  }
+  & .desktop-sync-status > details > summary.desktop-sync-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    padding: 4px 0;
+    list-style: none;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+  }
+  & .desktop-sync-status > details > summary.desktop-sync-head::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    margin-left: 21px;
+    margin-right: 13px;
+    flex: none;
+    border-right: 1.5px solid var(--muted);
+    border-bottom: 1.5px solid var(--muted);
+    transform: rotate(-45deg);
+    transition: transform var(--durationFaster) ease-out;
+  }
+  & .desktop-sync-status > details[open] > summary.desktop-sync-head::before {
+    transform: rotate(45deg);
+  }
+  & .desktop-sync-status > details > summary.desktop-sync-head::-webkit-details-marker { display: none; }
+  & .desktop-sync-status > details > summary.desktop-sync-head:hover { color: var(--accent-text); }
+  & .desktop-sync-source {
+    margin-left: auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  & .desktop-sync-grid { padding: 2px 0 6px 48px; display: grid; gap: 3px; }
+  & :is(.desktop-sync-source, .desktop-sync-row span, .desktop-sync-row strong) {
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 400;
+  }
+  & .desktop-sync-row span { color: var(--muted); }
+  & .desktop-sync-row strong { color: var(--text); }
+  & .desktop-sync-status:has([data-state="error"], [data-state="blocked"], [data-state="backoff"]) .desktop-sync-head { color: var(--bad); }
+
+  /* Manual collapsed state on wide screens (>= 1008px). */
+  & .app.acrylic-collapsed { --sidebar-width: 48px; }
+  & .app.acrylic-collapsed .sidebar {
+    border-right: 0;
+    box-shadow: inset -1px 0 0 transparent;
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 32px 0 0 auto;
+      width: 1px;
+      background: var(--line);
+      pointer-events: none;
+    }
+    & .nav-group-label, & .desktop-sync-status, & .stream-status-detail { display: none; }
+    & .nav-label, & #streamStatusText {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    & .nav-btn { padding-right: 0; }
+    & .stream-status { padding-right: 0; }
+  }
+
+  /* Auto-Compact NavigationView (861px–1007px): 48px rail + In-App Acrylic Overlay expand. */
+  @media (860px < width < 1008px) {
+    --sidebar-width: 48px;
+    & .sidebar {
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 48px;
+      z-index: 28;
+      border-right: 0;
+      transition: width var(--durationFast) var(--curveDecelerateMax), background-color var(--durationFaster) ease-out;
+    }
+    & .sidebar::before {
+      content: "";
+      position: absolute;
+      inset: 32px 0 0 auto;
+      width: 1px;
+      background: var(--line);
+      pointer-events: none;
+    }
+    & .main { grid-column: 2; }
+    & .sidebar:not(.acrylic-expanded) {
+      & .nav-group-label, & .desktop-sync-status, & .stream-status-detail { display: none; }
+      & .nav-label, & #streamStatusText {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      & .nav-btn, & .stream-status { padding-right: 0; }
+    }
+    & .sidebar.acrylic-expanded {
+      width: 256px;
+      background: var(--acrylic-overlay-bg);
+      background-image: var(--acrylic-noise);
+      backdrop-filter: blur(28px) saturate(125%);
+      -webkit-backdrop-filter: blur(28px) saturate(125%);
+      box-shadow: var(--shadow28);
+      border-right: 1px solid var(--line-strong);
+      &::before { display: none; }
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     2. Right Content Canvas: Full-height Opaque Reading Surface + Win10 Type Ramp
+     ------------------------------------------------------------------------ */
   & .main {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    align-self: stretch;
     border: 0;
     border-radius: 0;
     background: var(--bg);
-    padding: 20px clamp(24px, 3vw, 40px) 36px;
+    padding: 40px clamp(24px, 3vw, 44px) 40px;
+    gap: 0;
+    scrollbar-gutter: stable;
   }
   & .main > * { flex-shrink: 0; }
-  & .page-title { font-family: var(--font); font-weight: 400; font-size: 28px; }
+  & .main > .topbar { padding: 0 0 12px; align-items: flex-start; }
+  & .page-title {
+    font-family: var(--display);
+    font-size: 28px;
+    line-height: 36px;
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+  & .page-meta {
+    margin-top: 4px;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 400;
+    color: var(--muted);
+  }
+
+  /* Crisp Segoe MDL2-inspired stroke weight & mitered corners for UI icons. */
+  & .ui-icon {
+    stroke-width: 1.35;
+    stroke-linecap: square;
+    stroke-linejoin: miter;
+  }
+
+  /* Flat Win10 section containers: separated by generous 8px-grid spacing, not card boxes. */
   & :is(.scope-commandbar, .hero, .panel, .desktop-settings-group) {
     background: transparent;
     border: 0;
     border-radius: 0;
     box-shadow: none;
   }
+  & .content { gap: 32px; }
+  & .panel { padding: 0; }
+  & .panel-head { margin-bottom: 12px; }
+  & .panel-title {
+    font-family: var(--font);
+    font-size: 20px;
+    line-height: 26px;
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+  & .panel-meta { font-size: 12px; line-height: 16px; }
+  & .panel-head-action {
+    border-radius: var(--win10-control-radius);
+    color: var(--accent-text);
+    font-size: 13px;
+    font-weight: 400;
+    padding: 4px 8px;
+  }
+  & .panel-head-action:hover { background: var(--acrylic-hover); }
+
+  /* Scope command bar & Win10 Pivot period tabs. */
   & .scope-commandbar {
     justify-content: flex-start;
+    gap: 8px 16px;
     padding: 0 0 12px;
-    margin-bottom: 18px;
+    margin-bottom: 20px;
     min-height: 0;
     border-bottom: 1px solid var(--line);
   }
-  & .device-filter { margin-right: 8px; font-weight: 400; }
-  & .device-filter fluent-dropdown { max-width: min(200px, 20vw); }
-  & :is(.choice-option, .settings-section-link, .ghost-btn, .primary-btn, .drawer-panel, .popover-card) { border-radius: 0; }
+  & .scope-commandbar:has(+ .hero:not(.hidden)) { margin-bottom: 0; }
+  & .scope-commandbar .device-filter { margin-right: 8px; font-size: 13px; font-weight: 400; color: var(--muted); }
+  & .device-filter fluent-dropdown { min-height: 32px; max-width: min(210px, 22vw); }
+
+  & .period-tabs { gap: 2px; }
   & .period-tabs .choice-option {
+    min-height: 32px;
+    padding: 4px 12px;
+    border-radius: var(--win10-control-radius);
+    color: var(--muted);
+    font-size: 14px;
     font-weight: 400;
-    padding-inline: 10px;
+    background: transparent;
+  }
+  & .period-tabs .choice-option:hover { color: var(--text); background-color: var(--acrylic-hover); }
+  & .period-tabs .choice-option:active { background-color: var(--acrylic-press); }
+  & .period-tabs .choice-option.selected {
+    background-color: transparent;
+    color: var(--text);
+    font-weight: 600;
+  }
+  & .period-tabs .choice-option.selected::after {
+    content: "";
+    position: absolute;
+    inset: auto 10px 0;
+    height: 3px;
+    border-radius: 0;
+    background: var(--win-indicator);
+  }
+
+  /* ------------------------------------------------------------------------
+     3. Windows 10 Controls (2px micro-radius, 2px crisp borders, flat switch)
+     ------------------------------------------------------------------------ */
+  & :is(
+    .choice-option, .settings-section-link, .ghost-btn, .primary-btn, .danger-btn,
+    .mode-toggle, .notice, fluent-message-bar.notice, fluent-badge.badge,
+    .home-attention-bar, .home-interactive-row, .home-limit-card,
+    .tool-select-row, .device-list-row, .usage-table-row, .trend-rank-row,
+    .model-source-row, .analysis-chip, .saved-view-pill, .analysis-scope,
+    .analysis-filter-panel, .status-block, .empty-card, .session-facts,
+    .model-compare-bar, .desktop-connection-feedback, .desktop-update-notice,
+    .drawer-panel, .popover-card, .auth-card, .inline-prompt, .chart-tip,
+    .row-action-popover, .toast, .copy-model, .icon-text-btn, .analysis-clear
+  ) {
+    border-radius: var(--win10-control-radius);
+  }
+
+  /* Win10 Buttons: neutral BaseLow fill for secondary, solid accent for primary, 2px borders. */
+  & fluent-button {
+    border-radius: var(--win10-control-radius);
+    min-height: 32px;
+    font-weight: 400;
+  }
+  & fluent-button[appearance="primary"] {
+    font-weight: 600;
+  }
+  & fluent-button[appearance="secondary"]:not(.home-interactive-row, .home-limit-card, .panel-head-action) {
+    --colorNeutralBackground1: var(--win10-control-bg);
+    --colorNeutralBackground1Hover: var(--win10-control-bg-hover);
+    --colorNeutralBackground1Pressed: var(--win10-control-bg-press);
+    --colorNeutralStroke1: transparent;
+    --colorNeutralStroke1Hover: var(--win10-control-border-hover);
+    --colorNeutralStroke1Pressed: transparent;
+  }
+  & fluent-button[icon-only] {
+    min-width: 32px;
+    min-height: 32px;
+  }
+
+  /* Win10 TextBox: 4-sided 2px solid border, accent perimeter on focus (no Win11 bottom underline). */
+  & .field :is(input:not([type="checkbox"]), textarea),
+  & .model-search-field input,
+  & .inline-prompt-input {
+    min-height: 32px;
+    padding: 4px 10px;
+    border: 2px solid var(--win10-control-border);
+    border-radius: var(--win10-control-radius);
+    background: var(--bg);
+    color: var(--text);
+    box-shadow: none;
+    transition: border-color var(--durationFaster) ease-out, background-color var(--durationFaster) ease-out;
+  }
+  & .field :is(input:not([type="checkbox"]), textarea):hover,
+  & .model-search-field input:hover,
+  & .inline-prompt-input:hover {
+    border-color: var(--win10-control-border-hover);
+  }
+  & .field :is(input:not([type="checkbox"]), textarea):focus,
+  & .model-search-field input:focus,
+  & .inline-prompt-input:focus {
+    border-color: var(--accent-fill);
+    background: light-dark(#ffffff, #000000);
+    box-shadow: none;
+    outline: none;
+  }
+  & fluent-text-input {
+    border-radius: var(--win10-control-radius);
+    --strokeWidthThin: 2px;
+    --colorNeutralStroke1: var(--win10-control-border);
+    --colorNeutralStrokeAccessible: var(--win10-control-border);
+    --colorCompoundBrandStroke: transparent;
+  }
+  & fluent-text-input::part(root) {
+    min-height: 32px;
+    border: 2px solid var(--win10-control-border);
+    border-radius: var(--win10-control-radius);
+    background: var(--bg);
+  }
+  & fluent-text-input:hover::part(root) { border-color: var(--win10-control-border-hover); }
+  & fluent-text-input:focus-within::part(root) {
+    border-color: var(--accent-fill);
+    background: light-dark(#ffffff, #000000);
+  }
+
+  /* Win10 ComboBox: 4-sided 2px border + In-App Acrylic popover flyout. */
+  & fluent-dropdown {
+    min-height: 32px;
+    border-radius: var(--win10-control-radius);
+    --strokeWidthThin: 2px;
+    --colorNeutralStroke1: var(--win10-control-border);
+    --colorNeutralStrokeAccessible: var(--win10-control-border);
+    --colorNeutralBackground1: var(--bg);
+  }
+  & fluent-dropdown:hover {
+    --colorNeutralStroke1: var(--win10-control-border-hover);
+    --colorNeutralStrokeAccessible: var(--win10-control-border-hover);
+  }
+  & fluent-dropdown:focus-within {
+    --colorNeutralStroke1: var(--accent-fill);
+    --colorNeutralStrokeAccessible: var(--accent-fill);
+  }
+  & fluent-listbox[popover]:popover-open {
+    border-radius: var(--win10-control-radius);
+    border: 1px solid var(--line-strong);
+    background: var(--acrylic-overlay-bg);
+    background-image: var(--acrylic-noise);
+    backdrop-filter: blur(28px) saturate(125%);
+    -webkit-backdrop-filter: blur(28px) saturate(125%);
+    box-shadow: var(--shadow16);
+    transform-origin: top center;
+    animation: win10-flyout-enter var(--durationFast) var(--curveDecelerateMax) both;
+  }
+  & fluent-option { border-radius: 0; }
+
+  /* Win10 ToggleSwitch: flat pill with crisp 2px border & pure white checked thumb. */
+  & fluent-switch {
+    width: 44px;
+    min-width: 44px;
+    height: 20px;
+    min-height: 20px;
+    --strokeWidthThin: 2px;
+    --colorNeutralForegroundInverted: #ffffff;
+    --colorNeutralForegroundInvertedHover: #ffffff;
+    --colorNeutralForegroundInvertedPressed: #ffffff;
+  }
+
+  /* Win10 Pivot Tabs (tm-tablist / fluent-tab): sharp underline, no rounded capsule cap. */
+  & tm-tablist {
+    --borderRadiusCircular: 0px;
+    --strokeWidthThicker: 3px;
+    gap: 4px;
+  }
+  & fluent-tab {
+    border-radius: var(--win10-control-radius);
+    color: var(--muted);
+    font-weight: 400;
+  }
+  & fluent-tab:hover { color: var(--text); }
+  & fluent-tab[aria-selected="true"] { color: var(--text); font-weight: 600; }
+
+  /* Segmented controls (active days window / heatmap metric): clean flat Win10 toggles. */
+  & .seg {
+    border-radius: var(--win10-control-radius);
+    gap: 2px;
+    background: transparent;
+    padding: 0;
+  }
+  & .seg .choice-option {
+    position: relative;
+    min-height: 28px;
+    padding: 3px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--win10-control-radius);
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  & .seg .choice-option fluent-radio { position: absolute; inset: 0; opacity: 0; }
+  & .seg .choice-option:has(fluent-radio:focus-visible) {
+    outline: 2px solid var(--colorStrokeFocus2);
+    outline-offset: -2px;
+  }
+  & .seg .choice-option:hover { background: var(--acrylic-hover); color: var(--text); }
+  & .seg .choice-option.selected {
+    background: var(--accent-soft);
+    border-color: var(--win-indicator);
+    color: var(--text);
+    font-weight: 600;
+  }
+  & .mode-toggle {
+    min-height: 36px;
+    border: 2px solid var(--win10-control-border);
+    background: transparent;
+  }
+  & .mode-toggle.selected,
+  & .mode-toggle:has(fluent-radio:checked),
+  & .mode-toggle:has(fluent-radio:state(checked)) {
+    border-color: var(--win-indicator);
+    background: var(--accent-soft);
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  /* Win10 InfoBar / Notices / Attention Bars: 2px radius + 3px left status stripe. */
+  & :is(.notice, fluent-message-bar.notice, .home-attention-bar, .desktop-connection-feedback, .desktop-update-notice) {
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--win-indicator);
+    background: var(--bg-soft);
+    box-shadow: none;
+  }
+  & :is(.notice.warn, .home-attention-bar, .desktop-update-notice) { border-left-color: var(--warn); }
+  & :is(.notice.bad, .home-attention-bar.is-critical, .desktop-connection-feedback) { border-left-color: var(--bad); }
+
+  /* Transient overlays: unified In-App Acrylic + Win10 ThemeShadow + micro-radius. */
+  & .drawer-panel,
+  & .popover-card,
+  & .row-action-popover,
+  & .chart-tip {
+    background: var(--acrylic-overlay-bg);
+    background-image: var(--acrylic-noise);
+    backdrop-filter: blur(28px) saturate(125%);
+    -webkit-backdrop-filter: blur(28px) saturate(125%);
+    border: 1px solid var(--line-strong);
+    box-shadow: var(--shadow28);
+  }
+  & .drawer-panel { border-radius: 0; border-right: 0; border-top: 0; border-bottom: 0; box-shadow: var(--shadow64); }
+  & .row-action-popover, & .chart-tip { box-shadow: var(--shadow16); }
+  & .toast {
+    background: light-dark(#171717, #f2f2f2);
+    color: light-dark(#ffffff, #000000);
+    border: 1px solid var(--line-strong);
+    box-shadow: var(--shadow16);
+    font-weight: 400;
+  }
+
+  /* Win10 flat sharp scrollbars (slim idle -> full crisp bar on hover). */
+  & ::-webkit-scrollbar { width: 10px; height: 10px; }
+  & ::-webkit-scrollbar-track { background: transparent; }
+  & ::-webkit-scrollbar-thumb {
+    border-radius: 0;
+    border: 3px solid transparent;
+    background-clip: padding-box;
+    background-color: var(--colorScrollbarOverlay);
+  }
+  & :is(.main, .sidebar, .nav, .table-scroll, .trends-table-wrap):hover::-webkit-scrollbar-thumb {
+    border-width: 1px;
+  }
+  & ::-webkit-scrollbar-thumb:hover {
+    border-width: 0;
+    background-color: var(--win10-control-border-hover);
+  }
+
+  /* ------------------------------------------------------------------------
+     4. Data Hierarchy, KPI Ramp & Workspace Layouts across All 6 Views
+     ------------------------------------------------------------------------ */
+  & .hero, & .usage-metric-strip, & .summary-grid {
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    background: transparent;
+    border-radius: 0;
+    overflow: visible;
+    min-height: 0;
+    gap: 12px 24px;
+    margin-bottom: 24px;
+  }
+  & :is(.hero-card, .usage-metric-card, .summary-chip) {
+    justify-content: flex-start;
+    padding: 16px 0;
+    box-shadow: none;
+    border: 0;
+    min-width: 0;
+  }
+  & .hero-card:first-child { padding-left: 0; }
+  & :is(.hero-label, .summary-label, .usage-metric-card .summary-label) {
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 400;
     color: var(--muted);
   }
-  & .period-tabs .choice-option.selected { background: transparent; color: var(--text); }
-  & .period-tabs .choice-option:hover { background: var(--acrylic-hover); }
-  & .period-tabs .choice-option.selected::after { inset-inline: 10px; border-radius: 0; }
-  & .panel { padding: 0; }
-  & .panel-title { font-size: 20px; line-height: 28px; font-weight: 400; }
-  & .panel-head { margin-bottom: 12px; }
+  /* Distinct Win10 focal hierarchy: primary KPI larger Semilight, secondary KPIs subordinate. */
+  & .hero .hero-card:first-child .hero-value {
+    font: 400 clamp(32px, 3vw, 40px)/1.15 var(--display);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
+    overflow-wrap: anywhere;
+  }
+  & .hero .hero-card:not(:first-child) .hero-value {
+    font: 400 clamp(22px, 2.2vw, 28px)/1.25 var(--display);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
+    overflow-wrap: anywhere;
+  }
+  & .hero-live { padding-top: 6px; font-size: 16px !important; line-height: 24px !important; }
+  & .usage-metric-card strong, & .summary-chip strong {
+    font-family: var(--display);
+    font-size: clamp(22px, 2vw, 26px);
+    line-height: 1.25;
+    font-weight: 400;
+    letter-spacing: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* Base (Semibold 600) for scannable titles/labels/values — never fake weight 500. */
+  & :is(.row-name, .row-value, .home-limit-name, .home-limit-val, .desktop-setting-switch-label, .field > span, .field > label) {
+    font-weight: 600;
+  }
+  & .field > span, & .field > label { font-size: 13px; line-height: 18px; color: var(--text); }
+
+  /* Overview workspace: clear column separation without card frames. */
+  & .overview-activity .panel { min-height: 0; }
+  & .overview-activity .chart-svg { height: auto; min-width: 0; max-height: 248px; }
+  & .axis-label { font-size: 12px; fill: var(--muted); }
+  & .bar-seg, & .heat { rx: 0; ry: 0; }
+  & .overview-activity .bar-seg { fill: var(--win-indicator); }
+  & :is(.home-limit-bar, .meter, .share-meter, .model-share-track),
+  & :is(.home-limit-bar, .meter, .share-meter, .model-share-track) > span {
+    height: 4px;
+    border-radius: 0;
+  }
+  & .home-sparkline-head { flex-wrap: wrap; gap: 8px 16px; }
+  & .home-sparkline-pills { gap: 8px 20px; }
+  & .home-pill {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  & .home-pill-label { font-size: 12px; }
+  & .home-pill-val { font-weight: 600; }
+  & .home-interactive-row,
+  & .home-limit-card {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    --colorNeutralBackground1: transparent;
+    --colorNeutralBackground1Hover: var(--acrylic-hover);
+    --colorNeutralBackground1Pressed: var(--acrylic-press);
+    --colorNeutralStroke1: transparent;
+    --colorNeutralStroke1Hover: transparent;
+    --colorNeutralStroke1Pressed: transparent;
+  }
+  & .home-interactive-row { padding: 8px 10px; margin-inline: -10px; width: calc(100% + 20px); }
+  & .home-interactive-row + .home-interactive-row { border-top: 1px solid var(--line); }
+  & .home-limit-card { padding: 10px; margin-inline: -10px; width: calc(100% + 20px); }
+  & .home-limit-card + .home-limit-card { border-top: 1px solid var(--line); }
+  & .overview-breakdowns { gap: 28px 32px; }
+  & .overview-breakdowns > .panel + .panel { border: 0; padding: 0; }
+  @media (width >= 1000px) {
+    & .overview-workspace {
+      grid-template-columns: minmax(0, 1fr) clamp(264px, 25vw, 356px);
+      gap: 32px 36px;
+    }
+    & .overview-health {
+      grid-column: 2;
+      grid-row: 1 / span 2;
+      grid-template-columns: 1fr;
+      gap: 28px;
+      padding-left: 28px;
+      border-left: 1px solid var(--line);
+    }
+    & .overview-breakdowns { grid-column: 1; grid-row: 2; }
+  }
+  @media (width < 1000px) {
+    & .overview-breakdowns { grid-row: auto; }
+  }
+
+  /* Usage, Devices, Trends, Limits flat list & master-detail rhythm. */
+  & .usage-tabpanel > .usage-metric-strip { margin-bottom: 24px; }
+  & .tools-layout, & .devices-layout { gap: 28px 32px; }
+  & .tool-select-list, & .device-list, & .usage-table { gap: 2px; }
+  & .tool-select-row {
+    border: 0;
+    padding: 10px 12px;
+    background: transparent;
+  }
+  & .device-list-row {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  & .usage-table-row {
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    background: transparent;
+  }
+  & .usage-table-row[open] {
+    background: var(--bg-soft);
+    box-shadow: inset 3px 0 var(--win-indicator);
+  }
+  & .usage-row-detail { border-top: 1px solid var(--line); padding: 12px 14px 14px; }
+  & .status-block, & .empty-card, & .session-facts {
+    background: var(--bg-soft);
+    border: 1px solid var(--line);
+    box-shadow: none;
+  }
+  & .analysis-scope.is-compact .analysis-filter-panel,
+  & .model-compare-bar {
+    background: var(--bg-soft);
+    border: 1px solid var(--line-strong);
+    box-shadow: var(--shadow8);
+  }
+  & :is(.tool-select-row, .device-list-row, .usage-table-row > summary, .trend-rank-row, .model-source-row):hover {
+    background-color: var(--acrylic-hover);
+  }
+  & :is(.tool-select-row, .device-list-row).selected,
+  & .settings-section-link[aria-current],
+  & .trend-rank-row.is-isolated {
+    background-color: var(--acrylic-hover);
+    box-shadow: inset 3px 0 var(--win-indicator);
+    color: var(--text);
+    font-weight: 600;
+  }
+  & .data-table thead th,
+  & .trends-breakdown-table thead th {
+    background: var(--bg-soft);
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  & :is(.data-table, .trends-breakdown-table) tbody tr:hover { background: var(--acrylic-hover); }
+  & .trends-toolbar { border: 0; padding: 0; gap: 12px 16px; }
+  & .trends-filter-group > span { font-weight: 600; font-size: 12px; }
+  & .chart-hit-day:is(:hover, :has(+ .chart-bar:hover)) { fill: var(--acrylic-hover); }
+  & .trend-plot .chart-svg { min-width: 420px; }
+  & .limit-window .meter:not(.meter-warn, .meter-critical, .meter-stale) > span { background: var(--win-indicator); }
+  & .provider-limit-groups { gap: 32px; }
+  & .client-icon { border-radius: var(--win10-control-radius); background: transparent; }
+
+  /* ------------------------------------------------------------------------
+     5. Win10 Settings Page: Left-Aligned Single-Column Vertical Flow
+     ------------------------------------------------------------------------ */
+  & .settings-layout {
+    grid-template-columns: 200px minmax(0, 1fr);
+    gap: 36px;
+  }
+  & .settings-section-nav {
+    border-right: 0;
+    padding-right: 0;
+    gap: 2px;
+  }
+  & .settings-section-link {
+    min-height: 40px;
+    padding: 8px 14px;
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 400;
+  }
+  & .settings-section-link:hover { background-color: var(--acrylic-hover); }
+  & .settings-sections { max-width: 580px; }
+  & .settings-sections > .panel { padding: 0; }
+  & .desktop-settings-group { margin-top: 0; }
+  & .desktop-settings-group + .desktop-settings-group { margin-top: 36px; }
+  & .desktop-settings-body {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 22px;
+    padding: 4px 0 0;
+  }
+  & .desktop-settings-body > :is(.field, .desktop-setting-switch-row, .desktop-setting-block) {
+    width: 100%;
+    padding: 0;
+    border-bottom: 0;
+  }
+  & .desktop-settings-body > label.field {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  & .desktop-settings-body > label.field > span {
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  & .desktop-settings-body > label.field > fluent-dropdown { width: min(100%, 296px); }
+  & .desktop-settings-body fluent-text-input.field { width: min(100%, 360px); }
+  & .desktop-setting-switch-row {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    min-height: 0;
+    padding: 0;
+  }
+  & .desktop-setting-switch-row:hover { background: transparent; }
+  & .desktop-setting-switch-label {
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 600;
+  }
+  & .desktop-setting-switch-description {
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--muted);
+  }
+  & .desktop-setting-switch-row > fluent-switch { align-self: flex-start; }
+  /* Win10 Settings push buttons (e.g. Check for updates, Save secret) use solid BaseLow fill. */
+  & .desktop-settings-body .ghost-btn {
+    --colorTransparentBackground: var(--win10-control-bg);
+    --colorTransparentBackgroundHover: var(--win10-control-bg-hover);
+    --colorTransparentBackgroundPressed: var(--win10-control-bg-press);
+    --colorNeutralForeground2: var(--text);
+    --colorNeutralForeground2Hover: var(--text);
+    --colorNeutralForeground2Pressed: var(--text);
+    background: var(--win10-control-bg);
+    padding-inline: 14px;
+  }
+  & .desktop-settings-body .ghost-btn:hover { background: var(--win10-control-bg-hover); }
+  & .desktop-settings-body .ghost-btn:active { background: var(--win10-control-bg-press); }
+
+  /* ------------------------------------------------------------------------
+     6. Responsive, Reduced Transparency & High Contrast Fallbacks
+     ------------------------------------------------------------------------ */
   @media (max-height: 690px) {
-    & .nav { gap: 8px; }
-    & .nav-btn { min-height: 38px; }
-    & .sidebar-foot { padding-top: 6px; }
+    & .nav { gap: 6px; }
+    & .nav-btn { min-height: 36px; }
+    & .nav-ico { height: 36px; }
   }
   @media (width <= 860px) {
-    & .app .sidebar { background: var(--acrylic-solid); }
+    & .app.nav-open .sidebar {
+      background: var(--acrylic-overlay-bg);
+      background-image: var(--acrylic-noise);
+      backdrop-filter: blur(28px) saturate(125%);
+      -webkit-backdrop-filter: blur(28px) saturate(125%);
+      box-shadow: var(--shadow64);
+    }
+    & .acrylic-menu { display: none; }
+    & .main { padding: 40px 18px 32px; }
     & .device-filter fluent-dropdown { max-width: 100%; }
+    & .hero, & .usage-metric-strip { gap: 0 16px; }
+    & .settings-layout { grid-template-columns: 1fr; gap: 20px; }
   }
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
     & .app { background: var(--acrylic-solid); transition: none; }
+    & .sidebar { background-image: none; }
+    & :is(.drawer-panel, .popover-card, .row-action-popover, .chart-tip, fluent-listbox[popover]:popover-open, .sidebar.acrylic-expanded) {
+      background: var(--bg-elevated);
+      background-image: none;
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+  }
+  &[data-window-solid] :is(.drawer-panel, .popover-card, .row-action-popover, .chart-tip, fluent-listbox[popover]:popover-open, .sidebar.acrylic-expanded) {
+    background: var(--bg-elevated);
+    background-image: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
   @media (forced-colors: active) {
     --win-indicator: Highlight;
+    --accent-fill: Highlight;
+    --accent-text: Highlight;
     & :is(.hero, .panel, .scope-commandbar) { outline: 1px solid CanvasText; }
+    & .sidebar { border-right: 1px solid CanvasText; }
   }
 }
 
+/* ==========================================================================
+   7. Win10 Reveal Highlight 2.0 (Proximity Border Spillover + Ambient Fill + Press)
+      & Official Fluent Motion Curves
+   ========================================================================== */
 body[data-window-surface="acrylic"] {
-  --acrylic-enter: cubic-bezier(.1, .9, .2, 1);
-  & :is(.nav-btn, .page-commands fluent-button, #customRangeBtn, .device-filter fluent-dropdown) {
+  --acrylic-enter: cubic-bezier(0.1, 0.9, 0.2, 1);
+  --acrylic-exit: cubic-bezier(0.9, 0.1, 1, 0.2);
+
+  /* Reveal targets: crisp press scale (0.985 per Win10 PointerDownThemeAnimation). */
+  & :is(
+    .acrylic-menu, .nav-btn, .period-tabs .choice-option,
+    .page-commands fluent-button, #customRangeBtn, .device-filter fluent-dropdown,
+    .settings-section-link, .tool-select-row, .device-list-row,
+    .home-interactive-row, .home-limit-card,
+    .drawer-actions fluent-button, .usage-header-actions fluent-button, .model-toolbar-actions fluent-button
+  ) {
     position: relative;
-    transition: background-color 100ms, scale 120ms var(--acrylic-enter);
+    transition: background-color var(--durationFaster) ease-out, scale var(--durationFast) var(--acrylic-enter);
   }
-  & :is(.page-commands fluent-button, #customRangeBtn):active { scale: .96; transition-duration: 70ms; }
-  & :is(.nav-btn, .page-commands fluent-button, #customRangeBtn, .device-filter fluent-dropdown)::after {
+
+  & :is(
+    .acrylic-menu, .page-commands fluent-button, #customRangeBtn,
+    .drawer-actions fluent-button, .usage-header-actions fluent-button, .model-toolbar-actions fluent-button
+  ):active {
+    scale: .985;
+    transition-duration: 67ms;
+  }
+
+  /* Layer 1: Hover interior ambient light + Reveal Press burst via element background-image. */
+  & :is(
+    .acrylic-menu, .nav-btn, .period-tabs .choice-option,
+    .settings-section-link, .tool-select-row, .device-list-row,
+    .home-interactive-row, .home-limit-card
+  )[data-reveal] {
+    background-image: radial-gradient(
+      140px circle at var(--reveal-x, -200px) var(--reveal-y, -200px),
+      var(--reveal-fill),
+      transparent 72%
+    );
+  }
+  & :is(
+    .acrylic-menu, .nav-btn, .period-tabs .choice-option,
+    .settings-section-link, .tool-select-row, .device-list-row,
+    .home-interactive-row, .home-limit-card
+  )[data-reveal-press] {
+    background-image: radial-gradient(
+      96px circle at var(--reveal-x, -200px) var(--reveal-y, -200px),
+      var(--reveal-press-fill),
+      transparent 75%
+    );
+  }
+
+  /* Layer 2: Proximity Reveal Border (illuminates hovered AND adjacent controls' borders).
+     Uses ::after on every target except .period-tabs .choice-option (whose ::after is the
+     active bottom bar), avoiding any collision with .nav-btn.active::before. */
+  & :is(
+    .acrylic-menu, .nav-btn, .page-commands fluent-button, #customRangeBtn,
+    .device-filter fluent-dropdown, .settings-section-link, .tool-select-row,
+    .device-list-row, .home-interactive-row, .home-limit-card,
+    .drawer-actions fluent-button, .usage-header-actions fluent-button, .model-toolbar-actions fluent-button
+  )::after,
+  & .period-tabs .choice-option::before {
     content: "";
     pointer-events: none;
     position: absolute;
     inset: 0;
+    border-radius: inherit;
+    padding: 1.5px;
     opacity: 0;
-    background: radial-gradient(104px circle at var(--reveal-x, -120px) var(--reveal-y, -120px),
-      light-dark(#fff9, #ffffff24), transparent);
-    transition: opacity 160ms ease-out;
-  }
-  & .nav-btn > * { position: relative; z-index: 1; }
-  & :is(.page-commands fluent-button, #customRangeBtn, .device-filter fluent-dropdown)::after {
-    padding: 1px;
-    mask: linear-gradient(white 0 0) content-box, linear-gradient(white 0 0);
+    background: radial-gradient(
+      112px circle at var(--reveal-x, -200px) var(--reveal-y, -200px),
+      var(--reveal-border),
+      transparent 76%
+    );
+    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
     mask-composite: exclude;
-    background: radial-gradient(70px circle at var(--reveal-x, -120px) var(--reveal-y, -120px),
-      var(--text), transparent);
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    transition: opacity 150ms ease-out;
   }
-  & :is(.nav-btn, .page-commands fluent-button, #customRangeBtn, .device-filter fluent-dropdown)[data-reveal]:hover::after {
-    opacity: .85;
+
+  /* Adjacent controls light up softly; hovered control intensifies; pressed peaks. */
+  & :is(
+    .acrylic-menu, .nav-btn, .page-commands fluent-button, #customRangeBtn,
+    .device-filter fluent-dropdown, .settings-section-link, .tool-select-row,
+    .device-list-row, .home-interactive-row, .home-limit-card,
+    .drawer-actions fluent-button, .usage-header-actions fluent-button, .model-toolbar-actions fluent-button
+  )[data-reveal-near]::after,
+  & .period-tabs .choice-option[data-reveal-near]::before {
+    opacity: .75;
+    transition-duration: 83ms;
+  }
+  & :is(
+    .acrylic-menu, .nav-btn, .page-commands fluent-button, #customRangeBtn,
+    .device-filter fluent-dropdown, .settings-section-link, .tool-select-row,
+    .device-list-row, .home-interactive-row, .home-limit-card,
+    .drawer-actions fluent-button, .usage-header-actions fluent-button, .model-toolbar-actions fluent-button
+  )[data-reveal]::after,
+  & .period-tabs .choice-option[data-reveal]::before {
+    opacity: 1;
+    background: radial-gradient(
+      128px circle at var(--reveal-x, -200px) var(--reveal-y, -200px),
+      var(--reveal-border-active),
+      transparent 76%
+    );
+    transition-duration: 67ms;
+  }
+
+  /* Official Win10 Fluent Motion for drawers, popovers, flyouts and disclosures. */
+  & .drawer, & .drawer-panel {
+    transition-duration: 250ms;
+    transition-timing-function: var(--acrylic-enter);
+  }
+  & .drawer.hidden, & .drawer.hidden .drawer-panel {
+    transition-duration: 150ms;
+    transition-timing-function: var(--acrylic-exit);
+  }
+  & .popover, & .popover-card {
+    transition-duration: 167ms;
+    transition-timing-function: var(--acrylic-enter);
+  }
+  & .popover.hidden, & .popover.hidden .popover-card {
     transition-duration: 100ms;
+    transition-timing-function: var(--acrylic-exit);
   }
-  & .drawer, & .drawer-panel { transition-duration: 250ms; transition-timing-function: var(--acrylic-enter); }
-  & .drawer.hidden, & .drawer.hidden .drawer-panel { transition-duration: 180ms; transition-timing-function: ease-in; }
-  & .popover, & .popover-card { transition-duration: 160ms; transition-timing-function: var(--acrylic-enter); }
-  & .popover.hidden .popover-card { transform: translateY(-6px); }
+  & .popover.hidden .popover-card { transform: scale(.96) translateY(-6px); }
   @starting-style {
-    & .popover:not(.hidden) .popover-card { transform: translateY(-6px); }
+    & .popover:not(.hidden) .popover-card { transform: scale(.96) translateY(-6px); }
   }
-  & fluent-listbox:popover-open {
-    border-radius: 0;
-    animation-duration: 160ms;
-    animation-timing-function: var(--acrylic-enter);
+  & .row-action-menu[open]:not([data-restored-open]) .row-action-popover {
+    transform-origin: top right;
+    animation: win10-flyout-enter var(--durationFast) var(--acrylic-enter) both;
   }
   & :is(details.usage-table-row, .device-status-details)::details-content {
     interpolate-size: allow-keywords;
@@ -174,107 +1238,7 @@ body[data-window-surface="acrylic"] {
   & [data-restored-open]::details-content { transition: none; }
 }
 
-/* The same reading surface runs through all six destinations. Use the
-   space previously spent on nested cards for labels and full values. */
-body[data-design="windows"][data-window-surface="acrylic"] {
-  & .scope-commandbar:has(+ .hero:not(.hidden)) { margin-bottom: 0; }
-  & .hero, & .usage-metric-strip, & .summary-grid {
-    border: 0;
-    border-bottom: 1px solid var(--line);
-    background: transparent;
-    border-radius: 0;
-    overflow: visible;
-    min-height: 0;
-    gap: 12px;
-  }
-  & :is(.hero-card, .usage-metric-card, .summary-chip) {
-    justify-content: flex-start;
-    padding: 14px 0;
-    box-shadow: none;
-    min-width: 0;
-  }
-  & :is(.hero-label, .summary-label, .usage-metric-card .summary-label) {
-    font-size: 13px;
-    font-weight: 400;
-  }
-  & .hero .hero-card .hero-value {
-    font: 400 clamp(26px, 2.8vw, 36px)/1.22 var(--font);
-    font-variant-numeric: tabular-nums;
-    letter-spacing: normal;
-    overflow-wrap: anywhere;
-  }
-  & .hero-live { padding-top: 5px; }
-  & .usage-metric-card strong, & .summary-chip strong {
-    font-weight: 400;
-    letter-spacing: normal;
-    overflow-wrap: anywhere;
-  }
-  & :is(.row-name, .row-value, .desktop-setting-switch-label, .field > span) { font-weight: 500; }
-  & .overview-activity .panel { min-height: 0; }
-  & .overview-activity .chart-svg {
-    height: auto;
-    min-width: 0;
-    max-height: 250px;
-  }
-  & .overview-activity .axis-label { font-size: 15px; }
-  & .overview-activity .bar-seg { fill: var(--win-indicator); rx: 0; }
-  & :is(.home-limit-bar, .meter, .share-meter), & :is(.home-limit-bar, .meter, .share-meter) > span {
-    height: 4px;
-    border-radius: 0;
-  }
-  & .home-sparkline-head { flex-wrap: wrap; gap: 8px; }
-  & .overview-breakdowns > .panel + .panel { border: 0; padding: 0; }
-  @media (width >= 1000px) {
-    & .overview-workspace { grid-template-columns: minmax(0, 1fr) clamp(248px, 24vw, 342px); gap: 24px 32px; }
-    & .overview-health { grid-column: 2; grid-row: 1 / span 2; grid-template-columns: 1fr; }
-    & .overview-breakdowns { grid-column: 1; grid-row: 2; }
-  }
-  @media (width < 1000px) {
-    & .overview-breakdowns { grid-row: auto; }
-  }
-
-  & .usage-tabpanel > .usage-metric-strip { margin-bottom: 20px; }
-  & .tool-select-list { gap: 1px; }
-  & .tool-select-row { border-color: transparent; padding: 10px 12px; background: transparent; }
-  & :is(.tool-select-row, .device-list-row, .usage-table-row > summary, .desktop-setting-switch-row):hover {
-    background: var(--acrylic-hover);
-  }
-  & :is(.tool-select-row, .device-list-row).selected, & .settings-section-link[aria-current] {
-    background: var(--acrylic-hover);
-    box-shadow: inset 3px 0 var(--win-indicator);
-    color: var(--text);
-  }
-  & .trends-toolbar { border: 0; padding: 0; }
-  & .trends-filter-group > span { font-weight: 400; }
-  & .chart-hit-day:is(:hover, :has(+ .chart-bar:hover)) { fill: var(--acrylic-hover); }
-  & .chart-tip, & .row-action-popover, & .toast { border-radius: 0; box-shadow: var(--shadow16); }
-  & .trend-plot .chart-svg { min-width: 420px; }
-  & .limit-window .meter:not(.meter-warn, .meter-critical, .meter-stale) > span { background: var(--win-indicator); }
-  & .provider-limit-groups { gap: 24px; }
-  & .settings-sections > .panel { padding: 0; }
-  & .desktop-setting-switch-row { padding-inline: 8px; }
-  /* Use the Fluent thumb's own hit target, state and motion. The specular
-     edge is local to the thumb and needs no additional blur surface. */
-  @media (forced-colors: none) and (prefers-contrast: no-preference) and (prefers-reduced-transparency: no-preference) {
-    &:not([data-window-solid]) fluent-switch::part(checked-indicator) {
-      background-image: linear-gradient(145deg, #ffffff73, transparent 48%, #00000014 70%, #ffffff66);
-      box-shadow: inset 0 0 0 1px #ffffff5c, 0 1px 2px #00000026;
-    }
-  }
-  & .settings-section-link { min-height: 40px; }
-  & .desktop-settings-body > label.field:has(> fluent-dropdown) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(160px, 48%);
-    gap: 14px;
-    align-items: center;
-  }
-  & .desktop-settings-body > label.field > fluent-dropdown { width: 100%; }
-  @media (width <= 860px) {
-    & .desktop-settings-body > label.field:has(> fluent-dropdown) { grid-template-columns: 1fr; }
-    & .hero, & .usage-metric-strip { gap: 0 12px; }
-  }
-  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
-    & .chart-tip { background: var(--bg); backdrop-filter: none; }
-  }
-  &[data-window-solid] .chart-tip { background: var(--bg); backdrop-filter: none; }
+@keyframes win10-flyout-enter {
+  from { opacity: 0; transform: translateY(-6px) scaleY(.92); }
+  to { opacity: 1; transform: none; }
 }
