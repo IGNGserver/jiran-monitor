@@ -1,11 +1,14 @@
 /* ==========================================================================
  * macOS 26 (Tahoe) & macOS 27 (Golden Gate) Native Liquid Glass Design System
  *
- * Strictly isolated from Classic Vibrancy (macOS 15):
- * - Genuine optical NSGlassEffectView sidebar beneath floating (macOS 26) and
- *   edge-to-edge (macOS 27) split shells while keeping the reading canvas opaque
- * - Opaque outer canvas mask on macOS 26 floating sidebar so all 10pt margins
- *   and 4 rounded corners never expose unblurred background windows
+ * - Authentic native sidebar glass hosted by AppKit NSSplitViewController
+ *   (Path A) or Sidebar/AbuttedSidebar NSGlassEffectView (Path B) beneath
+ *   floating (macOS 26) and edge-to-edge (macOS 27) split shells while keeping
+ *   the reading canvas opaque
+ * - Achromatic macOS 26 floating glass sidebar (zero artificial accent wash)
+ *   with unclipped floating elevation shadow over the workspace gutter,
+ *   Finder/Notes-style neutral selection pills (no glass-on-glass), and soft
+ *   scroll-edge nav fading
  * - Authentic macOS 26/27 proportions: 52pt unified toolbar, 32pt Large glass
  *   capsule toolbar controls, 28pt Regular glass form controls, 14px/16px cards
  * - Full AppKit/SwiftUI Liquid Glass coverage across fixed chrome and in-page
@@ -14,12 +17,15 @@
  * ========================================================================== */
 
 body[data-window-surface="liquid-glass"] {
+  & :is(.tool-select-row, .device-row-select):focus-visible {
+    outline: 2px solid var(--mac-focus);
+    outline-offset: -2px;
+  }
   /* --- Liquid Glass Neutrals, Specular Glints & Accent Ramp --- */
   --bg: light-dark(#f5f5f7, #1c1c1e);
   --bg-soft: light-dark(#ededf1, #242426);
   --bg-elevated: light-dark(#ffffff, #2c2c2e);
   --mac-sidebar: light-dark(#ececef, #222224);
-  --mac-selection-fill: color-mix(in srgb, var(--mac-blue, var(--mac-system-accent)) 84%, black);
   --mac-group: light-dark(rgb(120 120 128 / 0.06), rgb(242 242 255 / 0.06));
   --mac-separator: light-dark(rgb(60 60 67 / 0.12), rgb(255 255 255 / 0.12));
   --line: var(--mac-separator);
@@ -30,7 +36,7 @@ body[data-window-surface="liquid-glass"] {
     inset 0 -0.5px 0 rgb(0 0 0 / 0.06);
   --mac-track: light-dark(rgb(118 118 128 / 0.12), rgb(118 118 128 / 0.26));
   --mac-selection: light-dark(#ffffff, #545458);
-  --mac-sidebar-selected: light-dark(rgb(0 0 0 / 0.075), rgb(255 255 255 / 0.15));
+  --mac-sidebar-selected: light-dark(rgb(0 0 0 / 0.085), rgb(255 255 255 / 0.14));
   --mac-sidebar-hover: light-dark(rgb(0 0 0 / 0.045), rgb(255 255 255 / 0.07));
   --mac-lift: 0 1px 3px rgb(0 0 0 / 0.09), 0 0 0 0.5px light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.08));
 
@@ -72,19 +78,29 @@ body[data-window-surface="liquid-glass"] {
     --mac-nav-radius: 9px;
   }
 
-  /* The blue layout uses the system blue ramp and dims on blur. */
-  & .sidebar .nav-btn.active {
-    box-shadow:
-      inset 0 0.5px 0 light-dark(rgb(255 255 255 / 0.72), rgb(255 255 255 / 0.18)),
-      0 0.5px 1.5px rgb(0 0 0 / 0.06),
-      0 0 0 0.5px color-mix(in srgb, var(--mac-system-accent) 20%, transparent);
+  /* Clean Finder/Notes-style neutral selection pill (no glass-on-glass rim). */
+  & .sidebar .nav-btn.active::before {
+    box-shadow: none;
   }
   &[data-window-inactive] {
-    --mac-sidebar-selected: light-dark(rgb(0 0 0 / 0.055), rgb(255 255 255 / 0.09));
+    --mac-sidebar-selected: light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.085));
   }
-  &[data-window-inactive] .sidebar .nav-btn.active {
-    box-shadow:
-      inset 0 0.5px 0 light-dark(rgb(255 255 255 / 0.45), rgb(255 255 255 / 0.08));
+  &[data-window-inactive] .sidebar .nav-btn.active::before {
+    box-shadow: none;
+  }
+
+  /* Soft scroll-edge transition when sidebar navigation overflows short windows. */
+  & .sidebar .nav[data-scrolled-top] {
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 14px, #000 100%);
+    mask-image: linear-gradient(to bottom, transparent, #000 14px, #000 100%);
+  }
+  & .sidebar .nav[data-scrolled-bottom] {
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 14px), transparent);
+    mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 14px), transparent);
+  }
+  & .sidebar .nav[data-scrolled-top][data-scrolled-bottom] {
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 14px, #000 calc(100% - 14px), transparent);
+    mask-image: linear-gradient(to bottom, transparent, #000 14px, #000 calc(100% - 14px), transparent);
   }
 
   /* Liquid Glass capsule chrome for all pop-up buttons, segmented tabs, and action buttons. */
@@ -143,28 +159,49 @@ body[data-window-surface="liquid-glass"] {
   }
 
   body[data-window-surface="liquid-glass"][data-native-glass-sidebar] .app .sidebar {
-    background: light-dark(rgb(255 255 255 / 0.04), rgb(0 0 0 / 0.04));
+    background: transparent;
     box-shadow: none;
   }
 
   /* macOS 26 (Tahoe): concentric 10pt floating inset glass sidebar with 16pt
-     corners (matching 26pt outer window radius). The outer 40px var(--bg) spread
-     shadow fills the 10pt margins and all 4 corner cutouts with the opaque
-     window canvas so underlying desktop windows never bleed through the gaps,
-     while leaving the rounded interior 100% open to NSGlassEffectView. */
-  body[data-window-surface="liquid-glass"]:where(:not([data-macos27-style]))[data-macos-gen="26"] .app .sidebar {
+     corners (matching 26pt outer window radius). Elevate the floating sidebar
+     above .mac-workspace so its soft right-edge drop shadow spills naturally
+     into the workspace gutter, while the 22px var(--bg) spread (16 + 22 = 38px
+     > 26*sqrt(2) ≈ 36.8px) seals the 10pt margins and all 4 corner cutouts
+     strictly within the empty gutter (10px margin + >=20px --mac-gutter). */
+  body[data-window-surface="liquid-glass"][data-macos-gen="26"] .app .mac-workspace {
+    z-index: 1;
+  }
+
+  body[data-window-surface="liquid-glass"][data-macos-gen="26"] .app .sidebar {
+    z-index: 2;
     margin: 10px;
     padding: calc(46px + var(--safe-top)) 10px 10px;
     border-radius: 16px;
     box-shadow:
-      inset 0 0 0 0.5px light-dark(rgb(255 255 255 / 0.70), rgb(255 255 255 / 0.16)),
-      0 2px 12px -2px light-dark(rgb(0 0 0 / 0.10), rgb(0 0 0 / 0.36)),
-      0 0 0 0.5px light-dark(rgb(0 0 0 / 0.07), rgb(255 255 255 / 0.09)),
-      0 0 0 40px var(--bg);
+      0 3px 16px -2px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.34)),
+      0 0.5px 2px light-dark(rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.20)),
+      0 0 0 0.5px light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.08)),
+      0 0 0 22px var(--bg);
   }
 
-  body[data-window-surface="liquid-glass"][data-macos-gen="26"][data-native-glass-sidebar]:not([data-window-inactive]) .app .sidebar {
-    background: color-mix(in srgb, var(--mac-system-accent) 3%, light-dark(rgb(255 255 255 / 0.04), rgb(0 0 0 / 0.04)));
+  /* When AppKit's native Sidebar Liquid Glass is attached, let AppKit render
+     the specular edge rim and optical diffusion directly with an achromatic
+     surface — never paint an artificial accent wash or duplicate inner stroke. */
+  body[data-window-surface="liquid-glass"][data-macos-gen="26"][data-native-glass-sidebar] .app .sidebar {
+    background: transparent;
+    box-shadow:
+      0 3px 16px -2px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.34)),
+      0 0.5px 2px light-dark(rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.20)),
+      0 0 0 22px var(--bg);
+  }
+
+  /* If neither NSSplitViewController (Path A) nor the Sidebar glass variant
+     (Path B1) is available, calibrate public NSGlassEffectViewStyleRegular
+     with a strictly achromatic luminous veil so Light Mode floats above
+     #f5f5f7 while still admitting authentic ambient edge light spill. */
+  body[data-window-surface="liquid-glass"][data-macos-gen="26"][data-native-glass-sidebar][data-native-glass-sidebar-mode="regular-fallback"] .app .sidebar {
+    background: light-dark(rgb(255 255 255 / 0.36), rgb(34 34 36 / 0.24));
   }
 
   /* Extend the sidebar drag strip across the 10pt top floating gutter. */
@@ -189,7 +226,7 @@ body[data-window-surface="liquid-glass"] {
   }
 
   body[data-window-surface="liquid-glass"][data-macos-gen="27"][data-native-glass-sidebar]:not([data-window-inactive]) .app .sidebar {
-    background: color-mix(in srgb, var(--mac-blue, var(--mac-system-accent)) 4%, light-dark(rgb(245 245 247 / 0.16), rgb(28 28 30 / 0.22)));
+    background: color-mix(in srgb, var(--mac-system-accent) 4%, light-dark(rgb(245 245 247 / 0.16), rgb(28 28 30 / 0.22)));
   }
 
   /* Pre-hide fixed navigation chrome while the native bridge is live so HTML
@@ -324,6 +361,7 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
   --mac-control: 38px;
   --mac-control-form: 26px;
   --mac-selection: var(--mac-sidebar-selected);
+  --mac-scroll-divider: color-mix(in srgb, var(--mac-separator), var(--text) 14%);
   --mac-hairline: 1px;
   @media (resolution >= 2dppx) { --mac-hairline: 0.5px; }
 
@@ -331,6 +369,18 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
     background: var(--mac-sidebar);
     backdrop-filter: none;
   }
+  @media (width > 860px) {
+    &[data-macos-gen] .app .sidebar {
+      margin: 0;
+      padding: calc(52px + var(--safe-top)) 10px 10px;
+      border-radius: 0;
+      box-shadow: inset calc(-1 * var(--mac-hairline)) 0 var(--mac-separator);
+    }
+  }
+  @media (width <= 860px) {
+    & .app.nav-open .sidebar { transition-property: transform; }
+  }
+  & .sidebar :is(.nav-group-label, .nav-ico) { display: none; }
   /* Text-only navigation has no visible group headings. Keep the same
      rhythm across the group boundaries, including in the compact drawer. */
   & .sidebar :is(.nav, .nav-group) { gap: 3px; }
@@ -426,6 +476,25 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
   }
   & .trends-breakdown-table thead th:first-child { border-radius: var(--mac-inset) 0 0 var(--mac-inset); }
   & .trends-breakdown-table thead th:last-child { border-radius: 0 var(--mac-inset) var(--mac-inset) 0; }
+  & .model-compare-toggle fluent-switch {
+    width: 54px;
+    height: 24px;
+    padding: 2px;
+    box-shadow: none;
+  }
+  & .model-compare-toggle fluent-switch::part(checked-indicator) {
+    width: 32px;
+    height: 20px;
+    background: #ffffff;
+    box-shadow: 0 1px 2.5px rgb(0 0 0 / 0.22), 0 0 0 0.5px rgb(0 0 0 / 0.04);
+  }
+  & .model-compare-toggle fluent-switch:state(checked)::part(checked-indicator) { margin-inline-start: calc(100% - 32px); }
+
+  @media (width > 860px) {
+    & .main:has(.model-compare-bar) { scroll-padding-bottom: 100px; }
+  }
+  & .model-compare-bar-items { min-width: 0; }
+
   /* Let frozen cells inherit the row's animated, opaque color. An independent
      gradient used to jump to the final tint before the rest of the row. */
   & :is(.model-workspace-table, .model-compare-table) tbody tr {
@@ -541,13 +610,55 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
     & .sidebar .nav-btn:not(.active):active { background: var(--mac-sidebar-selected); }
   }
 
+  @media (prefers-reduced-motion: no-preference) {
+    html:not([data-motion="reduce"]) & {
+      /* Animate the actual disclosure height in both directions. The browser
+         owns the open state and keyboard interaction, including rapid reversal. */
+      & :is(details.usage-table-row, .device-status-details)::details-content {
+        interpolate-size: allow-keywords;
+        height: 0;
+        opacity: 0;
+        overflow: clip;
+        transition: height 180ms ease-in-out, opacity 130ms ease-out, content-visibility 180ms allow-discrete;
+      }
+      & :is(details.usage-table-row, .device-status-details)[open]::details-content {
+        height: auto;
+        opacity: 1;
+      }
+      & .device-status-details > summary::before, & .usage-row-chevron { transition: transform 160ms ease-out; }
+      & .sidebar-foot[data-sync-available] { gap: 0; }
+      & .sidebar-foot[data-sync-available] .desktop-sync-status {
+        min-height: 0;
+        margin-top: 6px;
+        interpolate-size: allow-keywords;
+        height: auto;
+        overflow: clip;
+        transition: height 180ms ease-in-out, padding-block 180ms ease-in-out, margin-top 180ms ease-in-out, opacity 130ms ease-out, display 180ms allow-discrete;
+      }
+      & .sidebar-foot[data-sync-available]:not([data-sync-expanded]) .desktop-sync-status {
+        height: 0;
+        padding-block: 0;
+        margin-top: 0;
+        opacity: 0;
+      }
+      @starting-style {
+        & .sidebar-foot[data-sync-available][data-sync-expanded] .desktop-sync-status {
+          height: 0;
+          padding-block: 0;
+          margin-top: 0;
+          opacity: 0;
+        }
+      }
+    }
+  }
+
   /* The reading viewport starts below the toolbar. A single rule at its
      edge leaves the first visible line legible, even mid-scroll. */
   & .mac-workspace:not(:has(.usage-header-bar))::after,
   & .main > .topbar::after {
     height: 0;
     background: none;
-    border-top: var(--mac-hairline) solid var(--mac-separator);
+    border-top: var(--mac-hairline) solid var(--mac-scroll-divider);
     opacity: 0;
     transition: none;
     @media (prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference) {
@@ -571,7 +682,23 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
     }
   }
   &[data-mac-pinned-trends] {
+    /* The filters become the bottom edge of the toolbar. Anchor the
+       separator to them so wrapping and zoom never need scroll-time reads. */
     & .mac-workspace::after, & .main > .topbar::after { content: none; }
+    & .trends-toolbar::after {
+      content: "";
+      position: absolute;
+      inset: 100% -1px auto;
+      height: 10px;
+      margin-top: 1px;
+      background: var(--bg);
+      border-bottom: var(--mac-hairline) solid transparent;
+      pointer-events: none;
+    }
+    & .mac-workspace[data-scrolled] .trends-toolbar::after,
+    & .main:has(> .topbar[data-scrolled]) .trends-toolbar::after {
+      border-bottom-color: var(--mac-scroll-divider);
+    }
     & .main {
       scroll-padding-top: calc(var(--mac-compact-title, 0px) + var(--mac-tools-height, 0px) + 12px);
     }
@@ -599,18 +726,28 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
       background: var(--bg);
     }
     & .mac-workspace[data-scrolled] .usage-header-bar {
-      box-shadow: 0 var(--mac-hairline) 0 var(--mac-separator);
+      box-shadow: 0 var(--mac-hairline) 0 var(--mac-scroll-divider);
     }
     @media (height >= 640px) {
       @container mac-content (width >= 720px) {
         & .mac-workspace .model-toolbar {
           position: sticky;
           top: var(--mac-tabs-height, 54px);
-          z-index: 7;
+          /* Cover the tabs' separator when both sticky rows meet. */
+          z-index: 9;
+          container: model-tools / inline-size scroll-state;
           padding-bottom: 8px;
           margin-bottom: 10px;
           background: var(--bg);
-          box-shadow: 0 var(--mac-hairline) 0 var(--mac-separator);
+          @container model-tools scroll-state(stuck: top) {
+            &::after {
+              content: "";
+              position: absolute;
+              inset: 100% 0 auto;
+              border-bottom: var(--mac-hairline) solid var(--mac-scroll-divider);
+              pointer-events: none;
+            }
+          }
         }
       }
     }
@@ -702,12 +839,32 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
       background: var(--mac-sidebar);
       box-shadow: inset -1px 0 var(--line);
     }
+    & .sidebar .nav {
+      -webkit-mask-image: none;
+      mask-image: none;
+    }
     & :is(.seg, .mode-toggle-group, tm-tablist.page-tabs, .period-tabs, fluent-dropdown, #deviceFilter, #customRangeBtn, #refreshBtn, button.filter-trigger-btn) {
       background: var(--bg-soft);
       box-shadow: none;
     }
     & .sidebar .nav-btn.active {
       box-shadow: none;
+    }
+  }
+  @media (width > 860px) {
+    /* Preserve macOS 26's concentric floating sidebar card silhouette and traffic
+       light alignment when Reduce Transparency or Increase Contrast is enabled. */
+    body[data-window-surface="liquid-glass"][data-macos-gen="26"] .app .mac-workspace {
+      z-index: 1;
+    }
+    body[data-window-surface="liquid-glass"][data-macos-gen="26"] .app .sidebar {
+      z-index: 2;
+      margin: 10px;
+      padding: calc(46px + var(--safe-top)) 10px 10px;
+      border: 1px solid var(--line-strong);
+      border-radius: 16px;
+      background: light-dark(#f8f8fa, #242426);
+      box-shadow: 0 1px 4px light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.28));
     }
   }
 }

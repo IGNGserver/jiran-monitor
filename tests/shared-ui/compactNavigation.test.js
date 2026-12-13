@@ -26,15 +26,14 @@ function fixture() {
       focus() { document.activeElement = this; }
     };
   }
-  const pane = node(), bottom = node(), main = node(), more = node();
+  const pane = node(), main = node();
   const first = node(), current = node(), status = node(), hidden = node();
   hidden.getClientRects = () => [];
   pane.querySelectorAll = () => [first, current, status, hidden];
   pane.contains = element => pane.querySelectorAll().includes(element);
-  bottom.querySelector = () => more;
   document.body = node();
   document.querySelector = () => main;
-  document.getElementById = id => ({ navigationPane: pane, mobileBottomNav: bottom })[id];
+  document.getElementById = id => ({ navigationPane: pane })[id];
   const els = { menuToggle: node(), app: node(), navScrim: node(), authGate: node(),
     rangePopover: node(), settingsDrawer: node(), content: node(), primaryNav: node() };
   els.primaryNav.querySelector = selector => selector.includes('aria-current') ? current : first;
@@ -42,20 +41,20 @@ function fixture() {
     section('const OVERLAY_FOCUSABLE', 'function openSettings') +
     section('function isMobileNav', 'function isStandaloneDisplay') +
     '({openNav, trapOverlayFocus})',
-    { document, els, state: { overlayFocus: {} }, window: { matchMedia: () => ({ matches: compact }) },
+    { document, els, presentation: () => ({ compactDrawer: () => true }), state: { overlayFocus: {} }, window: { matchMedia: () => ({ matches: compact }) },
       requestAnimationFrame: fn => pending.push(fn) }
   );
-  return { ...api, pane, bottom, main, more, first, current, status, document, menu: els.menuToggle,
+  return { ...api, pane, main, first, current, status, document, menu: els.menuToggle,
     widen() { compact = false; }, paint() { pending.splice(0).forEach(fn => fn()); } };
 }
 
-test('More isolates compact navigation, includes the sync disclosure and restores its opener', () => {
+test('The compact menu isolates navigation, includes the sync disclosure and restores its opener', () => {
   const f = fixture();
-  f.openNav(true, f.more);
+  f.openNav(true);
   f.paint();
   assert.equal(f.pane.attributes.get('aria-modal'), 'true');
-  assert.equal(f.more.attributes.get('aria-expanded'), 'true');
-  assert.ok(f.bottom.attributes.has('inert') && f.main.attributes.has('inert'));
+  assert.equal(f.menu.attributes.get('aria-expanded'), 'true');
+  assert.ok(f.main.attributes.has('inert'));
   assert.equal(f.document.activeElement, f.current);
   f.first.focus();
   let wrapped = 0;
@@ -66,10 +65,10 @@ test('More isolates compact navigation, includes the sync disclosure and restore
   assert.equal(f.document.activeElement, f.first);
   assert.equal(wrapped, 2);
   f.openNav(false);
-  assert.equal(f.document.activeElement, f.more);
-  assert.equal(f.more.attributes.get('aria-expanded'), 'false');
+  assert.equal(f.document.activeElement, f.menu);
+  assert.equal(f.menu.attributes.get('aria-expanded'), 'false');
   assert.ok(f.pane.attributes.has('inert'));
-  assert.ok(!f.bottom.attributes.has('inert') && !f.main.attributes.has('inert'));
+  assert.ok(!f.main.attributes.has('inert'));
 });
 
 test('closing before paint and widening a compact drawer never focus a hidden control', () => {
@@ -78,7 +77,7 @@ test('closing before paint and widening a compact drawer never focus a hidden co
   f.openNav(false);
   f.paint();
   assert.equal(f.document.activeElement, f.menu);
-  f.openNav(true, f.more);
+  f.openNav(true);
   f.widen();
   f.openNav(false);
   f.paint();

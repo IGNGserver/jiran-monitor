@@ -1,0 +1,144 @@
+/* Crisp macOS hairlines: 1px logical (0.5px on Retina displays). */
+body[data-design="macos"] {
+  & :is(.share-row + .share-row, .row + .row, .usage-detail-label-spaced,
+    .analysis-saved-row, .settings-sessions, .desktop-settings-body > :is(.field, .desktop-setting-switch-row)
+    + :is(.field, .desktop-setting-switch-row)) {
+    border-top: 1px solid var(--mac-separator);
+  }
+  & :is(.provider-limit-group > .panel-head, .limit-card:not(:last-child), .drawer-head,
+    .account-list-head, .account-row, .pricing-table-head, .pricing-row, .settings-definition-list div,
+    .model-source-row) {
+    border-bottom: 1px solid var(--mac-separator);
+  }
+  & :is(.trend-ranking, .device-tool-model-group) {
+    border-left: 1px solid var(--mac-separator);
+  }
+  & .settings-section-nav {
+    border-right: 1px solid var(--mac-separator);
+  }
+  & :is(.trends-breakdown-table thead th, .settings-form .drawer-actions) {
+    background: color-mix(in srgb, var(--bg-elevated) 88%, transparent);
+    backdrop-filter: blur(12px);
+    border: 0;
+  }
+  & .summary-chip { box-shadow: none; }
+}
+@media (resolution >= 2dppx) {
+  body[data-design="macos"] {
+    & :is(.hero, .usage-metric-strip, .trends-toolbar, .panel, .stat-card, .row-card) {
+      border-width: 0.5px;
+    }
+    & :is(.hero-card, .usage-metric-card) {
+      box-shadow: -0.5px 0 0 var(--mac-separator), 0 -0.5px 0 var(--mac-separator);
+    }
+    & :is(.sidebar-foot, .share-row + .share-row, .row + .row, .usage-detail-label-spaced,
+      .analysis-saved-row, .settings-sessions, .desktop-settings-body > :is(.field, .desktop-setting-switch-row)
+      + :is(.field, .desktop-setting-switch-row)) {
+      border-top-width: 0.5px;
+    }
+    & :is(.provider-limit-group > .panel-head, .limit-card:not(:last-child), .drawer-head,
+      .account-list-head, .account-row, .pricing-table-head, .pricing-row, .settings-definition-list div,
+      .model-source-row) {
+      border-bottom-width: 0.5px;
+    }
+    & :is(.trend-ranking, .device-tool-model-group) {
+      border-left-width: 0.5px;
+    }
+    & .settings-section-nav {
+      border-right-width: 0.5px;
+    }
+  }
+}
+@media (width <= 860px) {
+  body[data-design="macos"] .main > :is(.topbar, .scope-commandbar, .hero, .content) { flex-shrink: 0; }
+  body[data-design="macos"] .settings-section-nav { border-right: 0; }
+}
+@container trend-panel (width < 840px) {
+  body[data-design="macos"] .trend-chart-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  body[data-design="macos"] .trend-ranking {
+    padding: 14px 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--mac-separator);
+  }
+  body[data-design="macos"] .trend-ranking ol {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+    column-gap: 16px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="reduce"]) body[data-design="macos"] {
+    & .row-action-menu::details-content { transition: content-visibility 155ms allow-discrete; }
+    & :is(fluent-listbox[popover], .row-action-popover) {
+      transition: scale 360ms linear(0, .33 12%, .82 28%, 1.045 55%, 1 100%), opacity 155ms ease-out,
+        border-radius 315ms cubic-bezier(.48, 0, .32, 1),
+        display 155ms allow-discrete, overlay 155ms allow-discrete;
+    }
+    & :is(fluent-listbox[popover]:not(:popover-open), .row-action-menu:not([open]) .row-action-popover) {
+      pointer-events: none;
+      opacity: 0;
+      scale: 0.32;
+      border-radius: 42px;
+      transition-timing-function: cubic-bezier(.28, 0, .36, 1), ease-out, ease-out, linear, linear;
+      transition-duration: 155ms, 140ms, 120ms, 155ms, 155ms;
+    }
+    @starting-style {
+      & :is(fluent-listbox[popover]:popover-open, .row-action-menu[open] .row-action-popover) {
+        opacity: 0;
+        scale: 0.32;
+        border-radius: 42px;
+      }
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion="full"]) body[data-design="macos"] fluent-switch,
+  html:not([data-motion="full"]) body[data-design="macos"] fluent-switch::part(checked-indicator) { transition: none; }
+}
+html[data-motion="reduce"] body[data-design="macos"] fluent-switch,
+html[data-motion="reduce"] body[data-design="macos"] fluent-switch::part(checked-indicator) { transition: none; }
+
+@media (width > 860px) {
+  body[data-design="macos"] .settings-layout {
+    grid-template-columns: clamp(142px, 15vw, 200px) minmax(0, 940px);
+    gap: var(--mac-gap);
+  }
+  body[data-design="macos"] .settings-section-nav { top: 0; }
+}
+@media (width > 960px) {
+  body[data-design="macos"] .tools-layout {
+    grid-template-columns: minmax(288px, 0.85fr) minmax(0, 1.65fr);
+  }
+}
+@media (width >= 560px) {
+  body[data-design="macos"] .desktop-settings-body > label.field:has(> fluent-dropdown) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(160px, 48%);
+    align-items: center;
+    gap: 20px;
+  }
+  body[data-design="macos"] .desktop-settings-body > label.field > fluent-dropdown { width: 100%; }
+}
+
+@media (prefers-contrast: more), (forced-colors: active) {
+  body[data-design="macos"] {
+    --good: light-dark(#064725, #a9ffca);
+    --warn: light-dark(#653000, #ffe0a9);
+    --bad: light-dark(#851318, #ffc4bf);
+    --muted: light-dark(#424247, #dedee4);
+    --line: var(--muted);
+    --mac-divider: var(--muted);
+    --mac-focus: Highlight;
+    --mac-lift: none;
+    --mac-track: var(--bg-soft);
+  }
+  body[data-design="macos"] :is(.nav-btn.active, .settings-section-link[aria-current], .choice-option.selected, .page-tabs fluent-tab[aria-selected="true"],
+    .mode-toggle.selected, .tool-select-row.selected, .device-list-row.selected) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  body[data-design="macos"] :is(.model-suggestions button, .app .sidebar) { border: 1px solid var(--line); }
+  body[data-design="macos"] .home-attention-bar { border: 1px solid currentColor; }
+  body[data-design="macos"] .model-suggestions [aria-pressed="true"] { outline: 2px solid Highlight; }
+  body[data-design="macos"] fluent-dropdown { border-color: var(--line); }
+  body[data-design="macos"] fluent-dropdown::after { forced-color-adjust: none; }
+}

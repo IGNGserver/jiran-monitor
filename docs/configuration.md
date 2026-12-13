@@ -34,7 +34,7 @@ Device groups (desktop app):
 
 | Group | What it controls |
 |---|---|
-| Display | Interface language, theme, display currency (USD, TWD, HKD, or CNY; daily auto rate or a manual override), native window surface (Windows acrylic/mica included), and motion. |
+| Display | Interface language, theme, display currency (USD, TWD, HKD, or CNY; daily auto rate or a manual override), interface style (Classic, Windows 11 Mica, or macOS Liquid Glass where supported), and motion. |
 | Behaviour | Start at login (with the Linux AppImage caveat), start hidden when launched at sign-in, keep running in the tray when the window is closed, automatic update downloads, and check-for-updates / install-now actions. |
 | Connection | **Local only** (no Hub) or **Connect to a hub** (Docker Compose Hub URL, the single Hub key, the trusted-LAN HTTP opt-in, and the device ID). |
 

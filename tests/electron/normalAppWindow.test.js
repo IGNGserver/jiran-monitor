@@ -51,9 +51,11 @@ test('Windows integrates native controls with the desktop surface', () => {
   assert.match(main, /titleBarStyle:\s*'hidden'/, 'Windows should let the renderer own the title-bar surface');
   assert.match(main, /titleBarOverlay:\s*windowsTitleBarOverlayOptions\(settings\)/, 'native Windows controls should overlay the shared surface');
   assert.match(main, /setTitleBarOverlay\(windowsTitleBarOverlayOptions\(source,\s*\{\s*active\s*\}\)\)/, 'theme and focus changes should update the native overlay');
-  assert.match(main, /height:\s*mica \|\| acrylic\s*\?\s*32\s*:\s*36/, 'Mica and Acrylic use the standard 32px Windows title bar while Original keeps 36px');
-  assert.match(main, /MICA_NATIVE_SURFACE[\s\S]*inactiveGlyph/, 'Mica dims native caption glyphs when inactive');
-  assert.match(main, /ACRYLIC_NATIVE_SURFACE[\s\S]*inactiveGlyph/, 'Acrylic dims native caption glyphs when inactive');
+  const { themeFor } = require('../../src/electron/renderer/registry');
+  assert.equal(themeFor('win32', 'regular').captionHeight ?? 36, 36);
+  const mica = themeFor('win32', 'mica');
+  assert.equal(mica.captionHeight, 32);
+  for (const tone of Object.values(mica.caption)) assert.notEqual(tone.glyph, tone.inactiveGlyph);
 });
 
 test('the app no longer declares itself as a macOS accessory', () => {

@@ -187,7 +187,7 @@ test('the surface control round-trips through the dropdown', () => {
     querySelector: (selector) => (selector === '[name="windowSurface"]' ? { value } : null),
     querySelectorAll: () => []
   });
-  for (const value of ['regular', 'acrylic', 'mica', 'vibrancy', 'liquid-glass']) {
+  for (const value of ['regular', 'mica', 'liquid-glass']) {
     assert.equal(readDesktopSettingsPatch(formFor(value)).windowSurface, value);
   }
   assert.equal(readDesktopSettingsPatch(formFor('')).windowSurface, undefined);

@@ -62,6 +62,12 @@ function prefsToSettingsPatch(patch = {}) {
   return out;
 }
 
+function subscribeWindowEvent(channel, callback) {
+  const listener = (_event, ...args) => callback(...args);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+}
+
 contextBridge.exposeInMainWorld('tokenMonitor', {
   // --- Shared-UI transport surface -----------------------------------------
   request: (path, options = {}) => ipcRenderer.invoke('transport:request', path, {
@@ -89,13 +95,11 @@ contextBridge.exposeInMainWorld('tokenMonitor', {
   setLiquidGlassSidebar: (bounds, refreshEnabled) => ipcRenderer.invoke('window:liquidGlassSidebar', bounds, refreshEnabled),
   setGlassToolbar: layouts => ipcRenderer.invoke('window:glassToolbar', layouts),
   showFilter: request => ipcRenderer.invoke('window:filter', request),
-  onFilterSelection: callback => {
-    ipcRenderer.on('window:filterSelection', (_event, id, field, index) => callback(id, field, index));
-  },
+  onFilterSelection: callback => subscribeWindowEvent('window:filterSelection', callback),
   showRange: request => ipcRenderer.invoke('window:range', request),
   showWindowPopup: request => ipcRenderer.invoke('window:popup', request),
-  onDeviceMenuTracking: callback => { ipcRenderer.on('window:deviceMenuTracking', (_event, open) => callback(open)); },
-  onToolbarAction: callback => { ipcRenderer.on('window:toolbarAction', (_event, slot, value) => callback(slot, value)); },
+  onDeviceMenuTracking: callback => subscribeWindowEvent('window:deviceMenuTracking', callback),
+  onToolbarAction: callback => subscribeWindowEvent('window:toolbarAction', callback),
   onWindowRefresh: (callback) => { ipcRenderer.on('window:refresh', () => callback()); },
   lookupModelPricing: (modelId) => ipcRenderer.invoke('pricing:lookup', modelId),
   previewAppearance: (patch) => ipcRenderer.invoke('appearance:preview', patch),
@@ -155,7 +159,11 @@ contextBridge.exposeInMainWorld('tokenMonitor', {
   downloadAppUpdate: () => ipcRenderer.invoke('appUpdate:download'),
   installAppUpdate: () => ipcRenderer.invoke('appUpdate:install'),
   dismissAppUpdate: (version) => ipcRenderer.invoke('appUpdate:dismiss', version),
+  signalChromeReady: () => ipcRenderer.send('window:chromeReady'),
   signalContentReady: () => ipcRenderer.send('window:contentReady'),
+  prepareSurfaceTransition: (state) => ipcRenderer.invoke('window:prepareSurfaceTransition', state),
+  cancelSurfaceTransition: () => ipcRenderer.send('window:cancelSurfaceTransition'),
+  onSurfaceReveal: (callback) => subscribeWindowEvent('window:surfaceReveal', callback),
   setViewState: (patch) => ipcRenderer.send('window:viewState', patch),
   onAppUpdatePush: (callback) => {
     const listener = (_event, payload) => { try { callback(payload); } catch (_) {} };

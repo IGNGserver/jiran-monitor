@@ -1,6 +1,5 @@
-/* Shared Windows shell contract. Keep only cross-generation window chrome
-   and accessibility hooks here so Windows 10 Acrylic and Windows 11 Mica each
-   own their complete design language without cross-contaminating one another. */
+/* Shared Windows shell contract. Keep common window chrome and accessibility
+   hooks here while Windows theme packages own their design language. */
 body[data-design="windows"] {
   --win-indicator: var(--system-accent, var(--colorBrandBackground));
   font-family: var(--font);

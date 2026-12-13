@@ -5,7 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
-const source = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/macosToolbar.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/platform/macos/workspace.js'), 'utf8') + '\n' +
+  fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/themes/macos-liquid-glass/toolbar.js'), 'utf8').replace(/^import .*$/m, '');
 
 test('compact reading adjustments follow the macOS 27 switch even without a new render', () => {
   let split = false;
@@ -78,6 +79,7 @@ function mountToolbar(split, { compact = false, attach = Object.keys, motion, re
     addEventListener(type, fn) { handlers[type] = fn; }
   };
   const control = {
+    isConnected: true, setAttribute() {}, removeAttribute() {},
     matches: () => false, closest: () => null, checked: true,
     getAttribute: () => 'label', clientWidth: 54, scrollWidth: 54,
     getBoundingClientRect() {
@@ -113,6 +115,7 @@ function mountToolbar(split, { compact = false, attach = Object.keys, motion, re
     async setGlassToolbar(next) { sent.push(next); return attach(next); }
   };
   const install = vm.runInNewContext(source.replaceAll('export function', 'function') + '\ninstallGlassToolbar', {
+    dispatchAction: name => { if (name === 'toggleNavigation') menu.click(); },
     document, window: { addEventListener() {} }, innerWidth: 1040, innerHeight: 720,
     matchMedia: query => ({ matches: reduce && query.includes('reduced-motion'), addEventListener() {} }),
     getComputedStyle: element => element,
@@ -120,7 +123,7 @@ function mountToolbar(split, { compact = false, attach = Object.keys, motion, re
     requestAnimationFrame: fn => frames.push(fn), cancelAnimationFrame: () => frames.pop(),
     clearTimeout() {}, setTimeout() {}
   });
-  const report = install(bridge, () => true, prefs);
+  const report = install(bridge, () => true, () => {}, () => {}, {}, prefs);
   const flush = async () => {
     assert.equal(frames.length, 1);
     frames.shift()();
@@ -197,6 +200,7 @@ test('compact split title clips scrolling controls and forwards the navigation a
   let clicks = 0;
   let focused = false;
   const menu = {
+    isConnected: true, setAttribute() {}, removeAttribute() {},
     getAttribute: () => 'Menu', matches: () => focused, closest: () => null,
     clientWidth: 32, scrollWidth: 32, click() { clicks++; },
     getBoundingClientRect: () => ({ x: 96, y: 112, width: 32, height: 32 })

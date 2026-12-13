@@ -1,5 +1,7 @@
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
 
 // The app theme can differ from the desktop. Resolve dynamic NSColors within
 // each drawing appearance, without changing NSApp or a window's appearance.
@@ -353,5 +355,346 @@ API_AVAILABLE(macos(26.0))
             }
             return event;
         }];
+}
+@end
+
+// Transparent non-interactive host view used for native sidebar backdrop layers
+// positioned below Chromium's WebContentsView so it never intercepts clicks or drags.
+@interface JiranPassthroughView : NSView
+@end
+
+@implementation JiranPassthroughView
+- (instancetype)initWithFrame:(NSRect)frameRect {
+    self = [super initWithFrame:frameRect];
+    if (self) {
+        self.wantsLayer = YES;
+        self.layer.backgroundColor = NSColor.clearColor.CGColor;
+    }
+    return self;
+}
+- (BOOL)isOpaque { return NO; }
+- (BOOL)mouseDownCanMoveWindow { return NO; }
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+@end
+
+typedef NS_ENUM(NSInteger, JiranSidebarBackdropMode) {
+    JiranSidebarBackdropModeNone = 0,
+    JiranSidebarBackdropModeSplitView = 1,
+    JiranSidebarBackdropModeGlassVariant = 2,
+    JiranSidebarBackdropModeGlassPublic = 3,
+};
+
+// Probes NSGlassEffectView's internal sidebar material selector with strict
+// runtime argument-type verification so an unexpected ABI or removed SPI never
+// crashes and cleanly falls back to public NSGlassEffectViewStyleRegular.
+static BOOL jiranApplyGlassVariant(NSView *glass, NSInteger variant) {
+    static const char *const selectors[] = { "set_variant:", "_setVariant:", "setVariant:" };
+    for (size_t i = 0; i < sizeof(selectors) / sizeof(selectors[0]); i++) {
+        SEL sel = sel_registerName(selectors[i]);
+        if (![glass respondsToSelector:sel]) continue;
+        Method method = class_getInstanceMethod(glass.class, sel);
+        if (!method || method_getNumberOfArguments(method) != 3) continue;
+        char retType[8] = {0};
+        method_getReturnType(method, retType, sizeof(retType));
+        if (retType[0] != 'v') continue;
+        char argType[8] = {0};
+        method_getArgumentType(method, 2, argType, sizeof(argType));
+        if (argType[0] == 'q' || argType[0] == 'Q' || argType[0] == 'i' ||
+            argType[0] == 'I' || argType[0] == 'l' || argType[0] == 'L') {
+            ((void (*)(id, SEL, NSInteger))objc_msgSend)(glass, sel, variant);
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static NSView *jiranFindGlassDescendant(NSView *root, Class glassClass) {
+    if (!root || !glassClass) return nil;
+    if ([root isKindOfClass:glassClass]) return root;
+    for (NSView *subview in root.subviews) {
+        NSView *found = jiranFindGlassDescendant(subview, glassClass);
+        if (found) return found;
+    }
+    return nil;
+}
+
+// macOS 26/27 native Liquid Glass sidebar backdrop container:
+// - Path A (preferred): public AppKit NSSplitViewController + sidebar
+//   NSSplitViewItem, accepted only after verifying at runtime that AppKit
+//   attaches a live glass platter whose geometry aligns with the renderer slot.
+// - Path B1 (fallback): NSGlassEffectView tuned with Sidebar (16) for floating
+//   macOS 26 sidebars or AbuttedSidebar (17) for edge-to-edge macOS 27 sidebars.
+// - Path B2 (public fallback): public NSGlassEffectViewStyleRegular (0) paired
+//   with achromatic CSS luminance calibration in the renderer.
+API_AVAILABLE(macos(26.0))
+@interface JiranSidebarBackdrop : NSView
+@property(nonatomic, readonly) NSInteger jiranBackdropMode;
+@property(nonatomic, strong) NSSplitViewController *splitController;
+@property(nonatomic, strong) NSSplitViewItem *sidebarItem;
+@property(nonatomic, weak) NSView *splitGlassView;
+@property(nonatomic, strong) NSGlassEffectView *fallbackGlassView;
+@property(nonatomic) BOOL splitViewIncompatible;
+@property(nonatomic) BOOL floating;
+@property(nonatomic) BOOL hasAppliedFallbackVariant;
+@end
+
+@implementation JiranSidebarBackdrop
+- (instancetype)initWithFrame:(NSRect)frameRect {
+    self = [super initWithFrame:frameRect];
+    if (self) {
+        self.wantsLayer = YES;
+        self.layer.backgroundColor = NSColor.clearColor.CGColor;
+        _jiranBackdropMode = JiranSidebarBackdropModeNone;
+    }
+    return self;
+}
+
+- (BOOL)isOpaque { return NO; }
+- (BOOL)mouseDownCanMoveWindow { return NO; }
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+
+- (void)teardownSplitController {
+    if (self.splitController) {
+        [self.splitController.view removeFromSuperview];
+        self.splitController = nil;
+    }
+    self.sidebarItem = nil;
+    self.splitGlassView = nil;
+}
+
+- (void)teardownFallbackGlass {
+    if (self.fallbackGlassView) {
+        [self.fallbackGlassView removeFromSuperview];
+        self.fallbackGlassView = nil;
+    }
+    self.hasAppliedFallbackVariant = NO;
+}
+
+- (void)applySplitThickness:(CGFloat)thickness {
+    if (!self.sidebarItem || !self.splitController) return;
+    CGFloat clamped = MAX(1.0, MIN(thickness, MAX(1.0, NSWidth(self.bounds) - 1.0)));
+    self.sidebarItem.minimumThickness = clamped;
+    self.sidebarItem.maximumThickness = clamped;
+    if (self.splitController.splitView.subviews.count >= 2) {
+        [self.splitController.splitView setPosition:clamped ofDividerAtIndex:0];
+    }
+    [self layoutSubtreeIfNeeded];
+}
+
+- (BOOL)glassView:(NSView *)glass matchesRect:(NSRect)targetRect floating:(BOOL)floating {
+    if (!glass || glass.hidden || glass.alphaValue <= 0.01) return NO;
+    NSRect actual = [self convertRect:glass.bounds fromView:glass];
+    if (NSWidth(actual) <= 0 || NSHeight(actual) <= 0) return NO;
+    const CGFloat tolerance = 3.0;
+    if (fabs(NSMinX(actual) - NSMinX(targetRect)) > tolerance) return NO;
+    if (fabs(NSMinY(actual) - NSMinY(targetRect)) > tolerance) return NO;
+    if (fabs(NSWidth(actual) - NSWidth(targetRect)) > tolerance) return NO;
+    if (fabs(NSHeight(actual) - NSHeight(targetRect)) > tolerance) return NO;
+    if ([glass isKindOfClass:NSGlassEffectView.class]) {
+        CGFloat actualRadius = ((NSGlassEffectView *)glass).cornerRadius;
+        if (floating && actualRadius <= 0.5) return NO;
+        if (!floating && actualRadius > 1.0) return NO;
+    }
+    return YES;
+}
+
+- (BOOL)trySyncSplitViewWithRect:(NSRect)localRect floating:(BOOL)floating {
+    if (self.splitViewIncompatible || !self.window) return NO;
+    if (NSWidth(self.bounds) < 100.0 || NSHeight(self.bounds) < 100.0) return NO;
+    if ((self.window.styleMask & NSWindowStyleMaskFullSizeContentView) == 0) {
+        self.splitViewIncompatible = YES;
+        return NO;
+    }
+    Class glassClass = NSClassFromString(@"NSGlassEffectView");
+    if (!glassClass) {
+        self.splitViewIncompatible = YES;
+        return NO;
+    }
+
+    if (!self.splitController) {
+        NSSplitViewController *splitVC = [[NSSplitViewController alloc] init];
+        splitVC.splitView.vertical = YES;
+        splitVC.splitView.dividerStyle = NSSplitViewDividerStyleThin;
+        splitVC.view.wantsLayer = YES;
+        splitVC.view.layer.backgroundColor = NSColor.clearColor.CGColor;
+        splitVC.splitView.wantsLayer = YES;
+        splitVC.splitView.layer.backgroundColor = NSColor.clearColor.CGColor;
+
+        NSViewController *sidebarVC = [[NSViewController alloc] init];
+        sidebarVC.view = [[JiranPassthroughView alloc] initWithFrame:NSMakeRect(0, 0, MAX(1.0, NSWidth(localRect)), MAX(1.0, NSHeight(self.bounds)))];
+        NSSplitViewItem *sidebarItem = [NSSplitViewItem sidebarWithViewController:sidebarVC];
+        sidebarItem.canCollapse = NO;
+        sidebarItem.allowsFullHeightLayout = YES;
+        sidebarItem.holdingPriority = NSLayoutPriorityDefaultHigh;
+
+        NSViewController *contentVC = [[NSViewController alloc] init];
+        contentVC.view = [[JiranPassthroughView alloc] initWithFrame:NSMakeRect(0, 0, MAX(1.0, NSWidth(self.bounds) - NSWidth(localRect)), MAX(1.0, NSHeight(self.bounds)))];
+        NSSplitViewItem *contentItem = [NSSplitViewItem splitViewItemWithViewController:contentVC];
+        contentItem.allowsFullHeightLayout = YES;
+        SEL safeAreaSel = NSSelectorFromString(@"setAutomaticallyAdjustsSafeAreaInsets:");
+        if ([contentItem respondsToSelector:safeAreaSel]) {
+            ((void (*)(id, SEL, BOOL))objc_msgSend)(contentItem, safeAreaSel, YES);
+        }
+        contentItem.holdingPriority = NSLayoutPriorityDefaultLow;
+
+        [splitVC addSplitViewItem:sidebarItem];
+        [splitVC addSplitViewItem:contentItem];
+
+        splitVC.view.frame = self.bounds;
+        splitVC.view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        [self addSubview:splitVC.view];
+        self.splitController = splitVC;
+        self.sidebarItem = sidebarItem;
+    } else {
+        self.splitController.view.frame = self.bounds;
+    }
+
+    CGFloat initialThickness = floating
+        ? (NSMaxX(localRect) + NSMinX(localRect))
+        : NSMaxX(localRect);
+    [self applySplitThickness:initialThickness];
+
+    NSView *splitGlass = jiranFindGlassDescendant(self.splitController.view, glassClass);
+    if (!splitGlass) {
+        [self teardownSplitController];
+        self.splitViewIncompatible = YES;
+        return NO;
+    }
+
+    NSRect measured = [self convertRect:splitGlass.bounds fromView:splitGlass];
+    CGFloat widthDelta = NSWidth(localRect) - NSWidth(measured);
+    if (fabs(widthDelta) > 0.5 && fabs(widthDelta) <= 36.0) {
+        [self applySplitThickness:initialThickness + widthDelta];
+        splitGlass = jiranFindGlassDescendant(self.splitController.view, glassClass);
+    }
+
+    if (![self glassView:splitGlass matchesRect:localRect floating:floating]) {
+        [self teardownSplitController];
+        self.splitViewIncompatible = YES;
+        return NO;
+    }
+
+    [self teardownFallbackGlass];
+    self.splitGlassView = splitGlass;
+    _jiranBackdropMode = JiranSidebarBackdropModeSplitView;
+    splitGlass.appearance = nil;
+    splitGlass.needsLayout = YES;
+    [splitGlass layoutSubtreeIfNeeded];
+    [splitGlass setNeedsDisplay:YES];
+    return YES;
+}
+
+- (BOOL)syncFallbackGlassWithRect:(NSRect)localRect cornerRadius:(CGFloat)cornerRadius floating:(BOOL)floating {
+    [self teardownSplitController];
+    CGFloat clampedRadius = MIN(MAX(0.0, cornerRadius), MIN(NSWidth(localRect) * 0.5, NSHeight(localRect) * 0.5));
+    NSInteger variant = floating ? 16 : 17;
+    BOOL createdNow = NO;
+    if (!self.fallbackGlassView) {
+        NSGlassEffectView *glass = [[NSGlassEffectView alloc] initWithFrame:localRect];
+        glass.autoresizingMask = NSViewHeightSizable;
+        glass.style = NSGlassEffectViewStyleRegular;
+        glass.cornerRadius = clampedRadius;
+        // AppKit internal Liquid Glass variants: 16 = floating Sidebar (macOS 26),
+        // 17 = edge-to-edge AbuttedSidebar (macOS 27). Configure before inserting
+        // and leave NSGlassEffectView's private backing layer untouched so AppKit
+        // owns backdrop lensing on cold start.
+        BOOL appliedVariant = jiranApplyGlassVariant(glass, variant);
+        self.hasAppliedFallbackVariant = YES;
+        _jiranBackdropMode = appliedVariant
+            ? JiranSidebarBackdropModeGlassVariant
+            : JiranSidebarBackdropModeGlassPublic;
+        [self addSubview:glass];
+        self.fallbackGlassView = glass;
+        createdNow = YES;
+    }
+
+    NSGlassEffectView *glass = self.fallbackGlassView;
+    glass.frame = localRect;
+    glass.cornerRadius = clampedRadius;
+
+    if (!createdNow && (!self.hasAppliedFallbackVariant || self.floating != floating)) {
+        glass.style = NSGlassEffectViewStyleRegular;
+        BOOL appliedVariant = jiranApplyGlassVariant(glass, variant);
+        self.hasAppliedFallbackVariant = YES;
+        _jiranBackdropMode = appliedVariant
+            ? JiranSidebarBackdropModeGlassVariant
+            : JiranSidebarBackdropModeGlassPublic;
+    }
+    if (createdNow) {
+        glass.appearance = nil;
+        glass.needsLayout = YES;
+        [glass layoutSubtreeIfNeeded];
+    }
+    [glass setNeedsDisplay:YES];
+    return YES;
+}
+
+- (BOOL)jiranSyncSidebar:(NSString *)payload {
+    if (!payload.length) return NO;
+    NSDictionary *data = [NSJSONSerialization JSONObjectWithData:[payload dataUsingEncoding:NSUTF8StringEncoding]
+                                                         options:0 error:nil];
+    if (![data isKindOfClass:NSDictionary.class]) return NO;
+    NSNumber *xNum = data[@"x"];
+    NSNumber *yNum = data[@"y"];
+    NSNumber *wNum = data[@"width"];
+    NSNumber *hNum = data[@"height"];
+    NSNumber *rNum = data[@"radius"];
+    if (![xNum isKindOfClass:NSNumber.class] || ![yNum isKindOfClass:NSNumber.class] ||
+        ![wNum isKindOfClass:NSNumber.class] || ![hNum isKindOfClass:NSNumber.class] ||
+        ![rNum isKindOfClass:NSNumber.class]) {
+        return NO;
+    }
+
+    CGFloat width = wNum.doubleValue;
+    CGFloat height = hNum.doubleValue;
+    CGFloat radius = rNum.doubleValue;
+    if (!isfinite(width) || !isfinite(height) || !isfinite(radius) || width <= 0 || height <= 0 || radius < 0) {
+        return NO;
+    }
+
+    if (self.superview) {
+        self.frame = self.superview.bounds;
+    }
+    NSRect superRect = NSMakeRect(xNum.doubleValue, yNum.doubleValue, width, height);
+    NSRect localRect = self.superview ? [self convertRect:superRect fromView:self.superview] : superRect;
+    BOOL floating = [data[@"floating"] isKindOfClass:NSNumber.class]
+        ? [data[@"floating"] boolValue]
+        : (radius > 0.0);
+
+    if ([self trySyncSplitViewWithRect:localRect floating:floating]) {
+        self.floating = floating;
+        return YES;
+    }
+    BOOL synced = [self syncFallbackGlassWithRect:localRect cornerRadius:radius floating:floating];
+    self.floating = floating;
+    return synced;
+}
+
+- (void)jiranRefreshBackdrop {
+    if (_jiranBackdropMode == JiranSidebarBackdropModeSplitView) {
+        self.splitController.view.appearance = nil;
+        self.splitController.view.needsLayout = YES;
+        [self.splitController.view layoutSubtreeIfNeeded];
+        [self.splitController.view setNeedsDisplay:YES];
+        if (self.splitGlassView) {
+            self.splitGlassView.appearance = nil;
+            self.splitGlassView.needsLayout = YES;
+            [self.splitGlassView layoutSubtreeIfNeeded];
+            [self.splitGlassView setNeedsDisplay:YES];
+        }
+        return;
+    }
+    if (self.fallbackGlassView) {
+        self.fallbackGlassView.style = NSGlassEffectViewStyleRegular;
+        if (_jiranBackdropMode == JiranSidebarBackdropModeGlassVariant) {
+            if (!jiranApplyGlassVariant(self.fallbackGlassView, self.floating ? 16 : 17)) {
+                _jiranBackdropMode = JiranSidebarBackdropModeGlassPublic;
+            }
+        }
+        self.fallbackGlassView.appearance = nil;
+        self.fallbackGlassView.needsLayout = YES;
+        [self.fallbackGlassView layoutSubtreeIfNeeded];
+        [self.fallbackGlassView setNeedsDisplay:YES];
+    }
 }
 @end

@@ -109,22 +109,12 @@ test('native selections keep duplicate labels distinct, update live and route sa
   remove.control.selection = 1;
   remove.action();
   assert.deepEqual(closed, [['apply', { index: 1 }], ['delete', { index: 0 }]]);
-
-  // Vibrancy mode suppresses NSBezelStyleGlass on both action buttons and pickers
-  // and uses Regular controlSize across all controls.
-  controls.length = 0;
-  show({}, {}, { ...request(), liquidGlass: false }, () => {});
-  for (const [i, { control }] of controls.entries()) {
-    assert.equal(control['setBezelStyle:'], i < 3 ? 1 : undefined);
-    assert.equal(control['setControlSize:'], 0);
-    assert.equal(control['setBorderShape:'], undefined);
-  }
 });
 
 test('split filters stay with stationary buttons and retire on a new tab or a moving anchor', async () => {
   const fs = require('node:fs');
   const vm = require('node:vm');
-  const source = fs.readFileSync(require.resolve('../../src/electron/renderer/macosFilter.js'), 'utf8');
+  const source = fs.readFileSync(require.resolve('../../src/electron/renderer/platform/macos/macosFilter.js'), 'utf8');
   const events = {};
   const requests = [];
   let tab = 'tools';
@@ -152,7 +142,7 @@ test('split filters stay with stationary buttons and retire on a new tab or a mo
       finish({ action: 'cancel' });
     }
   };
-  const check = vm.runInNewContext(source.replaceAll('export function', 'function') + '\ninstallMacFilter(bridge, content)', {
+  const { show, check } = vm.runInNewContext(source.replace(/^import .*$/m, '').replaceAll('export function', 'function') + '\ninstallMacFilter(bridge, content, () => {})', {
     bridge, content, Event,
     document: {
       body: { hasAttribute: () => split },
@@ -163,7 +153,7 @@ test('split filters stay with stationary buttons and retire on a new tab or a mo
     matchMedia: () => ({ matches: false }),
     MutationObserver: class { constructor(fn) { events.render = fn; } observe() {} }
   });
-  const open = () => events.click({ target: { closest: () => button }, preventDefault() {} });
+  const open = show;
   const tools = open();
   check(true);
   assert.equal(requests.length, 1);

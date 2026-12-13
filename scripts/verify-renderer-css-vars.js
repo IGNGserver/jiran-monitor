@@ -23,20 +23,7 @@ const LAYER_BASE = {
   [shared[1]]: [shared[0]],
   [desktopBase[2]]: shared
 };
-for (const [platform, materials] of Object.entries({
-  windows: ['mica', 'acrylic'],
-  macos: ['vibrancy', 'liquid-glass']
-})) {
-  const folder = desktop + platform + '/';
-  const base = folder + 'base.css';
-  STYLESHEETS.push(base);
-  LAYER_BASE[base] = desktopBase;
-  for (const material of materials) {
-    const sheet = folder + material + '.css';
-    STYLESHEETS.push(sheet);
-    LAYER_BASE[sheet] = [...desktopBase, base];
-  }
-}
+const { themes } = require('../src/electron/renderer/registry');
 
 // Tokens the runtime sets from JS (themePresets.js / the web theme script) or on
 // :root in a stylesheet we do not scan. Kept explicit so a typo cannot hide.
@@ -56,13 +43,13 @@ function collectDefinitions(css, seed = new Set()) {
   return defined;
 }
 
-function validateStylesheet(relativePath) {
+function validateStylesheet(relativePath, bases = LAYER_BASE[relativePath] || []) {
   const filePath = path.join(ROOT, relativePath);
   if (!fs.existsSync(filePath)) return { relativePath, skipped: true };
   const css = stripComments(fs.readFileSync(filePath, 'utf8'));
 
   let defined = collectDefinitions(css, new Set(RUNTIME_DEFINED));
-  for (const base of LAYER_BASE[relativePath] || []) {
+  for (const base of bases) {
     const basePath = path.join(ROOT, base);
     if (fs.existsSync(basePath)) {
       defined = collectDefinitions(stripComments(fs.readFileSync(basePath, 'utf8')), defined);
@@ -80,7 +67,11 @@ function validateStylesheet(relativePath) {
 }
 
 function verifyRendererCssVars() {
-  const results = STYLESHEETS.map(validateStylesheet);
+  const results = STYLESHEETS.map(file => validateStylesheet(file));
+  for (const { styles } of themes) {
+    const sheets = styles.map(file => desktop + file);
+    for (const sheet of sheets) results.push(validateStylesheet(sheet, [...desktopBase, ...sheets]));
+  }
   const failures = results.filter((result) => result.missing && result.missing.length > 0);
   if (failures.length > 0) {
     throw new Error(failures

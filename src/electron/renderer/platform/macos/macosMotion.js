@@ -1,11 +1,9 @@
-// Native-paced macOS transitions for DOM segmented controls (Sequoia Vibrancy
-// and Liquid Glass scroll/fallback states). Sidebar selection and split-view
-// page switches happen instantaneously on macOS (matching NSOutlineView /
-// SwiftUI List), and native Liquid Glass controls delegate their own lensing
-// to AppKit / SwiftUI.
+// Native-paced macOS transitions for DOM segmented controls (Liquid Glass
+// scroll and fallback states). Sidebar selection and split-view page switches
+// happen instantaneously on macOS (matching NSOutlineView / SwiftUI List), and
+// native Liquid Glass controls delegate their own lensing to AppKit / SwiftUI.
 
 const SPRING_EASING = 'linear(0, 0.36 14%, 0.78 34%, 0.96 58%, 1.01 78%, 1 100%)';
-const SEQUOIA_EASING = 'cubic-bezier(0.2, 0.8, 0.25, 1)';
 
 function fallbackMotionEnabled() {
   const pref = document.documentElement.dataset.motion || 'system';
@@ -14,13 +12,10 @@ function fallbackMotionEnabled() {
   return !matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-function installSegmentedSpring(content, { vibrancy = false } = {}) {
-  const periodTabs = vibrancy ? document.getElementById('periodTabs') : null;
+function installSegmentedSpring(content) {
   const lastByGroup = new Map();
   let lastRect = null;
   let lastGroupName = '';
-  const duration = vibrancy ? 140 : 220;
-  const easing = vibrancy ? SEQUOIA_EASING : SPRING_EASING;
 
   function resetPress() {
     if (!document.body.hasAttribute('data-macos27-style')) return;
@@ -44,10 +39,8 @@ function installSegmentedSpring(content, { vibrancy = false } = {}) {
 
   content.addEventListener('pointerdown', capturePointerDown, true);
   content.addEventListener('pointercancel', resetPress, true);
-  periodTabs?.addEventListener('pointerdown', capturePointerDown, true);
 
   function findGroup(name) {
-    if (periodTabs && periodTabs.getAttribute('name') === name) return periodTabs;
     return content.querySelector(`fluent-radio-group[name="${CSS.escape(name)}"]`);
   }
 
@@ -69,10 +62,9 @@ function installSegmentedSpring(content, { vibrancy = false } = {}) {
     next.animate([
       { transform: `translateX(${dx}px) scaleX(${sx})` },
       { transform: 'translateX(0) scaleX(1)' }
-    ], { pseudoElement: '::before', duration, easing });
+    ], { pseudoElement: '::before', duration: 220, easing: SPRING_EASING });
   });
   observer.observe(content, { subtree: true, childList: true, attributeFilter: ['class', 'value'] });
-  if (periodTabs) observer.observe(periodTabs, { subtree: true, childList: true, attributeFilter: ['class', 'value'] });
 }
 
 // The shared chart tooltip lives on body, outside the scrolling page.
@@ -103,9 +95,7 @@ function installChartTipDismissal(content) {
 export function installMacMotion() {
   const content = document.getElementById('content');
   if (!content) return;
-  const vibrancy = document.body.dataset.windowSurface === 'vibrancy';
-  installSegmentedSpring(content, { vibrancy });
-  if (vibrancy) return;
+  installSegmentedSpring(content);
   const dismissChartTip = installChartTipDismissal(content);
   const system = matchMedia('(prefers-reduced-motion: reduce)');
   const contrast = matchMedia('(prefers-contrast: more), (forced-colors: active)');

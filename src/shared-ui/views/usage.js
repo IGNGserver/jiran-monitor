@@ -195,7 +195,7 @@ export function renderUsageSessions(period) {
   const sessionData = sessionRows(sourcePeriod, useRemote ? { limit: Math.max(200, remote.rows?.length || 0) } : {});
   const selected = appState().prefs.selectedSessionId;
   const detail = selected ? renderSessionDetail(sessionData, selected, sourcePeriod) : '';
-  if (detail && !appState().micaWorkspace) return detail;
+  if (detail && appState().presentation?.details !== 'dialog') return detail;
   const query = String(appState().prefs.sessionQuery || '').trim().toLocaleLowerCase();
   const sort = appState().prefs.sessionSort || 'recent-desc';
   const rows = (remote.stale ? [] : sessionData.rows).filter((row) => useRemote || !query || `${row.key} ${row.name} ${row.sub} ${row.client}`.toLocaleLowerCase().includes(query)).map((row) => ({

@@ -6,7 +6,7 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-const source = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/macosMotion.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/platform/macos/macosMotion.js'), 'utf8');
 
 function workspace() {
   const events = {};

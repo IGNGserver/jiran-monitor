@@ -1,3 +1,6 @@
+import { prepareTheme, windowLifetime } from './lifecycle.js';
+import { configurePresentation } from '../../shared-ui/core/presentation.js';
+
 // Desktop client boot module.
 //
 // Installs the IPC transport, points the client-icon resolver at the packaged
@@ -18,7 +21,72 @@ if (!bridge) {
 // Icons ship with the shared UI assets. A relative path keeps `file://`
 // resolution working from both the dev checkout and an asar-packed build.
 configureIconBase('../../shared-ui/icons/clients');
-const transport = configureTransport(createIpcTransport(bridge));
+
+const urlParams = new URLSearchParams(location.search);
+const enteringSurfaceTransition = urlParams.get('surfaceTransition') === '1';
+const restoreScrollTop = Math.max(0, Math.round(Number(urlParams.get('scrollTop')) || 0));
+
+function prefersReducedMotion() {
+  const pref = document.documentElement.dataset.motion || 'system';
+  if (pref === 'reduce') return true;
+  if (pref === 'full') return false;
+  return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function nextAnimationFrame() {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
+
+function applyRestoredScrollTop() {
+  if (restoreScrollTop <= 0) return;
+  const main = document.querySelector('.main');
+  if (main) main.scrollTop = restoreScrollTop;
+}
+
+let resolveAfterRender;
+const afterRenderGate = new Promise((resolve) => { resolveAfterRender = resolve; });
+let leaveSafetyTimer = null;
+
+function cancelSurfaceTransition() {
+  if (leaveSafetyTimer !== null) {
+    clearTimeout(leaveSafetyTimer);
+    leaveSafetyTimer = null;
+  }
+  delete document.documentElement.dataset.surfaceTransition;
+  document.getElementById('app')?.removeAttribute('data-theme-transitioning');
+}
+
+async function prepareSurfaceTransition(state) {
+  if (leaveSafetyTimer !== null) clearTimeout(leaveSafetyTimer);
+  document.documentElement.dataset.surfaceTransition = 'leaving';
+  document.getElementById('app')?.setAttribute('data-theme-transitioning', '');
+  const notify = Promise.resolve(bridge.prepareSurfaceTransition?.(state)).catch(() => {});
+  const leaveDelay = prefersReducedMotion() ? Promise.resolve() : sleep(150);
+  leaveSafetyTimer = setTimeout(() => {
+    leaveSafetyTimer = null;
+    cancelSurfaceTransition();
+    bridge.cancelSurfaceTransition?.();
+  }, 3000);
+  await Promise.all([notify, leaveDelay]);
+}
+
+async function awaitThemeReady() {
+  await Promise.race([afterRenderGate, sleep(600)]);
+  applyRestoredScrollTop();
+  await nextAnimationFrame();
+  applyRestoredScrollTop();
+  await nextAnimationFrame();
+}
+
+const transport = configureTransport(createIpcTransport(bridge, {
+  prepareSurfaceTransition,
+  cancelSurfaceTransition,
+  awaitThemeReady
+}));
 
 // The renderer shell owns a real client-area title bar on every desktop OS.
 // Mark the platform before the shared stylesheet and app module render so the
@@ -30,93 +98,16 @@ function applyPlatformClass(platform) {
   document.body.classList.add(`is-${normalized}`);
 }
 
-function loadStyle(file) {
+function loadStyle(file, track) {
   return new Promise((resolve, reject) => {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
     link.href = file;
     link.onload = resolve;
     link.onerror = () => reject(new Error('Cannot load ' + file));
+    track(link);
     document.head.append(link);
   });
-}
-
-function designFor(platform, surface) {
-  if (platform === 'win32' && ['acrylic', 'mica'].includes(surface)) return 'windows';
-  if (platform === 'darwin' && ['vibrancy', 'liquid-glass'].includes(surface)) return 'macos';
-  return 'fluent';
-}
-
-function observeLiquidGlassSidebar(installGlassToolbar) {
-  const body = document.body;
-  const sidebar = document.getElementById('navigationPane');
-  const compact = window.matchMedia('(max-width: 860px)');
-  const opaque = window.matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)');
-  const refresh = document.getElementById('refreshBtn');
-  function controlsAvailable() {
-    if (refresh.closest('[inert]')) return false;
-    // AppKit sits above the document. Keep it out of the way until the
-    // compact sidebar has actually finished sliding off the reading pane.
-    if (compact.matches && getComputedStyle(sidebar).visibility === 'visible') return false;
-    // A closing dialog remains painted during its exit transition.
-    return Array.from(document.querySelectorAll('[aria-modal="true"]'))
-      .every(dialog => dialog.matches('#rangePopover[data-native-pending]') ||
-        dialog.closest('[hidden], .hidden, [aria-hidden="true"]'));
-  }
-  const reportToolbar = installGlassToolbar(bridge, () => !opaque.matches && controlsAvailable(), transport.prefs);
-
-  let lastLayout;
-  let revision = 0;
-
-  function reportLayout(force = false) {
-    if (body.dataset.windowSurface !== 'liquid-glass') return;
-    let bounds = null;
-    if (!compact.matches && !opaque.matches && !body.hasAttribute('data-macos27-style')) {
-      const { x, y, width, height } = sidebar.getBoundingClientRect();
-      const radius = Number.parseFloat(getComputedStyle(sidebar).borderTopLeftRadius);
-      bounds = { x, y, width, height, radius };
-    } else {
-      body.removeAttribute('data-native-glass-sidebar');
-    }
-
-    reportToolbar(force === true);
-    const layout = JSON.stringify([bounds, document.documentElement.lang]);
-    // With solid navigation, a focus refresh only needs to remeasure controls.
-    // Sending null again would tear down the toolbar that just regained focus.
-    if (layout === lastLayout && (!bounds || force !== true)) return;
-    const request = ++revision;
-    lastLayout = layout;
-    bridge.setLiquidGlassSidebar(bounds).then((attached) => {
-      if (request !== revision) return;
-      body.toggleAttribute('data-native-glass-sidebar', Boolean(attached?.sidebar));
-      // The split layout keeps its independent AppKit controls throughout.
-      if (!bounds && !body.hasAttribute('data-macos27-style')) reportToolbar(true);
-    }).catch(() => {
-      if (request !== revision) return;
-      body.removeAttribute('data-native-glass-sidebar');
-    });
-  }
-
-  const observer = new MutationObserver(reportLayout);
-  observer.observe(sidebar, { attributes: true, attributeFilter: ['aria-modal'] });
-  for (const type of ['transitionend', 'transitioncancel']) {
-    sidebar.addEventListener(type, event => {
-      if (event.target === sidebar && event.propertyName === 'visibility') reportLayout();
-    });
-  }
-  observer.observe(body, { childList: true });
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
-  for (const id of ['rangePopover', 'settingsDrawer', 'app']) {
-    observer.observe(document.getElementById(id), { attributes: true, attributeFilter: ['aria-hidden', 'inert', 'data-native-pending'] });
-  }
-  observer.observe(document.getElementById('content'), { childList: true });
-  new ResizeObserver(reportLayout).observe(sidebar);
-  document.addEventListener('visibilitychange', () => reportLayout());
-  window.addEventListener('resize', () => reportLayout());
-  window.addEventListener('focus', () => reportLayout(true));
-  compact.addEventListener('change', () => reportLayout());
-  opaque.addEventListener('change', () => reportLayout());
-  return reportLayout;
 }
 
 function applyMacColors(style, palette) {
@@ -147,9 +138,6 @@ function applySystemAppearance(appearance) {
     if (Number.isFinite(appearance.nativeZoom) && appearance.nativeZoom > 0) {
       document.body.style.setProperty('--mac-applied-zoom', String(appearance.nativeZoom));
     }
-    if (/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(appearance.sidebarBlue)) {
-      document.body.style.setProperty('--mac-blue', appearance.sidebarBlue);
-    } else document.body.style.removeProperty('--mac-blue');
   }
   const palette = appearance.accentPalette;
   if (palette && typeof palette === 'object') {
@@ -163,8 +151,17 @@ function applySystemAppearance(appearance) {
 
 // A material change creates a fresh BrowserWindow. Keep the retiring window's
 // controls and styles intact until the replacement has finished its first paint.
-const urlParams = new URLSearchParams(location.search);
 applyPlatformClass(urlParams.get('platform'));
+const initialTheme = urlParams.get('resolvedTheme');
+if (initialTheme === 'light' || initialTheme === 'dark') {
+  document.documentElement.dataset.theme = initialTheme;
+}
+const initialSurface = urlParams.get('windowSurface');
+if (initialSurface && initialSurface !== 'regular') {
+  for (const node of [document.body, document.documentElement]) {
+    node.setAttribute('data-window-material', '');
+  }
+}
 const initialMacosGen = urlParams.get('macosGen');
 if (initialMacosGen) {
   document.body.dataset.macosGen = document.documentElement.dataset.macosGen = initialMacosGen;
@@ -183,66 +180,86 @@ try {
 }
 const platform = info?.platform || urlParams.get('platform');
 const surface = info?.effectiveWindowSurface || urlParams.get('windowSurface');
+const resolvedTheme = info?.resolvedTheme || initialTheme;
+if (resolvedTheme === 'light' || resolvedTheme === 'dark') {
+  document.documentElement.dataset.theme = resolvedTheme;
+}
 const macosGen = info?.macosGen || initialMacosGen || '';
 applyPlatformClass(platform);
 if (macosGen) {
   document.body.dataset.macosGen = document.documentElement.dataset.macosGen = macosGen;
 }
-let design = designFor(platform, surface);
-if (design !== 'fluent') {
-  try {
-    await Promise.all([loadStyle(design + '/base.css'), loadStyle(design + '/' + surface + '.css')]);
-  } catch (error) {
-    console.warn(error);
-    design = 'fluent';
+const lifetime = windowLifetime();
+lifetime.own(() => {
+  if (leaveSafetyTimer !== null) {
+    clearTimeout(leaveSafetyTimer);
+    leaveSafetyTimer = null;
   }
+});
+if (enteringSurfaceTransition) {
+  let revealed = false;
+  let revealCleanupTimer = null;
+  let revealFallbackTimer = null;
+  const finishReveal = () => {
+    if (revealCleanupTimer !== null) {
+      clearTimeout(revealCleanupTimer);
+      revealCleanupTimer = null;
+    }
+    delete document.documentElement.dataset.surfaceTransition;
+    document.getElementById('app')?.removeAttribute('data-theme-transitioning');
+  };
+  const revealCurtain = () => {
+    if (revealed) return;
+    revealed = true;
+    if (revealFallbackTimer !== null) {
+      clearTimeout(revealFallbackTimer);
+      revealFallbackTimer = null;
+    }
+    applyRestoredScrollTop();
+    if (prefersReducedMotion()) {
+      finishReveal();
+      return;
+    }
+    document.documentElement.dataset.surfaceTransition = 'revealing';
+    revealCleanupTimer = setTimeout(finishReveal, 260);
+  };
+  lifetime.own(bridge.onSurfaceReveal?.(revealCurtain));
+  revealFallbackTimer = setTimeout(revealCurtain, 2800);
+  lifetime.own(() => {
+    if (revealFallbackTimer !== null) clearTimeout(revealFallbackTimer);
+    if (revealCleanupTimer !== null) clearTimeout(revealCleanupTimer);
+  });
 }
-document.body.dataset.design = design;
-document.body.dataset.windowSurface = document.documentElement.dataset.windowSurface =
-  design === 'fluent' ? 'regular' : surface;
-
-if (design === 'fluent') stopAppearance?.();
-else applySystemAppearance(latestAppearance ?? info?.systemAppearance);
-if (design === 'windows' && surface === 'mica') {
-  const { installMicaWorkspace } = await import('./windows/mica.js');
-  installMicaWorkspace(bridge);
+window.addEventListener('pagehide', event => {
+  if (!event.persisted) lifetime.dispose();
+});
+const { theme, entry, dispose } = await prepareTheme(platform, surface, loadStyle);
+lifetime.own(dispose);
+document.body.dataset.design = theme.design;
+for (const node of [document.body, document.documentElement]) {
+  node.dataset.windowSurface = theme.id;
+  node.toggleAttribute('data-window-material', theme.design !== 'fluent');
 }
-if (design === 'windows' && surface === 'acrylic') {
-  const [{ installAcrylicMotion }, { installRangeCalendar }] = await Promise.all([
-    import('./windows/acrylic.js'),
-    import('./rangeCalendar.js')
-  ]);
-  installAcrylicMotion({ installRangeCalendar });
+if (theme.design === 'fluent') stopAppearance?.();
+else {
+  lifetime.own(stopAppearance);
+  applySystemAppearance(latestAppearance ?? info?.systemAppearance);
 }
-let reportGlassLayout;
-if (design === 'macos') {
-  const { installGlassToolbar, installMacWorkspace, installMacSidebarFooter } = await import('./macosToolbar.js');
-  const { installMacPanels } = await import('./macosPanels.js');
-  const { installMacPopups } = await import('./macosPopups.js');
-  const { installMacMotion } = await import('./macosMotion.js');
-  // On macOS 26+, AppKit unconditionally renders NSPopover/NSMenu in Liquid
-  // Glass at the OS level, so Vibrancy routes directly to classic Sequoia DOM
-  // overlays there while keeping native AppKit popovers/menus on macOS <= 15.
-  const nativeOverlays = surface === 'liquid-glass' || (surface === 'vibrancy' && !macosGen);
-  if (surface === 'liquid-glass') {
-    const syncStyle = enabled => document.body.toggleAttribute('data-macos27-style', enabled);
-    syncStyle(info?.macos27Style ?? (urlParams.get('macos27Style') === 'true'));
-    bridge.onSettingsPush?.(settings => syncStyle(settings.macos27Style === true));
-  }
-  installMacWorkspace();
-  installMacSidebarFooter();
-  installMacPanels(bridge, { nativeOverlays });
-  if (nativeOverlays) installMacPopups(bridge);
-  // Keep Frosted Glass (Vibrancy) strictly isolated from Liquid Glass native chrome.
-  if (surface === 'liquid-glass') {
-    reportGlassLayout = observeLiquidGlassSidebar(installGlassToolbar);
-    reportGlassLayout();
-    bridge.onSettingsPush?.(() => reportGlassLayout());
-  }
-  installMacMotion();
+configurePresentation(entry.presentation);
+lifetime.own(() => configurePresentation());
+const afterRender = entry.mount({ bridge, transport, info, macosGen, own: lifetime.own });
+// Let native window materials (e.g. macOS Liquid Glass sidebar) attach before
+// cold-start reveal so the first on-screen frame never composites gray chrome.
+if (afterRender?.ready) {
+  try { await afterRender.ready; } catch { /* CSS fallback stays operable */ }
 }
-
+void document.body.offsetHeight;
 await import('../../shared-ui/app.js');
-if (reportGlassLayout) {
-  requestAnimationFrame(() => reportGlassLayout(true));
+bridge.signalChromeReady?.();
+if (typeof afterRender === 'function') {
+  requestAnimationFrame(() => {
+    Promise.resolve(afterRender()).catch(() => {}).finally(resolveAfterRender);
+  });
+} else {
+  resolveAfterRender();
 }

@@ -18,7 +18,7 @@
 
 let fallbackRequestId = 0;
 
-function createIpcTransport(bridge) {
+function createIpcTransport(bridge, hooks = {}) {
   if (!bridge || typeof bridge.request !== 'function') {
     throw new Error('createIpcTransport requires the preload bridge');
   }
@@ -249,6 +249,14 @@ function createIpcTransport(bridge) {
       onOpenSettings: (callback) => bridge.onOpenSettings?.(callback) || (() => {}),
       onOpenView: (callback) => bridge.onOpenView?.(callback) || (() => {}),
       signalContentReady: () => bridge.signalContentReady?.(),
+      awaitThemeReady: typeof hooks?.awaitThemeReady === 'function' ? () => hooks.awaitThemeReady() : undefined,
+      prepareSurfaceTransition: (state) => (typeof hooks?.prepareSurfaceTransition === 'function'
+        ? hooks.prepareSurfaceTransition(state)
+        : bridge.prepareSurfaceTransition?.(state)),
+      cancelSurfaceTransition: () => {
+        hooks?.cancelSurfaceTransition?.();
+        bridge.cancelSurfaceTransition?.();
+      },
       setViewState: (patch) => bridge.setViewState?.(patch)
     }
   };

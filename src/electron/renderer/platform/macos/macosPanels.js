@@ -1,8 +1,9 @@
+import { dispatchAction } from '../../../../shared-ui/core/presentation.js';
 // Place both panels using the actual toolbar slot, including when AppKit
 // draws that slot above WebContents. Coordinates stay in renderer CSS pixels.
-import { toDatetimeLocalValue } from '../../shared-ui/core/format.js';
+import { toDatetimeLocalValue } from '../../../../shared-ui/core/format.js';
 import { anchorMoved, installMacFilter } from './macosFilter.js';
-import { installRangeCalendar } from './rangeCalendar.js';
+import { installRangeCalendar } from '../../rangeCalendar.js';
 
 function place(panel, anchor) {
   const rect = anchor.getBoundingClientRect();
@@ -20,7 +21,7 @@ function place(panel, anchor) {
   panel.style.transformOrigin = origin + 'px ' + (above ? 'bottom' : 'top');
 }
 
-export function installMacPanels(bridge, { nativeOverlays = true } = {}) {
+export function installMacPanels(bridge, { nativeOverlays = true, own } = {}) {
   const range = document.getElementById('rangePopover');
   const card = range.querySelector('.popover-card');
   const progress = document.createElement('div');
@@ -30,7 +31,7 @@ export function installMacPanels(bridge, { nativeOverlays = true } = {}) {
   card.append(progress);
   const calendarButton = document.getElementById('customRangeBtn');
   const content = document.getElementById('content');
-  const dismissFilter = nativeOverlays ? installMacFilter(bridge, content) : null;
+  const filter = nativeOverlays ? installMacFilter(bridge, content, own) : null;
   const filterButton = () => content.querySelector('[data-analysis-toggle]');
   const updateCalendar = installRangeCalendar(range);
   let openFilter;
@@ -83,7 +84,7 @@ export function installMacPanels(bridge, { nativeOverlays = true } = {}) {
     if (result?.action === 'apply') {
       from.value = toDatetimeLocalValue(new Date(result.from));
       to.value = toDatetimeLocalValue(new Date(result.to));
-      range.querySelector('#rangeApply').click();
+      dispatchAction('applyRange');
       // Keep long scans cancellable without reopening the date editor.
       setTimeout(() => {
         if (current !== revision || !range.hasAttribute('data-native-pending')) return;
@@ -93,7 +94,7 @@ export function installMacPanels(bridge, { nativeOverlays = true } = {}) {
         range.querySelector('#rangeClose').focus({ preventScroll: true });
       }, 400);
     } else if (result) {
-      range.querySelector(result.action === 'clear' ? '#rangeClear' : '#rangeClose').click();
+      dispatchAction(result.action === 'clear' ? 'clearRange' : 'openRange', false);
     } else {
       resumeCalendar();
     }
@@ -106,27 +107,29 @@ export function installMacPanels(bridge, { nativeOverlays = true } = {}) {
     from.focus({ preventScroll: true });
   }
   const error = range.querySelector('#rangeError');
-  new MutationObserver(() => {
+  const errorObserver = new MutationObserver(() => {
     if (!error.classList.contains('hidden') && range.matches('[data-native-pending], [data-native-loading]')) resumeCalendar();
-  }).observe(error, { attributes: true, attributeFilter: ['class'] });
-  new MutationObserver(showRange).observe(range, { attributes: true, attributeFilter: ['aria-hidden'] });
+  });
+  errorObserver.observe(error, { attributes: true, attributeFilter: ['class'] });
+  const rangeObserver = new MutationObserver(showRange);
+  rangeObserver.observe(range, { attributes: true, attributeFilter: ['aria-hidden'] });
 
   // NSPopover is anchored in window coordinates. Keep both editors open
   // across reading scrolls only when their toolbar stays in place.
   const main = document.querySelector('.main');
   function dismissEditors() {
-    dismissFilter?.();
-    if (presenting) range.querySelector('#rangeClose').click();
+    filter?.check();
+    if (presenting) dispatchAction('openRange', false);
   }
   function checkAnchors() {
     if (!document.body.hasAttribute('data-macos27-style')) return;
-    dismissFilter?.(true);
-    if (presenting && anchorMoved(calendarButton, rangeAnchor)) range.querySelector('#rangeClose').click();
+    filter?.check(true);
+    if (presenting && anchorMoved(calendarButton, rangeAnchor)) dispatchAction('openRange', false);
   }
   main.addEventListener('scroll', () => {
     if (document.body.hasAttribute('data-macos27-style')) checkAnchors();
     else if (!main.closest('.mac-workspace')) dismissEditors();
-    else dismissFilter?.(true);
+    else filter?.check(true);
   }, { passive: true });
   window.addEventListener('resize', checkAnchors);
   content.addEventListener('workspace-rendered', () => {
@@ -158,4 +161,12 @@ export function installMacPanels(bridge, { nativeOverlays = true } = {}) {
   }, true);
   window.addEventListener('resize', layout);
   document.addEventListener('scroll', layout, { capture: true, passive: true });
+  own(() => {
+    revision++;
+    if (presenting) bridge.showRange(null).catch(() => {});
+    sizes.disconnect();
+    errorObserver.disconnect();
+    rangeObserver.disconnect();
+  });
+  return filter?.show;
 }

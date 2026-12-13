@@ -15,6 +15,8 @@ const { renderLimits } = require('../../src/shared-ui/views/limits.js');
 const { renderDevices } = require('../../src/shared-ui/views/devices.js');
 const { renderAccounts } = require('../../src/shared-ui/views/accounts.js');
 
+const { presentation: liquidGlass } = require('../../src/electron/renderer/themes/macos-liquid-glass/index');
+const { presentation: mica } = require('../../src/electron/renderer/themes/windows-mica/index');
 const REPO_ROOT = path.join(__dirname, '..', '..');
 
 const escapeHtml = (value) => String(value ?? '')
@@ -247,7 +249,7 @@ test('usage captions use localized counters and distinguish one item in English'
 test('Mac model shortcuts reflect the top three positive totals independent of text search and sort', () => {
   const { state, period } = setupContext();
   assert.doesNotMatch(renderModelWorkspace(period), /data-model-suggestion/);
-  state.anchoredFilters = true;
+  state.presentation = liquidGlass;
   state.prefs.modelQuery = 'gpt-5';
   state.prefs.modelSort = 'name-asc';
   const html = renderModelWorkspace(period);
@@ -339,7 +341,7 @@ test('overview hides idle filter bar, places activeDaysWindow in sparkline heade
 
 test('on Mac and Windows Mica the Usage and Trends filter buttons toggle the same persistent popover through their native invoker', () => {
   const { state, period } = setupContext();
-  state.anchoredFilters = true;
+  state.presentation = liquidGlass;
   for (const view of ['usage', 'trends']) {
     state.prefs.view = view;
     assert.match(renderAnalysisFilterTrigger(), /<button[^>]*popovertarget="analysis-filter-panel"/);
@@ -348,8 +350,7 @@ test('on Mac and Windows Mica the Usage and Trends filter buttons toggle the sam
   state.prefs.view = 'overview';
   assert.equal(renderAnalysisScopeBar({ hideWhenIdle: true, showTrigger: false }), '');
 
-  state.anchoredFilters = false;
-  state.micaWorkspace = true;
+  state.presentation = mica;
   for (const view of ['usage', 'trends']) {
     state.prefs.view = view;
     assert.match(renderAnalysisFilterTrigger(), /<button[^>]*popovertarget="analysis-filter-panel"/);
@@ -514,7 +515,7 @@ test('Mica shows only the reset time of the displayed quota window while current
   stats.limits.providers = [provider];
   provider.windows.push({ kind: 'weekly', remainingPercent: 70, resetsAt: '2026-12-10T12:00:00Z' });
   assert.doesNotMatch(renderHome(), /limits\.reset/);
-  state.micaWorkspace = true;
+  state.presentation = mica;
   assert.match(renderHome(), /limits\.reset/);
   provider.stale = true;
   assert.doesNotMatch(renderHome(), /limits\.reset/);
@@ -535,7 +536,7 @@ test('Mica shows daily activity with gaps, isolated readings and measured zero',
   const original = renderHome();
   assert.match(original, /class="chart-bar"/);
   assert.doesNotMatch(original, /class="activity-line"/);
-  state.micaWorkspace = true;
+  state.presentation = mica;
   const html = renderHome().split('</svg>').find(fragment => fragment.includes('class="activity-line"'));
   assert.equal((html.match(/class="activity-line"/g) || []).length, 3);
   assert.equal((html.match(/class="activity-day isolated"/g) || []).length, 2);
@@ -548,11 +549,11 @@ test('Mica detail panes preserve the model or session list and its existing back
   state.prefs.selectedModelId = 'claude-sonnet';
   state.prefs.selectedSessionId = 'dev1:claude:s1';
   for (const [kind, render] of [['model', renderModelWorkspace], ['session', renderUsageSessions]]) {
-    state.micaWorkspace = false;
+    state.presentation = {};
     const original = render(period);
     assert.doesNotMatch(original, /<dialog/);
     assert.ok(original.includes('data-close-' + kind));
-    state.micaWorkspace = true;
+    state.presentation = mica;
     const withPane = render(period);
     const [list, pane] = withPane.split('<dialog class="usage-detail-pane"');
     assert.ok(list.includes('data-select-' + kind));

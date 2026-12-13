@@ -74,6 +74,7 @@ function loadRender({
     renderDesktopSyncStatus() {},
     escapeHtml: (value) => String(value ?? ''),
     tr: (key) => key,
+    renderPage: require('../../src/shared-ui/core/presentation').renderPage, activePeriod() {}, viewStats() {},
     renderHome: () => String(context.state.stats.value),
     renderDevices,
     loadingHtml,

@@ -3,7 +3,7 @@
 // Electron exposes the native NSView handle on macOS, but not AppKit's
 // NSGlassEffectView. Use the Objective-C runtime through the already bundled
 // koffi dependency. The bridge is deliberately lazy and best-effort: older
-// macOS versions simply fall back to Electron's documented vibrancy material.
+// macOS versions simply fall back to the Classic desktop theme.
 
 const modeApi = require('./macosGlassMode');
 
@@ -131,7 +131,6 @@ function createMacosGlassApi(koffi) {
   const selInstancesRespondToSelector = selector('instancesRespondToSelector:');
   const selRelease = selector('release');
   const selInit = selector('init');
-  const selVibrantView = selector('vibrantView');
   const selSubviews = selector('subviews');
   const selCount = selector('count');
   const selObjectAtIndex = selector('objectAtIndex:');
@@ -139,6 +138,10 @@ function createMacosGlassApi(koffi) {
   const selIsHidden = selector('isHidden');
   const selSetHidden = selector('setHidden:');
   const selSetNeedsDisplay = selector('setNeedsDisplay:');
+  const selSetNeedsLayout = selector('setNeedsLayout:');
+  const selLayoutSubtreeIfNeeded = selector('layoutSubtreeIfNeeded');
+  const selInvalidateShadow = selector('invalidateShadow');
+  const selSetAppearance = selector('setAppearance:');
   const selSetWantsLayer = selector('setWantsLayer:');
   const selLayer = selector('layer');
   const selSetMasksToBounds = selector('setMasksToBounds:');
@@ -160,7 +163,6 @@ function createMacosGlassApi(koffi) {
   const toolbarControls = new Map();
   const minimizeStates = new Map();
   const liquidGlassClass = objcGetClass('NSGlassEffectView');
-  const nsVisualEffectClass = objcGetClass('NSVisualEffectView');
   const nsViewClass = objcGetClass('NSView');
   const nsColorClass = objcGetClass('NSColor');
   const nsStringClass = objcGetClass('NSString');
@@ -172,6 +174,16 @@ function createMacosGlassApi(koffi) {
   const NS_VIEW_HEIGHT_SIZABLE = 1n << 4n;
   // AppKit NSGlassEffectViewStyleRegular = 0 (1 is the thinner Clear style).
   const NS_GLASS_EFFECT_STYLE_REGULAR = 0;
+  // Internal AppKit Liquid Glass sidebar material variants:
+  // 16 = floating Sidebar (macOS 26), 17 = edge-to-edge AbuttedSidebar (macOS 27).
+  const NS_GLASS_VARIANT_SIDEBAR = 16;
+  const NS_GLASS_VARIANT_ABUTTED_SIDEBAR = 17;
+  const SIDEBAR_VARIANT_SELECTORS = ['set_variant:', '_setVariant:', 'setVariant:'];
+  const BACKDROP_MODE_BY_CODE = Object.freeze({
+    1: 'split-view',
+    2: 'sidebar-variant',
+    3: 'regular-fallback'
+  });
   const DEFAULT_WINDOW_CORNER_RADIUS = 16;
 
   function responds(object, sel) {
@@ -208,7 +220,8 @@ function createMacosGlassApi(koffi) {
     if (!keepToolbar) {
       for (const slot of toolbarSlots) removeToolbarControl(key, slot);
     }
-    const glassView = glassViews.get(key);
+    const entry = glassViews.get(key);
+    const glassView = entry?.view;
     if (!glassView) return false;
     glassViews.delete(key);
     forgetSuppressedView(key, glassView);
@@ -221,7 +234,7 @@ function createMacosGlassApi(koffi) {
     return true;
   }
 
-  function ensureWindowTransparentBacking(nativeWindow) {
+  function ensureWindowTransparentBacking(nativeWindow, contentView = 0) {
     if (responds(nativeWindow, selSetOpaque)) {
       sendVoidBool(nativeWindow, selSetOpaque, false);
     }
@@ -229,9 +242,50 @@ function createMacosGlassApi(koffi) {
     if (clearColor && responds(nativeWindow, selSetBackgroundColor)) {
       sendVoidPtr(nativeWindow, selSetBackgroundColor, clearColor);
     }
+    const targetContent = contentView || sendPtr(nativeWindow, selContentView);
+    const contentLayer = targetContent && responds(targetContent, selLayer) ? sendPtr(targetContent, selLayer) : 0;
+    const clearCgColor = clearColor && responds(clearColor, selCGColor) ? sendPtr(clearColor, selCGColor) : 0;
+    if (contentLayer && clearCgColor && responds(contentLayer, selSetBackgroundColor)) {
+      sendVoidPtr(contentLayer, selSetBackgroundColor, clearCgColor);
+    }
   }
 
-  function applyGlass(nativeView, { sidebar, zoomFactor = 1 } = {}) {
+  function syncGlassViewHierarchy(nativeWindow, contentView, glassView, { invalidateShadow = false } = {}) {
+    if (responds(glassView, selSetAppearance)) {
+      // Inherit the live window/application effectiveAppearance instead of
+      // holding onto a stale startup appearance snapshot.
+      sendVoidPtr(glassView, selSetAppearance, 0);
+    }
+    if (responds(glassView, selSetNeedsLayout)) {
+      sendVoidBool(glassView, selSetNeedsLayout, true);
+    }
+    if (responds(glassView, selLayoutSubtreeIfNeeded)) {
+      sendVoid(glassView, selLayoutSubtreeIfNeeded);
+    }
+    if (contentView && responds(contentView, selSetNeedsLayout)) {
+      sendVoidBool(contentView, selSetNeedsLayout, true);
+    }
+    if (responds(glassView, selSetNeedsDisplay)) {
+      sendVoidBool(glassView, selSetNeedsDisplay, true);
+    }
+    if (invalidateShadow && responds(nativeWindow, selInvalidateShadow)) {
+      sendVoid(nativeWindow, selInvalidateShadow);
+    }
+  }
+
+  function applyDirectSidebarVariant(glassView, floating) {
+    const variant = floating ? NS_GLASS_VARIANT_SIDEBAR : NS_GLASS_VARIANT_ABUTTED_SIDEBAR;
+    for (const name of SIDEBAR_VARIANT_SELECTORS) {
+      const sel = selector(name);
+      if (responds(glassView, sel)) {
+        sendVoidInt64(glassView, sel, variant);
+        return name;
+      }
+    }
+    return null;
+  }
+
+  function applyGlass(nativeView, { sidebar, zoomFactor = 1, generation } = {}) {
     if (!nativeView || !liquidGlassClass || !sidebar || !Number.isFinite(zoomFactor) || zoomFactor <= 0) return false;
     const { x, y, width, height, radius } = sidebar;
     if (![x, y, width, height, radius].every(Number.isFinite) || x < 0 || y < 0 || radius < 0) return false;
@@ -255,37 +309,104 @@ function createMacosGlassApi(koffi) {
       },
       size: { width: frameWidth, height: frameHeight }
     };
+    const cornerRadius = Math.min(radius * zoomFactor, frameWidth / 2, frameHeight / 2);
+    const floating = generation ? generation === '26' : radius > 0;
     const key = pointerKey(nativeWindow);
-    let glassView = glassViews.get(key);
-    if (glassView && responds(glassView, selSuperview) && sendPtr(glassView, selSuperview) !== contentView) {
+    let entry = glassViews.get(key);
+    if (entry?.view && responds(entry.view, selSuperview) && sendPtr(entry.view, selSuperview) !== contentView) {
       removeGlassByKey(key);
-      glassView = 0;
+      entry = null;
     }
+    loadMenuKit();
+    const backdropClass = objcGetClass('JiranSidebarBackdrop');
+    if (backdropClass && nsStringClass && (!entry || entry.kind === 'backdrop')) {
+      let backdropView = entry?.view || 0;
+      const createdNow = !backdropView;
+      if (!backdropView) {
+        ensureWindowTransparentBacking(nativeWindow, contentView);
+        backdropView = sendPtr(backdropClass, selAlloc);
+        backdropView = backdropView && sendPtrRect(backdropView, selInitWithFrame, bounds);
+        if (backdropView) {
+          sendVoidUint64(backdropView, selSetAutoresizingMask, NS_VIEW_WIDTH_SIZABLE | NS_VIEW_HEIGHT_SIZABLE);
+          sendVoidPtrInt64Ptr(contentView, selAddSubviewPositionedRelativeTo, backdropView, NS_WINDOW_BELOW, 0);
+          entry = { view: backdropView, kind: 'backdrop', floating, variantSel: null, mode: 'regular-fallback' };
+          glassViews.set(key, entry);
+          const minimizeState = minimizeStates.get(key);
+          if (minimizeState?.suppressed) hideViewsForMinimize(minimizeState, [backdropView]);
+        }
+      }
+      if (backdropView) {
+        sendVoidRect(backdropView, selSetFrame, bounds);
+        const payload = JSON.stringify({
+          x: frame.origin.x,
+          y: frame.origin.y,
+          width: frame.size.width,
+          height: frame.size.height,
+          radius: cornerRadius,
+          floating
+        });
+        const nsPayload = sendPtrStr(nsStringClass, selStringWithUTF8String, payload);
+        if (nsPayload && sendBoolPtr(backdropView, selector('jiranSyncSidebar:'), nsPayload)) {
+          const modeCode = Number(sendUint64(backdropView, selector('jiranBackdropMode')));
+          entry.floating = floating;
+          entry.mode = BACKDROP_MODE_BY_CODE[modeCode] || 'regular-fallback';
+          if (createdNow) {
+            syncGlassViewHierarchy(nativeWindow, contentView, backdropView, { invalidateShadow: true });
+          }
+          return true;
+        }
+        if (createdNow || entry?.kind === 'backdrop') {
+          removeGlassByKey(key);
+          entry = null;
+        }
+      }
+    }
+
+    if (entry && entry.kind !== 'glass') {
+      removeGlassByKey(key);
+      entry = null;
+    }
+    let glassView = entry?.view || 0;
+    let createdGlass = false;
     if (!glassView) {
-      ensureWindowTransparentBacking(nativeWindow);
+      ensureWindowTransparentBacking(nativeWindow, contentView);
       glassView = sendPtr(liquidGlassClass, selAlloc);
       glassView = glassView && sendPtrRect(glassView, selInitWithFrame, frame);
       if (!glassView) return false;
-      glassViews.set(key, glassView);
-      // Electron's native handle on macOS is BridgedContentView (= contentView),
-      // so pass nil (0) for relativeTo to insert below all contentView subviews.
-      sendVoidPtrInt64Ptr(contentView, selAddSubviewPositionedRelativeTo, glassView, NS_WINDOW_BELOW, 0);
+      createdGlass = true;
       sendVoidUint64(glassView, selSetAutoresizingMask, NS_VIEW_HEIGHT_SIZABLE);
       if (responds(glassView, selSetStyle)) sendVoidInt64(glassView, selSetStyle, NS_GLASS_EFFECT_STYLE_REGULAR);
-      loadMenuKit();
-      if (responds(glassView, selector('jiranApplyContinuousCorners'))) {
-        sendVoid(glassView, selector('jiranApplyContinuousCorners'));
-      }
+      if (responds(glassView, selSetCornerRadius)) sendVoidDouble(glassView, selSetCornerRadius, cornerRadius);
+      const variantSel = applyDirectSidebarVariant(glassView, floating);
+      entry = {
+        view: glassView,
+        kind: 'glass',
+        floating,
+        variantSel,
+        mode: variantSel ? 'sidebar-variant' : 'regular-fallback'
+      };
+      glassViews.set(key, entry);
+      // Electron's native handle on macOS is BridgedContentView (= contentView),
+      // so pass nil (0) for relativeTo to insert below all contentView subviews.
+      // Leave NSGlassEffectView's private backing layer untouched (do not force
+      // wantsLayer / layer.cornerCurve directly) so AppKit owns backdrop lensing.
+      sendVoidPtrInt64Ptr(contentView, selAddSubviewPositionedRelativeTo, glassView, NS_WINDOW_BELOW, 0);
       const minimizeState = minimizeStates.get(key);
       if (minimizeState?.suppressed) hideViewsForMinimize(minimizeState, [glassView]);
+    } else if (entry.floating !== floating) {
+      const variantSel = applyDirectSidebarVariant(glassView, floating);
+      entry.floating = floating;
+      entry.variantSel = variantSel;
+      entry.mode = variantSel ? 'sidebar-variant' : 'regular-fallback';
     }
 
     sendVoidRect(glassView, selSetFrame, frame);
     if (responds(glassView, selSetCornerRadius)) {
-      const cornerRadius = Math.min(radius * zoomFactor, frameWidth / 2, frameHeight / 2);
       sendVoidDouble(glassView, selSetCornerRadius, cornerRadius);
     }
-    if (responds(glassView, selSetNeedsDisplay)) {
+    if (createdGlass) {
+      syncGlassViewHierarchy(nativeWindow, contentView, glassView, { invalidateShadow: true });
+    } else if (responds(glassView, selSetNeedsDisplay)) {
       sendVoidBool(glassView, selSetNeedsDisplay, true);
     }
     return true;
@@ -295,20 +416,31 @@ function createMacosGlassApi(koffi) {
     if (!nativeView || !liquidGlassClass) return false;
     const nativeWindow = sendPtr(nativeView, selWindow);
     if (!nativeWindow) return false;
+    const contentView = sendPtr(nativeWindow, selContentView);
     const key = pointerKey(nativeWindow);
-    const glassView = glassViews.get(key);
+    const entry = glassViews.get(key);
+    const glassView = entry?.view;
     if (!glassView) return false;
-    ensureWindowTransparentBacking(nativeWindow);
-    if (responds(glassView, selSetStyle)) {
-      sendVoidInt64(glassView, selSetStyle, NS_GLASS_EFFECT_STYLE_REGULAR);
+    ensureWindowTransparentBacking(nativeWindow, contentView);
+    if (entry.kind === 'backdrop' && responds(glassView, selector('jiranRefreshBackdrop'))) {
+      sendVoid(glassView, selector('jiranRefreshBackdrop'));
+      const modeCode = Number(sendUint64(glassView, selector('jiranBackdropMode')));
+      entry.mode = BACKDROP_MODE_BY_CODE[modeCode] || entry.mode;
+    } else {
+      if (responds(glassView, selSetStyle)) {
+        sendVoidInt64(glassView, selSetStyle, NS_GLASS_EFFECT_STYLE_REGULAR);
+      }
+      if (entry.variantSel && responds(glassView, selector(entry.variantSel))) {
+        sendVoidInt64(glassView, selector(entry.variantSel),
+          entry.floating ? NS_GLASS_VARIANT_SIDEBAR : NS_GLASS_VARIANT_ABUTTED_SIDEBAR);
+      }
     }
-    if (responds(glassView, selSetNeedsDisplay)) {
-      sendVoidBool(glassView, selSetNeedsDisplay, true);
-    }
+    syncGlassViewHierarchy(nativeWindow, contentView, glassView, { invalidateShadow: true });
     for (const slot of toolbarSlots) {
-      const entry = toolbarControls.get(key + ':' + slot);
-      if (entry?.view && responds(entry.view, selSetNeedsDisplay)) {
-        sendVoidBool(entry.view, selSetNeedsDisplay, true);
+      const controlEntry = toolbarControls.get(key + ':' + slot);
+      if (controlEntry?.view) {
+        if (responds(controlEntry.view, selSetNeedsLayout)) sendVoidBool(controlEntry.view, selSetNeedsLayout, true);
+        if (responds(controlEntry.view, selSetNeedsDisplay)) sendVoidBool(controlEntry.view, selSetNeedsDisplay, true);
       }
     }
     return true;
@@ -355,26 +487,20 @@ function createMacosGlassApi(koffi) {
       collected.push(view);
     };
 
-    pushIfEffectView(glassViews.get(key));
+    pushIfEffectView(glassViews.get(key)?.view);
     for (const slot of toolbarSlots) pushIfEffectView(toolbarControls.get(key + ':' + slot)?.view);
-    if (responds(nativeWindow, selVibrantView)) {
-      pushIfEffectView(sendPtr(nativeWindow, selVibrantView));
-    }
 
-    if ((nsVisualEffectClass || liquidGlassClass) && responds(contentView, selSubviews)) {
+    if (liquidGlassClass && responds(contentView, selSubviews)) {
       const subviews = sendPtr(contentView, selSubviews);
       if (subviews) {
         const count = Number(sendUint64(subviews, selCount));
         for (let index = 0; index < count; index += 1) {
           const child = sendPtrUint64(subviews, selObjectAtIndex, BigInt(index));
           if (!child || child === excludeView) continue;
-          const isVisualEffect = Boolean(
-            nsVisualEffectClass && responds(child, selIsKindOfClass) && sendBoolPtr(child, selIsKindOfClass, nsVisualEffectClass)
-          );
           const isLiquidGlass = Boolean(
-            liquidGlassClass && responds(child, selIsKindOfClass) && sendBoolPtr(child, selIsKindOfClass, liquidGlassClass)
+            responds(child, selIsKindOfClass) && sendBoolPtr(child, selIsKindOfClass, liquidGlassClass)
           );
-          if (isVisualEffect || isLiquidGlass) pushIfEffectView(child);
+          if (isLiquidGlass) pushIfEffectView(child);
         }
       }
     }
@@ -979,7 +1105,7 @@ function createMacosGlassApi(koffi) {
         }
         try { sendVoid(state.backingView, selRemoveFromSuperview); } catch (_) {}
       }
-      ensureWindowTransparentBacking(state.nativeWindow);
+      ensureWindowTransparentBacking(state.nativeWindow, state.contentView);
       state.suppressed = false;
     });
     if (options.invokeCallback !== false && typeof state.onRestore === 'function') {
@@ -1033,11 +1159,13 @@ function createMacosGlassApi(koffi) {
         onRestore: typeof options.onRestore === 'function' ? options.onRestore : null
       };
       minimizeStates.set(key, state);
-      bridge.attach(
-        key,
-        () => beginMinimizeBacking(state),
-        () => endMinimizeBacking(state, { invokeCallback: true })
-      );
+      // AppKit still lays out the sidebar during didDeminiaturize. Changing
+      // its backing in that callback can re-enter layout and abort Electron.
+      const restore = () => {
+        if (minimizeStates.get(key) === state) endMinimizeBacking(state, { invokeCallback: true });
+      };
+      bridge.attach(key, () => beginMinimizeBacking(state),
+        options.deferRestore ? () => setImmediate(restore) : restore);
     } else {
       state.contentView = contentView;
       state.fullScreen = options.fullScreen === true;
@@ -1099,6 +1227,11 @@ function createMacosGlassApi(koffi) {
     },
     refresh(nativeView) {
       return refreshGlass(nativeView);
+    },
+    backdropMode(nativeView) {
+      if (!nativeView) return null;
+      const nativeWindow = sendPtr(nativeView, selWindow);
+      return nativeWindow ? (glassViews.get(pointerKey(nativeWindow))?.mode || null) : null;
     },
     clear(nativeView, keepToolbar = false) {
       if (!nativeView) return false;
@@ -1199,13 +1332,14 @@ function applyMacosGlass(win, style, options = {}) {
   const api = options.api || loadMacosGlassApi();
   if (!api) return false;
   try {
-    const normalizedStyle = modeApi.normalizeMacosGlassStyle(style);
+    const isLiquid = style === modeApi.MACOS_GLASS_LIQUID;
     const nativeView = nativeHandleValue(win);
-    const ok = api.apply(nativeView, normalizedStyle, {
+    const ok = api.apply(nativeView, isLiquid ? modeApi.MACOS_GLASS_LIQUID : null, {
       sidebar: options.sidebar,
-      zoomFactor: options.zoomFactor
+      zoomFactor: options.zoomFactor,
+      generation: options.generation
     }) === true;
-    if (ok && normalizedStyle === modeApi.MACOS_GLASS_LIQUID) {
+    if (ok && isLiquid) {
       const key = typeof api.windowKeyFor === 'function' ? api.windowKeyFor(nativeView) : null;
       if (key) registerWindowCleanup(win, api, key, 'glass');
     } else if (ok) {
@@ -1306,6 +1440,7 @@ function syncMacosMinimizeBacking(win, options = {}) {
     const ok = api.syncMinimizeBacking(nativeView, {
       fullScreen: options.fullScreen ?? Boolean(win.isFullScreen?.()),
       cornerRadius: options.cornerRadius,
+      deferRestore: options.deferRestore,
       getBackgroundHex: options.getBackgroundHex,
       onRestore: options.onRestore
     }) === true;
@@ -1358,6 +1493,18 @@ function refreshMacosGlass(win, options = {}) {
   }
 }
 
+function macosGlassBackdropMode(win, options = {}) {
+  if ((options.platform || process.platform) !== 'darwin') return null;
+  if (!win || win.isDestroyed?.()) return null;
+  const api = options.api || loadMacosGlassApi();
+  if (!api || typeof api.backdropMode !== 'function') return null;
+  try {
+    return api.backdropMode(nativeHandleValue(win)) || null;
+  } catch (_) {
+    return null;
+  }
+}
+
 function macosLiquidGlassSupported(options = {}) {
   const api = options.api || loadMacosGlassApi();
   return Boolean(api?.supported);
@@ -1368,6 +1515,7 @@ module.exports = {
   loadMacosGlassApi,
   applyMacosGlass,
   refreshMacosGlass,
+  macosGlassBackdropMode,
   syncMacosToolbar,
   validateToolbarSlot,
   clearMacosGlass,

@@ -1,3 +1,5 @@
+import { presentation, bindWorkspaceActions, renderPage, publishControl } from './core/presentation.js';
+import { createWorkspaceActions, rowCommand } from './core/workspaceActions.js';
 import { setupBrowserPwa } from './core/browserPwa.js';
 let browserPwaControls = null;
 import {
@@ -9,6 +11,12 @@ import {
   setFluentDropdownValue,
   setFluentRadioGroupValue
 } from './core/fluent.js';
+import {
+  isThemeTransitioning,
+  resolveEffectiveTheme,
+  runThemeTransition,
+  withFrozenThemeTransitions
+} from './core/themeTransition.js';
 import {
   capabilities,
   clearSecret,
@@ -471,8 +479,7 @@ const state = {
   oauthLoading: false,
   limitProvider: '',
   analysisFilterOpen: false,
-  anchoredFilters: document.body.dataset.design === 'macos',
-  micaWorkspace: document.body.dataset.windowSurface === 'mica',
+  presentation: presentation(),
   modelCompareMode: false,
   modelCompareDrawerOpen: false,
   modelShowAllColumns: false,
@@ -792,8 +799,7 @@ function setStreamStatus(status, meta = {}) {
 
 function applyTheme() {
   const pref = state.prefs.theme || 'system';
-  const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-  const theme = pref === 'system' ? (systemDark ? 'dark' : 'light') : pref;
+  const theme = resolveEffectiveTheme(pref);
   document.documentElement.dataset.theme = theme;
   const motionPreference = isCapable('desktopSettings')
     ? state.desktopSettings?.reduceMotion
@@ -805,7 +811,12 @@ function applyTheme() {
 }
 
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-  if ((state.prefs.theme || 'system') === 'system') applyTheme();
+  if ((state.prefs.theme || 'system') !== 'system' || isThemeTransitioning()) return;
+  void runThemeTransition({
+    targetTheme: resolveEffectiveTheme('system'),
+    apply: () => applyTheme(),
+    onFinish: () => renderDeferred()
+  });
 });
 
 function applyLocale() {
@@ -830,6 +841,7 @@ function adoptDesktopPrefs(settings) {
   if (!settings) return;
   const before = {
     language: state.prefs.language || 'auto',
+    theme: state.prefs.theme || 'system',
     currency: state.prefs.currency || 'USD'
   };
   let changed = false;
@@ -839,11 +851,24 @@ function adoptDesktopPrefs(settings) {
     changed = true;
   }
   if (!changed) return;
+  const localeChanged = before.language !== (state.prefs.language || 'auto')
+    || before.currency !== (state.prefs.currency || 'USD');
+  const themeChanged = before.theme !== (state.prefs.theme || 'system');
+  if (themeChanged && !isThemeTransitioning()) {
+    void runThemeTransition({
+      targetTheme: resolveEffectiveTheme(state.prefs.theme || 'system'),
+      apply: () => {
+        applyTheme();
+        if (localeChanged) applyLocale();
+      },
+      onFinish: () => renderDeferred()
+    });
+    return;
+  }
   applyTheme();
   // Labels and formatted costs are baked into the rendered content, so a locale
   // or currency change repaints it; a theme change is pure CSS.
-  if (before.language !== (state.prefs.language || 'auto')
-    || before.currency !== (state.prefs.currency || 'USD')) applyLocale();
+  if (localeChanged) applyLocale();
 }
 
 function showAuth(show) {
@@ -861,7 +886,8 @@ const OVERLAY_FOCUSABLE = 'a[href], button:not([disabled]), fluent-button:not([d
 function overlayFocusable(root) {
   if (!root) return [];
   return [...root.querySelectorAll(OVERLAY_FOCUSABLE)]
-    .filter((element) => !element.hidden && !element.closest('[hidden], .hidden, [inert]') && element.getClientRects().length > 0);
+    .filter((element) => !element.hidden && !element.closest('[hidden], .hidden')
+      && (!presentation().compactDrawer?.() || (!element.closest('[inert]') && element.getClientRects().length > 0)));
 }
 
 function restoreOverlayFocus(key) {
@@ -879,7 +905,7 @@ function trapOverlayFocus(event) {
     : els.content.querySelector('.management-drawer:not(.hidden) [role="dialog"]')
       || (!els.settingsDrawer.classList.contains('hidden')
         ? els.settingsDrawer.querySelector('.drawer-panel')
-        : state.navOpen ? document.getElementById('navigationPane') : null);
+        : state.navOpen && presentation().compactDrawer?.() ? document.getElementById('navigationPane') : null);
   if (!root || event.key !== 'Tab') return false;
   const focusable = overlayFocusable(root);
   if (!focusable.length) {
@@ -926,16 +952,13 @@ function isMobileNav() {
   return window.matchMedia('(max-width: 860px)').matches;
 }
 
-function openNav(open, opener = els.menuToggle) {
+function openNav(open) {
   const wasOpen = state.navOpen;
   const compact = isMobileNav();
   state.navOpen = Boolean(open) && compact;
   const pane = document.getElementById('navigationPane');
-  const bottom = document.getElementById('mobileBottomNav');
   pane?.toggleAttribute('inert', compact && !state.navOpen);
   document.querySelector('.main')?.toggleAttribute('inert', state.navOpen);
-  bottom?.toggleAttribute('inert', state.navOpen);
-  bottom?.querySelector('[data-view="more"]')?.setAttribute('aria-expanded', String(state.navOpen));
   pane?.setAttribute('role', state.navOpen ? 'dialog' : 'complementary');
   if (state.navOpen) pane?.setAttribute('aria-modal', 'true');
   else pane?.removeAttribute('aria-modal');
@@ -943,9 +966,14 @@ function openNav(open, opener = els.menuToggle) {
   document.body.classList.toggle('nav-open', state.navOpen);
   if (els.navScrim) els.navScrim.classList.toggle('hidden', !state.navOpen);
   if (els.menuToggle) els.menuToggle.setAttribute('aria-expanded', state.navOpen ? 'true' : 'false');
+  if (!presentation().compactDrawer?.()) {
+    if (state.navOpen && !wasOpen) requestAnimationFrame(() => pane?.querySelector('a')?.focus());
+    if (wasOpen && !state.navOpen) els.menuToggle?.focus();
+    return;
+  }
   const currentLink = () => els.primaryNav.querySelector('[aria-current="page"]') || els.primaryNav.querySelector('a');
   if (state.navOpen && !wasOpen) {
-    state.overlayFocus.navigation = opener;
+    state.overlayFocus.navigation = els.menuToggle;
     requestAnimationFrame(() => {
       if (state.navOpen) currentLink()?.focus();
     });
@@ -1002,7 +1030,7 @@ function openRange(open) {
   }
   if (nextOpen && !wasOpen) {
     els.content.querySelector('#analysis-filter-panel:popover-open')?.hidePopover();
-    state.overlayFocus.range = document.body.dataset.design === 'macos' ? els.customRangeBtn : document.activeElement;
+    state.overlayFocus.range = state.presentation?.rangeFocus === 'invoker' ? els.customRangeBtn : document.activeElement;
   }
   els.rangePopover.classList.toggle('hidden', !nextOpen);
   els.rangePopover.setAttribute('aria-hidden', nextOpen ? 'false' : 'true');
@@ -1087,6 +1115,10 @@ function renderChrome() {
   const selectedPeriod = selectedScopeKey();
   const periodOptions = periodTabs().map((period) => [period, tr(`period.${period}`)]);
   if (rangeKind === 'custom') periodOptions.push(['custom', tr('period.custom')]);
+  publishControl('periods', {
+    label: tr('period.label'), selected: selectedPeriod,
+    items: periodOptions.map(([value, title]) => ({ value, title }))
+  });
   els.periodTabs.dataset.selection = 'period';
   els.periodTabs.setAttribute('name', 'period');
   els.periodTabs.setAttribute('aria-label', tr('period.label'));
@@ -1174,7 +1206,7 @@ function renderMobileNav() {
       event.preventDefault();
       const targetView = btn.dataset.view;
       if (targetView === 'more') {
-        openNav(!state.navOpen, btn);
+        openNav(!state.navOpen);
       } else {
         switchView(targetView);
       }
@@ -1194,18 +1226,14 @@ function renderMobileNav() {
   ];
 
   const navHtml = items.map((item) => `
-    <a href="${isCapable('desktopSettings') ? '#' : ''}${VIEW_PATHS[item.id] || '#'}" class="mobile-nav-item ${item.active ? 'active' : ''}" data-view="${item.id}" ${item.active ? 'aria-current="page"' : ''} ${item.id === 'more' ? 'aria-haspopup="dialog" aria-controls="navigationPane"' : ''}>
+    <a href="${isCapable('desktopSettings') ? '#' : ''}${VIEW_PATHS[item.id] || '#'}" class="mobile-nav-item ${item.active ? 'active' : ''}" data-view="${item.id}" ${item.active ? 'aria-current="page"' : ''}>
       <span class="mobile-nav-icon">${uiIcon(item.icon)}</span>
       <span class="mobile-nav-label">${escapeHtml(item.label)}</span>
     </a>
   `).join('');
   // Only the active marker changes between frames; rewriting the whole bar on a
   // stats tick dropped the tap feedback on whichever item the user was touching.
-  if (writeHtmlIfChanged(nav, navHtml)) {
-    const more = nav.querySelector('[data-view="more"]');
-    more.setAttribute('aria-expanded', String(state.navOpen));
-    if (state.overlayFocus.navigation?.dataset?.view === 'more') state.overlayFocus.navigation = more;
-  }
+  writeHtmlIfChanged(nav, navHtml);
 }
 
 function rowHtml(row, { showIcon = false, sub } = {}) {
@@ -2074,6 +2102,9 @@ function settingsOptionList(options, selected) {
 
 async function saveWebSettingsForm(form) {
   const values = new FormData(form);
+  const previousLanguage = state.prefs.language || 'auto';
+  const previousCurrency = state.prefs.currency || 'USD';
+  const previousHomeLimit = state.prefs.homeLimitAccountCount;
   state.prefs.language = String(values.get('language') || 'auto');
   state.prefs.theme = String(values.get('theme') || 'system');
   state.prefs.currency = String(values.get('currency') || 'USD');
@@ -2093,8 +2124,18 @@ async function saveWebSettingsForm(form) {
   clearFormDraft('preferences');
   const nextSecret = String(values.get('secret') || '').trim();
   const secretChanged = nextSecret !== state.secret;
-  applyTheme();
-  applyLocale();
+  const localeChanged = previousLanguage !== state.prefs.language || previousCurrency !== state.prefs.currency;
+  const homeLimitChanged = previousHomeLimit !== state.prefs.homeLimitAccountCount;
+  if (!isCapable('desktopSettings')) syncFluentMotion(state.prefs.reduceMotion || 'system');
+  await runThemeTransition({
+    targetTheme: resolveEffectiveTheme(state.prefs.theme),
+    apply: () => {
+      applyTheme();
+      if (localeChanged) applyLocale();
+      else if (homeLimitChanged) render();
+    },
+    onFinish: () => renderDeferred()
+  });
   if (secretChanged) {
     const ok = await tryConnect(nextSecret, true, { persist: true });
     if (!ok) return false;
@@ -2214,7 +2255,7 @@ function queueDeferredRender() {
 function hasOpenTransientInteraction() {
   if (state?.searchComposing) return true;
   if (els.app?.hasAttribute?.('data-popup-open') || els.app?.hasAttribute?.('data-toolbar-menu-open')
-    || els.app?.hasAttribute?.('data-filter-open')) return true;
+    || els.app?.hasAttribute?.('data-filter-open') || els.app?.hasAttribute?.('data-theme-transitioning')) return true;
   const content = els?.content;
   if (!content?.querySelector) return false;
   if (content.querySelector('#analysis-filter-panel:popover-open')) return true;
@@ -2255,7 +2296,14 @@ let contentReadySignalled = false;
 function signalContentReady() {
   if (contentReadySignalled || !state.stats) return;
   contentReadySignalled = true;
-  getTransport().desktop?.signalContentReady?.();
+  const desktop = getTransport().desktop;
+  if (typeof desktop?.awaitThemeReady === 'function') {
+    void Promise.resolve(desktop.awaitThemeReady()).catch(() => {}).finally(() => {
+      desktop.signalContentReady?.();
+    });
+    return;
+  }
+  desktop?.signalContentReady?.();
 }
 
 function render({ quiet = false } = {}) {
@@ -2321,32 +2369,33 @@ function render({ quiet = false } = {}) {
     // Keep the hero update before the view render: it is useful to show the
     // latest aggregate even when a secondary view has a local rendering bug.
     renderHero();
+    const pageModel = { prefs: state.prefs, activePeriod, viewStats, locale: state.locale };
     switch (state.prefs.view) {
       case 'usage':
         if (state.prefs.usageTab === 'sessions' && !state.prefs.selectedSessionId) {
           const request = ensureSessionAnalytics();
           if (request) void request.then(() => render({ quiet: true }));
         }
-        html = renderUsage();
+        html = renderPage('usage', renderUsage, pageModel);
         break;
       case 'devices':
-        html = renderDevices();
+        html = renderPage('devices', renderDevices, pageModel);
         break;
       case 'limits':
-        html = renderLimits();
+        html = renderPage('limits', renderLimits, pageModel);
         break;
       case 'trends':
-        html = renderTrends();
+        html = renderPage('trends', renderTrends, pageModel);
         break;
       case 'settings':
         // The 消费 body only ever mounts into the web section; building it for the
         // desktop host would walk ledger state no section renders.
-        html = renderSettingsPage({
+        html = renderPage('settings', () => renderSettingsPage({
           consumption: desktopHost ? '' : renderConsumptionSection()
-        });
+        }), pageModel);
         break;
       default:
-        html = renderHome();
+        html = renderPage('overview', renderHome, pageModel);
     }
   } catch (error) {
     // A view exception used to leave the previous loading skeleton in place,
@@ -3779,6 +3828,212 @@ function switchView(viewId, { updateHistory = true, replace = false, tab = '', s
   render();
 }
 
+async function refreshWorkspace() {
+  if (els.refreshBtn.disabled) return;
+  els.refreshBtn.disabled = true;
+  els.refreshBtn.setAttribute('aria-busy', 'true');
+  try {
+    await refreshStats();
+    // Keep the painted document: the manual refresh updates it in place
+    // instead of collapsing the page while `/api/history` answers.
+    state.historyStale = true;
+    const refreshTasks = [];
+    if (['overview', 'trends'].includes(state.prefs.view) || state.history) {
+      refreshTasks.push(ensureHistory({ force: true }));
+    }
+    const caps = state.authorization?.capabilities || state.health?.capabilities || {};
+    const hubManagement = managementSections().length > 0;
+    const owner = state.authorization?.authenticated === true;
+    if (hubManagement) {
+      const onSettings = state.prefs.view === 'settings';
+      if (caps.subscriptions !== false && (state.subscriptions || (onSettings && state.prefs.managementSection === 'consumption' && state.prefs.managementTab === 'subscriptions'))) {
+        refreshTasks.push(loadSubscriptions({ force: true }));
+      }
+      if (caps.pricing !== false && owner && (state.pricing || (onSettings && state.prefs.managementSection === 'consumption' && state.prefs.managementTab === 'pricing'))) {
+        refreshTasks.push(loadPricing({ force: true }));
+      }
+      if (caps.hubAccounts !== false && (state.accounts || (onSettings && state.prefs.managementSection === 'accounts'))) {
+        refreshTasks.push(loadAccounts({ force: true }));
+      }
+    }
+    await Promise.allSettled(refreshTasks);
+    render({ quiet: true });
+    showToast(tr('toast.refreshed'));
+  } catch (error) {
+    if (error.status === 401) showAuth(true);
+    else {
+      state.error = error;
+      render();
+    }
+  } finally {
+    els.refreshBtn.disabled = false;
+    els.refreshBtn.removeAttribute('aria-busy');
+  }
+}
+
+function selectListRow({ selectDevice, selectTool }) {
+  const name = selectTool !== undefined ? 'selectedToolId' : 'selectedDeviceId';
+  state.prefs[name] = selectTool ?? selectDevice ?? '';
+  savePrefs({ [name]: state.prefs[name] });
+  animateDataUpdate();
+  render();
+}
+
+function handleRowAction({ name, value, focus }) {
+  switch (name) {
+    case 'account-refresh': return void refreshAccount(value);
+    case 'account-toggle': return void toggleAccount(value);
+    case 'account-delete': return void deleteAccount(value);
+    case 'subscription-delete': return void deleteSubscription(value);
+    case 'pricing-upstream': return void fetchPricingUpstream(value);
+    case 'delete-device':
+    case 'rename-device':
+      return void (name === 'delete-device' ? deleteDevice(value) : renameDevice(value)).catch(error => {
+        if (error.status === 401) showAuth(true);
+        else showToast(error.message || tr('error.generic'));
+      });
+    case 'account-edit':
+      state.accountEditId = value;
+      state.accountDrawerOpen = true;
+      state.accountFormError = '';
+      state.accountFormMode = 'simple';
+      // Never reuse a sign-in from a different provider.
+      state.oauthSession = null;
+      break;
+    case 'subscription-edit':
+      state.subscriptionEditId = value;
+      state.subscriptionDrawerOpen = true;
+      break;
+    case 'pricing-edit':
+      state.pricingEditModel = value;
+      state.pricingDrawerOpen = true;
+      break;
+    default: return;
+  }
+  state.managementReturnFocus = focus;
+  render();
+}
+
+function openComparison(opener) {
+  const availableModels = activePeriod({ applyAnalysis: false })?.models || {};
+  const validCompare = (Array.isArray(state.prefs.modelCompare) ? state.prefs.modelCompare : [])
+    .filter((item) => Object.prototype.hasOwnProperty.call(availableModels, item));
+  if (validCompare.length !== (state.prefs.modelCompare || []).length) {
+    state.prefs.modelCompare = validCompare;
+    savePrefs({ modelCompare: validCompare });
+  }
+  if (validCompare.length < 2) {
+    showToast(tr('analysis.compareNeedTwo'));
+    return;
+  }
+  // Native openers do not take DOM focus.
+  if (document.activeElement === opener) rememberManagementOpener(opener);
+  state.modelCompareDrawerOpen = true;
+  render();
+}
+
+function clearComparison() {
+  state.prefs.modelCompare = [];
+  state.modelCompareDrawerOpen = false;
+  savePrefs({ modelCompare: [] });
+  render();
+}
+
+function toggleComparison(key, event, compareModel) {
+  const availableModels = activePeriod({ applyAnalysis: false })?.models || {};
+  const current = (Array.isArray(state.prefs.modelCompare) ? state.prefs.modelCompare : [])
+    .filter((item) => Object.prototype.hasOwnProperty.call(availableModels, item));
+  if (current.includes(key)) {
+    state.prefs.modelCompare = current.filter((item) => item !== key);
+    if (state.prefs.modelCompare.length < 2) state.modelCompareDrawerOpen = false;
+  } else if (current.length >= 4) {
+    event?.preventDefault();
+    if (compareModel?.type === 'checkbox') compareModel.checked = false;
+    showToast(tr('analysis.compareLimit'));
+    render();
+    return;
+  } else {
+    state.prefs.modelCompare = [...current, key];
+    state.modelCompareMode = true;
+  }
+  savePrefs({ modelCompare: state.prefs.modelCompare });
+  render();
+}
+
+function clearFilters(dimension) {
+  const patch = {};
+  for (const [key, name] of [['analysisClient', 'client'], ['analysisModel', 'model'], ['analysisProject', 'project']]) {
+    if (dimension === 'all' || dimension === name) {
+      state.prefs[key] = '';
+      patch[key] = '';
+    }
+  }
+  savePrefs(patch);
+  syncUrlForView(state.prefs.view, { replace: true });
+  render();
+}
+
+function saveFilters() {
+  els.content.querySelector('#analysis-filter-panel:popover-open')?.hidePopover();
+  void saveCurrentAnalysisView().catch((error) => showToast(error?.message || tr('error.generic')));
+}
+
+function applyFilters(id) {
+  void applySavedAnalysisView(id || '').catch((error) => showToast(error?.message || tr('error.generic')));
+}
+
+function deleteFilters(id) {
+  deleteSavedAnalysisView(id || '');
+}
+
+function setSort(target, value) {
+  const key = target === 'models' ? 'modelSort' : target === 'sessions' ? 'sessionSort' : 'projectSort';
+  state.prefs[key] = String(value || (key === 'sessionSort' ? 'recent-desc' : 'tokens-desc'));
+  savePrefs({ [key]: state.prefs[key] });
+  render();
+}
+
+function setTrend(setting, value) {
+  const allowed = {
+    trendsStack: ['client', 'model'],
+    trendsRange: ['7', '30', '90', '365', 'all'],
+    trendsMetric: ['tokens', 'cost', 'activeTime']
+  };
+  if (!Object.hasOwn(allowed, setting) || !allowed[setting].includes(value)) return;
+  if (setting === 'trendsStack') state.trendsIsolatedSeries = '';
+  workspace.setChoice(setting, value);
+}
+
+function selectProvider(value) {
+  state.limitProvider = value === ALL_PROVIDERS_OPTION_VALUE ? '' : value || '';
+  animateDataUpdate();
+  render();
+}
+
+function saveSetting(name, value) {
+  if (desktopSettingControlValue(name) === undefined || isEditableSetting(name)) return;
+  void saveDesktopSettings({ [name]: value });
+}
+
+function isEditableSetting(name) {
+  return name === 'hubUrl' || name === 'deviceId';
+}
+
+const workspace = createWorkspaceActions({
+  state, savePrefs, render, animateDataUpdate, ensureHistory, switchView,
+  deviceIdFromOptionValue, periodTabs, presetRangeWindow, fleetTimeZone,
+  loadPresetRange, openRange, syncUrlForView
+});
+
+bindWorkspaceActions({
+  ...workspace, selectListRow, handleRowAction, openComparison, clearComparison, toggleComparison,
+  clearFilters, applyFilters, saveFilters, deleteFilters,
+  setSort, setTrend, selectProvider, saveSetting,
+  toggleNavigation: () => openNav(!state.navOpen),
+  refresh: refreshWorkspace, openRange, applyRange: applyCustomRange, clearRange: clearCustomRange,
+  toggleRange: () => openRange(els.rangePopover.classList.contains('hidden'))
+});
+
 function bindEvents() {
   setupFluentInteractions();
   // Replay a render that was deferred because a transient control was open.
@@ -3824,38 +4079,8 @@ function bindEvents() {
     switchView(btn.dataset.view);
   });
 
-  if (els.deviceFilter) {
-    els.deviceFilter.addEventListener('change', () => {
-      state.prefs.deviceFilter = deviceIdFromOptionValue(els.deviceFilter.value);
-      savePrefs({ deviceFilter: state.prefs.deviceFilter });
-      const historyRequest = state.prefs.view === 'overview' || state.prefs.view === 'trends'
-        ? ensureHistory({ force: true })
-        : null;
-      animateDataUpdate();
-      render();
-      if (historyRequest) void historyRequest.then(() => { animateDataUpdate(); render({ quiet: true }); });
-    });
-  }
-
-  els.periodTabs.addEventListener('change', () => {
-    const period = String(els.periodTabs.value || '');
-    if (period === 'custom') {
-      openRange(true);
-      return;
-    }
-    if (!periodTabs().includes(period)) return;
-    // Clear the previous window first: a preset that is still loading must not keep
-    // rendering the numbers of the period or range the user just left.
-    state.customPeriod = null;
-    state.customRange = null;
-    state.prefs.period = period;
-    savePrefs({ period: state.prefs.period });
-    animateDataUpdate();
-    render();
-    const rangeWindow = presetRangeWindow(period, new Date(), fleetTimeZone());
-    if (rangeWindow) void loadPresetRange(rangeWindow, { notify: true }).then(() => render());
-  });
-
+  els.deviceFilter?.addEventListener('change', () => workspace.selectDevice(els.deviceFilter.value));
+  els.periodTabs.addEventListener('change', () => workspace.selectPeriod(String(els.periodTabs.value || '')));
 
   const chartTip = document.createElement('div');
   chartTip.id = 'chartTip';
@@ -3938,19 +4163,7 @@ function bindEvents() {
       return;
     }
     const usageTab = event.target.closest('[data-usage-tab]');
-    if (usageTab) {
-      const nextTab = ['tools', 'models', 'projects', 'sessions'].includes(usageTab.dataset.usageTab)
-        ? usageTab.dataset.usageTab
-        : 'tools';
-      const clearedDetail = Boolean(state.prefs.selectedModelId || state.prefs.selectedSessionId);
-      state.prefs.usageTab = nextTab;
-      state.prefs.selectedModelId = '';
-      state.prefs.selectedSessionId = '';
-      savePrefs({ usageTab: nextTab, selectedModelId: '', selectedSessionId: '' });
-      switchView('usage', { tab: nextTab });
-      if (clearedDetail) render();
-      return;
-    }
+    if (usageTab) return workspace.selectUsageTab(usageTab.dataset.usageTab);
     const managementTab = event.target.closest('[data-management-tab]');
     if (managementTab) {
       const nextTab = managementTab.dataset.managementTab === 'pricing' ? 'pricing' : 'subscriptions';
@@ -3968,36 +4181,13 @@ function bindEvents() {
       return;
     }
     const clearAnalysis = event.target.closest('[data-clear-analysis]');
-    if (clearAnalysis) {
-      const dimension = clearAnalysis.dataset.clearAnalysis;
-      const patch = {};
-      for (const [key, name] of [['analysisClient', 'client'], ['analysisModel', 'model'], ['analysisProject', 'project']]) {
-        if (dimension === 'all' || dimension === name) {
-          state.prefs[key] = '';
-          patch[key] = '';
-        }
-      }
-      savePrefs(patch);
-      syncUrlForView(state.prefs.view, { replace: true });
-      render();
-      return;
-    }
+    if (clearAnalysis) return clearFilters(clearAnalysis.dataset.clearAnalysis);
     const saveAnalysis = event.target.closest('[data-save-analysis-view]');
-    if (saveAnalysis) {
-      els.content.querySelector('#analysis-filter-panel:popover-open')?.hidePopover();
-      void saveCurrentAnalysisView().catch((error) => showToast(error?.message || tr('error.generic')));
-      return;
-    }
+    if (saveAnalysis) return saveFilters();
     const applySavedView = event.target.closest('[data-apply-saved-view]');
-    if (applySavedView) {
-      void applySavedAnalysisView(applySavedView.dataset.applySavedView || '').catch((error) => showToast(error?.message || tr('error.generic')));
-      return;
-    }
+    if (applySavedView) return applyFilters(applySavedView.dataset.applySavedView);
     const deleteSavedView = event.target.closest('[data-delete-saved-view]');
-    if (deleteSavedView) {
-      deleteSavedAnalysisView(deleteSavedView.dataset.deleteSavedView || '');
-      return;
-    }
+    if (deleteSavedView) return deleteFilters(deleteSavedView.dataset.deleteSavedView);
     const suggestion = event.target.closest('[data-model-suggestion]');
     if (suggestion) {
       const input = els.content.querySelector('[data-model-search]');
@@ -4009,46 +4199,13 @@ function bindEvents() {
       return;
     }
     const toggleCompareMode = event.target.closest('[data-toggle-compare-mode]');
-    if (toggleCompareMode) {
-      state.modelCompareMode = !state.modelCompareMode;
-      if (!state.modelCompareMode) state.modelCompareDrawerOpen = false;
-      render();
-      return;
-    }
+    if (toggleCompareMode) return workspace.setCompareMode(!state.modelCompareMode);
     const openCompareDrawer = event.target.closest('[data-open-compare-drawer]');
-    if (openCompareDrawer) {
-      const availableModels = activePeriod({ applyAnalysis: false })?.models || {};
-      const validCompare = (Array.isArray(state.prefs.modelCompare) ? state.prefs.modelCompare : [])
-        .filter((item) => Object.prototype.hasOwnProperty.call(availableModels, item));
-      if (validCompare.length !== (state.prefs.modelCompare || []).length) {
-        state.prefs.modelCompare = validCompare;
-        savePrefs({ modelCompare: validCompare });
-      }
-      if (validCompare.length < 2) {
-        showToast(tr('analysis.compareNeedTwo'));
-        return;
-      }
-      // An AppKit click is forwarded without moving focus into the hidden
-      // renderer bar. Only return to an opener that actually held DOM focus.
-      if (document.activeElement === openCompareDrawer) rememberManagementOpener(openCompareDrawer);
-      state.modelCompareDrawerOpen = true;
-      render();
-      return;
-    }
+    if (openCompareDrawer) return openComparison(openCompareDrawer);
     const clearCompare = event.target.closest('[data-clear-compare]');
-    if (clearCompare) {
-      state.prefs.modelCompare = [];
-      state.modelCompareDrawerOpen = false;
-      savePrefs({ modelCompare: [] });
-      render();
-      return;
-    }
+    if (clearCompare) return clearComparison();
     const toggleModelColumns = event.target.closest('[data-toggle-model-columns]');
-    if (toggleModelColumns) {
-      state.modelShowAllColumns = !state.modelShowAllColumns;
-      render();
-      return;
-    }
+    if (toggleModelColumns) return workspace.setColumns(state.modelShowAllColumns ? 'compact' : 'full');
     const isolateSeries = event.target.closest('[data-isolate-series]');
     if (isolateSeries) {
       const key = isolateSeries.dataset.isolateSeries || '';
@@ -4090,28 +4247,7 @@ function bindEvents() {
       return;
     }
     const compareModel = event.target.closest('[data-compare-model]');
-    if (compareModel) {
-      const key = compareModel.dataset.compareModel || '';
-      const availableModels = activePeriod({ applyAnalysis: false })?.models || {};
-      const current = (Array.isArray(state.prefs.modelCompare) ? state.prefs.modelCompare : [])
-        .filter((item) => Object.prototype.hasOwnProperty.call(availableModels, item));
-      if (current.includes(key)) {
-        state.prefs.modelCompare = current.filter((item) => item !== key);
-        if (state.prefs.modelCompare.length < 2) state.modelCompareDrawerOpen = false;
-      } else if (current.length >= 4) {
-        event.preventDefault();
-        if (compareModel.type === 'checkbox') compareModel.checked = false;
-        showToast(tr('analysis.compareLimit'));
-        render();
-        return;
-      } else {
-        state.prefs.modelCompare = [...current, key];
-        state.modelCompareMode = true;
-      }
-      savePrefs({ modelCompare: state.prefs.modelCompare });
-      render();
-      return;
-    }
+    if (compareModel) return toggleComparison(compareModel.dataset.compareModel, event, compareModel);
     const modelSort = event.target.closest('[data-model-sort]');
     if (modelSort) {
       state.prefs.modelSort = modelSort.dataset.modelSort || 'tokens-desc';
@@ -4255,29 +4391,8 @@ function bindEvents() {
       void refreshAllLimits();
       return;
     }
-    const accountRefresh = event.target.closest('[data-account-refresh]');
-    if (accountRefresh) {
-      void refreshAccount(accountRefresh.dataset.accountRefresh);
-      return;
-    }
-    const accountToggle = event.target.closest('[data-account-toggle]');
-    if (accountToggle) {
-      void toggleAccount(accountToggle.dataset.accountToggle);
-      return;
-    }
-    const accountEdit = event.target.closest('[data-account-edit]');
-    if (accountEdit) {
-      rememberManagementOpener(accountEdit);
-      state.accountEditId = accountEdit.dataset.accountEdit || '';
-      state.accountDrawerOpen = true;
-      state.accountFormError = '';
-      state.accountFormMode = 'simple';
-      // Editing starts a fresh sign-in; a session left over from another provider
-      // would otherwise be exchanged against the wrong account.
-      state.oauthSession = null;
-      render();
-      return;
-    }
+    const command = rowCommand(event.target);
+    if (command) return handleRowAction(command);
     const accountReset = event.target.closest('[data-account-reset]');
     if (accountReset) {
       clearFormDraft(`account:${state.accountEditId || 'new'}`);
@@ -4291,11 +4406,6 @@ function bindEvents() {
     const accountClearCredential = event.target.closest('[data-account-clear-credential]');
     if (accountClearCredential) {
       void clearAccountCredential(accountClearCredential.dataset.accountClearCredential);
-      return;
-    }
-    const accountDelete = event.target.closest('[data-account-delete]');
-    if (accountDelete) {
-      void deleteAccount(accountDelete.dataset.accountDelete);
       return;
     }
     const accountMode = event.target.closest('fluent-button[data-account-mode]');
@@ -4375,14 +4485,6 @@ function bindEvents() {
       rememberFormDraft(form);
       return;
     }
-    const subscriptionEdit = event.target.closest('[data-subscription-edit]');
-    if (subscriptionEdit) {
-      rememberManagementOpener(subscriptionEdit);
-      state.subscriptionEditId = subscriptionEdit.dataset.subscriptionEdit || '';
-      state.subscriptionDrawerOpen = true;
-      render();
-      return;
-    }
     const subscriptionAdd = event.target.closest('[data-subscription-add]');
     if (subscriptionAdd) {
       rememberManagementOpener(subscriptionAdd);
@@ -4416,16 +4518,6 @@ function bindEvents() {
       render();
       return;
     }
-    const subscriptionDelete = event.target.closest('[data-subscription-delete]');
-    if (subscriptionDelete) {
-      void deleteSubscription(subscriptionDelete.dataset.subscriptionDelete);
-      return;
-    }
-    const pricingUpstream = event.target.closest('[data-pricing-upstream]');
-    if (pricingUpstream) {
-      void fetchPricingUpstream(pricingUpstream.dataset.pricingUpstream);
-      return;
-    }
     const pricingRefresh = event.target.closest('[data-pricing-refresh-all]');
     if (pricingRefresh) {
       void fetchAllPricing();
@@ -4439,47 +4531,10 @@ function bindEvents() {
       render();
       return;
     }
-    const pricingEdit = event.target.closest('[data-pricing-edit]');
-    if (pricingEdit) {
-      rememberManagementOpener(pricingEdit);
-      state.pricingEditModel = pricingEdit.dataset.pricingEdit || '';
-      state.pricingDrawerOpen = true;
-      render();
-      return;
-    }
     const limitProvider = event.target.closest('[data-limit-provider]');
     if (limitProvider) return;
-    const del = event.target.closest('[data-delete-device]');
-    if (del) {
-      void deleteDevice(del.getAttribute('data-delete-device')).catch((error) => {
-        if (error.status === 401) showAuth(true);
-        else showToast(error.message || tr('error.generic'));
-      });
-      return;
-    }
-    const rename = event.target.closest('[data-rename-device]');
-    if (rename) {
-      void renameDevice(rename.getAttribute('data-rename-device')).catch((error) => {
-        showToast(error.message || tr('error.generic'));
-      });
-      return;
-    }
-    const selectTool = event.target.closest('[data-select-tool]');
-    if (selectTool) {
-      state.prefs.selectedToolId = selectTool.dataset.selectTool || '';
-      savePrefs({ selectedToolId: state.prefs.selectedToolId });
-      animateDataUpdate();
-      render();
-      return;
-    }
-    const selectDevice = event.target.closest('[data-select-device]');
-    if (selectDevice && !event.target.closest('[data-delete-device]')) {
-      state.prefs.selectedDeviceId = selectDevice.dataset.selectDevice || '';
-      savePrefs({ selectedDeviceId: state.prefs.selectedDeviceId });
-      animateDataUpdate();
-      render();
-      return;
-    }
+    const row = event.target.closest('[data-select-tool], [data-select-device]');
+    if (row && !event.target.closest('[data-delete-device]')) selectListRow(row.dataset);
   });
 
   const applyUsageSearchInput = (target, { immediate = false } = {}) => {
@@ -4545,94 +4600,26 @@ function bindEvents() {
   els.content.addEventListener('change', (event) => {
     syncWebSettingsFormState(event.target.closest?.('[data-web-settings-form]'));
     const analysisFilter = event.target.closest?.('[data-analysis-filter]');
-    if (analysisFilter) {
-      const key = { client: 'analysisClient', model: 'analysisModel', project: 'analysisProject' }[analysisFilter.dataset.analysisFilter];
-      if (!key) return;
-      state.prefs[key] = String(analysisFilter.value || '');
-      savePrefs({ [key]: state.prefs[key] });
-      syncUrlForView(state.prefs.view, { replace: true });
-      render();
-      return;
-    }
+    if (analysisFilter) return workspace.setFilter(analysisFilter.dataset.analysisFilter, analysisFilter.value);
     const savedAnalysis = event.target.closest?.('[data-saved-analysis-view]');
     if (savedAnalysis) {
       void applySavedAnalysisView(String(savedAnalysis.value || '')).catch((error) => showToast(error?.message || tr('error.generic')));
       return;
     }
     const compare = event.target.closest?.('fluent-switch[name="modelCompare"]');
-    if (compare) {
-      state.modelCompareMode = compare.checked;
-      if (!compare.checked) state.modelCompareDrawerOpen = false;
-      render();
-      return;
-    }
+    if (compare) return workspace.setCompareMode(compare.checked);
     const columns = event.target.closest?.('fluent-radio-group[name="modelColumns"]');
-    if (columns) {
-      state.modelShowAllColumns = columns.value === 'full';
-      render();
-      return;
-    }
+    if (columns) return workspace.setColumns(columns.value);
     const modelSort = event.target.closest?.('[data-model-sort-select]');
-    if (modelSort) {
-      state.prefs.modelSort = String(modelSort.value || 'tokens-desc');
-      savePrefs({ modelSort: state.prefs.modelSort });
-      render();
-      return;
-    }
+    if (modelSort) return setSort('models', modelSort.value);
     const usageSort = event.target.closest?.('[data-usage-list-sort]');
-    if (usageSort) {
-      const key = usageSort.dataset.usageListSort === 'sessions' ? 'sessionSort' : 'projectSort';
-      state.prefs[key] = String(usageSort.value || (key === 'sessionSort' ? 'recent-desc' : 'tokens-desc'));
-      savePrefs({ [key]: state.prefs[key] });
-      render();
-      return;
-    }
+    if (usageSort) return setSort(usageSort.dataset.usageListSort, usageSort.value);
     const trendsDevice = event.target.closest?.('[data-trends-device]');
-    if (trendsDevice) {
-      state.prefs.deviceFilter = deviceIdFromOptionValue(trendsDevice.value);
-      savePrefs({ deviceFilter: state.prefs.deviceFilter });
-      const request = ensureHistory({ force: true });
-      animateDataUpdate();
-      render();
-      void request.then(() => { animateDataUpdate(); render({ quiet: true }); });
-      return;
-    }
+    if (trendsDevice) return workspace.selectDevice(trendsDevice.value);
     const trendsSetting = event.target.closest?.('[data-trends-setting]');
-    if (trendsSetting) {
-      const setting = trendsSetting.dataset.trendsSetting;
-      const allowedValues = {
-        trendsStack: ['client', 'model'],
-        trendsRange: ['7', '30', '90', '365', 'all'],
-        trendsMetric: ['tokens', 'cost', 'activeTime']
-      }[setting];
-      const value = String(trendsSetting.value || '');
-      if (!allowedValues?.includes(value)) return;
-      state.prefs[setting] = value;
-      if (setting === 'trendsStack') state.trendsIsolatedSeries = '';
-      savePrefs({ [setting]: value });
-      animateDataUpdate();
-      render();
-      return;
-    }
+    if (trendsSetting) return setTrend(trendsSetting.dataset.trendsSetting, trendsSetting.value);
     const choice = event.target.closest?.('fluent-radio-group[data-selection]');
-    if (choice) {
-      const value = String(choice.value || '');
-      const preferences = {
-        heatmapMetric: ['tokens', 'cost'].includes(value) ? value : 'tokens',
-        activeDaysWindow: value === 'year' ? 'year' : 'all',
-        trendsStack: value === 'model' ? 'model' : 'client',
-        trendsRange: ['7', '30', '90', '365', 'all'].includes(value) ? value : '30',
-        trendsMetric: ['tokens', 'cost', 'activeTime'].includes(value) ? value : 'tokens'
-      };
-      const setting = choice.dataset.selection;
-      if (Object.hasOwn(preferences, setting)) {
-        state.prefs[setting] = preferences[setting];
-        savePrefs({ [setting]: state.prefs[setting] });
-        animateDataUpdate();
-        render();
-      }
-      return;
-    }
+    if (choice) return workspace.setChoice(choice.dataset.selection, String(choice.value || ''));
     const accountProvider = event.target.closest?.('[data-account-provider-select]');
     if (accountProvider) {
       const provider = String(accountProvider.value || '').trim().toLowerCase();
@@ -4655,12 +4642,7 @@ function bindEvents() {
       return;
     }
     const provider = event.target.closest('[data-limit-provider]');
-    if (provider) {
-      state.limitProvider = provider.value === ALL_PROVIDERS_OPTION_VALUE ? '' : provider.value || '';
-      animateDataUpdate();
-      render();
-      return;
-    }
+    if (provider) selectProvider(provider.value);
   });
 
   // Desktop settings persist on change: a form round-trip would be needed to
@@ -4743,47 +4725,7 @@ function bindEvents() {
     }
   });
 
-  els.refreshBtn.addEventListener('click', async () => {
-    els.refreshBtn.disabled = true;
-    els.refreshBtn.setAttribute('aria-busy', 'true');
-    try {
-      await refreshStats();
-      // Keep the painted document: the manual refresh updates it in place
-      // instead of collapsing the page while `/api/history` answers.
-      state.historyStale = true;
-      const refreshTasks = [];
-      if (['overview', 'trends'].includes(state.prefs.view) || state.history) {
-        refreshTasks.push(ensureHistory({ force: true }));
-      }
-      const caps = state.authorization?.capabilities || state.health?.capabilities || {};
-      const hubManagement = managementSections().length > 0;
-      const owner = state.authorization?.authenticated === true;
-      if (hubManagement) {
-        const onSettings = state.prefs.view === 'settings';
-        if (caps.subscriptions !== false && (state.subscriptions || (onSettings && state.prefs.managementSection === 'consumption' && state.prefs.managementTab === 'subscriptions'))) {
-          refreshTasks.push(loadSubscriptions({ force: true }));
-        }
-        if (caps.pricing !== false && owner && (state.pricing || (onSettings && state.prefs.managementSection === 'consumption' && state.prefs.managementTab === 'pricing'))) {
-          refreshTasks.push(loadPricing({ force: true }));
-        }
-        if (caps.hubAccounts !== false && (state.accounts || (onSettings && state.prefs.managementSection === 'accounts'))) {
-          refreshTasks.push(loadAccounts({ force: true }));
-        }
-      }
-      await Promise.allSettled(refreshTasks);
-      render({ quiet: true });
-      showToast(tr('toast.refreshed'));
-    } catch (error) {
-      if (error.status === 401) showAuth(true);
-      else {
-        state.error = error;
-        render();
-      }
-    } finally {
-      els.refreshBtn.disabled = false;
-      els.refreshBtn.removeAttribute('aria-busy');
-    }
-  });
+  els.refreshBtn.addEventListener('click', refreshWorkspace);
 
   els.customRangeBtn.addEventListener('click', () => openRange(els.rangePopover.classList.contains('hidden')));
   els.rangeClose.addEventListener('click', () => openRange(false));
@@ -4834,7 +4776,7 @@ function bindEvents() {
     }
   });
   window.addEventListener('resize', () => {
-    if (state.navOpen && !isMobileNav()) openNav(false);
+    if (!isMobileNav()) openNav(false);
     refreshPwaUi();
   });
 
@@ -4890,6 +4832,9 @@ function bindEvents() {
     });
   }
   els.saveSettingsBtn?.addEventListener('click', async () => {
+    const previousLanguage = state.prefs.language || 'auto';
+    const previousCurrency = state.prefs.currency || 'USD';
+    const previousHomeLimit = state.prefs.homeLimitAccountCount;
     state.prefs.language = els.languageSelect.value;
     state.prefs.theme = els.themeSelect.value;
     state.prefs.currency = els.currencySelect.value;
@@ -4905,13 +4850,22 @@ function bindEvents() {
     });
     const nextSecret = els.settingsSecret?.value.trim() || '';
     const secretChanged = nextSecret !== state.secret;
-    applyTheme();
-    applyLocale();
+    const localeChanged = previousLanguage !== state.prefs.language || previousCurrency !== state.prefs.currency;
+    const homeLimitChanged = previousHomeLimit !== state.prefs.homeLimitAccountCount;
+    openSettings(false);
+    await runThemeTransition({
+      targetTheme: resolveEffectiveTheme(state.prefs.theme),
+      apply: () => {
+        applyTheme();
+        if (localeChanged) applyLocale();
+        else if (homeLimitChanged) render();
+      },
+      onFinish: () => renderDeferred()
+    });
     if (secretChanged) {
       const ok = await tryConnect(nextSecret, true, { persist: true });
       if (!ok) return;
     }
-    openSettings(false);
     showToast(tr('toast.saved'));
   });
   els.signOutBtn?.addEventListener('click', () => {
@@ -4922,10 +4876,6 @@ function bindEvents() {
   els.authForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     await tryConnect(els.secretInput.value, els.rememberSecret.checked, { persist: true });
-  });
-
-  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-    if ((state.prefs.theme || 'system') === 'system') applyTheme();
   });
 }
 
@@ -5028,9 +4978,49 @@ function syncDesktopSettingsControls() {
 async function saveDesktopSettings(patch, form = null) {
   const desktop = getTransport().desktop;
   if (!desktop) return false;
-  const previousHubMode = state.desktopSettings?.hubMode === 'client' ? 'client' : 'local';
+  const previousSettings = state.desktopSettings || {};
+  const previousHubMode = previousSettings.hubMode === 'client' ? 'client' : 'local';
+  const previousSurface = previousSettings.windowSurface || 'regular';
+  const previousThemePref = state.prefs.theme || previousSettings.theme || 'system';
+  const surfaceChanging = patch?.windowSurface !== undefined && patch.windowSurface !== previousSurface;
+  const themeChanging = !surfaceChanging && patch?.theme !== undefined && patch.theme !== previousThemePref;
+  let themeOptimisticallyApplied = false;
   try {
-    const next = await desktop.updateSettings(patch);
+    let next;
+    if (surfaceChanging) {
+      const scrollTop = Math.max(0, Math.round(document.querySelector('.main')?.scrollTop || 0));
+      await desktop.prepareSurfaceTransition?.({
+        hash: window.location?.hash || '',
+        scrollTop
+      });
+      next = await desktop.updateSettings(patch);
+    } else if (themeChanging) {
+      if (patch.reduceMotion !== undefined) {
+        syncFluentMotion(patch.reduceMotion || 'system');
+      }
+      const nextThemePref = String(patch.theme || 'system');
+      const isSystemTarget = nextThemePref === 'system';
+      const targetTheme = isSystemTarget ? null : resolveEffectiveTheme(nextThemePref);
+      let updatePromise;
+      await runThemeTransition({
+        targetTheme,
+        force: isSystemTarget,
+        apply: () => {
+          state.prefs.theme = nextThemePref;
+          themeOptimisticallyApplied = true;
+          if (!isSystemTarget) applyTheme();
+        },
+        commit: () => {
+          updatePromise = desktop.updateSettings(patch);
+          return updatePromise;
+        },
+        afterCommit: isSystemTarget ? () => applyTheme() : undefined,
+        onFinish: () => renderDeferred()
+      });
+      next = await (updatePromise || desktop.updateSettings(patch));
+    } else {
+      next = await desktop.updateSettings(patch);
+    }
     if (next) state.desktopSettings = next;
     state.desktopConnectionError = null;
     clearDesktopSettingDraft(form);
@@ -5046,6 +5036,11 @@ async function saveDesktopSettings(patch, form = null) {
     renderDesktopConnectionError();
     return true;
   } catch (error) {
+    if (surfaceChanging) desktop.cancelSurfaceTransition?.();
+    if (themeOptimisticallyApplied) {
+      state.prefs.theme = previousThemePref;
+      withFrozenThemeTransitions(() => applyTheme());
+    }
     clearDesktopSettingDraft(form);
     syncDesktopSettingsControls();
     state.desktopConnectionError = {

@@ -1,5 +1,6 @@
 'use strict';
 
+const { themes, themeFor } = require('./renderer/registry');
 const { parseBoolean } = require('../shared/config');
 const { macosLiquidGlassAvailable, macosLiquidGlassGeneration } = require('./macosGlassMode');
 
@@ -10,17 +11,14 @@ function windowAppearance({ platform, osRelease, liquidSupported = false } = {})
   const mac = platform === 'darwin';
   const nativeBackdrop = windows && Number(osRelease?.split('.')[2]) >= 22621;
   const liquid = macosLiquidGlassAvailable({ platform, osRelease }) && liquidSupported;
-  const options = ['regular'];
-  if (windows) options.push('acrylic');
-  if (nativeBackdrop) options.push('mica');
-  if (mac) options.push('vibrancy');
-  if (liquid) options.push('liquid-glass');
+  const capabilities = { systemBackdrop: nativeBackdrop, liquid };
+  const supported = themes.filter(theme => (!theme.platform || theme.platform === platform)
+    && (!theme.requires || capabilities[theme.requires]));
+  const options = supported.map(theme => theme.id);
+  const labels = Object.fromEntries(supported.map(theme => [theme.id, 'settings.surface.' + theme.label]));
 
   function resolve(value) {
-    if (options.includes(value)) return value;
-    if (windows && value === 'mica') return 'acrylic';
-    if (mac && value === 'liquid-glass') return 'vibrancy';
-    return 'regular';
+    return options.includes(value) ? value : 'regular';
   }
 
   function read(saved = {}) {
@@ -33,12 +31,12 @@ function windowAppearance({ platform, osRelease, liquidSupported = false } = {})
 
   function material(value) {
     const surface = resolve(value);
-    const enabled = surface !== 'regular';
+    const profile = themeFor(platform, surface);
+    const enabled = profile.design !== 'fluent';
     return {
       surface,
       enabled,
-      backgroundMaterial: surface === 'mica' && nativeBackdrop ? 'mica' : null,
-      useLegacyAccent: surface === 'acrylic' && windows
+      backgroundMaterial: profile.backgroundMaterial ?? null
     };
   }
 
@@ -48,7 +46,7 @@ function windowAppearance({ platform, osRelease, liquidSupported = false } = {})
     return macosLiquidGlassGeneration({ platform, osRelease }) === '27';
   }
 
-  return { options, read, resolve, material, macos27Style };
+  return { options, labels, macos27Style, read, resolve, material, profile: value => themeFor(platform, resolve(value)) };
 }
 
 module.exports = { windowAppearance };
