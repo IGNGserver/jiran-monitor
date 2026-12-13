@@ -410,6 +410,16 @@ function createMacosGlassApi(koffi) {
     return true;
   }
 
+  function refreshNativeControlAppearance(targetView) {
+    if (!targetView) return;
+    if (responds(targetView, selSetAppearance)) {
+      sendVoidPtr(targetView, selSetAppearance, 0);
+    }
+    if (responds(targetView, selSetNeedsLayout)) sendVoidBool(targetView, selSetNeedsLayout, true);
+    if (responds(targetView, selLayoutSubtreeIfNeeded)) sendVoid(targetView, selLayoutSubtreeIfNeeded);
+    if (responds(targetView, selSetNeedsDisplay)) sendVoidBool(targetView, selSetNeedsDisplay, true);
+  }
+
   function refreshGlass(nativeView) {
     if (!nativeView || !liquidGlassClass) return false;
     const nativeWindow = sendPtr(nativeView, selWindow);
@@ -418,30 +428,38 @@ function createMacosGlassApi(koffi) {
     const key = pointerKey(nativeWindow);
     const entry = glassViews.get(key);
     const glassView = entry?.view;
-    if (!glassView) return false;
-    ensureWindowTransparentBacking(nativeWindow, contentView);
-    if (entry.kind === 'backdrop' && responds(glassView, selector('jiranRefreshBackdrop'))) {
-      sendVoid(glassView, selector('jiranRefreshBackdrop'));
-      const modeCode = Number(sendUint64(glassView, selector('jiranBackdropMode')));
-      entry.mode = BACKDROP_MODE_BY_CODE[modeCode] || entry.mode;
-    } else {
-      if (responds(glassView, selSetStyle)) {
-        sendVoidInt64(glassView, selSetStyle, NS_GLASS_EFFECT_STYLE_REGULAR);
+    let refreshedAny = false;
+    if (glassView) {
+      ensureWindowTransparentBacking(nativeWindow, contentView);
+      if (entry.kind === 'backdrop' && responds(glassView, selector('jiranRefreshBackdrop'))) {
+        sendVoid(glassView, selector('jiranRefreshBackdrop'));
+        const modeCode = Number(sendUint64(glassView, selector('jiranBackdropMode')));
+        entry.mode = BACKDROP_MODE_BY_CODE[modeCode] || entry.mode;
+      } else {
+        if (responds(glassView, selSetStyle)) {
+          sendVoidInt64(glassView, selSetStyle, NS_GLASS_EFFECT_STYLE_REGULAR);
+        }
+        if (entry.variantSel && responds(glassView, selector(entry.variantSel))) {
+          sendVoidInt64(glassView, selector(entry.variantSel),
+            entry.floating ? NS_GLASS_VARIANT_SIDEBAR : NS_GLASS_VARIANT_ABUTTED_SIDEBAR);
+        }
       }
-      if (entry.variantSel && responds(glassView, selector(entry.variantSel))) {
-        sendVoidInt64(glassView, selector(entry.variantSel),
-          entry.floating ? NS_GLASS_VARIANT_SIDEBAR : NS_GLASS_VARIANT_ABUTTED_SIDEBAR);
-      }
+      syncGlassViewHierarchy(nativeWindow, contentView, glassView, { invalidateShadow: true });
+      refreshedAny = true;
     }
-    syncGlassViewHierarchy(nativeWindow, contentView, glassView, { invalidateShadow: true });
     for (const slot of toolbarSlots) {
       const controlEntry = toolbarControls.get(key + ':' + slot);
-      if (controlEntry?.view) {
-        if (responds(controlEntry.view, selSetNeedsLayout)) sendVoidBool(controlEntry.view, selSetNeedsLayout, true);
-        if (responds(controlEntry.view, selSetNeedsDisplay)) sendVoidBool(controlEntry.view, selSetNeedsDisplay, true);
+      if (!controlEntry) continue;
+      if (controlEntry.view) {
+        refreshNativeControlAppearance(controlEntry.view);
+        refreshedAny = true;
+      }
+      if (controlEntry.control && controlEntry.control !== controlEntry.view) {
+        refreshNativeControlAppearance(controlEntry.control);
+        refreshedAny = true;
       }
     }
-    return true;
+    return refreshedAny;
   }
 
   function withDisabledLayerActions(fn) {

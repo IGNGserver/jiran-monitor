@@ -250,6 +250,8 @@ function createIpcTransport(bridge, hooks = {}) {
       onOpenView: (callback) => bridge.onOpenView?.(callback) || (() => {}),
       signalContentReady: () => bridge.signalContentReady?.(),
       awaitThemeReady: typeof hooks?.awaitThemeReady === 'function' ? () => hooks.awaitThemeReady() : undefined,
+      runThemeTransition: typeof hooks?.runThemeTransition === 'function' ? (options) => hooks.runThemeTransition(options) : undefined,
+      isThemeTransitioning: typeof hooks?.isThemeTransitioning === 'function' ? () => Boolean(hooks.isThemeTransitioning()) : undefined,
       prepareSurfaceTransition: (state) => (typeof hooks?.prepareSurfaceTransition === 'function'
         ? hooks.prepareSurfaceTransition(state)
         : bridge.prepareSurfaceTransition?.(state)),

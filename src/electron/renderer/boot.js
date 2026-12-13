@@ -47,9 +47,160 @@ function applyRestoredScrollTop() {
   if (main) main.scrollTop = restoreScrollTop;
 }
 
-let resolveAfterRender;
-const afterRenderGate = new Promise((resolve) => { resolveAfterRender = resolve; });
+let resolveThemeMount;
+const themeMountGate = new Promise((resolve) => { resolveThemeMount = resolve; });
+let postRenderSync = null;
+let activeThemeId = 'regular';
 let leaveSafetyTimer = null;
+
+const VEIL_HIDE_MS = 85;
+const VEIL_SWITCH_MS = 70;
+const VEIL_REVEAL_MS = 135;
+const VEIL_COMMIT_CAP_MS = 250;
+const VEIL_SAFETY_MS = 1200;
+
+let veilSeq = 0;
+let veilActive = false;
+let veilSafetyTimer = null;
+
+function veilColorFor(themeName) {
+  return themeName === 'dark' ? '#1c1c1e' : '#f5f5f7';
+}
+
+function clearVeilSafetyTimer() {
+  if (veilSafetyTimer !== null) {
+    clearTimeout(veilSafetyTimer);
+    veilSafetyTimer = null;
+  }
+}
+
+function cleanupThemeVeil(seq, onFinish) {
+  if (seq !== veilSeq) return;
+  clearVeilSafetyTimer();
+  veilActive = false;
+  const root = document.documentElement;
+  const veil = document.getElementById('themeTransitionVeil');
+  delete root.dataset.themeVeil;
+  root.removeAttribute('data-theme-switching');
+  if (!root.dataset.surfaceTransition) {
+    document.getElementById('app')?.removeAttribute('data-theme-transitioning');
+  }
+  if (veil) veil.style.removeProperty('background-color');
+  if (typeof postRenderSync === 'function') {
+    void Promise.resolve(postRenderSync()).catch(() => {});
+  }
+  onFinish?.();
+}
+
+async function boundedPromise(fn, capMs) {
+  if (typeof fn !== 'function') return undefined;
+  let promise;
+  try {
+    promise = Promise.resolve(fn());
+  } catch {
+    return undefined;
+  }
+  if (!Number.isFinite(capMs) || capMs <= 0) return promise.catch(() => undefined);
+  let timer = null;
+  return Promise.race([
+    promise.catch(() => undefined),
+    new Promise((resolve) => { timer = setTimeout(() => resolve(undefined), capMs); })
+  ]).finally(() => {
+    if (timer !== null) clearTimeout(timer);
+  });
+}
+
+// Coordinated T1 light/dark veil for macOS Liquid Glass: detaches floating
+// AppKit controls, dissolves through a matching opaque veil while Chromium and
+// NSGlassEffectView flip together, morphs the veil to the target tone while
+// Cocoa propagates effectiveAppearance, then unveils both layers in lockstep.
+async function runHostThemeTransition(options = {}) {
+  if (activeThemeId !== 'liquid-glass') return null;
+  const {
+    targetTheme = null,
+    force = false,
+    apply,
+    commit,
+    afterCommit,
+    onFinish
+  } = options;
+  const root = document.documentElement;
+  const currentTheme = root.dataset.theme || 'light';
+  const visualChange = force || veilActive || !targetTheme || targetTheme !== currentTheme;
+  if (!visualChange) {
+    apply?.();
+    const commitResult = await boundedPromise(commit, VEIL_COMMIT_CAP_MS);
+    afterCommit?.(commitResult);
+    onFinish?.();
+    return { animated: false, skipped: true };
+  }
+
+  const seq = ++veilSeq;
+  const wasVeiled = veilActive && (root.dataset.themeVeil === 'hiding' || root.dataset.themeVeil === 'switching');
+  veilActive = true;
+  clearVeilSafetyTimer();
+  const appRoot = document.getElementById('app');
+  const veil = document.getElementById('themeTransitionVeil');
+  appRoot?.setAttribute('data-theme-transitioning', '');
+
+  if (prefersReducedMotion() || document.hidden || !veil) {
+    root.setAttribute('data-theme-switching', '');
+    try {
+      apply?.();
+      const commitResult = await boundedPromise(commit, VEIL_COMMIT_CAP_MS);
+      if (seq === veilSeq) afterCommit?.(commitResult);
+      void getComputedStyle(root).color;
+    } finally {
+      await nextAnimationFrame();
+      cleanupThemeVeil(seq, onFinish);
+    }
+    return { animated: false, skipped: false };
+  }
+
+  veilSafetyTimer = setTimeout(() => cleanupThemeVeil(seq, onFinish), VEIL_SAFETY_MS);
+
+  if (!wasVeiled) {
+    veil.style.backgroundColor = veilColorFor(currentTheme);
+    root.dataset.themeVeil = 'hiding';
+    const detachToolbar = typeof postRenderSync?.syncToolbar === 'function'
+      ? Promise.resolve(postRenderSync.syncToolbar()).catch(() => {})
+      : Promise.resolve();
+    await nextAnimationFrame();
+    await Promise.all([detachToolbar, sleep(VEIL_HIDE_MS)]);
+    if (seq !== veilSeq) {
+      return { animated: true, skipped: false, superseded: true };
+    }
+  } else {
+    root.dataset.themeVeil = 'hiding';
+  }
+
+  root.setAttribute('data-theme-switching', '');
+  apply?.();
+  const commitResult = await boundedPromise(commit, VEIL_COMMIT_CAP_MS);
+  if (seq !== veilSeq) {
+    return { animated: true, skipped: false, superseded: true };
+  }
+  afterCommit?.(commitResult);
+  void getComputedStyle(root).color;
+
+  const finalTheme = root.dataset.theme || currentTheme;
+  root.dataset.themeVeil = 'switching';
+  await nextAnimationFrame();
+  if (seq !== veilSeq) return { animated: true, skipped: false, superseded: true };
+  veil.style.removeProperty('background-color');
+  if (finalTheme !== currentTheme || wasVeiled) {
+    await sleep(VEIL_SWITCH_MS);
+    if (seq !== veilSeq) return { animated: true, skipped: false, superseded: true };
+  }
+
+  root.removeAttribute('data-theme-switching');
+  root.dataset.themeVeil = 'revealing';
+  await nextAnimationFrame();
+  if (seq !== veilSeq) return { animated: true, skipped: false, superseded: true };
+  await sleep(VEIL_REVEAL_MS);
+  cleanupThemeVeil(seq, onFinish);
+  return { animated: true, skipped: false };
+}
 
 function cancelSurfaceTransition() {
   if (leaveSafetyTimer !== null) {
@@ -57,25 +208,47 @@ function cancelSurfaceTransition() {
     leaveSafetyTimer = null;
   }
   delete document.documentElement.dataset.surfaceTransition;
-  document.getElementById('app')?.removeAttribute('data-theme-transitioning');
+  if (!veilActive) {
+    document.getElementById('app')?.removeAttribute('data-theme-transitioning');
+  }
+  if (typeof postRenderSync === 'function') {
+    void Promise.resolve(postRenderSync()).catch(() => {});
+  }
 }
 
 async function prepareSurfaceTransition(state) {
   if (leaveSafetyTimer !== null) clearTimeout(leaveSafetyTimer);
   document.documentElement.dataset.surfaceTransition = 'leaving';
   document.getElementById('app')?.setAttribute('data-theme-transitioning', '');
+  const releaseDomSlots = typeof postRenderSync?.syncToolbar === 'function'
+    ? Promise.resolve(postRenderSync.syncToolbar()).catch(() => {})
+    : Promise.resolve();
   const notify = Promise.resolve(bridge.prepareSurfaceTransition?.(state)).catch(() => {});
-  const leaveDelay = prefersReducedMotion() ? Promise.resolve() : sleep(150);
   leaveSafetyTimer = setTimeout(() => {
     leaveSafetyTimer = null;
     cancelSurfaceTransition();
     bridge.cancelSurfaceTransition?.();
   }, 3000);
-  await Promise.all([notify, leaveDelay]);
+  // Confirm the curtain's initial frame has painted before counting the leave
+  // transition duration so the retiring window visibly covers before rebuild.
+  await nextAnimationFrame();
+  await nextAnimationFrame();
+  const leaveDelay = prefersReducedMotion() ? Promise.resolve() : sleep(160);
+  await Promise.all([notify, releaseDomSlots, leaveDelay]);
 }
 
 async function awaitThemeReady() {
-  await Promise.race([afterRenderGate, sleep(600)]);
+  await Promise.race([themeMountGate, sleep(600)]);
+  applyRestoredScrollTop();
+  await nextAnimationFrame();
+  // Run theme layout sync *after* app.js has rendered real data into #content
+  // so native surfaces measure final geometry rather than an empty shell.
+  if (typeof postRenderSync === 'function') {
+    await Promise.race([
+      Promise.resolve().then(() => postRenderSync()).catch(() => {}),
+      sleep(500)
+    ]);
+  }
   applyRestoredScrollTop();
   await nextAnimationFrame();
   applyRestoredScrollTop();
@@ -88,7 +261,9 @@ const controller = urlParams.get('winUI') === '1' && urlParams.get('platform') =
 configureTransport(createIpcTransport(controller?.transport || bridge, {
   prepareSurfaceTransition,
   cancelSurfaceTransition,
-  awaitThemeReady
+  awaitThemeReady,
+  runThemeTransition: (options) => (activeThemeId === 'liquid-glass' ? runHostThemeTransition(options) : null),
+  isThemeTransitioning: () => veilActive
 }));
 
 // The renderer shell owns a real client-area title bar on every desktop OS.
@@ -169,6 +344,7 @@ lifetime.own(() => {
     clearTimeout(leaveSafetyTimer);
     leaveSafetyTimer = null;
   }
+  clearVeilSafetyTimer();
 });
 if (enteringSurfaceTransition) {
   let revealed = false;
@@ -180,7 +356,13 @@ if (enteringSurfaceTransition) {
       revealCleanupTimer = null;
     }
     delete document.documentElement.dataset.surfaceTransition;
-    document.getElementById('app')?.removeAttribute('data-theme-transitioning');
+    if (!veilActive) {
+      document.getElementById('app')?.removeAttribute('data-theme-transitioning');
+    }
+    if (typeof postRenderSync === 'function') {
+      void Promise.resolve(postRenderSync()).catch(() => {});
+    }
+    document.dispatchEvent(new Event('toggle'));
   };
   const revealCurtain = () => {
     if (revealed) return;
@@ -195,7 +377,7 @@ if (enteringSurfaceTransition) {
       return;
     }
     document.documentElement.dataset.surfaceTransition = 'revealing';
-    revealCleanupTimer = setTimeout(finishReveal, 260);
+    revealCleanupTimer = setTimeout(finishReveal, 230);
   };
   lifetime.own(bridge.onSurfaceReveal?.(revealCurtain));
   revealFallbackTimer = setTimeout(revealCurtain, 2800);
@@ -210,6 +392,7 @@ window.addEventListener('pagehide', event => {
 const { theme, entry, dispose } = controller
   ? { theme: { design: 'fluent', id: 'mica' }, entry: controller }
   : await prepareTheme(platform, surface, loadStyle);
+activeThemeId = theme.id;
 lifetime.own(dispose);
 document.body.dataset.design = theme.design;
 for (const node of [document.body, document.documentElement]) {
@@ -224,18 +407,13 @@ else {
 configurePresentation(entry.presentation);
 lifetime.own(() => configurePresentation());
 const afterRender = entry.mount({ bridge, info, macosGen, own: lifetime.own });
+postRenderSync = typeof afterRender === 'function' ? afterRender : null;
 // Let native window materials (e.g. macOS Liquid Glass sidebar) attach before
 // cold-start reveal so the first on-screen frame never composites gray chrome.
 if (afterRender?.ready) {
   try { await afterRender.ready; } catch { /* CSS fallback stays operable */ }
 }
+resolveThemeMount();
 void document.body.offsetHeight;
 await import('../../shared-ui/app.js');
 bridge.signalChromeReady?.();
-if (typeof afterRender === 'function') {
-  requestAnimationFrame(() => {
-    Promise.resolve(afterRender()).catch(() => {}).finally(resolveAfterRender);
-  });
-} else {
-  resolveAfterRender();
-}

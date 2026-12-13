@@ -315,16 +315,23 @@ export function finishFluentRender(root, view) {
     && (changedView || !animatedChartViews.has(view));
   // The Usage tab indicator is fixed to a CSS anchor. Translating its
   // ancestor changes the fixed containing block for the life of the animation.
+  // Also skip duplicate entrance slide animations while the desktop surface
+  // transition curtain is entering or revealing, preventing a second position
+  // jump right after the curtain fades out.
   const { enterView } = presentation();
+  const surfaceTransitionPhase = document.documentElement?.dataset?.surfaceTransition || '';
+  const suppressEntrance = surfaceTransitionPhase === 'entering' || surfaceTransitionPhase === 'revealing';
   if (changedView) {
     navigationAnimation?.cancel();
     navigationAnimation = null;
-    if (enterView) enterView({ root, view, initial: !lastView });
-    else if (enterView !== false) {
-      // On Usage, animate the tab panel beneath the sticky header bar so floating
-      // native chrome stays stationary while the content transitions cleanly.
-      const target = view === 'usage' ? root.querySelector('.usage-tabpanel') || root : root;
-      navigationAnimation = enter(target, 'enter');
+    if (!suppressEntrance) {
+      if (enterView) enterView({ root, view, initial: !lastView });
+      else if (enterView !== false) {
+        // On Usage, animate the tab panel beneath the sticky header bar so floating
+        // native chrome stays stationary while the content transitions cleanly.
+        const target = view === 'usage' ? root.querySelector('.usage-tabpanel') || root : root;
+        navigationAnimation = enter(target, 'enter');
+      }
     }
   }
   // A data update no longer replays an entrance. `render()` is already

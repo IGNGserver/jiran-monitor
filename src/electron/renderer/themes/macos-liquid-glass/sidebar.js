@@ -8,6 +8,9 @@ export function observeLiquidGlassSidebar(bridge, own, showFilter, controls) {
   const opaque = window.matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)');
   const refresh = document.getElementById('refreshBtn');
   function controlsAvailable() {
+    const surfacePhase = document.documentElement.dataset.surfaceTransition;
+    if (surfacePhase === 'leaving' || surfacePhase === 'entering' || surfacePhase === 'revealing') return false;
+    if (document.documentElement.hasAttribute('data-theme-veil')) return false;
     if (refresh.closest('[inert]:not([data-native-owner])')) return false;
     // A closing dialog remains painted during its exit transition.
     return Array.from(document.querySelectorAll('[aria-modal="true"]'))
@@ -66,7 +69,10 @@ export function observeLiquidGlassSidebar(bridge, own, showFilter, controls) {
 
   const observer = new MutationObserver(reportLayout);
   observer.observe(body, { childList: true });
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['lang', 'data-surface-transition', 'data-theme-veil']
+  });
   for (const id of ['rangePopover', 'settingsDrawer', 'app']) {
     observer.observe(document.getElementById(id), { attributes: true, attributeFilter: ['aria-hidden', 'inert', 'data-native-pending'] });
   }
@@ -93,5 +99,6 @@ export function observeLiquidGlassSidebar(bridge, own, showFilter, controls) {
   window.addEventListener('focus', () => reportLayout(true));
   compact.addEventListener('change', () => reportLayout());
   opaque.addEventListener('change', () => reportLayout());
+  reportLayout.syncToolbar = (force = true) => reportToolbar(force);
   return reportLayout;
 }

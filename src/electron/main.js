@@ -970,7 +970,54 @@ const NATIVE_SURFACE = Object.freeze({
   dark: { background: '#141414', glyph: '#ffffff' }
 });
 
-let suppressNativeThemeUpdatedUntil = 0;
+const SURFACE_CURTAIN_MIN_HOLD_MS = 280;
+let lastAppliedNativeThemeKey = '';
+let lastPublishedResolvedTheme = '';
+const macosGlassRefreshTimers = new WeakMap();
+
+function nativeThemeStateKey() {
+  return `${nativeTheme.themeSource}:${nativeTheme.shouldUseDarkColors ? 'dark' : 'light'}`;
+}
+
+function clearScheduledMacosGlassRefresh(win) {
+  const handles = macosGlassRefreshTimers.get(win);
+  if (!handles) return;
+  if (handles.immediate) clearImmediate(handles.immediate);
+  if (handles.timer) clearTimeout(handles.timer);
+  macosGlassRefreshTimers.delete(win);
+}
+
+// AppKit and SwiftUI NSHostingView propagate NSApp.effectiveAppearance on the
+// next Cocoa run-loop turn after nativeTheme.themeSource changes. Refresh once
+// immediately and follow up after propagation so no subview stays on the old
+// appearance during rapid light/dark toggles.
+function scheduleMacosGlassAppearanceRefresh(win) {
+  if (process.platform !== 'darwin' || !win || win.isDestroyed?.()) return;
+  clearScheduledMacosGlassRefresh(win);
+  const run = () => {
+    if (!win || win.isDestroyed?.()) return;
+    if (!appearance().profile(effectiveWindowSurface(settings)).nativeToolbar) return;
+    refreshMacosGlass(win);
+    if (!win.webContents.isDestroyed()) {
+      try { win.webContents.send('window:systemAppearance', systemAppearance(win)); } catch (_) {}
+    }
+  };
+  const handles = {
+    immediate: setImmediate(() => {
+      handles.immediate = null;
+      run();
+    }),
+    timer: setTimeout(() => {
+      handles.timer = null;
+      macosGlassRefreshTimers.delete(win);
+      run();
+    }, 36)
+  };
+  macosGlassRefreshTimers.set(win, handles);
+  if (typeof win.once === 'function') {
+    win.once('closed', () => clearScheduledMacosGlassRefresh(win));
+  }
+}
 
 // Setting `themeSource` first is what lets the system-drawn parts — scrollbars,
 // context menus, the macOS menu bar — agree with a forced in-app theme, and it is
@@ -978,12 +1025,11 @@ let suppressNativeThemeUpdatedUntil = 0;
 function resolveNativeSurface(source = settings) {
   const theme = source?.theme === 'light' || source?.theme === 'dark' ? source.theme : 'system';
   if (nativeTheme.themeSource !== theme) {
-    // Suppress the echo emitted by our own themeSource write so observers do not
-    // run a redundant second native refresh in the next tick.
-    suppressNativeThemeUpdatedUntil = Date.now() + 120;
     nativeTheme.themeSource = theme;
   }
-  return NATIVE_SURFACE[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'];
+  const resolved = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+  lastAppliedNativeThemeKey = `${theme}:${resolved}`;
+  return NATIVE_SURFACE[resolved];
 }
 
 // The Windows material follows the operator's choice, but only on builds where
@@ -1059,6 +1105,7 @@ function applyNativeTheme(target = mainWindow, source = settings) {
     applyWindowsChrome(target, { surface: material.surface, dark: nativeTheme.shouldUseDarkColors });
     if (process.platform === 'darwin' && profile.nativeToolbar) {
       refreshMacosGlass(target);
+      scheduleMacosGlassAppearanceRefresh(target);
     }
   }
   applyWindowsTitleBarOverlay(target, source);
@@ -2363,9 +2410,12 @@ function settingsForRenderer() {
     // settings snapshot or cache sent to the renderer.
     expose: []
   });
+  const resolvedTheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+  lastPublishedResolvedTheme = resolvedTheme;
   return {
     ...safeSettings,
     effectiveWindowSurface: effectiveWindowSurface(settings),
+    resolvedTheme,
     ...redactedCredentials,
     hubSecretConfigured: Boolean(settings?.sessionToken || settings?.secret),
     limitsAuthority: 'hub',
@@ -3373,7 +3423,7 @@ function createWindow(boundsOverride, options = {}) {
       if (profile.design === 'windows') {
         windowsSurfaceObservers.set(win, observeWindowsSurface(win, nativeTheme, (reason) => {
           if (win !== mainWindow) return;
-          if (reason === 'theme' && Date.now() < suppressNativeThemeUpdatedUntil) return;
+          if (reason === 'theme' && nativeThemeStateKey() === lastAppliedNativeThemeKey) return;
           applyNativeTheme(win);
           publishAppearance();
         }));
@@ -3816,7 +3866,8 @@ function rebuildWindow() {
   const wasFocused = mainWindow.winUI?.visible ?? mainWindow.isFocused();
   const old = mainWindow;
   old.removeAllListeners('close');
-  pendingSurfaceTransition ||= { hash: '', scrollTop: 0 };
+  const transitionStartedAt = pendingSurfaceTransition?.startedAt || 0;
+  pendingSurfaceTransition ||= { hash: '', scrollTop: 0, startedAt: Date.now() };
   // Build the new window first so total window count never drops to 0
   // (otherwise window-all-closed fires and quits the app on Windows).
   createWindow(bounds, { waitForContent: true, inactive: !wasFocused });
@@ -3826,9 +3877,16 @@ function rebuildWindow() {
       clearMacosGlass(old);
       if (!old.isDestroyed()) old.destroy();
       if (wasFocused && !nextWin.winUI && !nextWin.isDestroyed()) nextWin.focus();
-      if (!nextWin.isDestroyed() && !nextWin.webContents.isDestroyed()) {
-        try { nextWin.webContents.send('window:surfaceReveal'); } catch (_) {}
-      }
+      const reduced = motionPreferenceApi.shouldReduceMotion(settings.reduceMotion, false);
+      const elapsed = transitionStartedAt ? Math.max(0, Date.now() - transitionStartedAt) : SURFACE_CURTAIN_MIN_HOLD_MS;
+      const remainingHold = reduced ? 0 : Math.max(0, SURFACE_CURTAIN_MIN_HOLD_MS - elapsed);
+      const sendReveal = () => {
+        if (!nextWin.isDestroyed() && !nextWin.webContents.isDestroyed()) {
+          try { nextWin.webContents.send('window:surfaceReveal'); } catch (_) {}
+        }
+      };
+      if (remainingHold > 0) setTimeout(sendReveal, remainingHold);
+      else sendReveal();
     };
     // Let the OS compositor commit the revealed curtain window before tearing
     // down the retiring curtain window underneath, eliminating any swap flash.
@@ -4335,7 +4393,12 @@ app.whenReady().then(() => {
       || event.senderFrame !== win.webContents.mainFrame) return { ok: false };
     const hash = typeof state?.hash === 'string' ? state.hash.slice(0, 1024) : '';
     const scrollTop = Math.max(0, Math.min(1_000_000, Math.round(Number(state?.scrollTop) || 0)));
-    pendingSurfaceTransition = { hash, scrollTop };
+    pendingSurfaceTransition = {
+      hash,
+      scrollTop,
+      startedAt: Date.now(),
+      retiringWebContentsId: win.webContents.id
+    };
     if (process.platform === 'darwin' && appearance().profile(settings.windowSurface).nativeToolbar) {
       // Detach floating AppKit toolbar controls before the curtain covers the
       // retiring window so native glass views do not linger over the transition.
@@ -4382,6 +4445,7 @@ app.whenReady().then(() => {
     const win = mainWindow;
     if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents
       || event.senderFrame !== win.webContents.mainFrame || !appearance().profile(settings.windowSurface).nativeToolbar) return [];
+    if (pendingSurfaceTransition?.retiringWebContentsId === event.sender.id) return [];
     return syncMacosToolbar(win, layouts, (slot, value) => {
       if (!win.isDestroyed()) win.webContents.send('window:toolbarAction', slot, value);
     }, open => {
@@ -4593,14 +4657,22 @@ app.whenReady().then(() => {
     }
   });
   nativeTheme?.on?.('updated', () => {
-    if (Date.now() < suppressNativeThemeUpdatedUntil) return;
     if (!mainWindow || mainWindow.isDestroyed()) return;
+    const stateKey = nativeThemeStateKey();
+    const resolvedTheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+    const resolvedChanged = resolvedTheme !== lastPublishedResolvedTheme;
     // Windows material windows already refresh through observeWindowsSurface.
-    if (windowsSurfaceObservers.has(mainWindow)) return;
-    applyNativeTheme(mainWindow, settings);
-    applyNativeMaterialToWindow(mainWindow, settings);
-    if (appearance().material(settings.windowSurface).enabled && !mainWindow.webContents.isDestroyed()) {
-      mainWindow.webContents.send('window:systemAppearance', systemAppearance(mainWindow));
+    if (!windowsSurfaceObservers.has(mainWindow)) {
+      if (stateKey !== lastAppliedNativeThemeKey || process.platform === 'darwin') {
+        applyNativeTheme(mainWindow, settings);
+        applyNativeMaterialToWindow(mainWindow, settings);
+      }
+      if (appearance().material(settings.windowSurface).enabled && !mainWindow.webContents.isDestroyed()) {
+        mainWindow.webContents.send('window:systemAppearance', systemAppearance(mainWindow));
+      }
+    }
+    if (resolvedChanged) {
+      pushSettingsToRenderer();
     }
   });
   startMode();
