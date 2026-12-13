@@ -41,7 +41,7 @@ function createFilterPresenter({
       function button(title, rect, action, primary = false) {
         const button = autorelease(sendPtrRect(alloc('NSButton'), selector('initWithFrame:'), rect));
         sendVoidInt64(button, selector('setBezelStyle:'), glass ? 16 : 1);
-        sendVoidInt64(button, selector('setControlSize:'), 3);
+        sendVoidInt64(button, selector('setControlSize:'), glass ? 3 : 0);
         if (glass) sendVoidInt64(button, selector('setBorderShape:'), 1);
         if (primary) {
           const accent = sendPtr(objcGetClass('NSColor'), selector('controlAccentColor'));

@@ -13,7 +13,7 @@ const {
   macosTrafficLightPosition,
   applyMacosNativeWindowButtons
 } = require('../../src/electron/macosWindowChrome');
-const { macosLiquidGlassGeneration } = require('../../src/electron/macosGlassMode');
+const { macosLiquidGlassGeneration, macosNativeOverlaysEnabled } = require('../../src/electron/macosGlassMode');
 
 const ROOT = path.join(__dirname, '..', '..');
 
@@ -66,6 +66,16 @@ test('macOS traffic light positions differentiate Original, Vibrancy, macOS 26, 
   assert.equal(macosLiquidGlassGeneration({ platform: 'darwin', osRelease: '26.0.0' }), '27');
   assert.equal(macosLiquidGlassGeneration({ platform: 'linux', osRelease: '25.0.0' }), '');
 
+  // High-version macOS (26/27) forces native NSPopover/NSMenu into Liquid Glass,
+  // so Vibrancy only delegates overlays to AppKit on macOS <= 15.
+  assert.equal(macosNativeOverlaysEnabled({ platform: 'darwin', osRelease: '24.5.0', surface: 'vibrancy' }), true);
+  assert.equal(macosNativeOverlaysEnabled({ platform: 'darwin', osRelease: '25.0.0', surface: 'vibrancy' }), false);
+  assert.equal(macosNativeOverlaysEnabled({ platform: 'darwin', osRelease: '26.0.0', surface: 'vibrancy' }), false);
+  assert.equal(macosNativeOverlaysEnabled({ platform: 'darwin', osRelease: '25.0.0', surface: 'liquid-glass' }), true);
+  assert.equal(macosNativeOverlaysEnabled({ platform: 'darwin', osRelease: '26.0.0', surface: 'liquid-glass' }), true);
+  assert.equal(macosNativeOverlaysEnabled({ platform: 'darwin', osRelease: '24.5.0', surface: 'regular' }), false);
+  assert.equal(macosNativeOverlaysEnabled({ platform: 'linux', osRelease: '24.5.0', surface: 'vibrancy' }), false);
+
   assert.deepEqual(macosTrafficLightPosition({ platform: 'darwin', surface: 'liquid-glass', osRelease: '25.1.0' }), MACOS_26_TRAFFIC_LIGHT_POSITION);
   assert.deepEqual(macosTrafficLightPosition({ platform: 'darwin', surface: 'liquid-glass', osRelease: '26.0.0' }), MACOS_27_TRAFFIC_LIGHT_POSITION);
   assert.deepEqual(macosTrafficLightPosition({ platform: 'darwin', surface: 'vibrancy', osRelease: '25.1.0' }), MACOS_VIBRANCY_TRAFFIC_LIGHT_POSITION);
@@ -99,9 +109,16 @@ test('the main window uses native controls with an inset title bar on macOS', ()
   assert.match(main, /platform:\s*process\.platform/, 'loadWindowFile passes platform synchronously for first paint');
   assert.match(main, /ipcMain\.handle\('window:glassToolbar'[\s\S]*effectiveWindowSurface\(\) !== MACOS_GLASS_LIQUID\) return \[\];/,
     'Liquid Glass toolbar IPC must stay isolated from Vibrancy mode');
+  assert.match(main, /ipcMain\.handle\('window:range'[\s\S]*!macosNativeOverlaysAllowed\(\)/,
+    'date range native popover must be suppressed for Vibrancy on macOS 26+');
+  assert.match(main, /ipcMain\.handle\('window:filter'[\s\S]*!macosNativeOverlaysAllowed\(\)/,
+    'filter native popover must be suppressed for Vibrancy on macOS 26+');
+  assert.match(main, /ipcMain\.handle\('window:popup'[\s\S]*!macosNativeOverlaysAllowed\(\)/,
+    'native popup menus must be suppressed for Vibrancy on macOS 26+');
   assert.match(main, /liquidGlass: effectiveWindowSurface\(\) === MACOS_GLASS_LIQUID/,
     'native popovers must respect the active macOS surface rather than OS class presence alone');
-  assert.match(main, /win\.setVibrancy\(enabled \? 'under-window' : null\)/, 'vibrancy uses adaptive under-window material rather than HUD');
+  assert.match(main, /win\.setVibrancy\(enabled \? 'sidebar' : null\)/, 'vibrancy uses adaptive sidebar material rather than HUD');
+  assert.match(main, /vibrancy: 'sidebar'/, 'initial vibrancy BrowserWindow uses native sidebar material');
   assert.doesNotMatch(main, /setVisualEffectState\(/, 'dead BrowserWindow.setVisualEffectState calls are removed');
   assert.match(main, /previousRuntimeSettings\.windowSurface !== settings\.windowSurface\) \{\s*rebuildWindow\(\)/, 'material changes must detach previous native views');
   assert.match(main, /createWindow\(bounds,\s*\{\s*waitForContent:\s*true,\s*inactive:\s*!wasFocused\s*\}\)/, 'rebuildWindow waits for content before revealing');

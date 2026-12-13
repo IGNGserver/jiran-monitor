@@ -175,10 +175,14 @@ if (design === 'macos') {
   const { installMacPanels } = await import('./macosPanels.js');
   const { installMacPopups } = await import('./macosPopups.js');
   const { installMacMotion } = await import('./macosMotion.js');
+  // On macOS 26+, AppKit unconditionally renders NSPopover/NSMenu in Liquid
+  // Glass at the OS level, so Vibrancy routes directly to classic Sequoia DOM
+  // overlays there while keeping native AppKit popovers/menus on macOS <= 15.
+  const nativeOverlays = surface === 'liquid-glass' || (surface === 'vibrancy' && !macosGen);
   installMacWorkspace();
   installMacSidebarFooter();
-  installMacPanels(bridge);
-  installMacPopups(bridge);
+  installMacPanels(bridge, { nativeOverlays });
+  if (nativeOverlays) installMacPopups(bridge);
   // Keep Frosted Glass (Vibrancy) strictly isolated from Liquid Glass native chrome.
   if (surface === 'liquid-glass') {
     const reportGlassLayout = observeLiquidGlassSidebar(installGlassToolbar);

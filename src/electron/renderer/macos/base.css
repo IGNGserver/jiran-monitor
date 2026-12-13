@@ -1337,6 +1337,9 @@ body[data-design="macos"] {
     & :is(.hero, .usage-metric-strip, .trends-toolbar, .panel, .stat-card, .row-card) {
       border-width: 0.5px;
     }
+    & :is(.hero-card, .usage-metric-card) {
+      box-shadow: -0.5px 0 0 var(--mac-separator), 0 -0.5px 0 var(--mac-separator);
+    }
     & :is(.sidebar-foot, .share-row + .share-row, .row + .row, .usage-detail-label-spaced,
       .analysis-saved-row, .settings-sessions, .desktop-settings-body > :is(.field, .desktop-setting-switch-row)
       + :is(.field, .desktop-setting-switch-row)) {
