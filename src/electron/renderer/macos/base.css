@@ -89,15 +89,12 @@ body[data-design="macos"] {
       box-shadow: inset -0.5px 0 var(--mac-separator);
     }
   }
-  & .nav { gap: 12px; padding: 2px 0; }
+  & .nav { gap: 10px; padding: 2px 0; }
   & .nav-group { display: flex; flex-direction: column; gap: 2px; }
   & .nav-group-label, & .nav-btn .nav-ico { display: none; }
   & .nav-btn:focus-visible { outline: 2px solid var(--mac-focus); outline-offset: -3px; }
   & .nav-btn.active:focus-visible { outline-color: currentColor; }
   & .nav-btn {
-    position: relative;
-    z-index: 0;
-    isolation: isolate;
     padding: 4px 10px;
     min-height: 32px;
     border-radius: 8px;
@@ -112,23 +109,15 @@ body[data-design="macos"] {
     --mac-sidebar-selected: var(--mac-selection-fill);
     color: contrast-color(var(--mac-selection-fill));
   }
-  & .nav-btn.active {
+  /* Keep the selected label and its fill together even on long jumps. */
+  & .sidebar .nav-btn.active {
     color: var(--text);
-    background: transparent;
+    background: var(--mac-sidebar-selected);
     font-weight: 600;
     box-shadow: none;
+    transition: none;
   }
-  /* Paint the active pill in ::before so macosMotion.js can spring-glide the
-     capsule without shifting the text. */
-  & .sidebar .nav-btn.active::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    width: auto;
-    z-index: -1;
-    border-radius: inherit;
-    background: var(--mac-sidebar-selected);
-  }
+  & .sidebar .nav-btn.active::before { content: none; }
   & .settings-section-link[aria-current] {
     color: var(--text);
     background: var(--accent-soft);
@@ -143,15 +132,15 @@ body[data-design="macos"] {
   &[data-window-inactive] .sidebar .nav-btn.active {
     color: var(--muted);
   }
-  & .brand { gap: 8px; padding: 0 8px 4px; }
+  & .brand { gap: 9px; padding: 0 10px 6px; }
   & .brand-mark {
-    width: 22px;
-    height: 22px;
-    border-radius: 6px;
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
     box-shadow: 0 0.5px 1.5px rgb(0 0 0 / 0.14);
   }
   & .brand-copy { gap: 0; }
-  & .brand-copy strong { font-size: 13px; line-height: 16px; font-weight: 600; }
+  & .brand-copy strong { font-size: 14px; line-height: 18px; font-weight: 600; }
   & .brand-copy span { font-size: 11px; line-height: 14px; color: var(--muted); }
   & .sidebar-foot {
     padding: 8px 2px 0;
@@ -234,7 +223,7 @@ body[data-design="macos"] {
     align-items: center;
     grid-row: 1;
   }
-  & .page-title { letter-spacing: -0.02em; font-size: 20px; line-height: 24px; font-weight: 700; }
+  & .page-title { letter-spacing: -0.02em; font-size: 22px; line-height: 28px; font-weight: 700; }
   &[data-native-glass-refresh] .mac-workspace > .topbar { padding-right: 104px; }
   & .mac-workspace .topbar-left > div {
     display: flex;
@@ -248,9 +237,10 @@ body[data-design="macos"] {
     display: block;
     margin: 0;
     color: var(--muted);
-    font-size: 11px;
-    line-height: 14px;
+    font-size: 12px;
+    line-height: 16px;
     text-wrap: pretty;
+    font-variant-numeric: tabular-nums;
   }
   & .mac-workspace > .scope-commandbar {
     grid-row: 2;
@@ -354,7 +344,11 @@ body[data-design="macos"] {
     letter-spacing: -0.02em;
     font-variant-numeric: tabular-nums;
   }
-  & .panel { padding: 16px; }
+  & .panel { padding: clamp(16px, 1.4vw, 20px); }
+  & :is(.hero-card, .usage-metric-card) { align-items: flex-start; }
+  & :is(.hero-label, .summary-label, .panel-meta, .row-sub, .row-cost, .hero-note) {
+    font-variant-numeric: tabular-nums;
+  }
   /* The dark-mode filter on monochrome logos also inverts an opaque tile. */
   & .client-icon { background: transparent; }
   & :is(.settings-sections, .devices-layout, .overview-workspace, .overview-health, .overview-breakdowns, .tools-layout) { gap: var(--mac-gap); }
@@ -394,9 +388,9 @@ body[data-design="macos"] {
   & .trends-breakdown-table td { font-size: 13px; font-variant-numeric: tabular-nums; }
   & .desktop-settings-body .field .row-sub { line-height: 1.45; }
   & .desktop-settings-body > .desktop-setting-switch-row { align-items: center; min-height: 36px; }
-  & .panel-title { font-size: 14px; line-height: 18px; font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+  & .panel-title { font-size: 15px; line-height: 20px; font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; }
   & .panel-head { flex-wrap: wrap; gap: 4px 12px; }
-  & .panel-meta { font-size: 11px; line-height: 14px; font-weight: 400; overflow-wrap: anywhere; }
+  & .panel-meta { font-size: 12px; line-height: 16px; font-weight: 400; overflow-wrap: anywhere; }
   & .panel-head > .panel-meta { margin-inline-start: auto; }
   & :is(.hero, .usage-metric-strip) { box-shadow: none; }
   /* Clip the outside hairlines at the group edge. Internal separators then
@@ -524,7 +518,7 @@ body[data-design="macos"] {
   & .hero-card:not(:first-child) .hero-value { font-size: clamp(18px, 12cqi, 20px); line-height: 30px; }
   & .hero-card .hero-live { font-size: 15px !important; font-weight: 600; letter-spacing: normal; }
   & .hero-scope { font-size: inherit; }
-  & .hero-note { font-size: 11px; line-height: 14px; }
+  & .hero-note { font-size: 12px; line-height: 16px; }
   & :is(.hero-label, .usage-metric-card > .summary-label) {
     font-size: 12px;
     font-weight: 500;
@@ -575,7 +569,17 @@ body[data-design="macos"] {
     padding: 10px 12px;
   }
   & .device-row-select { padding: 2px 0; }
-  & :is(.tool-select-row, .device-list-row):hover { background: var(--mac-group); }
+  & :is(.tool-select-row, .device-list-row, .home-interactive-row, .settings-section-link, .stream-status) {
+    transition: background-color 110ms ease-out;
+  }
+  & :is(.tool-select-row, .device-list-row, .home-interactive-row):hover { background: var(--mac-group); }
+  & :is(.tool-select-row, .device-list-row, .home-interactive-row, .settings-section-link):active,
+  & .sidebar-foot[data-sync-available] .stream-status:active { background: var(--mac-track); }
+  & :is(.tool-select-row, .device-row-select, .model-link, .device-status-details > summary, .usage-table-row > summary):focus-visible {
+    outline: 2px solid var(--mac-focus);
+    outline-offset: 2px;
+    border-radius: var(--mac-inset);
+  }
   & .device-status-stack { gap: 10px; margin-top: 12px; }
   & :is(.status-block, .summary-grid) { background: var(--mac-group); border: none; border-radius: var(--mac-inset); }
   & .summary-chip { box-shadow: none; }
@@ -613,11 +617,12 @@ body[data-design="macos"] {
   & .data-table :is(th, td) { border-bottom: 0; }
   & .data-table th { font-weight: 500; letter-spacing: normal; text-transform: none; }
   & .data-table td { font-variant-numeric: tabular-nums; }
-  & .data-table tbody tr:is(:nth-child(even), :hover) { background: var(--mac-group); }
+  & .data-table tbody tr:nth-child(even) { background: var(--mac-group); }
+  & .data-table tbody tr:hover { background: var(--mac-track); }
   & .data-table tbody tr.is-compared { background: var(--accent-soft); }
   & :is(.row, .home-interactive-row) { box-shadow: none; }
   & .row-name { font-size: 13px; line-height: 18px; font-weight: 500; }
-  & .row-sub, & .row-cost { font-size: 11px; line-height: 15px; }
+  & .row-sub, & .row-cost { font-size: 12px; line-height: 16px; }
   & .share-meter { height: 5px; }
   & .row-value { font-family: var(--font); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
   & :is(.tool-select-row[aria-pressed="true"], .tool-select-row.selected, .device-list-row.selected) {
@@ -655,6 +660,8 @@ body[data-design="macos"] {
     transform: rotate(45deg);
   }
   & .device-status-details[open] > summary::before { transform: rotate(135deg); }
+  & .device-status-details[open] > summary { margin-bottom: 0; }
+  & .device-status-details .status-tags { margin-top: 8px; }
 
   /* Pop-up buttons use a paired chevron and match macOS regular form controls.
      Disable the inner Fluent stroke and bottom focus strip so one halo renders. */
@@ -936,7 +943,8 @@ body[data-design="macos"] {
       & :is(.col-num, .col-action) button {
         scroll-margin-inline: calc(var(--pinned-check) + var(--pinned-name) + 8px) 6px;
       }
-      & tbody tr:is(:nth-child(even), :hover) { --row-tint: var(--mac-group); }
+      & tbody tr:nth-child(even) { --row-tint: var(--mac-group); }
+      & tbody tr:hover { --row-tint: var(--mac-track); }
       & tbody tr.is-compared { --row-tint: var(--accent-soft); }
       & td:is(.col-check, .col-primary) {
         background: linear-gradient(var(--row-tint, transparent) 0 0) var(--bg-elevated);
@@ -1217,6 +1225,43 @@ body[data-design="macos"] {
 }
 @media (prefers-reduced-motion: no-preference) {
   html:not([data-motion="reduce"]) body[data-design="macos"] {
+    /* Animate the actual disclosure height in both directions. The browser
+       owns the open state and keyboard interaction, including rapid reversal. */
+    & :is(details.usage-table-row, .device-status-details)::details-content {
+      interpolate-size: allow-keywords;
+      height: 0;
+      opacity: 0;
+      overflow: clip;
+      transition: height 180ms ease-in-out, opacity 130ms ease-out, content-visibility 180ms allow-discrete;
+    }
+    & :is(details.usage-table-row, .device-status-details)[open]::details-content {
+      height: auto;
+      opacity: 1;
+    }
+    & .device-status-details > summary::before, & .usage-row-chevron { transition: transform 160ms ease-out; }
+    & .sidebar-foot[data-sync-available] { gap: 0; }
+    & .sidebar-foot[data-sync-available] .desktop-sync-status {
+      min-height: 0;
+      margin-top: 6px;
+      interpolate-size: allow-keywords;
+      height: auto;
+      overflow: clip;
+      transition: height 180ms ease-in-out, padding-block 180ms ease-in-out, margin-top 180ms ease-in-out, opacity 130ms ease-out, display 180ms allow-discrete;
+    }
+    & .sidebar-foot[data-sync-available]:not([data-sync-expanded]) .desktop-sync-status {
+      height: 0;
+      padding-block: 0;
+      margin-top: 0;
+      opacity: 0;
+    }
+    @starting-style {
+      & .sidebar-foot[data-sync-available][data-sync-expanded] .desktop-sync-status {
+        height: 0;
+        padding-block: 0;
+        margin-top: 0;
+        opacity: 0;
+      }
+    }
     & .row-action-menu::details-content { transition: content-visibility 155ms allow-discrete; }
     & :is(fluent-listbox[popover], .row-action-popover) {
       transition: scale 360ms linear(0, .33 12%, .82 28%, 1.045 55%, 1 100%), opacity 155ms ease-out,

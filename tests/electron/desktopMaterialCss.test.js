@@ -118,8 +118,8 @@ test('Mac tabs share a measured slot and sidebar links have a full-width text se
   assert.match(toolbarTracks[2], /min-height:\s*var\(--mac-control\)/);
   const segmentedTracks = mac.match(/& :is\(([^)]*\.seg[^)]*\.mode-toggle-group[^)]*)\)\s*\{([^}]*)\}/);
   assert.ok(segmentedTracks, 'in-card segmented tracks share one capsule track definition');
-  assert.match(mac, /\.sidebar \.nav-btn\.active::before\s*\{/);
-  assert.match(mac, /\.sidebar \.nav-btn\.active::before\s*\{[^}]*width:\s*auto/);
+  assert.match(mac, /\.sidebar \.nav-btn\.active\s*\{[^}]*background:\s*var\(--mac-sidebar-selected\)/);
+  assert.match(mac, /\.sidebar \.nav-btn\.active::before\s*\{[^}]*content:\s*none/);
   assert.match(mac, /\.nav-group-label, & \.nav-btn \.nav-ico\s*\{[^}]*display:\s*none/);
   assert.match(mac, /--mac-control:\s*38px/);
   assert.match(segmentedTracks[2], /min-height:\s*var\(--mac-control\)/);
@@ -139,7 +139,7 @@ test('macOS coalesces native control updates, excludes clipped slots and leaves 
   assert.match(toolbar, /export function installMacSidebarFooter\(/);
   assert.doesNotMatch(toolbar, /:focus-visible\)/, 'keyboard focus must not tear down native floating chrome');
   assert.match(motion, /prefers-reduced-motion: reduce/);
-  assert.match(motion, /pseudoElement:\s*'::before'/);
+  assert.doesNotMatch(motion, /translateY|pseudoElement/);
   assert.match(motion, /settings-section-change/);
   assert.match(boot, /urlParams\.get\('macosGen'\)/);
   assert.match(boot, /installMacSidebarFooter\(\)/);

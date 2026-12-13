@@ -273,7 +273,7 @@ function settingsNavigation(root) {
   nav.querySelector(`[href="#${preferred?.id}"]`)?.setAttribute('aria-current', 'location');
 }
 
-export function finishFluentRender(root, view) {
+export function finishFluentRender(root, view, quiet = false) {
   configureTabs(document);
   settingsNavigation(root);
   root.querySelectorAll('fluent-dropdown').forEach((dropdown) => {
@@ -311,6 +311,14 @@ export function finishFluentRender(root, view) {
     notice.replaceWith(message);
   });
   root.setAttribute('aria-busy', String(Boolean(root.querySelector('.loading-stack'))));
+  // Mac controls live outside the page. Let the shell reveal just the
+  // changed region without translating controls or animating each chart cell.
+  if (document.body?.dataset?.design === 'macos') {
+    root.dispatchEvent(new CustomEvent('workspace-rendered', { detail: { view, quiet } }));
+    pendingDataUpdate = false;
+    pendingNavigation = false;
+    return;
+  }
   const changedView = view !== lastView || pendingNavigation;
   const chartTargets = root.querySelector('.chart-bar, .chart-svg-heat .heat');
   const shouldAnimateChart = Boolean(chartTargets)
@@ -369,13 +377,6 @@ export function setupFluentInteractions() {
         candidates.find((item) => data.every(([key, value]) => item.dataset[key] === value))?.focus();
       });
     }
-    if (event.key === 'Tab' && document.getElementById('app').classList.contains('nav-open')) {
-      const targets = [...document.querySelectorAll('#navigationPane a[href], #navigationPane fluent-button:not([disabled])')].filter((item) => item.getClientRects().length);
-      const first = targets[0];
-      const last = targets.at(-1);
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
-    }
   });
   document.addEventListener('toggle', (event) => {
     if (event.target.tagName !== 'DETAILS' || !event.target.open) return;
@@ -386,6 +387,8 @@ export function setupFluentInteractions() {
       delete event.target.dataset.restoredOpen;
       return;
     }
-    enter(event.target.querySelector('.usage-row-detail, .device-detail-body'), 'enter');
+    if (document.body?.dataset?.design !== 'macos') {
+      enter(event.target.querySelector('.usage-row-detail, .device-detail-body'), 'enter');
+    }
   }, true);
 }

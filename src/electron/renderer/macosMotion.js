@@ -1,71 +1,60 @@
-// Native-paced macOS spring transitions for sidebar navigation,
-// Usage sub-tabs, and Settings section switches.
-// Keeps floating native chrome stationary while content panels cross-fade.
-
-const SPRING_EASING = 'linear(0, 0.36 14%, 0.78 34%, 0.96 58%, 1.01 78%, 1 100%)';
-const CONTENT_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
-
-function motionEnabled() {
-  const pref = document.documentElement.dataset.motion || 'system';
-  if (pref === 'reduce') return false;
-  if (pref === 'full') return true;
-  return !matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
-function animatePanelReveal(element, duration = 180) {
-  if (!element || !motionEnabled() || typeof element.animate !== 'function') return;
-  element.animate([
-    { opacity: 0 },
-    { opacity: 1 }
-  ], { duration, easing: CONTENT_EASING });
-}
-
-function installSidebarSpring() {
-  const nav = document.getElementById('primaryNav');
-  if (!nav) return;
-  let previousId = nav.querySelector('.nav-btn.active')?.id || '';
-  let activeAnim = null;
-
-  const observer = new MutationObserver(() => {
-    const current = nav.querySelector('.nav-btn.active');
-    const nextId = current?.id || '';
-    if (!nextId || nextId === previousId) return;
-    const prevEl = previousId ? document.getElementById(previousId) : null;
-    previousId = nextId;
-    activeAnim?.cancel();
-    if (!motionEnabled() || !prevEl || !current.getClientRects().length || !prevEl.getClientRects().length) return;
-    const from = prevEl.getBoundingClientRect();
-    const to = current.getBoundingClientRect();
-    const dy = from.top - to.top;
-    if (Math.abs(dy) < 1) return;
-    activeAnim = current.animate([
-      { transform: `translateY(${dy}px)` },
-      { transform: 'translateY(0)' }
-    ], { pseudoElement: '::before', duration: 240, easing: SPRING_EASING });
-  });
-  observer.observe(nav, { subtree: true, childList: true, attributeFilter: ['class'] });
-}
-
-function installSubViewTransitions(content) {
-  let lastUsageTab = content.querySelector('.usage-tabpanel')?.getAttribute('aria-labelledby') || '';
-  const observer = new MutationObserver(() => {
-    const panel = content.querySelector('.usage-tabpanel');
-    const tabId = panel?.getAttribute('aria-labelledby') || '';
-    if (tabId && lastUsageTab && tabId !== lastUsageTab) {
-      animatePanelReveal(panel, 180);
-    }
-    lastUsageTab = tabId;
-  });
-  observer.observe(content, { childList: true });
-
-  content.addEventListener('settings-section-change', event => {
-    animatePanelReveal(event.target, 160);
-  });
-}
-
+// AppKit controls are siblings of the web view. Changing the position of
+// a web view ancestor would leave those controls behind during navigation.
 export function installMacMotion() {
   const content = document.getElementById('content');
   if (!content) return;
-  installSidebarSpring();
-  installSubViewTransitions(content);
+  const system = matchMedia('(prefers-reduced-motion: reduce)');
+  const motionEnabled = () => {
+    const preference = document.documentElement.dataset.motion;
+    return preference !== 'reduce' && (preference === 'full' || !system.matches);
+  };
+  let active;
+  let previous;
+  let settingsSection;
+
+  function reveal(element, duration) {
+    active?.cancel();
+    active = undefined;
+    if (!element || !motionEnabled()) return;
+    // Keep the incoming text readable even on rapid keyboard navigation.
+    const animation = element.animate([{ opacity: 0.5 }, { opacity: 1 }], {
+      duration, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)'
+    });
+    active = animation;
+    animation.onfinish = animation.oncancel = () => {
+      if (active === animation) active = undefined;
+    };
+  }
+
+  function syncMotion() {
+    if (!motionEnabled()) active?.cancel();
+  }
+  system.addEventListener('change', syncMotion);
+  new MutationObserver(syncMotion).observe(document.documentElement, { attributeFilter: ['data-motion'] });
+
+  content.addEventListener('workspace-rendered', ({ detail: { view, quiet } }) => {
+    const panel = view === 'usage' && content.querySelector('.usage-tabpanel');
+    const tab = panel ? panel.getAttribute('aria-labelledby') : '';
+    const detail = Boolean(panel && panel.querySelector('.model-detail-view'));
+    const selected = content.querySelector('[data-select-tool][aria-pressed="true"], [data-select-device][aria-current="true"]');
+    const selection = selected?.dataset.selectTool || selected?.dataset.selectDevice;
+    const last = previous;
+    previous = { view, tab, detail, selection };
+    settingsSection = content.querySelector('.settings-sections > :not([hidden])')?.id;
+
+    if (!last || quiet) return;
+    if (last.view !== view) {
+      reveal(panel || content, 155);
+    } else if (tab && last.tab && (last.tab !== tab || last.detail !== detail)) {
+      reveal(panel, 140);
+    } else if (selection && last.selection && selection !== last.selection) {
+      reveal(content.querySelector(':is(.tools-layout, .devices-layout) > .panel:last-child'), 125);
+    }
+  });
+
+  content.addEventListener('settings-section-change', ({ target }) => {
+    if (settingsSection === target.id) return;
+    settingsSection = target.id;
+    reveal(target, 140);
+  });
 }

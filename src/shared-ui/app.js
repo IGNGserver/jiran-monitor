@@ -1616,7 +1616,7 @@ function restoreScrollOffset(read, write, top, attempts = 2) {
 }
 
 function restoreRenderState(snapshot) {
-  finishFluentRender(els.content, state.prefs.view);
+  finishFluentRender(els.content, state.prefs.view, snapshot?.quiet);
   restoreFormDrafts();
   const remoteSecretInput = els.content.querySelector('[data-hub-secret-input]');
   if (remoteSecretInput && state.hubSecretDraft) remoteSecretInput.value = state.hubSecretDraft;
@@ -2268,6 +2268,7 @@ function render({ quiet = false } = {}) {
   }
   renderPending = false;
   const renderState = captureRenderState();
+  renderState.quiet = quiet;
   renderChrome();
   if (typeof renderDesktopSyncStatus === 'function') renderDesktopSyncStatus();
   // A browser has to wait for its authorized Hub snapshot. The desktop host
@@ -4827,7 +4828,6 @@ function bindEvents() {
   });
   window.addEventListener('resize', () => {
     if (state.navOpen && !isMobileNav()) openNav(false);
-    else if (!state.navOpen) document.getElementById('navigationPane')?.toggleAttribute('inert', isMobileNav());
     refreshPwaUi();
   });
 
