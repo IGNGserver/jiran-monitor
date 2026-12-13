@@ -11,7 +11,7 @@ export function commands() {
     bind(name, args = [], accepts = () => true) {
       const key = JSON.stringify([name, ...args]);
       handlers.set(key, value => {
-        if (accepts(value)) dispatchAction(name, ...args, ...(value === undefined ? [] : [value]));
+        if (accepts(value)) dispatchAction(name, ...args, ...(value == null ? [] : [value]));
       });
       return key;
     },
@@ -24,11 +24,11 @@ export function createController(bridge) {
   const chrome = {};
   let sequence = 0;
   let dialog;
-  const show = (message, initial) => new Promise(resolve => {
+  const show = (message, initial, options = {}) => new Promise(resolve => {
     if (dialog) return resolve(null);
     dialog = { id: ++sequence, resolve };
     bridge.publishWorkspace({ type: 'dialog', id: sequence, message, initial,
-      accept: tr('range.apply'), cancel: tr('actions.cancel') });
+      accept: options.confirmLabel || tr('range.apply'), cancel: options.cancelLabel || tr('actions.cancel') });
   });
   const render = model => {
     try {
@@ -43,7 +43,7 @@ export function createController(bridge) {
   return {
     transport: {
       ...bridge,
-      confirm: async message => Boolean(await show(message)),
+      confirm: async (message, options) => Boolean(await show(message, undefined, options)),
       prompt: async (message, initial) => ({ value: await show(message, initial) })
     },
     presentation: {
@@ -59,12 +59,13 @@ export function createController(bridge) {
           dialog.resolve(event.value);
           dialog = null;
         } else if (event.type === 'command') {
+          if (event.view !== appState().prefs.view) return;
           if (event.key === 'range' && chrome.range && chrome.scoped && Array.isArray(event.value)) {
             dispatchAction('submitRange', ...event.value);
           } else if (event.key === 'period' && chrome.periods.items.some(item => item.value === event.value)) {
             if (event.value !== 'custom') dispatchAction('selectPeriod', event.value);
           } else if (event.key === 'refresh') dispatchAction('refresh');
-          else if (appState().prefs.view === event.view) actions.invoke(event.key, event.value);
+          else actions.invoke(event.key, event.value);
         }
       }));
     }

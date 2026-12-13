@@ -105,7 +105,7 @@ async function exerciseWinUI(browser, desktop, stats, errors) {
   for (const view of ['usage', 'trends', 'devices', 'limits', 'settings', 'overview']) {
     await page.evaluate(view => {
       const { frame, command } = window.nativeFixture;
-      command({ type: 'command', key: frame.nav.find(item => item.value === view).key, view: frame.view });
+      command({ type: 'command', key: frame.nav.find(item => item.value === view).key, view: frame.view, value: null });
     }, view);
     await page.waitForFunction(id => window.nativeFixture.frame?.view === id, view, { timeout: 5000 });
     if (view === 'usage') {

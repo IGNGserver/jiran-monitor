@@ -22,13 +22,16 @@ public sealed partial class Workspace : Window
     private readonly DispatcherTimer toast = new() { Interval = TimeSpan.FromSeconds(4) };
     private readonly DispatcherTimer bounds = new() { Interval = TimeSpan.FromMilliseconds(350) };
 
-    internal Workspace(Action<object> send)
+    internal Workspace(Action<object> send, Action<string> trace)
     {
         this.send = send;
+        trace("shell");
         BuildShell();
+        trace("backdrop");
         SystemBackdrop = new MicaBackdrop();
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(Caption);
+        trace("title");
         if (File.Exists(System.IO.Path.Combine(AppContext.BaseDirectory, "Jiran.ico")))
             AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Jiran.ico"));
         AppWindow.Closing += (_, e) => { e.Cancel = true; send(new { type = "close" }); };

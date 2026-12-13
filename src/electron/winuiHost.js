@@ -11,8 +11,8 @@ function workspacePath(app) {
 
 // One child and one controller per window. No listening socket or arbitrary
 // Electron method dispatch. Reject messages from a retiring renderer.
-function startWinUI(win, { executable, bounds, fallback, launch = spawn }) {
-  const child = launch(executable, [], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+function startWinUI(win, { executable, bounds, fallback, launch = spawn, toDips = rect => rect }) {
+  const child = launch(executable, [], { stdio: ['pipe', 'pipe', 'ignore'] });
   let active = true;
   let ready = false;
   let wanted = false;
@@ -42,6 +42,7 @@ function startWinUI(win, { executable, bounds, fallback, launch = spawn }) {
       latestPage = message;
       return;
     }
+    if (message.type === 'page') latestPage = null;
     blocked = !child.stdin.write(JSON.stringify(message) + '\n');
   }
   child.stdin.on('drain', () => {
@@ -76,7 +77,7 @@ function startWinUI(win, { executable, bounds, fallback, launch = spawn }) {
       case 'bounds': {
         const { x, y, width, height } = message;
         if ([x, y, width, height].every(Number.isInteger) && width >= 900 && height >= 600) {
-          win.setBounds({ x, y, width, height });
+          win.setBounds(toDips({ x, y, width, height }));
         }
         break;
       }

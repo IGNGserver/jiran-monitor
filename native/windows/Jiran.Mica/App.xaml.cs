@@ -12,6 +12,15 @@ public partial class App : Application
 
     public App()
     {
+        if (Environment.GetEnvironmentVariable("JIRAN_WINUI_TRACE") == "1")
+        {
+            Trace("app");
+            AppDomain.CurrentDomain.FirstChanceException += (_, e) =>
+            {
+                if (e.Exception is System.Runtime.InteropServices.COMException or KeyNotFoundException)
+                    Trace(e.Exception.GetType().Name + " " + e.Exception.HResult.ToString("X") + e.Exception.StackTrace);
+            };
+        }
         UnhandledException += (_, args) =>
         {
             Send(new { type = "error", reason = args.Exception.GetType().Name + args.Exception.StackTrace });
@@ -21,10 +30,17 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        try { window = new Workspace(Send); }
+        Trace("launch");
+        try { window = new Workspace(Send, Trace); }
         catch (Exception error) { Send(new { type = "error", reason = error.ToString() }); Exit(); return; }
+        Trace("window");
         var queue = window.DispatcherQueue;
         _ = Task.Run(() => Read(queue));
+    }
+
+    private void Trace(string stage)
+    {
+        if (Environment.GetEnvironmentVariable("JIRAN_WINUI_TRACE") == "1") Send(new { type = "trace", stage });
     }
 
     private void Send(object message)
@@ -43,7 +59,7 @@ public partial class App : Application
             {
                 var message = JsonNode.Parse(line)!.AsObject();
                 if (!queue.TryEnqueue(() => {
-                    try { window!.Receive(message); }
+                    try { Trace(message.Text("type")); window!.Receive(message); }
                     catch (Exception e) { Send(new { type = "error", reason = e.GetType().Name + e.StackTrace }); Exit(); }
                 })) break;
             }

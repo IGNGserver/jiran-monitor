@@ -10,7 +10,7 @@ const { fixture } = require('../../tests/helpers/winuiFixture');
 
 async function smoke(exe) {
   const { page } = fixture('zh-CN');
-  const child = spawn(exe, [], { windowsHide: true });
+  const child = spawn(exe, [], { env: { ...process.env, JIRAN_WINUI_TRACE: '1' } });
   const timer = setTimeout(() => child.kill(), 60000);
   const exit = new Promise((resolve, reject) => {
     child.once('error', reject);
@@ -33,7 +33,7 @@ async function smoke(exe) {
   try {
     for await (const line of readline.createInterface({ input: child.stdout })) {
       const message = JSON.parse(line);
-      console.log('WinUI', message.type);
+      console.log('WinUI', message.type, message.stage || '');
       if (message.type === 'error') throw Error(message.reason || 'WinUI initialization failed');
       if (message.type === 'ready') send({ type: 'show' });
       if (message.type !== 'shown') continue;

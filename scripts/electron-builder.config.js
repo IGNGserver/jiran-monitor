@@ -86,7 +86,7 @@ config.afterPack = async (context) => {
   }
   if (context.electronPlatformName === 'win32') {
     require('./build-windows-native').buildWindowsNative(path.join(context.appOutDir, 'resources', 'native'));
-    require('./build-winui').publishWinUI(path.join(context.appOutDir, 'resources', 'native'));
+    await require('./build-winui').publishWinUI(path.join(context.appOutDir, 'resources', 'native'));
   }
   // Ensure unsigned macOS builds still carry an embedded ad-hoc signature and
   // bundle identifier before .dmg/.zip packaging; macOS Local Network Privacy

@@ -99,9 +99,10 @@ function quota(card, locale) {
     note: [card.plan, card.status, formatLimitHint(card), formatLimitNextRetry(card, locale),
       card.updatedAt && formatRelative(card.updatedAt, locale)].filter(Boolean).join(' · '),
     warning: quotaAttentionLevel(card) !== 'none',
+    warningText: formatLimitHint(card) || tr('limits.attention'),
     meters: card.windows.map(window => ({
       title: localizeWindowLabel(window),
-      value: window.value || (window.remaining == null ? '—' : Math.round(window.remaining) + '%'),
+      value: !window.showMeter && window.value || (window.remaining == null ? '—' : Math.round(window.remaining) + '%'),
       percent: window.showMeter ? window.remaining : null,
       note: [window.detail, window.resetsAt && formatReset(window.resetsAt, locale)].filter(Boolean).join(' · ')
     }))
@@ -133,11 +134,13 @@ function overview(state, page, stats, period, bind) {
       note: [tokens && period.cacheReadTokens && tr('stats.cacheReadShare', { percent: Math.round(period.cacheReadTokens / tokens * 1000) / 10 }),
         period.archivedTokens && tr('stats.archived', { value: formatCompact(period.archivedTokens) })].filter(Boolean).join(' · ') },
     { title: scope + ' · ' + tr('stats.cost'), value: money(period.costUsd || 0) },
-    { title: tr('stats.devices'), value: stats.devices.length },
+    { title: tr('stats.devices'), value: stats.devices?.length || 0 },
     { title: tr('stats.live'), value: page.live }
   ];
   const history = filterHistoryForAnalysis(historySource(), prefs, { custom: Boolean(state.customPeriod) });
   const daily = history.available ? history.daily : [];
+  if (!history.available) page.notice = tr('analysis.historyProjectUnavailable');
+  if (history.partial) page.notice = tr('analysis.historyPartial');
   const activityWindow = prefs.activeDaysWindow || 'all';
   const metric = prefs.heatmapMetric || 'tokens';
   const limits = limitCards(stats, locale).sort((a, b) => limitStatusRank(a) - limitStatusRank(b));
@@ -203,6 +206,8 @@ export function makePage(model, chrome, bind) {
   if (view === 'devices') devices(state, page, stats, bind);
   if (view === 'limits') limits(state, page, stats, bind);
   if (view === 'settings') settings(state, page, bind);
+  if (period.analysisProvenance === 'partial-joint') page.notice = tr('analysis.noJointData');
+  if (period.analysisProvenance === 'session-derived') page.notice = tr('analysis.sessionDerived');
   if (state.error && !state.stats) page.notice = tr('error.generic');
   return page;
 }

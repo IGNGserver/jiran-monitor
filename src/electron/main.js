@@ -3309,7 +3309,9 @@ function createWindow(boundsOverride, options = {}) {
   mainWindow = win;
   if (winUI) {
     win.winUI = startWinUI(win, {
-      executable: workspacePath(app), bounds,
+      executable: workspacePath(app),
+      bounds: screen.dipToScreenRect(win, win.getBounds()),
+      toDips: rect => screen.screenToDipRect(null, rect),
       fallback() {
         if (win !== mainWindow || quitRequested) return;
         winUIFailed = true;

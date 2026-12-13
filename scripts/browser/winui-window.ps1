@@ -14,12 +14,12 @@ public static class TestWindow {
 $window = (Get-Process -Id $ProcessId).MainWindowHandle
 if ($window -eq 0) { throw 'No visible native workspace' }
 $root = [System.Windows.Automation.AutomationElement]::FromHandle($window)
-$condition = New-Object System.Windows.Automation.PropertyCondition(
+$condition = [System.Windows.Automation.PropertyCondition]::new(
     [System.Windows.Automation.AutomationElement]::NameProperty, $Expected)
 $found = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
 if (!$found) { throw "Missing UI Automation element $Expected" }
 $rect = $root.Current.BoundingRectangle
-$bitmap = New-Object System.Drawing.Bitmap([int]$rect.Width, [int]$rect.Height)
+$bitmap = [System.Drawing.Bitmap]::new([int]$rect.Width, [int]$rect.Height)
 $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
 $dc = $graphics.GetHdc()
 try {
