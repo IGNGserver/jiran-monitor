@@ -35,7 +35,10 @@ public partial class App : Application
             while (await input.ReadLineAsync() is string line)
             {
                 var message = JsonNode.Parse(line)!.AsObject();
-                if (!queue.TryEnqueue(() => window.Receive(message))) break;
+                if (!queue.TryEnqueue(() => {
+                    try { window.Receive(message); }
+                    catch (Exception e) { Send(new { type = "error", reason = e.GetType().Name + e.StackTrace }); Exit(); }
+                })) break;
             }
         }
         finally { queue.TryEnqueue(Exit); }
