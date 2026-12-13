@@ -69,6 +69,8 @@ function subscribeWindowEvent(channel, callback) {
 }
 
 contextBridge.exposeInMainWorld('tokenMonitor', {
+  publishWorkspace: frame => ipcRenderer.send('winui:frame', frame),
+  onWorkspaceEvent: callback => subscribeWindowEvent('winui:event', callback),
   // --- Shared-UI transport surface -----------------------------------------
   request: (path, options = {}) => ipcRenderer.invoke('transport:request', path, {
     method: options.method,

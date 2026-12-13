@@ -209,6 +209,8 @@ const MAX_CUSTOM_RANGE_CACHE = 16;
 const SHARED_UI_VIEW_IDS = new Set(['overview', 'usage', 'devices', 'limits', 'trends', 'accounts', 'management', 'settings']);
 
 let mainWindow = null;
+let winUIFailed = false;
+const { workspacePath, startWinUI } = require('./winuiHost');
 let applicationTray = null;
 let refreshApplicationTrayMenu = () => {};
 let settingsPath = null;
@@ -1255,7 +1257,7 @@ function cacheHubSnapshot({ history = null } = {}) {
 }
 
 function isMainWindowHidden() {
-  return !mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible() || mainWindow.isMinimized();
+  return !mainWindow || mainWindow.isDestroyed() || !(mainWindow.winUI?.visible ?? mainWindow.isVisible()) || mainWindow.isMinimized();
 }
 
 // Local-mode stats for one device (or none). The device's own periodWindows
@@ -1772,7 +1774,7 @@ function flushPush() {
   if (!statsPayload && !otherPayload) return;
   const previousHistoryRevision = pendingPushHistoryRevision;
   pendingPushHistoryRevision = null;
-  const windowHidden = !mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible() || mainWindow.isMinimized();
+  const windowHidden = !mainWindow || mainWindow.isDestroyed() || !(mainWindow.winUI?.visible ?? mainWindow.isVisible()) || mainWindow.isMinimized();
   for (let payload of [statsPayload, otherPayload]) {
     if (!payload) continue;
     if (typeof payload.composeStats === 'function') {
@@ -1804,7 +1806,7 @@ function flushPush() {
       // Closing to the tray or minimizing hides the document, so no renderer can
       // use these full snapshots until the window returns. Keep latestStats in the
       // main process and replay it once, instead of cloning it over IPC per tick.
-      if (!mainWindow.isVisible() || mainWindow.isMinimized()) {
+      if (!(mainWindow.winUI?.visible ?? mainWindow.isVisible()) || mainWindow.isMinimized()) {
         statsPushDeferred = true;
       } else {
         if (payload.event === 'stats') statsPushDeferred = false;
@@ -1830,7 +1832,7 @@ function flushPendingPush() {
 
 function replayDeferredStatsPush() {
   if (!statsPushDeferred || !mainWindow || mainWindow.isDestroyed()) return;
-  if (!mainWindow.isVisible() || mainWindow.isMinimized()) return;
+  if (!(mainWindow.winUI?.visible ?? mainWindow.isVisible()) || mainWindow.isMinimized()) return;
   // A tick queued just before reveal may contain a newer snapshot than
   // latestStats. Flushing first also avoids sending the same stats twice.
   flushPendingPush();
@@ -2328,7 +2330,7 @@ function armHiddenWindowIdleTeardown(win = mainWindow) {
   hiddenWindowIdleTimer = setTimeout(() => {
     hiddenWindowIdleTimer = null;
     if (quitRequested || !win || win.isDestroyed?.() || win !== mainWindow) return;
-    if (win.isVisible?.() || settings?.closeToTray === false) return;
+    if (win.winUI?.visible || win.isVisible?.() || settings?.closeToTray === false) return;
     if (!applicationTray || applicationTray.isDestroyed?.()) return;
     if (deriveAppUpdateState().installBusy) {
       armHiddenWindowIdleTeardown(win);
@@ -2351,6 +2353,7 @@ function focusExistingWindow() {
     createWindow(undefined, { waitForContent: true });
     return;
   }
+  if (mainWindow.winUI) return mainWindow.winUI.show();
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus?.();
@@ -3166,6 +3169,7 @@ function isAllowedExternalUrl(value) {
 
 function revealWindow(target = mainWindow, options = {}) {
   if (!target || target.isDestroyed() || target.isVisible()) return;
+  if (target.winUI) return target.winUI.show();
   const inactive = options.inactive === true;
   if (inactive && typeof target.showInactive === 'function') {
     pendingActiveReveal.delete(target);
@@ -3278,7 +3282,10 @@ function createWindow(boundsOverride, options = {}) {
   // On macOS, Liquid Glass mode (`liquid-glass`) must enable window transparency
   // at construction time so Chromium clears transparent WebContents pixels between frames and
   // AppKit lets NSGlassEffectView sample behind the clear NSWindow.
+  const winUI = process.platform === 'win32' && surface === 'mica' && !winUIFailed
+    && fs.existsSync(workspacePath(app));
   const win = new BrowserWindow({
+    ...(winUI ? { skipTaskbar: true } : {}),
     width: bounds.width,
     height: bounds.height,
     ...(typeof bounds.x === 'number' ? { x: bounds.x, y: bounds.y } : {}),
@@ -3295,11 +3302,24 @@ function createWindow(boundsOverride, options = {}) {
     ...(backgroundMaterial ? { backgroundMaterial } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
+      ...(winUI ? { backgroundThrottling: false } : {}),
       contextIsolation: true,
       nodeIntegration: false
     }
   });
   mainWindow = win;
+  if (winUI) {
+    win.winUI = startWinUI(win, {
+      executable: workspacePath(app), bounds,
+      fallback() {
+        if (win !== mainWindow || quitRequested) return;
+        winUIFailed = true;
+        console.warn('[window] WinUI unavailable, restoring the shared workspace');
+        win.emit('show'); // release any pending transition from a previous window
+        rebuildWindow();
+      }
+    });
+  }
   if (!startHidden && options.inactive !== true) {
     pendingActiveReveal.add(win);
   }
@@ -3430,7 +3450,8 @@ function createWindow(boundsOverride, options = {}) {
     if (settings.closeToTray === false) return;
     if (!applicationTray || applicationTray.isDestroyed?.()) return;
     event.preventDefault();
-    win.hide();
+    if (win.winUI) win.winUI.hide();
+    else win.hide();
   });
   win.webContents.on('before-input-event', handleZoomShortcut);
   const macosGen = macosLiquidGlassGeneration({ platform: process.platform, osRelease: os.release() });
@@ -3448,6 +3469,7 @@ function createWindow(boundsOverride, options = {}) {
       ...initialRendererViewStateQuery(rendererViewState),
       platform: process.platform,
       windowSurface: surface,
+      ...(winUI ? { winUI: '1' } : {}),
       resolvedTheme,
       reduceMotion,
       ...(surfaceTransition ? { surfaceTransition: '1' } : {}),
@@ -3818,7 +3840,7 @@ function rebuildWindow() {
     const finishHandoff = () => {
       clearMacosGlass(old);
       if (!old.isDestroyed()) old.destroy();
-      if (wasFocused && !nextWin.isDestroyed()) nextWin.focus();
+      if (wasFocused && !nextWin.winUI && !nextWin.isDestroyed()) nextWin.focus();
       if (!nextWin.isDestroyed() && !nextWin.webContents.isDestroyed()) {
         try { nextWin.webContents.send('window:surfaceReveal'); } catch (_) {}
       }
@@ -4380,6 +4402,11 @@ app.whenReady().then(() => {
       });
     }
     return null;
+  });
+  ipcMain.on('winui:frame', (event, frame) => {
+    const win = mainWindow;
+    if (win?.winUI && !win.isDestroyed() && event.sender === win.webContents
+        && event.senderFrame === win.webContents.mainFrame) win.winUI.publish(frame);
   });
   ipcMain.handle('window:glassToolbar', (event, layouts) => {
     const win = mainWindow;
