@@ -1,3 +1,6 @@
+import { prepareTheme, windowLifetime } from './lifecycle.js';
+import { configurePresentation } from '../../shared-ui/core/presentation.js';
+
 // Desktop client boot module.
 //
 // Installs the IPC transport, points the client-icon resolver at the packaged
@@ -30,82 +33,16 @@ function applyPlatformClass(platform) {
   document.body.classList.add(`is-${normalized}`);
 }
 
-function loadStyle(file) {
+function loadStyle(file, track) {
   return new Promise((resolve, reject) => {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
     link.href = file;
     link.onload = resolve;
     link.onerror = () => reject(new Error('Cannot load ' + file));
+    track(link);
     document.head.append(link);
   });
-}
-
-function designFor(platform, surface) {
-  if (platform === 'win32' && ['acrylic', 'mica'].includes(surface)) return 'windows';
-  if (platform === 'darwin' && ['vibrancy', 'liquid-glass'].includes(surface)) return 'macos';
-  return 'fluent';
-}
-
-function observeLiquidGlassSidebar(installGlassToolbar) {
-  const body = document.body;
-  const sidebar = document.getElementById('navigationPane');
-  const compact = window.matchMedia('(max-width: 860px)');
-  const opaque = window.matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)');
-  const refresh = document.getElementById('refreshBtn');
-  function controlsAvailable() {
-    if (refresh.closest('[inert]')) return false;
-    // A closing dialog remains painted during its exit transition.
-    return Array.from(document.querySelectorAll('[aria-modal="true"]'))
-      .every(dialog => dialog.matches('#rangePopover[data-native-pending]') ||
-        dialog.closest('[hidden], .hidden, [aria-hidden="true"]'));
-  }
-  const reportToolbar = installGlassToolbar(bridge, () => !opaque.matches && controlsAvailable());
-
-  let lastLayout;
-  let revision = 0;
-
-  function reportLayout(force = false) {
-    if (body.dataset.windowSurface !== 'liquid-glass') return;
-    let bounds = null;
-    if (!compact.matches && !opaque.matches) {
-      const { x, y, width, height } = sidebar.getBoundingClientRect();
-      const radius = Number.parseFloat(getComputedStyle(sidebar).borderTopLeftRadius);
-      bounds = { x, y, width, height, radius };
-    } else {
-      body.removeAttribute('data-native-glass-sidebar');
-    }
-
-    reportToolbar(force === true);
-    const layout = JSON.stringify([bounds, document.documentElement.lang]);
-    if (force !== true && layout === lastLayout) return;
-    const request = ++revision;
-    lastLayout = layout;
-    bridge.setLiquidGlassSidebar(bounds).then((attached) => {
-      if (request !== revision) return;
-      body.toggleAttribute('data-native-glass-sidebar', Boolean(attached?.sidebar));
-      // Removing the glass sidebar also releases the old native toolbar.
-      if (!bounds) reportToolbar(true);
-    }).catch(() => {
-      if (request !== revision) return;
-      body.removeAttribute('data-native-glass-sidebar');
-    });
-  }
-
-  const observer = new MutationObserver(reportLayout);
-  observer.observe(body, { childList: true });
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
-  for (const id of ['rangePopover', 'settingsDrawer', 'app']) {
-    observer.observe(document.getElementById(id), { attributes: true, attributeFilter: ['aria-hidden', 'inert', 'data-native-pending'] });
-  }
-  observer.observe(document.getElementById('content'), { childList: true });
-  new ResizeObserver(reportLayout).observe(sidebar);
-  document.addEventListener('visibilitychange', () => reportLayout());
-  window.addEventListener('resize', () => reportLayout());
-  window.addEventListener('focus', () => reportLayout(true));
-  compact.addEventListener('change', () => reportLayout());
-  opaque.addEventListener('change', () => reportLayout());
-  return reportLayout;
 }
 
 function applySystemAppearance(appearance) {
@@ -153,60 +90,24 @@ applyPlatformClass(platform);
 if (macosGen) {
   document.body.dataset.macosGen = document.documentElement.dataset.macosGen = macosGen;
 }
-let design = designFor(platform, surface);
-if (design !== 'fluent') {
-  try {
-    await Promise.all([loadStyle(design + '/base.css'), loadStyle(design + '/' + surface + '.css')]);
-  } catch (error) {
-    console.warn(error);
-    design = 'fluent';
-  }
+const lifetime = windowLifetime();
+window.addEventListener('pagehide', event => {
+  if (!event.persisted) lifetime.dispose();
+});
+const { theme, entry, dispose } = await prepareTheme(platform, surface, loadStyle);
+lifetime.own(dispose);
+document.body.dataset.design = theme.design;
+for (const node of [document.body, document.documentElement]) {
+  node.dataset.windowSurface = theme.id;
+  node.toggleAttribute('data-window-material', theme.design !== 'fluent');
 }
-document.body.dataset.design = design;
-document.body.dataset.windowSurface = document.documentElement.dataset.windowSurface =
-  design === 'fluent' ? 'regular' : surface;
-
-if (design === 'fluent') stopAppearance?.();
-else applySystemAppearance(latestAppearance ?? info?.systemAppearance);
-if (design === 'windows' && surface === 'mica') {
-  const { installMicaWorkspace } = await import('./windows/mica.js');
-  installMicaWorkspace(bridge);
+if (theme.design === 'fluent') stopAppearance?.();
+else {
+  lifetime.own(stopAppearance);
+  applySystemAppearance(latestAppearance ?? info?.systemAppearance);
 }
-if (design === 'windows' && surface === 'acrylic') {
-  const [{ installAcrylicMotion }, { installRangeCalendar }] = await Promise.all([
-    import('./windows/acrylic.js'),
-    import('./rangeCalendar.js')
-  ]);
-  installAcrylicMotion({ installRangeCalendar });
-}
-let reportGlassLayout;
-if (design === 'macos') {
-  const { installGlassToolbar, installMacWorkspace, installMacSidebarFooter } = await import('./macosToolbar.js');
-  const { installMacPanels } = await import('./macosPanels.js');
-  const { installMacPopups } = await import('./macosPopups.js');
-  const { installMacMotion } = await import('./macosMotion.js');
-  // On macOS 26+, AppKit unconditionally renders NSPopover/NSMenu in Liquid
-  // Glass at the OS level, so Vibrancy routes directly to classic Sequoia DOM
-  // overlays there while keeping native AppKit popovers/menus on macOS <= 15.
-  const nativeOverlays = surface === 'liquid-glass' || (surface === 'vibrancy' && !macosGen);
-  installMacWorkspace();
-  installMacSidebarFooter();
-  if (surface === 'vibrancy') {
-    const { installClassicWorkspace } = await import('./macos/classic.js');
-    installClassicWorkspace(info?.classicSymbols);
-  }
-  installMacPanels(bridge, { nativeOverlays });
-  if (nativeOverlays) installMacPopups(bridge);
-  // Keep Frosted Glass (Vibrancy) strictly isolated from Liquid Glass native chrome.
-  if (surface === 'liquid-glass') {
-    reportGlassLayout = observeLiquidGlassSidebar(installGlassToolbar);
-    reportGlassLayout();
-    bridge.onSettingsPush?.(() => reportGlassLayout());
-  }
-  installMacMotion();
-}
-
+configurePresentation(entry.presentation);
+lifetime.own(() => configurePresentation());
+const afterRender = entry.mount({ bridge, info, macosGen, own: lifetime.own });
 await import('../../shared-ui/app.js');
-if (reportGlassLayout) {
-  requestAnimationFrame(() => reportGlassLayout(true));
-}
+if (afterRender) requestAnimationFrame(afterRender);

@@ -25,13 +25,6 @@ import { tr, escapeHtml, appState, settingsOptionList } from '../core/viewContex
 import { CURRENCY_OPTIONS, LANGUAGE_OPTIONS, THEME_OPTIONS } from '../core/data.js';
 
 // The host resolves capabilities and legacy preferences before the first paint.
-const SURFACE_LABELS = {
-  regular: 'settings.surface.regular',
-  acrylic: 'settings.surface.acrylic',
-  mica: 'settings.surface.mica',
-  vibrancy: 'settings.surface.frostedGlass',
-  'liquid-glass': 'settings.surface.liquidGlass'
-};
 const REDUCE_MOTION = [
   ['system', 'desktop.settings.motionSystem'],
   ['on', 'desktop.settings.motionOn'],
@@ -166,7 +159,7 @@ export function renderDesktopSettings(settings = {}, info = {}) {
   const groups = [];
 
   // --- Display -------------------------------------------------------------
-  const surfaceOptions = (info.windowSurfaces || []).map(value => [value, SURFACE_LABELS[value]]);
+  const surfaceOptions = (info.windowSurfaces || []).map(value => [value, info.windowSurfaceLabels?.[value] || 'settings.surface.' + value]);
   const displayRows = [];
   displayRows.push(dropdownField('language', 'settings.language', LANGUAGE_OPTIONS,
     settings.language || 'auto', { id: 'desktopLanguageInput' }));

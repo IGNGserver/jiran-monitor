@@ -687,4 +687,20 @@ export function installAcrylicMotion({ installRangeCalendar } = {}) {
   preferences.observe(body, { attributeFilter: ['data-window-inactive', 'data-window-solid'] });
   preferences.observe(root, { attributeFilter: ['data-motion'] });
   sync();
+  return () => {
+    preferences.disconnect();
+    reduced.removeEventListener('change', sync);
+    contrast.removeEventListener('change', sync);
+    document.removeEventListener('visibilitychange', sync);
+    document.removeEventListener('pointermove', onPointerMove);
+    document.removeEventListener('pointerdown', onPointerDown);
+    document.removeEventListener('pointerup', clearPress);
+    document.removeEventListener('pointerleave', clearReveal);
+    document.removeEventListener('pointercancel', clearReveal);
+    document.removeEventListener('scroll', clearReveal, true);
+    clearReveal();
+    stopNav();
+    stopPeriod();
+    stopTransitions();
+  };
 }

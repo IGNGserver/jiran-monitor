@@ -14,6 +14,11 @@ const { windowAppearance } = require('../../src/electron/windowAppearance');
 function installFixture({ info, stats, theme }) {
   const settings = { language: 'en', theme, hubMode: 'local', windowSurface: info.effectiveWindowSurface };
   const noop = () => () => {};
+  window.nativeFixture = { settings, updates: [], layouts: {}, attached: false, clicks: 0 };
+  const host = window.nativeFixture;
+  document.addEventListener('click', event => {
+    if (event.target.closest?.('[data-native-owner]')) host.clicks++;
+  }, true);
   const daily = Array.from({ length: 14 }, (_, i) => ({
     date: new Date(Date.now() - (13 - i) * 86400000).toISOString().slice(0, 10),
     tokens: 10000 + (i * 7919) % 40000, cost: 0.1 * (i + 1)
@@ -21,13 +26,21 @@ function installFixture({ info, stats, theme }) {
   window.tokenMonitor = {
     getAppInfo: async () => info,
     getSettings: async () => settings,
-    updateSettings: async patch => Object.assign(settings, patch),
+    updateSettings: async patch => {
+      host.updates.push(patch);
+      return Object.assign(settings, patch);
+    },
     prefsFromSettings: s => s, prefsToSettingsPatch: p => p,
     hasSecret: async () => false, readFlag: () => null, writeFlag() {},
     onStatsPush: noop, onStreamStatus: noop, onFilterSelection: noop,
-    onWindowRefresh: noop, onDeviceMenuTracking: noop, onToolbarAction: noop,
+    onWindowRefresh: noop, onDeviceMenuTracking: noop, onToolbarAction: callback => { host.action = callback; },
     onSystemAppearance: callback => { window.changeAppearance = callback; },
-    setGlassToolbar: async () => [], setLiquidGlassSidebar: async () => false,
+    setGlassToolbar: async layouts => {
+      host.layouts = layouts;
+      return host.attached ? Object.keys(layouts) : [];
+    },
+    setLiquidGlassSidebar: async bounds => ({ sidebar: Boolean(bounds && host.attached) }),
+    showFilter: async () => null, showRange: async () => null, showWindowPopup: async () => null,
     request: async url => ({ ok: true, data: url.startsWith('/api/stats') ? stats : url.startsWith('/api/history') ? { daily } : {} })
   };
 }
@@ -38,6 +51,45 @@ function sharedStyles() {
     return [selector, style.fontFamily, style.fontSize, style.borderRadius, style.backgroundColor,
       style.color, style.padding, style.boxShadow];
   });
+}
+
+async function exerciseNativeBridge(page) {
+  // Exercise the same bridge used by AppKit. A real NSSwitch/Picker is
+  // deliberately absent, so synthetic DOM activation would be observable.
+  await page.evaluate(() => {
+    window.nativeFixture.attached = true;
+    window.dispatchEvent(new Event('focus'));
+  });
+  await page.waitForSelector('#periodTabs[data-native-owner="periods"]', { state: 'attached', timeout: 4000 });
+  assert.equal(await page.locator('#periodTabs').evaluate(el => el.inert), true);
+  await page.evaluate(() => window.nativeFixture.action('periods', 'month'));
+  await page.waitForFunction(() => window.nativeFixture.layouts.periods?.selected === 'month', null, { timeout: 4000 });
+  await page.locator('#nav-usage').click();
+  await page.waitForSelector('[data-native-owner="usage"]', { state: 'attached', timeout: 4000 });
+  await page.evaluate(() => window.nativeFixture.action('usage', 'models'));
+  await page.waitForSelector('#modelSearch', { timeout: 4000 });
+  await page.waitForSelector('[data-native-owner="filter"]', { state: 'attached', timeout: 4000 });
+  await page.evaluate(() => window.nativeFixture.action('filter'));
+  await page.waitForSelector('#analysis-filter-panel:popover-open', { timeout: 4000 });
+  await page.keyboard.press('Escape');
+  await page.locator('#nav-settings').click();
+  await page.waitForSelector('[data-native-owner="theme"]', { state: 'attached', timeout: 4000 });
+  const result = await page.evaluate(async () => {
+    const host = window.nativeFixture;
+    host.updates.length = 0;
+    host.action('theme', 'invalid');
+    host.action('theme', 'system');
+    await new Promise(resolve => window.requestAnimationFrame(resolve));
+    return { updates: host.updates, clicks: host.clicks };
+  });
+  assert.deepEqual(result, { updates: [{ theme: 'system' }], clicks: 0 });
+  await page.evaluate(() => {
+    window.nativeFixture.attached = false;
+    window.dispatchEvent(new Event('focus'));
+  });
+  await page.waitForSelector('[data-native-owner]', { state: 'detached', timeout: 4000 });
+  assert.equal(await page.locator('fluent-dropdown[name="theme"]').evaluate(el => el.inert), false);
+  await page.locator('#nav-overview').click();
 }
 
 async function run() {
@@ -66,7 +118,8 @@ async function run() {
       for (const platform of ['linux', 'win32', 'darwin']) {
         const profile = windowAppearance({ platform, osRelease: platform === 'darwin' ? '25.6' : '10.0.22621', liquidSupported: true });
         for (const surface of profile.options) {
-          const info = { platform, windowSurfaces: profile.options, effectiveWindowSurface: surface };
+          const info = { platform, windowSurfaces: profile.options, effectiveWindowSurface: surface,
+            windowSurfaceLabels: profile.labels, macosGen: platform === 'darwin' ? '26' : '' };
           const page = await browser.newPage(options);
           page.on('pageerror', e => errors.push(e.message));
           await page.addInitScript(installFixture, { info, stats, theme });
@@ -79,6 +132,7 @@ async function run() {
           if (process.env.APPEARANCE_SCREENSHOTS) {
             await page.screenshot({ path: path.join(process.env.APPEARANCE_SCREENSHOTS, [platform, surface, theme].join('-') + '.png') });
           }
+          if (surface === 'liquid-glass') await exerciseNativeBridge(page);
           if (surface === 'vibrancy') {
             const toggle = page.locator('.classic-sidebar-toggle');
             const side = page.locator('#navigationPane');
@@ -97,25 +151,32 @@ async function run() {
             assert.ok(await toggle.evaluate(el => el === document.activeElement));
             await page.keyboard.press('Control+Meta+s');
             assert.ok(await side.isVisible());
+          } else {
+            assert.equal(await page.locator('.classic-sidebar-toggle').count(), 0);
+          }
+          if (design !== 'fluent') {
             await page.locator('#nav-usage').click();
+            await page.locator('[data-usage-tab="tools"]').click();
             const tool = page.locator('[data-select-tool]');
             await tool.first().focus();
             await page.keyboard.press('ArrowDown');
             assert.equal(await tool.nth(1).getAttribute('aria-pressed'), 'true');
             assert.equal(await tool.nth(1).evaluate(el => el === document.activeElement), true);
-            assert.equal(await page.locator('#content').evaluate(el => el.getAnimations({ subtree: true }).length), 0);
+            if (surface === 'vibrancy') assert.equal(await page.locator('#content').evaluate(el => el.getAnimations({ subtree: true }).length), 0);
             await page.keyboard.press('Home');
             assert.equal(await tool.first().getAttribute('aria-pressed'), 'true');
             await page.keyboard.press('End');
             assert.equal(await tool.last().getAttribute('aria-pressed'), 'true');
+            assert.equal(await tool.last().evaluate(el => window.getComputedStyle(el).outlineStyle), 'solid');
+          }
+          if (surface === 'vibrancy') {
+            const tool = page.locator('[data-select-tool]');
             const before = await tool.nth(1).evaluate(el => window.getComputedStyle(el).backgroundColor);
             await page.evaluate(() => window.changeAppearance({ active: false, accent: 'ffbb00ff' }));
             assert.notEqual(await tool.nth(1).evaluate(el => window.getComputedStyle(el).backgroundColor), before);
             await page.evaluate(() => window.changeAppearance({ active: true, accent: '007affff' }));
             assert.equal(await page.locator('#periodTabs').evaluate(el => window.getComputedStyle(el).borderRadius), '7px');
-            await toggle.click();
-          } else {
-            assert.equal(await page.locator('.classic-sidebar-toggle').count(), 0);
+            await page.locator('.classic-sidebar-toggle').click();
           }
           const session = await page.context().newCDPSession(page);
           await session.send('Emulation.setEmulatedMedia', { features: [

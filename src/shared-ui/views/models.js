@@ -280,43 +280,30 @@ function frequentModels(period, query) {
 function modelDisplayControls(compareMode, expanded, count, rowCount) {
   const disabled = rowCount < 2 && !compareMode;
   const title = escapeHtml(tr('analysis.compareModels'));
-  if (!appState().anchoredFilters) {
-    return `<fluent-button appearance="${compareMode ? 'primary' : 'secondary'}" type="button" aria-pressed="${compareMode}" data-toggle-compare-mode ${disabled ? 'disabled' : ''}>${uiIcon('compare')}<span>${escapeHtml(compareMode ? tr('analysis.exitCompare') : `${tr('analysis.compareModels')}${count ? ` · ${count}` : ''}`)}</span></fluent-button>
+  const controls = appState().presentation?.modelControls;
+  if (controls) return controls({ disabled, title, compareMode, expanded, rowCount, escapeHtml, tr });
+  return `<fluent-button appearance="${compareMode ? 'primary' : 'secondary'}" type="button" aria-pressed="${compareMode}" data-toggle-compare-mode ${disabled ? 'disabled' : ''}>${uiIcon('compare')}<span>${escapeHtml(compareMode ? tr('analysis.exitCompare') : `${tr('analysis.compareModels')}${count ? ` · ${count}` : ''}`)}</span></fluent-button>
       <fluent-button appearance="transparent" type="button" data-toggle-model-columns ${rowCount ? '' : 'disabled'}>${uiIcon('columns')}<span>${escapeHtml(expanded ? tr('analysis.compactColumns') : tr('analysis.moreColumns'))}</span></fluent-button>`;
-  }
-  const choices = [['compact', 'analysis.compactColumns'], ['full', 'analysis.fullColumns']];
-  const value = expanded ? 'full' : 'compact';
-  return `<label class="model-compare-toggle" for="modelCompare">
-    <span id="modelCompareLabel">${title}</span>
-    <fluent-switch id="modelCompare" name="modelCompare" role="switch" aria-labelledby="modelCompareLabel"${compareMode ? ' checked' : ''}${disabled ? ' disabled' : ''}></fluent-switch>
-  </label>
-  <fluent-radio-group class="mode-toggle-group" name="modelColumns" value="${value}" orientation="horizontal" aria-label="${escapeHtml(tr('analysis.modelColumns'))}"${rowCount ? '' : ' disabled'}>
-    ${choices.map(([id, key]) => `<label class="mode-toggle${value === id ? ' selected' : ''}" for="model-${id}">
-      <fluent-radio id="model-${id}" value="${id}" aria-labelledby="model-${id}-label"${value === id ? ' checked' : ''}></fluent-radio>
-      <span id="model-${id}-label">${escapeHtml(tr(key))}</span>
-    </label>`).join('')}
-  </fluent-radio-group>`;
 }
 
 export function renderModelWorkspace(period = activePeriod()) {
   const detail = appState().prefs.selectedModelId ? renderModelDetail(period) : '';
-  if (detail && !appState().micaWorkspace) return detail;
+  if (detail && appState().presentation?.details !== 'dialog') return detail;
   const prefs = appState().prefs;
   const rows = modelAnalyticsRows(period, { query: prefs.modelQuery, sort: prefs.modelSort });
   const compared = validComparedRows(rows, period);
   const compareMode = Boolean(appState().modelCompareMode);
   const expanded = Boolean(appState().modelShowAllColumns);
 
-  const mac = appState().anchoredFilters;
-  const showSearchIcon = mac || appState().micaWorkspace;
+  const { searchIcon, suggestions, containCompareBar } = appState().presentation || {};
   const controls = `<div class="toolbar-row view-toolbar model-toolbar">
-    <label class="field model-search-field"><span class="sr-only">${escapeHtml(tr('analysis.searchModels'))}</span>${showSearchIcon ? uiIcon('search') : ''}<input id="modelSearch" data-model-search type="search" value="${escapeHtml(prefs.modelQuery || '')}" placeholder="${escapeHtml(tr('analysis.searchModels'))}" autocomplete="off" /></label>
+    <label class="field model-search-field"><span class="sr-only">${escapeHtml(tr('analysis.searchModels'))}</span>${searchIcon ? uiIcon('search') : ''}<input id="modelSearch" data-model-search type="search" value="${escapeHtml(prefs.modelQuery || '')}" placeholder="${escapeHtml(tr('analysis.searchModels'))}" autocomplete="off" /></label>
     <div class="model-toolbar-actions">
       <label class="field inline-field model-sort-mobile"><span>${escapeHtml(tr('analysis.sort'))}</span><fluent-dropdown data-model-sort-select><fluent-listbox>${[['tokens-desc', 'stats.tokens'], ['cost-desc', 'stats.cost'], ['output-desc', 'usage.output'], ['cache-desc', 'usage.cacheRead'], ['name-asc', 'analysis.model']].map(([value, key]) => `<fluent-option value="${value}"${prefs.modelSort === value || (!prefs.modelSort && value === 'tokens-desc') ? ' selected' : ''}>${escapeHtml(tr(key))}</fluent-option>`).join('')}</fluent-listbox></fluent-dropdown></label>
       ${modelDisplayControls(compareMode, expanded, compared.length, rows.length)}
       <fluent-button appearance="transparent" type="button" data-export-models ${rows.length ? '' : 'disabled'}>${uiIcon('download')}<span>${escapeHtml(tr('analysis.exportCsv'))}</span></fluent-button>
     </div>
-    ${mac ? frequentModels(period, prefs.modelQuery) : ''}
+    ${suggestions ? frequentModels(period, prefs.modelQuery) : ''}
   </div>`;
 
   const note = rows.some(row => row.costEstimated)
@@ -327,7 +314,7 @@ export function renderModelWorkspace(period = activePeriod()) {
   const bar = renderCompareBar(compared);
   // Bound the sticky bar to the results so it cannot cover the search and
   // comparison controls when the toolbar wraps in a compact Mac window.
-  const results = mac && bar ? `<div class="model-compare-results">${table}${bar}</div>` : table + bar;
+  const results = containCompareBar && bar ? `<div class="model-compare-results">${table}${bar}</div>` : table + bar;
   return controls + note + results + renderComparisonDrawer(compared) + usageDetailPane(tr('usage.tabs.models'), detail);
 }
 

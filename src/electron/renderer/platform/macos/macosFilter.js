@@ -1,7 +1,9 @@
+import { dispatchAction } from '../../../../shared-ui/core/presentation.js';
+
 // Use a transient AppKit panel for the multi-field editor. Only display
 // titles cross IPC. Match live changes against the current shared fields
 // because applying a choice replaces the content subtree.
-export function installMacFilter(bridge, content) {
+export function installMacFilter(bridge, content, own) {
   const app = document.getElementById('app');
   const panel = () => content.querySelector('#analysis-filter-panel[popover]');
   const trigger = () => content.querySelector('[data-analysis-toggle][popovertarget]');
@@ -33,7 +35,7 @@ export function installMacFilter(bridge, content) {
   function projectActive() {
     return Boolean(content.querySelector('[data-clear-analysis=project]'));
   }
-  new MutationObserver(() => {
+  const observer = new MutationObserver(() => {
     if (!active) return;
     if (!isCurrent()) return dismiss();
     trigger().setAttribute('aria-expanded', 'true');
@@ -50,7 +52,9 @@ export function installMacFilter(bridge, content) {
     }).then(ok => {
       if (!ok && active === session) dismiss();
     }).catch(() => { if (active === session) dismiss(); });
-  }).observe(content, { childList: true });
+  });
+  observer.observe(content, { childList: true });
+  own(() => { observer.disconnect(); dismiss(); });
   document.addEventListener('keydown', event => {
     if (active && event.key === 'Escape' && !event.isComposing && !document.querySelector('#rangePopover:not(.hidden)')) {
       event.preventDefault();
@@ -62,7 +66,7 @@ export function installMacFilter(bridge, content) {
     if (active?.view === 'trends') dismiss();
   }, { passive: true });
 
-  bridge.onFilterSelection((id, field, index) => {
+  own(bridge.onFilterSelection((id, field, index) => {
     if (!isCurrent() || active.id !== id) return;
     const entry = active.fields[field];
     const value = entry?.values[index];
@@ -70,15 +74,14 @@ export function installMacFilter(bridge, content) {
     const dropdown = panel().querySelectorAll('[data-analysis-filter]')[field];
     if (!dropdown || dropdown.disabled || dropdown.dataset.analysisFilter !== entry.name) return;
     const next = dropdown.enabledOptions.findIndex(option => option.value === value);
-    if (next >= 0 && dropdown.value !== value) dropdown.selectOption(next, true);
-  });
+    if (next >= 0 && dropdown.value !== value) dispatchAction('setFilter', entry.name, value);
+  }));
 
-  document.addEventListener('click', async event => {
-    const button = event.target.closest?.('[data-analysis-toggle][popovertarget]');
-    if (!button || !bridge.showFilter || event.defaultPrevented) return;
+  async function present(button, event) {
+    if (!button || !bridge.showFilter || event?.defaultPrevented) return;
     const origin = panel();
     if (!origin || origin.matches(':popover-open')) return;
-    event.preventDefault();
+    event?.preventDefault();
     if (active) return dismiss();
     const id = ++revision;
     const fields = readFields(origin);
@@ -101,13 +104,19 @@ export function installMacFilter(bridge, content) {
       if (!result) {
         panel().showPopover({ source: trigger() });
       } else if (result.action === 'save' || result.action === 'clear') {
-        panel().querySelector(result.action === 'save' ? '[data-save-analysis-view]' : '[data-clear-analysis]')?.click();
+        dispatchAction(result.action === 'save' ? 'saveFilters' : 'clearFilters', 'all');
       } else if (result.action === 'apply' || result.action === 'delete') {
         const savedId = saved[result.index]?.dataset.applySavedView;
         const attr = 'data-' + result.action + '-saved-view';
-        if (savedId) [...panel().querySelectorAll('[' + attr + ']')].find(node => node.getAttribute(attr) === savedId)?.click();
+        if (savedId && [...panel().querySelectorAll('[' + attr + ']')].some(node => node.getAttribute(attr) === savedId)) {
+          dispatchAction(result.action === 'apply' ? 'applyFilters' : 'deleteFilters', savedId);
+        }
       }
     }
     document.dispatchEvent(new Event('toggle'));
+  }
+  document.addEventListener('click', event => {
+    void present(event.target.closest?.('[data-analysis-toggle][popovertarget]'), event);
   }, true);
+  return () => present(trigger());
 }

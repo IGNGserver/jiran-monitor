@@ -38,7 +38,7 @@ const {
   initialRendererViewStateQuery
 } = require('./viewState');
 const { createAppMenu } = require('./appMenu');
-const { showMacPopup } = require('./macosPopup');
+const { showCommandMenu } = require('./commandMenu');
 const { createApplicationTray, TRAY_ICON_PATH } = require('./tray');
 const { requireSafeHubTransport } = require('../shared/hubTransport');
 const { isAllowedCodexLoginUrl } = require('../shared/codexLogin');
@@ -111,7 +111,6 @@ const { applyWindowsAccentBlur, observeWindowsSurface } = require('./windowsBack
 const { applyMacosNativeWindowButtons } = require('./macosWindowChrome');
 const { windowAppearance } = require('./windowAppearance');
 const {
-  MACOS_GLASS_VIBRANCY,
   MACOS_GLASS_LIQUID,
   macosLiquidGlassAvailable,
   macosLiquidGlassGeneration,
@@ -974,20 +973,6 @@ const NATIVE_SURFACE = Object.freeze({
   dark: { background: '#141414', glyph: '#ffffff' }
 });
 
-// WinUI 3 Mica solid fallback (`SolidBackgroundFillColorBase`) and active /
-// inactive caption glyph tones (`TextFillColorPrimary` / `TextFillColorDisabled`).
-const MICA_NATIVE_SURFACE = Object.freeze({
-  light: { background: '#f3f3f3', glyph: '#1a1a1a', inactiveGlyph: '#9a9a9a' },
-  dark: { background: '#202020', glyph: '#ffffff', inactiveGlyph: '#717171' }
-});
-
-// Windows 10 Acrylic solid fallback (`SystemChromeMediumColor`) and active /
-// inactive caption glyph tones over the opaque right reading canvas.
-const ACRYLIC_NATIVE_SURFACE = Object.freeze({
-  light: { background: '#e6e6e6', glyph: '#000000', inactiveGlyph: '#666666' },
-  dark: { background: '#2b2b2b', glyph: '#ffffff', inactiveGlyph: '#808080' }
-});
-
 // Setting `themeSource` first is what lets the system-drawn parts — scrollbars,
 // context menus, the macOS menu bar — agree with a forced in-app theme, and it is
 // also how the resolved surface below reads the user's choice back.
@@ -1030,25 +1015,18 @@ function macosNativeOverlaysAllowed(source = settings) {
 
 function windowsTitleBarOverlayOptions(source = settings, { active = true } = {}) {
   const surface = resolveNativeSurface(source);
-  const resolved = effectiveWindowSurface(source);
-  const glass = resolved !== 'regular';
-  const mica = resolved === 'mica';
-  const acrylic = resolved === 'acrylic';
+  const profile = appearance().profile(source?.windowSurface);
   const tone = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
-  const materialColors = mica
-    ? MICA_NATIVE_SURFACE[tone]
-    : acrylic
-      ? ACRYLIC_NATIVE_SURFACE[tone]
-      : null;
+  const materialColors = profile.caption?.[tone];
   return {
     // In native-backdrop (Mica) and Acrylic modes, keeping the overlay
     // background transparent lets the window material flow behind the caption
     // controls, using the standard 32px Windows 10/11 title-bar height.
-    color: glass ? '#00000000' : surface.background,
+    color: materialColors ? '#00000000' : surface.background,
     symbolColor: materialColors
       ? (active ? materialColors.glyph : materialColors.inactiveGlyph)
       : surface.glyph,
-    height: mica || acrylic ? 32 : 36
+    height: profile.captionHeight ?? 36
   };
 }
 
@@ -1074,11 +1052,7 @@ function applyNativeTheme(target = mainWindow, source = settings) {
   if (observer) observer.solid = opaque;
   if (target && !target.isDestroyed?.()) {
     const tone = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
-    const fallbackBg = material.surface === 'mica'
-      ? MICA_NATIVE_SURFACE[tone].background
-      : material.surface === 'acrylic'
-        ? ACRYLIC_NATIVE_SURFACE[tone].background
-        : surface.background;
+    const fallbackBg = appearance().profile(material.surface).caption?.[tone]?.background ?? surface.background;
     try { target.setBackgroundColor(opaque ? fallbackBg : '#00000000'); } catch (_) {}
     applyWindowsChrome(target, { surface: material.surface, dark: nativeTheme.shouldUseDarkColors });
   }
@@ -1098,7 +1072,7 @@ function macosMinimizeBackingOptions(win, source = settings) {
   return {
     fullScreen: Boolean(win.isFullScreen?.()),
     cornerRadius,
-    deferRestore: effectiveWindowSurface(source) === MACOS_GLASS_VIBRANCY,
+    deferRestore: Boolean(appearance().profile(source?.windowSurface).vibrancy),
     getBackgroundHex: () => resolveNativeSurface(overrideSource || settings).background,
     onRestore: () => {
       if (win.isDestroyed?.()) return;
@@ -1112,8 +1086,8 @@ function applyNativeMaterialToWindow(win, source = settings) {
   if (!win || win.isDestroyed?.()) return;
   const enabled = nativeBlurEnabled(source);
   if (process.platform === 'darwin') {
-    const style = effectiveWindowSurface(source);
-    if (style === MACOS_GLASS_LIQUID) {
+    const profile = appearance().profile(source?.windowSurface);
+    if (profile.nativeToolbar) {
       // The renderer reports the sidebar once its layout is available.
       if (typeof win.setVibrancy === 'function') win.setVibrancy(null);
       syncMacosMinimizeBacking(win, macosMinimizeBackingOptions(win, source));
@@ -1122,7 +1096,7 @@ function applyNativeMaterialToWindow(win, source = settings) {
     // Keep Vibrancy and Original strictly isolated from NSGlassEffectView chrome.
     clearMacosGlass(win, { keepMinimizeBacking: enabled });
     if (typeof win.setVibrancy === 'function') {
-      win.setVibrancy(enabled ? 'sidebar' : null);
+      win.setVibrancy(profile.vibrancy ?? null);
     }
     if (enabled) {
       syncMacosMinimizeBacking(win, macosMinimizeBackingOptions(win, source));
@@ -3270,6 +3244,7 @@ function systemAppearance(win) {
 function createWindow(boundsOverride, options = {}) {
   ensureSettingsLoaded();
   const { surface, enabled: glass, backgroundMaterial } = appearance().material(settings.windowSurface);
+  const profile = appearance().profile(surface);
   const macosGlass = process.platform === 'darwin' && glass;
   // Only the very first window of a sign-in launch starts hidden: a later rebuild
   // (material change, activation, restore) happens while the user is looking for it.
@@ -3299,8 +3274,8 @@ function createWindow(boundsOverride, options = {}) {
     icon: APP_ICON_PATH,
     autoHideMenuBar: process.platform !== 'darwin',
     ...(macosGlass ? { transparent: true, visualEffectState: 'followWindow' } : {}),
-    ...(macosGlass && surface === MACOS_GLASS_VIBRANCY
-      ? { vibrancy: 'sidebar' }
+    ...(macosGlass && profile.vibrancy
+      ? { vibrancy: profile.vibrancy }
       : {}),
     ...(backgroundMaterial ? { backgroundMaterial } : {}),
     webPreferences: {
@@ -3327,16 +3302,16 @@ function createWindow(boundsOverride, options = {}) {
     const handleFocusChange = () => {
       pendingActiveReveal.delete(win);
       clearRevealSyncTimer();
-      if (process.platform === 'win32' && (surface === 'mica' || surface === 'acrylic')) {
+      if (profile.design === 'windows') {
         applyWindowsTitleBarOverlay(win, settings);
       }
-      if (process.platform === 'darwin' && surface === MACOS_GLASS_LIQUID) {
+      if (profile.nativeToolbar) {
         refreshMacosGlass(win);
       }
       publishAppearance();
     };
     const handleRevealAppearance = () => {
-      if (process.platform === 'darwin' && surface === MACOS_GLASS_LIQUID) {
+      if (profile.nativeToolbar) {
         refreshMacosGlass(win);
       }
       publishAppearance();
@@ -3345,7 +3320,7 @@ function createWindow(boundsOverride, options = {}) {
         revealSyncTimer = null;
         pendingActiveReveal.delete(win);
         if (!win.isDestroyed()) {
-          if (process.platform === 'darwin' && surface === MACOS_GLASS_LIQUID) {
+          if (profile.nativeToolbar) {
             refreshMacosGlass(win);
           }
           publishAppearance();
@@ -3366,14 +3341,14 @@ function createWindow(boundsOverride, options = {}) {
     if (process.platform === 'win32') {
       systemPreferences.on('accent-color-changed', publishAppearance);
       win.once('closed', () => systemPreferences.off('accent-color-changed', publishAppearance));
-      if (surface === 'acrylic' || surface === 'mica') {
+      if (profile.design === 'windows') {
         windowsSurfaceObservers.set(win, observeWindowsSurface(win, nativeTheme, () => {
           if (win !== mainWindow) return;
           applyNativeTheme(win);
           publishAppearance();
         }));
       }
-      if (surface === 'mica') {
+      if (profile.nativePopup) {
         const dismissPopup = () => closeWindowsPopup({ win });
         win.on('blur', dismissPopup);
         win.on('hide', dismissPopup);
@@ -3409,7 +3384,7 @@ function createWindow(boundsOverride, options = {}) {
   };
   const restoreMinimizeBackingOnReveal = () => {
     if (process.platform !== 'darwin') return;
-    if (surface === MACOS_GLASS_VIBRANCY) setImmediate(restoreAfterReveal);
+    if (profile.vibrancy) setImmediate(restoreAfterReveal);
     else restoreAfterReveal();
   };
   win.on('show', clearHiddenWindowIdleTeardown);
@@ -4052,6 +4027,8 @@ function appDiagnosticsInfo() {
     loginItemOpenAtLogin: currentLoginItemState(),
     effectiveWindowSurface: effectiveWindowSurface(settings),
     windowSurfaces: appearance().options,
+    windowSurfaceLabels: appearance().labels,
+    nativeOverlays: macosNativeOverlaysAllowed(),
     macosGen: macosLiquidGlassGeneration({ platform: process.platform, osRelease: os.release() })
   };
 }
@@ -4314,7 +4291,7 @@ app.whenReady().then(() => {
     const win = mainWindow;
     if (process.platform !== 'darwin' || !macosNativeOverlaysAllowed() || !win || win.isDestroyed() || event.sender !== win.webContents
       || event.senderFrame !== win.webContents.mainFrame || (request && !win.isFocused())) return null;
-    const payload = request ? { ...request, liquidGlass: effectiveWindowSurface() === MACOS_GLASS_LIQUID } : request;
+    const payload = request ? { ...request, liquidGlass: Boolean(appearance().profile(settings.windowSurface).nativeToolbar) } : request;
     return loadMacosGlassApi()?.showRange?.(win, payload) ?? null;
   });
   ipcMain.handle('window:filter', (event, request) => {
@@ -4323,7 +4300,7 @@ app.whenReady().then(() => {
       || event.senderFrame !== win.webContents.mainFrame || (request && request.update !== true && !win.isFocused())) return null;
     // An existing filter may be edited while its calendar owns keyboard focus.
     // The popover host only accepts updates for the live filter session ID.
-    const payload = request ? { ...request, liquidGlass: effectiveWindowSurface() === MACOS_GLASS_LIQUID } : request;
+    const payload = request ? { ...request, liquidGlass: Boolean(appearance().profile(settings.windowSurface).nativeToolbar) } : request;
     return loadMacosGlassApi()?.showFilter?.(win, payload, (id, field, index) => {
       if (!win.isDestroyed()) win.webContents.send('window:filterSelection', id, field, index);
     }) ?? null;
@@ -4334,9 +4311,13 @@ app.whenReady().then(() => {
       || event.senderFrame !== win.webContents.mainFrame || !win.isFocused()) return null;
     if (process.platform === 'darwin') {
       if (!macosNativeOverlaysAllowed()) return null;
-      return showMacPopup(require('electron').Menu, win, request);
+      return showCommandMenu(require('electron').Menu, win, request);
     }
-    if (process.platform === 'win32' && nativeBlurEnabled() && effectiveWindowSurface() === 'mica') {
+    const profile = appearance().profile(settings.windowSurface);
+    if (profile.commandMenu && request?.selected === -1) {
+      return showCommandMenu(require('electron').Menu, win, request);
+    }
+    if (profile.nativePopup) {
       let accent;
       try { accent = systemPreferences.getAccentColor(); } catch {}
       return showWindowsPopup(win, request, {
@@ -4355,7 +4336,7 @@ app.whenReady().then(() => {
   ipcMain.handle('window:glassToolbar', (event, layouts) => {
     const win = mainWindow;
     if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents
-      || event.senderFrame !== win.webContents.mainFrame || effectiveWindowSurface() !== MACOS_GLASS_LIQUID) return [];
+      || event.senderFrame !== win.webContents.mainFrame || !appearance().profile(settings.windowSurface).nativeToolbar) return [];
     return syncMacosToolbar(win, layouts, (slot, value) => {
       if (!win.isDestroyed()) win.webContents.send('window:toolbarAction', slot, value);
     }, open => {
@@ -4365,7 +4346,7 @@ app.whenReady().then(() => {
   ipcMain.handle('window:liquidGlassSidebar', (event, sidebar) => {
     const win = mainWindow;
     if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents
-      || event.senderFrame !== win.webContents.mainFrame || effectiveWindowSurface() !== MACOS_GLASS_LIQUID) return false;
+      || event.senderFrame !== win.webContents.mainFrame || !appearance().profile(settings.windowSurface).nativeToolbar) return false;
     if (sidebar === null) {
       clearMacosGlass(win, { keepMinimizeBacking: true });
       return false;
@@ -4384,7 +4365,7 @@ app.whenReady().then(() => {
   ipcMain.handle('app:getInfo', (event) => {
     const info = appDiagnosticsInfo();
     const win = nativeBlurEnabled() && BrowserWindow.fromWebContents(event.sender);
-    if (win && info.effectiveWindowSurface === MACOS_GLASS_VIBRANCY) {
+    if (win && appearance().profile(info.effectiveWindowSurface).vibrancy) {
       info.classicSymbols = loadMacosGlassApi()?.classicSymbols();
     }
     return win ? { ...info, systemAppearance: systemAppearance(win) } : info;

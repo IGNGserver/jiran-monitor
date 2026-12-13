@@ -14,13 +14,13 @@ function motionEnabled() {
   return !matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-function installSegmentedSpring(content, { vibrancy = false } = {}) {
-  const periodTabs = vibrancy ? document.getElementById('periodTabs') : null;
+function installSegmentedSpring(content, { classic = false } = {}) {
+  const periodTabs = classic ? document.getElementById('periodTabs') : null;
   const lastByGroup = new Map();
   let lastRect = null;
   let lastGroupName = '';
-  const duration = vibrancy ? 140 : 220;
-  const easing = vibrancy ? SEQUOIA_EASING : SPRING_EASING;
+  const duration = classic ? 140 : 220;
+  const easing = classic ? SEQUOIA_EASING : SPRING_EASING;
 
   function capturePointerDown(event) {
     const option = event.target.closest?.('.period-tabs .choice-option, .seg .choice-option, .mode-toggle-group .mode-toggle');
@@ -67,9 +67,8 @@ function installSegmentedSpring(content, { vibrancy = false } = {}) {
   if (periodTabs) observer.observe(periodTabs, { subtree: true, childList: true, attributeFilter: ['class', 'value'] });
 }
 
-export function installMacMotion() {
+export function installMacMotion({ classic = false } = {}) {
   const content = document.getElementById('content');
   if (!content) return;
-  const vibrancy = document.body?.dataset?.windowSurface === 'vibrancy';
-  installSegmentedSpring(content, { vibrancy });
+  installSegmentedSpring(content, { classic });
 }

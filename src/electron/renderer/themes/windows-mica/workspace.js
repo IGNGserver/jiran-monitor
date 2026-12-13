@@ -1,12 +1,15 @@
+import { installNativeMenus } from '../../platform/nativeMenus.js';
+import { applyMicaShadowStyles, SHADOW_STYLE_RULES } from './fluentAdapter.js';
+export { applyMicaShadowStyles };
+
 // Adapt the persistent desktop shell to Windows 11 Mica / WinUI 3 conventions.
 // The shared renderer still owns labels, live channel states, selected links,
 // settings persistence and keyboard navigation.
 
 import { MICA_ICONS_REGULAR, MICA_ICONS_FILLED } from './micaIcons.js';
-import { installRangeCalendar } from '../rangeCalendar.js';
+import { installRangeCalendar } from '../../rangeCalendar.js';
 
-const WIN11_EASE_ENTER = 'cubic-bezier(0.05, 0.95, 0.15, 1)';
-const WIN11_EASE_EXIT = 'cubic-bezier(0.7, 0, 1, 0.5)';
+import { WIN11_EASE_ENTER, WIN11_EASE_EXIT } from './motion.js';
 const WIN11_EASE_PIPE_STRETCH = 'cubic-bezier(0.25, 0.1, 0.25, 1)';
 
 const SETTING_FIELD_ICONS = Object.freeze({
@@ -24,367 +27,6 @@ const SETTING_FIELD_ICONS = Object.freeze({
   hubSecret: 'settingHubSecret',
   deviceId: 'settingDeviceId'
 });
-
-const SHADOW_STYLE_RULES = Object.freeze({
-  'fluent-dropdown': `
-    :host {
-      border-radius: 4px;
-    }
-    .control {
-      min-height: 32px;
-      align-items: center;
-      padding: 5px 10px 6px 11px;
-      border-radius: 4px;
-      background-color: var(--win-control-bg, rgba(255, 255, 255, 0.70));
-      border: 1px solid var(--win-control-stroke, rgba(0, 0, 0, 0.0578));
-      border-top-color: var(--win-control-border-top, var(--win-control-stroke, rgba(0, 0, 0, 0.0578)));
-      border-bottom-color: var(--win-control-border-bottom, var(--win-control-stroke-elev, rgba(0, 0, 0, 0.1622)));
-      box-shadow: none;
-      color: var(--win-text-primary, inherit);
-      transition: background-color 83ms linear, border-color 83ms linear, color 83ms linear;
-    }
-    :host(:hover:not([disabled])) .control {
-      background-color: var(--win-control-bg-hover, rgba(249, 249, 249, 0.50));
-    }
-    :host(:active:not([disabled])) .control,
-    :host([data-menu-open]) .control {
-      background-color: var(--win-control-bg-pressed, rgba(249, 249, 249, 0.30));
-      border-color: var(--win-control-stroke, rgba(0, 0, 0, 0.0578));
-      color: var(--win-text-secondary, inherit);
-    }
-    :host([disabled]) .control {
-      background-color: var(--win-control-bg-disabled, rgba(249, 249, 249, 0.30));
-      color: var(--win-text-disabled, inherit);
-    }
-    .control::before,
-    .control::after {
-      display: none !important;
-      content: none !important;
-    }
-    :host(:where(:focus-within)) .control {
-      outline: none;
-      box-shadow: none;
-    }
-    :host(:focus-visible) .control,
-    :host(:has(:focus-visible)) .control {
-      outline: 2px solid var(--win-focus-outer, currentColor);
-      outline-offset: 1px;
-      box-shadow: 0 0 0 1px var(--win-focus-inner, transparent);
-    }
-    :where(slot[name='indicator'] > *, ::slotted([slot='indicator'])) {
-      width: 12px;
-      height: 12px;
-      color: var(--win-text-secondary, currentColor);
-      transition: transform 110ms ${WIN11_EASE_ENTER};
-    }
-    :host(:active:not([disabled])) :where(slot[name='indicator'] > *, ::slotted([slot='indicator'])),
-    :host([data-menu-open]) :where(slot[name='indicator'] > *, ::slotted([slot='indicator'])) {
-      transform: translateY(1.5px);
-    }
-  `,
-  'fluent-listbox': `
-    :host([popover]) {
-      margin-block-start: 4px;
-      padding: 4px;
-      row-gap: 2px;
-      border-radius: 8px;
-      border: 1px solid var(--win-flyout-stroke, rgba(0, 0, 0, 0.08));
-      box-shadow: var(--win-shadow-flyout, 0 8px 16px rgba(0, 0, 0, 0.14));
-      background-color: var(--win-acrylic-flyout, rgba(252, 252, 252, 0.85));
-      opacity: 0;
-      transform: translateY(-6px) scaleY(0.96);
-      transform-origin: top center;
-      transition:
-        opacity 83ms ${WIN11_EASE_EXIT},
-        transform 83ms ${WIN11_EASE_EXIT},
-        display 83ms allow-discrete,
-        overlay 83ms allow-discrete;
-    }
-    :host([popover]:popover-open) {
-      opacity: 1;
-      transform: translateY(0) scaleY(1);
-      transition:
-        opacity 115ms ${WIN11_EASE_ENTER},
-        transform 167ms ${WIN11_EASE_ENTER},
-        display 167ms allow-discrete,
-        overlay 167ms allow-discrete;
-    }
-    @starting-style {
-      :host([popover]:popover-open) {
-        opacity: 0;
-        transform: translateY(-6px) scaleY(0.96);
-      }
-    }
-    @media (prefers-reduced-motion: reduce) {
-      :host([popover]),
-      :host([popover]:popover-open) {
-        transition: none;
-        transform: none;
-      }
-    }
-  `,
-  'fluent-option': `
-    :host {
-      position: relative;
-      grid-template-areas: 'start content';
-      grid-template-columns: auto 1fr;
-      min-height: 32px;
-      padding: 6px 11px;
-      border-radius: 4px;
-      background-color: transparent;
-      color: var(--win-text-primary, inherit);
-      transition: background-color 83ms linear, color 83ms linear;
-    }
-    slot[name='checked-indicator'],
-    .checkmark-16-filled {
-      display: none !important;
-    }
-    :host(:hover:not([disabled])) {
-      background-color: var(--win-subtle-hover, rgba(0, 0, 0, 0.0373));
-      color: var(--win-text-primary, inherit);
-    }
-    :host(:active:not([disabled])) {
-      background-color: var(--win-subtle-pressed, rgba(0, 0, 0, 0.0241));
-      color: var(--win-text-secondary, inherit);
-    }
-    :host(:state(selected)),
-    :host([aria-selected='true']),
-    :host([selected]) {
-      background-color: var(--win-subtle-hover, rgba(0, 0, 0, 0.0373));
-      color: var(--win-text-primary, inherit);
-    }
-    :host(:state(selected))::before,
-    :host([aria-selected='true'])::before,
-    :host([selected])::before {
-      content: '';
-      position: absolute;
-      left: 0;
-      top: calc(50% - 8px);
-      width: 3px;
-      height: 16px;
-      border-radius: 2px;
-      background-color: var(--win-indicator, #0067c0);
-    }
-    @media (forced-colors: active) {
-      :host(:state(selected))::before,
-      :host([aria-selected='true'])::before,
-      :host([selected])::before {
-        background-color: Highlight;
-        forced-color-adjust: none;
-      }
-    }
-  `,
-  'tm-tablist': `
-    :host {
-      gap: 4px;
-      align-items: center;
-      --tabPaddingBlock: 5px;
-      --tabPaddingInline: 12px;
-    }
-    :host::before,
-    :host::after,
-    :host ::slotted([slot='tab'])::before {
-      display: none !important;
-      content: none !important;
-    }
-  `,
-  'fluent-tab': `
-    :host {
-      min-height: 32px;
-      padding: 5px 12px;
-      border-radius: 4px;
-      color: var(--win-text-secondary, inherit);
-      font-weight: 400;
-      background-color: transparent;
-      transition: background-color 83ms linear, color 83ms linear;
-    }
-    :host::before,
-    :host::after,
-    :host([aria-selected='true'])::after,
-    :host([aria-selected='false']:hover)::after,
-    :host([aria-selected='true']:hover)::after {
-      display: none !important;
-      content: none !important;
-    }
-    :host(:hover:not([disabled])) {
-      background-color: var(--win-subtle-hover, rgba(0, 0, 0, 0.0373));
-      color: var(--win-text-primary, inherit);
-    }
-    :host(:active:not([disabled])) {
-      background-color: var(--win-subtle-pressed, rgba(0, 0, 0, 0.0241));
-      color: var(--win-text-secondary, inherit);
-    }
-    :host([aria-selected='true']),
-    :host(.active) {
-      color: var(--win-text-primary, inherit);
-      font-weight: 600;
-    }
-    :host(:focus-visible) {
-      border-radius: 4px;
-      outline: 2px solid var(--win-focus-outer, currentColor);
-      outline-offset: 1px;
-      box-shadow: 0 0 0 1px var(--win-focus-inner, transparent);
-    }
-  `,
-  'fluent-switch': `
-    :host {
-      width: 40px;
-      height: 20px;
-      padding: 0 3px;
-      border-radius: 999px;
-      background-color: var(--win-control-alt-secondary, rgba(0, 0, 0, 0.0241));
-      border: 1px solid var(--win-strong-stroke, rgba(0, 0, 0, 0.4458));
-      transition: background-color 110ms linear, border-color 110ms linear;
-    }
-    :host(:hover:not([disabled])) {
-      background: var(--win-control-alt-tertiary, rgba(0, 0, 0, 0.0578));
-      border-color: var(--win-strong-stroke, rgba(0, 0, 0, 0.4458));
-    }
-    :host(:active:not([disabled])) {
-      background: var(--win-subtle-pressed, rgba(0, 0, 0, 0.08));
-      border-color: var(--win-strong-stroke, rgba(0, 0, 0, 0.4458));
-    }
-    :host(:state(checked)),
-    :host([checked]) {
-      background: var(--win-accent-default, #0067c0);
-      border-color: transparent;
-    }
-    :host(:state(checked):hover:not([disabled])),
-    :host([checked]:hover:not([disabled])) {
-      background: var(--win-accent-hover, #005fb8);
-      border-color: transparent;
-    }
-    :host(:state(checked):active:not([disabled])),
-    :host([checked]:active:not([disabled])) {
-      background: var(--win-accent-pressed, #004e98);
-      border-color: transparent;
-    }
-    .checked-indicator {
-      width: 12px;
-      height: 12px;
-      border-radius: 999px;
-      margin-inline-start: 0;
-      background-color: var(--win-text-secondary, rgba(0, 0, 0, 0.6063));
-      transition:
-        width 110ms ${WIN11_EASE_ENTER},
-        height 110ms ${WIN11_EASE_ENTER},
-        margin-inline-start 167ms ${WIN11_EASE_ENTER},
-        background-color 110ms linear;
-    }
-    :host(:hover:not([disabled])) .checked-indicator {
-      width: 14px;
-      height: 14px;
-      background-color: var(--win-text-primary, rgba(0, 0, 0, 0.8956));
-    }
-    :host(:active:not([disabled])) .checked-indicator {
-      width: 17px;
-      height: 14px;
-      background-color: var(--win-text-primary, rgba(0, 0, 0, 0.8956));
-    }
-    :host(:state(checked)) .checked-indicator,
-    :host([checked]) .checked-indicator {
-      background-color: var(--win-text-on-accent, #ffffff);
-      margin-inline-start: calc(100% - 12px);
-    }
-    :host(:state(checked):hover:not([disabled])) .checked-indicator,
-    :host([checked]:hover:not([disabled])) .checked-indicator {
-      width: 14px;
-      height: 14px;
-      margin-inline-start: calc(100% - 14px);
-      background-color: var(--win-text-on-accent, #ffffff);
-    }
-    :host(:state(checked):active:not([disabled])) .checked-indicator,
-    :host([checked]:active:not([disabled])) .checked-indicator {
-      width: 17px;
-      height: 14px;
-      margin-inline-start: calc(100% - 17px);
-      background-color: var(--win-text-on-accent, #ffffff);
-    }
-    @media (prefers-reduced-motion: reduce) {
-      :host,
-      .checked-indicator {
-        transition: none;
-      }
-    }
-  `,
-  'fluent-text-input': `
-    .label {
-      font-size: 14px;
-      line-height: 20px;
-      font-weight: 400;
-      color: var(--win-text-primary, inherit);
-      padding-bottom: 6px;
-    }
-    .root {
-      min-height: 32px;
-      border-radius: 4px;
-      background-color: var(--win-control-bg, rgba(255, 255, 255, 0.70));
-      border: 1px solid var(--win-control-stroke, rgba(0, 0, 0, 0.0578));
-      border-bottom-color: var(--win-strong-stroke, rgba(0, 0, 0, 0.4458));
-      transition: background-color 83ms linear, border-color 83ms linear;
-    }
-    :host(:hover:not([disabled])) .root {
-      background-color: var(--win-control-bg-hover, rgba(249, 249, 249, 0.50));
-      border-color: var(--win-control-stroke, rgba(0, 0, 0, 0.0578));
-      border-bottom-color: var(--win-strong-stroke, rgba(0, 0, 0, 0.4458));
-    }
-    :host(:focus-within) .root {
-      background-color: var(--win-input-bg-focus, #ffffff);
-      border: 1px solid var(--win-control-stroke, rgba(0, 0, 0, 0.0578));
-      border-bottom-color: transparent;
-      outline: none;
-    }
-    .root::after {
-      border-bottom: 2px solid var(--win-accent-default, #0067c0);
-      transition-duration: 130ms;
-      transition-timing-function: ${WIN11_EASE_ENTER};
-      transition-delay: 0ms;
-    }
-  `
-});
-
-const SHADOW_SELECTOR = Object.keys(SHADOW_STYLE_RULES).join(',');
-const shadowSheetCache = new Map();
-const styledShadowRoots = new WeakSet();
-
-function getShadowSheet(tagName) {
-  const key = String(tagName || '').toLowerCase();
-  const css = SHADOW_STYLE_RULES[key];
-  if (!css || typeof CSSStyleSheet !== 'function') return null;
-  let sheet = shadowSheetCache.get(key);
-  if (!sheet) {
-    try {
-      sheet = new CSSStyleSheet();
-      sheet.replaceSync(css);
-      shadowSheetCache.set(key, sheet);
-    } catch (_) {
-      return null;
-    }
-  }
-  return sheet;
-}
-
-function attachShadowStyle(element) {
-  const root = element?.shadowRoot;
-  if (!root || styledShadowRoots.has(root) || !Array.isArray(root.adoptedStyleSheets)) return;
-  const sheet = getShadowSheet(element.tagName);
-  if (!sheet) return;
-  try {
-    root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
-    styledShadowRoots.add(root);
-  } catch (_) {
-    // Non-constructable environments silently keep light-DOM styles.
-  }
-}
-
-export function applyMicaShadowStyles(root = document) {
-  if (!root) return;
-  if (root.matches?.(SHADOW_SELECTOR)) attachShadowStyle(root);
-  if (!root.querySelectorAll) return;
-  for (const element of root.querySelectorAll(SHADOW_SELECTOR)) {
-    attachShadowStyle(element);
-  }
-}
 
 function motionEnabled() {
   if (document.hidden || document.body?.hasAttribute('data-window-inactive')) return false;
@@ -458,89 +100,16 @@ function decorateDesktopSettings(content) {
 // Mica renders true OS DWM-composited Acrylic popups via JiranWinNative.dll,
 // falling back transparently to the upgraded WinUI 3 CSS popover when needed.
 export function installMicaPopups(bridge) {
-  if (!bridge || typeof bridge.showWindowPopup !== 'function') return;
-  const app = document.getElementById('app');
-  let fallback = false;
-
-  async function open(event, trigger, nodes, selected, choose, reopen) {
-    if (!nodes.length || !event.cancelable || fallback) return;
-    event.preventDefault();
-    if (event.type === 'beforetoggle') event.stopPropagation();
-    if (app?.hasAttribute('data-popup-open')) return;
-
-    const rect = trigger.getBoundingClientRect();
-    const items = nodes.map((node) => ({
-      label: node.textContent.trim(),
-      disabled: Boolean(node.disabled),
-      ...(node.classList?.contains('danger-btn') ? { danger: true } : {})
-    }));
-    const control = trigger.control || trigger;
-    const previousExpanded = control.getAttribute('aria-expanded');
-
-    app?.setAttribute('data-popup-open', '');
-    trigger.setAttribute('data-menu-open', '');
-    control.setAttribute('aria-expanded', 'true');
-    try {
-      const index = await bridge.showWindowPopup({
-        items,
-        selected,
+  return installNativeMenus(bridge, {
+    danger: true,
+    placement: (rect, selected) => ({
         x: rect.left,
         y: rect.top,
         width: rect.width,
         height: rect.height,
         minWidth: Math.max(rect.width, selected >= 0 ? 140 : 168)
-      }).catch(() => null);
-      if (!trigger.isConnected || trigger.closest('[inert]') || trigger.disabled) return;
-      if (index === null) {
-        fallback = true;
-        reopen();
-      } else if (index === -1 || index === selected) {
-        control.focus({ preventScroll: true });
-      } else if (nodes[index]?.isConnected && !nodes[index].disabled) {
-        choose(nodes[index]);
-      }
-    } finally {
-      if (previousExpanded === null) control.removeAttribute('aria-expanded');
-      else control.setAttribute('aria-expanded', fallback ? 'true' : 'false');
-      fallback = false;
-      trigger.removeAttribute('data-menu-open');
-      app?.removeAttribute('data-popup-open');
-      // Replay any background stats frame deferred while the native popup tracked.
-      document.dispatchEvent(new Event('toggle'));
-    }
-  }
-
-  document.addEventListener('keydown', (event) => {
-    const summary = event.target.closest?.('details.row-action-menu > summary');
-    if (event.key === 'ArrowDown' && summary && !summary.parentElement.open) {
-      event.preventDefault();
-      summary.click();
-      return;
-    }
-    const dropdown = event.target.closest?.('fluent-dropdown');
-    if (event.key === 'Tab' && dropdown && !dropdown.open && !dropdown.multiple && !dropdown.isCombobox) {
-      event.stopPropagation();
-    }
-  }, true);
-
-  document.addEventListener('beforetoggle', (event) => {
-    if (event.newState !== 'open' || !event.target.matches?.('fluent-listbox')) return;
-    const dropdown = event.target.closest('fluent-dropdown');
-    if (!dropdown || dropdown.multiple || dropdown.isCombobox || dropdown.disabled) return;
-    const options = [...event.target.querySelectorAll('fluent-option')].filter((option) => !option.hidden);
-    open(event, dropdown, options, options.findIndex((option) => option.selected), (option) => {
-      const index = dropdown.enabledOptions?.indexOf(option) ?? -1;
-      if (index >= 0) dropdown.selectOption(index, true);
-    }, () => event.target.showPopover?.());
-  }, true);
-
-  document.addEventListener('click', (event) => {
-    const summary = event.target.closest?.('details.row-action-menu > summary');
-    if (!summary) return;
-    const menu = summary.parentElement;
-    const actions = [...menu.querySelectorAll('.row-action-popover fluent-button')].filter((button) => !button.hidden);
-    open(event, summary, actions, -1, (button) => button.click(), () => { menu.open = true; });
-  }, true);
+    })
+  });
 }
 
 // Place a fixed/popover WinUI 3 Flyout anchored to a trigger, flipping cleanly
@@ -1111,7 +680,7 @@ function installMicaViewTransitions(content) {
     return { panel, tabId, index };
   }
 
-  content.addEventListener('mica-view-enter', (event) => {
+  content.addEventListener('workspace:view-enter', (event) => {
     const view = event.detail?.view || '';
     const state = currentUsageTabState();
     lastUsageTabId = state.tabId;
@@ -1220,7 +789,7 @@ function installMetricTransition() {
 }
 
 export function installMicaWorkspace(bridge) {
-  installMicaPopups(bridge);
+  const stopMenus = installMicaPopups(bridge);
   installDetailPane();
 
   const primaryNav = document.getElementById('primaryNav');
@@ -1287,4 +856,8 @@ export function installMicaWorkspace(bridge) {
     for (const record of records) upgradeIcons(record.target);
   });
   for (const slot of shellSlots) slotObserver.observe(slot, { childList: true });
+  return () => {
+    stopMenus?.();
+    for (const observer of [navIconObserver, contentObserver, bodyObserver, slotObserver]) observer.disconnect();
+  };
 }

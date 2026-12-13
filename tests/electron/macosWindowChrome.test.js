@@ -112,7 +112,7 @@ test('the main window uses native controls with an inset title bar on macOS', ()
   assert.match(main, /AppleColorPreferencesChangedNotification/, 'macOS listens for live system accent color changes');
   assert.match(main, /macosGen:/, 'loadWindowFile passes macOS generation synchronously for first paint');
   assert.match(main, /platform:\s*process\.platform/, 'loadWindowFile passes platform synchronously for first paint');
-  assert.match(main, /ipcMain\.handle\('window:glassToolbar'[\s\S]*effectiveWindowSurface\(\) !== MACOS_GLASS_LIQUID\) return \[\];/,
+  assert.match(main, /ipcMain\.handle\('window:glassToolbar'[\s\S]*!appearance\(\)\.profile\(settings.windowSurface\)\.nativeToolbar\) return \[\];/,
     'Liquid Glass toolbar IPC must stay isolated from Vibrancy mode');
   assert.match(main, /ipcMain\.handle\('window:range'[\s\S]*!macosNativeOverlaysAllowed\(\)/,
     'date range native popover must be suppressed for Vibrancy on macOS 26+');
@@ -120,10 +120,10 @@ test('the main window uses native controls with an inset title bar on macOS', ()
     'filter native popover must be suppressed for Vibrancy on macOS 26+');
   assert.match(main, /ipcMain\.handle\('window:popup'[\s\S]*!macosNativeOverlaysAllowed\(\)/,
     'native popup menus must be suppressed for Vibrancy on macOS 26+');
-  assert.match(main, /liquidGlass: effectiveWindowSurface\(\) === MACOS_GLASS_LIQUID/,
+  assert.match(main, /liquidGlass: Boolean\(appearance\(\)\.profile\(settings.windowSurface\)\.nativeToolbar\)/,
     'native popovers must respect the active macOS surface rather than OS class presence alone');
-  assert.match(main, /win\.setVibrancy\(enabled \? 'sidebar' : null\)/, 'vibrancy uses adaptive sidebar material rather than HUD');
-  assert.match(main, /vibrancy: 'sidebar'/, 'initial vibrancy BrowserWindow uses native sidebar material');
+  assert.match(main, /win\.setVibrancy\(profile\.vibrancy \?\? null\)/, 'vibrancy uses adaptive sidebar material rather than HUD');
+  assert.equal(require('../../src/electron/renderer/registry').themeFor('darwin', 'vibrancy').vibrancy, 'sidebar', 'initial vibrancy BrowserWindow uses native sidebar material');
   assert.doesNotMatch(main, /setVisualEffectState\(/, 'dead BrowserWindow.setVisualEffectState calls are removed');
   assert.match(main, /previousRuntimeSettings\.windowSurface !== settings\.windowSurface\) \{\s*rebuildWindow\(\)/, 'material changes must detach previous native views');
   assert.match(main, /createWindow\(bounds,\s*\{\s*waitForContent:\s*true,\s*inactive:\s*!wasFocused\s*\}\)/, 'rebuildWindow waits for content before revealing');

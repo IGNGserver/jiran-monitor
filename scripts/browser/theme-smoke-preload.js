@@ -1,0 +1,26 @@
+'use strict';
+
+// Isolated sample data for the hidden Electron smoke window.
+const { contextBridge, ipcRenderer } = require('electron');
+const period = { totalTokens: 120000, costUsd: 4, clients: { codex: 120000 }, models: { example: 120000 } };
+const stats = { periods: { today: period, month: period, allTime: period }, devices: [], updatedAt: new Date().toISOString() };
+const noop = () => () => {};
+const settings = { language: 'en', theme: 'system', hubMode: 'local' };
+
+contextBridge.exposeInMainWorld('tokenMonitor', {
+  getAppInfo: () => ipcRenderer.invoke('smoke:info'),
+  getSettings: async () => settings,
+  updateSettings: async patch => Object.assign(settings, patch),
+  prefsFromSettings: s => s, prefsToSettingsPatch: p => p,
+  hasSecret: async () => false, readFlag: () => null, writeFlag() {},
+  onStatsPush: noop, onStreamStatus: noop, onFilterSelection: noop,
+  onWindowRefresh: noop, onDeviceMenuTracking: noop, onSystemAppearance: noop,
+  onToolbarAction: callback => {
+    const listener = (_, slot, value) => callback(slot, value);
+    ipcRenderer.on('smoke:action', listener);
+    return () => ipcRenderer.removeListener('smoke:action', listener);
+  },
+  setGlassToolbar: layouts => ipcRenderer.invoke('smoke:toolbar', layouts),
+  setLiquidGlassSidebar: bounds => ipcRenderer.invoke('smoke:sidebar', bounds),
+  request: async url => ({ ok: true, data: url.startsWith('/api/stats') ? stats : {} })
+});

@@ -6,8 +6,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
-const micaJsPath = path.join(__dirname, '../../src/electron/renderer/windows/mica.js');
-const micaJsSource = fs.readFileSync(micaJsPath, 'utf8');
+const micaJsPath = path.join(__dirname, '../../src/electron/renderer/themes/windows-mica/workspace.js');
+const micaJsSource = [micaJsPath, path.join(path.dirname(micaJsPath), 'motion.js'), path.join(path.dirname(micaJsPath), 'fluentAdapter.js'),
+  path.join(__dirname, '../../src/electron/renderer/platform/nativeMenus.js')]
+  .map(file => fs.readFileSync(file, 'utf8')).join('\n');
 const fluentJsSource = fs.readFileSync(path.join(__dirname, '../../src/shared-ui/core/fluent.js'), 'utf8');
 
 test('mica.js implements native popup routing, Shadow DOM WinUI 3 styling, Sync Flyout, and Win11 motion', () => {
@@ -26,14 +28,14 @@ test('mica.js implements native popup routing, Shadow DOM WinUI 3 styling, Sync 
   }
   assert.match(micaJsSource, /popover', 'auto'/);
   assert.match(micaJsSource, /mica-sync-flyout/);
-  assert.match(micaJsSource, /mica-view-enter/);
+  assert.match(micaJsSource, /workspace:view-enter/);
   assert.match(micaJsSource, /WIN11_EASE_ENTER = 'cubic-bezier\(0\.05, 0\.95, 0\.15, 1\)'/);
   assert.match(micaJsSource, /WIN11_EASE_EXIT = 'cubic-bezier\(0\.7, 0, 1, 0\.5\)'/);
   assert.match(micaJsSource, /installContentSelectorPipes/);
   assert.match(micaJsSource, /closeWithExit/);
 
   // fluent.js delegates Mica view entrance and details reveal so Mica never double-animates.
-  assert.match(fluentJsSource, /CustomEvent\('mica-view-enter'/);
+  assert.match(fluentJsSource, /enterView\(\{ root, view, initial/);
 });
 
 test('applyMicaShadowStyles attaches each constructable sheet once per shadowRoot', async () => {
