@@ -191,6 +191,10 @@ if (design === 'macos') {
   const nativeOverlays = surface === 'liquid-glass' || (surface === 'vibrancy' && !macosGen);
   installMacWorkspace();
   installMacSidebarFooter();
+  if (surface === 'vibrancy') {
+    const { installClassicWorkspace } = await import('./macos/classic.js');
+    installClassicWorkspace(info?.classicSymbols);
+  }
   installMacPanels(bridge, { nativeOverlays });
   if (nativeOverlays) installMacPopups(bridge);
   // Keep Frosted Glass (Vibrancy) strictly isolated from Liquid Glass native chrome.

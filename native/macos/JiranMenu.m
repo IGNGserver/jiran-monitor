@@ -1,6 +1,25 @@
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
 
+// Rasterize toolbar and navigation templates once on the main thread.
+const char *JiranSymbolMask(const char *name) {
+    NSImage *symbol = [NSImage imageWithSystemSymbolName:@(name) accessibilityDescription:nil];
+    if (!symbol || NSIsEmptyRect((NSRect){NSZeroPoint, symbol.size})) return NULL;
+    NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+        pixelsWide:48 pixelsHigh:48 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
+        isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    NSGraphicsContext *context = [NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap];
+    if (!context) return NULL;
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext = context;
+    CGFloat scale = 48 / MAX(symbol.size.width, symbol.size.height);
+    CGFloat w = symbol.size.width * scale, h = symbol.size.height * scale;
+    [symbol drawInRect:NSMakeRect((48-w)/2, (48-h)/2, w, h)];
+    [NSGraphicsContext restoreGraphicsState];
+    NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    return [png base64EncodedStringWithOptions:0].UTF8String;
+}
+
 // Keep ABI-sensitive alignment and CoreAnimation transitions in compiled AppKit
 // code rather than hardcoding architecture-varying enum values in JavaScript.
 @implementation NSTextField (JiranPopoverLayout)

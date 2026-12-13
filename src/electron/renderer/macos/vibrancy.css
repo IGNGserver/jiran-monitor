@@ -59,6 +59,35 @@ body[data-design="macos"][data-window-surface="vibrancy"] {
   --radius: var(--mac-card);
   --radius-sm: var(--mac-inset);
 
+  & .classic-sidebar-toggle { display: none; }
+  @media (width > 860px) {
+    & .mac-toolbar .topbar-left { gap: 8px; }
+    & .mac-toolbar .classic-sidebar-toggle {
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: 30px;
+      height: var(--mac-control);
+      padding: 0;
+    }
+    & .classic-sidebar-toggle::before {
+      content: '';
+      width: 17px;
+      height: 13px;
+      border: 1.5px solid currentColor;
+      border-radius: 3px;
+      background: linear-gradient(currentColor, currentColor) 4px 0 / 1px 100% no-repeat;
+    }
+    & .classic-sidebar-toggle:focus-visible { outline: 3px solid var(--mac-focus); }
+    & .app .sidebar { width: var(--sidebar-width); }
+    & .app[data-sidebar-collapsed] { grid-template-columns: 0 minmax(0, 1fr); }
+    & .app[data-sidebar-collapsed] .sidebar { visibility: hidden; opacity: 0; pointer-events: none; }
+    /* Leave room for the traffic lights even above the secondary Settings rail. */
+    & .app[data-sidebar-collapsed] .mac-workspace > .mac-toolbar {
+      padding-inline-start: max(84px, calc((100% - 1560px) / 2));
+    }
+  }
+
   /* --- Unified 52pt Sequoia Toolbar & Crisp Scroll Hairlines --- */
   & .mac-workspace .main {
     background: var(--bg);
@@ -146,19 +175,19 @@ body[data-design="macos"][data-window-surface="vibrancy"] {
   }
 
   /* --- Toolbar Icon Buttons (Borderless NSToolbarItem) vs Form Push Buttons --- */
-  & .mac-workspace :is(#customRangeBtn, #refreshBtn),
-  & :is(#customRangeBtn, #refreshBtn) {
+  & .mac-workspace :is(#customRangeBtn, #refreshBtn, .classic-sidebar-toggle),
+  & :is(#customRangeBtn, #refreshBtn, .classic-sidebar-toggle) {
     border: 0;
     border-radius: var(--mac-btn-radius);
     background: transparent;
     box-shadow: none;
     color: light-dark(rgb(0 0 0 / 0.68), rgb(255 255 255 / 0.78));
   }
-  & :is(#customRangeBtn, #refreshBtn):hover:not([disabled]) {
+  & :is(#customRangeBtn, #refreshBtn, .classic-sidebar-toggle):hover:not([disabled]) {
     background: light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.09));
     color: var(--text);
   }
-  & :is(#customRangeBtn, #refreshBtn):active:not([disabled]),
+  & :is(#customRangeBtn, #refreshBtn, .classic-sidebar-toggle):active:not([disabled]),
   & #customRangeBtn[aria-expanded="true"] {
     background: light-dark(rgb(0 0 0 / 0.10), rgb(255 255 255 / 0.15));
     color: var(--text);
@@ -282,12 +311,18 @@ body[data-design="macos"][data-window-surface="vibrancy"] {
   }
 
   /* --- Classic Sequoia Lists & Source-List Selection --- */
-  & :is(.tool-select-list, .device-list) {
-    gap: 2px;
-  }
   & :is(.tool-select-row, .device-list-row) {
+    font-variant-numeric: tabular-nums;
+    scroll-margin-block: 8px;
     padding: 8px 10px;
     border-radius: var(--mac-inset);
+  }
+  & :is(.tool-select-row:focus-visible, .device-list-row:has(.device-row-select:focus-visible)) {
+    outline: 2px solid var(--mac-focus);
+    outline-offset: 1px;
+  }
+  & :is(.tool-select-list, .device-list) {
+    gap: 2px;
   }
   & :is(.tool-select-row[aria-pressed="true"], .tool-select-row.selected, .device-list-row.selected) {
     background: var(--classic-selection);
@@ -297,7 +332,7 @@ body[data-design="macos"][data-window-surface="vibrancy"] {
     color: inherit;
   }
   & :is(.tool-select-row[aria-pressed="true"], .tool-select-row.selected, .device-list-row.selected) :is(.row-sub, .row-cost, .device-row-description, .device-row-last-seen) {
-    opacity: 0.86;
+    opacity: 1;
   }
   & .device-list-row.selected .badge {
     background: rgb(255 255 255 / 0.22);
@@ -638,5 +673,52 @@ body[data-design="macos"][data-window-surface="vibrancy"] {
   body[data-design="macos"][data-window-surface="vibrancy"] :is(.tool-select-row[aria-pressed="true"], .tool-select-row.selected, .device-list-row.selected) {
     background: Highlight;
     color: HighlightText;
+  }
+}
+
+/* Let forced colors use the original SVG strokes. */
+body[data-design="macos"][data-window-surface="vibrancy"] {
+  @media (forced-colors: none) {
+    &[data-symbol-overview] #nav-overview { --symbol: var(--symbol-overview, none); }
+    &[data-symbol-usage] #nav-usage { --symbol: var(--symbol-usage, none); }
+    &[data-symbol-trends] #nav-trends { --symbol: var(--symbol-trends, none); }
+    &[data-symbol-devices] #nav-devices { --symbol: var(--symbol-devices, none); }
+    &[data-symbol-limits] #nav-limits { --symbol: var(--symbol-limits, none); }
+    &[data-symbol-settings] #nav-settings { --symbol: var(--symbol-settings, none); }
+    &[data-symbol-overview] #nav-overview .nav-ico,
+    &[data-symbol-usage] #nav-usage .nav-ico,
+    &[data-symbol-trends] #nav-trends .nav-ico,
+    &[data-symbol-devices] #nav-devices .nav-ico,
+    &[data-symbol-limits] #nav-limits .nav-ico,
+    &[data-symbol-settings] #nav-settings .nav-ico {
+      background: currentColor;
+      mask: var(--symbol) center / contain no-repeat;
+      & svg { display: none; }
+    }
+    &[data-symbol-sidebar] .classic-sidebar-toggle::before {
+      height: 17px;
+      background: currentColor;
+      mask: var(--symbol-sidebar, none) center / contain no-repeat;
+      border: 0;
+    }
+    &[data-symbol-refresh] #refreshBtn .ui-icon-slot {
+      width: 15px;
+      height: 15px;
+      background: currentColor;
+      mask: var(--symbol-refresh, none) center / contain no-repeat;
+      & svg { display: none; }
+    }
+  }
+}
+
+/* Keep navigation changes immediate. Only an explicit disclosure resizes
+   the reading area. No transforms on the toolbar or its popup anchors. */
+@media (width > 860px) and (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="reduce"]) body[data-design="macos"][data-window-surface="vibrancy"] {
+    & .app { transition: grid-template-columns 190ms cubic-bezier(.2,.72,.24,1); }
+    & .app .sidebar { transition: opacity 140ms ease-out, visibility 140ms; }
+    & .app .mac-workspace > .mac-toolbar {
+      transition: padding-inline-start 190ms cubic-bezier(.2,.72,.24,1), box-shadow 120ms ease-out;
+    }
   }
 }

@@ -889,3 +889,23 @@ test('macOS control sizing maps 28pt forms to Regular (0), 30–32pt toolbars to
   harness.postWindowNotification('NSWindowWillMiniaturizeNotification');
   assert.ok(harness.calls.some(([m, recv, val]) => m === 'setCornerRadius:' && recv === BACKING_LAYER && val === 26));
 });
+
+test('classic restoration waits for AppKit layout and ignores a closed window', async () => {
+  for (const close of [false, true]) {
+    const harness = createMockObjcHarness({ enableMinimizeBridge: true, hasVibrantView: true });
+    const api = createMacosGlassApi(harness.koffi);
+    const win = harness.makeWindow();
+    let restores = 0;
+    assert.ok(syncMacosMinimizeBacking(win, {
+      platform: 'darwin', api, deferRestore: true, onRestore: () => restores++
+    }));
+    harness.postWindowNotification('NSWindowWillMiniaturizeNotification');
+    harness.postWindowNotification('NSWindowDidDeminiaturizeNotification');
+    assert.equal(restores, 0);
+    assert.ok(harness.getBackingStats().vibrantHidden);
+    if (close) win.emitClosed();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(restores, close ? 0 : 1);
+    if (!close) assert.equal(harness.getBackingStats().vibrantHidden, false);
+  }
+});

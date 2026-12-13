@@ -979,11 +979,13 @@ function createMacosGlassApi(koffi) {
         onRestore: typeof options.onRestore === 'function' ? options.onRestore : null
       };
       minimizeStates.set(key, state);
-      bridge.attach(
-        key,
-        () => beginMinimizeBacking(state),
-        () => endMinimizeBacking(state, { invokeCallback: true })
-      );
+      // AppKit still lays out the sidebar during didDeminiaturize. Changing
+      // its backing in that callback can re-enter layout and abort Electron.
+      const restore = () => {
+        if (minimizeStates.get(key) === state) endMinimizeBacking(state, { invokeCallback: true });
+      };
+      bridge.attach(key, () => beginMinimizeBacking(state),
+        options.deferRestore ? () => setImmediate(restore) : restore);
     } else {
       state.contentView = contentView;
       state.fullScreen = options.fullScreen === true;
@@ -1007,9 +1009,30 @@ function createMacosGlassApi(koffi) {
     });
     return host;
   }
+  let masks;
+  function classicSymbols() {
+    if (masks) return masks;
+    masks = {};
+    const kit = loadMenuKit();
+    if (!kit) return masks;
+    const names = {
+      sidebar: 'sidebar.left', refresh: 'arrow.clockwise',
+      overview: 'house', usage: 'chart.bar', trends: 'chart.line.uptrend.xyaxis',
+      devices: 'desktopcomputer', limits: 'gauge', settings: 'gearshape'
+    };
+    let symbol;
+    try { symbol = kit.func('JiranSymbolMask', 'str', ['str']); }
+    catch { return masks; }
+    for (const [id, name] of Object.entries(names)) {
+      const png = symbol(name);
+      if (png) masks[id] = png;
+    }
+    return masks;
+  }
   let presentRange;
   let presentFilter;
   return {
+    classicSymbols,
     showRange(win, request) {
       presentRange ??= require('./macosRange').createRangePresenter({
         present: popoverHost(), koffi, objcGetClass, selector, optionalObjcFunc, sendPtr, sendPtrRect, sendVoid, sendVoidPtr,
@@ -1248,6 +1271,7 @@ function syncMacosMinimizeBacking(win, options = {}) {
     const ok = api.syncMinimizeBacking(nativeView, {
       fullScreen: options.fullScreen ?? Boolean(win.isFullScreen?.()),
       cornerRadius: options.cornerRadius,
+      deferRestore: options.deferRestore,
       getBackgroundHex: options.getBackgroundHex,
       onRestore: options.onRestore
     }) === true;
