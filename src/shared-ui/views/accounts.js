@@ -393,7 +393,7 @@ export function renderAccounts() {
     </div>
     <div class="form-grid">
       ${providerSelectHtml}
-      <fluent-text-input class="field" name="name" required value="${accountField(editing, 'name')}" placeholder="${currentProvider}-1" maxlength="128">${tr('accounts.name')}</fluent-text-input>
+      <fluent-text-input class="field" name="name" required value="${accountField(editing, 'name')}" placeholder="${escapeHtml(currentProvider)}-1" maxlength="128">${tr('accounts.name')}</fluent-text-input>
       <fluent-text-input class="field field-wide" name="label" value="${accountField(editing, 'label')}" placeholder="Production / Personal" maxlength="256">${tr('accounts.label')}</fluent-text-input>
       ${isEditing ? `
       <label class="check-row field-wide">
