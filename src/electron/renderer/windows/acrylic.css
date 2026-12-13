@@ -1,30 +1,280 @@
-body[data-window-surface="acrylic"] .sidebar {
-  background: color-mix(in srgb, var(--colorNeutralBackground3) 45%, transparent);
+/* One continuous tint behind the caption and navigation. DWM supplies the
+   blur and grain. The document is opaque, including the empty scroll area. */
+html[data-window-surface="acrylic"] {
+  --fontFamilyBase: "Segoe UI", "Microsoft YaHei UI", "Microsoft JhengHei UI", "Yu Gothic UI", "Malgun Gothic", sans-serif;
+  --durationGentle: 240ms;
+  --curveDecelerateMax: cubic-bezier(.1, .9, .2, 1);
 }
 
-body[data-window-surface="acrylic"] .main {
-  background: color-mix(in srgb, var(--colorNeutralBackground3) 60%, transparent);
+body[data-design="windows"][data-window-surface="acrylic"] {
+  --fontFamilyBase: inherit;
+  --font: var(--fontFamilyBase);
+  --borderRadiusSmall: 0px;
+  --borderRadiusMedium: 0px;
+  --borderRadiusLarge: 0px;
+  --borderRadiusXLarge: 0px;
+  --radius: 0px;
+  --radius-sm: 0px;
+  --bg: light-dark(#fff, #1d1d1d);
+  --bg-elevated: var(--bg);
+  --bg-soft: light-dark(#f5f5f5, #292929);
+  --text: light-dark(#171717, #f5f5f5);
+  --muted: light-dark(#595959, #c2c2c2);
+  --line: light-dark(#0000001a, #ffffff26);
+  --acrylic-solid: light-dark(#f3f3f3, #202020);
+  --acrylic-hover: color-mix(in srgb, var(--text) 6%, transparent);
+  --acrylic-press: color-mix(in srgb, var(--text) 12%, transparent);
+  --acrylic-accent: var(--system-accent, light-dark(#0078d4, #60cdff));
+  /* Keep a pale/yellow or near-black system colour visible on the pane. */
+  --win-indicator: light-dark(
+    oklch(from var(--acrylic-accent) min(l, .54) c h),
+    oklch(from var(--acrylic-accent) max(l, .76) c h));
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+
+  & .app {
+    background: color-mix(in srgb, var(--acrylic-solid) 52%, transparent);
+    transition: background-color 160ms ease-out;
+  }
+  &[data-window-inactive] .app, &[data-window-solid] .app { background: var(--acrylic-solid); }
+  &[data-window-solid] :is(.drawer-panel, .popover-card) {
+    background: var(--bg);
+    backdrop-filter: none;
+  }
+  & .desktop-window-title { font-weight: 400; }
+  & .desktop-window-context { font-size: 12px; }
+  & .sidebar {
+    background: transparent;
+    padding: calc(44px + var(--safe-top)) 0 12px;
+    gap: 12px;
+    scroll-padding-top: 40px;
+  }
+  & .nav { gap: 16px; }
+  & .nav-group { gap: 0; }
+  & .nav-group-label { padding: 6px 20px; font-weight: 400; color: var(--text); }
+  & .nav-group:last-child .nav-group-label { display: none; }
+  & .nav-group:last-child { border-top: 1px solid var(--line); padding-top: 10px; }
+  & .nav-btn {
+    min-height: 42px;
+    gap: 16px;
+    padding-inline: 20px;
+    border-radius: 0;
+    font-weight: 400;
+  }
+  & .nav-btn:is(:hover, .active) { background: var(--acrylic-hover); }
+  & .nav-btn:active { background: var(--acrylic-press); }
+  & .nav-btn:focus-visible { outline-offset: -2px; }
+  & .nav-btn.active::before { top: calc(50% - 12px); bottom: auto; height: 24px; width: 4px; border-radius: 0; }
+  & .sidebar-foot { margin-inline: 18px; padding: 10px 0 0; }
+  & .stream-status { padding: 0; }
+  & .desktop-sync-status { background: transparent; padding: 8px 0; border: 0; gap: 5px; }
+  & :is(.desktop-sync-row span, .desktop-sync-source, .stream-status-detail) { color: var(--text); font-size: 12px; }
+
+  & .main {
+    border: 0;
+    border-radius: 0;
+    background: var(--bg);
+    padding: 20px clamp(24px, 3vw, 40px) 36px;
+  }
+  & .main > * { flex-shrink: 0; }
+  & .page-title { font-family: var(--font); font-weight: 400; font-size: 28px; }
+  & :is(.scope-commandbar, .hero, .panel, .desktop-settings-group) {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  & .scope-commandbar {
+    justify-content: flex-start;
+    padding: 0 0 12px;
+    margin-bottom: 18px;
+    min-height: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  & .device-filter { margin-right: 8px; font-weight: 400; }
+  & .device-filter fluent-dropdown { max-width: min(200px, 20vw); }
+  & :is(.choice-option, .settings-section-link, .ghost-btn, .primary-btn, .drawer-panel, .popover-card) { border-radius: 0; }
+  & .period-tabs .choice-option {
+    font-weight: 400;
+    padding-inline: 10px;
+    color: var(--muted);
+  }
+  & .period-tabs .choice-option.selected { background: transparent; color: var(--text); }
+  & .period-tabs .choice-option:hover { background: var(--acrylic-hover); }
+  & .period-tabs .choice-option.selected::after { inset-inline: 10px; border-radius: 0; }
+  & .panel { padding: 0; }
+  & .panel-title { font-size: 20px; line-height: 28px; font-weight: 400; }
+  & .panel-head { margin-bottom: 12px; }
+  @media (max-height: 690px) {
+    & .nav { gap: 8px; }
+    & .nav-btn { min-height: 38px; }
+    & .sidebar-foot { padding-top: 6px; }
+  }
+  @media (width <= 860px) {
+    & .app .sidebar { background: var(--acrylic-solid); }
+    & .device-filter fluent-dropdown { max-width: 100%; }
+  }
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+    & .app { background: var(--acrylic-solid); transition: none; }
+  }
+  @media (forced-colors: active) {
+    --win-indicator: Highlight;
+    & :is(.hero, .panel, .scope-commandbar) { outline: 1px solid CanvasText; }
+  }
 }
 
-body[data-window-surface="acrylic"] .scope-commandbar {
-  background: color-mix(in srgb, var(--colorNeutralBackground1) 82%, transparent);
-  border-color: color-mix(in srgb, var(--colorNeutralStroke1) 75%, transparent);
-  box-shadow: var(--shadow2);
+body[data-window-surface="acrylic"] {
+  --acrylic-enter: cubic-bezier(.1, .9, .2, 1);
+  & :is(.nav-btn, .page-commands fluent-button, #customRangeBtn, .device-filter fluent-dropdown) {
+    position: relative;
+    transition: background-color 100ms, scale 120ms var(--acrylic-enter);
+  }
+  & :is(.page-commands fluent-button, #customRangeBtn):active { scale: .96; transition-duration: 70ms; }
+  & :is(.nav-btn, .page-commands fluent-button, #customRangeBtn, .device-filter fluent-dropdown)::after {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    background: radial-gradient(104px circle at var(--reveal-x, -120px) var(--reveal-y, -120px),
+      light-dark(#fff9, #ffffff24), transparent);
+    transition: opacity 160ms ease-out;
+  }
+  & .nav-btn > * { position: relative; z-index: 1; }
+  & :is(.page-commands fluent-button, #customRangeBtn, .device-filter fluent-dropdown)::after {
+    padding: 1px;
+    mask: linear-gradient(white 0 0) content-box, linear-gradient(white 0 0);
+    mask-composite: exclude;
+    background: radial-gradient(70px circle at var(--reveal-x, -120px) var(--reveal-y, -120px),
+      var(--text), transparent);
+  }
+  & :is(.nav-btn, .page-commands fluent-button, #customRangeBtn, .device-filter fluent-dropdown)[data-reveal]:hover::after {
+    opacity: .85;
+    transition-duration: 100ms;
+  }
+  & .drawer, & .drawer-panel { transition-duration: 250ms; transition-timing-function: var(--acrylic-enter); }
+  & .drawer.hidden, & .drawer.hidden .drawer-panel { transition-duration: 180ms; transition-timing-function: ease-in; }
+  & .popover, & .popover-card { transition-duration: 160ms; transition-timing-function: var(--acrylic-enter); }
+  & .popover.hidden .popover-card { transform: translateY(-6px); }
+  @starting-style {
+    & .popover:not(.hidden) .popover-card { transform: translateY(-6px); }
+  }
+  & fluent-listbox:popover-open {
+    border-radius: 0;
+    animation-duration: 160ms;
+    animation-timing-function: var(--acrylic-enter);
+  }
+  & :is(details.usage-table-row, .device-status-details)::details-content {
+    interpolate-size: allow-keywords;
+    block-size: 0;
+    overflow: clip;
+    transition: block-size 200ms var(--acrylic-enter), content-visibility 200ms allow-discrete;
+  }
+  & :is(.usage-table-row, .device-status-details)[open]::details-content { block-size: auto; }
+  & [data-restored-open]::details-content { transition: none; }
 }
 
-body[data-window-surface="acrylic"] .hero {
-  background: color-mix(in srgb, var(--colorNeutralBackground1) 82%, transparent);
-  border-color: color-mix(in srgb, var(--colorNeutralStroke1) 75%, transparent);
-  box-shadow: var(--shadow2);
-}
+/* The same reading surface runs through all six destinations. Use the
+   space previously spent on nested cards for labels and full values. */
+body[data-design="windows"][data-window-surface="acrylic"] {
+  & .scope-commandbar:has(+ .hero:not(.hidden)) { margin-bottom: 0; }
+  & .hero, & .usage-metric-strip, & .summary-grid {
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    background: transparent;
+    border-radius: 0;
+    overflow: visible;
+    min-height: 0;
+    gap: 12px;
+  }
+  & :is(.hero-card, .usage-metric-card, .summary-chip) {
+    justify-content: flex-start;
+    padding: 14px 0;
+    box-shadow: none;
+    min-width: 0;
+  }
+  & :is(.hero-label, .summary-label, .usage-metric-card .summary-label) {
+    font-size: 13px;
+    font-weight: 400;
+  }
+  & .hero .hero-card .hero-value {
+    font: 400 clamp(26px, 2.8vw, 36px)/1.22 var(--font);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: normal;
+    overflow-wrap: anywhere;
+  }
+  & .hero-live { padding-top: 5px; }
+  & .usage-metric-card strong, & .summary-chip strong {
+    font-weight: 400;
+    letter-spacing: normal;
+    overflow-wrap: anywhere;
+  }
+  & :is(.row-name, .row-value, .desktop-setting-switch-label, .field > span) { font-weight: 500; }
+  & .overview-activity .panel { min-height: 0; }
+  & .overview-activity .chart-svg {
+    height: auto;
+    min-width: 0;
+    max-height: 250px;
+  }
+  & .overview-activity .axis-label { font-size: 15px; }
+  & .overview-activity .bar-seg { fill: var(--win-indicator); rx: 0; }
+  & :is(.home-limit-bar, .meter, .share-meter), & :is(.home-limit-bar, .meter, .share-meter) > span {
+    height: 4px;
+    border-radius: 0;
+  }
+  & .home-sparkline-head { flex-wrap: wrap; gap: 8px; }
+  & .overview-breakdowns > .panel + .panel { border: 0; padding: 0; }
+  @media (width >= 1000px) {
+    & .overview-workspace { grid-template-columns: minmax(0, 1fr) clamp(248px, 24vw, 342px); gap: 24px 32px; }
+    & .overview-health { grid-column: 2; grid-row: 1 / span 2; grid-template-columns: 1fr; }
+    & .overview-breakdowns { grid-column: 1; grid-row: 2; }
+  }
+  @media (width < 1000px) {
+    & .overview-breakdowns { grid-row: auto; }
+  }
 
-body[data-window-surface="acrylic"] .panel {
-  background: color-mix(in srgb, var(--colorNeutralBackground1) 86%, transparent);
-  border-color: color-mix(in srgb, var(--colorNeutralStroke1) 80%, transparent);
-  box-shadow: var(--shadow2);
-}
-
-body[data-window-surface="acrylic"] .desktop-sync-status {
-  background: color-mix(in srgb, var(--colorNeutralBackground1) 82%, transparent);
-  border-color: color-mix(in srgb, var(--colorNeutralStroke1) 75%, transparent);
+  & .usage-tabpanel > .usage-metric-strip { margin-bottom: 20px; }
+  & .tool-select-list { gap: 1px; }
+  & .tool-select-row { border-color: transparent; padding: 10px 12px; background: transparent; }
+  & :is(.tool-select-row, .device-list-row, .usage-table-row > summary, .desktop-setting-switch-row):hover {
+    background: var(--acrylic-hover);
+  }
+  & :is(.tool-select-row, .device-list-row).selected, & .settings-section-link[aria-current] {
+    background: var(--acrylic-hover);
+    box-shadow: inset 3px 0 var(--win-indicator);
+    color: var(--text);
+  }
+  & .trends-toolbar { border: 0; padding: 0; }
+  & .trends-filter-group > span { font-weight: 400; }
+  & .chart-hit-day:is(:hover, :has(+ .chart-bar:hover)) { fill: var(--acrylic-hover); }
+  & .chart-tip, & .row-action-popover, & .toast { border-radius: 0; box-shadow: var(--shadow16); }
+  & .trend-plot .chart-svg { min-width: 420px; }
+  & .limit-window .meter:not(.meter-warn, .meter-critical, .meter-stale) > span { background: var(--win-indicator); }
+  & .provider-limit-groups { gap: 24px; }
+  & .settings-sections > .panel { padding: 0; }
+  & .desktop-setting-switch-row { padding-inline: 8px; }
+  /* Use the Fluent thumb's own hit target, state and motion. The specular
+     edge is local to the thumb and needs no additional blur surface. */
+  @media (forced-colors: none) and (prefers-contrast: no-preference) and (prefers-reduced-transparency: no-preference) {
+    &:not([data-window-solid]) fluent-switch::part(checked-indicator) {
+      background-image: linear-gradient(145deg, #ffffff73, transparent 48%, #00000014 70%, #ffffff66);
+      box-shadow: inset 0 0 0 1px #ffffff5c, 0 1px 2px #00000026;
+    }
+  }
+  & .settings-section-link { min-height: 40px; }
+  & .desktop-settings-body > label.field:has(> fluent-dropdown) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(160px, 48%);
+    gap: 14px;
+    align-items: center;
+  }
+  & .desktop-settings-body > label.field > fluent-dropdown { width: 100%; }
+  @media (width <= 860px) {
+    & .desktop-settings-body > label.field:has(> fluent-dropdown) { grid-template-columns: 1fr; }
+    & .hero, & .usage-metric-strip { gap: 0 12px; }
+  }
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+    & .chart-tip { background: var(--bg); backdrop-filter: none; }
+  }
+  &[data-window-solid] .chart-tip { background: var(--bg); backdrop-filter: none; }
 }

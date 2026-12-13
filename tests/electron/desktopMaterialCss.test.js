@@ -34,16 +34,24 @@ test('material modes blur only transient overlays', () => {
   }
 });
 
-test('Windows materials tint their persistent surfaces', () => {
-  for (const surface of ['mica', 'acrylic']) {
-    for (const part of ['.sidebar', '.panel', '.hero', '.scope-commandbar']) {
-      const rule = rules(css).find((entry) => entry.selector === `body[data-window-surface="${surface}"] ${part}`);
-      assert.ok(rule, `${surface} ${part} rule exists`);
-      assert.match(rule.body, /background:\s*color-mix/, `${surface} ${part} keeps its translucent tint`);
-    }
-    const strippedBreakdownRule = rules(css).find((entry) => entry.selector === `body[data-window-surface="${surface}"] .overview-breakdowns .panel`);
-    assert.equal(strippedBreakdownRule, undefined, `${surface} must not strip glass card containers from overview breakdown panels`);
+test('Acrylic uses one continuous tint and an opaque reading surface', () => {
+  const acrylic = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/windows/acrylic.css'), 'utf8');
+  assert.match(acrylic, /& \.app \{\s*background: color-mix/);
+  assert.match(acrylic, /& \.sidebar \{\s*background: transparent/);
+  assert.match(acrylic, /& \.main \{[^}]*background: var\(--bg\)/);
+  assert.match(acrylic, /data-window-inactive.*data-window-solid.*background: var\(--acrylic-solid\)/);
+  assert.match(acrylic, /forced-colors: active/);
+});
+
+test('Mica keeps its tinted persistent surfaces', () => {
+  const surface = 'mica';
+  for (const part of ['.sidebar', '.panel', '.hero', '.scope-commandbar']) {
+    const rule = rules(css).find((entry) => entry.selector === `body[data-window-surface="${surface}"] ${part}`);
+    assert.ok(rule, `${surface} ${part} rule exists`);
+    assert.match(rule.body, /background:\s*color-mix/, `${surface} ${part} keeps its translucent tint`);
   }
+  const strippedBreakdownRule = rules(css).find((entry) => entry.selector === `body[data-window-surface="${surface}"] .overview-breakdowns .panel`);
+  assert.equal(strippedBreakdownRule, undefined, `${surface} must not strip glass card containers from overview breakdown panels`);
 });
 
 test('macOS keeps a solid canvas and limits vibrancy to the navigation pane', () => {

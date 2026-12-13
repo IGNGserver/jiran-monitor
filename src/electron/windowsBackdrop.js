@@ -4,7 +4,7 @@
 // alternate Accent mode deliberately uses the AccentBlurBehind recipe:
 // DwmEnableBlurBehindWindow plus the undocumented
 // SetWindowCompositionAttribute(WCA_ACCENT_POLICY) API. Keep every call lazy
-// and best-effort so an unsupported Windows build can fall back to Acrylic.
+// and best-effort so an unsupported Windows build can fall back to solid.
 
 const DARK_ACCENT_ARGB = 0x3a232323;
 const LIGHT_ACCENT_ARGB = 0x48f5f5f5;
@@ -67,7 +67,17 @@ function createAccentApi(koffi) {
   const CreateRectRgn = gdi32.func('void *CreateRectRgn(int left, int top, int right, int bottom)');
   const DeleteObject = gdi32.func('bool DeleteObject(void *object)');
 
+  function setAccent(hwnd, state, argb) {
+    const accent = { AccentState: state, AccentFlags: 0, GradientColor: argb >>> 0, AnimationId: 0 };
+    return Boolean(SetWindowCompositionAttribute(hwnd, {
+      Attrib: WCA_ACCENT_POLICY,
+      pvData: koffi.as(accent, 'TOKEN_MONITOR_ACCENT_POLICY *'),
+      cbData: koffi.sizeof(ACCENT_POLICY)
+    }));
+  }
+
   return {
+    clear(hwnd) { return setAccent(hwnd, 0, 0); },
     apply(hwnd, argb) {
       const region = CreateRectRgn(0, 0, -1, -1);
       if (!region) return false;
@@ -87,18 +97,7 @@ function createAccentApi(koffi) {
           cyBottomHeight: -1
         }) < 0) return false;
 
-        const accent = {
-          AccentState: ACCENT_ENABLE_ACRYLICBLURBEHIND,
-          AccentFlags: 0,
-          GradientColor: argb >>> 0,
-          AnimationId: 0
-        };
-        const data = {
-          Attrib: WCA_ACCENT_POLICY,
-          pvData: koffi.as(accent, 'TOKEN_MONITOR_ACCENT_POLICY *'),
-          cbData: koffi.sizeof(ACCENT_POLICY)
-        };
-        return Boolean(SetWindowCompositionAttribute(hwnd, data));
+        return setAccent(hwnd, ACCENT_ENABLE_ACRYLICBLURBEHIND, argb);
       } finally {
         DeleteObject(region);
       }
@@ -122,6 +121,7 @@ function applyWindowsAccentBlur(win, options = {}) {
   const api = options.api || loadAccentApi();
   if (!api) return false;
   try {
+    if (options.clear) return api.clear(hwndOf(win));
     const argb = options.argb ?? windowsAccentArgb({ dark: options.dark ?? true });
     return api.apply(hwndOf(win), argb) === true;
   } catch (_) {
@@ -129,7 +129,60 @@ function applyWindowsAccentBlur(win, options = {}) {
   }
 }
 
+// SYSTEM_POWER_STATUS.SystemStatusFlag is the fourth byte. Register once
+// per HWND so toggling Battery Saver while plugged in also updates the tint.
+function observeComposition(win, refresh) {
+  try {
+    const koffi = require('koffi');
+    const status = koffi.load('kernel32.dll').func('int GetSystemPowerStatus(void *status)');
+    const composition = koffi.load('dwmapi.dll').func('int DwmIsCompositionEnabled(void *enabled)');
+    const user = koffi.load('user32.dll');
+    const register = user.func('void *RegisterPowerSettingNotification(uintptr_t hwnd, const void *guid, uint32_t flags)');
+    const unregister = user.func('int UnregisterPowerSettingNotification(void *handle)');
+    // GUID_POWER_SAVING_STATUS, in Win32 byte order.
+    const guid = Buffer.from('c05809e013c2ce4aac77fecced2eeea5', 'hex');
+    const handle = register(hwndOf(win), guid, 0);
+    if (handle) win.once('closed', () => unregister(handle));
+    win.hookWindowMessage(0x0218, refresh); // WM_POWERBROADCAST
+    return () => {
+      const bytes = Buffer.alloc(12);
+      if (composition(bytes) === 0 && !bytes.readInt32LE()) return true;
+      return Boolean(status(bytes) && bytes[3] === 1);
+    };
+  } catch {
+    return () => false;
+  }
+}
+
+// A native message can arrive during window creation. Defer DWM calls until
+// after the callback, coalesce notifications and release the global listener.
+function observeAcrylic(win, theme, onRefresh, observe = observeComposition) {
+  let pending;
+  function refresh() {
+    if (pending) return;
+    pending = setImmediate(() => {
+      pending = null;
+      if (!win.isDestroyed()) onRefresh();
+    });
+  }
+  const compositionUnavailable = observe(win, refresh);
+  win.hookWindowMessage(0x001a, refresh); // WM_SETTINGCHANGE
+  win.hookWindowMessage(0x031e, refresh); // WM_DWMCOMPOSITIONCHANGED
+  theme.on('updated', refresh);
+  win.once('closed', () => {
+    theme.off('updated', refresh);
+    clearImmediate(pending);
+  });
+  return {
+    requiresSolid() {
+      return Boolean(theme.prefersReducedTransparency || theme.shouldUseHighContrastColors ||
+        theme.inForcedColorsMode || compositionUnavailable());
+    }
+  };
+}
+
 module.exports = {
+  observeAcrylic,
   DARK_ACCENT_ARGB,
   DEFAULT_ACCENT_ARGB,
   LIGHT_ACCENT_ARGB,

@@ -80,3 +80,44 @@ test('Windows 10 accent tint adapts to dark and light themes', () => {
   const mainSource = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'electron', 'main.js'), 'utf8');
   assert.match(mainSource, /applyWindowsAccentBlur\(target,\s*\{\s*dark:\s*nativeTheme\.shouldUseDarkColors\s*\}\)/);
 });
+
+test('Acrylic handles power, composition and accessibility changes per window', async () => {
+  const { EventEmitter } = require('node:events');
+  const { setImmediate: nextTurn } = require('node:timers/promises');
+  const { observeAcrylic } = require('../../src/electron/windowsBackdrop');
+  const theme = new EventEmitter();
+  const win = new EventEmitter();
+  win.hookWindowMessage = (id, fn) => win.on(String(id), fn);
+  win.isDestroyed = () => false;
+  let updates = 0;
+  let powerSaver = false;
+  const acrylic = observeAcrylic(win, theme, () => updates++, () => () => powerSaver);
+  assert.equal(acrylic.requiresSolid(), false);
+  powerSaver = true;
+  assert.equal(acrylic.requiresSolid(), true);
+  powerSaver = false;
+  for (const key of ['prefersReducedTransparency', 'shouldUseHighContrastColors', 'inForcedColorsMode']) {
+    theme[key] = true;
+    assert.equal(acrylic.requiresSolid(), true);
+    theme[key] = false;
+  }
+  theme.emit('updated');
+  win.emit(String(0x001a));
+  win.emit(String(0x031e));
+  assert.equal(updates, 0);
+  await nextTurn();
+  assert.equal(updates, 1);
+  theme.emit('updated');
+  win.emit('closed');
+  await nextTurn();
+  assert.equal(updates, 1);
+  assert.equal(theme.listenerCount('updated'), 0);
+});
+
+test('legacy Acrylic can be cleared and falls back on native errors', () => {
+  const win = { getNativeWindowHandle: () => Buffer.from([8, 0, 0, 0]) };
+  const opts = { platform: 'win32', clear: true };
+  assert.equal(applyWindowsAccentBlur(win, { ...opts, api: { clear: id => id === 8n } }), true);
+  assert.equal(applyWindowsAccentBlur(win, { ...opts, api: { clear() { throw Error(); } } }), false);
+  assert.equal(applyWindowsAccentBlur(win, { ...opts, api: { apply() { throw Error(); } }, clear: false }), false);
+});
