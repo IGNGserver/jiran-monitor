@@ -6,7 +6,7 @@ permissions:
 on:
   push:
     branches: [main]
-    paths: ['src/**', 'scripts/**', 'tests/**', 'android/**', 'migrations/**', 'docs/**', 'README*.md', 'AGENTS.md', 'package*.json', 'Dockerfile', 'docker-compose*.yml', 'docker-entrypoint.sh', '.dockerignore', 'product-scope.json', 'eslint.config.js', '.github/workflows/ci.yml']
+    paths: ['src/**', 'native/**', 'scripts/**', 'tests/**', 'android/**', 'migrations/**', 'docs/**', 'README*.md', 'AGENTS.md', 'package*.json', 'Dockerfile', 'docker-compose*.yml', 'docker-entrypoint.sh', '.dockerignore', 'product-scope.json', 'eslint.config.js', '.github/workflows/ci.yml']
   # `verify` is the required status check for branch protection, so pull requests
   # must never be filtered out here: a workflow that never runs would leave that
   # check waiting forever. The `push` filter stays because post-merge CI is only
@@ -39,6 +39,11 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: npm
       - run: npm ci
+      - name: Build and verify Windows native popup DLL
+        if: matrix.os == 'windows-latest'
+        run: |
+          node scripts/build-windows-native.js
+          node -e "const assert=require('node:assert/strict'); const path=require('node:path'); const koffi=require('koffi'); const lib=koffi.load(path.resolve('build/native/JiranWinNative.dll')); const ver=lib.func('uint32_t jiran_win_native_version()'); assert.equal(ver(), 1);"
       # Keep CI on the same gate developers use locally: this includes the
       # product-scope, shared-UI boundary, renderer CSS and Android Fluent guards
       # in addition to lint and the Node test suite.

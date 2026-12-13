@@ -48,8 +48,8 @@ function filterSelect(dimension, selected, options, disabled) {
 }
 
 function usesAnchoredFilters() {
-  const { anchoredFilters, prefs } = appState();
-  return anchoredFilters && ['usage', 'trends'].includes(prefs.view);
+  const { anchoredFilters, micaWorkspace, prefs } = appState();
+  return (anchoredFilters || micaWorkspace) && ['usage', 'trends'].includes(prefs.view);
 }
 
 export function renderAnalysisFilterTrigger({ includeProject = true } = {}) {

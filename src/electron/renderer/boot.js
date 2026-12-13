@@ -115,6 +115,14 @@ function applySystemAppearance(appearance) {
   if (/^[0-9a-f]{8}$/i.test(appearance.accent)) {
     document.body.style.setProperty('--system-accent', `#${appearance.accent.slice(0, 6)}`);
   }
+  const palette = appearance.accentPalette;
+  if (palette && typeof palette === 'object') {
+    for (const key of ['light3', 'light2', 'light1', 'base', 'dark1', 'dark2', 'dark3']) {
+      if (typeof palette[key] === 'string' && /^#[0-9a-f]{6}$/i.test(palette[key])) {
+        document.body.style.setProperty(`--win-accent-palette-${key}`, palette[key]);
+      }
+    }
+  }
 }
 
 // A material change creates a fresh BrowserWindow. Keep the retiring window's
@@ -161,7 +169,7 @@ if (design === 'fluent') stopAppearance?.();
 else applySystemAppearance(latestAppearance ?? info?.systemAppearance);
 if (design === 'windows' && surface === 'mica') {
   const { installMicaWorkspace } = await import('./windows/mica.js');
-  installMicaWorkspace();
+  installMicaWorkspace(bridge);
 }
 if (design === 'windows' && surface === 'acrylic') {
   const [{ installAcrylicMotion }, { installRangeCalendar }] = await Promise.all([

@@ -101,6 +101,12 @@ const {
 } = require('./runtimeConfig');
 const { runManualDeviceRefresh } = require('./deviceRuntimeCoordinator');
 const { applyWindowsChrome } = require('./windowsChrome');
+const {
+  closeWindowsPopup,
+  readWindowsAccentPalette,
+  showWindowsPopup,
+  windowsAnimationsEnabled
+} = require('./windowsNative');
 const { applyWindowsAccentBlur, observeWindowsSurface } = require('./windowsBackdrop');
 const { applyMacosNativeWindowButtons } = require('./macosWindowChrome');
 const { windowAppearance } = require('./windowAppearance');
@@ -3243,10 +3249,12 @@ function loadWindowFile(target, options = {}) {
 function systemAppearance(win) {
   let accent;
   try { accent = systemPreferences.getAccentColor(); } catch {}
+  const accentPalette = process.platform === 'win32' ? readWindowsAccentPalette() : undefined;
   return {
     active: win.isFocused(),
     maximized: Boolean(win.isMaximized?.()),
     accent,
+    ...(accentPalette ? { accentPalette } : {}),
     solid: windowsSurfaceObservers.get(win)?.solid
   };
 }
@@ -3317,6 +3325,15 @@ function createWindow(boundsOverride, options = {}) {
           applyNativeTheme(win);
           publishAppearance();
         }));
+      }
+      if (surface === 'mica') {
+        const dismissPopup = () => closeWindowsPopup({ win });
+        win.on('blur', dismissPopup);
+        win.on('hide', dismissPopup);
+        win.on('minimize', dismissPopup);
+        win.on('move', dismissPopup);
+        win.on('resize', dismissPopup);
+        win.once('closed', dismissPopup);
       }
     }
     if (process.platform === 'darwin' && typeof systemPreferences.subscribeNotification === 'function') {
@@ -4263,9 +4280,27 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('window:popup', (event, request) => {
     const win = mainWindow;
-    if (process.platform !== 'darwin' || !macosNativeOverlaysAllowed() || !win || win.isDestroyed() || event.sender !== win.webContents
+    if (!win || win.isDestroyed() || event.sender !== win.webContents
       || event.senderFrame !== win.webContents.mainFrame || !win.isFocused()) return null;
-    return showMacPopup(require('electron').Menu, win, request);
+    if (process.platform === 'darwin') {
+      if (!macosNativeOverlaysAllowed()) return null;
+      return showMacPopup(require('electron').Menu, win, request);
+    }
+    if (process.platform === 'win32' && nativeBlurEnabled() && effectiveWindowSurface() === 'mica') {
+      let accent;
+      try { accent = systemPreferences.getAccentColor(); } catch {}
+      return showWindowsPopup(win, request, {
+        dark: nativeTheme.shouldUseDarkColors,
+        solid: Boolean(windowsSurfaceObservers.get(win)?.solid),
+        reducedMotion: motionPreferenceApi.shouldReduceMotion(
+          settings.reduceMotion,
+          !windowsAnimationsEnabled()
+        ),
+        accent,
+        accentPalette: readWindowsAccentPalette()
+      });
+    }
+    return null;
   });
   ipcMain.handle('window:glassToolbar', (event, layouts) => {
     const win = mainWindow;
