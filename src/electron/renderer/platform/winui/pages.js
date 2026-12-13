@@ -4,7 +4,7 @@ import {
   quotaAttentionLevel, toolRows
 } from '../../../../shared-ui/core/data.js';
 import { analysisFilters, filterHistoryForAnalysis, topNWithOther } from '../../../../shared-ui/core/analysis.js';
-import { formatCompact, formatReset, formatNumber, formatRelative, toDatetimeLocalValue } from '../../../../shared-ui/core/format.js';
+import { currentRates, formatCompact, formatReset, formatNumber, formatRelative, toDatetimeLocalValue } from '../../../../shared-ui/core/format.js';
 import { syncHealthStateLabel, syncHealthFailureLabel } from '../../../../shared-ui/core/syncHealth.js';
 import { appState, tr, viewHelper } from '../../../../shared-ui/core/viewContext.js';
 import { quotaSummary } from '../../../../shared-ui/core/overviewModel.js';
@@ -55,14 +55,32 @@ function series(daily, metric) {
   });
 }
 
-function trends(state, page, bind) {
+// Reserve the last swatch for Other. Preserve identities across ranking changes
+// while keeping only the visible series for each breakdown in this window.
+function swatches(keys, previous) {
+  const palette = new Map();
+  const free = new Set([0, 1, 2, 3, 4, 5, 6, 7]);
+  for (const key of keys) {
+    if (key === '__other__') palette.set(key, 8);
+    else if (free.delete(previous?.get(key))) palette.set(key, previous.get(key));
+  }
+  for (const key of keys) {
+    if (palette.has(key)) continue;
+    const slot = free.values().next().value;
+    palette.set(key, slot);
+    free.delete(slot);
+  }
+  return palette;
+}
+
+function trends(state, page, bind, chrome) {
   const prefs = state.prefs;
   const history = filterHistoryForAnalysis(historySource(), prefs, { custom: Boolean(state.customPeriod) });
   const metric = prefs.trendsMetric || 'tokens';
   const stack = prefs.trendsStack === 'model' ? 'model' : 'client';
   const daily = historyDaily(history, prefs.trendsRange || '30');
   const field = (name, title, selected, options) => ({
-    title: tr(title), selected, key: bind('setTrend', [name]),
+    id: name, title: tr(title), selected, key: bind('setTrend', [name]),
     items: options.map(([value, title]) => ({ value, title }))
   });
   page.fields = [
@@ -81,19 +99,32 @@ function trends(state, page, bind) {
   const data = topNWithOther(days, stack, 8, metric);
   const isolated = data.keys.includes(state.trendsIsolatedSeries) ? state.trendsIsolatedSeries : '';
   const label = key => key === '__other__' ? tr('analysis.other') : stack === 'client' ? clientLabel(key) : key;
-  const points = series(days, metric).map((point, index) => {
-    const values = data.days[index].values;
+  const palettes = chrome.palettes ??= {};
+  const colors = palettes[stack] = swatches(data.keys, palettes[stack]);
+  let index = 0;
+  const points = series(daily, metric).map((point, i) => {
+    if (daily[i].analysisUnknown) return point;
+    const values = data.days[index++].values;
+    if (point.value == null) return point;
     return isolated ? { ...point, value: values[isolated], label: format(values[isolated], metric) }
       : { ...point, parts: data.keys.map(key => values[key]) };
   });
-  const rows = data.keys.map((key, index) => ({
+  const rows = data.keys.map(key => ({
     title: label(key), value: format(data.days.reduce((n, day) => n + day.values[key], 0), metric),
-    key: bind('isolateSeries', [key]), selected: key === isolated, color: index
+    key: bind('isolateSeries', [key]), selected: key === isolated, color: colors.get(key)
   }));
   page.metrics = [['tokens', 'stats.tokens'], ['cost', 'stats.cost'], ['activeTime', 'home.activeTime']]
     .map(([id, title]) => ({ title: tr(title), value: id === 'activeTime' && !history.activeTimeAvailable ? '—'
       : format(days.reduce((n, day) => n + (viewHelper('trendValue')(day, id) || 0), 0), id) }));
-  page.cards.push({ title: isolated ? label(isolated) : page.title, points, rows, empty: tr('empty.history') });
+  const { rates } = currentRates();
+  const plot = {
+    metric, color: colors.get(isolated) ?? 0,
+    series: isolated ? [] : rows.map(({ title, color }) => ({ title, color })),
+    day: tr('trends.bucket.day'), week: tr('trends.bucket.week'), month: tr('trends.bucket.month'),
+    incomplete: tr('trends.incomplete'),
+    currency: metric === 'cost' ? rates[prefs.currency] || rates.USD : undefined
+  };
+  page.cards.push({ title: isolated ? label(isolated) : page.title, points, rows, plot, empty: tr('empty.history') });
 }
 
 function quota(card, locale) {
@@ -183,7 +214,7 @@ export function makePage(model, chrome, bind) {
   const scoped = chrome.scoped;
   const now = Date.now();
   const page = {
-    type: 'page', view, quiet, brand: tr('brand.name'), title: tr('nav.' + view),
+    type: 'page', view, quiet, reduceMotion: state.desktopSettings?.reduceMotion === 'on', brand: tr('brand.name'), title: tr('nav.' + view),
     locale: state.locale, theme: prefs.theme, live: chrome.live, refresh: tr('accounts.refresh'),
     nav: ['overview', 'usage', 'trends', 'devices', 'limits', 'settings'].map(value =>
       ({ value, title: tr('nav.' + value), key: bind('navigate', [value]) })),
@@ -218,7 +249,7 @@ export function makePage(model, chrome, bind) {
   if (['usage', 'trends', 'overview'].includes(view)) filters(state, page, activePeriod({ applyAnalysis: false }), bind);
   if (view === 'overview') overview(state, page, stats, period, bind);
   if (view === 'usage') usage(state, page, stats, period, bind);
-  if (view === 'trends') trends(state, page, bind);
+  if (view === 'trends') trends(state, page, bind, chrome);
   if (view === 'devices') devices(state, page, stats, bind);
   if (view === 'limits') limits(state, page, stats, bind);
   if (view === 'settings') settings(state, page, bind);

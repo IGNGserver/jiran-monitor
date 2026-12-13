@@ -39,16 +39,18 @@ function fixture(locale = 'en') {
   const model = { activePeriod: () => period, viewStats: () => stats, prefs: state.prefs };
   configureViewContext({ state, tr, ...model, trendValue: (day, key) => day[key] || 0,
     formatTrendValue: n => n.toLocaleString(locale) });
+  const chrome = {};
   function page(view, prefs = {}, detailStatus) {
     Object.assign(state.prefs, prefs, { view });
     registry.reset();
-    return makePage({ ...model, detailStatus }, {
+    Object.assign(chrome, {
       scoped: ['overview', 'usage', 'devices'].includes(view), range: true, live: tr('stats.live.on'),
       periods: { selected: 'today', items: ['today', 'yesterday', 'week', 'month', 'allTime'].map(value =>
         ({ value, title: tr('period.' + value) })) }
-    }, registry.bind);
+    });
+    return makePage({ ...model, detailStatus }, chrome, registry.bind);
   }
-  return { state, page, registry, period };
+  return { state, page, registry, period, model, chrome };
 }
 
 module.exports = { fixture };

@@ -45,6 +45,9 @@ public sealed partial class Workspace
         commands.PrimaryCommands.Add(Filter);
         commands.PrimaryCommands.Add(Refresh);
         var head = Pair(title, commands);
+        Navigation.DisplayModeChanged += (_, _) => {
+            head.Padding = new Thickness(Navigation.DisplayMode == NavigationViewDisplayMode.Minimal ? 48 : 0, 0, 0, 0);
+        };
         head.Margin = new Thickness(0, 0, 12, 12);
         Add(surface, head);
         Add(surface, Notice);
@@ -52,6 +55,20 @@ public sealed partial class Workspace
         dates.Children.Add(Periods);
         dates.Children.Add(Dates);
         Scope = Pair(Devices, dates);
+        Scope.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Scope.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        void FitScope()
+        {
+            bool wrap = Devices.Visibility == Visibility.Visible && Scope.ActualWidth < Periods.ActualWidth + Dates.ActualWidth + 160;
+            Grid.SetRow(dates, wrap ? 1 : 0);
+            Grid.SetColumn(dates, wrap ? 0 : 1);
+            Grid.SetColumnSpan(dates, wrap ? 2 : 1);
+            Scope.RowSpacing = wrap ? 6 : 0;
+        }
+        Scope.SizeChanged += (_, _) => FitScope();
+        Periods.SizeChanged += (_, _) => FitScope();
+        Dates.SizeChanged += (_, _) => FitScope();
+        Devices.SizeChanged += (_, _) => FitScope();
         Tools = new Grid();
         Tools.Children.Add(Tabs);
         Scope.Margin = Tools.Margin = new Thickness(0, 0, 12, 12);

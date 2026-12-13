@@ -23,6 +23,8 @@ export function createController(bridge) {
   const actions = commands();
   const chrome = {};
   let sequence = 0;
+  let selection = 0;
+  let current;
   let dialog;
   const show = (message, initial, options = {}) => new Promise(resolve => {
     if (dialog) return resolve(null);
@@ -33,7 +35,8 @@ export function createController(bridge) {
   const render = model => {
     try {
       actions.reset();
-      bridge.publishWorkspace(makePage(model, chrome, actions.bind));
+      current = makePage(model, chrome, actions.bind);
+      bridge.publishWorkspace({ ...current, selection });
     } catch (error) {
       console.error('WinUI presentation failed', error);
       bridge.publishWorkspace({ type: 'error' });
@@ -60,7 +63,13 @@ export function createController(bridge) {
           dialog.resolve(event.value);
           dialog = null;
         } else if (event.type === 'command') {
-          if (event.view !== appState().prefs.view) return;
+          const advanced = Number.isSafeInteger(event.selection) && event.selection > selection;
+          if (advanced) selection = event.selection;
+          // Route commands are registered on every page. Never replay a stale row action.
+          if (event.view !== appState().prefs.view && !current?.nav.some(item => item.key === event.key)) {
+            if (advanced && current) bridge.publishWorkspace({ ...current, selection, quiet: true });
+            return;
+          }
           if (event.key === 'range' && chrome.range && chrome.scoped && Array.isArray(event.value)) {
             dispatchAction('submitRange', ...event.value);
           } else if (event.key === 'period' && chrome.periods.items.some(item => item.value === event.value)) {

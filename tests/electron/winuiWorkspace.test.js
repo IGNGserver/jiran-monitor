@@ -143,3 +143,69 @@ test('native sessions hide a stale remote query and preserve the opened local de
   assert.deepEqual(result.cards[0].rows, []);
   assert.equal(result.detail.rows.at(-1).title, 'gpt-5.4');
 });
+
+test('native trend colours survive ranking changes and isolation without losing unknown dates', () => {
+  const { state, page } = fixture('zh-CN');
+  const byClient = Object.fromEntries(Array.from({ length: 10 }, (_, i) => ['tool' + i, { tokens: i + 1 }]));
+  state.history.daily = [
+    { date: '2026-03-01', tokens: 55, perClient: byClient },
+    { date: '2026-03-02', tokens: 0, analysisUnknown: true },
+    { date: '2026-03-03', tokens: 0 }
+  ];
+  const first = page('trends').cards[0];
+  assert.equal(first.plot.week, '按周');
+  assert.equal(first.plot.month, '按月');
+  assert.equal(new Set(first.rows.map(row => row.color)).size, 9);
+  assert.equal(first.rows.at(-1).color, 8);
+  assert.deepEqual(first.points.map(p => p.value), [55, null, 0]);
+  assert.equal(first.points[0].parts.reduce((sum, part) => sum + part), 55);
+  byClient.tool8.tokens = 11;
+  state.history.daily[0].tokens = 57;
+  const second = page('trends').cards[0];
+  assert.equal(second.rows[0].color, first.rows[1].color);
+  assert.equal(second.rows[1].color, first.rows[0].color);
+  assert.deepEqual(second.plot.series, second.rows.map(({ title, color }) => ({ title, color })));
+  state.trendsIsolatedSeries = 'tool9';
+  const isolated = page('trends').cards[0];
+  assert.equal(isolated.plot.color, first.rows[0].color);
+  assert.deepEqual(isolated.points.map(p => p.value), [10, null, 0]);
+  assert.deepEqual(isolated.plot.series, []);
+  state.desktopSettings.reduceMotion = 'on';
+  const cost = page('trends', { trendsMetric: 'cost', currency: 'CNY' });
+  assert.equal(cost.reduceMotion, true);
+  assert.equal(cost.cards[0].plot.currency.symbol, '¥');
+  assert.ok(cost.cards[0].points.every(p => p.value === null));
+});
+
+test('native selection receipts follow rapid actions and reject stale record commands', () => {
+  const { createController } = require('../../src/electron/renderer/platform/winui/controller');
+  const { page, model, chrome, state } = fixture();
+  const events = [];
+  let receive;
+  const controller = createController({
+    publishWorkspace: frame => events.push(frame),
+    onWorkspaceEvent: fn => { receive = fn; }
+  });
+  controller.mount({ own() {} });
+  page('overview');
+  controller.presentation.chrome(chrome);
+  const paint = () => controller.presentation.views[state.prefs.view](model);
+  const calls = [];
+  bindWorkspaceActions({
+    selectPeriod(value) { chrome.periods.selected = value; paint(); },
+    navigate(view) { state.prefs.view = view; paint(); },
+    selectListRow(row) { calls.push(row); }
+  });
+  paint();
+  const nav = events[0].nav;
+  const invoke = (selection, key, value) => receive({ type: 'command', selection, view: 'overview', key, value });
+  invoke(1, 'period', 'yesterday');
+  invoke(2, 'period', 'week');
+  invoke(3, nav.find(r => r.value === 'usage').key);
+  invoke(4, nav.find(r => r.value === 'devices').key);
+  invoke(5, events.at(-1).cards[0].rows[0].key);
+  assert.deepEqual(events.map(f => f.selection), [0, 1, 2, 3, 4, 5]);
+  assert.equal(events.at(-1).view, 'devices');
+  assert.equal(events.at(-1).quiet, true);
+  assert.deepEqual(calls, []);
+});

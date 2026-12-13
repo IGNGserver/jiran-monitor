@@ -73,9 +73,18 @@ async function checkWinUI() {
     await win.loadFile(path.resolve(__dirname, '../../src/electron/renderer/index.html'),
       { query: { platform: 'win32', windowSurface: 'mica', winUI: '1' } });
     await until(() => session.visible && page?.view === 'overview');
-    win.webContents.send('winui:event', { type: 'command', view: page.view,
-      key: page.nav.find(item => item.value === 'settings').key, value: null });
-    await until(() => page?.view === 'settings');
+    let selection = 0;
+    const select = (key, value = null) => win.webContents.send('winui:event',
+      { type: 'command', view: page.view, key, value, selection: ++selection });
+    const navigate = view => select(page.nav.find(item => item.value === view).key);
+    for (const period of ['month', 'today', 'allTime']) select('period', period);
+    await until(() => page?.selection === selection && page.periods.selected === 'allTime');
+    navigate('usage');
+    await until(() => page?.view === 'usage' && page.tabs);
+    for (const tab of ['models', 'tools', 'projects']) select(page.tabs.key, tab);
+    await until(() => page?.selection === selection && page.tabs.selected === 'projects');
+    navigate('settings');
+    await until(() => page?.view === 'settings' && page.selection === selection);
     session.hide();
     assert.equal(session.visible, false);
     session.show();
