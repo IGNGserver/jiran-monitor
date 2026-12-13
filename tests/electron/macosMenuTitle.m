@@ -91,6 +91,43 @@ int main(int argc, const char *argv[]) {
             [bar keyDown:left];
             assert(((NSInteger (*)(id, SEL))objc_msgSend)(bar, selectedSel) == 1);
             ((void (*)(id, SEL, BOOL))objc_msgSend)(bar, setInteractiveSel, YES);
+
+            Class backdropClass = NSClassFromString(@"JiranSidebarBackdrop");
+            assert(backdropClass != nil);
+            assert([backdropClass isSubclassOfClass:NSView.class]);
+            NSWindow *hostWin = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1080, 720)
+                styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView)
+                backing:NSBackingStoreBuffered defer:NO];
+            NSView *backdrop = [[backdropClass alloc] initWithFrame:hostWin.contentView.bounds];
+            assert(backdrop != nil);
+            assert(backdrop.isOpaque == NO);
+            assert(backdrop.mouseDownCanMoveWindow == NO);
+            assert([backdrop hitTest:NSMakePoint(40, 40)] == nil);
+            [hostWin.contentView addSubview:backdrop positioned:NSWindowBelow relativeTo:nil];
+
+            SEL syncSidebarSel = NSSelectorFromString(@"jiranSyncSidebar:");
+            SEL backdropModeSel = NSSelectorFromString(@"jiranBackdropMode");
+            SEL refreshBackdropSel = NSSelectorFromString(@"jiranRefreshBackdrop");
+            assert([backdrop respondsToSelector:syncSidebarSel]);
+            assert([backdrop respondsToSelector:backdropModeSel]);
+            assert([backdrop respondsToSelector:refreshBackdropSel]);
+
+            assert(!((BOOL (*)(id, SEL, id))objc_msgSend)(backdrop, syncSidebarSel, @"{}"));
+
+            NSString *floatingPayload = @"{\"x\":10,\"y\":10,\"width\":220,\"height\":700,\"radius\":16,\"floating\":true}";
+            assert(((BOOL (*)(id, SEL, id))objc_msgSend)(backdrop, syncSidebarSel, floatingPayload));
+            NSInteger floatingMode = ((NSInteger (*)(id, SEL))objc_msgSend)(backdrop, backdropModeSel);
+            assert(floatingMode >= 1 && floatingMode <= 3);
+            ((void (*)(id, SEL))objc_msgSend)(backdrop, refreshBackdropSel);
+
+            NSString *abuttedPayload = @"{\"x\":0,\"y\":0,\"width\":224,\"height\":720,\"radius\":0,\"floating\":false}";
+            assert(((BOOL (*)(id, SEL, id))objc_msgSend)(backdrop, syncSidebarSel, abuttedPayload));
+            NSInteger abuttedMode = ((NSInteger (*)(id, SEL))objc_msgSend)(backdrop, backdropModeSel);
+            assert(abuttedMode >= 1 && abuttedMode <= 3);
+            ((void (*)(id, SEL))objc_msgSend)(backdrop, refreshBackdropSel);
+
+            [backdrop removeFromSuperview];
+            [hostWin close];
         }
     }
     return 0;

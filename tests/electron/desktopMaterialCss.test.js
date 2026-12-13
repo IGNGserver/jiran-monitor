@@ -102,24 +102,37 @@ test('macOS Liquid Glass (macOS 26/27) owns its shell, controls, and native slot
   assert.match(html, /id="streamStatusText"\s+data-i18n="status\.offline"/);
 
   // liquid-glass/theme.css owns complete macOS 26/27 Liquid Glass scale,
-  // accent-tinted active sidebar selection, opaque-frame floating cutout mask
-  // on macOS 26, edge-to-edge macOS 27 sidebar, capsule dropdowns, and all 29 native slots.
+  // Finder/Notes-style neutral active sidebar selection (no glass-on-glass),
+  // achromatic macOS 26 floating glass with elevated shadow + 22px gutter mask,
+  // regular-fallback neutral lift, scroll-edge nav mask, reduced-transparency
+  // floating silhouette, edge-to-edge macOS 27 sidebar, capsule dropdowns, and
+  // all 29 native slots.
   assert.match(liquid, /--mac-control:\s*32px/);
   assert.match(liquid, /--mac-control-form:\s*28px/);
   assert.match(liquid, /--mac-card:\s*14px/);
   assert.match(liquid, /--mac-seg-radius:\s*999px/);
   assert.match(liquid, /--mac-dropdown-radius:\s*999px/);
-  assert.match(liquid, /--mac-sidebar-selected:\s*light-dark\([\s\S]*--mac-system-accent/);
+  assert.match(liquid, /--mac-sidebar-selected:\s*light-dark\(rgb\(0 0 0 \/ 0\.085\),\s*rgb\(255 255 255 \/ 0\.14\)\)/);
+  assert.doesNotMatch(liquid, /--mac-sidebar-selected:[^;]*--mac-system-accent/, 'macOS 26/27 sidebar selection stays neutral (no accent wash)');
+  assert.match(liquid, /& \.sidebar \.nav-btn\.active::before\s*\{\s*box-shadow:\s*none;\s*\}/);
   assert.match(liquid, /&\[data-window-inactive\]\s*\{[^}]*--mac-sidebar-selected:/);
+  assert.match(liquid, /& \.sidebar \.nav\[data-scrolled-top\]/);
+  assert.match(liquid, /& \.sidebar \.nav\[data-scrolled-bottom\]/);
   assert.match(liquid, /& fluent-dropdown\s*\{[^}]*border-radius:\s*var\(--mac-dropdown-radius\)/);
   assert.match(liquid, /& :is\(\.seg,\s*\.mode-toggle-group,\s*\.period-tabs,\s*tm-tablist\.page-tabs\)/);
   assert.match(liquid, /\[data-window-surface="liquid-glass"\][\s\S]*& \.main\s*\{\s*background:\s*var\(--bg\)/);
   assert.match(liquid, /\[data-window-surface="liquid-glass"\]\[data-native-glass-sidebar\] \.app\s*\{[^}]*background:\s*transparent/);
-  assert.match(liquid, /\[data-macos-gen="26"\] \.app \.sidebar\s*\{[^}]*margin:\s*10px;[^}]*border-radius:\s*16px;[\s\S]*0 0 0 40px var\(--bg\)/);
-  assert.match(liquid, /\[data-macos-gen="26"\]\[data-native-glass-sidebar\]:not\(\[data-window-inactive\]\) \.app \.sidebar/);
+  assert.match(liquid, /\[data-macos-gen="26"\] \.app \.mac-workspace\s*\{[^}]*z-index:\s*1/);
+  assert.match(liquid, /\[data-macos-gen="26"\] \.app \.sidebar\s*\{[^}]*z-index:\s*2;[^}]*margin:\s*10px;[^}]*border-radius:\s*16px;[\s\S]*0 0 0 22px var\(--bg\)/);
+  assert.match(liquid, /\[data-macos-gen="26"\]\[data-native-glass-sidebar\] \.app \.sidebar\s*\{[^}]*background:\s*transparent/);
+  assert.doesNotMatch(liquid, /\[data-macos-gen="26"\][^}]*--mac-system-accent/, 'macOS 26 floating glass sidebar must stay achromatic without an artificial accent wash');
+  assert.match(liquid, /\[data-macos-gen="26"\]\[data-native-glass-sidebar\]\[data-native-glass-sidebar-mode="regular-fallback"\] \.app \.sidebar\s*\{[^}]*background:\s*light-dark\(/);
   assert.match(liquid, /\[data-macos-gen="27"\] \.app \.sidebar\s*\{[^}]*margin:\s*0;[^}]*border-radius:\s*0;/);
   assert.match(liquid, /\[data-macos-gen="27"\]\[data-native-glass-sidebar\] \.app \.sidebar\s*\{[^}]*background:/);
   assert.match(liquid, /\[data-macos-gen="27"\]\[data-native-glass-sidebar\]:not\(\[data-window-inactive\]\) \.app \.sidebar/);
+  assert.match(liquid, /prefers-reduced-transparency: reduce[\s\S]*\[data-macos-gen="26"\] \.app \.sidebar\s*\{[^}]*margin:\s*10px;[^}]*border-radius:\s*16px;/);
+  assert.match(readLayer('themes/macos-liquid-glass/sidebar.js'), /nativeGlassSidebarMode/);
+  assert.match(readLayer('themes/macos-liquid-glass/sidebar.js'), /data-scrolled-top/);
   assert.doesNotMatch(liquid.replace(/\/\*[\s\S]*?\*\//g, ''), /visibility:\s*hidden/, 'native slot placeholders must use opacity: 0 so -webkit-app-region: no-drag stays intact');
   for (const slot of ['periods', 'calendar', 'refresh', 'device', 'usage', 'filter']) {
     assert.match(liquid, new RegExp(`data-native-glass-fallback-${slot}`));

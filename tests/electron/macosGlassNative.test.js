@@ -9,6 +9,7 @@ const {
   validateToolbarSlot,
   applyMacosGlass,
   refreshMacosGlass,
+  macosGlassBackdropMode,
   clearMacosGlass,
   syncMacosMinimizeBacking,
   restoreMacosMinimizeBacking,
@@ -55,10 +56,14 @@ function createMockObjcHarness(options = {}) {
   const PERIOD_GLASS = 0x9203n;
   const SWIFT_TABS_CLASS = 0x9211n;
   const SWIFT_TABS = 0x9212n;
+  const BACKDROP_CLASS = 0x9220n;
+  const BACKDROP_ALLOC = 0x9221n;
+  const BACKDROP_VIEW = 0x9222n;
   let switchState = 0;
   let selectedSegment = -1;
   let swiftSelectedSegment = 0;
   const swiftPayloads = [];
+  const backdropPayloads = [];
   const ACCESSORY = 0x9102n;
   const ACCESSORY_CLASS = 0x9103n;
   const refreshBounds = { origin: { x: 0, y: 0 }, size: { width: 80, height: 30 } };
@@ -78,11 +83,14 @@ function createMockObjcHarness(options = {}) {
 
   let destroyed = false;
   let glassSuperview = 0n;
+  let backdropSuperview = 0n;
   let backingSuperview = 0n;
   let released = 0;
+  let backdropReleased = 0;
   let backingAllocCount = 0;
   let backingReleased = 0;
   let glassHidden = false;
+  let backdropHidden = false;
   let vibrantHidden = false;
   let backingHidden = false;
   let nextCbId = 0xA000n;
@@ -98,6 +106,10 @@ function createMockObjcHarness(options = {}) {
   const enableMinimizeBridge = options.enableMinimizeBridge === true;
   const nativeTabRole = options.nativeTabRole !== false;
   const swiftGlassTabs = options.swiftGlassTabs === true;
+  const sidebarBackdrop = options.sidebarBackdrop === true;
+  let backdropModeCode = options.backdropModeCode ?? 1;
+  const syncBackdropFails = options.syncBackdropFails === true;
+  const sidebarVariantSelector = options.sidebarVariantSelector || null;
   let hasVibrantView = options.hasVibrantView === true;
 
   const koffi = {
@@ -119,7 +131,9 @@ function createMockObjcHarness(options = {}) {
         if (fnName === 'objc_getClass') {
           return (name) => {
             if (name === 'NSGlassEffectView') return GLASS_CLASS;
+            if (name === 'JiranSidebarBackdrop') return sidebarBackdrop ? BACKDROP_CLASS : 0n;
             if (name === 'NSColor') return supportsClearColor ? NSCOLOR_CLASS : 0n;
+            if (name === 'NSString' && (enableMinimizeBridge || sidebarBackdrop)) return NSSTRING_CLASS;
             if (!enableMinimizeBridge) return 0n;
             if (name === 'NSView') return NSVIEW_CLASS;
             if (name === 'NSVisualEffectView') return VEV_CLASS;
@@ -170,7 +184,7 @@ function createMockObjcHarness(options = {}) {
           const isStructReturn = typeof retType === 'object' && retType?.kind === 'struct';
           return (recv, sel, ...args) => {
             const name = namesBySelector.get(sel);
-            const allowDestroyed = new Set([GLASS_VIEW, PERIOD_GLASS, BACKING_VIEW, DEFAULT_CENTER]);
+            const allowDestroyed = new Set([GLASS_VIEW, BACKDROP_VIEW, PERIOD_GLASS, BACKING_VIEW, DEFAULT_CENTER]);
             assert.ok(!destroyed || allowDestroyed.has(recv), `destroyed window/view dereferenced via ${name}`);
             calls.push([name, recv, ...args]);
 
@@ -214,6 +228,14 @@ function createMockObjcHarness(options = {}) {
             if (name === 'count' && recv === 0x3100n) return 0n;
             if (name === 'alloc' && recv === GLASS_CLASS) return GLASS_ALLOC;
             if (name === 'initWithFrame:' && recv === GLASS_ALLOC) return glassSuperview ? PERIOD_GLASS : GLASS_VIEW;
+            if (name === 'alloc' && recv === BACKDROP_CLASS) return BACKDROP_ALLOC;
+            if (name === 'initWithFrame:' && recv === BACKDROP_ALLOC) return BACKDROP_VIEW;
+            if (name === 'jiranSyncSidebar:' && recv === BACKDROP_VIEW) {
+              const raw = createdStrings.get(args[0]);
+              backdropPayloads.push(JSON.parse(raw));
+              return !syncBackdropFails;
+            }
+            if (name === 'jiranBackdropMode' && recv === BACKDROP_VIEW) return backdropModeCode;
             if (name === 'alloc' && recv === NSVIEW_CLASS) { backingAllocCount += 1; return BACKING_ALLOC; }
             if (name === 'initWithFrame:' && recv === BACKING_ALLOC) return BACKING_VIEW;
             if (name === 'alloc' && recv === OBSERVER_CLASS) return OBSERVER_ALLOC;
@@ -239,22 +261,28 @@ function createMockObjcHarness(options = {}) {
             if (name === 'layer' && recv === CONTENT_VIEW) return CONTENT_LAYER;
             if (name === 'layer' && recv === BACKING_VIEW) return BACKING_LAYER;
             if (name === 'superview' && recv === GLASS_VIEW) return glassSuperview;
+            if (name === 'superview' && recv === BACKDROP_VIEW) return backdropSuperview;
             if (name === 'superview' && recv === BACKING_VIEW) return backingSuperview;
             if (name === 'addSubview:positioned:relativeTo:' && recv === CONTENT_VIEW) {
               if (args[0] === GLASS_VIEW) glassSuperview = CONTENT_VIEW;
+              if (args[0] === BACKDROP_VIEW) backdropSuperview = CONTENT_VIEW;
               if (args[0] === BACKING_VIEW) backingSuperview = CONTENT_VIEW;
             }
             if (name === 'removeFromSuperview' && recv === GLASS_VIEW) glassSuperview = 0n;
+            if (name === 'removeFromSuperview' && recv === BACKDROP_VIEW) backdropSuperview = 0n;
             if (name === 'removeFromSuperview' && recv === BACKING_VIEW) backingSuperview = 0n;
             if (name === 'release' && recv === GLASS_VIEW) released += 1;
+            if (name === 'release' && recv === BACKDROP_VIEW) backdropReleased += 1;
             if (name === 'release' && recv === BACKING_VIEW) backingReleased += 1;
             if (name === 'isHidden') {
               if (recv === GLASS_VIEW) return glassHidden;
+              if (recv === BACKDROP_VIEW) return backdropHidden;
               if (recv === VIBRANT_VIEW) return vibrantHidden;
               if (recv === BACKING_VIEW) return backingHidden;
             }
             if (name === 'setHidden:') {
               if (recv === GLASS_VIEW) glassHidden = Boolean(args[0]);
+              if (recv === BACKDROP_VIEW) backdropHidden = Boolean(args[0]);
               if (recv === VIBRANT_VIEW) vibrantHidden = Boolean(args[0]);
               if (recv === BACKING_VIEW) backingHidden = Boolean(args[0]);
             }
@@ -278,6 +306,8 @@ function createMockObjcHarness(options = {}) {
             if (name === 'respondsToSelector:') {
               const targetSel = namesBySelector.get(args[0]);
               if (targetSel === 'setRole:') return nativeTabRole;
+              if (sidebarVariantSelector && targetSel === sidebarVariantSelector && recv === GLASS_VIEW) return true;
+              if (targetSel === 'jiranRefreshBackdrop' && recv === BACKDROP_VIEW) return true;
               return [
                 'instancesRespondToSelector:',
                 'setStyle:',
@@ -353,6 +383,7 @@ function createMockObjcHarness(options = {}) {
       CONTENT_VIEW,
       CONTENT_LAYER,
       GLASS_VIEW,
+      BACKDROP_VIEW,
       PERIOD_GLASS,
       REFRESH_BUTTON,
       POPUP_BUTTON,
@@ -364,12 +395,17 @@ function createMockObjcHarness(options = {}) {
       CLEAR_CG_COLOR
     },
     getReleased: () => released,
+    getBackdropReleased: () => backdropReleased,
+    setBackdropModeCode: (code) => { backdropModeCode = code; },
+    backdropPayloads,
+    getBackdropSuperview: () => backdropSuperview,
     getBackingStats: () => ({
       allocCount: backingAllocCount,
       released: backingReleased,
       superview: backingSuperview,
       backingHidden,
       glassHidden,
+      backdropHidden,
       vibrantHidden,
       observerCount: observers.length,
       cgColors
@@ -934,4 +970,92 @@ test('deferred restoration waits for AppKit layout and ignores a closed window',
     assert.equal(restores, close ? 0 : 1);
     if (!close) assert.equal(harness.getBackingStats().glassHidden, false);
   }
+});
+
+test('JiranSidebarBackdrop prefers Path A split-view host, reports Path B fallback modes, refreshes, and hides on minimize', () => {
+  const harness = createMockObjcHarness({ enableMinimizeBridge: true, sidebarBackdrop: true, backdropModeCode: 1 });
+  const api = createMacosGlassApi(harness.koffi);
+  const win = harness.makeWindow();
+  const { CONTENT_VIEW, CONTENT_LAYER, CLEAR_CG_COLOR, BACKDROP_VIEW, NATIVE_WINDOW } = harness.constants;
+
+  assert.equal(applyMacosGlass(win, 'liquid-glass', {
+    platform: 'darwin', api, sidebar: { x: 10, y: 10, width: 220, height: 700, radius: 16 }, zoomFactor: 1, generation: '26'
+  }), true);
+  assert.equal(macosGlassBackdropMode(win, { platform: 'darwin', api }), 'split-view');
+  assert.equal(harness.getBackdropSuperview(), CONTENT_VIEW);
+  assert.deepEqual(harness.backdropPayloads.at(-1), {
+    x: 10, y: 30, width: 220, height: 700, radius: 16, floating: true
+  });
+  assert.ok(harness.calls.some(([m, recv, val]) => m === 'setBackgroundColor:' && recv === CONTENT_LAYER && val === CLEAR_CG_COLOR));
+  assert.ok(harness.calls.some(([m, recv, view, pos]) =>
+    m === 'addSubview:positioned:relativeTo:' && recv === CONTENT_VIEW && view === BACKDROP_VIEW && pos === -1));
+  assert.ok(harness.calls.some(([m, recv, val]) => m === 'setAppearance:' && recv === BACKDROP_VIEW && val === 0));
+  assert.ok(harness.calls.some(([m, recv]) => m === 'layoutSubtreeIfNeeded' && recv === BACKDROP_VIEW));
+  assert.ok(harness.calls.some(([m, recv]) => m === 'invalidateShadow' && recv === NATIVE_WINDOW));
+
+  // If AppKit falls back from split-view (1) to Sidebar variant (2) or public Regular (3), refresh propagates it.
+  harness.setBackdropModeCode(2);
+  const beforeBackdropRefresh = harness.calls.length;
+  assert.equal(refreshMacosGlass(win, { platform: 'darwin', api }), true);
+  const backdropRefreshCalls = harness.calls.slice(beforeBackdropRefresh);
+  assert.ok(backdropRefreshCalls.some(([m, recv]) => m === 'jiranRefreshBackdrop' && recv === BACKDROP_VIEW));
+  assert.ok(backdropRefreshCalls.some(([m, recv, val]) => m === 'setBackgroundColor:' && recv === CONTENT_LAYER && val === CLEAR_CG_COLOR));
+  assert.ok(backdropRefreshCalls.some(([m, recv]) => m === 'invalidateShadow' && recv === NATIVE_WINDOW));
+  assert.equal(macosGlassBackdropMode(win, { platform: 'darwin', api }), 'sidebar-variant');
+
+  // Minimize backing hides the JiranSidebarBackdrop cleanly and unhides on deminiaturize.
+  assert.equal(syncMacosMinimizeBacking(win, { platform: 'darwin', api, getBackgroundHex: () => '#f5f5f7' }), true);
+  harness.postWindowNotification('NSWindowWillMiniaturizeNotification');
+  assert.equal(harness.getBackingStats().backdropHidden, true);
+  harness.postWindowNotification('NSWindowDidDeminiaturizeNotification');
+  assert.equal(harness.getBackingStats().backdropHidden, false);
+
+  win.emitClosed();
+  assert.equal(harness.getBackdropReleased(), 1);
+  assert.equal(harness.getBackdropSuperview(), 0n);
+});
+
+test('direct NSGlassEffectView Path B applies Sidebar (16) / AbuttedSidebar (17) variant and re-applies on refresh', () => {
+  const harness = createMockObjcHarness({ sidebarVariantSelector: 'set_variant:' });
+  const api = createMacosGlassApi(harness.koffi);
+  const win = harness.makeWindow();
+  const { CONTENT_VIEW, GLASS_VIEW } = harness.constants;
+
+  // macOS 26 floating sidebar -> Sidebar variant 16, configured before attaching.
+  assert.equal(applyMacosGlass(win, 'liquid-glass', {
+    platform: 'darwin', api, sidebar: { x: 10, y: 10, width: 220, height: 700, radius: 16 }, generation: '26'
+  }), true);
+  assert.equal(macosGlassBackdropMode(win, { platform: 'darwin', api }), 'sidebar-variant');
+  assert.deepEqual(harness.calls.filter(([m]) => m === 'set_variant:').at(-1), ['set_variant:', GLASS_VIEW, 16]);
+  const initialVariantIdx = harness.calls.findIndex(([m, recv, val]) => m === 'set_variant:' && recv === GLASS_VIEW && val === 16);
+  const initialAddIdx = harness.calls.findIndex(([m, recv, view]) => m === 'addSubview:positioned:relativeTo:' && recv === CONTENT_VIEW && view === GLASS_VIEW);
+  assert.ok(initialVariantIdx >= 0 && initialVariantIdx < initialAddIdx, 'Sidebar variant should be configured before attaching to contentView');
+
+  // Refreshing after focus/theme changes re-applies variant 16 after setStyle: 0.
+  const beforeRefresh = harness.calls.length;
+  assert.equal(refreshMacosGlass(win, { platform: 'darwin', api }), true);
+  const refreshCalls = harness.calls.slice(beforeRefresh);
+  const styleIdx = refreshCalls.findIndex(([m, recv, val]) => m === 'setStyle:' && recv === GLASS_VIEW && val === 0);
+  const variantIdx = refreshCalls.findIndex(([m, recv, val]) => m === 'set_variant:' && recv === GLASS_VIEW && val === 16);
+  assert.ok(styleIdx >= 0 && variantIdx > styleIdx, 'Sidebar variant must be re-applied after setStyle: 0 on refresh');
+
+  // macOS 27 edge-to-edge sidebar -> AbuttedSidebar variant 17.
+  assert.equal(applyMacosGlass(win, 'liquid-glass', {
+    platform: 'darwin', api, sidebar: { x: 0, y: 0, width: 224, height: 740, radius: 0 }, generation: '27'
+  }), true);
+  assert.deepEqual(harness.calls.filter(([m]) => m === 'set_variant:').at(-1), ['set_variant:', GLASS_VIEW, 17]);
+});
+
+test('JiranSidebarBackdrop sync failure falls back cleanly to direct NSGlassEffectView', () => {
+  const harness = createMockObjcHarness({ sidebarBackdrop: true, syncBackdropFails: true });
+  const api = createMacosGlassApi(harness.koffi);
+  const win = harness.makeWindow();
+
+  assert.equal(applyMacosGlass(win, 'liquid-glass', {
+    platform: 'darwin', api, sidebar: { x: 10, y: 10, width: 220, height: 700, radius: 16 }, generation: '26'
+  }), true);
+  assert.equal(harness.getBackdropReleased(), 1);
+  assert.equal(harness.getBackdropSuperview(), 0n);
+  assert.equal(harness.getGlassSuperview(), harness.constants.CONTENT_VIEW);
+  assert.equal(macosGlassBackdropMode(win, { platform: 'darwin', api }), 'regular-fallback');
 });
