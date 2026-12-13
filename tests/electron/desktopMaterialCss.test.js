@@ -137,7 +137,7 @@ test('macOS separates classic Vibrancy (macOS 15) and Liquid Glass (macOS 26/27)
   assert.match(vibrancy, /--mac-glint:\s*none/);
   assert.match(vibrancy, /--classic-selection:\s*oklch\(from var\(--mac-system-accent\)/);
   assert.match(vibrancy, /:not\(:first-child\)::after\s*\{[^}]*width:\s*1px;[^}]*height:\s*12px/);
-  assert.match(vibrancy, /:is\(#customRangeBtn, #refreshBtn\)\s*\{[^}]*border:\s*0;[\s\S]*background:\s*transparent/);
+  assert.match(vibrancy, /:is\(#customRangeBtn, #refreshBtn, \.classic-sidebar-toggle\)\s*\{[^}]*border:\s*0;[\s\S]*background:\s*transparent/);
   assert.match(vibrancy, /\.mac-workspace:has\(\.settings-layout\)[\s\S]*\.settings-section-nav/);
   assert.match(vibrancy, /#rangePopover \.popover-card,[\s\S]*#analysis-filter-panel\[popover\]\s*\{[^}]*border-radius:\s*10px/);
   assert.match(vibrancy, /\[data-window-surface="vibrancy"\] \.app \.sidebar\s*\{[^}]*margin:\s*0;[\s\S]*background:\s*color-mix/);

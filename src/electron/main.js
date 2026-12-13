@@ -1098,6 +1098,7 @@ function macosMinimizeBackingOptions(win, source = settings) {
   return {
     fullScreen: Boolean(win.isFullScreen?.()),
     cornerRadius,
+    deferRestore: effectiveWindowSurface(source) === MACOS_GLASS_VIBRANCY,
     getBackgroundHex: () => resolveNativeSurface(overrideSource || settings).background,
     onRestore: () => {
       if (win.isDestroyed?.()) return;
@@ -3403,10 +3404,13 @@ function createWindow(boundsOverride, options = {}) {
   });
   applyWindowSettings();
   applyNativeMaterial();
+  const restoreAfterReveal = () => {
+    if (!win.isDestroyed() && !win.isMinimized()) restoreMacosMinimizeBacking(win);
+  };
   const restoreMinimizeBackingOnReveal = () => {
-    if (process.platform === 'darwin' && !win.isDestroyed?.() && !win.isMinimized?.()) {
-      restoreMacosMinimizeBacking(win);
-    }
+    if (process.platform !== 'darwin') return;
+    if (surface === MACOS_GLASS_VIBRANCY) setImmediate(restoreAfterReveal);
+    else restoreAfterReveal();
   };
   win.on('show', clearHiddenWindowIdleTeardown);
   win.on('restore', clearHiddenWindowIdleTeardown);
@@ -4380,6 +4384,9 @@ app.whenReady().then(() => {
   ipcMain.handle('app:getInfo', (event) => {
     const info = appDiagnosticsInfo();
     const win = nativeBlurEnabled() && BrowserWindow.fromWebContents(event.sender);
+    if (win && info.effectiveWindowSurface === MACOS_GLASS_VIBRANCY) {
+      info.classicSymbols = loadMacosGlassApi()?.classicSymbols();
+    }
     return win ? { ...info, systemAppearance: systemAppearance(win) } : info;
   });
   ipcMain.handle('clipboard:write', (_event, text) => {
