@@ -16,7 +16,7 @@ public sealed partial class Workspace
         var heat = card.Flag("heat");
         var line = card.Flag("line");
         var chart = new Canvas { Height = heat ? 118 : 156, HorizontalAlignment = HorizontalAlignment.Stretch };
-        var accent = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
+        var accent = new SolidColorBrush(new Windows.UI.ViewManagement.UISettings().GetColorValue(Windows.UI.ViewManagement.UIColorType.Accent));
         double Maximum(JsonObject p) => Math.Max(p["value"]?.GetValue<double>() ?? 0,
             p["parts"]?.AsArray().Sum(x => x!.GetValue<double>()) ?? 0);
         var max = Math.Max(0.00001, points.Max(Maximum));

@@ -1,0 +1,72 @@
+import { dispatchAction } from '../../../../shared-ui/core/presentation.js';
+import { appState, tr } from '../../../../shared-ui/core/viewContext.js';
+import { makePage } from './pages.js';
+
+// Actions are capabilities of the current view. IDs persist across data ticks
+// but never designate another row when a sorted list changes order.
+export function commands() {
+  let handlers = new Map();
+  return {
+    reset() { handlers = new Map(); },
+    bind(name, args = [], accepts = () => true) {
+      const key = JSON.stringify([name, ...args]);
+      handlers.set(key, value => {
+        if (accepts(value)) dispatchAction(name, ...args, ...(value === undefined ? [] : [value]));
+      });
+      return key;
+    },
+    invoke(key, value) { handlers.get(key)?.(value); }
+  };
+}
+
+export function createController(bridge) {
+  const actions = commands();
+  const chrome = {};
+  let sequence = 0;
+  let dialog;
+  const show = (message, initial) => new Promise(resolve => {
+    if (dialog) return resolve(null);
+    dialog = { id: ++sequence, resolve };
+    bridge.publishWorkspace({ type: 'dialog', id: sequence, message, initial,
+      accept: tr('range.apply'), cancel: tr('actions.cancel') });
+  });
+  const render = model => {
+    try {
+      actions.reset();
+      bridge.publishWorkspace(makePage(model, chrome, actions.bind));
+    } catch (error) {
+      console.error('WinUI presentation failed', error);
+      bridge.publishWorkspace({ type: 'error' });
+    }
+    return '';
+  };
+  return {
+    transport: {
+      ...bridge,
+      confirm: async message => Boolean(await show(message)),
+      prompt: async (message, initial) => ({ value: await show(message, initial) })
+    },
+    presentation: {
+      backgroundController: true,
+      controls: { periods: model => { chrome.periods = model; } },
+      chrome: model => Object.assign(chrome, model),
+      notify: message => bridge.publishWorkspace({ type: 'toast', message }),
+      views: Object.fromEntries(['overview', 'usage', 'trends', 'devices', 'limits', 'settings'].map(id => [id, render]))
+    },
+    mount({ own }) {
+      own(bridge.onWorkspaceEvent(event => {
+        if (event.type === 'dialogResult' && dialog && dialog.id === event.id) {
+          dialog.resolve(event.value);
+          dialog = null;
+        } else if (event.type === 'command') {
+          if (event.key === 'range' && chrome.range && chrome.scoped && Array.isArray(event.value)) {
+            dispatchAction('submitRange', ...event.value);
+          } else if (event.key === 'period' && chrome.periods.items.some(item => item.value === event.value)) {
+            if (event.value !== 'custom') dispatchAction('selectPeriod', event.value);
+          } else if (event.key === 'refresh') dispatchAction('refresh');
+          else if (appState().prefs.view === event.view) actions.invoke(event.key, event.value);
+        }
+      }));
+    }
+  };
+}

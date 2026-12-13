@@ -56,7 +56,7 @@ public sealed partial class Workspace
     private Button ActionButton(JsonNode action)
     {
         var button = new Button { Content = action.Text("title"), IsEnabled = !action.Flag("disabled") };
-        if (action.Flag("primary")) button.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
+        if (action.Flag("primary") && Application.Current.Resources.TryGetValue("AccentButtonStyle", out var style)) button.Style = (Style)style;
         var key = action.Text("key");
         button.Click += (_, _) => Command(key);
         return button;
@@ -176,7 +176,7 @@ public sealed partial class Workspace
         var error = Label(range.Text("invalid"));
         error.Visibility = Visibility.Collapsed;
         panel.Children.Add(error);
-        var apply = new Button { Content = range.Text("apply"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+        var apply = new Button { Content = range.Text("apply") };
         apply.Click += (_, _) =>
         {
             var a = start();

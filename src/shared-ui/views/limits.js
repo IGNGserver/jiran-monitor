@@ -224,7 +224,7 @@ export function renderLimitCards(cards, { compact = false, hideProvider = false 
   return `<ul class="limit-list${compact ? ' limit-list-compact' : ''}">${cards.map((card) => renderLimitRow(card, options)).join('')}</ul>`;
 }
 
-function limitStatusRank(card) {
+export function limitStatusRank(card) {
   if (card.stale) return 1;
   if (quotaAttentionLevel(card) !== 'none') return 0;
   return String(card.status).toLowerCase() === 'disabled' ? 3 : 2;
@@ -232,7 +232,7 @@ function limitStatusRank(card) {
 
 // Health is an attribute of an account. Even exhausted accounts stay with
 // their provider and retain their own reset times and recovery actions.
-function groupLimitCards(cards) {
+export function groupLimitCards(cards) {
   const groups = new Map();
   let stale = 0;
   let attention = 0;

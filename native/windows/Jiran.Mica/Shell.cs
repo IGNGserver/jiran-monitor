@@ -48,7 +48,6 @@ public sealed partial class Workspace
         head.Margin = new Thickness(0, 0, 12, 12);
         Add(surface, head);
         Add(surface, Notice);
-        Dates.Style = (Style)Application.Current.Resources["SubtleButtonStyle"];
         var dates = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         dates.Children.Add(Periods);
         dates.Children.Add(Dates);

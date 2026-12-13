@@ -82,7 +82,9 @@ async function awaitThemeReady() {
   await nextAnimationFrame();
 }
 
-configureTransport(createIpcTransport(bridge, {
+const controller = urlParams.get('winUI') === '1' && urlParams.get('platform') === 'win32'
+  ? (await import('./platform/winui/controller.js')).createController(bridge) : null;
+configureTransport(createIpcTransport(controller?.transport || bridge, {
   prepareSurfaceTransition,
   cancelSurfaceTransition,
   awaitThemeReady
@@ -212,7 +214,9 @@ if (enteringSurfaceTransition) {
 window.addEventListener('pagehide', event => {
   if (!event.persisted) lifetime.dispose();
 });
-const { theme, entry, dispose } = await prepareTheme(platform, surface, loadStyle);
+const { theme, entry, dispose } = controller
+  ? { theme: { design: 'fluent', id: 'mica' }, entry: controller }
+  : await prepareTheme(platform, surface, loadStyle);
 lifetime.own(dispose);
 document.body.dataset.design = theme.design;
 for (const node of [document.body, document.documentElement]) {

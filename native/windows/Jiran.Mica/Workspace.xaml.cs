@@ -189,6 +189,7 @@ public sealed partial class Workspace : Window
                 BuildNavigation();
             }
             Title = Caption.Title = frame.Text("brand");
+            if (Navigation.PaneFooter is Button status) status.Content = frame.Text("live");
             if (routes.TryGetValue(view, out var item)) Navigation.SelectedItem = item;
             Navigation.IsBackButtonVisible = frame["backKey"] != null
                 ? NavigationViewBackButtonVisible.Visible : NavigationViewBackButtonVisible.Collapsed;
