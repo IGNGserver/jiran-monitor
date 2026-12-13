@@ -26,7 +26,7 @@ function rules(text) {
 test('material modes blur only transient overlays', () => {
   const blurring = rules(css).filter((rule) => /backdrop-filter\s*:(?!\s*none)/.test(rule.body));
   assert.ok(blurring.length > 0, 'the overlay blur is still present');
-  const transientPattern = /(\.(drawer-panel|popover-card|usage-detail-pane|row-action-popover|chart-tip|mica-tooltip)|fluent-listbox\[popover\]|\.sidebar\.mica-expanded)$/;
+  const transientPattern = /(\.(drawer-panel|popover-card|usage-detail-pane|row-action-popover|chart-tip|mica-tooltip)|fluent-listbox\[popover\](:popover-open)?|\.sidebar\.(mica|acrylic)-expanded|\.app\.nav-open \.sidebar)$/;
   for (const rule of blurring) {
     const selectors = rule.selector.split(/,(?![^(]*\))/).map((part) => part.trim());
     for (const selector of selectors) {
@@ -35,13 +35,18 @@ test('material modes blur only transient overlays', () => {
   }
 });
 
-test('Acrylic uses one continuous tint and an opaque reading surface', () => {
+test('Acrylic uses full-height Win10 split shell, unified tokens, 2px controls and no Win11/Liquid leaks', () => {
   const acrylic = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/windows/acrylic.css'), 'utf8');
   assert.match(acrylic, /& \.app \{\s*background: color-mix/);
-  assert.match(acrylic, /& \.sidebar \{\s*background: transparent/);
-  assert.match(acrylic, /& \.main \{[^}]*background: var\(--bg\)/);
-  assert.match(acrylic, /data-window-inactive.*data-window-solid.*background: var\(--acrylic-solid\)/);
+  assert.match(acrylic, /& \.sidebar \{[^}]*background: transparent/);
+  assert.match(acrylic, /& \.main \{[^}]*height: 100%[^}]*background: var\(--bg\)/);
+  assert.match(acrylic, /& \.desktop-window-strip \{[^}]*height: 32px/);
+  assert.match(acrylic, /--win10-control-radius:\s*2px/);
+  assert.match(acrylic, /--colorBrandBackground:\s*var\(--accent-fill\)/);
+  assert.match(acrylic, /data-window-inactive[\s\S]*?data-window-solid[^}]*background: var\(--acrylic-solid\)/);
   assert.match(acrylic, /forced-colors: active/);
+  assert.doesNotMatch(acrylic, /font-weight:\s*500\b/, 'Win10 Segoe UI / YaHei UI have no 500 weight');
+  assert.doesNotMatch(acrylic, /checked-indicator/, 'Win10 ToggleSwitch stays flat without specular glass gradients');
 });
 
 test('Mica follows official WinUI 3 two-layer material hierarchy and solid fallback', () => {

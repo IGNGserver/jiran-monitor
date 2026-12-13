@@ -6,10 +6,13 @@ const path = require('node:path');
 const test = require('node:test');
 
 const {
+  ACCENT_FLAG_USE_GRADIENT,
   DARK_ACCENT_ARGB,
   LIGHT_ACCENT_ARGB,
+  rgbaToAbgr,
   windowsAccentArgb,
-  applyWindowsAccentBlur
+  applyWindowsAccentBlur,
+  createAccentApi
 } = require('../../src/electron/windowsBackdrop');
 
 const { windowAppearance } = require('../../src/electron/windowAppearance');
@@ -31,8 +34,8 @@ test('each platform offers exactly its supported styles and defaults to the last
       const material = profile.material(value);
       assert.equal(material.surface, resolved);
       assert.equal(material.enabled, resolved !== 'regular');
-      assert.equal(material.backgroundMaterial, expected.includes('mica') && material.enabled ? resolved : null);
-      assert.equal(material.useLegacyAccent, platform === 'win32' && !expected.includes('mica') && material.enabled);
+      assert.equal(material.backgroundMaterial, expected.includes('mica') && resolved === 'mica' ? 'mica' : null);
+      assert.equal(material.useLegacyAccent, platform === 'win32' && resolved === 'acrylic');
     }
   }
 });
@@ -56,10 +59,36 @@ test('legacy settings migrate once and only use the current platform key', () =>
   assert.equal(mac.read({ windowSurface: 'mica' }), 'regular');
 });
 
-test('Windows 10 accent tint adapts to dark and light themes', () => {
+test('Windows 10 accent tint adapts to dark and light themes and packs ABGR with AccentFlags=2', () => {
+  assert.equal(rgbaToAbgr(0x11, 0x22, 0x33, 0xaa), 0xaa332211);
   assert.equal(windowsAccentArgb({ dark: true }), DARK_ACCENT_ARGB);
   assert.equal(windowsAccentArgb({ dark: false }), LIGHT_ACCENT_ARGB);
   assert.notEqual(LIGHT_ACCENT_ARGB, DARK_ACCENT_ARGB);
+
+  const policyCalls = [];
+  const fakeKoffi = {
+    load: (dll) => ({
+      func: (sig) => {
+        if (dll === 'user32.dll' && sig.includes('SetWindowCompositionAttribute')) {
+          return (_hwnd, data) => { policyCalls.push(data.pvData); return true; };
+        }
+        if (dll === 'dwmapi.dll') return () => 0;
+        if (dll === 'gdi32.dll' && sig.includes('CreateRectRgn')) return () => ({ region: true });
+        return () => true;
+      }
+    }),
+    struct: () => ({}),
+    sizeof: () => 16,
+    as: (val) => val
+  };
+  const accentApi = createAccentApi(fakeKoffi);
+  assert.equal(accentApi.apply(1n, DARK_ACCENT_ARGB), true);
+  assert.equal(policyCalls[0].AccentState, 4);
+  assert.equal(policyCalls[0].AccentFlags, ACCENT_FLAG_USE_GRADIENT);
+  assert.equal(policyCalls[0].GradientColor, DARK_ACCENT_ARGB);
+  assert.equal(accentApi.clear(1n), true);
+  assert.equal(policyCalls[1].AccentState, 0);
+  assert.equal(policyCalls[1].AccentFlags, 0);
 
   const calls = [];
   const win = {
@@ -122,7 +151,7 @@ test('legacy Acrylic can be cleared and falls back on native errors', () => {
   assert.equal(applyWindowsAccentBlur(win, { ...opts, api: { apply() { throw Error(); } }, clear: false }), false);
 });
 
-test('Windows DWM chrome restores native 1px border for Mica and syncs immersive dark mode', () => {
+test('Windows DWM chrome restores native 1px border for Mica and Acrylic and syncs immersive dark mode', () => {
   const {
     applyWindowsChrome,
     DWMWA_USE_IMMERSIVE_DARK_MODE,
@@ -159,7 +188,8 @@ test('Windows DWM chrome restores native 1px border for Mica and syncs immersive
   ]);
   assert.deepEqual(record('acrylic', true), [
     [DWMWA_USE_IMMERSIVE_DARK_MODE, 1],
-    [DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND]
+    [DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND],
+    [DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT]
   ]);
   assert.deepEqual(record('regular', false), [
     [DWMWA_USE_IMMERSIVE_DARK_MODE, 0],
