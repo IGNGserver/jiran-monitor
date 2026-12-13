@@ -59,38 +59,18 @@ int main(int argc, const char *argv[]) {
         ((void (*)(id, SEL, double))objc_msgSend)(surface, fadeSel, 0.16);
 
         if (NSClassFromString(@"NSGlassEffectView") != nil) {
-            Class glassTabs = NSClassFromString(@"JiranGlassTabs");
-            assert(glassTabs != nil);
-            assert([glassTabs isSubclassOfClass:NSView.class]);
-            NSView *bar = [[glassTabs alloc] initWithFrame:NSMakeRect(0, 0, 260, 30)];
-            assert(bar != nil);
-            assert(bar.mouseDownCanMoveWindow == NO);
-            assert([bar acceptsFirstMouse:nil] == YES);
-            SEL configureSel = NSSelectorFromString(@"configure:");
-            SEL selectedSel = NSSelectorFromString(@"selectedSegment");
-            SEL setSelectedSel = NSSelectorFromString(@"setSelectedSegment:");
-            SEL setInteractiveSel = NSSelectorFromString(@"setInteractive:");
-            assert([bar respondsToSelector:configureSel]);
-            assert([bar respondsToSelector:selectedSel]);
-            assert([bar respondsToSelector:setSelectedSel]);
-            assert([bar respondsToSelector:setInteractiveSel]);
-
-            NSString *invalid = @"{\"titles\":[]}";
-            assert(!((BOOL (*)(id, SEL, id))objc_msgSend)(bar, configureSel, invalid));
-
-            NSString *payload = @"{\"titles\":[\"Day\",\"Month\",\"Total\"],\"selected\":1,\"label\":\"Period\",\"interactive\":false,\"fontSize\":13}";
-            assert(((BOOL (*)(id, SEL, id))objc_msgSend)(bar, configureSel, payload));
-            assert(((NSInteger (*)(id, SEL))objc_msgSend)(bar, selectedSel) == 1);
-
-            ((void (*)(id, SEL, NSInteger))objc_msgSend)(bar, setSelectedSel, 2);
-            assert(((NSInteger (*)(id, SEL))objc_msgSend)(bar, selectedSel) == 2);
-
-            NSEvent *left = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
-                modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:@"\uf702"
-                charactersIgnoringModifiers:@"\uf702" isARepeat:NO keyCode:123];
-            [bar keyDown:left];
-            assert(((NSInteger (*)(id, SEL))objc_msgSend)(bar, selectedSel) == 1);
-            ((void (*)(id, SEL, BOOL))objc_msgSend)(bar, setInteractiveSel, YES);
+            SEL fit = NSSelectorFromString(@"jiranFitSlot:");
+            assert([tabs respondsToSelector:fit]);
+            for (NSString *title in @[@"Yesterday", @"昨天", @"昨日", @"本週", @"어제"]) {
+                [tabs setLabel:title forSegment:0];
+                [tabs setLabel:@"Month" forSegment:1];
+                [tabs setLabel:@"Total" forSegment:2];
+                NSRect slot = NSMakeRect(4, 6, 320, 32);
+                assert(((BOOL (*)(id, SEL, NSRect))objc_msgSend)(tabs, fit, slot));
+                assert(NSContainsRect(slot, tabs.frame));
+                assert(NSWidth(tabs.frame) >= tabs.intrinsicContentSize.width);
+                assert(!((BOOL (*)(id, SEL, NSRect))objc_msgSend)(tabs, fit, NSMakeRect(0, 0, 20, 16)));
+            }
 
             Class backdropClass = NSClassFromString(@"JiranSidebarBackdrop");
             assert(backdropClass != nil);

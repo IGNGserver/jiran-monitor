@@ -28,7 +28,7 @@ jobs:
         os: [ubuntu-latest]
         node-version: ['22', '24']
         include:
-          - os: macos-latest
+          - os: macos-26
             node-version: '24'
           - os: windows-latest
             node-version: '24'
@@ -39,6 +39,20 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: npm
       - run: npm ci
+      - name: Exercise AppKit and the Liquid Glass fallback in Electron
+        if: matrix.os == 'macos-26'
+        run: |
+          node scripts/build-macos-menu.js
+          JIRAN_GLASS_SCREENSHOTS="$RUNNER_TEMP/glass-screens" JIRAN_GLASS_RENDERER_SMOKE=1 node scripts/browser/native-theme-smoke.js
+          node scripts/browser/native-theme-smoke.js
+      - name: Save Liquid Glass fallback screenshots
+        if: always() && matrix.os == 'macos-26'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: glass-screens
+          path: ${{ runner.temp }}/glass-screens/*.png
+          retention-days: 3
+          if-no-files-found: warn
       - name: Build and verify WinUI with the Electron controller
         if: matrix.os == 'windows-latest'
         run: |

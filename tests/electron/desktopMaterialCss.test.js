@@ -55,14 +55,14 @@ test('macOS Liquid Glass (macOS 26/27) owns its shell, controls, and native slot
   assert.match(mac, /\.mac-workspace \.main\s*\{[^}]*grid-row:\s*2[^}]*overflow-y:\s*auto/);
   assert.match(mac, /@container mac-content \(width >= 820px\)/);
   assert.match(mac, /& \.panel-head-action\s*\{[^}]*height:\s*28px/);
-  assert.match(mac, /fluent-switch::part\(checked-indicator\)\s*\{[^}]*radial-gradient/);
+  assert.doesNotMatch(mac, /fluent-switch::part\(checked-indicator\)\s*\{[^}]*radial-gradient/);
   assert.match(html, /id="streamStatusText"\s+data-i18n="status\.offline"/);
 
   // liquid-glass/theme.css owns complete macOS 26/27 Liquid Glass scale,
   // brightened system-accent sidebar icons, Apple Notes/Finder source-list
   // typography/spacing (18px icons, 13.5px text, 1px intra-group / 18px
   // inter-group rhythm, hidden desktop brand header on macOS 26),
-  // Finder/Notes-style neutral active sidebar selection (no glass-on-glass),
+  // system accent selection with contrasting icon and text,
   // achromatic macOS 26 floating glass with 8px margin + 20px gutter mask,
   // regular-fallback neutral lift, scroll-edge nav mask, reduced-transparency
   // floating silhouette, edge-to-edge macOS 27 sidebar, capsule dropdowns, and
@@ -72,9 +72,9 @@ test('macOS Liquid Glass (macOS 26/27) owns its shell, controls, and native slot
   assert.match(liquid, /--mac-card:\s*14px/);
   assert.match(liquid, /--mac-seg-radius:\s*999px/);
   assert.match(liquid, /--mac-dropdown-radius:\s*999px/);
-  assert.match(liquid, /--mac-navigation-tint:\s*light-dark\(/);
-  assert.match(liquid, /--mac-sidebar-selected:\s*light-dark\(rgb\(0 0 0 \/ 0\.085\),\s*rgb\(255 255 255 \/ 0\.14\)\)/);
-  assert.doesNotMatch(liquid, /--mac-sidebar-selected:[^;]*--mac-system-accent/, 'macOS 26/27 sidebar selection stays neutral (no accent wash)');
+  assert.match(liquid, /--mac-navigation-tint:\s*var\(--mac-system-accent\)/);
+  assert.match(liquid, /--mac-sidebar-selected:\s*var\(--mac-system-accent\)/);
+  assert.match(liquid, /\.nav-btn\.active \.nav-ico\s*\{[^}]*color:\s*inherit/);
   assert.match(liquid, /& \.sidebar \.nav\s*\{[^}]*gap:\s*18px;/);
   assert.match(liquid, /& \.sidebar \.nav-group\s*\{[^}]*gap:\s*1px;/);
   assert.match(liquid, /& \.sidebar \.nav-btn\s*\{[^}]*gap:\s*6px;[^}]*font-size:\s*13\.5px;[^}]*font-weight:\s*400;/);
@@ -100,9 +100,7 @@ test('macOS Liquid Glass (macOS 26/27) owns its shell, controls, and native slot
   assert.match(readLayer('themes/macos-liquid-glass/sidebar.js'), /nativeGlassSidebarMode/);
   assert.match(readLayer('themes/macos-liquid-glass/sidebar.js'), /data-scrolled-top/);
   assert.doesNotMatch(liquid.replace(/\/\*[\s\S]*?\*\//g, ''), /visibility:\s*hidden/, 'native slot placeholders must use opacity: 0 so -webkit-app-region: no-drag stays intact');
-  for (const slot of ['periods', 'calendar', 'refresh', 'device', 'usage', 'filter']) {
-    assert.match(liquid, new RegExp(`data-native-glass-fallback-${slot}`));
-  }
+  assert.doesNotMatch(liquid, /data-native-glass-fallback-/, 'DOM controls remain usable until native attachment');
   for (const slot of [
     'comparebar', 'periods', 'usage', 'activity', 'heatmap', 'columns', 'sync',
     'calendar', 'refresh', 'filter', 'device', 'provider', 'usagesort', 'modelsort',
@@ -135,7 +133,7 @@ test('Mac toolbar tabs use Large control height while in-card tracks stay in DOM
   assert.match(mac, /\.nav-group-label\s*\{[^}]*display:\s*block/);
 });
 
-test('macOS toolbar mounts all Liquid Glass slots with scroll handoff and omits sidebar/page-switch animations', () => {
+test('macOS toolbar mounts all Liquid Glass slots with scroll handoff and animates changed reading regions only', () => {
   const renderer = path.join(__dirname, '../../src/electron/renderer');
   const toolbar = readLayer('platform/macos/workspace.js') + readLayer('themes/macos-liquid-glass/toolbar.js');
   const panels = fs.readFileSync(path.join(renderer, 'platform/macos/macosPanels.js'), 'utf8');
@@ -154,7 +152,9 @@ test('macOS toolbar mounts all Liquid Glass slots with scroll handoff and omits 
   assert.match(toolbar, /export function installMacSidebarFooter\(/);
   assert.doesNotMatch(toolbar, /:focus-visible\)/, 'keyboard focus must not tear down native floating chrome');
   assert.match(motion, /prefers-reduced-motion: reduce/);
-  assert.match(motion, /pseudoElement:\s*'::before'/);
+  assert.match(motion, /patchRegions/);
+  assert.match(motion, /!quiet && motionEnabled/);
+  assert.doesNotMatch(motion, /pseudoElement/);
   assert.doesNotMatch(motion, /windowSurface/);
   assert.match(panels, /nativeOverlays = true/);
   assert.doesNotMatch(motion, /primaryNav|installSidebarSpring|translateY/, 'macOS sidebar and page switches must not play non-native spring or slide animations');

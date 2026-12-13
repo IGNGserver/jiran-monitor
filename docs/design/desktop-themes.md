@@ -12,7 +12,7 @@ Paths below are relative to `src/electron/renderer/`.
 | --- | --- | --- |
 | Classic | `classic` | Shared Fluent 2 UI, available everywhere and the only choice on Linux, Windows 10 and macOS ≤ 15 |
 | Mica | `platform/winui` and `native/windows/Jiran.Mica` | Windows 11 build 22621 or later. A WinUI 3 window owns the backdrop, layout, controls, flyouts and keyboard focus |
-| Liquid Glass | `macos-liquid-glass` | macOS 26/27 native sidebar and AppKit or SwiftUI controls when eligible. DOM controls during scrolling, clipping or attachment failure |
+| Liquid Glass | `macos-liquid-glass` | macOS 26/27 native sidebar material and AppKit controls when eligible. DOM controls during scrolling, clipping or attachment failure |
 
 A package can replace a view, style existing markup, or install native presenters.
 It owns its entry, style sheets, control geometry and policy. Import reusable window mechanics
@@ -73,6 +73,22 @@ export function mount({ bridge, own }) {
   replies cannot claim new controls. A focused DOM control, modal ancestor, covered region
   or scrolling content keeps its HTML interaction. Suspend quiet refreshes during tracking.
 
+## macOS Liquid Glass
+
+Keep the DOM navigation links on the native sidebar backdrop. The selected row uses the
+active system accent and switches to neutral when the window resigns key status.
+Use the public split-view sidebar API and regular glass fallback.
+
+All six segment groups use AppKit. Only Usage represents tab navigation on macOS 27.
+Measure localized labels in the actual native control and present a native pop-up button
+if the group cannot fit. Keep fixed controls mounted through scroll and reuse detached
+in-page instances when the same slot becomes visible again.
+
+The presentation commits changed regions synchronously before the shared renderer
+restores interaction state. Compare input markup before custom elements upgrade.
+The reading area may fade changed content on user navigation. Keep unchanged cards,
+the pinned header, background refreshes and reduced-motion updates still.
+
 ## Windows Mica
 
 Build the Windows helper with the .NET 8 SDK and NuGet access. Run
@@ -121,6 +137,11 @@ Run `npm run verify` in the local build scratch copy. With Playwright and Chromi
 run `node scripts/browser/desktop-appearance.js`. Set `APPEARANCE_SCREENSHOTS` to a scratch
 directory to save light and dark screenshots for each supported combination. The browser
 fixture simulates the native bridge and tests the fallback and keyboard paths.
+
+Run `JIRAN_GLASS_RENDERER_SMOKE=1 node scripts/browser/native-theme-smoke.js` for the
+Electron renderer check with synthetic data. This verifies tab and metric identity,
+layout, accent selection, reduced motion and the compact breakpoint. On headless Linux,
+prefix the Node command with `xvfb-run -a`.
 
 Run `node scripts/browser/native-theme-smoke.js` on each host with Electron installed.
 Build the corresponding helper first with `node scripts/build-macos-menu.js` on macOS

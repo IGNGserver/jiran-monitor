@@ -3,7 +3,7 @@
 export function createWorkspaceActions({
   state, savePrefs, render, animateDataUpdate, ensureHistory, switchView,
   deviceIdFromOptionValue, periodTabs, presetRangeWindow, fleetTimeZone,
-  loadPresetRange, openRange, syncUrlForView
+  loadPresetRange, cancelPresetRange, openRange, syncUrlForView
 }) {
   function update(patch) {
     Object.assign(state.prefs, patch);
@@ -21,21 +21,22 @@ export function createWorkspaceActions({
   function selectPeriod(period) {
     if (period === 'custom') return openRange(true);
     if (!periodTabs().includes(period)) return;
+    const range = presetRangeWindow(period, new Date(), fleetTimeZone());
+    if (!range) cancelPresetRange();
     state.customPeriod = null;
     state.customRange = null;
     update({ period });
+    const request = range && loadPresetRange(range, { notify: true });
     animateDataUpdate();
     render();
-    const range = presetRangeWindow(period, new Date(), fleetTimeZone());
-    if (range) void loadPresetRange(range, { notify: true }).then(() => render({ quiet: true }));
+    if (request) void request.then(() => {
+      if (state.prefs.period === period && state.customRange?.kind !== 'custom') render({ quiet: true });
+    });
   }
 
   function selectUsageTab(tab) {
     if (!['tools', 'models', 'projects', 'sessions'].includes(tab)) return;
-    const cleared = Boolean(state.prefs.selectedModelId || state.prefs.selectedSessionId);
-    update({ usageTab: tab, selectedModelId: '', selectedSessionId: '' });
-    switchView('usage', { tab });
-    if (cleared) render();
+    switchView('usage', { tab, clearDetail: true });
   }
 
   function setFilter(dimension, value) {

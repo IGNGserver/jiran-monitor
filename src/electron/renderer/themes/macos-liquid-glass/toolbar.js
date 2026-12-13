@@ -1,10 +1,7 @@
 import { dispatchAction } from '../../../../shared-ui/core/presentation.js';
 
-// Mount official macOS Liquid Glass AppKit/SwiftUI controls across both fixed
-// toolbar chrome and in-page tabs, dropdowns, switches, and filter buttons
-// (strictly isolated from Classic Vibrancy). While .main actively scrolls,
-// scrolling in-content slots hand off seamlessly to the pixel-aligned Liquid
-// Glass DOM fallback at 120Hz and re-attach as soon as scrolling settles.
+// Fixed controls stay mounted. Temporarily detach scrolling controls until
+// their slots are stationary and fully inside the reading viewport.
 const switches = {
   compare: 'modelCompare',
   login: 'startAtLogin',
@@ -34,7 +31,6 @@ const popups = {
   motion: '[name="reduceMotion"]',
   channel: '[name="updateChannel"]'
 };
-const prehideSlots = new Set(['periods', 'calendar', 'refresh', 'device', 'usage', 'filter']);
 const slots = [
   'comparebar', 'usage', 'device', 'calendar', 'filter', 'refresh',
   ...Object.keys(switches), ...Object.keys(choices), ...Object.keys(popups)
@@ -187,14 +183,14 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     const next = {};
     if (body.dataset.windowSurface !== 'liquid-glass' || !controlsAvailable()) return next;
     const compact = !main.closest('.mac-workspace');
-    if (!compact && !body.hasAttribute('data-native-glass-sidebar')) return next;
+    if (scrolling) next.scrolling = true;
     const viewport = main.getBoundingClientRect();
     // AppKit popovers and menus stack above the toolbar. For a renderer
     // fallback, retire only slots actually covered by its top-layer panel.
     const covers = [...document.querySelectorAll('fluent-listbox:popover-open, #analysis-filter-panel:popover-open, .row-action-menu[open] .row-action-popover')]
       .map(node => node.getBoundingClientRect());
     const preference = document.documentElement.dataset.motion;
-    const interactive = preference === 'full' || (preference !== 'reduce' && !motion.matches);
+    const interactive = preference !== 'reduce' && !motion.matches;
 
     function add(slot, element, details) {
       if (!element || !details.label || element.matches(':focus-within') || element.closest('[inert]:not([data-native-owner])')) return;
@@ -338,16 +334,6 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     return next;
   }
 
-  function slotPresent(slot) {
-    if (slot === 'refresh') return Boolean(refresh && !refresh.classList.contains('hidden'));
-    if (slot === 'periods') return Boolean(periods && !periods.classList.contains('hidden'));
-    if (slot === 'device') return deviceSlotVisible();
-    if (slot === 'calendar') return Boolean(calendar && !calendar.classList.contains('hidden') && !periods.classList.contains('hidden'));
-    if (slot === 'usage') return Boolean(usageBar()?.querySelector('.page-tabs'));
-    if (slot === 'filter') return Boolean(usageBar()?.querySelector('[data-analysis-toggle]'));
-    return false;
-  }
-
   // A quiet render can replace the nodes while AppKit is attaching an
   // identical layout. Apply the reply to the latest measured controls.
   let measured;
@@ -356,12 +342,11 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     // Never re-attach native controls over the retiring window's transition curtain;
     // release DOM slot hiding so pixel-aligned fallbacks fade out cleanly with `.app`.
     if (document.documentElement.dataset.surfaceTransition === 'leaving') {
+      revision++;
+      lastRequest = '';
       for (const slot of slots) {
         setOwner(slot, null);
         body.removeAttribute('data-native-glass-' + slot);
-        if (prehideSlots.has(slot)) {
-          body.toggleAttribute('data-native-glass-fallback-' + slot, slotPresent(slot));
-        }
       }
       return Promise.resolve();
     }
@@ -377,35 +362,21 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     const key = JSON.stringify([innerWidth, innerHeight, next]);
     if (force !== true && key === lastRequest) {
       for (const slot of [...owners.keys()]) setOwner(slot, elements.get(slot));
-      for (const slot of prehideSlots) {
-        if (!next[slot]) {
-          body.toggleAttribute('data-native-glass-fallback-' + slot, slotPresent(slot));
-        }
-      }
       return Promise.resolve();
     }
     lastRequest = key;
     const request = ++revision;
-    for (const slot of slots) {
-      if (!next[slot]) {
-        setOwner(slot, null);
-        body.removeAttribute('data-native-glass-' + slot);
-        if (prehideSlots.has(slot)) {
-          body.toggleAttribute('data-native-glass-fallback-' + slot, slotPresent(slot));
-        }
-      } else if (prehideSlots.has(slot)) {
-        body.removeAttribute('data-native-glass-fallback-' + slot);
-      }
-    }
-    return bridge.setGlassToolbar(next).catch(() => []).then(attached => {
+    // Transfer visibility and keyboard ownership together, after AppKit has
+    // acknowledged the entire batch. An older response cannot claim a new slot.
+    return bridge.setGlassToolbar(next).catch(() => {
+      if (request === revision) lastRequest = '';
+      return [];
+    }).then(attached => {
       if (disposed || request !== revision) return;
       for (const slot of slots) {
         const isAttached = Boolean(measured.get(slot)?.isConnected && attached?.includes(slot));
         setOwner(slot, isAttached ? measured.get(slot) : null);
         body.toggleAttribute('data-native-glass-' + slot, isAttached);
-        if (prehideSlots.has(slot)) {
-          body.toggleAttribute('data-native-glass-fallback-' + slot, slotPresent(slot) && !isAttached);
-        }
       }
     });
   }

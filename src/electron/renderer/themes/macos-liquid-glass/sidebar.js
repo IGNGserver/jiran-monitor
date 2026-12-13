@@ -17,7 +17,7 @@ export function observeLiquidGlassSidebar(bridge, own, showFilter, controls) {
       .every(dialog => dialog.matches('#rangePopover[data-native-pending]') ||
         dialog.closest('[hidden], .hidden, [aria-hidden="true"]'));
   }
-  const reportToolbar = installGlassToolbar(bridge, () => !opaque.matches && controlsAvailable(), own, showFilter, controls);
+  const reportToolbar = installGlassToolbar(bridge, controlsAvailable, own, showFilter, controls);
 
   function syncNavScrollEdges() {
     if (!nav) return;

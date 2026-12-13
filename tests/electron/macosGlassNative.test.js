@@ -54,15 +54,11 @@ function createMockObjcHarness(options = {}) {
   const SEGMENTS_CLASS = 0x9201n;
   const SEGMENTS = 0x9202n;
   const PERIOD_GLASS = 0x9203n;
-  const SWIFT_TABS_CLASS = 0x9211n;
-  const SWIFT_TABS = 0x9212n;
   const BACKDROP_CLASS = 0x9220n;
   const BACKDROP_ALLOC = 0x9221n;
   const BACKDROP_VIEW = 0x9222n;
   let switchState = 0;
   let selectedSegment = -1;
-  let swiftSelectedSegment = 0;
-  const swiftPayloads = [];
   const backdropPayloads = [];
   const ACCESSORY = 0x9102n;
   const ACCESSORY_CLASS = 0x9103n;
@@ -105,11 +101,9 @@ function createMockObjcHarness(options = {}) {
   const supportsClearColor = options.supportsClearColor !== false;
   const enableMinimizeBridge = options.enableMinimizeBridge === true;
   const nativeTabRole = options.nativeTabRole !== false;
-  const swiftGlassTabs = options.swiftGlassTabs === true;
   const sidebarBackdrop = options.sidebarBackdrop === true;
   let backdropModeCode = options.backdropModeCode ?? 1;
   const syncBackdropFails = options.syncBackdropFails === true;
-  const sidebarVariantSelector = options.sidebarVariantSelector || null;
   let hasVibrantView = options.hasVibrantView === true;
 
   const koffi = {
@@ -142,7 +136,6 @@ function createMockObjcHarness(options = {}) {
             if (name === 'NSMenu') return MENU_CLASS;
             if (name === 'NSSwitch') return SWITCH_CLASS;
             if (name === 'NSSegmentedControl') return SEGMENTS_CLASS;
-            if (name === 'JiranGlassTabs') return swiftGlassTabs ? SWIFT_TABS_CLASS : 0n;
             if (name === 'NSTitlebarAccessoryViewController') return ACCESSORY_CLASS;
             if (name === 'NSString') return NSSTRING_CLASS;
             if (name === 'NSObject') return NSOBJECT_CLASS;
@@ -200,17 +193,7 @@ function createMockObjcHarness(options = {}) {
             if (name === 'initWithFrame:' && recv === SWITCH) return SWITCH;
             if (name === 'alloc' && recv === SEGMENTS_CLASS) return SEGMENTS;
             if (name === 'init' && recv === SEGMENTS) return SEGMENTS;
-            if (name === 'alloc' && recv === SWIFT_TABS_CLASS) return SWIFT_TABS;
-            if (name === 'initWithFrame:' && recv === SWIFT_TABS) return SWIFT_TABS;
-            if (name === 'configure:' && recv === SWIFT_TABS) {
-              const raw = createdStrings.get(args[0]);
-              const parsed = JSON.parse(raw);
-              swiftPayloads.push(parsed);
-              swiftSelectedSegment = parsed.selected;
-              return true;
-            }
-            if (name === 'setSelectedSegment:' && recv === SWIFT_TABS) swiftSelectedSegment = args[0];
-            if (name === 'selectedSegment' && recv === SWIFT_TABS) return swiftSelectedSegment;
+            if (name === 'jiranFitSlot:') return options.fit !== false;
             if (name === 'setState:' && recv === SWITCH) switchState = args[0];
             if (name === 'state' && recv === SWITCH) return switchState;
             if (name === 'setSelectedSegment:' && recv === SEGMENTS) selectedSegment = args[0];
@@ -306,13 +289,12 @@ function createMockObjcHarness(options = {}) {
             if (name === 'respondsToSelector:') {
               const targetSel = namesBySelector.get(args[0]);
               if (targetSel === 'setRole:') return nativeTabRole;
-              if (sidebarVariantSelector && targetSel === sidebarVariantSelector && recv === GLASS_VIEW) return true;
               if (targetSel === 'jiranRefreshBackdrop' && recv === BACKDROP_VIEW) return true;
               return [
                 'instancesRespondToSelector:',
                 'setStyle:',
                 'setBorderShape:',
-                'setInteractive:',
+                'jiranFitSlot:',
                 'setEffectIsInteractive:',
                 'jiranApplyContinuousCorners',
                 'jiranSetAlignmentFrame:',
@@ -387,7 +369,7 @@ function createMockObjcHarness(options = {}) {
       PERIOD_GLASS,
       REFRESH_BUTTON,
       POPUP_BUTTON,
-      SWITCH, SEGMENTS, SWIFT_TABS,
+      SWITCH, SEGMENTS,
       BACKING_VIEW,
       BACKING_LAYER,
       VIBRANT_VIEW,
@@ -416,11 +398,6 @@ function createMockObjcHarness(options = {}) {
       selectedSegment = index;
       methodImps.get('jiranAction:')(OBSERVER_INSTANCE, 0n, SEGMENTS);
     },
-    selectSwiftSegment(index) {
-      swiftSelectedSegment = index;
-      methodImps.get('jiranAction:')(OBSERVER_INSTANCE, 0n, SWIFT_TABS);
-    },
-    swiftPayloads,
     postWindowNotification,
     getGlassSuperview: () => glassSuperview,
     makeWindow
@@ -435,10 +412,10 @@ test('only unmodified Return and keypad Enter submit the native range editor', (
 });
 
 test('chart and sync pane selectors use the same glass tabs as the reporting period', () => {
-  for (const [slot, values] of Object.entries({ periods: ['today', 'month'], activity: ['all', 'year'], heatmap: ['tokens', 'cost'], sync: ['local', 'client'] })) {
+  for (const [slot, values] of Object.entries({ periods: ['today', 'month'], activity: ['all', 'year'], heatmap: ['tokens', 'cost'], sync: ['local', 'client'], usage: ['tools', 'models'], columns: ['compact', 'full'] })) {
     const harness = createMockObjcHarness({ enableMinimizeBridge: true });
     const api = createMacosGlassApi(harness.koffi);
-    const { NATIVE_VIEW, PERIOD_GLASS, SEGMENTS } = harness.constants;
+    const { NATIVE_VIEW, SEGMENTS } = harness.constants;
     api.apply(NATIVE_VIEW, 'liquid-glass', { sidebar: SIDEBAR });
     const layout = { x: 330, y: 212, width: 155, height: 38, label: slot, selected: values[0],
       interactive: true, items: values.map(value => ({ value, title: value })) };
@@ -446,13 +423,14 @@ test('chart and sync pane selectors use the same glass tabs as the reporting per
     assert.ok(api.syncToolbarControl(NATIVE_VIEW, slot, layout, 1, value => selected.push(value)));
     const last = name => harness.calls.filter(([method]) => method === name).at(-1);
     assert.deepEqual(last('setControlSize:'), ['setControlSize:', SEGMENTS, 4]);
-    assert.deepEqual(last('setCornerRadius:'), ['setCornerRadius:', PERIOD_GLASS, 19]);
-    assert.deepEqual(last('setRole:'), ['setRole:', SEGMENTS, 1]);
-    assert.deepEqual(last('setContentView:'), ['setContentView:', PERIOD_GLASS, SEGMENTS]);
+    assert.ok(last('jiranFitSlot:'));
+    if (slot === 'usage') assert.deepEqual(last('setRole:'), ['setRole:', SEGMENTS, 1]);
+    else assert.equal(last('setRole:'), undefined);
+    assert.equal(last('setContentView:'), undefined);
     harness.selectSegment(1);
     assert.deepEqual(selected, [values[1]]);
     assert.ok(api.syncToolbarControl(NATIVE_VIEW, slot, { ...layout, selected: values[1] }, 1, () => {}));
-    assert.equal(harness.calls.filter(([method]) => method === 'setContentView:').length, 1);
+    assert.equal(harness.calls.filter(([method, recv]) => method === 'init' && recv === SEGMENTS).length, 1);
     api.syncToolbarControl(NATIVE_VIEW, slot, null, 1, () => {});
   }
 });
@@ -570,7 +548,7 @@ test('toolbar layout distinguishes Usage tabs from periods and permits duplicate
 test('the glass period control tracks the scrolled slot and dispatches the visible period keys', () => {
   const harness = createMockObjcHarness({ enableMinimizeBridge: true });
   const api = createMacosGlassApi(harness.koffi);
-  const { NATIVE_VIEW, PERIOD_GLASS, SEGMENTS } = harness.constants;
+  const { NATIVE_VIEW, SEGMENTS } = harness.constants;
   const choices = [];
   const select = value => choices.push(value);
   const layout = {
@@ -581,25 +559,25 @@ test('the glass period control tracks the scrolled slot and dispatches the visib
   api.apply(NATIVE_VIEW, 'liquid-glass', { sidebar: SIDEBAR });
   assert.equal(api.syncToolbarControl(NATIVE_VIEW, 'periods', layout, 1.25, select), true);
   const calls = name => harness.calls.filter(([method]) => method === name);
-  assert.deepEqual(calls('setRole:').at(-1), ['setRole:', SEGMENTS, 1]);
+  assert.equal(calls('setRole:').length, 0);
   assert.deepEqual(calls('setSelectedSegment:').at(-1), ['setSelectedSegment:', SEGMENTS, 1]);
   assert.deepEqual(calls('setTrackingMode:').at(-1), ['setTrackingMode:', SEGMENTS, 0]);
   assert.deepEqual(calls('setContinuous:').at(-1), ['setContinuous:', SEGMENTS, false]);
-  assert.deepEqual(calls('setSegmentDistribution:').at(-1), ['setSegmentDistribution:', SEGMENTS, 2]);
+  assert.equal(calls('jiranFitSlot:').length, 1);
   harness.selectSegment(0);
   const scrolled = { ...layout, y: 44, selected: 'today', interactive: false };
   api.syncToolbarControl(NATIVE_VIEW, 'periods', scrolled, 1.25, select);
-  assert.equal(calls('setContentView:').length, 1);
-  assert.deepEqual(calls('setFrame:').at(-1), ['setFrame:', PERIOD_GLASS, {
+  assert.equal(calls('setContentView:').length, 0);
+  assert.deepEqual(calls('jiranFitSlot:').at(-1), ['jiranFitSlot:', SEGMENTS, {
     origin: { x: 300, y: 635 }, size: { width: 400, height: 50 }
   }]);
-  assert.deepEqual(calls('setEffectIsInteractive:').at(-1), ['setEffectIsInteractive:', PERIOD_GLASS, false]);
+  assert.equal(calls('setEffectIsInteractive:').length, 0);
   assert.equal(calls('setSelectedSegment:').length, 1, 'renderer acknowledgement never replays the release');
   harness.selectSegment(1);
   assert.equal(api.syncToolbarControl(NATIVE_VIEW, 'periods', null, 1, select), false);
   harness.selectSegment(0);
   assert.deepEqual(choices, ['today', 'month']);
-  assert.deepEqual(calls('release').at(-1), ['release', PERIOD_GLASS]);
+  assert.deepEqual(calls('release').at(-1), ['release', SEGMENTS]);
 });
 
 test('the sidebar glass follows the zoomed sidebar beneath the renderer', () => {
@@ -849,61 +827,35 @@ test('the unified glass toolbar refresh and popup controls use aligned frames an
   assert.equal(clicks, 1);
 });
 
-test('macOS 26 uses official SwiftUI GlassEffectContainer + .glassEffect() inside JiranGlassTabs with hit-testing and safe-area fixes', () => {
-  const fs = require('node:fs');
-  const path = require('node:path');
-  const swift = fs.readFileSync(path.join(__dirname, '../../native/macos/JiranGlassTabs.swift'), 'utf8');
-  assert.match(swift, /GlassEffectContainer/);
-  assert.match(swift, /\.glassEffect\(selectedGlass,\s*in:\s*Capsule\(\)\)/);
-  assert.match(swift, /\.glassEffectID\(/);
-  assert.match(swift, /safeAreaRegions\s*=\s*\[\]/);
-  assert.match(swift, /\.ignoresSafeArea\(\)/);
-  assert.match(swift, /var mouseDownCanMoveWindow:\s*Bool\s*\{\s*false\s*\}/);
-  assert.match(swift, /func acceptsFirstMouse\(for event:\s*NSEvent\?\)\s*->\s*Bool/);
-  assert.match(swift, /override func layout\(\)/);
-  assert.doesNotMatch(swift, /Capsule\(\)\s*\.fill/, 'must delegate segment selection rendering to Liquid Glass rather than painting a custom opaque fill');
-
-  const harness = createMockObjcHarness({ enableMinimizeBridge: true, nativeTabRole: false, swiftGlassTabs: true });
+test('macOS 26 uses AppKit and reuses the fitted control after scrolling', () => {
+  const harness = createMockObjcHarness({ enableMinimizeBridge: true, nativeTabRole: false });
   const api = createMacosGlassApi(harness.koffi);
-  const { NATIVE_VIEW, CONTENT_VIEW, GLASS_VIEW, SWIFT_TABS } = harness.constants;
-  api.apply(NATIVE_VIEW, 'liquid-glass', { sidebar: SIDEBAR });
-  assert.equal(harness.calls.some(([name, recv]) => name === 'jiranApplyContinuousCorners' && recv === GLASS_VIEW), false);
-  assert.ok(harness.calls.some(([name, recv]) => name === 'layoutSubtreeIfNeeded' && recv === GLASS_VIEW));
-
-  const chosen = [];
+  const { NATIVE_VIEW, SEGMENTS } = harness.constants;
   const layout = {
-    x: 260, y: 84, width: 280, height: 32, label: 'Usage', selected: 'tools', interactive: true,
-    items: [{ value: 'tools', title: 'Tools' }, { value: 'models', title: 'Models' }]
-  };
-  assert.equal(api.syncToolbarControl(NATIVE_VIEW, 'usage', layout, 1, v => chosen.push(v)), true);
-  assert.equal(harness.calls.filter(([name]) => name === 'setContentView:').length, 0,
-    'SwiftUI JiranGlassTabs must not be wrapped in a second NSGlassEffectView');
-  assert.ok(harness.calls.some(([name, recv, view]) => name === 'addSubview:positioned:relativeTo:' && recv === CONTENT_VIEW && view === SWIFT_TABS));
-  assert.equal(harness.calls.some(([name, recv]) => name === 'jiranFadeIn:' && recv === SWIFT_TABS), false,
-    'native tabs must not replay a fade-in animation on page switches');
-  assert.deepEqual(harness.swiftPayloads, [{
-    titles: ['Tools', 'Models'], selected: 0, label: 'Usage', interactive: true, fontSize: 13, height: 32
-  }]);
-
-  // If the renderer ignores a native click and re-syncs the same layout, the stale
-  // native selection must be reconciled back to the renderer's true selected index.
-  harness.selectSwiftSegment(1);
-  assert.deepEqual(chosen, ['models']);
-  assert.equal(api.syncToolbarControl(NATIVE_VIEW, 'usage', layout, 1, () => {}), true);
-  assert.deepEqual(harness.calls.filter(([name]) => name === 'setSelectedSegment:').at(-1), ['setSelectedSegment:', SWIFT_TABS, 0]);
-
-  // In-card 28pt tabs use 12pt labels on macOS 26.
-  const cardLayout = {
-    x: 260, y: 210, width: 120, height: 28, label: 'Activity', selected: 'all', interactive: true,
+    x: 260, y: 210, width: 180, height: 28, label: 'Activity', selected: 'all', interactive: true,
     items: [{ value: 'all', title: '全部' }, { value: 'year', title: '近一年' }]
   };
-  assert.equal(api.syncToolbarControl(NATIVE_VIEW, 'activity', cardLayout, 1, () => {}), true);
-  assert.equal(harness.swiftPayloads.at(-1).fontSize, 12);
+  const sync = (data, scrolling) => api.syncToolbarControl(NATIVE_VIEW, 'activity', data, 1, () => {}, null, scrolling);
+  assert.equal(sync(layout), true);
+  assert.equal(sync(null, true), false);
+  assert.equal(sync({ ...layout, y: 140 }), true);
+  const calls = name => harness.calls.filter(([m, recv]) => m === name && recv === SEGMENTS);
+  assert.equal(calls('init').length, 1);
+  assert.equal(calls('setRole:').length, 0);
+  assert.equal(calls('release').length, 0);
+  assert.equal(calls('jiranFitSlot:').length, 2);
+  assert.equal(sync(null), false);
+  assert.equal(calls('release').length, 1);
+});
 
-  assert.equal(api.syncToolbarControl(NATIVE_VIEW, 'usage', { ...layout, selected: 'models', interactive: false }, 1, () => {}), true);
-  assert.deepEqual(harness.calls.filter(([name]) => name === 'setInteractive:').at(-1), ['setInteractive:', SWIFT_TABS, false]);
-  api.syncToolbarControl(NATIVE_VIEW, 'usage', null, 1, () => {});
-  assert.deepEqual(harness.calls.filter(([name]) => name === 'release').at(-1), ['release', SWIFT_TABS]);
+test('a segment group that cannot fit uses a native menu', () => {
+  const harness = createMockObjcHarness({ enableMinimizeBridge: true, fit: false });
+  const api = createMacosGlassApi(harness.koffi);
+  const { NATIVE_VIEW, POPUP_BUTTON } = harness.constants;
+  const layout = { x: 200, y: 10, width: 130, height: 32, label: 'Usage', selected: 'models',
+    items: [{ value: 'tools', title: 'Tools' }, { value: 'models', title: 'Models' }] };
+  assert.ok(api.syncToolbarControl(NATIVE_VIEW, 'usage', layout, 1, () => {}, () => {}));
+  assert.ok(harness.calls.some(([m, recv, index]) => m === 'selectItemAtIndex:' && recv === POPUP_BUTTON && index === 1));
 });
 
 test('macOS control sizing maps 28pt forms to Regular (0), 30–32pt toolbars to Large (3), and refreshes sidebar glass on reveal', () => {
@@ -993,15 +945,15 @@ test('JiranSidebarBackdrop prefers Path A split-view host, reports Path B fallba
   assert.ok(harness.calls.some(([m, recv]) => m === 'layoutSubtreeIfNeeded' && recv === BACKDROP_VIEW));
   assert.ok(harness.calls.some(([m, recv]) => m === 'invalidateShadow' && recv === NATIVE_WINDOW));
 
-  // If AppKit falls back from split-view (1) to Sidebar variant (2) or public Regular (3), refresh propagates it.
-  harness.setBackdropModeCode(2);
+  // If AppKit falls back from split-view (1) to public Regular (3), refresh propagates it.
+  harness.setBackdropModeCode(3);
   const beforeBackdropRefresh = harness.calls.length;
   assert.equal(refreshMacosGlass(win, { platform: 'darwin', api }), true);
   const backdropRefreshCalls = harness.calls.slice(beforeBackdropRefresh);
   assert.ok(backdropRefreshCalls.some(([m, recv]) => m === 'jiranRefreshBackdrop' && recv === BACKDROP_VIEW));
   assert.ok(backdropRefreshCalls.some(([m, recv, val]) => m === 'setBackgroundColor:' && recv === CONTENT_LAYER && val === CLEAR_CG_COLOR));
   assert.ok(backdropRefreshCalls.some(([m, recv]) => m === 'invalidateShadow' && recv === NATIVE_WINDOW));
-  assert.equal(macosGlassBackdropMode(win, { platform: 'darwin', api }), 'sidebar-variant');
+  assert.equal(macosGlassBackdropMode(win, { platform: 'darwin', api }), 'regular-fallback');
 
   // Minimize backing hides the JiranSidebarBackdrop cleanly and unhides on deminiaturize.
   assert.equal(syncMacosMinimizeBacking(win, { platform: 'darwin', api, getBackgroundHex: () => '#f5f5f7' }), true);
@@ -1015,35 +967,14 @@ test('JiranSidebarBackdrop prefers Path A split-view host, reports Path B fallba
   assert.equal(harness.getBackdropSuperview(), 0n);
 });
 
-test('direct NSGlassEffectView Path B applies Sidebar (16) / AbuttedSidebar (17) variant and re-applies on refresh', () => {
-  const harness = createMockObjcHarness({ sidebarVariantSelector: 'set_variant:' });
+test('direct NSGlassEffectView fallback uses public material only', () => {
+  const harness = createMockObjcHarness();
   const api = createMacosGlassApi(harness.koffi);
   const win = harness.makeWindow();
-  const { CONTENT_VIEW, GLASS_VIEW } = harness.constants;
-
-  // macOS 26 floating sidebar -> Sidebar variant 16, configured before attaching.
-  assert.equal(applyMacosGlass(win, 'liquid-glass', {
-    platform: 'darwin', api, sidebar: { x: 10, y: 10, width: 220, height: 700, radius: 16 }, generation: '26'
-  }), true);
-  assert.equal(macosGlassBackdropMode(win, { platform: 'darwin', api }), 'sidebar-variant');
-  assert.deepEqual(harness.calls.filter(([m]) => m === 'set_variant:').at(-1), ['set_variant:', GLASS_VIEW, 16]);
-  const initialVariantIdx = harness.calls.findIndex(([m, recv, val]) => m === 'set_variant:' && recv === GLASS_VIEW && val === 16);
-  const initialAddIdx = harness.calls.findIndex(([m, recv, view]) => m === 'addSubview:positioned:relativeTo:' && recv === CONTENT_VIEW && view === GLASS_VIEW);
-  assert.ok(initialVariantIdx >= 0 && initialVariantIdx < initialAddIdx, 'Sidebar variant should be configured before attaching to contentView');
-
-  // Refreshing after focus/theme changes re-applies variant 16 after setStyle: 0.
-  const beforeRefresh = harness.calls.length;
-  assert.equal(refreshMacosGlass(win, { platform: 'darwin', api }), true);
-  const refreshCalls = harness.calls.slice(beforeRefresh);
-  const styleIdx = refreshCalls.findIndex(([m, recv, val]) => m === 'setStyle:' && recv === GLASS_VIEW && val === 0);
-  const variantIdx = refreshCalls.findIndex(([m, recv, val]) => m === 'set_variant:' && recv === GLASS_VIEW && val === 16);
-  assert.ok(styleIdx >= 0 && variantIdx > styleIdx, 'Sidebar variant must be re-applied after setStyle: 0 on refresh');
-
-  // macOS 27 edge-to-edge sidebar -> AbuttedSidebar variant 17.
-  assert.equal(applyMacosGlass(win, 'liquid-glass', {
-    platform: 'darwin', api, sidebar: { x: 0, y: 0, width: 224, height: 740, radius: 0 }, generation: '27'
-  }), true);
-  assert.deepEqual(harness.calls.filter(([m]) => m === 'set_variant:').at(-1), ['set_variant:', GLASS_VIEW, 17]);
+  assert.ok(applyMacosGlass(win, 'liquid-glass', { platform: 'darwin', api, sidebar: SIDEBAR }));
+  assert.ok(refreshMacosGlass(win, { platform: 'darwin', api }));
+  assert.equal(macosGlassBackdropMode(win, { platform: 'darwin', api }), 'regular-fallback');
+  assert.equal(harness.calls.some(([name]) => /variant/i.test(name)), false);
 });
 
 test('JiranSidebarBackdrop sync failure falls back cleanly to direct NSGlassEffectView', () => {
@@ -1061,8 +992,7 @@ test('JiranSidebarBackdrop sync failure falls back cleanly to direct NSGlassEffe
 });
 
 test('refreshMacosGlass resets appearance and lays out mounted toolbar controls even without a sidebar glass view', () => {
-  // macOS 26 path: SwiftUI JiranGlassTabs + NSPopUpButton without sidebar glass (compact width).
-  const mac26 = createMockObjcHarness({ enableMinimizeBridge: true, nativeTabRole: false, swiftGlassTabs: true });
+  const mac26 = createMockObjcHarness({ enableMinimizeBridge: true, nativeTabRole: false });
   const api26 = createMacosGlassApi(mac26.koffi);
   const win26 = mac26.makeWindow();
   assert.equal(api26.syncToolbarControl(mac26.constants.NATIVE_VIEW, 'theme', {
@@ -1079,14 +1009,14 @@ test('refreshMacosGlass resets appearance and lays out mounted toolbar controls 
   const before26 = mac26.calls.length;
   assert.equal(refreshMacosGlass(win26, { platform: 'darwin', api: api26 }), true);
   const calls26 = mac26.calls.slice(before26);
-  for (const recv of [mac26.constants.POPUP_BUTTON, mac26.constants.SWIFT_TABS]) {
+  for (const recv of [mac26.constants.POPUP_BUTTON, mac26.constants.SEGMENTS]) {
     assert.ok(calls26.some(([m, r, val]) => m === 'setAppearance:' && r === recv && val === 0));
     assert.ok(calls26.some(([m, r, val]) => m === 'setNeedsLayout:' && r === recv && val === true));
     assert.ok(calls26.some(([m, r]) => m === 'layoutSubtreeIfNeeded' && r === recv));
     assert.ok(calls26.some(([m, r, val]) => m === 'setNeedsDisplay:' && r === recv && val === true));
   }
 
-  // macOS 27 path: glass wrapper (view) + distinct inner NSSegmentedControl (control).
+  // macOS 27 path: NSSegmentedControl with no additional wrapper.
   const mac27 = createMockObjcHarness({ enableMinimizeBridge: true, nativeTabRole: true });
   const api27 = createMacosGlassApi(mac27.koffi);
   const win27 = mac27.makeWindow();
@@ -1100,7 +1030,7 @@ test('refreshMacosGlass resets appearance and lays out mounted toolbar controls 
   const before27 = mac27.calls.length;
   assert.equal(refreshMacosGlass(win27, { platform: 'darwin', api: api27 }), true);
   const calls27 = mac27.calls.slice(before27);
-  for (const recv of [mac27.constants.PERIOD_GLASS, mac27.constants.SEGMENTS]) {
+  for (const recv of [mac27.constants.SEGMENTS]) {
     assert.ok(calls27.some(([m, r, val]) => m === 'setAppearance:' && r === recv && val === 0));
     assert.ok(calls27.some(([m, r]) => m === 'layoutSubtreeIfNeeded' && r === recv));
     assert.ok(calls27.some(([m, r, val]) => m === 'setNeedsDisplay:' && r === recv && val === true));

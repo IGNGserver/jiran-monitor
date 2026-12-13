@@ -332,7 +332,6 @@ body[data-design="macos"] {
     & .trends-toolbar .field:nth-child(2) { grid-column: auto; }
   }
   & .trends-toolbar ~ .panel .trend-loading { min-height: 280px; justify-content: center; }
-  & .mac-workspace .main:has(.trends-toolbar) { scrollbar-gutter: stable; }
   & :is(fluent-button[appearance="secondary"]:where(:not(.home-interactive-row, .home-limit-card, .panel-head-action)), #customRangeBtn, #refreshBtn):hover {
     background: color-mix(in srgb, var(--text) 6%, var(--bg-elevated));
   }

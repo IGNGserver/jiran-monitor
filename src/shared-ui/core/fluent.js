@@ -242,7 +242,9 @@ function settingsNavigation(root) {
     link.addEventListener('click', (event) => {
       event.preventDefault();
       settingsSection = section.id;
+      const changed = section.hidden;
       activate(section, link, nav, body);
+      if (changed) presentation().revealSection?.(section);
       // The app owns routing/prefs; the rail only reports what was chosen.
       section.dispatchEvent(new CustomEvent('settings-section-change', {
         bubbles: true,
@@ -343,7 +345,7 @@ export function finishFluentRender(root, view) {
       [...root.querySelectorAll('.panel')].slice(0, 6).forEach((panel, index) => enter(panel, 'enter', index * 24));
     }
   }
-  if (shouldAnimateChart) {
+  if (shouldAnimateChart && !presentation().commitContent) {
     animateCharts(root);
     if (!reduceMotion()) animatedChartViews.add(view);
   }

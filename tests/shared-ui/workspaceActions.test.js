@@ -79,3 +79,16 @@ test('row commands capture stable values and return focus to the visible menu tr
   button.attribute = 'data-unknown';
   assert.equal(rowCommand(button), null);
 });
+
+test('usage navigation compares the previous tab before clearing detail in the route commit', () => {
+  const state = { prefs: { view: 'usage', usageTab: 'models', selectedModelId: 'old' } };
+  const events = [];
+  const handlers = createWorkspaceActions({
+    state, savePrefs: () => assert.fail('only switchView persists navigation'),
+    render: () => assert.fail('only switchView renders the new page'),
+    switchView(view, options) { events.push([view, state.prefs.usageTab, options]); }
+  });
+  handlers.selectUsageTab('sessions');
+  handlers.selectUsageTab('unknown');
+  assert.deepEqual(events, [['usage', 'models', { tab: 'sessions', clearDetail: true }]]);
+});
