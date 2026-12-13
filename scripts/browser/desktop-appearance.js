@@ -133,27 +133,6 @@ async function run() {
             await page.screenshot({ path: path.join(process.env.APPEARANCE_SCREENSHOTS, [platform, surface, theme].join('-') + '.png') });
           }
           if (surface === 'liquid-glass') await exerciseNativeBridge(page);
-          if (surface === 'vibrancy') {
-            const toggle = page.locator('.classic-sidebar-toggle');
-            const side = page.locator('#navigationPane');
-            assert.equal(await toggle.getAttribute('aria-label'), 'Toggle Sidebar');
-            assert.equal(await side.evaluate(el => el.getBoundingClientRect().top), 0);
-            assert.equal(await side.evaluate(el => window.getComputedStyle(el).borderRadius), '0px');
-            await toggle.click();
-            assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
-            assert.ok(await side.isHidden());
-            assert.equal(await page.locator('.mac-workspace').evaluate(el => el.getBoundingClientRect().left), 0);
-            assert.ok(await toggle.evaluate(el => el.getBoundingClientRect().left >= 78));
-            await toggle.click();
-            await page.locator('#nav-usage').focus();
-            await page.keyboard.press('Control+Meta+s');
-            assert.ok(await side.isHidden());
-            assert.ok(await toggle.evaluate(el => el === document.activeElement));
-            await page.keyboard.press('Control+Meta+s');
-            assert.ok(await side.isVisible());
-          } else {
-            assert.equal(await page.locator('.classic-sidebar-toggle').count(), 0);
-          }
           if (design !== 'fluent') {
             await page.locator('#nav-usage').click();
             await page.locator('[data-usage-tab="tools"]').click();
@@ -162,21 +141,11 @@ async function run() {
             await page.keyboard.press('ArrowDown');
             assert.equal(await tool.nth(1).getAttribute('aria-pressed'), 'true');
             assert.equal(await tool.nth(1).evaluate(el => el === document.activeElement), true);
-            if (surface === 'vibrancy') assert.equal(await page.locator('#content').evaluate(el => el.getAnimations({ subtree: true }).length), 0);
             await page.keyboard.press('Home');
             assert.equal(await tool.first().getAttribute('aria-pressed'), 'true');
             await page.keyboard.press('End');
             assert.equal(await tool.last().getAttribute('aria-pressed'), 'true');
             assert.equal(await tool.last().evaluate(el => window.getComputedStyle(el).outlineStyle), 'solid');
-          }
-          if (surface === 'vibrancy') {
-            const tool = page.locator('[data-select-tool]');
-            const before = await tool.nth(1).evaluate(el => window.getComputedStyle(el).backgroundColor);
-            await page.evaluate(() => window.changeAppearance({ active: false, accent: 'ffbb00ff' }));
-            assert.notEqual(await tool.nth(1).evaluate(el => window.getComputedStyle(el).backgroundColor), before);
-            await page.evaluate(() => window.changeAppearance({ active: true, accent: '007affff' }));
-            assert.equal(await page.locator('#periodTabs').evaluate(el => window.getComputedStyle(el).borderRadius), '7px');
-            await page.locator('.classic-sidebar-toggle').click();
           }
           const session = await page.context().newCDPSession(page);
           await session.send('Emulation.setEmulatedMedia', { features: [
@@ -188,26 +157,12 @@ async function run() {
           }
           await page.setViewportSize({ width: 800, height: 600 });
           await page.waitForSelector('.mac-workspace', { state: 'detached' });
-          if (surface === 'vibrancy') {
-            assert.ok(await page.locator('.classic-sidebar-toggle').isHidden());
-            assert.ok(await page.locator('#menuToggle').isVisible());
-          }
           await page.setViewportSize({ width: 900, height: 600 });
           if (design === 'macos') await page.waitForSelector('.mac-workspace');
-          if (surface === 'vibrancy') {
-            assert.ok(await page.locator('#navigationPane').isHidden());
-            await page.locator('.classic-sidebar-toggle').click();
-          }
           await page.emulateMedia({ contrast: 'more' });
           await page.locator('#nav-settings').click();
           await page.waitForSelector('[data-desktop-group="display"]');
-          if (surface === 'vibrancy') {
-            const toggle = page.locator('.classic-sidebar-toggle');
-            await toggle.click();
-            assert.ok(await toggle.evaluate(el => el.getBoundingClientRect().left >= 78));
-            assert.ok(await page.locator('.settings-section-nav').isVisible());
-          }
-          assert.equal(await page.locator('#windowSurfaceInput').count(), Number(platform !== 'linux'));
+          assert.equal(await page.locator('#windowSurfaceInput').count(), Number(profile.options.length > 1));
           assert.ok(await page.locator('.main').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
           await page.close();
           console.log('PASS', platform, surface, theme);

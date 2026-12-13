@@ -50,9 +50,7 @@ function createRangePresenter({
 
   return (win, nativeView, request) => present(win, nativeView, request, rangeAnchor, { width: 348, height: 160 }, controls => {
     const { add, label, close, string, frame, alloc, autorelease } = controls;
-    const glass = request?.liquidGlass !== undefined
-      ? Boolean(request.liquidGlass) && Boolean(objcGetClass('NSGlassEffectView'))
-      : Boolean(objcGetClass('NSGlassEffectView'));
+    const glass = Boolean(objcGetClass('NSGlassEffectView'));
     const tr = key => t(request.locale, key);
     const locale = sendObject(objcGetClass('NSLocale'), selector('localeWithLocaleIdentifier:'), string(request.locale));
     function picker(key, ms, y) {

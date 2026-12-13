@@ -3,7 +3,6 @@
 // Windows-only cosmetic chrome fixes — things macOS gets natively but Electron
 // can't express on win32, so we reach for the documented DWM APIs through koffi:
 //
-// - Acrylic keeps a square system frame and its native edge.
 // - Mica keeps Windows 11's native 8px rounded corners and native 1px DWM
 //   border (DWMWA_COLOR_DEFAULT, honoring the user's accent-border preference).
 // - Immersive dark mode is synced explicitly so in-app theme overrides match
@@ -12,7 +11,6 @@
 
 const DWMWA_USE_IMMERSIVE_DARK_MODE = 20; // dwmapi.h, Windows 10 20H1+ / Windows 11
 const DWMWA_WINDOW_CORNER_PREFERENCE = 33; // dwmapi.h, Windows 11 Build 22000+
-const DWMWCP_DONOTROUND = 1;
 const DWMWCP_ROUND = 2; // round the corners natively (anti-aliased by the OS)
 const DWMWA_BORDER_COLOR = 34; // dwmapi.h, Windows 11 Build 22000+
 const DWMWA_COLOR_DEFAULT = 0xffffffff; // restore the OS-drawn 1px native border
@@ -57,16 +55,15 @@ function applyWindowsChrome(win, { surface, dark, api: customApi, platform } = {
   if (!api) return false;
   try {
     const hwnd = hwndOf(win);
-    const square = surface === 'acrylic';
     if (typeof dark === 'boolean') {
       setUintAttribute(api, hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, dark ? 1 : 0);
     }
-    setUintAttribute(api, hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, square ? DWMWCP_DONOTROUND : DWMWCP_ROUND);
+    setUintAttribute(api, hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND);
     setUintAttribute(
       api,
       hwnd,
       DWMWA_BORDER_COLOR,
-      surface === 'mica' || square ? DWMWA_COLOR_DEFAULT : DWMWA_COLOR_NONE
+      surface === 'mica' ? DWMWA_COLOR_DEFAULT : DWMWA_COLOR_NONE
     );
     return true;
   } catch {
@@ -79,7 +76,6 @@ module.exports = {
   applyWindowsChrome,
   DWMWA_USE_IMMERSIVE_DARK_MODE,
   DWMWA_WINDOW_CORNER_PREFERENCE,
-  DWMWCP_DONOTROUND,
   DWMWCP_ROUND,
   DWMWA_BORDER_COLOR,
   DWMWA_COLOR_DEFAULT,

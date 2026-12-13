@@ -18,9 +18,7 @@ function windowAppearance({ platform, osRelease, liquidSupported = false } = {})
   const labels = Object.fromEntries(supported.map(theme => [theme.id, 'settings.surface.' + theme.label]));
 
   function resolve(value) {
-    if (options.includes(value)) return value;
-    const fallback = themeFor(platform, value).fallback;
-    return options.includes(fallback) ? fallback : 'regular';
+    return options.includes(value) ? value : 'regular';
   }
 
   function read(saved = {}) {
@@ -38,8 +36,7 @@ function windowAppearance({ platform, osRelease, liquidSupported = false } = {})
     return {
       surface,
       enabled,
-      backgroundMaterial: profile.backgroundMaterial ?? null,
-      useLegacyAccent: Boolean(profile.accent)
+      backgroundMaterial: profile.backgroundMaterial ?? null
     };
   }
 

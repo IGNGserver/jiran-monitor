@@ -9,13 +9,6 @@ int main(int argc, const char *argv[]) {
         void *handle = dlopen(argv[1], RTLD_NOW | RTLD_GLOBAL);
         assert(handle != NULL);
         [NSApplication sharedApplication];
-        const char *(*symbol)(const char *) = dlsym(handle, "JiranSymbolMask");
-        assert(symbol);
-        const char *mask = symbol("sidebar.left");
-        assert(mask);
-        NSData *png = [[NSData alloc] initWithBase64EncodedString:@(mask) options:0];
-        NSBitmapImageRep *image = [NSBitmapImageRep imageRepWithData:png];
-        assert(image.pixelsWide == 48 && image.pixelsHigh == 48 && image.hasAlpha);
         NSPopUpButton *button = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 268, 30) pullsDown:NO];
         [button addItemsWithTitles:@[@"All devices", @"Studio", @"MacBook Air"]];
         NSMenu *menu = button.menu;

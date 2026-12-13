@@ -35,9 +35,7 @@ function createFilterPresenter({
     const height = 114 + fields.length * rowStep + (saved.length ? 36 : 0);
     return present(win, nativeView, request, filterAnchor, { width: 356, height, filter: true }, controls => {
       const { add, label, close, string, frame, alloc, autorelease } = controls;
-      const glass = request?.liquidGlass !== undefined
-        ? Boolean(request.liquidGlass) && Boolean(objcGetClass('NSGlassEffectView'))
-        : Boolean(objcGetClass('NSGlassEffectView'));
+      const glass = Boolean(objcGetClass('NSGlassEffectView'));
       function button(title, rect, action, primary = false) {
         const button = autorelease(sendPtrRect(alloc('NSButton'), selector('initWithFrame:'), rect));
         sendVoidInt64(button, selector('setBezelStyle:'), glass ? 16 : 1);
