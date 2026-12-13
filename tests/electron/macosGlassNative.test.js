@@ -8,6 +8,7 @@ const {
   createMacosGlassApi,
   validateToolbarSlot,
   applyMacosGlass,
+  refreshMacosGlass,
   clearMacosGlass,
   syncMacosMinimizeBacking,
   restoreMacosMinimizeBacking,
@@ -291,6 +292,7 @@ function createMockObjcHarness(options = {}) {
                 'subviews',
                 'isHidden',
                 'setHidden:',
+                'setNeedsDisplay:',
                 'setWantsLayer:',
                 'layer',
                 'CGColor'
@@ -794,13 +796,19 @@ test('the unified glass toolbar refresh and popup controls use aligned frames an
   assert.equal(clicks, 1);
 });
 
-test('macOS 26 uses official SwiftUI segmented Picker inside JiranGlassTabs without custom capsule fills', () => {
+test('macOS 26 uses official SwiftUI GlassEffectContainer + .glassEffect() inside JiranGlassTabs with hit-testing and safe-area fixes', () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const swift = fs.readFileSync(path.join(__dirname, '../../native/macos/JiranGlassTabs.swift'), 'utf8');
   assert.match(swift, /GlassEffectContainer/);
-  assert.match(swift, /\.pickerStyle\(\.segmented\)/);
-  assert.doesNotMatch(swift, /Capsule\(\)\s*\.fill/, 'must delegate segment selection rendering to SwiftUI rather than drawing a custom pill');
+  assert.match(swift, /\.glassEffect\(selectedGlass,\s*in:\s*Capsule\(\)\)/);
+  assert.match(swift, /\.glassEffectID\(/);
+  assert.match(swift, /safeAreaRegions\s*=\s*\[\]/);
+  assert.match(swift, /\.ignoresSafeArea\(\)/);
+  assert.match(swift, /var mouseDownCanMoveWindow:\s*Bool\s*\{\s*false\s*\}/);
+  assert.match(swift, /func acceptsFirstMouse\(for event:\s*NSEvent\?\)\s*->\s*Bool/);
+  assert.match(swift, /override func layout\(\)/);
+  assert.doesNotMatch(swift, /Capsule\(\)\s*\.fill/, 'must delegate segment selection rendering to Liquid Glass rather than painting a custom opaque fill');
 
   const harness = createMockObjcHarness({ enableMinimizeBridge: true, nativeTabRole: false, swiftGlassTabs: true });
   const api = createMacosGlassApi(harness.koffi);
@@ -817,25 +825,39 @@ test('macOS 26 uses official SwiftUI segmented Picker inside JiranGlassTabs with
   assert.equal(harness.calls.filter(([name]) => name === 'setContentView:').length, 0,
     'SwiftUI JiranGlassTabs must not be wrapped in a second NSGlassEffectView');
   assert.ok(harness.calls.some(([name, recv, view]) => name === 'addSubview:positioned:relativeTo:' && recv === CONTENT_VIEW && view === SWIFT_TABS));
-  assert.ok(harness.calls.some(([name, recv, duration]) => name === 'jiranFadeIn:' && recv === SWIFT_TABS && duration === 0.16));
+  assert.equal(harness.calls.some(([name, recv]) => name === 'jiranFadeIn:' && recv === SWIFT_TABS), false,
+    'native tabs must not replay a fade-in animation on page switches');
   assert.deepEqual(harness.swiftPayloads, [{
     titles: ['Tools', 'Models'], selected: 0, label: 'Usage', interactive: true, fontSize: 13, height: 32
   }]);
 
+  // If the renderer ignores a native click and re-syncs the same layout, the stale
+  // native selection must be reconciled back to the renderer's true selected index.
   harness.selectSwiftSegment(1);
   assert.deepEqual(chosen, ['models']);
+  assert.equal(api.syncToolbarControl(NATIVE_VIEW, 'usage', layout, 1, () => {}), true);
+  assert.deepEqual(harness.calls.filter(([name]) => name === 'setSelectedSegment:').at(-1), ['setSelectedSegment:', SWIFT_TABS, 0]);
+
+  // In-card 28pt tabs use 12pt labels on macOS 26.
+  const cardLayout = {
+    x: 260, y: 210, width: 120, height: 28, label: 'Activity', selected: 'all', interactive: true,
+    items: [{ value: 'all', title: '全部' }, { value: 'year', title: '近一年' }]
+  };
+  assert.equal(api.syncToolbarControl(NATIVE_VIEW, 'activity', cardLayout, 1, () => {}), true);
+  assert.equal(harness.swiftPayloads.at(-1).fontSize, 12);
+
   assert.equal(api.syncToolbarControl(NATIVE_VIEW, 'usage', { ...layout, selected: 'models', interactive: false }, 1, () => {}), true);
   assert.deepEqual(harness.calls.filter(([name]) => name === 'setInteractive:').at(-1), ['setInteractive:', SWIFT_TABS, false]);
   api.syncToolbarControl(NATIVE_VIEW, 'usage', null, 1, () => {});
   assert.deepEqual(harness.calls.filter(([name]) => name === 'release').at(-1), ['release', SWIFT_TABS]);
 });
 
-test('macOS control sizing maps 30pt toolbar controls to Large (3) and supports 26pt minimize corner radius', () => {
+test('macOS control sizing maps 28pt forms to Regular (0), 30–32pt toolbars to Large (3), and refreshes sidebar glass on reveal', () => {
   const harness = createMockObjcHarness({ enableMinimizeBridge: true });
   const api = createMacosGlassApi(harness.koffi);
   const win = harness.makeWindow();
-  const { NATIVE_VIEW, SEGMENTS, BACKING_LAYER } = harness.constants;
-  api.apply(NATIVE_VIEW, 'liquid-glass', { sidebar: SIDEBAR });
+  const { NATIVE_VIEW, GLASS_VIEW, SEGMENTS, POPUP_BUTTON, BACKING_LAYER } = harness.constants;
+  assert.equal(applyMacosGlass(win, 'liquid-glass', { platform: 'darwin', api, sidebar: SIDEBAR }), true);
   const base = {
     x: 240, y: 80, width: 260, label: 'Period', selected: 'today', interactive: true,
     items: [{ value: 'today', title: 'Day' }, { value: 'month', title: 'Month' }]
@@ -846,6 +868,22 @@ test('macOS control sizing maps 30pt toolbar controls to Large (3) and supports 
   assert.deepEqual(harness.calls.filter(([m]) => m === 'setControlSize:').at(-1), ['setControlSize:', SEGMENTS, 0]);
   api.syncToolbarControl(NATIVE_VIEW, 'periods', { ...base, height: 38 }, 1, () => {});
   assert.deepEqual(harness.calls.filter(([m]) => m === 'setControlSize:').at(-1), ['setControlSize:', SEGMENTS, 4]);
+
+  // 28pt form pop-up dropdowns must stay Regular (0), not Large (3).
+  const formDropdown = {
+    x: 240, y: 120, width: 180, height: 28, label: 'Range', selected: '30',
+    items: [{ value: '7', title: '7天' }, { value: '30', title: '30天' }]
+  };
+  assert.equal(api.syncToolbarControl(NATIVE_VIEW, 'trendrange', formDropdown, 1, () => {}), true);
+  assert.deepEqual(harness.calls.filter(([m, recv]) => m === 'setControlSize:' && recv === POPUP_BUTTON).at(-1),
+    ['setControlSize:', POPUP_BUTTON, 0]);
+
+  // Refreshing the sidebar glass re-asserts Regular style and marks the views for redraw.
+  const callsBeforeRefresh = harness.calls.length;
+  assert.equal(refreshMacosGlass(win, { platform: 'darwin', api }), true);
+  const refreshCalls = harness.calls.slice(callsBeforeRefresh);
+  assert.ok(refreshCalls.some(([m, recv, val]) => m === 'setStyle:' && recv === GLASS_VIEW && val === 0));
+  assert.ok(refreshCalls.some(([m, recv, val]) => m === 'setNeedsDisplay:' && recv === GLASS_VIEW && val === true));
 
   assert.equal(syncMacosMinimizeBacking(win, { platform: 'darwin', api, cornerRadius: 26, getBackgroundHex: () => '#f5f5f7' }), true);
   harness.postWindowNotification('NSWindowWillMiniaturizeNotification');

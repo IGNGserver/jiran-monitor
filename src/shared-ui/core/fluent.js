@@ -318,6 +318,9 @@ export function finishFluentRender(root, view) {
   // The Usage tab indicator is fixed to a CSS anchor. Translating its
   // ancestor changes the fixed containing block for the life of the animation.
   const micaSurface = document.documentElement?.dataset?.windowSurface === 'mica';
+  // On macOS, split-view sidebar switches replace content immediately without
+  // Fluent 2's upward slide, keeping floating native controls rock-steady.
+  const isMacosDesign = document.body?.dataset?.design === 'macos';
   if (changedView) {
     navigationAnimation?.cancel();
     navigationAnimation = null;
@@ -325,7 +328,7 @@ export function finishFluentRender(root, view) {
       root.dispatchEvent(new CustomEvent('mica-view-enter', {
         detail: { view, initial: !lastView }
       }));
-    } else {
+    } else if (!isMacosDesign) {
       // On Usage, animate the tab panel beneath the sticky header bar so floating
       // native chrome stays stationary while the content transitions cleanly.
       const target = view === 'usage' ? root.querySelector('.usage-tabpanel') || root : root;
@@ -396,8 +399,10 @@ export function setupFluentInteractions() {
       delete event.target.dataset.restoredOpen;
       return;
     }
-    // Windows Acrylic drives disclosure height and opacity via CSS ::details-content.
-    if (document.documentElement?.dataset?.windowSurface === 'acrylic') return;
+    // Windows Acrylic drives disclosure height and opacity via CSS ::details-content;
+    // macOS expands disclosures immediately without Fluent 2's upward slide.
+    if (document.documentElement?.dataset?.windowSurface === 'acrylic'
+      || document.body?.dataset?.design === 'macos') return;
     enter(event.target.querySelector('.usage-row-detail, .device-detail-body'), 'enter');
   }, true);
 }

@@ -122,7 +122,11 @@ API_AVAILABLE(macos(26.0))
 - (NSButton *)button:(NSString *)title index:(NSInteger)index {
     NSButton *button = [NSButton buttonWithTitle:title target:self action:@selector(activate:)];
     button.tag = index;
-    button.bezelStyle = NSBezelStyleFlexiblePush;
+    if (@available(macOS 26.0, *)) {
+        button.bezelStyle = (NSBezelStyle)16; // NSBezelStyleGlass
+    } else {
+        button.bezelStyle = NSBezelStyleFlexiblePush;
+    }
     button.borderShape = NSControlBorderShapeCapsule;
     button.lineBreakMode = NSLineBreakByTruncatingMiddle;
     [self addSubview:button];

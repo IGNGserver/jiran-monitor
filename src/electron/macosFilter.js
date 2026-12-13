@@ -60,6 +60,10 @@ function createFilterPresenter({
       function picker(title, titles, rect, selected, choose) {
         const control = autorelease(sendPtrRect(alloc('NSPopUpButton'), selector('initWithFrame:'), rect));
         sendVoidBool(control, selector('setBordered:'), true);
+        if (glass && responds?.(control, selector('setBorderShape:'))) {
+          sendVoidInt64(control, selector('setBezelStyle:'), 16); // NSBezelStyleGlass
+          sendVoidInt64(control, selector('setBorderShape:'), 1); // NSControlBorderShapeCapsule
+        }
         sendVoidInt64(control, selector('setControlSize:'), 0);
         const menu = sendPtr(control, selector('menu'));
         populate(menu, titles);

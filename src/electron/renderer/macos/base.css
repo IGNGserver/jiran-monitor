@@ -143,6 +143,7 @@ body[data-design="macos"] {
     font-weight: 500;
     color: var(--text);
     background: transparent;
+    transition: none;
   }
   & .nav-btn .nav-ico {
     display: inline-grid;
@@ -152,7 +153,7 @@ body[data-design="macos"] {
     height: 16px;
     opacity: 1;
     color: var(--mac-navigation-tint);
-    transition: color 140ms ease-out;
+    transition: none;
   }
   & .nav-btn .nav-ico .ui-icon {
     width: 16px;
@@ -166,9 +167,8 @@ body[data-design="macos"] {
     font-weight: 600;
     box-shadow: none;
   }
-  /* Paint the full-width active selection pill in ::before so macosMotion.js can
-     spring-glide it without shifting text/icon pixels. Explicitly reset width
-     and height so Fluent 2's 3px left bar from app.css can never leak in. */
+  /* Paint the full-width active selection pill in ::before and explicitly reset
+     width and height so Fluent 2's 3px left bar from app.css can never leak in. */
   & .sidebar .nav-btn.active::before {
     content: "";
     position: absolute;
@@ -807,14 +807,33 @@ body[data-design="macos"] {
   }
   & .device-status-details[open] > summary::before { transform: rotate(135deg); }
 
-  /* Pop-up buttons: paired chevron, single halo, surface-specific radius. */
+  /* Pop-up buttons: neutralize Fluent 2 Web shadow padding/borders so the host
+     owns a single centered macOS control with paired double-chevron. */
   & fluent-dropdown {
     position: relative;
+    display: inline-flex;
+    align-items: center;
+    box-sizing: border-box;
     --strokeWidthThin: 0px;
     --strokeWidthThick: 0px;
     --colorNeutralForeground3: transparent;
     --colorNeutralBackground1: transparent;
+    --colorNeutralStroke1: transparent;
+    --colorNeutralStroke1Hover: transparent;
+    --colorNeutralStroke1Pressed: transparent;
+    --colorNeutralStrokeAccessible: transparent;
+    --colorNeutralStrokeAccessibleHover: transparent;
+    --colorNeutralStrokeAccessiblePressed: transparent;
+    --colorCompoundBrandStroke: transparent;
+    --colorCompoundBrandBackgroundHover: transparent;
+    --colorCompoundBrandBackgroundPressed: transparent;
+    --colorStrokeFocus1: transparent;
+    --colorStrokeFocus2: transparent;
+    --spacingVerticalSNudge: 0px;
+    --spacingHorizontalMNudge: 0px;
+    --spacingHorizontalXXS: 0px;
     --fontSizeBase300: 13px;
+    --lineHeightBase300: 18px;
     min-height: var(--mac-control-form);
     height: var(--mac-control-form);
     border: 1px solid var(--line-strong);
@@ -839,6 +858,8 @@ body[data-design="macos"] {
       0 70%, 12% 61%, 50% 84%, 88% 61%, 100% 70%, 50% 100%, 0 70%);
   }
   & fluent-dropdown > button[slot="control"] {
+    flex: 1 1 auto;
+    width: 100%;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -846,9 +867,10 @@ body[data-design="macos"] {
     min-height: 0;
     height: 100%;
     padding-block: 0;
-    padding-inline: 10px 26px;
+    padding-inline: 11px 4px;
     display: flex;
     align-items: center;
+    line-height: 1;
     outline: none;
   }
   & fluent-dropdown:is(:hover, [data-menu-open]):not([disabled]) {
@@ -900,6 +922,7 @@ body[data-design="macos"] {
     position: relative;
     z-index: 0;
     isolation: isolate;
+    overflow: hidden;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -919,6 +942,9 @@ body[data-design="macos"] {
   & :is(:is(.seg, .period-tabs) .choice-option, fluent-radio-group .mode-toggle) fluent-radio {
     position: absolute;
     inset: 0;
+    width: 100%;
+    height: 100%;
+    aspect-ratio: auto;
     opacity: 0;
   }
   & :is(:is(.seg, .period-tabs) .choice-option, fluent-radio-group .mode-toggle):has(fluent-radio:focus-visible) {
@@ -992,11 +1018,18 @@ body[data-design="macos"] {
   & .content:has(> .trends-toolbar) { container: trends-page / inline-size; }
   & .trends-toolbar {
     grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr)) auto;
+    align-items: end;
     gap: 12px;
     padding: 12px 16px;
   }
+  & .trends-toolbar :is(.trends-device-filter, .trends-filter-group) {
+    display: grid;
+    gap: 5px;
+    min-width: 0;
+  }
   & .trends-toolbar .field > span { font-size: 11px; line-height: 14px; color: var(--muted); font-weight: 600; }
   & .trends-toolbar :is(fluent-dropdown, .filter-trigger-btn) { min-height: var(--mac-control-form); height: var(--mac-control-form); }
+  & .trends-toolbar fluent-dropdown { display: flex; width: 100%; min-width: 0; }
   & .trends-toolbar .filter-trigger-btn { justify-self: end; font-size: 12px; padding-inline: 12px; }
   @container trends-page (width < 790px) {
     & .trends-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
