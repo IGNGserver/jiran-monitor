@@ -85,9 +85,14 @@ test('the boot module points client icons at the shared UI asset tree', () => {
 test('the boot module applies platform classes from URL query before async app info', () => {
   const boot = read(path.join(rendererDir, 'boot.js'));
   const queryIndex = boot.indexOf("urlParams.get('platform')");
+  const themeIndex = boot.indexOf("urlParams.get('resolvedTheme')");
   const infoIndex = boot.indexOf('bridge.getAppInfo');
+  const readyIndex = boot.indexOf('afterRender?.ready');
+  const chromeReadyIndex = boot.indexOf('bridge.signalChromeReady?.()');
   assert.ok(queryIndex >= 0, 'boot.js should read initial platform from URL search params');
+  assert.ok(themeIndex >= 0 && themeIndex < infoIndex, 'resolvedTheme must apply synchronously before awaiting getAppInfo');
   assert.ok(infoIndex > queryIndex, 'platform class must apply synchronously before awaiting getAppInfo');
+  assert.ok(readyIndex > 0 && chromeReadyIndex > readyIndex, 'boot.js must await theme chrome readiness before signaling window:chromeReady');
 });
 
 test('the desktop transport keeps hash routing and drops PWA surfaces', () => {
@@ -118,7 +123,7 @@ test('the desktop exchanges the owner secret for a revocable device session', ()
 
 test('the preload bridge exposes the transport contract the shared UI requires', () => {
   const preload = read(path.join(__dirname, '..', '..', 'src', 'electron', 'preload.js'));
-  for (const member of ['request:', 'validateSecret:', 'connectHub:', 'logoutHub:', 'getSettings:', 'hasSecret:', 'prefsFromSettings', 'prefsToSettingsPatch', 'confirm:', 'onStatsPush:']) {
+  for (const member of ['request:', 'validateSecret:', 'connectHub:', 'logoutHub:', 'getSettings:', 'hasSecret:', 'prefsFromSettings', 'prefsToSettingsPatch', 'confirm:', 'onStatsPush:', 'signalChromeReady:']) {
     assert.ok(preload.includes(member), `preload must expose ${member}`);
   }
   // The prefs mapping is what lets one shared preference model survive in both

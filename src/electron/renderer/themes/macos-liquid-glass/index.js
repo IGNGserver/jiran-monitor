@@ -20,8 +20,10 @@ export function mount({ bridge, own }) {
   const showFilter = installMacPanels(bridge, { nativeOverlays: true, own });
   own(installMacPopups(bridge));
   const report = observeLiquidGlassSidebar(bridge, own, showFilter, controls);
-  report();
-  own(bridge.onSettingsPush?.(() => report()));
+  const ready = report();
+  own(bridge.onSettingsPush?.(() => { void report(); }));
   installMacMotion();
-  return () => report(true);
+  const afterRender = () => report(true);
+  afterRender.ready = ready;
+  return afterRender;
 }

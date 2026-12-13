@@ -21,9 +21,11 @@ function createMockObjcHarness(options = {}) {
   const NATIVE_VIEW = 0x1001n;
   const NATIVE_WINDOW = 0x2001n;
   const CONTENT_VIEW = 0x3001n;
+  const CONTENT_LAYER = 0x3002n;
   const GLASS_CLASS = 0x4001n;
   const NSCOLOR_CLASS = 0x5001n;
   const CLEAR_COLOR = 0x5002n;
+  const CLEAR_CG_COLOR = 0x5003n;
   const GLASS_ALLOC = 0x6001n;
   const GLASS_VIEW = 0x6002n;
   const NSVIEW_CLASS = 0x7001n;
@@ -232,7 +234,9 @@ function createMockObjcHarness(options = {}) {
               cgColors.set(cgColor, args);
               return nsColor;
             }
+            if (name === 'CGColor' && recv === CLEAR_COLOR) return CLEAR_CG_COLOR;
             if (name === 'CGColor' && srgbColors.has(recv)) return recv + 1n;
+            if (name === 'layer' && recv === CONTENT_VIEW) return CONTENT_LAYER;
             if (name === 'layer' && recv === BACKING_VIEW) return BACKING_LAYER;
             if (name === 'superview' && recv === GLASS_VIEW) return glassSuperview;
             if (name === 'superview' && recv === BACKING_VIEW) return backingSuperview;
@@ -293,6 +297,10 @@ function createMockObjcHarness(options = {}) {
                 'isHidden',
                 'setHidden:',
                 'setNeedsDisplay:',
+                'setNeedsLayout:',
+                'layoutSubtreeIfNeeded',
+                'invalidateShadow',
+                'setAppearance:',
                 'setWantsLayer:',
                 'layer',
                 'CGColor'
@@ -343,6 +351,7 @@ function createMockObjcHarness(options = {}) {
       NATIVE_VIEW,
       NATIVE_WINDOW,
       CONTENT_VIEW,
+      CONTENT_LAYER,
       GLASS_VIEW,
       PERIOD_GLASS,
       REFRESH_BUTTON,
@@ -351,7 +360,8 @@ function createMockObjcHarness(options = {}) {
       BACKING_VIEW,
       BACKING_LAYER,
       VIBRANT_VIEW,
-      CLEAR_COLOR
+      CLEAR_COLOR,
+      CLEAR_CG_COLOR
     },
     getReleased: () => released,
     getBackingStats: () => ({
@@ -565,10 +575,11 @@ test('the sidebar glass follows the zoomed sidebar beneath the renderer', () => 
   assert.equal(applyMacosGlass(win, 'liquid-glass', { platform: 'darwin', api, sidebar: SIDEBAR, zoomFactor: 1.5 }), true);
 
   const call = (name) => harness.calls.find(([entry]) => entry === name);
-  const { CONTENT_VIEW, GLASS_VIEW, NATIVE_WINDOW, CLEAR_COLOR } = harness.constants;
+  const { CONTENT_VIEW, CONTENT_LAYER, GLASS_VIEW, NATIVE_WINDOW, CLEAR_COLOR, CLEAR_CG_COLOR } = harness.constants;
 
   assert.deepEqual(call('setOpaque:'), ['setOpaque:', NATIVE_WINDOW, false]);
   assert.deepEqual(call('setBackgroundColor:'), ['setBackgroundColor:', NATIVE_WINDOW, CLEAR_COLOR]);
+  assert.ok(harness.calls.some(([name, recv, val]) => name === 'setBackgroundColor:' && recv === CONTENT_LAYER && val === CLEAR_CG_COLOR));
   assert.deepEqual(call('addSubview:positioned:relativeTo:'), [
     'addSubview:positioned:relativeTo:',
     CONTENT_VIEW,
@@ -582,6 +593,15 @@ test('the sidebar glass follows the zoomed sidebar beneath the renderer', () => 
   }]);
   assert.deepEqual(call('setCornerRadius:'), ['setCornerRadius:', GLASS_VIEW, 30]);
   assert.deepEqual(call('setAutoresizingMask:'), ['setAutoresizingMask:', GLASS_VIEW, 1n << 4n]);
+  const styleIdx = harness.calls.findIndex(([name, recv]) => name === 'setStyle:' && recv === GLASS_VIEW);
+  const addIdx = harness.calls.findIndex(([name, recv, view]) => name === 'addSubview:positioned:relativeTo:' && recv === CONTENT_VIEW && view === GLASS_VIEW);
+  assert.ok(styleIdx >= 0 && styleIdx < addIdx, 'glass style should be configured before attaching to contentView');
+  assert.ok(harness.calls.some(([name, recv, val]) => name === 'setAppearance:' && recv === GLASS_VIEW && val === 0));
+  assert.ok(harness.calls.some(([name, recv, val]) => name === 'setNeedsLayout:' && recv === GLASS_VIEW && val === true));
+  assert.ok(harness.calls.some(([name, recv]) => name === 'layoutSubtreeIfNeeded' && recv === GLASS_VIEW));
+  assert.ok(harness.calls.some(([name, recv]) => name === 'invalidateShadow' && recv === NATIVE_WINDOW));
+  assert.equal(harness.calls.some(([name, recv]) => name === 'jiranApplyContinuousCorners' && recv === GLASS_VIEW), false,
+    'must not force wantsLayer/layer mutations directly on NSGlassEffectView');
 });
 
 test('the sidebar keeps its rounded shape on resize and reuses its native view', () => {
@@ -811,7 +831,8 @@ test('macOS 26 uses official SwiftUI GlassEffectContainer + .glassEffect() insid
   const api = createMacosGlassApi(harness.koffi);
   const { NATIVE_VIEW, CONTENT_VIEW, GLASS_VIEW, SWIFT_TABS } = harness.constants;
   api.apply(NATIVE_VIEW, 'liquid-glass', { sidebar: SIDEBAR });
-  assert.ok(harness.calls.some(([name, recv]) => name === 'jiranApplyContinuousCorners' && recv === GLASS_VIEW));
+  assert.equal(harness.calls.some(([name, recv]) => name === 'jiranApplyContinuousCorners' && recv === GLASS_VIEW), false);
+  assert.ok(harness.calls.some(([name, recv]) => name === 'layoutSubtreeIfNeeded' && recv === GLASS_VIEW));
 
   const chosen = [];
   const layout = {
@@ -875,12 +896,19 @@ test('macOS control sizing maps 28pt forms to Regular (0), 30–32pt toolbars to
   assert.deepEqual(harness.calls.filter(([m, recv]) => m === 'setControlSize:' && recv === POPUP_BUTTON).at(-1),
     ['setControlSize:', POPUP_BUTTON, 0]);
 
-  // Refreshing the sidebar glass re-asserts Regular style and marks the views for redraw.
+  // Refreshing the sidebar glass clears the content layer, inherits live appearance,
+  // forces layout/redraw, and invalidates the window shadow.
   const callsBeforeRefresh = harness.calls.length;
   assert.equal(refreshMacosGlass(win, { platform: 'darwin', api }), true);
   const refreshCalls = harness.calls.slice(callsBeforeRefresh);
+  const { NATIVE_WINDOW, CONTENT_LAYER, CLEAR_CG_COLOR } = harness.constants;
+  assert.ok(refreshCalls.some(([m, recv, val]) => m === 'setBackgroundColor:' && recv === CONTENT_LAYER && val === CLEAR_CG_COLOR));
   assert.ok(refreshCalls.some(([m, recv, val]) => m === 'setStyle:' && recv === GLASS_VIEW && val === 0));
+  assert.ok(refreshCalls.some(([m, recv, val]) => m === 'setAppearance:' && recv === GLASS_VIEW && val === 0));
+  assert.ok(refreshCalls.some(([m, recv, val]) => m === 'setNeedsLayout:' && recv === GLASS_VIEW && val === true));
+  assert.ok(refreshCalls.some(([m, recv]) => m === 'layoutSubtreeIfNeeded' && recv === GLASS_VIEW));
   assert.ok(refreshCalls.some(([m, recv, val]) => m === 'setNeedsDisplay:' && recv === GLASS_VIEW && val === true));
+  assert.ok(refreshCalls.some(([m, recv]) => m === 'invalidateShadow' && recv === NATIVE_WINDOW));
 
   assert.equal(syncMacosMinimizeBacking(win, { platform: 'darwin', api, cornerRadius: 26, getBackgroundHex: () => '#f5f5f7' }), true);
   harness.postWindowNotification('NSWindowWillMiniaturizeNotification');
