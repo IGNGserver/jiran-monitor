@@ -1,11 +1,120 @@
-/* Vibrancy shows through the navigation pane only. The reading area and
-   the window edges share the same mask as the solid sidebar. */
+/* ==========================================================================
+ * macOS 15 (Sequoia) Classic Frosted Glass (NSVisualEffectView / under-window)
+ *
+ * Strictly isolated from macOS 26/27 Liquid Glass:
+ * - Full-height edge-to-edge under-window vibrancy sidebar with 0.5px divider
+ * - Opaque high-contrast Sequoia reading canvas (#F5F5F7 Light / #1E1E1E Dark)
+ * - Classic Sequoia geometry: 28pt toolbar / 24pt form controls, 6–7px rounded
+ *   bezel controls, 10px/12px cards, 28px Finder sidebar rows
+ * - Pure DOM toolbar chrome (paired with native NSMenu popups and classic
+ *   NSBezelStylePush NSPopovers — zero NSGlassEffectView overlays)
+ * ========================================================================== */
+
+body[data-window-surface="vibrancy"] {
+  /* --- Sequoia Neutrals & Materials --- */
+  --bg: light-dark(#f5f5f7, #1e1e1e);
+  --bg-soft: light-dark(#ededf0, #262628);
+  --bg-elevated: light-dark(#ffffff, #2a2a2c);
+  --mac-sidebar: light-dark(#e9e9ec, #232325);
+  --mac-group: light-dark(rgb(120 120 128 / 0.065), rgb(255 255 255 / 0.06));
+  --mac-separator: light-dark(rgb(0 0 0 / 0.10), rgb(255 255 255 / 0.12));
+  --line: var(--mac-separator);
+  --mac-divider: var(--mac-separator);
+  --line-strong: light-dark(rgb(0 0 0 / 0.18), rgb(255 255 255 / 0.20));
+  --mac-track: light-dark(rgb(118 118 128 / 0.12), rgb(118 118 128 / 0.24));
+  --mac-selection: light-dark(#ffffff, #505054);
+  --mac-sidebar-selected: light-dark(rgb(0 0 0 / 0.09), rgb(255 255 255 / 0.15));
+  --mac-sidebar-hover: light-dark(rgb(0 0 0 / 0.045), rgb(255 255 255 / 0.06));
+  --mac-lift: 0 0.5px 1.5px rgb(0 0 0 / 0.12), 0 0 0 0.5px light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.08));
+
+  /* --- Sequoia Geometry & Proportions --- */
+  --sidebar-width: clamp(204px, 16vw, 232px);
+  --mac-card: 10px;
+  --mac-card-hero: 12px;
+  --mac-inset: 6px;
+  --mac-control: 28px;
+  --mac-control-form: 24px;
+  --mac-nav-height: 28px;
+  --mac-nav-radius: 7px;
+  --mac-seg-radius: 7px;
+  --mac-dropdown-radius: 6px;
+  --mac-btn-radius: 6px;
+  --borderRadiusMedium: 6px;
+  --borderRadiusLarge: 10px;
+  --borderRadiusXLarge: 12px;
+  --radius: var(--mac-card);
+  --radius-sm: var(--mac-inset);
+
+  & .mac-workspace .main {
+    background: var(--bg);
+  }
+
+  /* Classic macOS 15 Sequoia segmented controls (rounded-rect bezel, crisp lift). */
+  & :is(.seg, .mode-toggle-group, tm-tablist.page-tabs, .period-tabs) {
+    border-radius: var(--mac-seg-radius);
+    background: var(--mac-track);
+    box-shadow: inset 0 0.5px 1px rgb(0 0 0 / 0.06);
+  }
+  & :is(:is(.seg, .period-tabs) .choice-option, fluent-radio-group .mode-toggle, .page-tabs fluent-tab) {
+    border-radius: 5.5px;
+  }
+
+  /* Classic macOS 15 Sequoia push / toolbar buttons & pop-up buttons. */
+  & fluent-button[appearance="secondary"]:not(.home-interactive-row, .home-limit-card, .panel-head-action),
+  & :is(#customRangeBtn, #refreshBtn, button.filter-trigger-btn) {
+    border-radius: var(--mac-btn-radius);
+    background: light-dark(#ffffff, rgb(255 255 255 / 0.09));
+    border: 0.5px solid var(--line-strong);
+    box-shadow: 0 0.5px 1px rgb(0 0 0 / 0.08);
+  }
+  & fluent-dropdown {
+    border-radius: var(--mac-dropdown-radius);
+    background: light-dark(#ffffff, rgb(255 255 255 / 0.09));
+    border-color: var(--line-strong);
+    box-shadow: 0 0.5px 1px rgb(0 0 0 / 0.07);
+  }
+  & .mac-workspace #deviceFilter {
+    border-radius: var(--mac-dropdown-radius);
+  }
+
+  /* Classic Sequoia cards: restrained corners and subtle border elevation. */
+  & :is(.hero, .usage-metric-strip, .trends-toolbar, .panel, .stat-card, .row-card) {
+    box-shadow: 0 0.5px 1.5px rgb(0 0 0 / 0.04);
+  }
+  & :is(.drawer-panel, .popover-card, .inline-prompt) {
+    border-radius: 12px;
+  }
+}
+
+/* Under-window vibrancy shows through the full-height sidebar only; the
+   reading workspace stays an opaque, high-contrast Sequoia canvas. */
 @media (width > 860px) and (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
   body[data-window-surface="vibrancy"] .app {
     background: transparent;
     overflow: hidden;
   }
+
   body[data-window-surface="vibrancy"] .app .sidebar {
-    background: color-mix(in srgb, var(--mac-sidebar) 60%, transparent);
+    margin: 0;
+    padding: calc(52px + var(--safe-top)) 10px 10px;
+    border: 0;
+    border-radius: 0;
+    background: color-mix(in srgb, var(--mac-sidebar) 58%, transparent);
+    box-shadow: inset -0.5px 0 var(--mac-separator);
+  }
+
+  body[data-window-surface="vibrancy"][data-window-inactive] .app .sidebar {
+    background: color-mix(in srgb, var(--mac-sidebar) 88%, transparent);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  body[data-window-surface="vibrancy"] .app {
+    background: var(--bg);
+  }
+
+  body[data-window-surface="vibrancy"] .app .sidebar {
+    background: var(--mac-sidebar);
+    box-shadow: inset -1px 0 var(--line);
   }
 }

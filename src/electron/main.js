@@ -107,7 +107,6 @@ const { windowAppearance } = require('./windowAppearance');
 const { MACOS_GLASS_VIBRANCY, MACOS_GLASS_LIQUID, macosLiquidGlassAvailable, macosLiquidGlassGeneration } = require('./macosGlassMode');
 const {
   applyMacosGlass,
-  syncMacosRefreshButton,
   syncMacosToolbar,
   loadMacosGlassApi,
   clearMacosGlass,
@@ -1067,10 +1066,14 @@ function applyNativeTheme(target = mainWindow, source = settings) {
 
 function macosMinimizeBackingOptions(win, source = settings) {
   const overrideSource = source === settings ? null : source;
+  const resolved = effectiveWindowSurface(overrideSource || settings);
   const macosGen = macosLiquidGlassGeneration({ platform: process.platform, osRelease: os.release() });
+  const cornerRadius = resolved === MACOS_GLASS_LIQUID
+    ? (macosGen === '26' ? 26 : 20)
+    : 12;
   return {
     fullScreen: Boolean(win.isFullScreen?.()),
-    cornerRadius: macosGen === '26' ? 26 : 16,
+    cornerRadius,
     getBackgroundHex: () => resolveNativeSurface(overrideSource || settings).background,
     onRestore: () => {
       if (win.isDestroyed?.()) return;
@@ -1091,9 +1094,8 @@ function applyNativeMaterialToWindow(win, source = settings) {
       syncMacosMinimizeBacking(win, macosMinimizeBackingOptions(win, source));
       return;
     }
-    // Style changes rebuild the window. A Vibrancy refresh or restore must
-    // preserve the AppKit toolbar filling the renderer’s reserved slots.
-    if (!enabled) clearMacosGlass(win);
+    // Keep Vibrancy and Original strictly isolated from NSGlassEffectView chrome.
+    clearMacosGlass(win, { keepMinimizeBacking: enabled });
     if (typeof win.setVibrancy === 'function') {
       win.setVibrancy(enabled ? 'under-window' : null);
     }
@@ -4228,7 +4230,8 @@ app.whenReady().then(() => {
     const win = mainWindow;
     if (process.platform !== 'darwin' || !nativeBlurEnabled() || !win || win.isDestroyed() || event.sender !== win.webContents
       || event.senderFrame !== win.webContents.mainFrame || (request && !win.isFocused())) return null;
-    return loadMacosGlassApi()?.showRange?.(win, request) ?? null;
+    const payload = request ? { ...request, liquidGlass: effectiveWindowSurface() === MACOS_GLASS_LIQUID } : request;
+    return loadMacosGlassApi()?.showRange?.(win, payload) ?? null;
   });
   ipcMain.handle('window:filter', (event, request) => {
     const win = mainWindow;
@@ -4236,7 +4239,8 @@ app.whenReady().then(() => {
       || event.senderFrame !== win.webContents.mainFrame || (request && request.update !== true && !win.isFocused())) return null;
     // An existing filter may be edited while its calendar owns keyboard focus.
     // The popover host only accepts updates for the live filter session ID.
-    return loadMacosGlassApi()?.showFilter?.(win, request, (id, field, index) => {
+    const payload = request ? { ...request, liquidGlass: effectiveWindowSurface() === MACOS_GLASS_LIQUID } : request;
+    return loadMacosGlassApi()?.showFilter?.(win, payload, (id, field, index) => {
       if (!win.isDestroyed()) win.webContents.send('window:filterSelection', id, field, index);
     }) ?? null;
   });
@@ -4249,14 +4253,14 @@ app.whenReady().then(() => {
   ipcMain.handle('window:glassToolbar', (event, layouts) => {
     const win = mainWindow;
     if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents
-      || event.senderFrame !== win.webContents.mainFrame || !nativeBlurEnabled()) return [];
+      || event.senderFrame !== win.webContents.mainFrame || effectiveWindowSurface() !== MACOS_GLASS_LIQUID) return [];
     return syncMacosToolbar(win, layouts, (slot, value) => {
       if (!win.isDestroyed()) win.webContents.send('window:toolbarAction', slot, value);
     }, open => {
       if (!win.isDestroyed()) win.webContents.send('window:deviceMenuTracking', open);
     });
   });
-  ipcMain.handle('window:liquidGlassSidebar', (event, sidebar, refreshEnabled) => {
+  ipcMain.handle('window:liquidGlassSidebar', (event, sidebar) => {
     const win = mainWindow;
     if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents
       || event.senderFrame !== win.webContents.mainFrame || effectiveWindowSurface() !== MACOS_GLASS_LIQUID) return false;
@@ -4266,12 +4270,7 @@ app.whenReady().then(() => {
     }
     const attached = applyMacosGlass(win, MACOS_GLASS_LIQUID, { sidebar, zoomFactor: win.webContents.getZoomFactor() });
     if (!attached) clearMacosGlass(win, { keepMinimizeBacking: true });
-    const refresh = attached && syncMacosRefreshButton(win, {
-      label: nativeShellText('accounts.refresh'),
-      enabled: refreshEnabled === true,
-      onRefresh: () => win.webContents.send('window:refresh')
-    });
-    return { sidebar: attached, refresh };
+    return { sidebar: attached };
   });
   ipcMain.handle('stats:getCustomRange', (_event, rangeInput) => fetchCustomRangeStats(rangeInput));
 

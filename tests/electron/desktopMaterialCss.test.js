@@ -82,23 +82,51 @@ test('Mica follows official WinUI 3 two-layer material hierarchy and solid fallb
   assert.equal(strippedBreakdownRule, undefined, `${surface} must not strip glass card containers from overview breakdown panels`);
 });
 
-test('macOS keeps a solid canvas, vibrancy sidebar, and dual-gen Liquid Glass sidebar', () => {
+test('macOS separates classic Vibrancy (macOS 15) and Liquid Glass (macOS 26/27) cleanly across CSS layers', () => {
   const mac = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/macos/base.css'), 'utf8');
+  const vibrancy = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/macos/vibrancy.css'), 'utf8');
   const liquid = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/macos/liquid-glass.css'), 'utf8');
-  assert.match(mac, /--mac-sidebar:\s*light-dark\(#[0-9a-f]{6}, #[0-9a-f]{6}\)/i);
+  const html = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/index.html'), 'utf8');
+
+  // base.css stays surface-agnostic and never leaks Liquid Glass selectors.
+  assert.doesNotMatch(mac, /data-window-surface="liquid-glass"/);
+  assert.doesNotMatch(mac, /data-macos-gen/);
+  assert.doesNotMatch(mac, /data-native-glass-/);
   assert.match(mac, /\.app \.sidebar\s*\{[^}]*background:\s*var\(--mac-sidebar\)[^}]*backdrop-filter:\s*none/);
-  assert.match(mac, /\.app \.sidebar\s*\{[^}]*margin:\s*0;[\s\S]*border-radius:\s*0;/);
-  assert.match(mac, /\.app\s*\{\s*background:\s*var\(--bg\)/);
-  assert.match(css, /\[data-window-surface="vibrancy"\] \.app \.sidebar\s*\{[^}]*background:\s*color-mix/);
-  assert.match(liquid, /\[data-window-surface="liquid-glass"\] \.main\s*\{[^}]*background:\s*var\(--bg\)/);
+  assert.match(mac, /\.sidebar \.nav-btn\.active::before\s*\{[^}]*inset:\s*0;[^}]*width:\s*auto;[^}]*height:\s*auto;/);
+  assert.match(mac, /\.mac-workspace > \.mac-toolbar\s*\{[^}]*grid-row:\s*1;[\s\S]*min-height:\s*52px/);
+  assert.match(mac, /\.scope-commandbar\[data-single-device\] \.device-filter\s*\{\s*display:\s*none;\s*\}/);
+  assert.match(mac, /\.mac-workspace \.main\s*\{[^}]*grid-row:\s*2[^}]*overflow-y:\s*auto/);
+  assert.match(mac, /@container mac-content \(width >= 820px\)/);
+  assert.match(mac, /& \.panel-head-action\s*\{[^}]*height:\s*28px/);
+  assert.match(mac, /fluent-switch::part\(checked-indicator\)\s*\{[^}]*radial-gradient/);
+  assert.match(html, /id="streamStatusText"\s+data-i18n="status\.offline"/);
+
+  // vibrancy.css owns complete macOS 15 Sequoia proportions & classic rounded controls.
+  assert.match(vibrancy, /--mac-control:\s*28px/);
+  assert.match(vibrancy, /--mac-control-form:\s*24px/);
+  assert.match(vibrancy, /--mac-card:\s*10px/);
+  assert.match(vibrancy, /--mac-seg-radius:\s*7px/);
+  assert.match(vibrancy, /\[data-window-surface="vibrancy"\] \.app \.sidebar\s*\{[^}]*margin:\s*0;[\s\S]*background:\s*color-mix/);
+  assert.doesNotMatch(vibrancy, /data-native-glass-|data-macos-gen/);
+
+  // liquid-glass.css owns complete macOS 26/27 Liquid Glass scale, opaque-frame
+  // floating cutout mask on macOS 26, edge-to-edge macOS 27 sidebar, and 7 native slots.
+  assert.match(liquid, /--mac-control:\s*32px/);
+  assert.match(liquid, /--mac-control-form:\s*28px/);
+  assert.match(liquid, /--mac-card:\s*14px/);
+  assert.match(liquid, /--mac-seg-radius:\s*999px/);
+  assert.match(liquid, /\[data-window-surface="liquid-glass"\][\s\S]*& \.main\s*\{\s*background:\s*var\(--bg\)/);
   assert.match(liquid, /\[data-window-surface="liquid-glass"\]\[data-native-glass-sidebar\] \.app\s*\{[^}]*background:\s*transparent/);
-  assert.match(liquid, /\[data-macos-gen="26"\] \.app \.sidebar\s*\{[^}]*margin:\s*10px 0 10px 10px;[^}]*border-radius:\s*16px;[^}]*corner-shape:\s*squircle/);
+  assert.match(liquid, /\[data-macos-gen="26"\] \.app \.sidebar\s*\{[^}]*margin:\s*10px;[^}]*border-radius:\s*16px;[\s\S]*0 0 0 40px var\(--bg\)/);
   assert.match(liquid, /\[data-macos-gen="27"\] \.app \.sidebar\s*\{[^}]*margin:\s*0;[^}]*border-radius:\s*0;/);
   assert.match(liquid, /\[data-macos-gen="27"\]\[data-native-glass-sidebar\]:not\(\[data-window-inactive\]\) \.app \.sidebar/);
-  assert.match(liquid, /data-native-glass-fallback-periods/);
-  assert.match(liquid, /data-native-glass-fallback-usage/);
-  assert.match(mac, /\.mac-workspace > \.scope-commandbar\s*\{[^}]*grid-row:\s*2/);
-  assert.match(mac, /\.mac-workspace \.main\s*\{[^}]*grid-row:\s*3[^}]*overflow-y:\s*auto/);
+  for (const slot of ['periods', 'calendar', 'refresh', 'device', 'usage', 'filter']) {
+    assert.match(liquid, new RegExp(`data-native-glass-fallback-${slot}`));
+  }
+  for (const slot of ['comparebar', 'periods', 'usage', 'calendar', 'refresh', 'filter', 'device']) {
+    assert.match(liquid, new RegExp(`data-native-glass-${slot}`));
+  }
 });
 
 test('compact Mac windows keep the overview totals and toolbar above long content', () => {
@@ -123,12 +151,14 @@ test('Mac toolbar tabs use Large control height while in-card tracks stay in DOM
   assert.match(mac, /\.nav-group-label\s*\{[^}]*display:\s*block/);
 });
 
-test('macOS toolbar limits floating AppKit views to fixed chrome, coalesces reports, and wires spring motion', () => {
+test('macOS toolbar limits floating AppKit views to Liquid Glass chrome, coalesces reports, and isolates Vibrancy', () => {
   const renderer = path.join(__dirname, '../../src/electron/renderer');
   const toolbar = fs.readFileSync(path.join(renderer, 'macosToolbar.js'), 'utf8');
   const motion = fs.readFileSync(path.join(renderer, 'macosMotion.js'), 'utf8');
   const boot = fs.readFileSync(path.join(renderer, 'boot.js'), 'utf8');
-  assert.match(toolbar, /const slots = \['comparebar', 'usage', 'device', 'calendar', 'filter', 'periods'\];/);
+  assert.match(toolbar, /const slots = \['comparebar', 'usage', 'device', 'calendar', 'filter', 'periods', 'refresh'\];/);
+  assert.match(toolbar, /toolbar\.className = 'mac-toolbar'/);
+  assert.match(toolbar, /data-single-device/);
   assert.match(toolbar, /function scheduleReport\(/);
   assert.match(toolbar, /requestAnimationFrame\(\(\) => flushReport\(false\)\)/);
   assert.match(toolbar, /export function installMacSidebarFooter\(/);
@@ -138,6 +168,7 @@ test('macOS toolbar limits floating AppKit views to fixed chrome, coalesces repo
   assert.match(motion, /settings-section-change/);
   assert.match(boot, /urlParams\.get\('macosGen'\)/);
   assert.match(boot, /installMacSidebarFooter\(\)/);
+  assert.match(boot, /if \(surface === 'liquid-glass'\)\s*\{[\s\S]*observeLiquidGlassSidebar\(installGlassToolbar\)/);
   assert.match(boot, /installMacMotion\(\)/);
 });
 

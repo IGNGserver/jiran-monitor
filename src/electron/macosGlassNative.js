@@ -156,7 +156,6 @@ function createMacosGlassApi(koffi) {
   const selDidDeminiaturize = selector('handleDidDeminiaturize:');
 
   const glassViews = new Map();
-  const refreshAccessories = new Map();
   const toolbarControls = new Map();
   const minimizeStates = new Map();
   const liquidGlassClass = objcGetClass('NSGlassEffectView');
@@ -206,7 +205,6 @@ function createMacosGlassApi(koffi) {
   function removeGlassByKey(key) {
     if (!key) return false;
     for (const slot of toolbarSlots) removeToolbarControl(key, slot);
-    removeRefreshAccessory(key);
     const glassView = glassViews.get(key);
     if (!glassView) return false;
     glassViews.delete(key);
@@ -520,65 +518,13 @@ function createMacosGlassApi(koffi) {
     return observerBridge;
   }
 
-  function removeRefreshAccessory(key) {
-    const accessory = refreshAccessories.get(key);
-    if (!accessory) return;
-    refreshAccessories.delete(key);
-    getObserverBridge().actionHandlers.delete(pointerKey(accessory.button));
-    sendVoid(accessory.controller, selector('removeFromParentViewController'));
-    sendVoid(accessory.controller, selRelease);
-  }
-
-  function createRefreshAccessory(win, target, label) {
-    const title = sendPtrStr(nsStringClass, selStringWithUTF8String, label);
-    const symbol = sendPtrStr(nsStringClass, selStringWithUTF8String, 'arrow.clockwise');
-    const image = sendPtrPair(objcGetClass('NSImage'), selector('imageWithSystemSymbolName:accessibilityDescription:'), symbol, 0);
-    if (!image) return null;
-    const button = sendPtrTriple(objcGetClass('NSButton'), selector('buttonWithImage:target:action:'),
-      image, target, selector('jiranAction:'));
-    if (!button || !responds(button, selector('setBorderShape:'))) return null;
-    sendVoidInt64(button, selector('setBezelStyle:'), 16); // NSBezelStyleGlass
-    sendVoidInt64(button, selector('setBorderShape:'), 1); // NSControlBorderShapeCapsule
-    sendVoidInt64(button, selector('setControlSize:'), 3); // NSControlSizeLarge
-    sendVoidInt64(button, selector('setImagePosition:'), 7); // NSImageLeading
-    sendVoidPtr(button, selector('setTitle:'), title);
-    sendVoidPtr(button, selector('setAccessibilityLabel:'), title);
-    sendVoidPtr(button, selector('setToolTip:'), title);
-    sendVoid(button, selector('sizeToFit'));
-
-    // AppKit stretches the accessory to the titlebar height. Center the
-    // button inside it at its intrinsic size with a trailing window inset.
-    const { size } = contentBounds(button);
-    if (size.width <= 0 || size.height <= 0) return null;
-    const frame = { origin: { x: 0, y: 0 }, size: { width: size.width + 12, height: size.height } };
-    const container = sendPtrRect(sendPtr(nsViewClass, selAlloc), selInitWithFrame, frame);
-    if (!container) return null;
-    sendPtr(container, selector('autorelease'));
-    sendVoidPtr(container, selector('addSubview:'), button);
-    sendVoidUint64(button, selSetAutoresizingMask, (1n << 3n) | (1n << 5n)); // Flexible top and bottom margins
-    const controller = sendPtr(sendPtr(objcGetClass('NSTitlebarAccessoryViewController'), selAlloc), selInit);
-    if (!controller) return null;
-    sendVoidInt64(controller, selector('setLayoutAttribute:'), 6); // NSLayoutAttributeTrailing
-    sendVoidPtr(controller, selector('setView:'), container);
-    sendVoidPtr(win, selector('addTitlebarAccessoryViewController:'), controller);
-    return { button, controller, label };
-  }
-
-  function syncRefreshAccessory(nativeView, { label, enabled, onRefresh }) {
-    const win = sendPtr(nativeView, selWindow);
-    const key = pointerKey(win);
-    const bridge = getObserverBridge();
-    if (!glassViews.has(key) || !bridge) return false;
-    let accessory = refreshAccessories.get(key);
-    if (accessory?.label !== label) {
-      removeRefreshAccessory(key);
-      accessory = createRefreshAccessory(win, bridge.target, label);
-      if (!accessory) return false;
-      refreshAccessories.set(key, accessory);
+  function setAlignedFrame(view, frame) {
+    loadMenuKit();
+    if (responds(view, selector('jiranSetAlignmentFrame:'))) {
+      sendVoidRect(view, selector('jiranSetAlignmentFrame:'), frame);
+    } else {
+      sendVoidRect(view, selSetFrame, frame);
     }
-    bridge.actionHandlers.set(pointerKey(accessory.button), onRefresh);
-    sendVoidBool(accessory.button, selector('setEnabled:'), enabled);
-    return true;
   }
 
   function removeToolbarControl(key, slot) {
@@ -642,7 +588,8 @@ function createMacosGlassApi(koffi) {
       selected: selectedIndex,
       label,
       interactive: interactive === true,
-      fontSize: Math.max(11, Math.min(16, 13 * zoom))
+      fontSize: Math.max(11, Math.min(16, 13 * zoom)),
+      height: frame.size.height
     });
     const data = sendPtrStr(nsStringClass, selStringWithUTF8String, payload);
     if (!sendBoolPtr(control, selector('configure:'), data)) {
@@ -688,7 +635,7 @@ function createMacosGlassApi(koffi) {
     return attachGlassControl(content, frame, control, items, label);
   }
 
-  function createPopupPicker(content, frame, bridge, items, label) {
+  function createPopupPicker(content, frame, bridge, items, label, controlSize) {
     const menu = sendPtr(sendPtr(objcGetClass('NSMenu'), selAlloc), selInit);
     if (!menu) return null;
     sendPtr(menu, selector('autorelease'));
@@ -701,40 +648,51 @@ function createMacosGlassApi(koffi) {
     const control = sendPtrTriple(objcGetClass('NSPopUpButton'), selector('popUpButtonWithMenu:target:action:'),
       menu, bridge.target, selector('jiranAction:'));
     if (!control) return null;
-    // Keep the native bezel, title and arrows in one coordinate space.
+    // Keep the native Liquid Glass capsule bezel, title, and arrows in one coordinate space.
     sendVoidBool(control, selector('setBordered:'), true);
+    if (responds(control, selector('setBorderShape:'))) {
+      sendVoidInt64(control, selector('setBezelStyle:'), 16); // NSBezelStyleGlass
+      sendVoidInt64(control, selector('setBorderShape:'), 1); // NSControlBorderShapeCapsule
+    }
+    sendVoidInt64(control, selector('setControlSize:'), controlSize);
     sendVoidPtr(control, selector('setAccessibilityLabel:'), sendPtrStr(nsStringClass, selStringWithUTF8String, label));
     sendVoidInt64(sendPtr(control, selector('cell')), selector('setLineBreakMode:'), 4);
+    setAlignedFrame(control, frame);
     sendPtr(control, selector('retain'));
     sendVoidPtrInt64Ptr(content, selAddSubviewPositionedRelativeTo, control, 1, 0);
-    return { view: control, control, menu, items, label };
+    return { view: control, control, menu, items, label, controlSize };
   }
 
-  function createToolbarButton(content, frame, bridge, slot, label, active) {
+  function createToolbarButton(content, frame, bridge, slot, label, active, controlSize) {
     const symbols = {
       calendar: 'calendar',
+      refresh: 'arrow.clockwise',
       filter: active ? 'line.3.horizontal.decrease.circle.fill' : 'line.3.horizontal.decrease'
     };
-    const symbol = sendPtrStr(nsStringClass, selStringWithUTF8String, symbols[slot]);
+    const symbolName = symbols[slot];
+    if (!symbolName) return null;
+    const symbol = sendPtrStr(nsStringClass, selStringWithUTF8String, symbolName);
     const image = sendPtrPair(objcGetClass('NSImage'), selector('imageWithSystemSymbolName:accessibilityDescription:'), symbol, 0);
     if (!image) return null;
     const control = sendPtrTriple(objcGetClass('NSButton'), selector('buttonWithImage:target:action:'),
       image, bridge.target, selector('jiranAction:'));
     if (!control || !responds(control, selector('setBorderShape:'))) return null;
+    const circular = slot === 'calendar' || slot === 'refresh';
     const title = sendPtrStr(nsStringClass, selStringWithUTF8String, label);
     sendVoidInt64(control, selector('setBezelStyle:'), 16); // NSBezelStyleGlass
-    sendVoidInt64(control, selector('setBorderShape:'), slot === 'calendar' ? 3 : 1);
-    if (slot !== 'calendar') {
+    sendVoidInt64(control, selector('setBorderShape:'), circular ? 3 : 1);
+    sendVoidInt64(control, selector('setControlSize:'), controlSize);
+    if (!circular) {
       sendVoidInt64(control, selector('setImagePosition:'), 7);
       sendVoidPtr(control, selector('setTitle:'), title);
       sendVoidInt64(sendPtr(control, selector('cell')), selector('setLineBreakMode:'), 4);
     }
     sendVoidPtr(control, selector('setAccessibilityLabel:'), title);
     sendVoidPtr(control, selector('setToolTip:'), title);
-    sendVoidRect(control, selSetFrame, frame);
+    setAlignedFrame(control, frame);
     sendPtr(control, selector('retain'));
     sendVoidPtrInt64Ptr(content, selAddSubviewPositionedRelativeTo, control, 1, 0);
-    return { view: control, control, items: [], label, active };
+    return { view: control, control, items: [], label, active, controlSize };
   }
 
   function syncToolbarControl(nativeView, slot, layout, zoom, onSelect, onTracking) {
@@ -757,6 +715,9 @@ function createMacosGlassApi(koffi) {
     const height = Math.round(layout.height * zoom);
     const isSwitch = switchSlots.includes(slot);
     const switchSize = width >= 54 && height >= 24 ? 0 : width >= 44 && height >= 20 ? 1 : 2;
+    // Standard macOS 26/27 desktop sizes: Regular (0) below 28pt, Large (3) for
+    // 28–35pt toolbar chrome (default 32pt), ExtraLarge (4) when zoomed >= 36pt.
+    const controlSize = isSwitch ? switchSize : height >= 36 ? 4 : height >= 28 ? 3 : 0;
     if (slot === 'comparebar' && (height < 40 || width < 300 + layout.models.length * 64)
       || isSwitch && (width < 36 || height < 16)
       || index < 0 || left < 0 || top < 0 || width <= 0 || height <= 0
@@ -784,8 +745,8 @@ function createMacosGlassApi(koffi) {
         entry = createCompareBar(content, frame, bridge, payload, label, index => onSelect({ index, models }));
       } else if (segmented) entry = createSegmentGroup(content, frame, bridge, items, label, index, interactive, zoom);
       else if (isSwitch) entry = createSwitch(content, frame, bridge, label, switchSize);
-      else if (popupSlots.includes(slot)) entry = createPopupPicker(content, frame, bridge, items, label);
-      else entry = createToolbarButton(content, frame, bridge, slot, label, active);
+      else if (popupSlots.includes(slot)) entry = createPopupPicker(content, frame, bridge, items, label, controlSize);
+      else entry = createToolbarButton(content, frame, bridge, slot, label, active, controlSize);
       if (!entry) return false;
       createdNow = true;
       toolbarControls.set(id, entry);
@@ -833,14 +794,15 @@ function createMacosGlassApi(koffi) {
       });
       return true;
     }
-    // Use standard macOS desktop sizes: Regular (0) below 28pt, Large (3) for
-    // 28–35pt toolbar chrome, and ExtraLarge (4) only when zoomed >= 36pt.
-    const controlSize = isSwitch ? switchSize : height >= 36 ? 4 : height >= 28 ? 3 : 0;
     if (entry.controlSize !== controlSize) {
       sendVoidInt64(control, selector('setControlSize:'), controlSize);
       entry.controlSize = controlSize;
     }
-    sendVoidRect(view, selSetFrame, frame);
+    if (entry.menu || (!segmented && !isSwitch)) {
+      setAlignedFrame(view, frame);
+    } else {
+      sendVoidRect(view, selSetFrame, frame);
+    }
     if (segmented) {
       sendVoidDouble(view, selSetCornerRadius, height / 2);
       if (responds(view, selector('setEffectIsInteractive:'))) {
@@ -870,6 +832,9 @@ function createMacosGlassApi(koffi) {
       return true;
     }
     if (!segmented) {
+      if (layout.disabled !== undefined) {
+        sendVoidBool(control, selector('setEnabled:'), !layout.disabled);
+      }
       bridge.actionHandlers.set(pointerKey(control), () => onSelect(null));
       return true;
     }
@@ -1022,7 +987,6 @@ function createMacosGlassApi(koffi) {
       });
       return presentFilter(win, nativeHandleValue(win), request, onSelection);
     },
-    syncRefreshAccessory,
     syncToolbarControl,
     apply(nativeView, style, options = {}) {
       if (style === modeApi.MACOS_GLASS_LIQUID) return applyGlass(nativeView, options);
@@ -1147,14 +1111,6 @@ function applyMacosGlass(win, style, options = {}) {
   }
 }
 
-function syncMacosRefreshButton(win, options) {
-  try {
-    return loadMacosGlassApi()?.syncRefreshAccessory(nativeHandleValue(win), options) === true;
-  } catch (_) {
-    return false;
-  }
-}
-
 const switchSlots = ['compare', 'login', 'hidden', 'tray', 'insecure'];
 const segmentValues = {
   columns: ['compact', 'full'],
@@ -1168,7 +1124,7 @@ const popupSlots = [
   'device', 'provider', 'usagesort', 'modelsort', 'trenddevice', 'trendrange', 'trendmetric', 'trendstack',
   'language', 'theme', 'currency', 'surface', 'motion', 'channel'
 ];
-const toolbarSlots = [...Object.keys(segmentValues), ...switchSlots, ...popupSlots, 'calendar', 'filter', 'comparebar'];
+const toolbarSlots = [...Object.keys(segmentValues), ...switchSlots, ...popupSlots, 'calendar', 'filter', 'refresh', 'comparebar'];
 
 function validateToolbarSlot(slot, layout) {
   if (!toolbarSlots.includes(slot) || !layout || ![layout.x, layout.y, layout.width, layout.height].every(Number.isFinite)
@@ -1194,7 +1150,10 @@ function validateToolbarSlot(slot, layout) {
         && typeof item.title === 'string' && item.title.length <= 512)
       && items.some(item => item.value === layout.selected) ? layout : null;
   }
-  if (!allowed) return layout.items === undefined ? layout : null;
+  if (!allowed) {
+    return layout.items === undefined
+      && (layout.disabled === undefined || typeof layout.disabled === 'boolean') ? layout : null;
+  }
   const { items } = layout;
   return Array.isArray(items) && items.length > 0 && items.length <= allowed.length
     && items.every(item => allowed.includes(item?.value) && typeof item.title === 'string' && item.title.length <= 80)
@@ -1298,7 +1257,6 @@ module.exports = {
   createMacosGlassApi,
   loadMacosGlassApi,
   applyMacosGlass,
-  syncMacosRefreshButton,
   syncMacosToolbar,
   validateToolbarSlot,
   clearMacosGlass,

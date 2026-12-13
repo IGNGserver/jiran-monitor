@@ -10,6 +10,7 @@ private final class JiranGlassTabsModel: ObservableObject {
     @Published var selectedIndex: Int = 0
     @Published var interactive: Bool = true
     @Published var fontSize: CGFloat = 13
+    @Published var controlSize: ControlSize = .large
     @Published var accessibilityLabel: String = ""
 }
 
@@ -18,72 +19,44 @@ private struct JiranGlassTabsView: View {
     @ObservedObject var model: JiranGlassTabsModel
     let onSelect: (Int) -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-    @Namespace private var tabNamespace
-    @State private var hoveredIndex: Int? = nil
-
     var body: some View {
-        let barGlass: Glass = .regular.interactive(model.interactive)
-        let activeFill = colorScheme == .dark
-            ? Color.white.opacity(0.18)
-            : Color.white.opacity(0.92)
-        let activeStroke = colorScheme == .dark
-            ? Color.white.opacity(0.14)
-            : Color.black.opacity(0.06)
-        let activeShadow = Color.black.opacity(colorScheme == .dark ? 0.28 : 0.10)
+        let selection = Binding<Int>(
+            get: { model.selectedIndex },
+            set: { next in
+                guard next >= 0, next < model.titles.count, next != model.selectedIndex else { return }
+                onSelect(next)
+            }
+        )
 
-        GlassEffectContainer(spacing: 4) {
-            HStack(spacing: 2) {
+        // Delegate segment chrome, Liquid Glass lensing, tracking, and release
+        // physics entirely to Apple's official SwiftUI segmented Picker inside a
+        // GlassEffectContainer — never paint a custom capsule fill over it.
+        GlassEffectContainer {
+            Picker(model.accessibilityLabel, selection: selection) {
                 ForEach(Array(model.titles.enumerated()), id: \.offset) { index, title in
-                    let isSelected = model.selectedIndex == index
-                    let isHovered = hoveredIndex == index && !isSelected
-                    Button {
-                        onSelect(index)
-                    } label: {
-                        Text(title)
-                            .font(.system(size: model.fontSize, weight: isSelected ? .semibold : .medium))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-                            .padding(.horizontal, 10)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .background {
-                        if isSelected {
-                            Capsule()
-                                .fill(activeFill)
-                                .overlay(Capsule().strokeBorder(activeStroke, lineWidth: 0.5))
-                                .shadow(color: activeShadow, radius: 2.5, x: 0, y: 1)
-                                .matchedGeometryEffect(id: "jiran-glass-tab-pill", in: tabNamespace)
-                        } else if isHovered {
-                            Capsule()
-                                .fill(Color.primary.opacity(0.06))
-                        }
-                    }
-                    .onHover { inside in
-                        if inside {
-                            hoveredIndex = index
-                        } else if hoveredIndex == index {
-                            hoveredIndex = nil
-                        }
-                    }
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    Text(title)
+                        .font(.system(size: model.fontSize, weight: .medium))
+                        .lineLimit(1)
+                        .tag(index)
                 }
             }
-            .padding(2.5)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .glassEffect(barGlass, in: Capsule())
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(model.controlSize)
+            .buttonSizing(.flexible)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         }
-        .accessibilityElement(children: .contain)
+        .transaction { transaction in
+            if !model.interactive {
+                transaction.animation = nil
+            }
+        }
         .accessibilityLabel(model.accessibilityLabel)
     }
 }
 
 /// Native macOS 26 (Tahoe) Liquid Glass segmented tab bar backed by SwiftUI's
-/// `GlassEffectContainer`, `.glassEffect(.regular.interactive(), in: Capsule())`,
-/// and `matchedGeometryEffect` sliding lens transitions.
+/// official `GlassEffectContainer` and `.pickerStyle(.segmented)`.
 ///
 /// On macOS 27+, AppKit's `NSSegmentedControl.role = .tabs` provides native
 /// Liquid Glass tabs directly; `macosGlassNative.js` selects between the two
@@ -119,11 +92,11 @@ public final class JiranGlassTabs: NSView {
     @objc(setSelectedSegment:)
     public func setSelectedSegment(_ index: Int) {
         guard index >= 0, index < model.titles.count, index != model.selectedIndex else { return }
-        if model.interactive && window != nil {
-            withAnimation(.spring(duration: 0.28, bounce: 0.14)) {
-                model.selectedIndex = index
-            }
-        } else {
+        var transaction = Transaction()
+        if !model.interactive || window == nil {
+            transaction.disablesAnimations = true
+        }
+        withTransaction(transaction) {
             model.selectedIndex = index
         }
     }
@@ -146,12 +119,14 @@ public final class JiranGlassTabs: NSView {
         let clampedSelected = max(0, min(titles.count - 1, selectedRaw))
         let interactive = (json["interactive"] as? NSNumber)?.boolValue ?? true
         let fontSize = CGFloat((json["fontSize"] as? NSNumber)?.doubleValue ?? 13.0)
+        let height = CGFloat((json["height"] as? NSNumber)?.doubleValue ?? Double(bounds.height))
         let label = (json["label"] as? String) ?? ""
 
         model.titles = titles
         model.selectedIndex = clampedSelected
         model.interactive = interactive
         model.fontSize = max(11, min(16, fontSize))
+        model.controlSize = height >= 28 ? .large : .regular
         model.accessibilityLabel = label
 
         if hostingView == nil {
@@ -173,11 +148,11 @@ public final class JiranGlassTabs: NSView {
     private func activateSegment(_ index: Int) {
         guard index >= 0, index < model.titles.count else { return }
         if index != model.selectedIndex {
-            if model.interactive {
-                withAnimation(.spring(duration: 0.28, bounce: 0.14)) {
-                    model.selectedIndex = index
-                }
-            } else {
+            var transaction = Transaction()
+            if !model.interactive {
+                transaction.disablesAnimations = true
+            }
+            withTransaction(transaction) {
                 model.selectedIndex = index
             }
         }

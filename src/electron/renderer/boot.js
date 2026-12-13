@@ -60,49 +60,40 @@ function observeLiquidGlassSidebar(installGlassToolbar) {
       .every(dialog => dialog.matches('#rangePopover[data-native-pending]') ||
         dialog.closest('[hidden], .hidden, [aria-hidden="true"]'));
   }
-  bridge.onWindowRefresh(() => {
-    if (controlsAvailable() && !refresh.disabled) refresh.click();
-  });
   const reportToolbar = installGlassToolbar(bridge, () => !opaque.matches && controlsAvailable());
 
   let lastLayout;
   let revision = 0;
 
   function reportLayout() {
-    const liquid = body.dataset.windowSurface === 'liquid-glass';
+    if (body.dataset.windowSurface !== 'liquid-glass') return;
     let bounds = null;
-    if (liquid && !compact.matches && !opaque.matches) {
+    if (!compact.matches && !opaque.matches) {
       const { x, y, width, height } = sidebar.getBoundingClientRect();
       const radius = Number.parseFloat(getComputedStyle(sidebar).borderTopLeftRadius);
       bounds = { x, y, width, height, radius };
     } else {
       body.removeAttribute('data-native-glass-sidebar');
-      body.removeAttribute('data-native-glass-refresh');
     }
 
     reportToolbar();
-    const enabled = Boolean(bounds) && controlsAvailable() && !refresh.disabled;
-    const layout = JSON.stringify([bounds, enabled, document.documentElement.lang]);
+    const layout = JSON.stringify([bounds, document.documentElement.lang]);
     if (layout === lastLayout) return;
     const request = ++revision;
     lastLayout = layout;
-    if (!liquid) return;
-    bridge.setLiquidGlassSidebar(bounds, enabled).then((attached) => {
+    bridge.setLiquidGlassSidebar(bounds).then((attached) => {
       if (request !== revision) return;
       body.toggleAttribute('data-native-glass-sidebar', Boolean(attached?.sidebar));
-      body.toggleAttribute('data-native-glass-refresh', Boolean(attached?.refresh));
       // Removing the glass sidebar also releases the old native toolbar.
       if (!bounds) reportToolbar(true);
     }).catch(() => {
       if (request !== revision) return;
       body.removeAttribute('data-native-glass-sidebar');
-      body.removeAttribute('data-native-glass-refresh');
     });
   }
 
   const observer = new MutationObserver(reportLayout);
   observer.observe(body, { childList: true });
-  observer.observe(refresh, { attributes: true, attributeFilter: ['disabled', 'aria-busy'] });
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
   for (const id of ['rangePopover', 'settingsDrawer', 'app']) {
     observer.observe(document.getElementById(id), { attributes: true, attributeFilter: ['aria-hidden', 'inert', 'data-native-pending'] });
@@ -181,9 +172,12 @@ if (design === 'macos') {
   installMacSidebarFooter();
   installMacPanels(bridge);
   installMacPopups(bridge);
-  const reportGlassLayout = observeLiquidGlassSidebar(installGlassToolbar);
-  reportGlassLayout();
-  bridge.onSettingsPush?.(reportGlassLayout);
+  // Keep Frosted Glass (Vibrancy) strictly isolated from Liquid Glass native chrome.
+  if (surface === 'liquid-glass') {
+    const reportGlassLayout = observeLiquidGlassSidebar(installGlassToolbar);
+    reportGlassLayout();
+    bridge.onSettingsPush?.(reportGlassLayout);
+  }
   installMacMotion();
 }
 

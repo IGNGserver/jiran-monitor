@@ -41,6 +41,10 @@ function createMockObjcHarness(options = {}) {
   const OBSERVER_INSTANCE = 0x9008n;
 
   const REFRESH_BUTTON = 0x9101n;
+  const POPUP_CLASS = 0x9150n;
+  const POPUP_BUTTON = 0x9151n;
+  const MENU_CLASS = 0x9152n;
+  const MENU_INSTANCE = 0x9153n;
   const SWITCH_CLASS = 0x9301n;
   const SWITCH = 0x9302n;
   const SEGMENTS_CLASS = 0x9201n;
@@ -117,6 +121,8 @@ function createMockObjcHarness(options = {}) {
             if (name === 'NSView') return NSVIEW_CLASS;
             if (name === 'NSVisualEffectView') return VEV_CLASS;
             if (name === 'NSImage' || name === 'NSButton') return 0x9110n;
+            if (name === 'NSPopUpButton') return POPUP_CLASS;
+            if (name === 'NSMenu') return MENU_CLASS;
             if (name === 'NSSwitch') return SWITCH_CLASS;
             if (name === 'NSSegmentedControl') return SEGMENTS_CLASS;
             if (name === 'JiranGlassTabs') return swiftGlassTabs ? SWIFT_TABS_CLASS : 0n;
@@ -168,6 +174,11 @@ function createMockObjcHarness(options = {}) {
             if (isStructReturn && name === 'bounds' && recv === REFRESH_BUTTON) return refreshBounds;
             if (name === 'imageWithSystemSymbolName:accessibilityDescription:') return 0x9120n;
             if (name === 'buttonWithImage:target:action:') return REFRESH_BUTTON;
+            if (name === 'alloc' && recv === MENU_CLASS) return MENU_INSTANCE;
+            if (name === 'init' && recv === MENU_INSTANCE) return MENU_INSTANCE;
+            if (name === 'popUpButtonWithMenu:target:action:') return POPUP_BUTTON;
+            if (name === 'cell' && recv === POPUP_BUTTON) return 0x9154n;
+            if (name === 'indexOfSelectedItem' && recv === POPUP_BUTTON) return 0;
             if (name === 'alloc' && recv === SWITCH_CLASS) return SWITCH;
             if (name === 'initWithFrame:' && recv === SWITCH) return SWITCH;
             if (name === 'alloc' && recv === SEGMENTS_CLASS) return SEGMENTS;
@@ -269,6 +280,7 @@ function createMockObjcHarness(options = {}) {
                 'setInteractive:',
                 'setEffectIsInteractive:',
                 'jiranApplyContinuousCorners',
+                'jiranSetAlignmentFrame:',
                 'jiranFadeIn:',
                 'setCornerRadius:',
                 'setMasksToBounds:',
@@ -331,6 +343,8 @@ function createMockObjcHarness(options = {}) {
       CONTENT_VIEW,
       GLASS_VIEW,
       PERIOD_GLASS,
+      REFRESH_BUTTON,
+      POPUP_BUTTON,
       SWITCH, SEGMENTS, SWIFT_TABS,
       BACKING_VIEW,
       BACKING_LAYER,
@@ -741,30 +755,53 @@ test('restoring a window does not touch a sidebar removed while minimized', () =
   assert.equal(harness.getBackingStats().superview, 0n);
 });
 
-test('the titlebar refresh action is reused on resize and detached with its sidebar', () => {
+test('the unified glass toolbar refresh and popup controls use aligned frames and capsule/circle bezels', () => {
   const harness = createMockObjcHarness({ enableMinimizeBridge: true });
   const api = createMacosGlassApi(harness.koffi);
-  const { NATIVE_VIEW } = harness.constants;
+  const { NATIVE_VIEW, REFRESH_BUTTON, POPUP_BUTTON } = harness.constants;
   let clicks = 0;
-  const options = { label: '刷新', enabled: true, onRefresh: () => { clicks++; } };
-  assert.equal(api.syncRefreshAccessory(NATIVE_VIEW, options), false);
   api.apply(NATIVE_VIEW, 'liquid-glass', { sidebar: SIDEBAR });
-  assert.equal(api.syncRefreshAccessory(NATIVE_VIEW, options), true);
+
+  const refreshLayout = { x: 1060, y: 10, width: 32, height: 32, label: '刷新', disabled: false, interactive: true };
+  assert.equal(api.syncToolbarControl(NATIVE_VIEW, 'refresh', refreshLayout, 1, () => { clicks += 1; }), true);
   harness.pressRefresh();
   assert.equal(clicks, 1);
-  api.syncRefreshAccessory(NATIVE_VIEW, { ...options, enabled: false });
+
   const calls = (selector) => harness.calls.filter(([name]) => name === selector);
-  assert.equal(calls('addTitlebarAccessoryViewController:').length, 1);
-  assert.equal(calls('setBezelStyle:')[0][2], 16);
-  assert.equal(calls('setEnabled:').at(-1)[2], false);
-  api.syncRefreshAccessory(NATIVE_VIEW, { ...options, label: 'Refresh' });
+  assert.deepEqual(calls('setBezelStyle:').find(([, recv]) => recv === REFRESH_BUTTON), ['setBezelStyle:', REFRESH_BUTTON, 16]);
+  assert.deepEqual(calls('setBorderShape:').find(([, recv]) => recv === REFRESH_BUTTON), ['setBorderShape:', REFRESH_BUTTON, 3]);
+  assert.deepEqual(calls('setControlSize:').find(([, recv]) => recv === REFRESH_BUTTON), ['setControlSize:', REFRESH_BUTTON, 3]);
+  assert.ok(calls('jiranSetAlignmentFrame:').some(([, recv]) => recv === REFRESH_BUTTON));
+
+  // Disabling updates in place without rebuilding the button.
+  assert.equal(api.syncToolbarControl(NATIVE_VIEW, 'refresh', { ...refreshLayout, disabled: true }, 1, () => { clicks += 1; }), true);
+  assert.equal(calls('buttonWithImage:target:action:').length, 1);
+  assert.deepEqual(calls('setEnabled:').at(-1), ['setEnabled:', REFRESH_BUTTON, false]);
+
+  // Device popup picker adopts Liquid Glass capsule bezel + aligned frame.
+  const deviceLayout = {
+    x: 620, y: 10, width: 160, height: 32, label: '设备', selected: 'scope:all',
+    items: [{ value: 'scope:all', title: '全部设备' }, { value: 'mac-1', title: 'Studio' }]
+  };
+  assert.equal(api.syncToolbarControl(NATIVE_VIEW, 'device', deviceLayout, 1, () => {}), true);
+  assert.deepEqual(calls('setBezelStyle:').find(([, recv]) => recv === POPUP_BUTTON), ['setBezelStyle:', POPUP_BUTTON, 16]);
+  assert.deepEqual(calls('setBorderShape:').find(([, recv]) => recv === POPUP_BUTTON), ['setBorderShape:', POPUP_BUTTON, 1]);
+  assert.deepEqual(calls('setControlSize:').find(([, recv]) => recv === POPUP_BUTTON), ['setControlSize:', POPUP_BUTTON, 3]);
+  assert.ok(calls('jiranSetAlignmentFrame:').some(([, recv]) => recv === POPUP_BUTTON));
+
   api.clear(NATIVE_VIEW);
-  assert.equal(calls('removeFromParentViewController').length, 2);
   harness.pressRefresh();
   assert.equal(clicks, 1);
 });
 
-test('macOS 26 uses SwiftUI JiranGlassTabs directly without double-wrapping NSGlassEffectView', () => {
+test('macOS 26 uses official SwiftUI segmented Picker inside JiranGlassTabs without custom capsule fills', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const swift = fs.readFileSync(path.join(__dirname, '../../native/macos/JiranGlassTabs.swift'), 'utf8');
+  assert.match(swift, /GlassEffectContainer/);
+  assert.match(swift, /\.pickerStyle\(\.segmented\)/);
+  assert.doesNotMatch(swift, /Capsule\(\)\s*\.fill/, 'must delegate segment selection rendering to SwiftUI rather than drawing a custom pill');
+
   const harness = createMockObjcHarness({ enableMinimizeBridge: true, nativeTabRole: false, swiftGlassTabs: true });
   const api = createMacosGlassApi(harness.koffi);
   const { NATIVE_VIEW, CONTENT_VIEW, GLASS_VIEW, SWIFT_TABS } = harness.constants;
@@ -773,7 +810,7 @@ test('macOS 26 uses SwiftUI JiranGlassTabs directly without double-wrapping NSGl
 
   const chosen = [];
   const layout = {
-    x: 260, y: 84, width: 280, height: 30, label: 'Usage', selected: 'tools', interactive: true,
+    x: 260, y: 84, width: 280, height: 32, label: 'Usage', selected: 'tools', interactive: true,
     items: [{ value: 'tools', title: 'Tools' }, { value: 'models', title: 'Models' }]
   };
   assert.equal(api.syncToolbarControl(NATIVE_VIEW, 'usage', layout, 1, v => chosen.push(v)), true);
@@ -782,7 +819,7 @@ test('macOS 26 uses SwiftUI JiranGlassTabs directly without double-wrapping NSGl
   assert.ok(harness.calls.some(([name, recv, view]) => name === 'addSubview:positioned:relativeTo:' && recv === CONTENT_VIEW && view === SWIFT_TABS));
   assert.ok(harness.calls.some(([name, recv, duration]) => name === 'jiranFadeIn:' && recv === SWIFT_TABS && duration === 0.16));
   assert.deepEqual(harness.swiftPayloads, [{
-    titles: ['Tools', 'Models'], selected: 0, label: 'Usage', interactive: true, fontSize: 13
+    titles: ['Tools', 'Models'], selected: 0, label: 'Usage', interactive: true, fontSize: 13, height: 32
   }]);
 
   harness.selectSwiftSegment(1);
