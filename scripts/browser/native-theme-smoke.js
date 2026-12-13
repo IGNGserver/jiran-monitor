@@ -120,6 +120,10 @@ async function checkGlassRenderer() {
     const dir = process.env.JIRAN_GLASS_SCREENSHOTS;
     if (!dir) return;
     fs.mkdirSync(dir, { recursive: true });
+    await read(`(async () => {
+      await document.fonts.ready;
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    })()`);
     await delay(240);
     const image = await win.webContents.capturePage();
     assert.ok(!image.isEmpty());
@@ -127,8 +131,8 @@ async function checkGlassRenderer() {
   }
   try {
     await win.loadFile(path.resolve(__dirname, '../../src/electron/renderer/index.html'));
-    // Under Xvfb a hidden window can keep the first compositor frame in capturePage.
-    if (process.platform === 'linux' && process.env.JIRAN_GLASS_SCREENSHOTS) win.showInactive();
+    // A hidden window can keep the first compositor frame even after the DOM is ready.
+    if (process.env.JIRAN_GLASS_SCREENSHOTS) win.showInactive();
     win.setContentSize(1180, 780);
     await waitFor(win, "innerWidth > 860 && !!document.querySelector('.overview-workspace [data-jump-tool]')");
     assert.equal(await read("getComputedStyle(document.querySelector('.nav-btn.active'), '::before').backgroundColor"), 'rgb(0, 102, 204)');

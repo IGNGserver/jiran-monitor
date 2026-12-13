@@ -55,6 +55,37 @@ function sharedStyles() {
   });
 }
 
+async function exerciseRangeSwitch(page) {
+  // Leave the transport pending even after cancellation to reproduce a late reply.
+  await page.evaluate(() => {
+    const host = window.nativeFixture;
+    const request = window.tokenMonitor.request;
+    host.pending = [];
+    window.tokenMonitor.request = (url, ...args) => url.startsWith('/api/usage/range')
+      ? new Promise(resolve => host.pending.push(resolve))
+      : request(url, ...args);
+  });
+  const click = period => page.locator('label[for="choice-period-' + period + '"]').click();
+  async function reply(payload) {
+    await page.waitForFunction(() => window.nativeFixture.pending.length > 0);
+    await page.evaluate(result => window.nativeFixture.pending.shift()(result), payload);
+  }
+  const metrics = page.locator('.usage-metric-strip');
+  await click('week');
+  await page.waitForSelector('.range-status');
+  await click('month');
+  await reply({ ok: true, data: { totalTokens: 123456 } });
+  await page.evaluate(() => new Promise(resolve => window.requestAnimationFrame(resolve)));
+  assert.match(await metrics.innerText(), /120,000/);
+  await click('yesterday');
+  await reply({ ok: false, error: 'offline' });
+  await page.locator('[data-retry-range]').click();
+  await reply({ ok: true, data: { totalTokens: 123456 } });
+  assert.match(await metrics.innerText(), /123,456/);
+  assert.equal(await page.evaluate(() => window.nativeFixture.header.isConnected), true);
+  await click('today');
+}
+
 async function exerciseGlassLayouts(browser, desktop, stats, errors) {
   for (const [i, language] of ['en', 'zh-CN', 'zh-TW', 'ja', 'ko'].entries()) {
     const theme = i % 2 ? 'dark' : 'light';
@@ -115,6 +146,11 @@ async function exerciseGlassLayouts(browser, desktop, stats, errors) {
         await page.waitForTimeout(220);
         await page.screenshot({ path: path.join(process.env.APPEARANCE_SCREENSHOTS, 'usage-' + language + '.png') });
       }
+    }
+    if (language === 'en') {
+      await page.setViewportSize({ width: 1180, height: 780 });
+      await page.waitForSelector('.mac-workspace');
+      await exerciseRangeSwitch(page);
     }
     await page.close();
     console.log('PASS Liquid Glass layout', language);
