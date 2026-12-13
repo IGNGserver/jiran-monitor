@@ -797,9 +797,43 @@ function setStreamStatus(status, meta = {}) {
   renderDesktopSyncStatus();
 }
 
-function applyTheme() {
+let themeMutationSeq = 0;
+let pendingThemeSeq = 0;
+let pendingThemePref = null;
+let authoritativeResolvedTheme = null;
+let pendingSystemThemeReconcile = false;
+
+function normalizeResolvedTheme(value) {
+  return value === 'dark' || value === 'light' ? value : null;
+}
+
+function effectiveThemeForPref(pref = state.prefs.theme || 'system', resolvedOverride = null) {
+  if (pref === 'dark' || pref === 'light') return pref;
+  const override = normalizeResolvedTheme(resolvedOverride);
+  if (override) return override;
+  if (isCapable('desktopSettings') && authoritativeResolvedTheme) {
+    return authoritativeResolvedTheme;
+  }
+  return resolveEffectiveTheme('system');
+}
+
+function isAnyThemeTransitioning() {
+  const desktop = getTransport().desktop;
+  return isThemeTransitioning() || Boolean(desktop?.isThemeTransitioning?.());
+}
+
+async function runHostThemeTransition(options) {
+  const desktop = getTransport().desktop;
+  if (typeof desktop?.runThemeTransition === 'function') {
+    const handled = await desktop.runThemeTransition(options);
+    if (handled !== null && handled !== undefined) return handled;
+  }
+  return runThemeTransition(options);
+}
+
+function applyTheme({ resolvedTheme = null } = {}) {
   const pref = state.prefs.theme || 'system';
-  const theme = resolveEffectiveTheme(pref);
+  const theme = effectiveThemeForPref(pref, resolvedTheme);
   document.documentElement.dataset.theme = theme;
   const motionPreference = isCapable('desktopSettings')
     ? state.desktopSettings?.reduceMotion
@@ -810,24 +844,44 @@ function applyTheme() {
   if (meta) meta.setAttribute('content', theme === 'dark' ? '#292929' : '#f5f5f5');
 }
 
+function reconcileThemeAfterTransition() {
+  const pref = state.prefs.theme || 'system';
+  const expected = effectiveThemeForPref(pref);
+  const current = document.documentElement.dataset.theme || null;
+  if (pendingSystemThemeReconcile || current !== expected) {
+    pendingSystemThemeReconcile = false;
+    withFrozenThemeTransitions(() => applyTheme());
+  }
+  renderDeferred();
+  if (isCapable('desktopSettings')) syncDesktopSettingsControls();
+}
+
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-  if ((state.prefs.theme || 'system') !== 'system' || isThemeTransitioning()) return;
-  void runThemeTransition({
-    targetTheme: resolveEffectiveTheme('system'),
-    apply: () => applyTheme(),
-    onFinish: () => renderDeferred()
+  if ((state.prefs.theme || 'system') !== 'system') return;
+  const mediaTheme = resolveEffectiveTheme('system');
+  if (isCapable('desktopSettings')) authoritativeResolvedTheme = mediaTheme;
+  if (isAnyThemeTransitioning()) {
+    pendingSystemThemeReconcile = true;
+    return;
+  }
+  void runHostThemeTransition({
+    targetTheme: mediaTheme,
+    apply: () => applyTheme({ resolvedTheme: mediaTheme }),
+    onFinish: reconcileThemeAfterTransition
   });
 });
 
-function applyLocale() {
+function applyLocale({ render: shouldRender = true } = {}) {
   state.locale = resolveLocale(state.prefs.language);
   document.documentElement.lang = state.locale;
   applyI18n(document, state.locale);
   // The window/plateau title is the app name: zh shows 计然, other locales the
   // romanized brand — same brand.name surface as the sidebar and PWA banner.
   document.title = tr('brand.name');
-  renderChrome();
-  render();
+  if (shouldRender) {
+    renderChrome();
+    render();
+  }
 }
 
 /**
@@ -839,6 +893,11 @@ function applyLocale() {
  */
 function adoptDesktopPrefs(settings) {
   if (!settings) return;
+  const skipStaleTheme = pendingThemeSeq > 0 && pendingThemePref && settings.theme !== pendingThemePref;
+  const incomingResolved = normalizeResolvedTheme(settings.resolvedTheme);
+  if (!skipStaleTheme && incomingResolved) {
+    authoritativeResolvedTheme = incomingResolved;
+  }
   const before = {
     language: state.prefs.language || 'auto',
     theme: state.prefs.theme || 'system',
@@ -846,22 +905,33 @@ function adoptDesktopPrefs(settings) {
   };
   let changed = false;
   for (const key of ['language', 'theme', 'currency']) {
+    if (key === 'theme' && skipStaleTheme) continue;
     if (settings[key] === undefined || state.prefs[key] === settings[key]) continue;
     state.prefs[key] = settings[key];
     changed = true;
   }
-  if (!changed) return;
+  const resolvedDrifted = !skipStaleTheme
+    && (state.prefs.theme || 'system') === 'system'
+    && Boolean(incomingResolved)
+    && incomingResolved !== (document.documentElement.dataset.theme || null);
+  if (!changed && !resolvedDrifted) return;
   const localeChanged = before.language !== (state.prefs.language || 'auto')
     || before.currency !== (state.prefs.currency || 'USD');
-  const themeChanged = before.theme !== (state.prefs.theme || 'system');
-  if (themeChanged && !isThemeTransitioning()) {
-    void runThemeTransition({
-      targetTheme: resolveEffectiveTheme(state.prefs.theme || 'system'),
+  const themeChanged = before.theme !== (state.prefs.theme || 'system') || resolvedDrifted;
+  if (themeChanged) {
+    if (isAnyThemeTransitioning()) {
+      pendingSystemThemeReconcile = true;
+      if (localeChanged) applyLocale();
+      return;
+    }
+    const targetTheme = effectiveThemeForPref(state.prefs.theme || 'system', incomingResolved);
+    void runHostThemeTransition({
+      targetTheme,
       apply: () => {
-        applyTheme();
+        applyTheme({ resolvedTheme: incomingResolved });
         if (localeChanged) applyLocale();
       },
-      onFinish: () => renderDeferred()
+      onFinish: reconcileThemeAfterTransition
     });
     return;
   }
@@ -2291,10 +2361,15 @@ function signalContentReady() {
   desktop?.signalContentReady?.();
 }
 
+function isSurfaceTransitionEntering() {
+  return document.documentElement?.dataset?.surfaceTransition === 'entering';
+}
+
 function render({ quiet = false } = {}) {
   // Continue accepting snapshots while hidden, but rebuild the DOM only once
-  // with the latest state when the user returns to the window/tab.
-  if (document.hidden && !state.presentation?.backgroundController) {
+  // with the latest state when the user returns to the window/tab. An entering
+  // replacement window must still render before it signals `window:contentReady`.
+  if (document.hidden && !state.presentation?.backgroundController && !isSurfaceTransitionEntering()) {
     queueDeferredRender();
     return;
   }
@@ -4907,6 +4982,8 @@ async function loadDesktopSettings() {
       desktop.getAppUpdateState ? desktop.getAppUpdateState() : Promise.resolve(null)
     ]);
     state.desktopSettings = settings || {};
+    const initialResolved = normalizeResolvedTheme(state.desktopSettings.resolvedTheme);
+    if (initialResolved) authoritativeResolvedTheme = initialResolved;
     state.desktopInfo = info || {};
     state.desktopAppUpdate = appUpdateState || null;
     state.desktopSyncHealth = syncHealth || null;
@@ -4992,11 +5069,19 @@ async function saveDesktopSettings(patch, form = null) {
   if (!desktop) return false;
   const previousSettings = state.desktopSettings || {};
   const previousHubMode = previousSettings.hubMode === 'client' ? 'client' : 'local';
-  const previousSurface = previousSettings.windowSurface || 'regular';
-  const previousThemePref = state.prefs.theme || previousSettings.theme || 'system';
+  const previousSurface = previousSettings.effectiveWindowSurface || previousSettings.windowSurface || 'regular';
+  const previousThemePref = (pendingThemeSeq > 0 && pendingThemePref)
+    || state.prefs.theme
+    || previousSettings.theme
+    || 'system';
   const surfaceChanging = patch?.windowSurface !== undefined && patch.windowSurface !== previousSurface;
   const themeChanging = !surfaceChanging && patch?.theme !== undefined && patch.theme !== previousThemePref;
   let themeOptimisticallyApplied = false;
+  const myThemeSeq = themeChanging ? ++themeMutationSeq : 0;
+  if (themeChanging) {
+    pendingThemeSeq = myThemeSeq;
+    pendingThemePref = String(patch.theme || 'system');
+  }
   try {
     let next;
     if (surfaceChanging) {
@@ -5014,30 +5099,64 @@ async function saveDesktopSettings(patch, form = null) {
       const isSystemTarget = nextThemePref === 'system';
       const targetTheme = isSystemTarget ? null : resolveEffectiveTheme(nextThemePref);
       let updatePromise;
-      await runThemeTransition({
+      const transitionResult = await runHostThemeTransition({
         targetTheme,
         force: isSystemTarget,
         apply: () => {
+          if (myThemeSeq !== themeMutationSeq) return;
           state.prefs.theme = nextThemePref;
           themeOptimisticallyApplied = true;
           if (!isSystemTarget) applyTheme();
         },
         commit: () => {
+          if (myThemeSeq !== themeMutationSeq) return undefined;
           updatePromise = desktop.updateSettings(patch);
           return updatePromise;
         },
-        afterCommit: isSystemTarget ? () => applyTheme() : undefined,
-        onFinish: () => renderDeferred()
+        afterCommit: (committed) => {
+          if (myThemeSeq !== themeMutationSeq) return;
+          const resolved = normalizeResolvedTheme(committed?.resolvedTheme);
+          if (resolved) authoritativeResolvedTheme = resolved;
+          if (isSystemTarget || resolved) {
+            applyTheme({ resolvedTheme: resolved });
+          }
+        },
+        onFinish: () => {
+          if (myThemeSeq === themeMutationSeq) {
+            pendingThemeSeq = 0;
+            pendingThemePref = null;
+          }
+          reconcileThemeAfterTransition();
+        }
       });
+      if (transitionResult?.superseded || myThemeSeq !== themeMutationSeq) {
+        return true;
+      }
       next = await (updatePromise || desktop.updateSettings(patch));
+      if (myThemeSeq !== themeMutationSeq) {
+        return true;
+      }
+      const nextResolved = normalizeResolvedTheme(next?.resolvedTheme);
+      if (nextResolved) authoritativeResolvedTheme = nextResolved;
+      if (next && !isAnyThemeTransitioning()) {
+        pendingThemeSeq = 0;
+        pendingThemePref = null;
+      }
     } else {
       next = await desktop.updateSettings(patch);
     }
-    if (next) state.desktopSettings = next;
+    if (next) {
+      state.desktopSettings = pendingThemeSeq > 0 && pendingThemePref && next.theme !== pendingThemePref
+        ? { ...next, theme: pendingThemePref }
+        : next;
+    }
     state.desktopConnectionError = null;
     clearDesktopSettingDraft(form);
     syncFluentMotion(state.desktopSettings?.reduceMotion || 'system');
     adoptDesktopPrefs(next);
+    if (themeChanging && myThemeSeq === themeMutationSeq && !isAnyThemeTransitioning()) {
+      reconcileThemeAfterTransition();
+    }
     const nextHubMode = state.desktopSettings?.hubMode === 'client' ? 'client' : 'local';
     if (nextHubMode !== previousHubMode) {
       render({ quiet: true });
@@ -5049,7 +5168,11 @@ async function saveDesktopSettings(patch, form = null) {
     return true;
   } catch (error) {
     if (surfaceChanging) desktop.cancelSurfaceTransition?.();
-    if (themeOptimisticallyApplied) {
+    if (themeChanging && myThemeSeq === themeMutationSeq) {
+      pendingThemeSeq = 0;
+      pendingThemePref = null;
+    }
+    if (themeOptimisticallyApplied && myThemeSeq === themeMutationSeq) {
       state.prefs.theme = previousThemePref;
       withFrozenThemeTransitions(() => applyTheme());
     }
@@ -5236,12 +5359,15 @@ async function init() {
   if (isCapable('desktopSettings')) await loadDesktopSettings();
   renderStaticUiIcons();
   applyTheme();
-  applyLocale();
+  applyLocale({ render: false });
   bindEvents();
   if (isCapable('desktopSettings')) {
     const desktop = getTransport().desktop;
     desktop?.onSettingsPush?.((next) => {
-      state.desktopSettings = next || {};
+      const stalePush = pendingThemeSeq > 0 && pendingThemePref && next?.theme !== pendingThemePref;
+      state.desktopSettings = stalePush
+        ? { ...(next || {}), theme: pendingThemePref }
+        : (next || {});
       syncFluentMotion(state.desktopSettings.reduceMotion || 'system');
       adoptDesktopPrefs(next);
       // The main process pushes settings on a folder-picker or a collector tick;

@@ -386,16 +386,55 @@ body[data-window-material] .popover-card {
   --surface-curtain-bg: #f5f5f5;
   --surface-curtain-ring: rgba(0, 0, 0, 0.14);
   --surface-curtain-ring-accent: var(--accent);
+  --theme-veil-bg: #f5f5f7;
 }
 html[data-theme="dark"] {
   --surface-curtain-bg: #1a1a1a;
   --surface-curtain-ring: rgba(255, 255, 255, 0.16);
+  --theme-veil-bg: #1c1c1e;
 }
 @media (prefers-color-scheme: dark) {
   html:not([data-theme]) {
     --surface-curtain-bg: #1a1a1a;
     --surface-curtain-ring: rgba(255, 255, 255, 0.16);
+    --theme-veil-bg: #1c1c1e;
   }
+}
+
+/* Coordinated soft veil for light/dark switches on layered native surfaces
+   (e.g. macOS Liquid Glass where AppKit views sit both below and above Chromium). */
+.theme-transition-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 9998;
+  background: var(--theme-veil-bg);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+html[data-theme-veil="hiding"] .theme-transition-veil {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: all;
+  transition: opacity 85ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+html[data-theme-veil="switching"] .theme-transition-veil {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: all;
+  transition: background-color 70ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+html[data-theme-veil="revealing"] .theme-transition-veil {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 135ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 135ms linear;
 }
 
 .surface-transition-curtain {
@@ -416,6 +455,8 @@ html[data-theme="dark"] {
   flex-direction: column;
   align-items: center;
   gap: 14px;
+  transform: scale(0.96);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .surface-transition-mark {
@@ -436,25 +477,28 @@ html[data-theme="dark"] {
   to { transform: rotate(360deg); }
 }
 
+/* Keep `.app` completely un-transformed across leave/enter/reveal so native
+   geometry probes (`getBoundingClientRect`) always measure true 1:1 coordinates
+   and never snap after reveal. Motion lives on opacity + `.surface-transition-card`. */
 html[data-surface-transition="leaving"] .app {
   opacity: 0;
-  transform: scale(0.985);
   pointer-events: none;
-  transition:
-    opacity 140ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 html[data-surface-transition="leaving"] .surface-transition-curtain {
   opacity: 1;
   visibility: visible;
   pointer-events: all;
-  transition: opacity 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-surface-transition="leaving"] .surface-transition-card {
+  transform: scale(1);
 }
 
 html[data-surface-transition="entering"] .app {
   opacity: 0;
-  transform: translateY(8px) scale(0.992);
   pointer-events: none;
   transition: none;
 }
@@ -466,12 +510,14 @@ html[data-surface-transition="entering"] .surface-transition-curtain {
   transition: none;
 }
 
+html[data-surface-transition="entering"] .surface-transition-card {
+  transform: scale(1);
+  transition: none;
+}
+
 html[data-surface-transition="revealing"] .app {
   opacity: 1;
-  transform: translateY(0) scale(1);
-  transition:
-    opacity 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 html[data-surface-transition="revealing"] .surface-transition-curtain {
@@ -479,12 +525,19 @@ html[data-surface-transition="revealing"] .surface-transition-curtain {
   visibility: hidden;
   pointer-events: none;
   transition:
-    opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    visibility 220ms linear;
+    opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 200ms linear;
+}
+
+html[data-surface-transition="revealing"] .surface-transition-card {
+  transform: scale(0.97);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 html[data-motion="reduce"][data-surface-transition] .app,
-html[data-motion="reduce"][data-surface-transition] .surface-transition-curtain {
+html[data-motion="reduce"][data-surface-transition] .surface-transition-curtain,
+html[data-motion="reduce"][data-surface-transition] .surface-transition-card,
+html[data-motion="reduce"][data-theme-veil] .theme-transition-veil {
   transform: none;
   transition: none;
 }
@@ -495,7 +548,9 @@ html[data-motion="reduce"] .surface-transition-spinner {
 
 @media (prefers-reduced-motion: reduce) {
   html:not([data-motion="full"])[data-surface-transition] .app,
-  html:not([data-motion="full"])[data-surface-transition] .surface-transition-curtain {
+  html:not([data-motion="full"])[data-surface-transition] .surface-transition-curtain,
+  html:not([data-motion="full"])[data-surface-transition] .surface-transition-card,
+  html:not([data-motion="full"])[data-theme-veil] .theme-transition-veil {
     transform: none;
     transition: none;
   }
@@ -505,6 +560,7 @@ html[data-motion="reduce"] .surface-transition-spinner {
 }
 
 @media (forced-colors: active) {
+  .theme-transition-veil,
   .surface-transition-curtain {
     background: Canvas;
   }

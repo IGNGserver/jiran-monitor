@@ -25,5 +25,6 @@ export function mount({ bridge, own }) {
   installMacMotion();
   const afterRender = () => report(true);
   afterRender.ready = ready;
+  afterRender.syncToolbar = () => report.syncToolbar(true);
   return afterRender;
 }

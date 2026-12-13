@@ -1059,3 +1059,50 @@ test('JiranSidebarBackdrop sync failure falls back cleanly to direct NSGlassEffe
   assert.equal(harness.getGlassSuperview(), harness.constants.CONTENT_VIEW);
   assert.equal(macosGlassBackdropMode(win, { platform: 'darwin', api }), 'regular-fallback');
 });
+
+test('refreshMacosGlass resets appearance and lays out mounted toolbar controls even without a sidebar glass view', () => {
+  // macOS 26 path: SwiftUI JiranGlassTabs + NSPopUpButton without sidebar glass (compact width).
+  const mac26 = createMockObjcHarness({ enableMinimizeBridge: true, nativeTabRole: false, swiftGlassTabs: true });
+  const api26 = createMacosGlassApi(mac26.koffi);
+  const win26 = mac26.makeWindow();
+  assert.equal(api26.syncToolbarControl(mac26.constants.NATIVE_VIEW, 'theme', {
+    x: 400, y: 180, width: 180, height: 28, label: 'Theme',
+    items: [{ value: 'system', title: 'System' }, { value: 'dark', title: 'Dark' }],
+    selected: 'dark'
+  }, 1, () => {}, () => {}), true);
+  assert.equal(api26.syncToolbarControl(mac26.constants.NATIVE_VIEW, 'periods', {
+    x: 200, y: 10, width: 220, height: 32, label: 'Period',
+    items: [{ value: 'today', title: 'Today' }, { value: 'week', title: 'Week' }],
+    selected: 'today', interactive: true
+  }, 1, () => {}, () => {}), true);
+
+  const before26 = mac26.calls.length;
+  assert.equal(refreshMacosGlass(win26, { platform: 'darwin', api: api26 }), true);
+  const calls26 = mac26.calls.slice(before26);
+  for (const recv of [mac26.constants.POPUP_BUTTON, mac26.constants.SWIFT_TABS]) {
+    assert.ok(calls26.some(([m, r, val]) => m === 'setAppearance:' && r === recv && val === 0));
+    assert.ok(calls26.some(([m, r, val]) => m === 'setNeedsLayout:' && r === recv && val === true));
+    assert.ok(calls26.some(([m, r]) => m === 'layoutSubtreeIfNeeded' && r === recv));
+    assert.ok(calls26.some(([m, r, val]) => m === 'setNeedsDisplay:' && r === recv && val === true));
+  }
+
+  // macOS 27 path: glass wrapper (view) + distinct inner NSSegmentedControl (control).
+  const mac27 = createMockObjcHarness({ enableMinimizeBridge: true, nativeTabRole: true });
+  const api27 = createMacosGlassApi(mac27.koffi);
+  const win27 = mac27.makeWindow();
+  assert.equal(applyMacosGlass(win27, 'liquid-glass', { platform: 'darwin', api: api27, sidebar: SIDEBAR }), true);
+  assert.equal(api27.syncToolbarControl(mac27.constants.NATIVE_VIEW, 'periods', {
+    x: 200, y: 10, width: 220, height: 32, label: 'Period',
+    items: [{ value: 'today', title: 'Today' }, { value: 'week', title: 'Week' }],
+    selected: 'today', interactive: true
+  }, 1, () => {}, () => {}), true);
+
+  const before27 = mac27.calls.length;
+  assert.equal(refreshMacosGlass(win27, { platform: 'darwin', api: api27 }), true);
+  const calls27 = mac27.calls.slice(before27);
+  for (const recv of [mac27.constants.PERIOD_GLASS, mac27.constants.SEGMENTS]) {
+    assert.ok(calls27.some(([m, r, val]) => m === 'setAppearance:' && r === recv && val === 0));
+    assert.ok(calls27.some(([m, r]) => m === 'layoutSubtreeIfNeeded' && r === recv));
+    assert.ok(calls27.some(([m, r, val]) => m === 'setNeedsDisplay:' && r === recv && val === true));
+  }
+});

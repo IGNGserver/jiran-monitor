@@ -63,6 +63,23 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
   let lastScrollTop = main.scrollTop;
   let scrolling = false;
   let scrollIdleTimer = 0;
+  // Track the latest dispatched value for async settings popups so rapid
+  // back-and-forth clicks are never dropped against a lagging DOM `field.value`.
+  const pendingPopupValues = new Map();
+  const pendingPopupTimers = new Map();
+  function clearPendingPopup(slot) {
+    pendingPopupValues.delete(slot);
+    const timer = pendingPopupTimers.get(slot);
+    if (timer) {
+      clearTimeout(timer);
+      pendingPopupTimers.delete(slot);
+    }
+  }
+  function rememberPendingPopup(slot, value) {
+    clearPendingPopup(slot);
+    pendingPopupValues.set(slot, value);
+    pendingPopupTimers.set(slot, setTimeout(() => clearPendingPopup(slot), 1800));
+  }
 
   function deviceSlotVisible() {
     if (!device || !periods || periods.classList.contains('hidden')) return false;
@@ -126,13 +143,17 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     } else if (slot === 'device' || Object.hasOwn(popups, slot)) {
       const field = popup(slot);
       if (!field || field.disabled || field.closest('[hidden], .hidden, [inert]:not([data-native-owner])')) return;
-      if (field.value === value || !field.enabledOptions.some(option => (option.value || option.getAttribute('value')) === value)) return;
+      const effectiveCurrent = pendingPopupValues.has(slot) ? pendingPopupValues.get(slot) : field.value;
+      if (effectiveCurrent === value || !field.enabledOptions.some(option => (option.value || option.getAttribute('value')) === value)) return;
       if (slot === 'device' || slot === 'trenddevice') dispatchAction('selectDevice', value);
       else if (slot === 'provider') dispatchAction('selectProvider', value);
       else if (slot === 'modelsort') dispatchAction('setSort', 'models', value);
       else if (slot === 'usagesort') dispatchAction('setSort', field.dataset.usageListSort, value);
       else if (field.dataset.trendsSetting) dispatchAction('setTrend', field.dataset.trendsSetting, value);
-      else dispatchAction('saveSetting', field.getAttribute('name'), value);
+      else {
+        rememberPendingPopup(slot, value);
+        dispatchAction('saveSetting', field.getAttribute('name'), value);
+      }
     } else if (slot === 'calendar') {
       dispatchAction('toggleRange');
     } else if (slot === 'refresh') {
@@ -140,7 +161,9 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     } else if (slot === 'filter') {
       void showFilter();
     }
-    scheduleReport();
+    if (document.documentElement.dataset.surfaceTransition !== 'leaving') {
+      scheduleReport();
+    }
   }));
 
   // The slot owns only the inert attribute it set. Never release a modal
@@ -197,11 +220,18 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
         title: option.textContent.trim()
       }));
       const selectedOption = options.find(option => option.selected || option.hasAttribute('selected'));
-      const selected = field.value
+      const domSelected = field.value
         || selectedOption?.value
         || selectedOption?.getAttribute('value')
         || items[0]?.value
         || '';
+      if (pendingPopupValues.has(slot) && domSelected === pendingPopupValues.get(slot)) {
+        clearPendingPopup(slot);
+      }
+      const pending = pendingPopupValues.get(slot);
+      const selected = pending && items.some(item => item.value === pending)
+        ? pending
+        : domSelected;
       if (!items.length || !selected) return;
       add(slot, field, {
         label: field.getAttribute('aria-label') || field.closest('label')?.querySelector('span')?.textContent.trim(),
@@ -323,6 +353,18 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
   let measured;
   function flushReport(force = false) {
     pendingFrame = 0;
+    // Never re-attach native controls over the retiring window's transition curtain;
+    // release DOM slot hiding so pixel-aligned fallbacks fade out cleanly with `.app`.
+    if (document.documentElement.dataset.surfaceTransition === 'leaving') {
+      for (const slot of slots) {
+        setOwner(slot, null);
+        body.removeAttribute('data-native-glass-' + slot);
+        if (prehideSlots.has(slot)) {
+          body.toggleAttribute('data-native-glass-fallback-' + slot, slotPresent(slot));
+        }
+      }
+      return Promise.resolve();
+    }
     const header = usageBar();
     if (header !== observedHeader) {
       if (observedHeader) sizes.unobserve(observedHeader);
@@ -335,6 +377,11 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     const key = JSON.stringify([innerWidth, innerHeight, next]);
     if (force !== true && key === lastRequest) {
       for (const slot of [...owners.keys()]) setOwner(slot, elements.get(slot));
+      for (const slot of prehideSlots) {
+        if (!next[slot]) {
+          body.toggleAttribute('data-native-glass-fallback-' + slot, slotPresent(slot));
+        }
+      }
       return Promise.resolve();
     }
     lastRequest = key;
@@ -432,6 +479,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
   motion.addEventListener('change', () => scheduleReport());
   own(() => {
     disposed = true;
+    for (const slot of [...pendingPopupTimers.keys()]) clearPendingPopup(slot);
     for (const slot of [...owners.keys()]) setOwner(slot, null);
     clearTimeout(scrollIdleTimer);
     cancelAnimationFrame(pendingFrame);

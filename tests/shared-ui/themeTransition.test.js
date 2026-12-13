@@ -290,6 +290,67 @@ test('withFrozenThemeTransitions freezes during rollback and releases on the nex
   assert.equal(env.root.hasAttribute('data-theme-switching'), false);
 });
 
+test('authoritative commit resolvedTheme invokes afterCommit immediately without stale 1-frame wait', async () => {
+  const env = makeEnv({ theme: 'light', motion: 'reduce' });
+  const controller = createThemeTransitionController({ doc: env.doc, win: env.win });
+  const seen = [];
+
+  const pending = controller.run({
+    targetTheme: null,
+    force: true,
+    apply: () => seen.push('apply'),
+    commit: async () => ({ theme: 'system', resolvedTheme: 'dark' }),
+    afterCommit: (committed) => {
+      seen.push(['afterCommit', committed?.resolvedTheme]);
+      env.root.dataset.theme = committed?.resolvedTheme || 'light';
+    }
+  });
+
+  await new Promise((resolve) => setImmediate(resolve));
+  // Only the cleanup frame is needed because afterCommit already ran immediately.
+  assert.deepEqual(seen, ['apply', ['afterCommit', 'dark']]);
+  assert.equal(env.root.dataset.theme, 'dark');
+  env.flushFrames();
+  await pending;
+  assert.equal(controller.isTransitioning(), false);
+});
+
+test('rapid toggle back to original theme while in-flight supersedes the prior transition cleanly', async () => {
+  const env = makeEnv({ theme: 'light' });
+  const controller = createThemeTransitionController({ doc: env.doc, win: env.win });
+  let resolveFirstCommit;
+  const applied = [];
+
+  const firstRun = controller.run({
+    targetTheme: 'dark',
+    apply: () => { applied.push('dark'); env.root.dataset.theme = 'dark'; },
+    commit: () => new Promise((resolve) => { resolveFirstCommit = resolve; }),
+    afterCommit: () => { applied.push('stale-after-commit'); env.root.dataset.theme = 'dark'; }
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(controller.isTransitioning(), true);
+
+  // Immediately toggle back to 'light' while the first transition is still active.
+  await controller.run({
+    targetTheme: 'light',
+    apply: () => { applied.push('light'); env.root.dataset.theme = 'light'; },
+    commit: async () => ({ theme: 'light', resolvedTheme: 'light' }),
+    afterCommit: (res) => { applied.push(`final:${res?.resolvedTheme}`); env.root.dataset.theme = res?.resolvedTheme; }
+  });
+  assert.equal(env.transitions.length, 2);
+  assert.equal(env.transitions[0].skipped, true);
+
+  // Even when the stale first commit resolves later, its afterCommit must be ignored.
+  resolveFirstCommit({ theme: 'dark', resolvedTheme: 'dark' });
+  await firstRun;
+  env.transitions[1].finish();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(env.root.dataset.theme, 'light');
+  assert.ok(!applied.includes('stale-after-commit'));
+  assert.equal(controller.isTransitioning(), false);
+});
+
 test('shared UI and web shell wire A1 View Transitions and pre-hydration theme bootstrap cleanly', () => {
   const app = fs.readFileSync(path.join(ROOT, 'src', 'shared-ui', 'app.js'), 'utf8');
   const css = fs.readFileSync(path.join(ROOT, 'src', 'shared-ui', 'styles', 'app.css'), 'utf8');
@@ -299,11 +360,18 @@ test('shared UI and web shell wire A1 View Transitions and pre-hydration theme b
   assert.equal(mediaListeners.length, 1, 'prefers-color-scheme change listener must be registered once');
   assert.match(app, /data-theme-transitioning/, 'quiet renders must pause while a theme transition is active');
   assert.match(app, /desktop\?\.awaitThemeReady/, 'contentReady must wait for desktop theme readiness');
+  assert.match(app, /themeMutationSeq/, 'rapid desktop theme writes must be guarded by a monotonic sequence');
+  assert.match(app, /pendingSystemThemeReconcile/, 'matchMedia changes during active transitions must reconcile instead of being dropped');
+  assert.match(app, /reconcileThemeAfterTransition/, 'transitions must reconcile authoritative theme on finish');
+  assert.match(app, /applyLocale\(\{\s*render:\s*false\s*\}\)/, 'init must avoid a redundant pre-chrome render during locale boot');
+  assert.match(app, /isSurfaceTransitionEntering\(\)/, 'hidden entering replacement windows must still render before signaling contentReady');
+  assert.match(app, /previousSettings\.effectiveWindowSurface\s*\|\|\s*previousSettings\.windowSurface/, 'surface change check must read effectiveWindowSurface');
+  assert.match(app, /runHostThemeTransition/, 'desktop host may provide a coordinated theme transition');
 
   assert.match(css, /html:not\(\[data-theme\]\)/, 'dark systems avoid a pre-hydration light flash');
   assert.match(css, /html\[data-theme-switching\]\s*\*[\s\S]*transition:\s*none\s*!important/);
   assert.match(css, /::view-transition-old\(root\)[\s\S]*mix-blend-mode:\s*normal/);
-  assert.match(css, /::view-transition-new\(root\)[\s\S]*220ms[\s\S]*mix-blend-mode:\s*normal/);
+  assert.match(css, /::view-transition-new\(root\)[\s\S]*200ms[\s\S]*mix-blend-mode:\s*normal/);
 
   assert.ok(
     webBoot.indexOf('document.documentElement.dataset.theme') < webBoot.indexOf("await import('/ui/app.js')"),
