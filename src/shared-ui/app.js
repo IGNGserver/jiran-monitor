@@ -130,7 +130,7 @@ const UI_ICON_PATHS = Object.freeze({
 
 function uiIcon(name) {
   const path = UI_ICON_PATHS[name] || UI_ICON_PATHS.status;
-  return `<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${path}</svg>`;
+  return `<svg class="ui-icon" data-icon-name="${escapeHtml(name)}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${path}</svg>`;
 }
 
 // Compare against the HTML this code last wrote, never against `innerHTML`:
@@ -1104,7 +1104,7 @@ function renderChrome() {
   // devices were selected, which is the default.
   const deviceScope = scoped ? `${scopedDeviceCount} ${deviceCountLabel.toLowerCase()}` : '';
   const scopeMeta = [periodLabel, deviceScope, dataAsOf].filter(Boolean).join(' · ');
-  const desc = viewDescription();
+  const desc = String(viewDescription() || '').replace(/[。.]+$/u, '');
   const kicker = viewKicker();
   if (els.desktopScopeMeta) els.desktopScopeMeta.textContent = scopeMeta;
   els.pageMeta.textContent = [scoped ? '' : kicker, desc, scopeMeta].filter(Boolean).join(' · ');
