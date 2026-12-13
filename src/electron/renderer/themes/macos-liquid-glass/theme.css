@@ -38,6 +38,11 @@ body[data-window-surface="liquid-glass"] {
   --mac-selection: light-dark(#ffffff, #545458);
   --mac-sidebar-selected: light-dark(rgb(0 0 0 / 0.085), rgb(255 255 255 / 0.14));
   --mac-sidebar-hover: light-dark(rgb(0 0 0 / 0.045), rgb(255 255 255 / 0.07));
+  /* Brightened system accent for macOS 26/27 sidebar icons (Option A). */
+  --mac-navigation-tint: light-dark(
+    color-mix(in srgb, var(--mac-system-accent) 88%, black),
+    color-mix(in srgb, var(--mac-system-accent) 54%, white)
+  );
   --mac-lift: 0 1px 3px rgb(0 0 0 / 0.09), 0 0 0 0.5px light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.08));
 
   /* --- macOS 26/27 Concentric Geometry & Control Scale --- */
@@ -63,12 +68,13 @@ body[data-window-surface="liquid-glass"] {
     background: var(--bg);
   }
 
-  /* macOS 26 (Tahoe) allocates 20px of horizontal floating gutter so the glass
-     sidebar card itself measures a comfortable 216–240pt inside the track. */
+  /* macOS 26 (Tahoe) allocates 16px (8pt + 8pt) of horizontal floating gutter
+     so the glass sidebar card itself measures a comfortable 212–236pt inside
+     the track, matching Apple Notes / Finder source-list proportions. */
   &[data-macos-gen="26"] {
-    --sidebar-width: clamp(236px, 19vw, 260px);
-    --mac-nav-height: 32px;
-    --mac-nav-radius: 10px;
+    --sidebar-width: clamp(228px, 18.5vw, 252px);
+    --mac-nav-height: 30px;
+    --mac-nav-radius: 9px;
   }
 
   /* macOS 27 (Golden Gate) restores an edge-to-edge glass sidebar. */
@@ -78,11 +84,61 @@ body[data-window-surface="liquid-glass"] {
     --mac-nav-radius: 9px;
   }
 
+  /* Native macOS 26 source-list typography, icon weight, and vertical rhythm:
+     tight 1px intra-group rows (31px pitch), airy 18px inter-group separation,
+     crisp 18px accent icons with compact 6px icon-to-text gap, and soft
+     high-legibility Regular/Medium text. */
+  & .sidebar .nav {
+    gap: 18px;
+    padding: 2px 0;
+  }
+  & .sidebar .nav-group {
+    gap: 1px;
+  }
+  & .sidebar .nav-group-label {
+    padding: 0 8px 4px;
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 600;
+    color: light-dark(rgb(0 0 0 / 0.48), rgb(255 255 255 / 0.48));
+    opacity: 1;
+  }
+  & .sidebar .nav-btn {
+    padding: 0 8px;
+    gap: 6px;
+    font-size: 13.5px;
+    line-height: 18px;
+    font-weight: 400;
+    color: light-dark(rgb(0 0 0 / 0.85), rgb(255 255 255 / 0.88));
+  }
+  & .sidebar .nav-btn .nav-ico {
+    flex: 0 0 18px;
+    width: 18px;
+    height: 18px;
+  }
+  & .sidebar .nav-btn .nav-ico .ui-icon {
+    width: 18px;
+    height: 18px;
+    stroke-width: 1.8;
+  }
+  & .sidebar .nav-btn.active {
+    font-weight: 500;
+    color: light-dark(rgb(0 0 0 / 0.94), rgb(255 255 255 / 0.96));
+  }
+  & .sidebar-foot {
+    padding: 8px 0 0;
+    border-top: 0.5px solid light-dark(rgb(60 60 67 / 0.10), rgb(255 255 255 / 0.10));
+  }
+  & .sidebar-foot .stream-status {
+    padding: 5px 8px;
+  }
+
   /* Clean Finder/Notes-style neutral selection pill (no glass-on-glass rim). */
   & .sidebar .nav-btn.active::before {
     box-shadow: none;
   }
   &[data-window-inactive] {
+    --mac-navigation-tint: var(--muted);
     --mac-sidebar-selected: light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.085));
   }
   &[data-window-inactive] .sidebar .nav-btn.active::before {
@@ -151,6 +207,15 @@ body[data-window-surface="liquid-glass"] {
   }
 }
 
+/* macOS 26 (Tahoe) desktop sidebar omits the redundant brand header so the
+   source list begins right beneath the traffic lights (matching Notes/Finder),
+   while preserving the drawer header at compact widths (<= 860px). */
+@media (width > 860px) {
+  body[data-window-surface="liquid-glass"][data-macos-gen="26"] .app .sidebar .brand {
+    display: none;
+  }
+}
+
 /* Native NSGlassEffectView optical transparency & dual-generation sidebar geometry. */
 @media (width > 860px) and (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
   body[data-window-surface="liquid-glass"][data-native-glass-sidebar] .app {
@@ -163,51 +228,52 @@ body[data-window-surface="liquid-glass"] {
     box-shadow: none;
   }
 
-  /* macOS 26 (Tahoe): concentric 10pt floating inset glass sidebar with 16pt
-     corners (matching 26pt outer window radius). Elevate the floating sidebar
-     above .mac-workspace so its soft right-edge drop shadow spills naturally
-     into the workspace gutter, while the 22px var(--bg) spread (16 + 22 = 38px
-     > 26*sqrt(2) ≈ 36.8px) seals the 10pt margins and all 4 corner cutouts
-     strictly within the empty gutter (10px margin + >=20px --mac-gutter). */
+  /* macOS 26 (Tahoe): concentric 8pt floating inset glass sidebar with 16pt
+     corners (matching 24–26pt outer window radius and Apple Notes' 8pt frame).
+     Elevate the floating sidebar above .mac-workspace so its soft right-edge
+     drop shadow spills naturally into the workspace gutter, while the 20px
+     var(--bg) spread (16 + 20 = 36px > 24*sqrt(2) ≈ 33.9px) seals the 8pt
+     margins and all 4 corner cutouts strictly within the empty gutter
+     (8px margin + >=20px --mac-gutter). */
   body[data-window-surface="liquid-glass"][data-macos-gen="26"] .app .mac-workspace {
     z-index: 1;
   }
 
   body[data-window-surface="liquid-glass"][data-macos-gen="26"] .app .sidebar {
     z-index: 2;
-    margin: 10px;
-    padding: calc(46px + var(--safe-top)) 10px 10px;
+    margin: 8px;
+    padding: calc(44px + var(--safe-top)) 8px 8px;
     border-radius: 16px;
     box-shadow:
       0 3px 16px -2px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.34)),
       0 0.5px 2px light-dark(rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.20)),
       0 0 0 0.5px light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.08)),
-      0 0 0 22px var(--bg);
+      0 0 0 20px var(--bg);
   }
 
-  /* When AppKit's native Sidebar Liquid Glass is attached, let AppKit render
-     the specular edge rim and optical diffusion directly with an achromatic
-     surface — never paint an artificial accent wash or duplicate inner stroke. */
+  /* When AppKit's native Sidebar Liquid Glass (layered over the desktop
+     wallpaper-tinted NSVisualEffectView underlay) is attached, let AppKit
+     render the optical diffusion and specular rim directly without artificial
+     accent washes or duplicate CSS strokes. */
   body[data-window-surface="liquid-glass"][data-macos-gen="26"][data-native-glass-sidebar] .app .sidebar {
     background: transparent;
     box-shadow:
       0 3px 16px -2px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.34)),
       0 0.5px 2px light-dark(rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.20)),
-      0 0 0 22px var(--bg);
+      0 0 0 20px var(--bg);
   }
 
   /* If neither NSSplitViewController (Path A) nor the Sidebar glass variant
      (Path B1) is available, calibrate public NSGlassEffectViewStyleRegular
-     with a strictly achromatic luminous veil so Light Mode floats above
-     #f5f5f7 while still admitting authentic ambient edge light spill. */
+     with a strictly achromatic veil. */
   body[data-window-surface="liquid-glass"][data-macos-gen="26"][data-native-glass-sidebar][data-native-glass-sidebar-mode="regular-fallback"] .app .sidebar {
-    background: light-dark(rgb(255 255 255 / 0.36), rgb(34 34 36 / 0.24));
+    background: light-dark(rgb(255 255 255 / 0.28), rgb(34 34 38 / 0.18));
   }
 
-  /* Extend the sidebar drag strip across the 10pt top floating gutter. */
+  /* Extend the sidebar drag strip across the 8pt top floating gutter. */
   body[data-window-surface="liquid-glass"][data-macos-gen="26"] .app .sidebar::before {
-    inset: -10px -10px auto -10px;
-    height: 48px;
+    inset: -8px -8px auto -8px;
+    height: 46px;
   }
 
   /* macOS 27 (Golden Gate): edge-to-edge glass sidebar with enhanced optical
@@ -310,8 +376,8 @@ body[data-window-surface="liquid-glass"][data-native-glass-insecure] fluent-swit
     }
     body[data-window-surface="liquid-glass"][data-macos-gen="26"] .app .sidebar {
       z-index: 2;
-      margin: 10px;
-      padding: calc(46px + var(--safe-top)) 10px 10px;
+      margin: 8px;
+      padding: calc(44px + var(--safe-top)) 8px 8px;
       border: 1px solid var(--line-strong);
       border-radius: 16px;
       background: light-dark(#f8f8fa, #242426);

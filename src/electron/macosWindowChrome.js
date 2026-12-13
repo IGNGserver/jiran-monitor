@@ -4,10 +4,10 @@ const { MACOS_GLASS_LIQUID, macosLiquidGlassGeneration } = require('./macosGlass
 
 // Classic Fluent desktop shell keeps compact titlebar insets.
 const MACOS_TRAFFIC_LIGHT_POSITION = Object.freeze({ x: 14, y: 12 });
-// macOS 26 (Tahoe) aligns traffic lights concentrically with the 26pt outer
-// window radius, 10pt floating sidebar inset, 16pt sidebar corner (center 26,26),
-// and the 52pt unified toolbar midline.
-const MACOS_26_TRAFFIC_LIGHT_POSITION = Object.freeze({ x: 20, y: 20 });
+// macOS 26 (Tahoe) aligns traffic lights concentrically with the 24–26pt outer
+// window radius, 8pt floating sidebar inset, 16pt sidebar corner (center 24,24),
+// and the 52pt unified toolbar midline (matching Apple Notes / Finder).
+const MACOS_26_TRAFFIC_LIGHT_POSITION = Object.freeze({ x: 18, y: 18 });
 // macOS 27 (Golden Gate) aligns traffic lights to the 52pt unified toolbar
 // inside the edge-to-edge Liquid Glass sidebar.
 const MACOS_27_TRAFFIC_LIGHT_POSITION = Object.freeze({ x: 18, y: 20 });

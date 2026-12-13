@@ -71,6 +71,7 @@ test('macOS traffic light positions differentiate Classic, macOS 26, and macOS 2
   assert.equal(macosNativeOverlaysEnabled({ platform: 'darwin', osRelease: '24.5.0', surface: 'vibrancy' }), false);
   assert.equal(macosNativeOverlaysEnabled({ platform: 'linux', osRelease: '25.0.0', surface: 'liquid-glass' }), false);
 
+  assert.deepEqual(MACOS_26_TRAFFIC_LIGHT_POSITION, { x: 18, y: 18 });
   assert.deepEqual(macosTrafficLightPosition({ platform: 'darwin', surface: 'liquid-glass', osRelease: '25.1.0' }), MACOS_26_TRAFFIC_LIGHT_POSITION);
   assert.deepEqual(macosTrafficLightPosition({ platform: 'darwin', surface: 'liquid-glass', osRelease: '26.0.0' }), MACOS_27_TRAFFIC_LIGHT_POSITION);
   assert.deepEqual(macosTrafficLightPosition({ platform: 'darwin', surface: 'regular', osRelease: '25.1.0' }), MACOS_TRAFFIC_LIGHT_POSITION);
