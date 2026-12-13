@@ -737,6 +737,7 @@ function renderDesktopConnectionError() {
 }
 
 function showToast(message) {
+  state.presentation?.notify?.(message);
   els.toast.textContent = message;
   els.toast.classList.remove('hidden');
   clearTimeout(state.toastTimer);
@@ -1143,6 +1144,7 @@ function renderChrome() {
   const desc = String(viewDescription() || '').replace(/[。.]+$/u, '');
   const kicker = viewKicker();
   if (els.desktopScopeMeta) els.desktopScopeMeta.textContent = scoped ? scopeMeta : '';
+  state.presentation?.chrome?.({ scopeMeta, scoped, range: presetRangesEnabled(), live: els.streamStatusText?.textContent });
   els.pageMeta.textContent = [scoped ? '' : kicker, desc, scopeMeta].filter(Boolean).join(' · ');
   if (els.deviceFilter) {
     const current = state.prefs.deviceFilter || '';
@@ -2266,7 +2268,7 @@ function renderDeferred() {
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && renderPending) render({ quiet: true });
+  if ((!document.hidden || state.presentation?.backgroundController) && renderPending) render({ quiet: true });
 });
 // The replay listeners are installed in `bindEvents()` rather than at module
 // scope: booting the app is a host concern, and a module-scope `for` loop here
@@ -2292,7 +2294,7 @@ function signalContentReady() {
 function render({ quiet = false } = {}) {
   // Continue accepting snapshots while hidden, but rebuild the DOM only once
   // with the latest state when the user returns to the window/tab.
-  if (document.hidden) {
+  if (document.hidden && !state.presentation?.backgroundController) {
     queueDeferredRender();
     return;
   }
@@ -2338,6 +2340,13 @@ function render({ quiet = false } = {}) {
         const renderable = Boolean(previous) || Boolean(spec.deviceId);
         if (!renderable) {
           renderHero();
+          if (state.presentation?.detailStatus) {
+            state.presentation.detailStatus({
+              prefs: state.prefs, activePeriod, viewStats, locale: state.locale, quiet,
+              detailStatus: statsDetails.get(spec)?.error ? 'error' : 'loading'
+            });
+            return;
+          }
           // A background frame keeps whatever is painted. The skeleton and the
           // failure card belong to a user-driven first open only.
           if (!quiet) {
@@ -2351,7 +2360,7 @@ function render({ quiet = false } = {}) {
     // Keep the hero update before the view render: it is useful to show the
     // latest aggregate even when a secondary view has a local rendering bug.
     renderHero();
-    const pageModel = { prefs: state.prefs, activePeriod, viewStats, locale: state.locale };
+    const pageModel = { prefs: state.prefs, activePeriod, viewStats, locale: state.locale, quiet };
     switch (state.prefs.view) {
       case 'usage':
         if (state.prefs.usageTab === 'sessions' && !state.prefs.selectedSessionId) {
@@ -3853,6 +3862,22 @@ async function refreshWorkspace() {
   }
 }
 
+function selectRecord(tab, id) {
+  const isModel = tab === 'models';
+  const field = isModel ? 'selectedModelId' : 'selectedSessionId';
+  const patch = id ? {
+    selectedModelId: isModel ? id : '', selectedSessionId: isModel ? '' : id,
+    usageTab: tab, ...(isModel ? { analysisModel: '' } : {})
+  } : { [field]: '' };
+  Object.assign(state.prefs, patch);
+  savePrefs(patch);
+  if (id) switchView('usage', { tab });
+  else {
+    syncUrlForView('usage', { replace: true });
+    render();
+  }
+}
+
 function selectListRow({ selectDevice, selectTool }) {
   const name = selectTool !== undefined ? 'selectedToolId' : 'selectedDeviceId';
   state.prefs[name] = selectTool ?? selectDevice ?? '';
@@ -4008,6 +4033,41 @@ const workspace = createWorkspaceActions({
 });
 
 bindWorkspaceActions({
+  navigate: switchView,
+  retryDetail() { statsDetails.clear(); render(); },
+  searchUsage(key, value) {
+    if (!['modelQuery', 'projectQuery', 'sessionQuery'].includes(key)) return;
+    state.prefs[key] = String(value).slice(0, 256);
+    savePrefs({ [key]: state.prefs[key] });
+    render();
+  },
+  selectRecord,
+  exportModels: exportCurrentModels,
+  copyModel: name => copyText(name).then(() => showToast(tr('analysis.modelCopied'))).catch(() => showToast(tr('error.generic'))),
+  moreSessions() {
+    const task = ensureSessionAnalytics({ append: Boolean(state.sessionAnalytics.nextCursor), force: true });
+    if (task) void task.then(() => render({ quiet: true }));
+  },
+  isolateSeries(key) {
+    state.trendsIsolatedSeries = state.trendsIsolatedSeries === key ? '' : key;
+    render();
+  },
+  async submitRange(from, to) {
+    openRange(true);
+    els.rangeFrom.value = from;
+    els.rangeTo.value = to;
+    await applyCustomRange();
+    if (!els.rangeError.classList.contains('hidden')) {
+      showToast(els.rangeError.textContent);
+      openRange(false);
+    }
+  },
+  async changeSetting(name, value) {
+    if (desktopSettingControlValue(name) === undefined) return;
+    await saveDesktopSettings({ [name]: value });
+    render({ quiet: true });
+  },
+  desktopAction: (name, value) => runDesktopAction(name, null, value),
   ...workspace, selectListRow, handleRowAction, openComparison, clearComparison, toggleComparison,
   clearFilters, applyFilters, saveFilters, deleteFilters,
   setSort, setTrend, selectProvider, saveSetting,
@@ -4209,24 +4269,9 @@ function bindEvents() {
       return;
     }
     const selectModel = event.target.closest('[data-select-model]');
-    if (selectModel) {
-      state.prefs.selectedModelId = selectModel.dataset.selectModel || '';
-      state.prefs.selectedSessionId = '';
-      state.prefs.analysisModel = '';
-      state.prefs.usageTab = 'models';
-      state.modelCompareDrawerOpen = false;
-      savePrefs({ selectedModelId: state.prefs.selectedModelId, selectedSessionId: '', analysisModel: '', usageTab: 'models' });
-      switchView('usage', { tab: 'models' });
-      return;
-    }
+    if (selectModel) return selectRecord('models', selectModel.dataset.selectModel || '');
     const closeModel = event.target.closest('[data-close-model]');
-    if (closeModel) {
-      state.prefs.selectedModelId = '';
-      savePrefs({ selectedModelId: '' });
-      syncUrlForView('usage', { replace: true });
-      render();
-      return;
-    }
+    if (closeModel) return selectRecord('models', '');
     const compareModel = event.target.closest('[data-compare-model]');
     if (compareModel) return toggleComparison(compareModel.dataset.compareModel, event, compareModel);
     const modelSort = event.target.closest('[data-model-sort]');
@@ -4262,22 +4307,9 @@ function bindEvents() {
       return;
     }
     const selectSession = event.target.closest('[data-select-session]');
-    if (selectSession) {
-      state.prefs.selectedSessionId = selectSession.dataset.selectSession || '';
-      state.prefs.selectedModelId = '';
-      state.prefs.usageTab = 'sessions';
-      savePrefs({ selectedSessionId: state.prefs.selectedSessionId, selectedModelId: '', usageTab: 'sessions' });
-      switchView('usage', { tab: 'sessions' });
-      return;
-    }
+    if (selectSession) return selectRecord('sessions', selectSession.dataset.selectSession || '');
     const closeSession = event.target.closest('[data-close-session]');
-    if (closeSession) {
-      state.prefs.selectedSessionId = '';
-      savePrefs({ selectedSessionId: '' });
-      syncUrlForView('usage', { replace: true });
-      render();
-      return;
-    }
+    if (closeSession) return selectRecord('sessions', '');
     const exportModels = event.target.closest('[data-export-models]');
     if (exportModels) {
       exportCurrentModels();
@@ -5040,7 +5072,7 @@ async function saveDesktopSettings(patch, form = null) {
  * so each one is a named transport capability rather than a browser call the
  * shared UI could attempt on its own.
  */
-async function runDesktopAction(action, element) {
+async function runDesktopAction(action, element, suppliedValue) {
   const desktop = getTransport().desktop;
   if (!desktop) return;
   try {
@@ -5099,7 +5131,7 @@ async function runDesktopAction(action, element) {
         try {
           // This path must use the session bridge, not the generic settings
           // writer: the owner secret is exchanged and never persisted as-is.
-          await saveSecret(String(input?.value || '').trim(), true);
+          await saveSecret(String(suppliedValue ?? input?.value ?? '').trim(), true);
           state.desktopSettings = await desktop.getSettings();
           state.hubSecretDraft = '';
           if (input) input.value = '';

@@ -101,12 +101,6 @@ const {
 } = require('./runtimeConfig');
 const { runManualDeviceRefresh } = require('./deviceRuntimeCoordinator');
 const { applyWindowsChrome } = require('./windowsChrome');
-const {
-  closeWindowsPopup,
-  readWindowsAccentPalette,
-  showWindowsPopup,
-  windowsAnimationsEnabled
-} = require('./windowsNative');
 const { observeWindowsSurface } = require('./windowsBackdrop');
 const { applyMacosNativeWindowButtons } = require('./macosWindowChrome');
 const { windowAppearance } = require('./windowAppearance');
@@ -209,6 +203,8 @@ const MAX_CUSTOM_RANGE_CACHE = 16;
 const SHARED_UI_VIEW_IDS = new Set(['overview', 'usage', 'devices', 'limits', 'trends', 'accounts', 'management', 'settings']);
 
 let mainWindow = null;
+let winUIFailed = false;
+const { workspacePath, startWinUI } = require('./winuiHost');
 let applicationTray = null;
 let refreshApplicationTrayMenu = () => {};
 let settingsPath = null;
@@ -1006,7 +1002,8 @@ function appearance() {
 }
 
 function effectiveWindowSurface(source = settings) {
-  return appearance().resolve(source?.windowSurface);
+  const surface = appearance().resolve(source?.windowSurface);
+  return winUIFailed && surface === 'mica' ? 'regular' : surface;
 }
 
 function nativeBlurEnabled(source = settings) {
@@ -1023,7 +1020,7 @@ function macosNativeOverlaysAllowed(source = settings) {
 
 function windowsTitleBarOverlayOptions(source = settings, { active = true } = {}) {
   const surface = resolveNativeSurface(source);
-  const profile = appearance().profile(source?.windowSurface);
+  const profile = appearance().profile(effectiveWindowSurface(source));
   const tone = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
   const materialColors = profile.caption?.[tone];
   return {
@@ -1050,7 +1047,7 @@ const windowsSurfaceObservers = new WeakMap();
 
 function applyNativeTheme(target = mainWindow, source = settings) {
   const surface = resolveNativeSurface(source);
-  const material = appearance().material(source?.windowSurface);
+  const material = appearance().material(effectiveWindowSurface(source));
   const observer = windowsSurfaceObservers.get(target);
   const opaque = !material.enabled || Boolean(observer?.requiresSolid());
   if (observer) observer.solid = opaque;
@@ -1092,7 +1089,7 @@ function macosMinimizeBackingOptions(win, source = settings) {
 function applyNativeMaterialToWindow(win, source = settings) {
   if (!win || win.isDestroyed?.()) return;
   if (process.platform === 'darwin') {
-    const profile = appearance().profile(source?.windowSurface);
+    const profile = appearance().profile(effectiveWindowSurface(source));
     if (profile.nativeToolbar) {
       // The renderer reports the sidebar once its layout is available; if glass
       // views are already attached, refresh them so light/dark changes repaint cleanly.
@@ -1255,7 +1252,7 @@ function cacheHubSnapshot({ history = null } = {}) {
 }
 
 function isMainWindowHidden() {
-  return !mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible() || mainWindow.isMinimized();
+  return !mainWindow || mainWindow.isDestroyed() || !(mainWindow.winUI?.visible ?? mainWindow.isVisible()) || mainWindow.isMinimized();
 }
 
 // Local-mode stats for one device (or none). The device's own periodWindows
@@ -1772,7 +1769,7 @@ function flushPush() {
   if (!statsPayload && !otherPayload) return;
   const previousHistoryRevision = pendingPushHistoryRevision;
   pendingPushHistoryRevision = null;
-  const windowHidden = !mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible() || mainWindow.isMinimized();
+  const windowHidden = !mainWindow || mainWindow.isDestroyed() || !(mainWindow.winUI?.visible ?? mainWindow.isVisible()) || mainWindow.isMinimized();
   for (let payload of [statsPayload, otherPayload]) {
     if (!payload) continue;
     if (typeof payload.composeStats === 'function') {
@@ -1804,7 +1801,7 @@ function flushPush() {
       // Closing to the tray or minimizing hides the document, so no renderer can
       // use these full snapshots until the window returns. Keep latestStats in the
       // main process and replay it once, instead of cloning it over IPC per tick.
-      if (!mainWindow.isVisible() || mainWindow.isMinimized()) {
+      if (!(mainWindow.winUI?.visible ?? mainWindow.isVisible()) || mainWindow.isMinimized()) {
         statsPushDeferred = true;
       } else {
         if (payload.event === 'stats') statsPushDeferred = false;
@@ -1830,7 +1827,7 @@ function flushPendingPush() {
 
 function replayDeferredStatsPush() {
   if (!statsPushDeferred || !mainWindow || mainWindow.isDestroyed()) return;
-  if (!mainWindow.isVisible() || mainWindow.isMinimized()) return;
+  if (!(mainWindow.winUI?.visible ?? mainWindow.isVisible()) || mainWindow.isMinimized()) return;
   // A tick queued just before reveal may contain a newer snapshot than
   // latestStats. Flushing first also avoids sending the same stats twice.
   flushPendingPush();
@@ -2328,7 +2325,7 @@ function armHiddenWindowIdleTeardown(win = mainWindow) {
   hiddenWindowIdleTimer = setTimeout(() => {
     hiddenWindowIdleTimer = null;
     if (quitRequested || !win || win.isDestroyed?.() || win !== mainWindow) return;
-    if (win.isVisible?.() || settings?.closeToTray === false) return;
+    if (win.winUI?.visible || win.isVisible?.() || settings?.closeToTray === false) return;
     if (!applicationTray || applicationTray.isDestroyed?.()) return;
     if (deriveAppUpdateState().installBusy) {
       armHiddenWindowIdleTeardown(win);
@@ -2351,6 +2348,7 @@ function focusExistingWindow() {
     createWindow(undefined, { waitForContent: true });
     return;
   }
+  if (mainWindow.winUI) return mainWindow.winUI.show();
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus?.();
@@ -3166,6 +3164,7 @@ function isAllowedExternalUrl(value) {
 
 function revealWindow(target = mainWindow, options = {}) {
   if (!target || target.isDestroyed() || target.isVisible()) return;
+  if (target.winUI) return target.winUI.show();
   const inactive = options.inactive === true;
   if (inactive && typeof target.showInactive === 'function') {
     pendingActiveReveal.delete(target);
@@ -3249,19 +3248,18 @@ const attachedLiquidGlassWindows = new WeakSet();
 function systemAppearance(win) {
   let accent;
   try { accent = systemPreferences.getAccentColor(); } catch {}
-  const accentPalette = process.platform === 'win32' ? readWindowsAccentPalette() : undefined;
   return {
     active: pendingActiveReveal.has(win) || win.isFocused(),
     maximized: Boolean(win.isMaximized?.()),
     accent,
-    ...(accentPalette ? { accentPalette } : {}),
     solid: windowsSurfaceObservers.get(win)?.solid
   };
 }
 
 function createWindow(boundsOverride, options = {}) {
   ensureSettingsLoaded();
-  const { surface, enabled: glass, backgroundMaterial } = appearance().material(settings.windowSurface);
+  if (effectiveWindowSurface() === 'mica' && !fs.existsSync(workspacePath(app))) winUIFailed = true;
+  const { surface, enabled: glass, backgroundMaterial } = appearance().material(effectiveWindowSurface());
   const profile = appearance().profile(surface);
   const macosGlass = process.platform === 'darwin' && glass;
   // Only the very first window of a sign-in launch starts hidden: a later rebuild
@@ -3278,6 +3276,7 @@ function createWindow(boundsOverride, options = {}) {
   // On macOS, Liquid Glass mode (`liquid-glass`) must enable window transparency
   // at construction time so Chromium clears transparent WebContents pixels between frames and
   // AppKit lets NSGlassEffectView sample behind the clear NSWindow.
+  const winUI = profile.nativeWorkspace === true;
   const win = new BrowserWindow({
     width: bounds.width,
     height: bounds.height,
@@ -3295,11 +3294,26 @@ function createWindow(boundsOverride, options = {}) {
     ...(backgroundMaterial ? { backgroundMaterial } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
+      ...(winUI ? { backgroundThrottling: false } : {}),
       contextIsolation: true,
       nodeIntegration: false
     }
   });
   mainWindow = win;
+  if (winUI) {
+    win.winUI = startWinUI(win, {
+      executable: workspacePath(app),
+      bounds: screen.dipToScreenRect(win, win.getBounds()),
+      toDips: rect => screen.screenToDipRect(null, rect),
+      fallback() {
+        if (win !== mainWindow || quitRequested) return;
+        winUIFailed = true;
+        console.warn('[window] WinUI unavailable, restoring the shared workspace');
+        win.emit('show'); // release any pending transition from a previous window
+        rebuildWindow();
+      }
+    });
+  }
   if (!startHidden && options.inactive !== true) {
     pendingActiveReveal.add(win);
   }
@@ -3364,15 +3378,6 @@ function createWindow(boundsOverride, options = {}) {
           publishAppearance();
         }));
       }
-      if (profile.nativePopup) {
-        const dismissPopup = () => closeWindowsPopup({ win });
-        win.on('blur', dismissPopup);
-        win.on('hide', dismissPopup);
-        win.on('minimize', dismissPopup);
-        win.on('move', dismissPopup);
-        win.on('resize', dismissPopup);
-        win.once('closed', dismissPopup);
-      }
     }
     if (process.platform === 'darwin' && typeof systemPreferences.subscribeNotification === 'function') {
       const accentSub = systemPreferences.subscribeNotification('AppleColorPreferencesChangedNotification', publishAppearance);
@@ -3430,7 +3435,8 @@ function createWindow(boundsOverride, options = {}) {
     if (settings.closeToTray === false) return;
     if (!applicationTray || applicationTray.isDestroyed?.()) return;
     event.preventDefault();
-    win.hide();
+    if (win.winUI) win.winUI.hide();
+    else win.hide();
   });
   win.webContents.on('before-input-event', handleZoomShortcut);
   const macosGen = macosLiquidGlassGeneration({ platform: process.platform, osRelease: os.release() });
@@ -3448,6 +3454,7 @@ function createWindow(boundsOverride, options = {}) {
       ...initialRendererViewStateQuery(rendererViewState),
       platform: process.platform,
       windowSurface: surface,
+      ...(winUI ? { winUI: '1' } : {}),
       resolvedTheme,
       reduceMotion,
       ...(surfaceTransition ? { surfaceTransition: '1' } : {}),
@@ -3806,7 +3813,7 @@ function rebuildWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   clearHiddenWindowIdleTeardown();
   const bounds = mainWindow.getBounds();
-  const wasFocused = mainWindow.isFocused();
+  const wasFocused = mainWindow.winUI?.visible ?? mainWindow.isFocused();
   const old = mainWindow;
   old.removeAllListeners('close');
   pendingSurfaceTransition ||= { hash: '', scrollTop: 0 };
@@ -3818,7 +3825,7 @@ function rebuildWindow() {
     const finishHandoff = () => {
       clearMacosGlass(old);
       if (!old.isDestroyed()) old.destroy();
-      if (wasFocused && !nextWin.isDestroyed()) nextWin.focus();
+      if (wasFocused && !nextWin.winUI && !nextWin.isDestroyed()) nextWin.focus();
       if (!nextWin.isDestroyed() && !nextWin.webContents.isDestroyed()) {
         try { nextWin.webContents.send('window:surfaceReveal'); } catch (_) {}
       }
@@ -4364,22 +4371,12 @@ app.whenReady().then(() => {
       if (!macosNativeOverlaysAllowed()) return null;
       return showCommandMenu(require('electron').Menu, win, request);
     }
-    const profile = appearance().profile(settings.windowSurface);
-    if (profile.nativePopup) {
-      let accent;
-      try { accent = systemPreferences.getAccentColor(); } catch {}
-      return showWindowsPopup(win, request, {
-        dark: nativeTheme.shouldUseDarkColors,
-        solid: Boolean(windowsSurfaceObservers.get(win)?.solid),
-        reducedMotion: motionPreferenceApi.shouldReduceMotion(
-          settings.reduceMotion,
-          !windowsAnimationsEnabled()
-        ),
-        accent,
-        accentPalette: readWindowsAccentPalette()
-      });
-    }
     return null;
+  });
+  ipcMain.on('winui:frame', (event, frame) => {
+    const win = mainWindow;
+    if (win?.winUI && !win.isDestroyed() && event.sender === win.webContents
+        && event.senderFrame === win.webContents.mainFrame) win.winUI.publish(frame);
   });
   ipcMain.handle('window:glassToolbar', (event, layouts) => {
     const win = mainWindow;

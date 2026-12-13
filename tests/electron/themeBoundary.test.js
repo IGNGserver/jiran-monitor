@@ -33,7 +33,7 @@ test('each registered theme loads only its declared assets and disposes them onc
       loaded.push(file);
       track({ remove: () => removed.push(file) });
     });
-    assert.equal(result.theme, theme);
+    assert.equal(result.theme, theme.nativeWorkspace ? themeFor('win32', 'regular') : theme);
     assert.equal(typeof result.entry.mount, 'function');
     assert.deepEqual(loaded, theme.styles);
     result.dispose();
@@ -46,13 +46,13 @@ test('each registered theme loads only its declared assets and disposes them onc
 test('partial stylesheet failure removes every link before mounting Classic', async t => {
   const warn = t.mock.method(console, 'warn', () => {});
   const removed = [];
-  const result = await prepareTheme('win32', 'mica', (file, track) => {
+  const result = await prepareTheme('darwin', 'liquid-glass', (file, track) => {
     track({ remove: () => removed.push(file) });
     if (file.includes('themes/')) return Promise.reject(new Error('missing asset'));
   });
   assert.equal(warn.mock.callCount(), 1);
   assert.equal(result.theme.id, 'regular');
-  assert.deepEqual(removed, themeFor('win32', 'mica').styles);
+  assert.deepEqual(removed, themeFor('darwin', 'liquid-glass').styles);
 });
 
 test('window teardown reverses installation order and immediately retires late subscriptions', () => {

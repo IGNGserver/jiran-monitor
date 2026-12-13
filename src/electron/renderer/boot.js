@@ -82,7 +82,10 @@ async function awaitThemeReady() {
   await nextAnimationFrame();
 }
 
-configureTransport(createIpcTransport(bridge, {
+const controller = urlParams.get('winUI') === '1' && urlParams.get('platform') === 'win32'
+  && urlParams.get('windowSurface') === 'mica'
+  ? (await import('./platform/winui/controller.js')).createController(bridge) : null;
+configureTransport(createIpcTransport(controller?.transport || bridge, {
   prepareSurfaceTransition,
   cancelSurfaceTransition,
   awaitThemeReady
@@ -117,14 +120,6 @@ function applySystemAppearance(appearance) {
   document.body.toggleAttribute('data-window-maximized', Boolean(appearance.maximized));
   if (/^[0-9a-f]{6}([0-9a-f]{2})?$/i.test(appearance.accent)) {
     document.body.style.setProperty('--system-accent', `#${appearance.accent.slice(0, 6)}`);
-  }
-  const palette = appearance.accentPalette;
-  if (palette && typeof palette === 'object') {
-    for (const key of ['light3', 'light2', 'light1', 'base', 'dark1', 'dark2', 'dark3']) {
-      if (typeof palette[key] === 'string' && /^#[0-9a-f]{6}$/i.test(palette[key])) {
-        document.body.style.setProperty(`--win-accent-palette-${key}`, palette[key]);
-      }
-    }
   }
 }
 
@@ -212,7 +207,9 @@ if (enteringSurfaceTransition) {
 window.addEventListener('pagehide', event => {
   if (!event.persisted) lifetime.dispose();
 });
-const { theme, entry, dispose } = await prepareTheme(platform, surface, loadStyle);
+const { theme, entry, dispose } = controller
+  ? { theme: { design: 'fluent', id: 'mica' }, entry: controller }
+  : await prepareTheme(platform, surface, loadStyle);
 lifetime.own(dispose);
 document.body.dataset.design = theme.design;
 for (const node of [document.body, document.documentElement]) {

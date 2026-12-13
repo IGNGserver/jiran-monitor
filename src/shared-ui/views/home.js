@@ -41,17 +41,21 @@ const uiIcon = (...args) => viewHelper('uiIcon')(...args);
 const segButtons = (...args) => viewHelper('segButtons')(...args);
 const renderCompletenessNotice = (...args) => viewHelper('renderCompletenessNotice')(...args);
 
+export function homeDeviceRows(stats) {
+  const devicePeriod = appState().customPeriod ? 'today' : appState().prefs.period;
+  return deviceRows(stats, devicePeriod).map((row) => {
+    if (!hasAnalysisFilters(appState().prefs) || appState().customPeriod) return row;
+    const scoped = filterPeriodByAnalysis(row.raw?.periods?.[devicePeriod] || {}, appState().prefs);
+    return { ...row, value: Number(scoped.totalTokens || 0), cost: Number(scoped.costUsd || 0) };
+  }).sort((a, b) => b.value - a.value).slice(0, 5);
+}
+
 export function renderHome() {
   const period = activePeriod();
   const stats = viewStats();
   const tools = toolRows(period).slice(0, 5);
   const models = modelRows(period).slice(0, 5);
-  const devicePeriod = appState().customPeriod ? 'today' : appState().prefs.period;
-  const devices = deviceRows(stats, devicePeriod).map((row) => {
-    if (!hasAnalysisFilters(appState().prefs) || appState().customPeriod) return row;
-    const scoped = filterPeriodByAnalysis(row.raw?.periods?.[devicePeriod] || {}, appState().prefs);
-    return { ...row, value: Number(scoped.totalTokens || 0), cost: Number(scoped.costUsd || 0) };
-  }).sort((a, b) => b.value - a.value).slice(0, 5);
+  const devices = homeDeviceRows(stats);
   const allLimits = limitCards(stats, appState().locale);
   const attentionLimits = allLimits.filter((card) => quotaAttentionLevel(card) !== 'none');
   const hasCriticalAttention = attentionLimits.some((card) => quotaAttentionLevel(card) === 'critical');

@@ -13,7 +13,7 @@ const test = require('node:test');
 const { themes } = require('../../src/electron/renderer/registry');
 const readLayer = file => fs.readFileSync(path.join(__dirname, '../../src/electron/renderer', file), 'utf8');
 const macLayers = id => themes.find(t => t.id === id).styles.slice(0, -1).map(readLayer).join('\n');
-const css = ['desktop', 'platform/windows/base', 'themes/windows-mica/theme', 'themes/macos-liquid-glass/theme']
+const css = ['desktop', 'themes/macos-liquid-glass/theme']
   .map(sheet => fs.readFileSync(path.join(__dirname, '../../src/electron/renderer', sheet + '.css'), 'utf8'))
   .join('\n');
 
@@ -29,56 +29,13 @@ function rules(text) {
 test('material modes blur only transient overlays', () => {
   const blurring = rules(css).filter((rule) => /backdrop-filter\s*:(?!\s*none)/.test(rule.body));
   assert.ok(blurring.length > 0, 'the overlay blur is still present');
-  const transientPattern = /(\.(drawer-panel|popover-card|usage-detail-pane|row-action-popover|chart-tip|mica-tooltip|toast|model-compare-bar|inline-prompt|auth-card)|\.analysis-filter-panel:not\(\.hidden\)|\.mica-sync-flyout\[popover\]|#analysis-filter-panel\[popover\]|fluent-listbox\[popover\](:popover-open)?|\.sidebar\.mica-expanded|\.app\.nav-open \.sidebar)$/;
+  const transientPattern = /(\.(drawer-panel|popover-card|usage-detail-pane|row-action-popover|chart-tip|toast|model-compare-bar|inline-prompt|auth-card)|\.analysis-filter-panel:not\(\.hidden\)|#analysis-filter-panel\[popover\]|fluent-listbox\[popover\](:popover-open)?|\.app\.nav-open \.sidebar)$/;
   for (const rule of blurring) {
     const selectors = rule.selector.split(/,(?![^(]*\))/).map((part) => part.trim());
     for (const selector of selectors) {
       assert.match(selector, transientPattern, `persistent surface must not blur: ${selector}`);
     }
   }
-});
-
-test('Mica follows official WinUI 3 two-layer material hierarchy and solid fallback', () => {
-  const surface = 'mica';
-  const mica = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/themes/windows-mica/theme.css'), 'utf8');
-  assert.match(mica, /--win-layer-default:\s*light-dark\(rgba\(255,\s*255,\s*255,\s*0\.50\),\s*rgba\(58,\s*58,\s*58,\s*0\.30\)\)/);
-  assert.match(mica, /--win-card-bg:\s*light-dark\(rgba\(255,\s*255,\s*255,\s*0\.70\),\s*rgba\(255,\s*255,\s*255,\s*0\.0512\)\)/);
-  assert.match(mica, /--win-control-border-top:/);
-  assert.match(mica, /--win-control-border-bottom:/);
-  assert.match(mica, /--win-titlebar-height:\s*32px/);
-  assert.match(mica, /--win-accent-palette-dark1/);
-  assert.match(mica, /--win-accent-palette-light2/);
-  assert.match(mica, /--win-curve-enter:\s*cubic-bezier\(0\.05,\s*0\.95,\s*0\.15,\s*1\)/);
-  assert.match(mica, /--win-curve-exit:\s*cubic-bezier\(0\.7,\s*0,\s*1,\s*0\.5\)/);
-  assert.match(mica, /\.mica-sync-flyout\[popover\]/);
-  assert.match(mica, /#analysis-filter-panel\[popover\]/);
-  assert.match(mica, /tm-tablist fluent-tab\.active::after/);
-  assert.match(mica, /scrollbar-gutter:\s*stable/);
-  assert.doesNotMatch(mica, /scrollbar-width:\s*thin/);
-  assert.doesNotMatch(mica, /font-weight:\s*500\b/, 'Windows Segoe UI Variable / YaHei UI avoid synthetic 500 weight');
-  assert.doesNotMatch(mica, /cubic-bezier\(0,\s*0,\s*0,\s*1\)/, 'Mica uses organic Win11 exponential curves instead of abrupt 0,0,0,1');
-
-  const sidebarRule = rules(mica).find((entry) => entry.selector === `body[data-window-surface="${surface}"] .sidebar`);
-  assert.ok(sidebarRule, 'mica .sidebar rule exists');
-  assert.match(sidebarRule.body, /background:\s*transparent/);
-
-  const mainRule = rules(mica).find((entry) => entry.selector === `body[data-window-surface="${surface}"] .main`);
-  assert.ok(mainRule, 'mica .main rule exists');
-  assert.match(mainRule.body, /background:\s*var\(--win-layer-default\)/);
-
-  for (const part of ['.panel', '.hero']) {
-    const rule = rules(mica).find((entry) => entry.selector === `body[data-window-surface="${surface}"] ${part}`);
-    assert.ok(rule, `${surface} ${part} rule exists`);
-    assert.match(rule.body, /background:\s*var\(--win-card-bg\)/, `${surface} ${part} uses CardBackgroundFillColorDefault`);
-  }
-
-  const commandBarRule = rules(mica).find((entry) => entry.selector === `body[data-window-surface="${surface}"] .scope-commandbar`);
-  assert.ok(commandBarRule, 'mica .scope-commandbar rule exists');
-  assert.match(commandBarRule.body, /background:\s*transparent/);
-
-  assert.match(mica, /body\[data-window-surface="mica"\]\[data-window-solid\]/);
-  const strippedBreakdownRule = rules(css).find((entry) => entry.selector === `body[data-window-surface="${surface}"] .overview-breakdowns .panel`);
-  assert.equal(strippedBreakdownRule, undefined, `${surface} must not strip glass card containers from overview breakdown panels`);
 });
 
 test('macOS Liquid Glass (macOS 26/27) owns its shell, controls, and native slot layers cleanly', () => {
@@ -211,15 +168,18 @@ test('Classic loads only the shared UI and desktop shell and has no retired tran
   }
 });
 
-test('Mica behavior and motion only load for the resolved Windows Mica surface', () => {
-  const renderer = path.join(__dirname, '../../src/electron/renderer');
-  const boot = fs.readFileSync(path.join(renderer, 'boot.js'), 'utf8');
-  assert.equal(themes.find(t => t.id === 'mica').platform, 'win32');
-  assert.ok(boot.indexOf('entry.mount(') < boot.indexOf("await import('../../shared-ui/app.js')"));
-  assert.match(boot, /--win-accent-palette-/);
-  const mica = fs.readFileSync(path.join(renderer, 'themes/windows-mica/theme.css'), 'utf8');
-  assert.match(mica, /@media \(860px < width < 1008px\)/);
-  assert.match(mica, /@media \(prefers-reduced-motion: no-preference\)/);
-  assert.match(mica, /@media \(forced-colors: active\)/);
-  assert.match(mica, /@media \(prefers-reduced-transparency: reduce\)/);
+test('Windows Mica uses system controls and a single window backdrop without a renderer stylesheet', () => {
+  const mica = themes.find(t => t.id === 'mica');
+  assert.equal(mica.platform, 'win32');
+  assert.equal(mica.nativeWorkspace, true);
+  assert.deepEqual(mica.styles, []);
+  const native = path.join(__dirname, '../../native/windows/Jiran.Mica');
+  const code = fs.readdirSync(native).filter(f => f.endsWith('.cs'))
+    .map(f => fs.readFileSync(path.join(native, f), 'utf8')).join('\n');
+  assert.equal(code.match(/new MicaBackdrop\(/g)?.length, 1);
+  for (const control of ['NavigationView', 'SelectorBar', 'ComboBox', 'ToggleSwitch', 'CalendarDatePicker',
+    'TimePicker', 'ListView', 'MenuFlyout', 'ContentDialog', 'PasswordBox', 'CommandBar']) {
+    assert.ok(code.includes(control), control);
+  }
+  assert.match(fs.readFileSync(path.join(native, 'App.xaml'), 'utf8'), /ThemeResource CardBackgroundFillColorDefaultBrush/);
 });
