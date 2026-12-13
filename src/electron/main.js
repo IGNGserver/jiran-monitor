@@ -119,6 +119,7 @@ const {
 const {
   applyMacosGlass,
   refreshMacosGlass,
+  macosGlassBackdropMode,
   syncMacosToolbar,
   loadMacosGlassApi,
   clearMacosGlass,
@@ -4400,7 +4401,12 @@ app.whenReady().then(() => {
       return false;
     }
     const hadGlass = attachedLiquidGlassWindows.has(win);
-    const attached = applyMacosGlass(win, MACOS_GLASS_LIQUID, { sidebar, zoomFactor: win.webContents.getZoomFactor() });
+    const generation = macosLiquidGlassGeneration({ platform: process.platform, osRelease: os.release() });
+    const attached = applyMacosGlass(win, MACOS_GLASS_LIQUID, {
+      sidebar,
+      zoomFactor: win.webContents.getZoomFactor(),
+      generation
+    });
     if (!attached) {
       attachedLiquidGlassWindows.delete(win);
       clearMacosGlass(win, { keepMinimizeBacking: true });
@@ -4414,7 +4420,7 @@ app.whenReady().then(() => {
         }
       }
     }
-    return { sidebar: attached };
+    return { sidebar: attached, mode: attached ? macosGlassBackdropMode(win) : null };
   });
   ipcMain.handle('stats:getCustomRange', (_event, rangeInput) => fetchCustomRangeStats(rangeInput));
 
