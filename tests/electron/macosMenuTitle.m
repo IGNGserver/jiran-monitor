@@ -98,6 +98,7 @@ int main(int argc, const char *argv[]) {
             NSWindow *hostWin = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1080, 720)
                 styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView)
                 backing:NSBackingStoreBuffered defer:NO];
+            hostWin.releasedWhenClosed = NO;
             NSView *backdrop = [[backdropClass alloc] initWithFrame:hostWin.contentView.bounds];
             assert(backdrop != nil);
             assert(backdrop.isOpaque == NO);

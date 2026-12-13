@@ -311,6 +311,9 @@ static BOOL jiranApplyGlassVariant(NSView *glass, NSInteger variant) {
         if (![glass respondsToSelector:sel]) continue;
         Method method = class_getInstanceMethod(glass.class, sel);
         if (!method || method_getNumberOfArguments(method) != 3) continue;
+        char retType[8] = {0};
+        method_getReturnType(method, retType, sizeof(retType));
+        if (retType[0] != 'v') continue;
         char argType[8] = {0};
         method_getArgumentType(method, 2, argType, sizeof(argType));
         if (argType[0] == 'q' || argType[0] == 'Q' || argType[0] == 'i' ||
@@ -382,11 +385,6 @@ API_AVAILABLE(macos(26.0))
         self.fallbackGlassView = nil;
     }
     self.hasAppliedFallbackVariant = NO;
-}
-
-- (void)dealloc {
-    [self teardownSplitController];
-    [self teardownFallbackGlass];
 }
 
 - (void)applySplitThickness:(CGFloat)thickness {
