@@ -12,15 +12,6 @@ public partial class App : Application
 
     public App()
     {
-        if (Environment.GetEnvironmentVariable("JIRAN_WINUI_TRACE") == "1")
-        {
-            Trace("app");
-            AppDomain.CurrentDomain.FirstChanceException += (_, e) =>
-            {
-                if (e.Exception is System.Runtime.InteropServices.COMException or KeyNotFoundException)
-                    Trace(e.Exception.GetType().Name + " " + e.Exception.HResult.ToString("X") + e.Exception.StackTrace);
-            };
-        }
         UnhandledException += (_, args) =>
         {
             Send(new { type = "error", reason = args.Exception.GetType().Name + args.Exception.StackTrace });
@@ -30,17 +21,10 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        Trace("launch");
-        try { window = new Workspace(Send, Trace); }
+        try { window = new Workspace(Send); }
         catch (Exception error) { Send(new { type = "error", reason = error.ToString() }); Exit(); return; }
-        Trace("window");
         var queue = window.DispatcherQueue;
         new Thread(() => Read(queue)) { IsBackground = true, Name = "Workspace input" }.Start();
-    }
-
-    private void Trace(string stage)
-    {
-        if (Environment.GetEnvironmentVariable("JIRAN_WINUI_TRACE") == "1") Send(new { type = "trace", stage });
     }
 
     private void Send(object message)
@@ -52,22 +36,21 @@ public partial class App : Application
     // Only the owning Electron process has these anonymous pipe handles.
     private void Read(Microsoft.UI.Dispatching.DispatcherQueue queue)
     {
-        Trace("reader");
         try
         {
             using var input = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8);
             while (input.ReadLine() is string line)
             {
                 var message = JsonNode.Parse(line)!.AsObject();
-                Trace("queued " + message.Text("type"));
                 if (!queue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.High, () => {
-                    try { Trace(message.Text("type")); window!.Receive(message); }
+                    try { window!.Receive(message); }
                     catch (Exception e) { Send(new { type = "error", reason = e.GetType().Name + e.StackTrace }); Exit(); }
                 })) break;
             }
         }
-        catch (Exception e) { Trace(e.GetType().Name + e.StackTrace); }
-        finally { Trace("eof"); queue.TryEnqueue(Exit); }
+        catch (IOException) { /* Parent closed the pipe. */ }
+        catch (JsonException) { /* Invalid frame, close this session. */ }
+        finally { queue.TryEnqueue(Exit); }
     }
 }
 

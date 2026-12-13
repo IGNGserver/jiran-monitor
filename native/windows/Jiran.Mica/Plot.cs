@@ -14,10 +14,9 @@ public sealed partial class Workspace
     private SolidColorBrush SeriesBrush(int index)
     {
         var offset = new[] { 0, 2, -2, 1, -1, 3, -3 };
-        var settings = colors;
         var variant = offset[index % offset.Length] * (Root.ActualTheme == ElementTheme.Dark ? 1 : -1);
         var tone = Windows.UI.ViewManagement.UIColorType.Accent + variant;
-        return new SolidColorBrush(settings.GetColorValue(tone));
+        return new SolidColorBrush(colors.GetColorValue(tone));
     }
 
     private FrameworkElement Plot(JsonObject card)

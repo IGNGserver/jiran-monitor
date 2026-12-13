@@ -22,15 +22,12 @@ public sealed partial class Workspace : Window
     private readonly DispatcherTimer toast = new() { Interval = TimeSpan.FromSeconds(4) };
     private readonly DispatcherTimer bounds = new() { Interval = TimeSpan.FromMilliseconds(350) };
 
-    internal Workspace(Action<object> send, Action<string> trace)
+    internal Workspace(Action<object> send)
     {
         this.send = send;
-        trace("shell");
         BuildShell();
-        trace("backdrop");
         SystemBackdrop = new MicaBackdrop();
         ExtendsContentIntoTitleBar = true;
-        trace("title");
         if (File.Exists(System.IO.Path.Combine(AppContext.BaseDirectory, "Jiran.ico")))
             AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Jiran.ico"));
         AppWindow.Closing += (_, e) => { e.Cancel = true; send(new { type = "close" }); };
@@ -82,7 +79,12 @@ public sealed partial class Workspace : Window
         Filter.Click += (_, _) => OpenFilter();
         toast.Tick += (_, _) => { toast.Stop(); Notice.IsOpen = false; };
         Root.LostFocus += (_, _) => Replay();
-        Root.ActualThemeChanged += (_, _) => { if (!updating && ready) Repaint(); };
+        Root.ActualThemeChanged += (_, _) =>
+        {
+            if (!ready || updating) return;
+            SyncCaption();
+            if (!Busy()) Repaint();
+        };
     }
 
     private void Command(string key, object? value = null)
@@ -197,7 +199,7 @@ public sealed partial class Workspace : Window
             Navigation.IsBackButtonVisible = frame["backKey"] != null
                 ? NavigationViewBackButtonVisible.Visible : NavigationViewBackButtonVisible.Collapsed;
             Navigation.IsBackEnabled = frame["backKey"] != null;
-            AppWindow.TitleBar.ButtonForegroundColor = Root.ActualTheme == ElementTheme.Dark ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black;
+            SyncCaption();
             Heading.Text = frame.Text("title");
             Meta.Text = frame.Text("meta");
             Meta.Visibility = VisibilityFor(Meta.Text != "");
@@ -232,6 +234,11 @@ public sealed partial class Workspace : Window
             }
         }
         finally { updating = false; }
+    }
+
+    private void SyncCaption()
+    {
+        AppWindow.TitleBar.ButtonForegroundColor = (Heading.Foreground as SolidColorBrush)?.Color;
     }
 
     private void SelectRoute()

@@ -4,9 +4,9 @@ import { caption as micaCaption } from './themes/windows-mica/caption.js';
 // IPC value is ever used directly as a module or stylesheet path.
 export const themes = Object.freeze([
   { id: 'regular', label: 'regular', folder: 'classic', design: 'fluent', styles: [] },
-  { id: 'mica', label: 'mica', folder: 'windows-mica', design: 'windows', platform: 'win32',
-    styles: ['platform/windows/base.css', 'themes/windows-mica/theme.css'],
-    requires: 'systemBackdrop', backgroundMaterial: 'mica', nativePopup: true,
+  { id: 'mica', label: 'mica', nativeWorkspace: true, design: 'windows', platform: 'win32',
+    styles: [],
+    requires: 'systemBackdrop', backgroundMaterial: 'mica',
     caption: micaCaption, captionHeight: 32 },
   { id: 'liquid-glass', label: 'liquidGlass', folder: 'macos-liquid-glass', design: 'macos', platform: 'darwin',
     styles: ['themes/macos-liquid-glass/shell.css', 'platform/macos/content.css',

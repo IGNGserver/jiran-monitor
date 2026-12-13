@@ -10,7 +10,7 @@ const { fixture } = require('../../tests/helpers/winuiFixture');
 
 async function smoke(exe) {
   const { page } = fixture('zh-CN');
-  const child = spawn(exe, [], { env: { ...process.env, JIRAN_WINUI_TRACE: '1' } });
+  const child = spawn(exe);
   const timer = setTimeout(() => child.kill(), 60000);
   const exit = new Promise((resolve, reject) => {
     child.once('error', reject);
@@ -19,6 +19,7 @@ async function smoke(exe) {
   const send = frame => child.stdin.write(JSON.stringify(frame) + '\n');
   child.stderr.pipe(process.stderr);
   let shown = 0;
+  let toggled = false;
   const capture = async (id, expected, reading) => {
     await delay(800);
     if (!process.env.WINUI_SCREENSHOTS) return;
@@ -33,7 +34,9 @@ async function smoke(exe) {
   try {
     for await (const line of readline.createInterface({ input: child.stdout })) {
       const message = JSON.parse(line);
-      console.log('WinUI', message.type, message.stage || '');
+      console.log('WinUI', message.type);
+      if (message.type === 'command' && message.view === 'settings'
+          && message.key === JSON.stringify(['changeSetting', 'startAtLogin']) && message.value === true) toggled = true;
       if (message.type === 'error') throw Error(message.reason || 'WinUI initialization failed');
       if (message.type === 'ready') send({ type: 'show' });
       if (message.type !== 'shown') continue;
@@ -57,6 +60,7 @@ async function smoke(exe) {
     }
     assert.equal(await exit, 0);
     assert.equal(shown, 2);
+    if (process.env.WINUI_SCREENSHOTS) assert.equal(toggled, true, 'native switch command');
   } finally { child.kill(); }
 }
 

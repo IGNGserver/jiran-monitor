@@ -101,7 +101,7 @@ Keep Hub credentials out of page frames and diagnostic output.
 The parent defers snapshots while hidden and replays the latest state on restore.
 A material change replaces both processes' window state. Closing the pipe terminates
 the helper. If it is missing or fails during startup or operation, the current session
-can recover through the shared renderer. The saved preference survives a restart.
+opens Classic. The Windows web imitation and popup DLL have been removed. The saved preference survives a restart.
 
 ## Verification
 
@@ -112,7 +112,7 @@ fixture simulates the native bridge and tests the fallback and keyboard paths.
 
 Run `node scripts/browser/native-theme-smoke.js` on each host with Electron installed.
 Build the corresponding helper first with `node scripts/build-macos-menu.js` on macOS
-or `node scripts/build-windows-native.js` on Windows. The smoke uses hidden windows,
+or `node scripts/build-winui.js` on Windows. The smoke uses a visible WinUI window on Windows,
 a temporary profile and fixture data. Linux can use `xvfb-run -a`. Check actual compositing,
 pointer tracking, scaling, narrow windows, screen readers and accessibility preferences in
 an interactive desktop session before accepting visual changes.

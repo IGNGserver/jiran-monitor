@@ -4,6 +4,9 @@ import { themeFor } from './registry.js';
 // pagehide. A failed asset load must leave no partial cascade behind.
 export async function prepareTheme(platform, surface, loadStyle, loadModule = path => import(path)) {
   const theme = themeFor(platform, surface);
+  // A native presentation can only be started by the main process. A
+  // document without that child always has a usable Classic presentation.
+  if (theme.nativeWorkspace) return prepareTheme(platform, 'regular', loadStyle, loadModule);
   const links = [];
   const dispose = () => links.splice(0).forEach(link => link.remove());
   try {

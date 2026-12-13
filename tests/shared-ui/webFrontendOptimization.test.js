@@ -16,7 +16,12 @@ const { renderDevices } = require('../../src/shared-ui/views/devices.js');
 const { renderAccounts } = require('../../src/shared-ui/views/accounts.js');
 
 const { presentation: liquidGlass } = require('../../src/electron/renderer/themes/macos-liquid-glass/index');
-const { presentation: mica } = require('../../src/electron/renderer/themes/windows-mica/index');
+// Exercise opt-in shared view features without importing a platform theme.
+const optionalPresentation = {
+  filters: 'popover', details: 'dialog', activityChart: 'line',
+  quotaLines: ({ provider, duplicate, detail, reset }, formatReset) =>
+    [duplicate ? '' : provider, detail, reset && formatReset(reset)]
+};
 const REPO_ROOT = path.join(__dirname, '..', '..');
 
 const escapeHtml = (value) => String(value ?? '')
@@ -339,7 +344,7 @@ test('overview hides idle filter bar, places activeDaysWindow in sparkline heade
   assert.match(html, /limits\.attentionSummary/);
 });
 
-test('on Mac and Windows Mica the Usage and Trends filter buttons toggle the same persistent popover through their native invoker', () => {
+test('with opt-in popovers the Usage and Trends filter buttons toggle the same persistent popover through their native invoker', () => {
   const { state, period } = setupContext();
   state.presentation = liquidGlass;
   for (const view of ['usage', 'trends']) {
@@ -350,13 +355,12 @@ test('on Mac and Windows Mica the Usage and Trends filter buttons toggle the sam
   state.prefs.view = 'overview';
   assert.equal(renderAnalysisScopeBar({ hideWhenIdle: true, showTrigger: false }), '');
 
-  state.presentation = mica;
+  state.presentation = optionalPresentation;
   for (const view of ['usage', 'trends']) {
     state.prefs.view = view;
     assert.match(renderAnalysisFilterTrigger(), /<button[^>]*popovertarget="analysis-filter-panel"/);
     assert.match(renderAnalysisScopeBar({ hideWhenIdle: true, showTrigger: false }), /id="analysis-filter-panel"[^>]*popover="auto" role="dialog"/);
   }
-  // Mica keeps its own model workspace toolbar rather than Mac-only suggestion shortcuts.
   assert.doesNotMatch(renderModelWorkspace(period), /data-model-suggestion/);
 });
 
@@ -509,13 +513,13 @@ test('devices, accounts, CSS tokens, HTML shell, and app.js interactive guards a
   assert.match(appSource, /open-up/);
 });
 
-test('Mica shows only the reset time of the displayed quota window while current', () => {
+test('the optional presentation shows only the reset time of the displayed quota window while current', () => {
   const { state, stats } = setupContext();
   const provider = stats.limits.providers[0];
   stats.limits.providers = [provider];
   provider.windows.push({ kind: 'weekly', remainingPercent: 70, resetsAt: '2026-12-10T12:00:00Z' });
   assert.doesNotMatch(renderHome(), /limits\.reset/);
-  state.presentation = mica;
+  state.presentation = optionalPresentation;
   assert.match(renderHome(), /limits\.reset/);
   provider.stale = true;
   assert.doesNotMatch(renderHome(), /limits\.reset/);
@@ -524,7 +528,7 @@ test('Mica shows only the reset time of the displayed quota window while current
   assert.doesNotMatch(renderHome(), /limits\.reset/);
 });
 
-test('Mica shows daily activity with gaps, isolated readings and measured zero', () => {
+test('the optional presentation shows daily activity with gaps, isolated readings and measured zero', () => {
   const { state } = setupContext();
   state.history.daily = [
     { date: '2026-12-01', tokens: 100 },
@@ -536,7 +540,7 @@ test('Mica shows daily activity with gaps, isolated readings and measured zero',
   const original = renderHome();
   assert.match(original, /class="chart-bar"/);
   assert.doesNotMatch(original, /class="activity-line"/);
-  state.presentation = mica;
+  state.presentation = optionalPresentation;
   const html = renderHome().split('</svg>').find(fragment => fragment.includes('class="activity-line"'));
   assert.equal((html.match(/class="activity-line"/g) || []).length, 3);
   assert.equal((html.match(/class="activity-day isolated"/g) || []).length, 2);
@@ -544,7 +548,7 @@ test('Mica shows daily activity with gaps, isolated readings and measured zero',
   assert.doesNotMatch(html, /data-tip="2026-12-03 · 0 stats.tokens/);
 });
 
-test('Mica detail panes preserve the model or session list and its existing back action', () => {
+test('optional detail panes preserve the model or session list and its existing back action', () => {
   const { state, period } = setupContext();
   state.prefs.selectedModelId = 'claude-sonnet';
   state.prefs.selectedSessionId = 'dev1:claude:s1';
@@ -553,7 +557,7 @@ test('Mica detail panes preserve the model or session list and its existing back
     const original = render(period);
     assert.doesNotMatch(original, /<dialog/);
     assert.ok(original.includes('data-close-' + kind));
-    state.presentation = mica;
+    state.presentation = optionalPresentation;
     const withPane = render(period);
     const [list, pane] = withPane.split('<dialog class="usage-detail-pane"');
     assert.ok(list.includes('data-select-' + kind));

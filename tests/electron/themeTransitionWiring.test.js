@@ -69,8 +69,9 @@ test('desktop shell loads theme-init.js before stylesheets and renders the surfa
   assert.match(desktopCss, /html\[data-surface-transition="entering"\]/);
   assert.match(desktopCss, /html\[data-surface-transition="revealing"\]/);
 
-  const micaAdapter = read('src', 'electron', 'renderer', 'themes', 'windows-mica', 'fluentAdapter.js');
-  assert.match(micaAdapter, /:host-context\(html\[data-theme-switching\]\)/);
+  const workspace = read('native', 'windows', 'Jiran.Mica', 'Workspace.xaml.cs');
+  assert.match(workspace, /Root.RequestedTheme/);
+  assert.match(workspace, /Root.ActualThemeChanged/);
 });
 
 test('main process coordinates native theme sync, Liquid Glass refresh, and cross-window curtain handoff', () => {

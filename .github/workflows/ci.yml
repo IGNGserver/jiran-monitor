@@ -39,10 +39,9 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: npm
       - run: npm ci
-      - name: Build and verify the WinUI workspace and native fallback
+      - name: Build and verify WinUI with the Electron controller
         if: matrix.os == 'windows-latest'
         run: |
-          node scripts/build-windows-native.js
           node scripts/build-winui.js
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:WINUI_SCREENSHOTS = "$env:RUNNER_TEMP/winui-screens"
@@ -51,7 +50,6 @@ jobs:
           $env:WINUI_SMOKE_ONLY = "1"
           node scripts/browser/native-theme-smoke.js
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node -e "const assert=require('node:assert/strict'); const path=require('node:path'); const koffi=require('koffi'); const lib=koffi.load(path.resolve('build/native/JiranWinNative.dll')); const ver=lib.func('uint32_t jiran_win_native_version()'); assert.equal(ver(), 1);"
       - name: Save native UI review screenshots
         if: always() && matrix.os == 'windows-latest'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

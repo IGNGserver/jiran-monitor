@@ -163,7 +163,7 @@ async function run() {
           await page.addInitScript(installFixture, { info, stats, theme });
           await page.goto(desktop);
           await page.waitForSelector('[data-jump-tool]', { timeout: 8000 });
-          const design = surface === 'regular' ? 'fluent' : platform === 'darwin' ? 'macos' : 'windows';
+          const design = surface === 'liquid-glass' ? 'macos' : 'fluent';
           assert.equal(await page.locator('body').getAttribute('data-design'), design);
           assert.equal(await page.locator('.mac-workspace').count(), Number(design === 'macos'));
           if (design === 'fluent') assert.deepEqual(await page.evaluate(sharedStyles), original);
@@ -203,7 +203,7 @@ async function run() {
           assert.equal(await page.locator('#windowSurfaceInput').count(), Number(profile.options.length > 1));
           assert.ok(await page.locator('.main').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
           await page.close();
-          console.log('PASS', platform, surface, theme);
+          console.log('PASS', platform, surface === 'mica' ? 'mica → Classic recovery' : surface, theme);
         }
       }
     }

@@ -97,11 +97,12 @@ async function run() {
   const liquidSupported = platform === 'darwin' && mac.macosLiquidGlassSupported();
   if (macosGen) assert.ok(liquidSupported, 'AppKit glass support');
   if (platform === 'win32') {
-    assert.ok(require('../../src/electron/windowsNative').loadWindowsNative(), 'popup DLL');
+    if (Number(osRelease.split('.')[2]) >= 22621) await checkWinUI();
   }
   const appearance = windowAppearance({ platform, osRelease, liquidSupported });
   for (const id of appearance.options) {
     const profile = appearance.profile(id);
+    if (profile.nativeWorkspace) continue;
     const win = new BrowserWindow({
       width: 1180, height: 780, show: false,
       ...(profile.design === 'macos' ? { transparent: true, titleBarStyle: 'hiddenInset', visualEffectState: 'followWindow' } : {}),

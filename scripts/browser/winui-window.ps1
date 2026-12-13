@@ -38,3 +38,13 @@ try {
 }
 $bitmap.Save($Destination, [System.Drawing.Imaging.ImageFormat]::Png)
 $bitmap.Dispose()
+
+# Use UI Automation inside the sample window. The fixture never accesses the
+# desktop settings store or the Windows startup registration.
+if ([System.IO.Path]::GetFileNameWithoutExtension($Destination) -eq 'settings') {
+    $id = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'startAtLogin')
+    $toggle = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $id)
+    if (!$toggle) { throw 'Missing native startup switch' }
+    $toggle.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+}
