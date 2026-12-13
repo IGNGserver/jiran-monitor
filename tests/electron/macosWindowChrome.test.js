@@ -104,6 +104,11 @@ test('the main window uses native controls with an inset title bar on macOS', ()
   assert.match(main, /applyMacosNativeWindowButtons\(win,\s*\{\s*surface,\s*osRelease:\s*os\.release\(\)\s*\}\)/);
   assert.match(main, /titleBarStyle: 'hiddenInset'/, 'macOS uses an inset title bar');
   assert.match(main, /visualEffectState:\s*'followWindow'/, 'macOS window materials follow window active state');
+  assert.match(main, /pendingActiveReveal\.has\(win\)\s*\|\|\s*win\.isFocused\(\)/, 'cold-start hidden window must not publish stale inactive gray state before first reveal');
+  assert.match(main, /win\.on\('show',\s*handleRevealAppearance\)/, 'window show must re-publish system appearance and refresh Liquid Glass');
+  assert.match(main, /win\.on\('restore',\s*handleRevealAppearance\)/, 'window restore must re-publish system appearance and refresh Liquid Glass');
+  assert.match(main, /win\.webContents\.on\('did-finish-load',\s*publishAppearance\)/, 'finished load must publish fresh system appearance');
+  assert.match(main, /refreshMacosGlass\(win\)/, 'focus and reveal must refresh macOS NSGlassEffectView');
   assert.match(main, /AppleColorPreferencesChangedNotification/, 'macOS listens for live system accent color changes');
   assert.match(main, /macosGen:/, 'loadWindowFile passes macOS generation synchronously for first paint');
   assert.match(main, /platform:\s*process\.platform/, 'loadWindowFile passes platform synchronously for first paint');

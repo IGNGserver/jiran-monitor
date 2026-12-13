@@ -76,6 +76,8 @@ test('native selections keep duplicate labels distinct, update live and route sa
   for (const [i, { rect, control }] of controls.entries()) {
     assert.ok(rect.x >= 0 && rect.y >= 0 && rect.x + rect.width <= bounds.width && rect.y + rect.height <= bounds.height);
     assert.equal(control['setControlSize:'], i < 3 ? 3 : 0);
+    assert.equal(control['setBezelStyle:'], 16);
+    assert.equal(control['setBorderShape:'], 1);
     for (const { rect: other } of controls.slice(0, i)) {
       assert.ok(rect.x >= other.x + other.width || other.x >= rect.x + rect.width ||
         rect.y >= other.y + other.height || other.y >= rect.y + rect.height, 'native controls do not overlap');
@@ -108,11 +110,12 @@ test('native selections keep duplicate labels distinct, update live and route sa
   remove.action();
   assert.deepEqual(closed, [['apply', { index: 1 }], ['delete', { index: 0 }]]);
 
-  // Vibrancy mode suppresses NSBezelStyleGlass and uses Regular controlSize.
+  // Vibrancy mode suppresses NSBezelStyleGlass on both action buttons and pickers
+  // and uses Regular controlSize across all controls.
   controls.length = 0;
   show({}, {}, { ...request(), liquidGlass: false }, () => {});
-  for (const { control } of controls.slice(0, 3)) {
-    assert.equal(control['setBezelStyle:'], 1);
+  for (const [i, { control }] of controls.entries()) {
+    assert.equal(control['setBezelStyle:'], i < 3 ? 1 : undefined);
     assert.equal(control['setControlSize:'], 0);
     assert.equal(control['setBorderShape:'], undefined);
   }

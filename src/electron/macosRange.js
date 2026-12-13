@@ -48,7 +48,7 @@ function createRangePresenter({
   }
   register(rangePicker);
 
-  return (win, nativeView, request) => present(win, nativeView, request, rangeAnchor, { width: 348, height: 156 }, controls => {
+  return (win, nativeView, request) => present(win, nativeView, request, rangeAnchor, { width: 348, height: 160 }, controls => {
     const { add, label, close, string, frame, alloc, autorelease } = controls;
     const glass = request?.liquidGlass !== undefined
       ? Boolean(request.liquidGlass) && Boolean(objcGetClass('NSGlassEffectView'))
@@ -70,7 +70,7 @@ function createRangePresenter({
       return add(control, rect, validate);
     }
     function button(key, x, width, action, shortcut, primary = false) {
-      const rect = frame(x, 14, width, 28);
+      const rect = frame(x, glass ? 12 : 14, width, glass ? 32 : 28);
       const control = autorelease(sendPtrRect(alloc('NSButton'), selector('initWithFrame:'), rect));
       sendVoidInt64(control, selector('setBezelStyle:'), glass ? 16 : 1);
       sendVoidInt64(control, selector('setControlSize:'), glass ? 3 : 0);
@@ -97,9 +97,9 @@ function createRangePresenter({
       sendVoidBool(apply, selector('setEnabled:'), valid);
       return valid;
     }
-    const from = picker('range.from', request.from, 112);
-    const to = picker('range.to', request.to, 78);
-    const summary = label('', frame(16, 48, 316, 20));
+    const from = picker('range.from', request.from, 116);
+    const to = picker('range.to', request.to, 82);
+    const summary = label('', frame(16, 52, 316, 20));
     button('range.clear', 16, 86, () => close('clear'));
     button('actions.cancel', 158, 82, () => close('cancel'), '\x1b');
     const submit = () => { if (validate()) close('apply', { from: read(from), to: read(to) }); };

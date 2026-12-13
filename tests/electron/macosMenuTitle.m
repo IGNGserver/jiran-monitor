@@ -64,6 +64,8 @@ int main(int argc, const char *argv[]) {
             assert([glassTabs isSubclassOfClass:NSView.class]);
             NSView *bar = [[glassTabs alloc] initWithFrame:NSMakeRect(0, 0, 260, 30)];
             assert(bar != nil);
+            assert(bar.mouseDownCanMoveWindow == NO);
+            assert([bar acceptsFirstMouse:nil] == YES);
             SEL configureSel = NSSelectorFromString(@"configure:");
             SEL selectedSel = NSSelectorFromString(@"selectedSegment");
             SEL setSelectedSel = NSSelectorFromString(@"setSelectedSegment:");
