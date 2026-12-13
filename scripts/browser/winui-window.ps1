@@ -1,5 +1,5 @@
 # Capture only the test process's own HWND. Never copy the runner desktop.
-param([int]$ProcessId, [string]$Destination, [string]$Expected)
+param([int]$ProcessId, [string]$Destination, [string]$Expected, [string]$Reading)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName UIAutomationClient
@@ -18,6 +18,14 @@ $condition = [System.Windows.Automation.PropertyCondition]::new(
     [System.Windows.Automation.AutomationElement]::NameProperty, $Expected)
 $found = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
 if (!$found) { throw "Missing UI Automation element $Expected" }
+if ($Reading) {
+    $record = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'record')
+    $rows = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $record)
+    if (!($rows | Where-Object { !$_.Current.IsOffscreen -and $_.Current.Name.Contains($Reading) })) {
+        throw "Missing visible list item $Reading"
+    }
+}
 $rect = $root.Current.BoundingRectangle
 $bitmap = [System.Drawing.Bitmap]::new([int]$rect.Width, [int]$rect.Height)
 $graphics = [System.Drawing.Graphics]::FromImage($bitmap)

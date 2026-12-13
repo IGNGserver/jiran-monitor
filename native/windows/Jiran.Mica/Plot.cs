@@ -9,6 +9,17 @@ namespace Jiran.Mica;
 
 public sealed partial class Workspace
 {
+    private readonly Windows.UI.ViewManagement.UISettings colors = new();
+
+    private SolidColorBrush SeriesBrush(int index)
+    {
+        var offset = new[] { 0, 2, -2, 1, -1, 3, -3 };
+        var settings = colors;
+        var variant = offset[index % offset.Length] * (Root.ActualTheme == ElementTheme.Dark ? 1 : -1);
+        var tone = Windows.UI.ViewManagement.UIColorType.Accent + variant;
+        return new SolidColorBrush(settings.GetColorValue(tone));
+    }
+
     private FrameworkElement Plot(JsonObject card)
     {
         var points = card.Rows("points").ToArray();
@@ -16,7 +27,8 @@ public sealed partial class Workspace
         var heat = card.Flag("heat");
         var line = card.Flag("line");
         var chart = new Canvas { Height = heat ? 118 : 156, HorizontalAlignment = HorizontalAlignment.Stretch };
-        var accent = new SolidColorBrush(new Windows.UI.ViewManagement.UISettings().GetColorValue(Windows.UI.ViewManagement.UIColorType.Accent));
+        var accent = SeriesBrush(0);
+        var palette = Enumerable.Range(0, 9).Select(SeriesBrush).ToArray();
         double Maximum(JsonObject p) => Math.Max(p["value"]?.GetValue<double>() ?? 0,
             p["parts"]?.AsArray().Sum(x => x!.GetValue<double>()) ?? 0);
         var max = Math.Max(0.00001, points.Max(Maximum));
@@ -45,12 +57,12 @@ public sealed partial class Workspace
                 if (heat)
                 {
                     double size = Math.Min(14, step - 2);
-                    Draw(new Rectangle { Width = Math.Max(1, size), Height = 14, Fill = accent, Opacity = 0.1 + 0.9 * Math.Sqrt(value) },
+                    Draw(new Rectangle { Width = Math.Max(1, size), Height = 14, Fill = accent, Opacity = 0.1 + 0.9 * Math.Sqrt(Math.Clamp(value, 0, 1)) },
                         i / 7 * step, i % 7 * 17);
                 }
                 else if (line)
                 {
-                    if (last.HasValue) chart.Children.Add(new Line { X1 = x - step, Y1 = last.Value, X2 = x, Y2 = y, Stroke = accent, StrokeThickness = 2 });
+                    if (last.HasValue && !point.Flag("gap")) chart.Children.Add(new Line { X1 = x - step, Y1 = last.Value, X2 = x, Y2 = y, Stroke = accent, StrokeThickness = 2 });
                     Draw(new Ellipse { Width = 7, Height = 7, Fill = accent }, x - 3.5, y - 3.5);
                     last = y;
                 }
@@ -65,7 +77,7 @@ public sealed partial class Workspace
                         var h = values[n] * height;
                         bottom -= h;
                         Draw(new Rectangle { Width = Math.Max(0.5, step * 0.82), Height = h,
-                            Fill = accent, Opacity = 1 - n * 0.08 }, i * step + step * 0.09, bottom);
+                            Fill = palette[n % palette.Length] }, i * step + step * 0.09, bottom);
                     }
                 }
             }

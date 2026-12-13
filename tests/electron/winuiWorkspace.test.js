@@ -107,3 +107,14 @@ test('overview ranks device totals within the current analysis filter', () => {
   assert.deepEqual(page('overview', { analysisClient: 'codex' }).cards[3].rows.map(r => [r.title, r.value]),
     [['Workstation', '400'], ['Laptop', '200']]);
 });
+
+test('native activity preserves gaps and distinguishes zero from an unavailable reading', () => {
+  const { state, page } = fixture();
+  state.history.daily = [
+    { date: '2026-12-01', tokens: 10 }, { date: '2026-12-02', tokens: 0 },
+    { date: '2026-12-03', tokens: null }, { date: '2026-12-05', tokens: 20 }
+  ];
+  const points = page('overview').cards[0].points;
+  assert.deepEqual(points.map(p => p.value), [10, 0, null, 20]);
+  assert.equal(points.at(-1).gap, true);
+});

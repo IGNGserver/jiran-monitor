@@ -18,7 +18,8 @@ public sealed partial class Workspace
     private readonly InfoBar Notice = new();
     private readonly ComboBox Devices = new() { MaxWidth = 240, VerticalAlignment = VerticalAlignment.Center };
     private readonly SelectorBar Periods = new(), Tabs = new();
-    private readonly Button Dates = new() { Content = new SymbolIcon(Symbol.Calendar) }, Filter = new();
+    private readonly Button Dates = new() { Content = new SymbolIcon(Symbol.Calendar) };
+    private readonly AppBarButton Filter = new() { Icon = new SymbolIcon(Symbol.Filter) };
     private readonly ScrollViewer Scroll = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly StackPanel Body = new() { Padding = new Thickness(0, 0, 12, 24) };
     private Grid Scope = null!, Tools = null!;
@@ -41,6 +42,7 @@ public sealed partial class Workspace
         title.Children.Add(Heading);
         title.Children.Add(Meta);
         var commands = new CommandBar { Background = clear, DefaultLabelPosition = CommandBarDefaultLabelPosition.Right };
+        commands.PrimaryCommands.Add(Filter);
         commands.PrimaryCommands.Add(Refresh);
         var head = Pair(title, commands);
         head.Margin = new Thickness(0, 0, 12, 12);
@@ -50,7 +52,8 @@ public sealed partial class Workspace
         dates.Children.Add(Periods);
         dates.Children.Add(Dates);
         Scope = Pair(Devices, dates);
-        Tools = Pair(Tabs, Filter);
+        Tools = new Grid();
+        Tools.Children.Add(Tabs);
         Scope.Margin = Tools.Margin = new Thickness(0, 0, 12, 12);
         Add(surface, Scope);
         Add(surface, Tools);

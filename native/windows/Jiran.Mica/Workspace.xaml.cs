@@ -197,6 +197,7 @@ public sealed partial class Workspace : Window
             Navigation.IsBackButtonVisible = frame["backKey"] != null
                 ? NavigationViewBackButtonVisible.Visible : NavigationViewBackButtonVisible.Collapsed;
             Navigation.IsBackEnabled = frame["backKey"] != null;
+            AppWindow.TitleBar.ButtonForegroundColor = Root.ActualTheme == ElementTheme.Dark ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black;
             Heading.Text = frame.Text("title");
             Meta.Text = frame.Text("meta");
             Meta.Visibility = VisibilityFor(Meta.Text != "");
@@ -209,9 +210,9 @@ public sealed partial class Workspace : Window
             Dates.Visibility = VisibilityFor(frame["range"] != null);
             AutomationProperties.SetName(Dates, frame["range"].Text("title"));
             ToolTipService.SetToolTip(Dates, frame["range"].Text("title"));
-            Tools.Visibility = VisibilityFor(frame["tabs"] != null || frame["filter"] != null);
+            Tools.Visibility = VisibilityFor(frame["tabs"] != null);
             Filter.Visibility = VisibilityFor(frame["filter"] != null);
-            Filter.Content = frame["filter"].Text("title");
+            Filter.Label = frame["filter"].Text("title");
             if (previous.Text("notice") != frame.Text("notice"))
             {
                 toast.Stop();
@@ -235,7 +236,7 @@ public sealed partial class Workspace : Window
 
     private void SelectRoute()
     {
-        if (routes.TryGetValue(page.Text("view"), out var item) && Navigation.SelectedItem != item)
+        if (routes.TryGetValue(page.Text("view"), out var item) && !ReferenceEquals(Navigation.SelectedItem, item))
             Navigation.SelectedItem = item;
     }
 

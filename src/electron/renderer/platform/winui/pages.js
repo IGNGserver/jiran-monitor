@@ -7,6 +7,7 @@ import { analysisFilters, filterHistoryForAnalysis, topNWithOther } from '../../
 import { formatCompact, formatReset, formatNumber, formatRelative, toDatetimeLocalValue } from '../../../../shared-ui/core/format.js';
 import { syncHealthStateLabel, syncHealthFailureLabel } from '../../../../shared-ui/core/syncHealth.js';
 import { appState, tr, viewHelper } from '../../../../shared-ui/core/viewContext.js';
+import { quotaSummary } from '../../../../shared-ui/core/overviewModel.js';
 import { homeDeviceRows } from '../../../../shared-ui/views/home.js';
 import { optionsFor } from '../../../../shared-ui/views/analysis.js';
 import { historySource } from '../../../../shared-ui/views/trends.js';
@@ -46,10 +47,11 @@ function filters(state, page, period, bind) {
 
 function series(daily, metric) {
   const format = viewHelper('formatTrendValue');
-  return daily.map(day => {
+  return daily.map((day, i) => {
     const value = viewHelper('trendValue')(day, metric);
-    const missing = day.analysisUnknown || !Number.isFinite(value);
-    return { title: day.date, value: missing ? null : value, label: missing ? '—' : format(value, metric) };
+    const missing = day.analysisUnknown || day[metric === 'activeTime' ? 'activeTimeMs' : metric] == null || !Number.isFinite(value);
+    const gap = i > 0 && Date.parse(day.date) - Date.parse(daily[i - 1].date) > 86400000;
+    return { title: day.date, gap, value: missing ? null : value, label: missing ? '—' : format(value, metric) };
   });
 }
 
@@ -152,8 +154,12 @@ function overview(state, page, stats, period, bind) {
       fields: [{ key: bind('setChoice', ['activeDaysWindow']), selected: activityWindow, title: tr('home.activeDaysWindow'),
         items: ['all', 'year'].map(value => ({ value, title: tr('home.activeDaysWindow.' + value) })) }] },
     { title: tr('home.limits'), key: jump('limits'), empty: tr('empty.limits'),
-      rows: limits.slice(0, clampHomeLimitAccountCount(prefs.homeLimitAccountCount, 3)).map(card =>
-        ({ ...quota(card, locale), meters: [], percent: card.lowestRemaining })) },
+      rows: limits.slice(0, clampHomeLimitAccountCount(prefs.homeLimitAccountCount, 3)).map(card => {
+        const summary = quotaSummary(card, clientLabel(card.provider), quotaAttentionLevel(card) === 'none' ? '' : formatLimitHint(card));
+        const note = [!summary.duplicate && summary.provider, summary.detail,
+          summary.reset && tr('limits.reset') + ' ' + formatReset(summary.reset, locale)].filter(Boolean).join(' · ');
+        return { ...quota(card, locale), note, meters: [], percent: card.lowestRemaining };
+      }) },
     { title: tr('home.tools'), key: jump('tool'), rows: toolRows(period).slice(0, 5).map(quantity) },
     { title: tr('home.devices'), key: jump('devices'), rows: homeDeviceRows(stats).map(row => ({ ...quantity(row), note: row.platformDisplay })) },
     { title: tr('home.models'), key: jump('model'), rows: modelRows(period).slice(0, 5).map(quantity) },

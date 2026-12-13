@@ -19,13 +19,13 @@ async function smoke(exe) {
   const send = frame => child.stdin.write(JSON.stringify(frame) + '\n');
   child.stderr.pipe(process.stderr);
   let shown = 0;
-  const capture = async (id, expected) => {
+  const capture = async (id, expected, reading) => {
     await delay(800);
     if (!process.env.WINUI_SCREENSHOTS) return;
     const dest = path.resolve(process.env.WINUI_SCREENSHOTS);
     fs.mkdirSync(dest, { recursive: true });
     execFileSync('powershell.exe', ['-NoProfile', '-File', path.resolve(__dirname, 'winui-window.ps1'),
-      child.pid, path.join(dest, id + '.png'), expected], { stdio: 'inherit', timeout: 10000 });
+      child.pid, path.join(dest, id + '.png'), expected, ...(reading ? [reading] : [])], { stdio: 'inherit', timeout: 10000 });
   };
   send({ type: 'init', width: 1180, height: 780 });
   const overview = page('overview');
@@ -41,7 +41,7 @@ async function smoke(exe) {
         child.stdin.end();
         continue;
       }
-      await capture('overview', overview.title);
+      await capture('overview', overview.title, overview.cards[1].rows[0].title);
       for (const [view, prefs] of [
         ['usage', { usageTab: 'models', selectedModelId: 'gpt-5.4' }],
         ['trends', { theme: 'dark' }], ['devices', { selectedDeviceId: 'demo0' }],
@@ -50,7 +50,7 @@ async function smoke(exe) {
         console.log('Rendering', view);
         const frame = page(view, prefs);
         send(frame);
-        await capture(view, frame.title);
+        await capture(view, frame.title, frame.cards[0].rows?.[0].title);
       }
       send({ type: 'hide' });
       send({ type: 'show' });

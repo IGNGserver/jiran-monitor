@@ -10,8 +10,8 @@ namespace Jiran.Mica;
 
 public sealed partial class Workspace
 {
-    private Border Panel(UIElement child, bool reading = false) => new() {
-        Style = (Style)Application.Current.Resources[reading ? "Reading" : "Card"], Child = child
+    private Border Panel(UIElement child) => new() {
+        Style = (Style)Application.Current.Resources["Card"], Child = child
     };
 
     private FrameworkElement Row(JsonObject row)
@@ -20,6 +20,7 @@ public sealed partial class Workspace
         copy.Children.Add(Label(row.Text("title"), "BodyStrong"));
         if (row.Text("note") != "") copy.Children.Add(Label(row.Text("note"), "Caption"));
         var end = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        if (row["color"] != null) end.Children.Add(new Ellipse { Width = 10, Height = 10, Fill = SeriesBrush(row.Int("color")) });
         if (row.Text("value") != "") end.Children.Add(Label(row.Text("value")));
         if (row["menu"] != null)
         {
@@ -55,20 +56,34 @@ public sealed partial class Workspace
         var list = new ListView {
             SelectionMode = interactive ? ListViewSelectionMode.Single : ListViewSelectionMode.None,
             IsItemClickEnabled = interactive, MaxHeight = 510,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            ItemsSource = rows
+            HorizontalContentAlignment = HorizontalAlignment.Stretch
         };
         AutomationProperties.SetName(list, card.Text("title"));
-        list.ContainerContentChanging += (_, e) =>
+        foreach (var row in rows)
         {
-            if (e.InRecycleQueue || e.Item is not JsonObject row) return;
-            e.ItemContainer.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            e.ItemContainer.Content = Row(row);
-            AutomationProperties.SetName(e.ItemContainer, string.Join(" ", row.Text("title"), row.Text("note"), row.Text("value")));
-            e.Handled = true;
+            // Keep the command on the container. A recycled binding must never
+            // replace the rendered content with the raw JSON object.
+            var item = new ListViewItem {
+                Tag = row.Text("key"),
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Padding = new Thickness(8, 3, 8, 3)
+            };
+            AutomationProperties.SetName(item, string.Join(" ", row.Text("title"), row.Text("note"), row.Text("value")).Trim());
+            AutomationProperties.SetAutomationId(item, "record");
+            if (rows.Count <= 40) item.Content = Row(row);
+            else
+            {
+                item.MinHeight = 56;
+                item.Loaded += (_, _) => item.Content ??= Row(row);
+                item.Unloaded += (_, _) => item.Content = null;
+            }
+            list.Items.Add(item);
+            if (row.Flag("selected")) list.SelectedItem = item;
+        }
+        list.ItemClick += (_, e) => {
+            if (e.ClickedItem is ListViewItem { Tag: string key }) Command(key);
+            else if (e.ClickedItem is FrameworkElement element && list.ContainerFromItem(element) is ListViewItem { Tag: string tag }) Command(tag);
         };
-        list.SelectedItem = rows.Find(r => r.Flag("selected"));
-        list.ItemClick += (_, e) => { if (e.ClickedItem is JsonObject row) Command(row.Text("key")); };
         return list;
     }
 
@@ -169,7 +184,7 @@ public sealed partial class Workspace
         }
         else foreach (var card in cards) body.Children.Add(Card(card, reading));
         Body.Children.Clear();
-        Body.Children.Add(reading ? Panel(body, true) : body);
+        Body.Children.Add(body);
         if (offset > 0) Scroll.ChangeView(null, offset, null, true);
     }
 }
