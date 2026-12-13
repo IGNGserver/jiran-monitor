@@ -20,7 +20,7 @@ function place(panel, anchor) {
   panel.style.transformOrigin = origin + 'px ' + (above ? 'bottom' : 'top');
 }
 
-export function installMacPanels(bridge) {
+export function installMacPanels(bridge, { nativeOverlays = true } = {}) {
   const range = document.getElementById('rangePopover');
   const card = range.querySelector('.popover-card');
   const progress = document.createElement('div');
@@ -30,7 +30,7 @@ export function installMacPanels(bridge) {
   card.append(progress);
   const calendarButton = document.getElementById('customRangeBtn');
   const content = document.getElementById('content');
-  installMacFilter(bridge, content);
+  if (nativeOverlays) installMacFilter(bridge, content);
   const filterButton = () => content.querySelector('[data-analysis-toggle]');
   const updateCalendar = installRangeCalendar(range);
   let openFilter;
@@ -56,6 +56,10 @@ export function installMacPanels(bridge) {
         presenting = false;
         range.removeAttribute('data-native-pending');
       }
+      return;
+    }
+    if (!nativeOverlays) {
+      resumeCalendar();
       return;
     }
     // Keep the shared form open for quiet-render deferral, but never paint

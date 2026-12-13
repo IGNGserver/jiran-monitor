@@ -73,7 +73,7 @@ function createRangePresenter({
       const rect = frame(x, 14, width, 28);
       const control = autorelease(sendPtrRect(alloc('NSButton'), selector('initWithFrame:'), rect));
       sendVoidInt64(control, selector('setBezelStyle:'), glass ? 16 : 1);
-      sendVoidInt64(control, selector('setControlSize:'), 3);
+      sendVoidInt64(control, selector('setControlSize:'), glass ? 3 : 0);
       if (glass) sendVoidInt64(control, selector('setBorderShape:'), 1);
       if (primary) {
         const accent = sendPtr(objcGetClass('NSColor'), selector('controlAccentColor'));

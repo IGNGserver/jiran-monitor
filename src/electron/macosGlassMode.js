@@ -33,6 +33,19 @@
     return '';
   }
 
+  // On macOS 26+, AppKit unconditionally renders NSPopover/NSMenu/NSButton in
+  // Liquid Glass at the OS level, so Frosted Glass (Vibrancy) only delegates
+  // overlays to AppKit on macOS <= 15 and uses classic Sequoia DOM overlays on
+  // macOS 26/27.
+  function macosNativeOverlaysEnabled({ platform, osRelease, surface } = {}) {
+    if (platform !== 'darwin') return false;
+    if (surface === MACOS_GLASS_LIQUID) return true;
+    if (surface === MACOS_GLASS_VIBRANCY) {
+      return !macosLiquidGlassAvailable({ platform, osRelease });
+    }
+    return false;
+  }
+
   return {
     MACOS_GLASS_VIBRANCY,
     MACOS_GLASS_LIQUID,
@@ -42,6 +55,7 @@
     normalizeMacosGlassStyle,
     darwinMajor,
     macosLiquidGlassAvailable,
-    macosLiquidGlassGeneration
+    macosLiquidGlassGeneration,
+    macosNativeOverlaysEnabled
   };
 });

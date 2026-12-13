@@ -1,8 +1,11 @@
-// Native-paced macOS spring transitions for sidebar navigation, in-card
-// segmented controls, Usage sub-tabs, and Settings section switches.
-// Keeps floating native chrome stationary while content panels cross-fade.
+// Native-paced macOS transitions for sidebar navigation, segmented controls,
+// Usage sub-tabs, and Settings section switches.
+// Liquid Glass uses spring-gliding pills and subtle panel reveals; classic
+// Frosted Glass (Vibrancy) keeps navigation and content stationary with a
+// crisp, non-overshooting slide on segmented controls.
 
 const SPRING_EASING = 'linear(0, 0.36 14%, 0.78 34%, 0.96 58%, 1.01 78%, 1 100%)';
+const SEQUOIA_EASING = 'cubic-bezier(0.2, 0.8, 0.25, 1)';
 const CONTENT_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
 function motionEnabled() {
@@ -46,13 +49,16 @@ function installSidebarSpring() {
   observer.observe(nav, { subtree: true, childList: true, attributeFilter: ['class'] });
 }
 
-function installSegmentedSpring(content) {
+function installSegmentedSpring(content, { vibrancy = false } = {}) {
+  const periodTabs = vibrancy ? document.getElementById('periodTabs') : null;
   const lastByGroup = new Map();
   let lastRect = null;
   let lastGroupName = '';
+  const duration = vibrancy ? 140 : 220;
+  const easing = vibrancy ? SEQUOIA_EASING : SPRING_EASING;
 
-  content.addEventListener('pointerdown', event => {
-    const option = event.target.closest?.('.seg .choice-option, .mode-toggle-group .mode-toggle');
+  function capturePointerDown(event) {
+    const option = event.target.closest?.('.period-tabs .choice-option, .seg .choice-option, .mode-toggle-group .mode-toggle');
     if (!option) return;
     const group = option.closest('fluent-radio-group');
     const name = group?.getAttribute('name');
@@ -63,11 +69,19 @@ function installSegmentedSpring(content) {
       lastRect = current.getBoundingClientRect();
       lastByGroup.set(name, current.querySelector('fluent-radio')?.value || '');
     }
-  }, true);
+  }
+
+  content.addEventListener('pointerdown', capturePointerDown, true);
+  periodTabs?.addEventListener('pointerdown', capturePointerDown, true);
+
+  function findGroup(name) {
+    if (periodTabs && periodTabs.getAttribute('name') === name) return periodTabs;
+    return content.querySelector(`fluent-radio-group[name="${CSS.escape(name)}"]`);
+  }
 
   const observer = new MutationObserver(() => {
     if (!lastGroupName || !lastRect) return;
-    const group = content.querySelector(`fluent-radio-group[name="${CSS.escape(lastGroupName)}"]`);
+    const group = findGroup(lastGroupName);
     const next = group?.querySelector('.selected');
     const nextValue = next?.querySelector('fluent-radio')?.value || '';
     if (!next || nextValue === lastByGroup.get(lastGroupName)) return;
@@ -82,9 +96,10 @@ function installSegmentedSpring(content) {
     next.animate([
       { transform: `translateX(${dx}px) scaleX(${sx})` },
       { transform: 'translateX(0) scaleX(1)' }
-    ], { pseudoElement: '::before', duration: 220, easing: SPRING_EASING });
+    ], { pseudoElement: '::before', duration, easing });
   });
   observer.observe(content, { subtree: true, childList: true, attributeFilter: ['class', 'value'] });
+  if (periodTabs) observer.observe(periodTabs, { subtree: true, childList: true, attributeFilter: ['class', 'value'] });
 }
 
 function installSubViewTransitions(content) {
@@ -107,7 +122,10 @@ function installSubViewTransitions(content) {
 export function installMacMotion() {
   const content = document.getElementById('content');
   if (!content) return;
-  installSidebarSpring();
-  installSegmentedSpring(content);
-  installSubViewTransitions(content);
+  const vibrancy = document.body?.dataset?.windowSurface === 'vibrancy';
+  installSegmentedSpring(content, { vibrancy });
+  if (!vibrancy) {
+    installSidebarSpring();
+    installSubViewTransitions(content);
+  }
 }

@@ -112,11 +112,19 @@ test('macOS separates classic Vibrancy (macOS 15) and Liquid Glass (macOS 26/27)
   assert.match(mac, /fluent-switch::part\(checked-indicator\)\s*\{[^}]*radial-gradient/);
   assert.match(html, /id="streamStatusText"\s+data-i18n="status\.offline"/);
 
-  // vibrancy.css owns complete macOS 15 Sequoia proportions & classic rounded controls.
+  // vibrancy.css owns complete macOS 15 Sequoia proportions, classic segmented
+  // dividers, borderless toolbar icon buttons, frosted secondary Settings rail,
+  // and Sequoia DOM overlay styling without Liquid Glass droplet morphs.
   assert.match(vibrancy, /--mac-control:\s*28px/);
   assert.match(vibrancy, /--mac-control-form:\s*24px/);
   assert.match(vibrancy, /--mac-card:\s*10px/);
   assert.match(vibrancy, /--mac-seg-radius:\s*7px/);
+  assert.match(vibrancy, /--mac-glint:\s*none/);
+  assert.match(vibrancy, /--classic-selection:\s*oklch\(from var\(--mac-system-accent\)/);
+  assert.match(vibrancy, /:not\(:first-child\)::after\s*\{[^}]*width:\s*1px;[^}]*height:\s*12px/);
+  assert.match(vibrancy, /:is\(#customRangeBtn, #refreshBtn\)\s*\{[^}]*border:\s*0;[\s\S]*background:\s*transparent/);
+  assert.match(vibrancy, /\.mac-workspace:has\(\.settings-layout\)[\s\S]*\.settings-section-nav/);
+  assert.match(vibrancy, /#rangePopover \.popover-card,[\s\S]*#analysis-filter-panel\[popover\]\s*\{[^}]*border-radius:\s*10px/);
   assert.match(vibrancy, /\[data-window-surface="vibrancy"\] \.app \.sidebar\s*\{[^}]*margin:\s*0;[\s\S]*background:\s*color-mix/);
   assert.doesNotMatch(vibrancy, /data-native-glass-|data-macos-gen/);
 
@@ -164,6 +172,7 @@ test('Mac toolbar tabs use Large control height while in-card tracks stay in DOM
 test('macOS toolbar limits floating AppKit views to Liquid Glass chrome, coalesces reports, and isolates Vibrancy', () => {
   const renderer = path.join(__dirname, '../../src/electron/renderer');
   const toolbar = fs.readFileSync(path.join(renderer, 'macosToolbar.js'), 'utf8');
+  const panels = fs.readFileSync(path.join(renderer, 'macosPanels.js'), 'utf8');
   const motion = fs.readFileSync(path.join(renderer, 'macosMotion.js'), 'utf8');
   const boot = fs.readFileSync(path.join(renderer, 'boot.js'), 'utf8');
   assert.match(toolbar, /const slots = \['comparebar', 'usage', 'device', 'calendar', 'filter', 'periods', 'refresh'\];/);
@@ -176,7 +185,12 @@ test('macOS toolbar limits floating AppKit views to Liquid Glass chrome, coalesc
   assert.match(motion, /prefers-reduced-motion: reduce/);
   assert.match(motion, /pseudoElement:\s*'::before'/);
   assert.match(motion, /settings-section-change/);
+  assert.match(motion, /windowSurface === 'vibrancy'/);
+  assert.match(panels, /\{ nativeOverlays = true \}/);
   assert.match(boot, /urlParams\.get\('macosGen'\)/);
+  assert.match(boot, /const nativeOverlays = surface === 'liquid-glass' \|\| \(surface === 'vibrancy' && !macosGen\)/);
+  assert.match(boot, /installMacPanels\(bridge, \{ nativeOverlays \}\)/);
+  assert.match(boot, /if \(nativeOverlays\) installMacPopups\(bridge\)/);
   assert.match(boot, /installMacSidebarFooter\(\)/);
   assert.match(boot, /if \(surface === 'liquid-glass'\)\s*\{[\s\S]*observeLiquidGlassSidebar\(installGlassToolbar\)/);
   assert.match(boot, /installMacMotion\(\)/);
