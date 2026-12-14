@@ -41,6 +41,11 @@ function installFixture({ info, stats, theme, language = 'en' }) {
       host.layouts = layouts;
       return host.attached ? Object.keys(layouts) : [];
     },
+    setGlassToolbarSync: layouts => {
+      host.syncCount = (host.syncCount || 0) + 1;
+      host.layouts = layouts;
+      return host.attached ? Object.keys(layouts) : [];
+    },
     setLiquidGlassSidebar: async bounds => ({ sidebar: Boolean(bounds && host.attached) }),
     showFilter: async () => null, showRange: async () => null, showWindowPopup: async () => null,
     request: async url => ({ ok: true, data: url.startsWith('/api/stats') ? stats : url.startsWith('/api/history') ? { daily } : {} })
@@ -186,6 +191,26 @@ async function exerciseNativeBridge(page) {
   await page.waitForSelector('#analysis-filter-panel:popover-open', { timeout: 4000 });
   await page.keyboard.press('Escape');
   await page.locator('#nav-settings').click();
+  // Synchronous toolbar alignment attaches Settings slots on the same turn as
+  // the navigation click, without waiting an extra animation frame.
+  assert.deepEqual(await page.evaluate(() => ({
+    themeOwned: document.querySelector('[data-native-owner="theme"]') !== null,
+    syncUsed: (window.nativeFixture.syncCount || 0) > 0,
+    iconCount: document.querySelectorAll('.settings-section-nav .settings-section-ico .ui-icon').length,
+    linkCount: document.querySelectorAll('.settings-section-nav .settings-section-link').length
+  })), { themeOwned: true, syncUsed: true, iconCount: 3, linkCount: 3 });
+  // Switching secondary menu groups updates native slots on the same click turn.
+  const behaviourSync = await page.evaluate(() => {
+    const before = window.nativeFixture.syncCount || 0;
+    document.querySelector('[data-settings-nav="behaviour"]').click();
+    return {
+      syncDelta: (window.nativeFixture.syncCount || 0) - before,
+      themeOwned: document.querySelector('[data-native-owner="theme"]') !== null,
+      trayOwned: document.querySelector('[data-native-owner="tray"]') !== null
+    };
+  });
+  assert.deepEqual(behaviourSync, { syncDelta: 1, themeOwned: false, trayOwned: true });
+  await page.evaluate(() => document.querySelector('[data-settings-nav="display"]').click());
   await page.waitForSelector('[data-native-owner="theme"]', { state: 'attached', timeout: 4000 });
   const result = await page.evaluate(async () => {
     const host = window.nativeFixture;

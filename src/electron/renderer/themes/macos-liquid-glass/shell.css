@@ -43,6 +43,8 @@ body[data-window-surface="liquid-glass"] {
   --mac-selection: light-dark(#ffffff, #545458);
   --mac-sidebar-selected: var(--mac-system-accent);
   --mac-sidebar-hover: light-dark(rgb(0 0 0 / 0.045), rgb(255 255 255 / 0.06));
+  --mac-secondary-selected: light-dark(rgb(0 0 0 / 0.07), rgb(255 255 255 / 0.13));
+  --mac-secondary-hover: light-dark(rgb(0 0 0 / 0.04), rgb(255 255 255 / 0.06));
   --mac-lift: 0 1px 2.5px rgb(0 0 0 / 0.1), 0 0 0 0.5px rgb(0 0 0 / 0.05);
   --mac-focus: color-mix(in srgb, var(--mac-system-accent) 55%, transparent);
   --borderRadiusMedium: 8px;
@@ -175,15 +177,16 @@ body[data-window-surface="liquid-glass"] {
   }
   & .settings-section-link[aria-current] {
     color: var(--text);
-    background: var(--accent-soft);
+    background: var(--mac-secondary-selected);
     border-radius: var(--mac-nav-radius);
-    font-weight: 600;
+    font-weight: 500;
     box-shadow: none;
   }
   &[data-window-inactive] {
     --mac-navigation-tint: var(--muted);
     --accent-soft: var(--mac-track);
     --mac-sidebar-selected: light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.08));
+    --mac-secondary-selected: light-dark(rgb(0 0 0 / 0.045), rgb(255 255 255 / 0.08));
   }
   &[data-window-inactive] .sidebar .nav-btn.active {
     color: var(--muted);

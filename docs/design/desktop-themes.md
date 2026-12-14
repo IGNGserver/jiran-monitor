@@ -81,12 +81,20 @@ Use the public split-view sidebar API and regular glass fallback.
 
 All six segment groups use AppKit. Only Usage represents tab navigation on macOS 27.
 Measure localized labels in the actual native control and present a native pop-up button
-if the group cannot fit. Keep fixed controls mounted through scroll and reuse detached
-in-page instances when the same slot becomes visible again.
+if the group cannot fit. Keep fixed controls mounted through scroll, pool hidden native
+instances across page and tab switches inside a single action-free `CATransaction`, and
+align user-initiated navigation and tab switches synchronously on the same frame before
+releasing pooled views on full clears or teardown.
+
+Settings sub-navigation renders as a concentric rounded secondary menu card inside the
+reading canvas (never a second Liquid Glass sidebar), using neutral secondary selection
+and 16 px monochrome system-accent wireframe icons so hierarchy steps down cleanly from
+the primary sidebar.
 
 The presentation commits changed regions synchronously before the shared renderer
 restores interaction state. Compare input markup before custom elements upgrade.
-The reading area may fade changed content on user navigation. Keep unchanged cards,
+The reading area may fade changed content on user navigation while keeping Settings
+category switches instantaneous alongside their native controls. Keep unchanged cards,
 the pinned header, background refreshes and reduced-motion updates still.
 
 ## Windows Mica
