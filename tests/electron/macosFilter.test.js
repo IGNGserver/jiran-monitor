@@ -110,3 +110,253 @@ test('native selections keep duplicate labels distinct, update live and route sa
   remove.action();
   assert.deepEqual(closed, [['apply', { index: 1 }], ['delete', { index: 0 }]]);
 });
+
+test('split filters stay with stationary buttons and retire on a new tab or a moving anchor', async () => {
+  const fs = require('node:fs');
+  const vm = require('node:vm');
+  const source = fs.readFileSync(require.resolve('../../src/electron/renderer/platform/macos/macosFilter.js'), 'utf8');
+  const events = {};
+  const requests = [];
+  let tab = 'tools';
+  let y = 110;
+  let finish;
+  let split = true;
+  const button = {
+    getBoundingClientRect: () => ({ x: 100, y, width: 64, height: 32 }),
+    closest: () => null, setAttribute() {}
+  };
+  const panel = { matches: () => false, querySelectorAll: () => [] };
+  const content = {
+    querySelector(selector) {
+      if (selector === '.usage-header-bar') return tab && {};
+      if (selector === '.usage-tabpanel') return { getAttribute: () => tab };
+      if (selector.startsWith('[data-analysis-toggle]')) return button;
+      if (selector.startsWith('#analysis-filter-panel')) return panel;
+    }
+  };
+  const bridge = {
+    onFilterSelection() {},
+    async showFilter(options) {
+      requests.push(options);
+      if (options?.fields) return new Promise(resolve => { finish = resolve; });
+      finish({ action: 'cancel' });
+    }
+  };
+  const { show, check } = vm.runInNewContext(source.replace(/^import .*$/m, '').replaceAll('export function', 'function') + '\ninstallMacFilter(bridge, content, () => {})', {
+    bridge, content, Event,
+    document: {
+      body: { hasAttribute: () => split },
+      documentElement: { dataset: {} },
+      getElementById: () => ({ setAttribute() {}, removeAttribute() {} }),
+      addEventListener(name, fn) { events[name] = fn; }, dispatchEvent() {}
+    },
+    matchMedia: () => ({ matches: false }),
+    MutationObserver: class { constructor(fn) { events.render = fn; } observe() {} }
+  });
+  const open = show;
+  const tools = open();
+  check(true);
+  assert.equal(requests.length, 1);
+  tab = 'models';
+  events.render();
+  assert.equal(requests[1].anchorLost, true);
+  assert.equal(requests[1].id, requests[0].id);
+  await tools;
+
+  tab = '';
+  const trends = open();
+  check(true);
+  assert.equal(requests.length, 3);
+  y -= 25;
+  check(true);
+  check(true);
+  assert.equal(requests.length, 4);
+  assert.equal(requests[3].id, requests[2].id);
+  await trends;
+
+  split = false;
+  const unified = open();
+  check(true);
+  assert.equal(requests.at(-1), null);
+  await unified;
+});
+
+test('split fallback filters stay with the opening tab and anchor across scroll and redraw', async () => {
+  const fs = require('node:fs');
+  const vm = require('node:vm');
+  const source = ['macosFilter', 'macosPanels'].map(name =>
+    fs.readFileSync(require.resolve('../../src/electron/renderer/platform/macos/' + name), 'utf8')
+      .replace(/^import .*$/gm, '').replaceAll('export function', 'function')).join('\n');
+  const events = {};
+  const observed = new Set();
+  let split = true, tab = 'models', y = 60, expanded, focused = 0;
+  const button = {
+    closest: () => null,
+    getBoundingClientRect: () => ({ x: 320, y, left: 320, right: 420, top: y, bottom: y + 30, width: 100, height: 30 }),
+    setAttribute(name, value) { if (name === 'aria-expanded') expanded = value; }
+  };
+  const content = {
+    querySelector: selector => selector === '.usage-tabpanel' ? { getAttribute: () => tab } : button,
+    addEventListener(type, fn) { events[type] = fn; }
+  };
+  const rangePopover = { querySelector: () => ({ append() {} }), classList: { contains: () => true } };
+  const document = {
+    body: { hasAttribute: () => split },
+    getElementById: id => ({ content, rangePopover })[id],
+    createElement: () => ({ setAttribute() {} }),
+    querySelector: () => ({ addEventListener() {} }),
+    addEventListener(type, fn) { events[type] = fn; }
+  };
+  vm.runInNewContext(source + '\ninstallMacPanels({}, { nativeOverlays: false, own() {} })', {
+    document, window: { addEventListener() {} }, queueMicrotask, innerWidth: 700, innerHeight: 720,
+    installRangeCalendar: () => () => {},
+    MutationObserver: class { observe() {} },
+    ResizeObserver: class {
+      observe(node) { observed.add(node); }
+      unobserve(node) { observed.delete(node); }
+    }
+  });
+  async function show(previous) {
+    if (previous) {
+      previous.isConnected = false;
+      events['workspace-rendered']();
+    }
+    const panel = {
+      id: 'analysis-filter-panel', isConnected: true, open: true, dataset: previous ? { resumed: '' } : {},
+      style: { setProperty() {} }, offsetWidth: 200, offsetHeight: 120,
+      matches: () => panel.open, hasAttribute: name => name === 'data-resumed' && 'resumed' in panel.dataset,
+      setAttribute(name) { panel[name] = true; }, removeAttribute(name) { delete panel[name]; },
+      querySelector: () => ({ focus() { focused++; } }),
+      hidePopover() {
+        events.beforetoggle({ target: panel, newState: 'closed' });
+        panel.open = false;
+      }
+    };
+    events.beforetoggle({ target: panel, newState: 'open', preventDefault() { panel.open = false; } });
+    await Promise.resolve();
+    if (previous) assert.equal(observed.has(previous), false);
+    return panel;
+  }
+  const first = await show();
+  y += 0.5;
+  events.scroll();
+  assert.ok(first.open);
+  const same = await show(first);
+  assert.ok(same.open);
+  assert.equal(focused, 1, 'resuming must not steal keyboard focus');
+  tab = 'tools';
+  const changed = await show(same);
+  assert.equal(changed.open, false);
+  assert.equal(expanded, 'false');
+  let cancelled = false;
+  events.beforetoggle({
+    newState: 'open', target: { matches: () => true, closest: () => changed },
+    preventDefault() { cancelled = true; }
+  });
+  assert.ok(cancelled, 'a listbox cannot reopen over a closed parent');
+  const moved = await show();
+  let menuOpen = true;
+  moved.querySelectorAll = selector => {
+    assert.equal(selector, 'fluent-listbox:popover-open');
+    return [{ hidePopover() { menuOpen = false; } }];
+  };
+  y -= 300;
+  events.scroll();
+  assert.equal(moved.open, false);
+  assert.equal(menuOpen, false);
+  assert.ok(moved['data-anchor-lost']);
+  assert.equal(observed.has(moved), false);
+  assert.equal(expanded, 'false');
+  y = 60;
+  const list = {
+    isConnected: true, open: true,
+    matches: selector => selector === 'fluent-listbox' || list.open,
+    closest: selector => selector === 'fluent-dropdown' ? button : null,
+    setAttribute(name) { list[name] = true; }, removeAttribute() {},
+    hidePopover() {
+      list.open = false;
+      events.beforetoggle({ target: list, newState: 'closed' });
+    }
+  };
+  events.beforetoggle({ target: list, newState: 'open' });
+  await Promise.resolve();
+  events.scroll();
+  assert.ok(list.open, 'scrolling options with a stationary trigger keeps the menu open');
+  y -= 300;
+  events.scroll();
+  assert.equal(list.open, false);
+  assert.ok(list['data-anchor-lost']);
+  split = false;
+  const unified = await show();
+  y = 60;
+  events.scroll();
+  assert.ok(unified.open);
+  assert.equal(unified.style.top, '98px');
+});
+
+test('split native dropdowns ignore cancelled opens and late replies to lost anchors', async t => {
+  const { installMacPopups } = require('../../src/electron/renderer/platform/macos/macosPopups.js');
+  const original = global.document;
+  t.after(() => {
+    if (original === undefined) delete global.document;
+    else global.document = original;
+  });
+  let split = true, closed = false, y = 70, finish, beforeToggle;
+  const attributes = new Map();
+  const effects = [];
+  const options = ['First', 'Second'].map((textContent, index) => ({ textContent, selected: !index, isConnected: true }));
+  const trigger = {
+    isConnected: true, enabledOptions: options,
+    closest: selector => closed && selector.includes('#analysis-filter-panel') ? {} : null,
+    getBoundingClientRect: () => ({ x: 50, left: 50, y, top: y, width: 120, height: 26 }),
+    hasAttribute: name => attributes.has(name),
+    getAttribute: name => attributes.get(name) ?? null,
+    setAttribute: (name, value) => attributes.set(name, value),
+    removeAttribute: name => attributes.delete(name),
+    focus: () => effects.push('focus'),
+    selectOption: index => effects.push(index)
+  };
+  const target = {
+    matches: selector => selector === 'fluent-listbox',
+    closest: () => trigger, querySelectorAll: () => options,
+    showPopover: () => effects.push('fallback')
+  };
+  global.document = {
+    body: { hasAttribute: name => split && name === 'data-macos27-style' },
+    getElementById: () => trigger,
+    addEventListener(type, listener) { if (type === 'beforetoggle') beforeToggle = listener; },
+    dispatchEvent(event) { effects.push(event.type); }
+  };
+  t.after(installMacPopups({
+    showWindowPopup: () => new Promise(resolve => { finish = resolve; })
+  }));
+  const open = (defaultPrevented = false) => beforeToggle({
+    type: 'beforetoggle', newState: 'open', target, defaultPrevented, cancelable: true,
+    preventDefault() { this.defaultPrevented = true; }, stopPropagation() {}
+  });
+  open(true);
+  assert.equal(finish, undefined);
+  closed = true;
+  open();
+  assert.equal(finish, undefined);
+  async function reply(result, move = 0, close = false) {
+    closed = false;
+    finish = undefined;
+    open();
+    assert.ok(attributes.has('data-popup-open'));
+    y += move;
+    closed = close;
+    finish(result);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(attributes.size, 0);
+    return effects.splice(0);
+  }
+  assert.deepEqual(await reply(1, 0, true), ['toggle']);
+  assert.deepEqual(await reply(null, 300), ['toggle']);
+  assert.deepEqual(await reply(-1, -300), ['toggle']);
+  assert.deepEqual(await reply(1, 0.5), [1, 'toggle']);
+  assert.deepEqual(await reply(null), ['fallback', 'toggle']);
+  assert.deepEqual(await reply(-1), ['focus', 'toggle']);
+  split = false;
+  assert.deepEqual(await reply(null, 300), ['fallback', 'toggle']);
+});

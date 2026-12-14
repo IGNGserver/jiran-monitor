@@ -107,6 +107,7 @@ const NODE_RUNTIME_SOURCE_FILES = Object.freeze([
   'src/shared/qoderCnUsage.js',
   'src/shared/qoderCookieCapture.js',
   'src/shared/qoderLimits.js',
+  'src/shared/rangeDetails.js',
   'src/shared/reasonixFileIo.js',
   'src/shared/reasonixSessionDetail.js',
   'src/shared/reasonixSessions.js',

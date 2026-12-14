@@ -47,6 +47,7 @@ const { createDisplayRatesCache } = require('./displayRates');
 const { UpdateCheckError, createUpdateService } = require('./updates');
 const { createFleetReadModel } = require('./fleetReadModel');
 const { createLatestPublisher } = require('./latestPublisher');
+const { historyRangeDetails, liveRangeComponents, mergeRangeHead } = require('../shared/rangeDetails');
 const { usageFactsFromHistory } = require('./usage-facts');
 const { createUsageAnalyticsService, analyticsCsv } = require('./usage-analytics');
 const { querySessions } = require('./session-query');
@@ -257,6 +258,7 @@ function aggregateHistoryRange(history, from, to, options = {}) {
     endDate = keyOf(lastInclusive);
     if (startDate > endDate) return result;
   }
+  const days = [];
   result.matchedDays = 0;
   let coveredFrom = '';
   let coveredTo = '';
@@ -264,6 +266,7 @@ function aggregateHistoryRange(history, from, to, options = {}) {
     const dayKey = String(day?.date || '').slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKey)) continue;
     if (dayKey < startDate || dayKey > endDate) continue;
+    days.push(day);
     result.matchedDays += 1;
     if (!coveredFrom || dayKey < coveredFrom) coveredFrom = dayKey;
     if (!coveredTo || dayKey > coveredTo) coveredTo = dayKey;
@@ -281,6 +284,9 @@ function aggregateHistoryRange(history, from, to, options = {}) {
   // Report what the daily history actually covered. Without this a range that
   // reaches past the rolling window (< HISTORY_CAP_DAYS) returned only the
   // in-window days and presented them as the total for the whole range.
+  Object.assign(result, historyRangeDetails(days, result) || {
+    metricAvailability: { components: false, clientComponents: false, modelComponents: false }
+  });
   result.requestedStart = startDate;
   result.requestedEnd = endDate;
   result.coveredFrom = coveredFrom;
@@ -760,6 +766,7 @@ function createHub({
 
   function periodToUsageRangePayload(period) {
     return {
+      ...liveRangeComponents(period),
       totalTokens: Math.round(number(period?.totalTokens)),
       costUsd: number(period?.costUsd),
       clients: { ...(period?.clients || {}) },
@@ -955,6 +962,7 @@ function createHub({
               response.clientCosts = merged.clientCosts;
               response.models = merged.models;
               response.modelCosts = merged.modelCosts;
+              mergeRangeHead(response, head);
               response.source = 'history_daily+usage_events';
               response.headSource = 'usage_events';
             }
@@ -1007,17 +1015,7 @@ function createHub({
         endDate: range.endDate,
         startHour: range.startHour,
         endHour: range.endHour,
-        source: live.source,
-        totalTokens: live.totalTokens,
-        costUsd: live.costUsd,
-        clients: live.clients,
-        clientCosts: live.clientCosts,
-        clientCredits: live.clientCredits,
-        clientMeasurements: live.clientMeasurements || rangeMeasurements(live),
-        models: live.models,
-        modelCosts: live.modelCosts,
-        clientModels: live.clientModels,
-        clientModelCosts: live.clientModelCosts
+        ...live
       };
     }
 

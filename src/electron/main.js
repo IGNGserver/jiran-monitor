@@ -31,6 +31,7 @@ const {
 } = require('../shared/clientTracking');
 const { collectCustomRangeOnce, localTodayKey, lookupModelPricing } = require('../shared/collector');
 const { createDeviceRuntime } = require('../shared/deviceRuntime');
+const { hubRangePeriod } = require('./hubRangePeriod');
 const { createRequestRouter } = require('./desktopRequestRouter');
 const { createRequestRegistry } = require('./requestRegistry');
 const {
@@ -375,6 +376,7 @@ function defaultSettings() {
     // shared UI persists through its prefs channel.
     theme: 'system',
     windowSurface: appearance().read(),
+    macos27Style: null, // Follow the OS until the user operates the switch.
     reduceMotion: 'system',
     language: 'auto',
     currency: normalizeCurrency(process.env.TOKEN_MONITOR_CURRENCY || 'USD'),
@@ -598,9 +600,33 @@ function persistBoundsSoon() {
   }, 300);
 }
 
-function applyZoomFactor(target = mainWindow) {
+// Hash navigation can reset Electron's reported zoom to 1 while Chromium
+// still paints at the applied scale. Keep the exact per-window factor for
+// the split layout, including appearance previews and keyboard shortcuts.
+const appliedMacZoom = new WeakMap();
+function applyZoomFactor(target = mainWindow, value = settings.zoomFactor) {
   if (!target || target.isDestroyed()) return;
-  target.webContents.setZoomFactor(clampZoom(settings.zoomFactor));
+  const zoom = clampZoom(value);
+  target.webContents.setZoomFactor(zoom);
+  if (process.platform === 'darwin') {
+    const changed = appliedMacZoom.get(target) !== zoom;
+    appliedMacZoom.set(target, zoom);
+    // Keep the scale available if the split layout is enabled in this window.
+    if (changed && effectiveWindowSurface() === MACOS_GLASS_LIQUID) {
+      target.webContents.send('window:systemAppearance', systemAppearance(target));
+    }
+  }
+}
+
+function macosControlZoom(win, split = appearance().macos27Style(settings)) {
+  return split ? appliedMacZoom.get(win) : undefined;
+}
+
+function macosEditorRequest(win, request) {
+  if (!request) return request;
+  const split = appearance().macos27Style(settings);
+  if (request.anchorLost === true) return split ? { anchorLost: true, id: request.id } : null;
+  return { ...request, split, liquidGlass: effectiveWindowSurface() === MACOS_GLASS_LIQUID, nativeZoom: macosControlZoom(win, split) };
 }
 
 function setZoomFactor(value) {
@@ -744,6 +770,7 @@ function readSettings() {
     merged.homeActiveDaysWindow = normalizeHomeActiveDaysWindow(merged.homeActiveDaysWindow);
     merged.reduceMotion = motionPreferenceApi.normalize(merged.reduceMotion);
     merged.windowSurface = appearance().read(saved);
+    merged.macos27Style = typeof saved.macos27Style === 'boolean' ? saved.macos27Style : null;
     merged.theme = normalizeThemeChoice(merged.theme);
     merged.deviceId = normalizeDeviceIdValue(merged.deviceId, '');
     merged.collectionPaused = parseBoolean(merged.collectionPaused, false);
@@ -2414,6 +2441,7 @@ function settingsForRenderer() {
   lastPublishedResolvedTheme = resolvedTheme;
   return {
     ...safeSettings,
+    macos27Style: appearance().macos27Style(settings),
     effectiveWindowSurface: effectiveWindowSurface(settings),
     resolvedTheme,
     ...redactedCredentials,
@@ -3291,6 +3319,10 @@ function loadWindowFile(target, options = {}) {
   });
 }
 
+function macWindowColors() {
+  if (process.platform !== 'darwin' || !appearance().macos27Style(settings)) return {};
+  return { macColors: loadMacosGlassApi()?.readColors?.() };
+}
 const pendingActiveReveal = new WeakSet();
 let pendingSurfaceTransition = null;
 const attachedLiquidGlassWindows = new WeakSet();
@@ -3300,6 +3332,8 @@ function systemAppearance(win) {
   try { accent = systemPreferences.getAccentColor(); } catch {}
   return {
     active: pendingActiveReveal.has(win) || win.isFocused(),
+    ...(process.platform === 'darwin' ? { nativeZoom: appliedMacZoom.get(win) ?? clampZoom(settings.zoomFactor) } : {}),
+    ...macWindowColors(),
     maximized: Boolean(win.isMaximized?.()),
     accent,
     solid: windowsSurfaceObservers.get(win)?.solid
@@ -3430,6 +3464,8 @@ function createWindow(boundsOverride, options = {}) {
       }
     }
     if (process.platform === 'darwin' && typeof systemPreferences.subscribeNotification === 'function') {
+      nativeTheme.on('updated', publishAppearance);
+      win.once('closed', () => nativeTheme.removeListener('updated', publishAppearance));
       const accentSub = systemPreferences.subscribeNotification('AppleColorPreferencesChangedNotification', publishAppearance);
       win.once('closed', () => {
         try { systemPreferences.unsubscribeNotification(accentSub); } catch (_) {}
@@ -3509,7 +3545,7 @@ function createWindow(boundsOverride, options = {}) {
       reduceMotion,
       ...(surfaceTransition ? { surfaceTransition: '1' } : {}),
       ...(surfaceTransition?.scrollTop > 0 ? { scrollTop: String(surfaceTransition.scrollTop) } : {}),
-      ...(macosGen ? { macosGen } : {})
+      ...(macosGen ? { macosGen, macos27Style: String(appearance().macos27Style(settings)) } : {})
     }
   });
 }
@@ -3526,6 +3562,22 @@ function handleZoomShortcut(event, input) {
 
 
 
+
+async function fetchHubHistory(hubUrl, secret, signal, deviceId = '') {
+  const historyUrl = new URL(`${hubUrl.replace(/\/$/, '')}/api/history`);
+  if (deviceId) historyUrl.searchParams.set('deviceId', deviceId);
+  const response = await fetchBufferedWithTimeout(fetch, historyUrl, {
+    headers: secret ? { authorization: `Bearer ${secret}` } : {},
+    signal
+  }, HUB_REQUEST_TIMEOUT_MS);
+  if (!response.ok) {
+    const error = new Error('Hub history request failed');
+    error.status = response.status;
+    error.code = stableSyncFailureCode(error, 'hub_history_failed');
+    throw error;
+  }
+  return response.json();
+}
 
 async function getDashboardHistory(options = {}) {
   const deviceId = String(options?.query?.get?.('deviceId') || '').trim();
@@ -3573,20 +3625,8 @@ async function getDashboardHistory(options = {}) {
       || desktopSnapshotCache?.local?.history
       || aggregateHistory(lastCollectedDevice ? [lastCollectedDevice] : []);
   }
-  const historyUrl = new URL(`${hubUrl.replace(/\/$/, '')}/api/history`);
-  if (deviceId) historyUrl.searchParams.set('deviceId', deviceId);
   try {
-    const response = await fetchBufferedWithTimeout(fetch, historyUrl, {
-      headers: secret ? { authorization: `Bearer ${secret}` } : {},
-      signal: options.signal
-    }, HUB_REQUEST_TIMEOUT_MS);
-    if (!response.ok) {
-      const error = new Error('Hub history request failed');
-      error.status = response.status;
-      error.code = stableSyncFailureCode(error, 'hub_history_failed');
-      throw error;
-    }
-    const history = await response.json();
+    const history = await fetchHubHistory(hubUrl, secret, options.signal, deviceId);
     if (!deviceId) cacheHubSnapshot({ history });
     updateSyncHealth('rest', { state: 'ok', lastSuccessAt: new Date().toISOString(), failureCode: null, status: null });
     return history;
@@ -4013,28 +4053,8 @@ async function fetchCustomRangeStats(rangeInput, requestOptions = {}) {
         }
         const body = await response.json();
         updateSyncHealth('rest', { state: 'ok', lastSuccessAt: new Date().toISOString(), failureCode: null, status: null });
-        const hubPeriod = {
-          totalTokens: Math.round(Number(body.totalTokens) || 0),
-          costUsd: Number(body.costUsd) || 0,
-          cacheReadTokens: 0,
-          cacheWriteTokens: 0,
-          outputTokens: 0,
-          clients: body.clients || {},
-          clientCosts: body.clientCosts || {},
-          clientCredits: body.clientCredits || {},
-          clientCacheReads: {},
-          clientCacheWrites: {},
-          clientOutputs: {},
-          models: body.models || {},
-          modelCosts: body.modelCosts || {},
-          modelCacheReads: {},
-          modelCacheWrites: {},
-          modelOutputs: {},
-          clientModels: body.clientModels || {},
-          clientModelCosts: body.clientModelCosts || {},
-          projects: Object.create(null),
-          sessions: {}
-        };
+        const hubPeriod = await hubRangePeriod(body, rangeMeta,
+          () => fetchHubHistory(hubUrl, secret, requestOptions.signal), requestOptions.signal);
         if (!isEmptyCustomRangePeriod(hubPeriod)) {
           return rememberCompletedRange({
             ok: true,
@@ -4126,6 +4146,7 @@ function appDiagnosticsInfo() {
     loginItemOpenAtLogin: currentLoginItemState(),
     effectiveWindowSurface: effectiveWindowSurface(settings),
     windowSurfaces: appearance().options,
+    macos27Style: appearance().macos27Style(settings),
     windowSurfaceLabels: appearance().labels,
     nativeOverlays: macosNativeOverlaysAllowed(),
     resolvedTheme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light',
@@ -4304,6 +4325,7 @@ app.whenReady().then(() => {
       deviceId: normalizeDeviceIdValue(patch.deviceId !== undefined ? patch.deviceId : settings.deviceId, ''),
       theme: normalizeThemeChoice(patch.theme !== undefined ? patch.theme : settings.theme),
       windowSurface: appearance().resolve(patch.windowSurface ?? settings.windowSurface),
+      macos27Style: typeof patch.macos27Style === 'boolean' ? patch.macos27Style : settings.macos27Style,
       collectionPaused: parseBoolean(patch.collectionPaused ?? settings.collectionPaused, false),
       closeToTray: parseBoolean(patch.closeToTray ?? settings.closeToTray, true),
       startHidden: parseBoolean(patch.startHidden ?? settings.startHidden, true),
@@ -4349,6 +4371,10 @@ app.whenReady().then(() => {
     } else {
       applyNativeTheme(mainWindow, settings);
       applyNativeMaterial();
+      if (process.platform === 'darwin' && mainWindow && !mainWindow.isDestroyed()
+          && appearance().macos27Style(previousRuntimeSettings) !== appearance().macos27Style(settings)) {
+        mainWindow.webContents.send('window:systemAppearance', systemAppearance(mainWindow));
+      }
     }
     const runtimeChange = classifySettingsChange(previousRuntimeSettings, settings);
     // Pause is not a structural change (same mode, same config) but it does decide
@@ -4380,7 +4406,7 @@ app.whenReady().then(() => {
       applyNativeMaterial(candidate);
     }
     if (patch && patch.zoomFactor !== undefined && mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.setZoomFactor(clampZoom(patch.zoomFactor));
+      applyZoomFactor(mainWindow, patch.zoomFactor);
     }
     return true;
   });
@@ -4413,16 +4439,18 @@ app.whenReady().then(() => {
   ipcMain.handle('window:range', (event, request) => {
     const win = mainWindow;
     if (process.platform !== 'darwin' || !macosNativeOverlaysAllowed() || !win || win.isDestroyed() || event.sender !== win.webContents
-      || event.senderFrame !== win.webContents.mainFrame || (request && !win.isFocused())) return null;
-    return loadMacosGlassApi()?.showRange?.(win, request) ?? null;
+      || event.senderFrame !== win.webContents.mainFrame || (request && request.anchorLost !== true && !win.isFocused())) return null;
+    const payload = macosEditorRequest(win, request);
+    return loadMacosGlassApi()?.showRange?.(win, payload) ?? null;
   });
   ipcMain.handle('window:filter', (event, request) => {
     const win = mainWindow;
     if (process.platform !== 'darwin' || !macosNativeOverlaysAllowed() || !win || win.isDestroyed() || event.sender !== win.webContents
-      || event.senderFrame !== win.webContents.mainFrame || (request && request.update !== true && !win.isFocused())) return null;
+      || event.senderFrame !== win.webContents.mainFrame || (request && request.update !== true && request.anchorLost !== true && !win.isFocused())) return null;
     // An existing filter may be edited while its calendar owns keyboard focus.
     // The popover host only accepts updates for the live filter session ID.
-    return loadMacosGlassApi()?.showFilter?.(win, request, (id, field, index) => {
+    const payload = macosEditorRequest(win, request);
+    return loadMacosGlassApi()?.showFilter?.(win, payload, (id, field, index) => {
       if (!win.isDestroyed()) win.webContents.send('window:filterSelection', id, field, index);
     }) ?? null;
   });
@@ -4432,7 +4460,7 @@ app.whenReady().then(() => {
       || event.senderFrame !== win.webContents.mainFrame || !win.isFocused()) return null;
     if (process.platform === 'darwin') {
       if (!macosNativeOverlaysAllowed()) return null;
-      return showCommandMenu(require('electron').Menu, win, request);
+      return showCommandMenu(require('electron').Menu, win, request, macosControlZoom(win));
     }
     return null;
   });
@@ -4450,11 +4478,12 @@ app.whenReady().then(() => {
     if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents
       || event.senderFrame !== win.webContents.mainFrame || !appearance().profile(settings.windowSurface).nativeToolbar) return [];
     if (pendingSurfaceTransition?.retiringWebContentsId === event.sender.id) return [];
+    const split = appearance().macos27Style(settings);
     return syncMacosToolbar(win, layouts, (slot, value) => {
       if (!win.isDestroyed()) win.webContents.send('window:toolbarAction', slot, value);
     }, open => {
       if (!win.isDestroyed()) win.webContents.send('window:deviceMenuTracking', open);
-    });
+    }, { split, nativeZoom: macosControlZoom(win, split) });
   }
   ipcMain.handle('window:liquidGlassSidebar', (event, sidebar) => {
     const win = mainWindow;
@@ -4462,9 +4491,10 @@ app.whenReady().then(() => {
       || event.senderFrame !== win.webContents.mainFrame || !appearance().profile(settings.windowSurface).nativeToolbar) return false;
     if (sidebar === null) {
       attachedLiquidGlassWindows.delete(win);
-      clearMacosGlass(win, { keepMinimizeBacking: true });
+      clearMacosGlass(win, { keepMinimizeBacking: true, keepToolbar: appearance().macos27Style(settings) });
       return false;
     }
+    if (appearance().macos27Style(settings)) return false;
     const hadGlass = attachedLiquidGlassWindows.has(win);
     const generation = macosLiquidGlassGeneration({ platform: process.platform, osRelease: os.release() });
     const attached = applyMacosGlass(win, MACOS_GLASS_LIQUID, {

@@ -277,7 +277,7 @@ function settingsNavigation(root) {
   presentation().decorateSettingsNav?.(nav, sections);
 }
 
-export function finishFluentRender(root, view) {
+export function finishFluentRender(root, view, quiet = false) {
   configureTabs(document);
   settingsNavigation(root);
   root.querySelectorAll('fluent-dropdown').forEach((dropdown) => {
@@ -315,6 +315,11 @@ export function finishFluentRender(root, view) {
     notice.replaceWith(message);
   });
   root.setAttribute('aria-busy', String(Boolean(root.querySelector('.loading-stack'))));
+  if (presentation().renderReading?.({ root, view, quiet })) {
+    pendingDataUpdate = false;
+    pendingNavigation = false;
+    return;
+  }
   const changedView = view !== lastView || pendingNavigation;
   const chartTargets = root.querySelector('.chart-bar, .chart-svg-heat .heat');
   const shouldAnimateChart = Boolean(chartTargets)
@@ -385,7 +390,7 @@ export function setupFluentInteractions() {
         candidates.find((item) => data.every(([key, value]) => item.dataset[key] === value))?.focus();
       });
     }
-    if (event.key === 'Tab' && document.getElementById('app').classList.contains('nav-open')) {
+    if (event.key === 'Tab' && !presentation().compactDrawer?.() && document.getElementById('app').classList.contains('nav-open')) {
       const targets = [...document.querySelectorAll('#navigationPane a[href], #navigationPane fluent-button:not([disabled])')].filter((item) => item.getClientRects().length);
       const first = targets[0];
       const last = targets.at(-1);

@@ -40,6 +40,7 @@ export function renderDeviceStatusBlocks(device) {
   const wsl = wslStatusSummary(device?.wslStatus || device?.raw?.wslStatus);
   const parts = [];
   if (clientEntries.length) {
+    const id = escapeHtml(appState().presentation?.disclosureKey?.('device-status', device.key) || '');
     const activeCount = clientEntries.filter((entry) => entry.state === 'active').length;
     const waitingCount = clientEntries.filter((entry) => entry.state === 'waiting').length;
     const missingCount = clientEntries.filter((entry) => entry.state === 'missing').length;
@@ -50,7 +51,7 @@ export function renderDeviceStatusBlocks(device) {
     }).join('');
     parts.push(`<div class="status-block">
       <div class="device-status-summary"><span class="row-sub">${tr('devices.clientStatus')}</span><div class="device-status-counts"><span class="badge ok">${tr('devices.status.active')} · ${activeCount}</span><span class="badge warn">${tr('devices.status.waiting')} · ${waitingCount}</span><span class="badge stale">${tr('devices.status.missing')} · ${missingCount}</span></div></div>
-      <details class="device-status-details"><summary>${tr('devices.clientStatus')} · ${clientEntries.length}</summary><div class="status-tags">${tags}</div></details>
+      <details class="device-status-details"${id ? ` data-row-key="${id}"` : ''}><summary${id ? ` id="${id}"` : ''}>${tr('devices.clientStatus')} · ${clientEntries.length}</summary><div class="status-tags"${id ? ` id="${id}-tags"` : ''}>${tags}</div></details>
     </div>`);
   }
   if (wsl) {
@@ -64,14 +65,23 @@ export function renderDeviceStatusBlocks(device) {
   return parts.length ? `<div class="device-status-stack">${parts.join('')}</div>` : '';
 }
 
-export function renderDevices() {
+function defaultToolList(tools) {
+  const groups = tools.filter(tool => tool.models?.length).slice(0, 6);
+  const summary = shareBarHtml(tools.slice(0, 12));
+  if (!groups.length) return summary;
+  return summary + `<div class="device-tool-models">${groups.map(tool =>
+    `<div class="device-tool-model-group"><div class="row-sub">${escapeHtml(tool.name)}</div>${shareBarHtml(tool.models.slice(0, 6), { clientIcons: false })}</div>`
+  ).join('')}</div>`;
+}
+
+export function renderDevices({ renderToolList = defaultToolList, showDeviceModels = true } = {}) {
   const periodKey = appState().customPeriod ? 'today' : (appState().prefs.period || 'today');
   const stats = viewStats();
   const rows = deviceRows(stats, periodKey);
   if (!rows.length) return emptyHtml('empty.usage');
   const selectedId = appState().prefs.selectedDeviceId || rows[0].key;
   const selected = rows.find((row) => row.key === selectedId) || rows[0];
-  const breakdown = deviceBreakdownRows(selected.raw || selected, periodKey);
+  const breakdown = deviceBreakdownRows(selected.raw || selected, periodKey, { includeModels: showDeviceModels });
   const activeDevices = rows.filter((row) => !row.stale).length;
   const fleetSummary = `<div class="usage-metric-strip device-summary-strip">
     ${usageMetricCard(tr('devices.summary'), rows.length)}
@@ -131,8 +141,8 @@ export function renderDevices() {
         ${renderTokenMix(periodTokenMetrics(selected.raw?.periods?.[periodKey] || {}))}
         ${renderDeviceStatusBlocks(selected)}
         <div class="device-detail-breakdowns">
-          <section class="device-detail-section"><h3>${tr('devices.tools')}</h3>${shareBarHtml(breakdown.tools.slice(0, 12))}${breakdown.tools.some((tool) => tool.models?.length) ? `<div class="device-tool-models">${breakdown.tools.filter((tool) => tool.models?.length).slice(0, 6).map((tool) => `<div class="device-tool-model-group"><div class="row-sub">${escapeHtml(tool.name)}</div>${shareBarHtml(tool.models.slice(0, 6), { clientIcons: false })}</div>`).join('')}</div>` : ''}</section>
-          <section class="device-detail-section"><h3>${tr('devices.models')}</h3>${shareBarHtml(breakdown.models.slice(0, 12), { clientIcons: false })}</section>
+          <section class="device-detail-section"><h3>${tr('devices.tools')}</h3>${renderToolList(breakdown.tools, selected.key, periodKey, selected.raw?.periods?.[periodKey]?.clientModelCosts)}</section>
+          ${showDeviceModels ? `<section class="device-detail-section"><h3>${tr('devices.models')}</h3>${shareBarHtml(breakdown.models.slice(0, 12), { clientIcons: false })}</section>` : ''}
         </div>
       </section>
     </div>

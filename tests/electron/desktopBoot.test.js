@@ -13,11 +13,27 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
+const vm = require('node:vm');
 
 const rendererDir = path.join(__dirname, '..', '..', 'src', 'electron', 'renderer');
 const sharedDir = path.join(__dirname, '..', '..', 'src', 'shared-ui');
 
 const read = (file) => fs.readFileSync(file, 'utf8');
+
+test('Mac palette requires pairs of AppKit colors and clears stale values when switching back', () => {
+  const boot = read(path.join(rendererDir, 'boot.js'));
+  const source = boot.slice(boot.indexOf('function applyMacColors('), boot.indexOf('function applySystemAppearance('));
+  const apply = vm.runInNewContext(source + '\napplyMacColors');
+  const properties = new Map();
+  const style = { setProperty: properties.set.bind(properties), removeProperty: properties.delete.bind(properties) };
+  apply(style, {
+    light: { label: '#000000D8', accent: '#00AAFFFF', blue: '#112233FF', unknown: '#AABBCCFF' },
+    dark: { label: '#ffffffd8', accent: 'red', unknown: '#AABBCCFF' }
+  });
+  assert.deepEqual([...properties], [['--mac-native-label', 'light-dark(#000000D8, #ffffffd8)']]);
+  apply(style, undefined);
+  assert.equal(properties.size, 0);
+});
 
 test('all local shell imports, stylesheets and icon bases resolve on disk', () => {
   const html = read(path.join(rendererDir, 'index.html'));

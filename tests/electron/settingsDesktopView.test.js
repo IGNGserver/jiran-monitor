@@ -270,3 +270,30 @@ test('desktop switch rows use clickable labels, mode toggles carry selected stat
   assert.match(html, /<fluent-button appearance="primary" type="button" class="primary-btn" data-desktop-action="recover-sync"/);
   assert.match(html, /id="desktop-hub-secret-input"[^>]*data-hub-secret-input/);
 });
+
+test('macOS 27 layout follows the device until an explicit switch choice', () => {
+  const mac = osRelease => windowAppearance({ platform: 'darwin', osRelease, liquidSupported: true });
+  assert.equal(mac('25.3').macos27Style(), false);
+  assert.equal(mac('25.3').macos27Style({ macos27Style: true }), true);
+  assert.equal(mac('26.0').macos27Style(), true);
+  assert.equal(mac('26.3').macos27Style({ macos27Style: null }), true);
+  assert.equal(mac('26.3').macos27Style({ macos27Style: false }), false);
+  assert.equal(mac('26.3').macos27Style({ windowSurface: 'vibrancy', macos27Style: true }), false);
+  assert.equal(mac('24.5').macos27Style({ macos27Style: true }), false);
+  assert.equal(windowAppearance({ platform: 'linux' }).macos27Style({ macos27Style: true }), false);
+});
+
+test('only a Liquid Glass switch change persists the macOS 27 override', () => {
+  const { renderDesktopSettings, readDesktopSettingsPatch } = loadView();
+  const info = { platform: 'darwin', effectiveWindowSurface: 'liquid-glass' };
+  const settings = { macos27Style: true };
+  assert.match(renderDesktopSettings(settings, info), /<fluent-switch [^>]*name="macos27Style"[^>]*aria-describedby="[^"]+" checked>/);
+  for (const effectiveWindowSurface of ['vibrancy', 'regular']) {
+    assert.doesNotMatch(renderDesktopSettings(settings, { ...info, effectiveWindowSurface }), /name="macos27Style"/);
+  }
+  for (const checked of [false, true]) {
+    const form = { querySelector: selector => selector === '[name="macos27Style"]' ? { checked } : null };
+    assert.deepEqual(readDesktopSettingsPatch(form, 'theme'), {});
+    assert.deepEqual(readDesktopSettingsPatch(form, 'macos27Style'), { macos27Style: checked });
+  }
+});

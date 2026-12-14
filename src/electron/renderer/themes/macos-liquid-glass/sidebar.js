@@ -1,23 +1,30 @@
 import { installGlassToolbar } from './toolbar.js';
 
-export function observeLiquidGlassSidebar(bridge, own, showFilter, controls) {
+export function observeLiquidGlassSidebar(bridge, own, showFilter, controls, prefs) {
   const body = document.body;
   const sidebar = document.getElementById('navigationPane');
   const nav = document.getElementById('primaryNav');
   const compact = window.matchMedia('(max-width: 860px)');
   const opaque = window.matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)');
   const refresh = document.getElementById('refreshBtn');
+  const scrim = document.getElementById('navScrim');
+  const splitLayout = () => body.hasAttribute('data-macos27-style');
   function controlsAvailable() {
     const surfacePhase = document.documentElement.dataset.surfaceTransition;
     if (surfacePhase === 'leaving' || surfacePhase === 'entering' || surfacePhase === 'revealing') return false;
     if (document.documentElement.hasAttribute('data-theme-veil')) return false;
     if (refresh.closest('[inert]:not([data-native-owner])')) return false;
-    // A closing dialog remains painted during its exit transition.
-    return Array.from(document.querySelectorAll('[aria-modal="true"]'))
-      .every(dialog => dialog.matches('#rangePopover[data-native-pending]') ||
-        dialog.closest('[hidden], .hidden, [aria-hidden="true"]'));
+    const split = splitLayout();
+    // Inert and aria-hidden change immediately. The scrim and dialogs can
+    // still paint over the window until their discrete display transition ends.
+    if (split && compact.matches && scrim?.getClientRects().length) return false;
+    return Array.from(document.querySelectorAll('[aria-modal="true"]')).every(dialog => {
+      if (dialog.matches('#rangePopover[data-native-pending]')) return true;
+      if (!dialog.closest('[hidden], .hidden, [aria-hidden="true"]')) return false;
+      return !split || !dialog.getClientRects().length;
+    });
   }
-  const reportToolbar = installGlassToolbar(bridge, controlsAvailable, own, showFilter, controls);
+  const reportToolbar = installGlassToolbar(bridge, controlsAvailable, own, showFilter, controls, prefs);
 
   function syncNavScrollEdges() {
     if (!nav) return;
@@ -33,7 +40,7 @@ export function observeLiquidGlassSidebar(bridge, own, showFilter, controls) {
     if (document.documentElement.dataset.surfaceTransition === 'leaving') return Promise.resolve(false);
     syncNavScrollEdges();
     let bounds = null;
-    if (!compact.matches && !opaque.matches) {
+    if (!compact.matches && !opaque.matches && !body.hasAttribute('data-macos27-style')) {
       const { x, y, width, height } = sidebar.getBoundingClientRect();
       const radius = Number.parseFloat(getComputedStyle(sidebar).borderTopLeftRadius);
       bounds = { x, y, width, height, radius };
@@ -68,7 +75,14 @@ export function observeLiquidGlassSidebar(bridge, own, showFilter, controls) {
   }
 
   const observer = new MutationObserver(reportLayout);
-  observer.observe(body, { childList: true });
+  const overlayObserver = new MutationObserver(() => {
+    if (splitLayout()) reportToolbar();
+  });
+  overlayObserver.observe(document.querySelector('.main'), { attributes: true, attributeFilter: ['inert'] });
+  overlayObserver.observe(document.getElementById('content'), {
+    subtree: true, attributes: true, attributeFilter: ['aria-modal', 'aria-hidden']
+  });
+  observer.observe(body, { childList: true, attributeFilter: ['data-macos27-style'] });
   observer.observe(document.documentElement, {
     attributes: true,
     attributeFilter: ['lang', 'data-surface-transition', 'data-theme-veil']
@@ -77,7 +91,16 @@ export function observeLiquidGlassSidebar(bridge, own, showFilter, controls) {
     observer.observe(document.getElementById(id), { attributes: true, attributeFilter: ['aria-hidden', 'inert', 'data-native-pending'] });
   }
   observer.observe(document.getElementById('content'), { childList: true });
-  const size = new ResizeObserver(reportLayout);
+  const size = new ResizeObserver(entries => {
+    // Expanding sync details or switching to the rail can clip a link that
+    // already has focus. A second focus() on the same link won't reveal it.
+    const active = document.activeElement;
+    if (splitLayout() && nav?.contains(active) && entries.some(entry => entry.target === nav)
+      && nav.scrollHeight > nav.clientHeight) {
+      active.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest', behavior: 'instant' });
+    }
+    reportLayout();
+  });
   size.observe(sidebar);
   if (nav) {
     size.observe(nav);
@@ -87,6 +110,7 @@ export function observeLiquidGlassSidebar(bridge, own, showFilter, controls) {
     revision++;
     size.disconnect();
     observer.disconnect();
+    overlayObserver.disconnect();
     if (nav) {
       nav.removeEventListener('scroll', syncNavScrollEdges);
       nav.removeAttribute('data-scrolled-top');
@@ -98,7 +122,7 @@ export function observeLiquidGlassSidebar(bridge, own, showFilter, controls) {
   window.addEventListener('resize', () => reportLayout());
   window.addEventListener('focus', () => reportLayout(true));
   compact.addEventListener('change', () => reportLayout());
-  opaque.addEventListener('change', () => reportLayout());
+  opaque.addEventListener('change', () => reportLayout(true));
   reportLayout.syncToolbar = (force = true) => reportToolbar(force);
   reportLayout.syncToolbarImmediate = (meta) => reportToolbar.syncImmediate(meta);
   return reportLayout;

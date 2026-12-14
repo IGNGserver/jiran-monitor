@@ -84,8 +84,11 @@ test('GET /api/usage/range prefers history_daily over usage_events', async () =>
         date: '2026-07-20',
         tokens: 999,
         cost: 9,
-        perClient: { codex: { tokens: 999, cost: 9 } },
-        perModel: { 'gpt-5': { tokens: 999, cost: 9 } }
+        tokenComponentsAvailable: true, outputTokens: 12, cacheReadTokens: 400,
+        perClient: { codex: { tokens: 999, cost: 9, unclassifiedTokens: 0, outputTokens: 12, cacheReadTokens: 400 } },
+        perModel: { 'gpt-5': { tokens: 999, cost: 9, unclassifiedTokens: 0, outputTokens: 12, cacheReadTokens: 400 } },
+        facts: [{ date: '2026-07-20', client: 'codex', model: 'gpt-5', tokens: 999, cost: 9,
+          tokenComponentsAvailable: true, outputTokens: 12, cacheReadTokens: 400 }]
       }],
       monthly: [],
       summary: {}
@@ -113,6 +116,12 @@ test('GET /api/usage/range prefers history_daily over usage_events', async () =>
     const historyBody = await withHistory.json();
     assert.equal(historyBody.source, 'history_daily');
     assert.equal(historyBody.totalTokens, 999);
+    assert.deepEqual(historyBody.clientModels, { codex: { 'gpt-5': 999 } });
+    assert.equal(historyBody.clientModelCosts.codex['gpt-5'], 9);
+    assert.equal(historyBody.metricAvailability.components, true);
+    assert.equal(historyBody.outputTokens, 12);
+    assert.equal(historyBody.clientCacheReads.codex, 400);
+    assert.equal(historyBody.modelOutputs['gpt-5'], 12);
     assert.equal(historyBody.clients.codex, 999);
     assert.equal(historyBody.startDate, '2026-07-20');
     assert.equal(historyBody.endDate, '2026-07-20');
@@ -168,6 +177,10 @@ test('GET /api/usage/range falls back to live today when history is empty', asyn
     receivedAt: new Date().toISOString(),
     today: {
       totalTokens: 12345,
+      capabilities: { tokenComponents: true },
+      outputTokens: 234, cacheReadTokens: 200, cacheWriteTokens: 0,
+      clientOutputs: { codex: 234 }, clientCacheReads: { codex: 200 },
+      modelOutputs: { 'gpt-5': 234 }, modelCacheReads: { 'gpt-5': 200 },
       costUsd: 1.25,
       clients: { codex: 12345 },
       clientCosts: { codex: 1.25 },
@@ -197,6 +210,10 @@ test('GET /api/usage/range falls back to live today when history is empty', asyn
     const body = await res.json();
     assert.equal(body.source, 'live_today');
     assert.equal(body.totalTokens, 12345);
+    assert.equal(body.metricAvailability.components, true);
+    assert.equal(body.outputTokens, 234);
+    assert.equal(body.clientCacheReads.codex, 200);
+    assert.equal(body.modelOutputs['gpt-5'], 234);
     assert.equal(body.clients.codex, 12345);
     assert.equal(body.startDate, todayKey);
     assert.equal(body.endDate, todayKey);
@@ -259,7 +276,9 @@ test('a range reaching past the daily window is topped up from the ledger', asyn
       updatedAt: '2026-07-21T00:00:00.000Z',
       receivedAt: '2026-07-21T00:00:00.000Z',
       history: {
-        daily: [{ date: '2026-07-20', tokens: 100, cost: 1, perClient: { codex: { tokens: 100, cost: 1 } }, perModel: { 'gpt-5': { tokens: 100, cost: 1 } } }],
+        daily: [{ date: '2026-07-20', tokens: 100, cost: 1,
+          facts: [{ date: '2026-07-20', client: 'codex', model: 'gpt-5', tokens: 100, cost: 1 }],
+          tokenComponentsAvailable: true, perClient: { codex: { tokens: 100, cost: 1 } }, perModel: { 'gpt-5': { tokens: 100, cost: 1 } } }],
         monthly: [],
         summary: {}
       },
@@ -272,6 +291,10 @@ test('a range reaching past the daily window is topped up from the ledger', asyn
     assert.equal(range.totalTokens, 800, 'in-window 100 plus the ledger head 700');
     assert.equal(range.costUsd, 8);
     assert.equal(range.clients.codex, 800);
+    assert.equal(range.clientModels.codex['gpt-5'], 800);
+    assert.equal(range.clientModelCosts.codex['gpt-5'], 8);
+    assert.equal(range.metricAvailability.components, false);
+    assert.equal(range.outputTokens, undefined);
   } finally {
     await hub.stop();
   }
@@ -453,4 +476,29 @@ test('the daily-history graph contributes no credits', () => {
 
   assert.deepEqual(result.clientCredits, {},
     'tokscale graph rows carry tokens and cost only, so this source can never answer for credits');
+});
+
+test('daily range does not infer missing pairs or report partial components as zero', () => {
+  const first = {
+    date: '2026-07-20', tokens: 100, tokenComponentsAvailable: true, outputTokens: 20,
+    perClient: { codex: { tokens: 100, outputTokens: 20 } },
+    perModel: { m: { tokens: 100, outputTokens: 20 } },
+    facts: [{ client: 'codex', model: 'm', tokens: 100, cost: 1 }]
+  };
+  const second = { ...first, date: '2026-07-21', tokenComponentsAvailable: false,
+    facts: [{ client: 'codex', model: 'm', tokens: 70 }, { client: 'codex', model: '__proto__', tokens: 30 }] };
+  const sum = () => aggregateHistoryRange({ daily: [first, second] }, null, null,
+    { startDate: first.date, endDate: second.date });
+  const partial = sum();
+  assert.equal(partial.totalTokens, 200);
+  assert.deepEqual(partial.clientModels, {});
+  assert.equal(partial.metricAvailability.components, false);
+  assert.equal(partial.outputTokens, undefined);
+  second.facts = first.facts;
+  second.tokenComponentsAvailable = true;
+  const full = sum();
+  assert.equal(full.clientModels.codex.m, 200);
+  assert.equal(full.clientModelCosts.codex.m, 2);
+  assert.equal(full.outputTokens, 40);
+  assert.equal(full.cacheReadTokens, 0);
 });

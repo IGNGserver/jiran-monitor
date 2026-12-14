@@ -224,7 +224,9 @@ async function run() {
     if (Number(osRelease.split('.')[2]) >= 22621) await checkWinUI();
   }
   const appearance = windowAppearance({ platform, osRelease, liquidSupported });
-  for (const id of appearance.options) {
+  const cases = appearance.options.map(id => ({ id, split: false }));
+  if (liquidSupported) cases.push({ id: 'liquid-glass', split: true });
+  for (const { id, split } of cases) {
     const profile = appearance.profile(id);
     if (profile.nativeWorkspace) continue;
     const win = new BrowserWindow({
@@ -233,26 +235,28 @@ async function run() {
       ...(profile.backgroundMaterial ? { backgroundMaterial: profile.backgroundMaterial } : {}),
       webPreferences: { preload: path.join(__dirname, 'theme-smoke-preload.js'), backgroundThrottling: false }
     });
+    let toolbarState;
     const check = event => assert.equal(event.sender, win.webContents);
     ipcMain.handle('smoke:info', event => {
       check(event);
-      return { platform, macosGen, effectiveWindowSurface: id, windowSurfaces: appearance.options, windowSurfaceLabels: appearance.labels };
+      return { platform, macosGen, macos27Style: split, effectiveWindowSurface: id, windowSurfaces: appearance.options, windowSurfaceLabels: appearance.labels };
     });
     ipcMain.handle('smoke:sidebar', (event, sidebar) => {
       check(event);
       assert.ok(profile.nativeToolbar);
-      if (!sidebar) return mac.clearMacosGlass(win);
+      if (!sidebar) return mac.clearMacosGlass(win, { keepToolbar: split });
       return { sidebar: mac.applyMacosGlass(win, id, { sidebar, zoomFactor: 1 }) };
     });
-    ipcMain.handle('smoke:toolbar', (event, layouts) => {
+    const handleToolbar = (event, layouts) => {
       check(event);
       assert.ok(profile.nativeToolbar);
-      return mac.syncMacosToolbar(win, layouts, () => {}, () => {});
-    });
+      const attached = mac.syncMacosToolbar(win, layouts, () => {}, () => {}, { split });
+      toolbarState = { slots: Object.keys(layouts), attached };
+      return attached;
+    };
+    ipcMain.handle('smoke:toolbar', handleToolbar);
     const handleToolbarSync = (event, layouts) => {
-      check(event);
-      assert.ok(profile.nativeToolbar);
-      event.returnValue = mac.syncMacosToolbar(win, layouts, () => {}, () => {});
+      event.returnValue = handleToolbar(event, layouts);
     };
     ipcMain.on('smoke:toolbarSync', handleToolbarSync);
     try {
@@ -268,10 +272,32 @@ async function run() {
         await waitFor(win, "document.querySelector('.usage-header-bar .page-tabs')?.inert");
         win.webContents.send('smoke:action', 'usage', 'models');
         await waitFor(win, "!!document.querySelector('#modelSearch')");
+        if (split) {
+          const read = expression => win.webContents.executeJavaScript(expression);
+          await waitFor(win, "document.body.hasAttribute('data-native-glass-compare')");
+          assert.ok(await read("document.body.hasAttribute('data-macos27-style')"));
+          for (const tab of ['tools', 'models', 'tools']) win.webContents.send('smoke:action', 'usage', tab);
+          await waitFor(win, "!!document.querySelector('.tools-layout') && !document.querySelector('#modelSearch')");
+          assert.equal(await read("document.body.matches('[data-native-glass-compare], [data-native-glass-columns]')"), false);
+        }
         await win.webContents.executeJavaScript("document.querySelector('#nav-settings').click()");
         await waitFor(win, "document.querySelector('[data-native-owner=theme]') !== null");
       }
-      console.log('PASS', platform, osRelease, id);
+      console.log('PASS', platform, osRelease, id, split ? 'split' : '');
+    } catch (error) {
+      if (profile.nativeToolbar) {
+        const state = await win.webContents.executeJavaScript(`(() => {
+          const tabs = document.getElementById('periodTabs');
+          return {
+            viewport: [innerWidth, innerHeight], split: document.body.hasAttribute('data-macos27-style'),
+            periods: tabs && [tabs.offsetWidth, tabs.scrollWidth, tabs.offsetHeight, tabs.inert],
+            focus: document.activeElement?.id, transition: document.documentElement.dataset.surfaceTransition,
+            visibleDialogs: [...document.querySelectorAll('[aria-modal=true]')].filter(d => d.getClientRects().length).map(d => d.id)
+          };
+        })()`).catch(() => null);
+        console.error('Native toolbar state', JSON.stringify({ toolbarState, state }));
+      }
+      throw error;
     } finally {
       if (profile.nativeToolbar) mac.clearMacosGlass(win);
       win.destroy();

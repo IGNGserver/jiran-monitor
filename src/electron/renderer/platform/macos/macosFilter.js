@@ -1,5 +1,13 @@
 import { dispatchAction } from '../../../../shared-ui/core/presentation.js';
 
+// AppKit receives a window-relative rectangle, not a live DOM anchor.
+// Ignore fractional layout rounding but never keep an orphaned editor.
+export function anchorMoved(button, original) {
+  if (!button || button.closest('[inert]:not([data-native-owner]), [hidden], .hidden')) return true;
+  const rect = button.getBoundingClientRect();
+  return ['x', 'y', 'width', 'height'].some(key => Math.abs(rect[key] - original[key]) >= 1);
+}
+
 // Use a transient AppKit panel for the multi-field editor. Only display
 // titles cross IPC. Match live changes against the current shared fields
 // because applying a choice replaces the content subtree.
@@ -9,14 +17,20 @@ export function installMacFilter(bridge, content, own) {
   const trigger = () => content.querySelector('[data-analysis-toggle][popovertarget]');
   let revision = 0;
   let active;
-  const view = () => content.querySelector('.usage-header-bar') ? 'usage' : 'trends';
-  function dismiss() {
+  const split = () => document.body.hasAttribute('data-macos27-style');
+  const view = () => {
+    if (!content.querySelector('.usage-header-bar')) return 'trends';
+    return split() ? content.querySelector('.usage-tabpanel')?.getAttribute('aria-labelledby') : 'usage';
+  };
+  function dismiss(anchorLost = false) {
     if (!active || active.closing) return;
     active.closing = true;
-    bridge.showFilter(null).catch(() => {});
+    bridge.showFilter(anchorLost && split() ? { anchorLost: true, id: active.id } : null).catch(() => {});
   }
   function isCurrent() {
-    return active && !active.closing && active.view === view() && panel() && trigger();
+    if (!active || active.closing || active.view !== view() || !panel()) return false;
+    const button = trigger();
+    return button && (!split() || !anchorMoved(button, active.anchor));
   }
   function readFields(origin) {
     return [...origin.querySelectorAll('[data-analysis-filter]')].map(dropdown => {
@@ -37,7 +51,7 @@ export function installMacFilter(bridge, content, own) {
   }
   const observer = new MutationObserver(() => {
     if (!active) return;
-    if (!isCurrent()) return dismiss();
+    if (!isCurrent()) return dismiss(true);
     trigger().setAttribute('aria-expanded', 'true');
     // Read the attributes produced by render(), before Fluent upgrades.
     // Keep the value lookup local even if display titles are duplicates.
@@ -62,10 +76,6 @@ export function installMacFilter(bridge, content, own) {
       dismiss();
     }
   }, true);
-  document.querySelector('.main').addEventListener('scroll', () => {
-    if (active?.view === 'trends') dismiss();
-  }, { passive: true });
-
   own(bridge.onFilterSelection((id, field, index) => {
     if (!isCurrent() || active.id !== id) return;
     const entry = active.fields[field];
@@ -86,9 +96,10 @@ export function installMacFilter(bridge, content, own) {
     const id = ++revision;
     const fields = readFields(origin);
     const saved = [...origin.querySelectorAll('[data-apply-saved-view]')];
-    const { x, y, width, height } = button.getBoundingClientRect();
+    const anchor = button.getBoundingClientRect();
+    const { x, y, width, height } = anchor;
     const motion = document.documentElement.dataset.motion;
-    active = { id, fields, view: view(), project: projectActive(), saved: saved.map(node => node.textContent.trim()) };
+    active = { id, fields, anchor, view: view(), project: projectActive(), saved: saved.map(node => node.textContent.trim()) };
     app.setAttribute('data-filter-open', '');
     button.setAttribute('aria-expanded', 'true');
     const result = await bridge.showFilter({
@@ -118,5 +129,9 @@ export function installMacFilter(bridge, content, own) {
   document.addEventListener('click', event => {
     void present(event.target.closest?.('[data-analysis-toggle][popovertarget]'), event);
   }, true);
-  return () => present(trigger());
+  const check = (movingOnly = false) => {
+    if (!active || active.closing) return;
+    if (!movingOnly || (split() ? !isCurrent() : active.view === 'trends')) dismiss(true);
+  };
+  return { show: () => present(trigger()), check };
 }

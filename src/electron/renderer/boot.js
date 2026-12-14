@@ -258,7 +258,7 @@ async function awaitThemeReady() {
 const controller = urlParams.get('winUI') === '1' && urlParams.get('platform') === 'win32'
   && urlParams.get('windowSurface') === 'mica'
   ? (await import('./platform/winui/controller.js')).createController(bridge) : null;
-configureTransport(createIpcTransport(controller?.transport || bridge, {
+const transport = configureTransport(createIpcTransport(controller?.transport || bridge, {
   prepareSurfaceTransition,
   cancelSurfaceTransition,
   awaitThemeReady,
@@ -288,6 +288,19 @@ function loadStyle(file, track) {
   });
 }
 
+function applyMacColors(style, palette) {
+  const hex = /^#[a-f0-9]{8}$/i;
+  for (const role of ['accent', 'label', 'window', 'separator', 'blue', 'purple', 'teal',
+    'orange', 'pink', 'green', 'indigo', 'brown', 'red']) {
+    const light = palette?.light?.[role];
+    const dark = palette?.dark?.[role];
+    const key = '--mac-native-' + role;
+    if (hex.test(light) && hex.test(dark)) {
+      style.setProperty(key, `light-dark(${light}, ${dark})`);
+    } else style.removeProperty(key);
+  }
+}
+
 function applySystemAppearance(appearance) {
   if (!appearance) return;
   document.body.toggleAttribute('data-window-inactive', !appearance.active);
@@ -295,6 +308,14 @@ function applySystemAppearance(appearance) {
   document.body.toggleAttribute('data-window-maximized', Boolean(appearance.maximized));
   if (/^[0-9a-f]{6}([0-9a-f]{2})?$/i.test(appearance.accent)) {
     document.body.style.setProperty('--system-accent', `#${appearance.accent.slice(0, 6)}`);
+  }
+  if (document.body.dataset.design === 'macos') {
+    if (document.body.dataset.windowSurface === 'liquid-glass') {
+      applyMacColors(document.body.style, appearance.macColors);
+    }
+    if (Number.isFinite(appearance.nativeZoom) && appearance.nativeZoom > 0) {
+      document.body.style.setProperty('--mac-applied-zoom', String(appearance.nativeZoom));
+    }
   }
 }
 
@@ -406,7 +427,7 @@ else {
 }
 configurePresentation(entry.presentation);
 lifetime.own(() => configurePresentation());
-const afterRender = entry.mount({ bridge, info, macosGen, own: lifetime.own });
+const afterRender = entry.mount({ bridge, transport, info, macosGen, own: lifetime.own });
 postRenderSync = typeof afterRender === 'function' ? afterRender : null;
 // Let native window materials (e.g. macOS Liquid Glass sidebar) attach before
 // cold-start reveal so the first on-screen frame never composites gray chrome.

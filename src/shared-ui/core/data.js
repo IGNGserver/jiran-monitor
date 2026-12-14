@@ -541,6 +541,76 @@ function tokenMetricFields(period = {}, prefix = '') {
   };
 }
 
+/**
+ * Build a client -> model -> value map from session rows.
+ *
+ * Used where the wire payload only carries flat per-client and per-model maps but
+ * the UI renders a nested split (Usage -> Tools under a custom range).
+ */
+function deriveClientModels(sessions, field) {
+  const result = Object.create(null);
+  for (const session of Object.values(sessions || {})) {
+    const client = String(session?.client || '').trim();
+    if (!client) continue;
+    const values = session?.[field];
+    if (!values || typeof values !== 'object') continue;
+    const bucket = result[client] || (result[client] = Object.create(null));
+    for (const [model, value] of Object.entries(values)) {
+      const numeric = Number(value);
+      if (!Number.isFinite(numeric) || numeric <= 0) continue;
+      bucket[model] = (bucket[model] || 0) + numeric;
+    }
+  }
+  return result;
+}
+
+// The range API answers both a hand-picked range and the calendar presets, so the
+// payload is folded into a period once, here.
+export function customPeriodFromRangePayload(payload) {
+  const sessions = payload.sessions || {};
+  const sessionRows = Object.values(sessions);
+  const hasComponents = sessionRows.some((session) => ['outputTokens', 'cacheReadTokens', 'cacheWriteTokens']
+    .some((key) => session?.[key] !== null && session?.[key] !== undefined));
+  // Older range responses can contain an empty map alongside useful sessions.
+  const nested = (map, field) => Object.keys(map || {}).length ? map : deriveClientModels(sessions, field);
+  return {
+    totalTokens: payload.totalTokens || 0,
+    costUsd: payload.costUsd || 0,
+    clients: payload.clients || {},
+    clientCosts: payload.clientCosts || {},
+    models: payload.models || {},
+    modelCosts: payload.modelCosts || {},
+    cacheReadTokens: payload.cacheReadTokens,
+    cacheWriteTokens: payload.cacheWriteTokens,
+    outputTokens: payload.outputTokens,
+    clientCacheReads: payload.clientCacheReads || {},
+    clientCacheWrites: payload.clientCacheWrites || {},
+    clientOutputs: payload.clientOutputs || {},
+    modelCacheReads: payload.modelCacheReads || {},
+    modelCacheWrites: payload.modelCacheWrites || {},
+    modelOutputs: payload.modelOutputs || {},
+    metricAvailability: {
+      components: hasComponents || Number(payload.totalTokens || 0) === 0,
+      clientComponents: ['clientOutputs', 'clientCacheReads', 'clientCacheWrites'].some((key) => Object.prototype.hasOwnProperty.call(payload, key)),
+      modelComponents: ['modelOutputs', 'modelCacheReads', 'modelCacheWrites'].some((key) => Object.prototype.hasOwnProperty.call(payload, key)),
+      ...(payload.metricAvailability || {})
+    },
+    clientModels: nested(payload.clientModels, 'models'),
+    clientModelCosts: nested(payload.clientModelCosts, 'modelCosts'),
+    clientEstimated: payload.clientEstimated || {},
+    clientCredits: payload.clientCredits || {},
+    clientMeasurements: payload.clientMeasurements || {},
+    estimated: payload.estimated === true,
+    projects: payload.projects || {},
+    sessions,
+    source: payload.source || 'usage-range',
+    timeBasis: payload.timeBasis || 'fleet-calendar',
+    range: payload.range || { from: payload.from, to: payload.to, startDate: payload.startDate, endDate: payload.endDate },
+    coverage: payload.coverage || null,
+    provenance: payload.provenance || null
+  };
+}
+
 export function periodTokenMetrics(period = {}) {
   return tokenMetricFields(period);
 }
@@ -602,11 +672,12 @@ export function modelsForTool(period, tool) {
     colorFor: modelColor
   }).map((model) => ({
     ...model,
+    cost: period.clientModelCosts?.[tool.key]?.[model.key] === null ? null : model.cost,
     percent: tool.value > 0 ? (model.value / tool.value) * 100 : null
   }));
 }
 
-export function deviceBreakdownRows(device, periodKey = 'today') {
+export function deviceBreakdownRows(device, periodKey = 'today', { includeModels = true } = {}) {
   const period = device?.periods?.[periodKey] || {};
   const totalTokens = Math.max(0, Number(period.totalTokens || 0));
   const totalCost = Math.max(0, Number(period.costUsd || 0));
@@ -627,6 +698,7 @@ export function deviceBreakdownRows(device, periodKey = 'today') {
       models
     };
   });
+  if (!includeModels) return { totalTokens, totalCost, tools, models: [] };
   const models = mapRows(period.models, period.modelCosts, {
     labelFor: (id) => id,
     colorFor: modelColor

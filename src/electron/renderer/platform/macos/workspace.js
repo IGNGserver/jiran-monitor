@@ -1,6 +1,6 @@
-// Keep the unified 52pt macOS toolbar outside the reading scrollport.
+// Keep both the unified and split macOS toolbars outside the reading scrollport.
 // .main remains the shared renderer's scroll owner, including during quiet refreshes.
-export function installMacWorkspace() {
+export function installMacWorkspace(onSettingsChange) {
   const main = document.querySelector('.main');
   const title = main.querySelector('.topbar');
   const scope = main.querySelector('.scope-commandbar');
@@ -10,6 +10,7 @@ export function installMacWorkspace() {
   const toolbar = document.createElement('div');
   toolbar.className = 'mac-toolbar';
   const wide = matchMedia('(width > 860px)');
+  const splitLayout = () => document.body.hasAttribute('data-macos27-style');
 
   // Hide the redundant device picker in single-device local mode so the unified
   // toolbar stays a calm single 52pt row; reveal automatically in multi-device
@@ -22,18 +23,29 @@ export function installMacWorkspace() {
     scope.toggleAttribute('data-single-device', singleDevice);
   }
 
-  function arrange() {
+  function arrange(change) {
+    // Capture the outgoing focus before moving the title. Only a breakpoint
+    // crossing can hand it off; initial mount and reading focus stay untouched.
+    const active = change && splitLayout() ? document.activeElement : null;
     if (wide.matches && !pane.isConnected) {
       main.before(pane);
       pane.append(toolbar);
       toolbar.moveBefore(title, null);
       toolbar.moveBefore(scope, null);
       pane.moveBefore(main, null);
+      if (active?.id === 'menuToggle') {
+        const nav = document.getElementById('primaryNav');
+        const link = nav.querySelector('[aria-current="page"]') || nav.querySelector('a');
+        link?.focus();
+      }
     } else if (!wide.matches && pane.isConnected) {
       main.moveBefore(scope, main.firstChild);
       main.moveBefore(title, scope);
       pane.parentNode.moveBefore(main, pane);
       pane.remove();
+      if (active && document.getElementById('navigationPane').contains(active)) {
+        document.getElementById('menuToggle').focus({ preventScroll: true });
+      }
     }
     syncSingleDeviceScope();
   }
@@ -54,9 +66,62 @@ export function installMacWorkspace() {
       button.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
     }
   });
-  main.addEventListener('scroll', () => {
-    pane.toggleAttribute('data-scrolled', main.scrollTop > 0);
-  }, { passive: true });
+  function syncScrollEdge() {
+    const scrolled = main.scrollTop > 0;
+    pane.toggleAttribute('data-scrolled', scrolled);
+    title.toggleAttribute('data-scrolled', splitLayout() && !wide.matches && scrolled);
+  }
+  main.addEventListener('scroll', syncScrollEdge, { passive: true });
+  wide.addEventListener('change', syncScrollEdge);
+  syncScrollEdge();
+
+  const content = document.getElementById('content');
+  // Sections replace one another without a page render. Reset before the
+  // toolbar measures native controls, even when both sections are long.
+  content.addEventListener('settings-section-change', () => {
+    if (!splitLayout()) return;
+    onSettingsChange?.();
+    main.scrollTop = 0;
+    syncScrollEdge();
+  });
+  content.addEventListener('workspace-rendered', ({ detail } = {}) => {
+    if (!splitLayout()) return;
+    adaptReadingLabels(content);
+    // Navigation restores or resets scrollTop later in the same turn. Clear
+    // the previous page's divider before paint, even without a scroll event.
+    if (detail && !detail.quiet) queueMicrotask(syncScrollEdge);
+  });
+  // A style change can reuse the current page without a shared render.
+  const styleObserver = new MutationObserver(() => {
+    syncScrollEdge();
+    if (splitLayout()) return adaptReadingLabels(content);
+    for (const strip of content.querySelectorAll('.usage-metric-strip[data-long-figure]')) {
+      strip.removeAttribute('data-long-figure');
+    }
+    for (const gap of content.querySelectorAll('wbr.mac-account-break')) gap.remove();
+  });
+  styleObserver.observe(document.body, { attributes: true, attributeFilter: ['data-macos27-style'] });
+}
+
+function adaptReadingLabels(content) {
+  // Make room for grouped totals without measuring the page on each refresh.
+  // The container decides how many columns fit, including after a zoom change.
+  for (const strip of content.querySelectorAll('.usage-metric-strip')) {
+    const values = strip.querySelectorAll('.usage-metric-card > strong');
+    strip.toggleAttribute('data-long-figure', Array.from(values).some(value => value.textContent.trim().length >= 14));
+  }
+  // A discretionary break before the domain avoids stranding a short suffix.
+  // The original address stays intact for copying and accessibility.
+  for (const label of content.querySelectorAll('.home-limit-name, .limit-head .row-name')) {
+    if (label.childElementCount) continue;
+    const text = label.textContent;
+    const at = text.lastIndexOf('@');
+    if (at > 0 && at < text.length - 1) {
+      const gap = document.createElement('wbr');
+      gap.className = 'mac-account-break';
+      label.replaceChildren(text.slice(0, at), gap, text.slice(at));
+    }
+  }
 }
 
 // Keep the sidebar footer a single calm status row by default. Expanding shows

@@ -54,6 +54,8 @@ function createMockObjcHarness(options = {}) {
   const SWITCH = 0x9302n;
   const SEGMENTS_CLASS = 0x9201n;
   const SEGMENTS = 0x9202n;
+  const BAR_CLASS = 0x9231n;
+  const BAR = 0x9232n;
   const PERIOD_GLASS = 0x9203n;
   const BACKDROP_CLASS = 0x9220n;
   const BACKDROP_ALLOC = 0x9221n;
@@ -136,6 +138,7 @@ function createMockObjcHarness(options = {}) {
             if (name === 'NSPopUpButton') return POPUP_CLASS;
             if (name === 'NSMenu') return MENU_CLASS;
             if (name === 'NSSwitch') return SWITCH_CLASS;
+            if (name === 'JiranCompareBar') return BAR_CLASS;
             if (name === 'NSSegmentedControl') return SEGMENTS_CLASS;
             if (name === 'NSTitlebarAccessoryViewController') return ACCESSORY_CLASS;
             if (name === 'NSString') return NSSTRING_CLASS;
@@ -194,6 +197,10 @@ function createMockObjcHarness(options = {}) {
             if (name === 'initWithFrame:' && recv === SWITCH) return SWITCH;
             if (name === 'alloc' && recv === SEGMENTS_CLASS) return SEGMENTS;
             if (name === 'init' && recv === SEGMENTS) return SEGMENTS;
+            if (name === 'alloc' && recv === BAR_CLASS) return BAR;
+            if (name === 'initWithFrame:' && recv === BAR) return BAR;
+            if (name === 'configure:' && recv === BAR) return true;
+            if (name === 'actionIndex' && recv === BAR) return 2;
             if (name === 'jiranFitSlot:') return options.fit !== false;
             if (name === 'setState:' && recv === SWITCH) switchState = args[0];
             if (name === 'state' && recv === SWITCH) return switchState;
@@ -395,6 +402,7 @@ function createMockObjcHarness(options = {}) {
     }),
     setVibrantView: (active) => { hasVibrantView = Boolean(active); },
     pressRefresh: () => methodImps.get('jiranAction:')(OBSERVER_INSTANCE, 0n, REFRESH_BUTTON),
+    removeFirstModel: () => methodImps.get('jiranAction:')(OBSERVER_INSTANCE, 0n, BAR),
     selectSegment(index) {
       selectedSegment = index;
       methodImps.get('jiranAction:')(OBSERVER_INSTANCE, 0n, SEGMENTS);
@@ -447,6 +455,31 @@ test('date anchors account for zoom and content coordinates and reject malformed
   }
 });
 
+test('split toolbar drops departing controls and their actions before mounting the next page', () => {
+  const harness = createMockObjcHarness({ enableMinimizeBridge: true });
+  const api = createMacosGlassApi(harness.koffi);
+  const { SEGMENTS, SWITCH } = harness.constants;
+  const win = harness.makeWindow();
+  const actions = [];
+  const sync = layouts => syncMacosToolbar(win, layouts, slot => actions.push(slot), null, { api, split: true, nativeZoom: 1 });
+  const columns = { x: 320, y: 120, width: 150, height: 38, label: 'Columns', selected: 'compact',
+    items: ['compact', 'full'].map(value => ({ value, title: value })) };
+  const toggle = { x: 250, y: 124, width: 54, height: 24, label: 'Compare', checked: true };
+  assert.deepEqual(sync({ columns, compare: toggle }), ['columns', 'compare']);
+  harness.selectSegment(1);
+  const before = harness.calls.length;
+  assert.deepEqual(sync({ style27: toggle, columns: { ...columns, width: 0 } }), ['style27']);
+  const calls = harness.calls.slice(before);
+  const mount = calls.findIndex(([name]) => name === 'addSubview:positioned:relativeTo:');
+  for (const view of [SEGMENTS, SWITCH]) {
+    const detach = calls.findIndex(([name, target, hidden]) => target === view
+      && (view === SEGMENTS ? name === 'removeFromSuperview' : name === 'setHidden:' && hidden));
+    assert.ok(detach >= 0 && detach < mount);
+  }
+  harness.selectSegment(0);
+  assert.deepEqual(actions, ['columns']);
+});
+
 test('Compare Models uses one regular native switch without a second glass track', () => {
   const harness = createMockObjcHarness({ enableMinimizeBridge: true });
   const api = createMacosGlassApi(harness.koffi);
@@ -491,8 +524,42 @@ test('the glass comparison bar accepts only a bounded selection and localized ac
   assert.equal(validateToolbarSlot('compare', bar), null);
 });
 
+test('split comparison updates one glass view and dispatches the current model snapshot', t => {
+  // Node's electron package normally exports a binary path instead of app.
+  const electron = require.resolve('electron');
+  const original = require.cache[electron];
+  require.cache[electron] = { loaded: true, exports: { app: { isPackaged: false } } };
+  t.after(() => {
+    if (original) require.cache[electron] = original;
+    else delete require.cache[electron];
+  });
+  const harness = createMockObjcHarness({ enableMinimizeBridge: true });
+  const api = createMacosGlassApi(harness.koffi);
+  const { NATIVE_VIEW } = harness.constants;
+  const actions = [];
+  const sync = (models, split = true) => api.syncToolbarControl(NATIVE_VIEW, 'comparebar', {
+    x: 100, y: 600, width: 640, height: 50, label: models.length + ' / 4', models,
+    start: 'Compare', clear: models.length ? 'Clear' : '', remove: models.length ? 'Remove' : '', interactive: true
+  }, 1, action => actions.push(action), null, split);
+  const count = method => harness.calls.filter(([name]) => name === method).length;
+  assert.ok(sync([]));
+  assert.ok(sync(['one', 'two']));
+  harness.removeFirstModel();
+  assert.ok(sync(['two', 'three']));
+  harness.removeFirstModel();
+  assert.ok(sync(['two', 'three']));
+  assert.ok(sync([]));
+  assert.equal(count('configure:'), 4);
+  assert.equal(count('setContentView:'), 1);
+  assert.equal(count('removeFromSuperview'), 0);
+  assert.deepEqual(actions, [{ index: 2, models: ['one', 'two'] }, { index: 2, models: ['two', 'three'] }]);
+  assert.ok(sync([], false));
+  assert.equal(count('setContentView:'), 2);
+  assert.equal(count('removeFromSuperview'), 1);
+});
+
 test('settings use one system switch with no glass wrapper or overlay', () => {
-  for (const slot of ['login', 'hidden', 'tray', 'insecure']) {
+  for (const slot of ['style27', 'login', 'hidden', 'tray', 'insecure']) {
     const harness = createMockObjcHarness({ enableMinimizeBridge: true });
     const api = createMacosGlassApi(harness.koffi);
     const { NATIVE_VIEW, CONTENT_VIEW, SWITCH } = harness.constants;
@@ -579,6 +646,23 @@ test('the glass period control tracks the scrolled slot and dispatches the visib
   harness.selectSegment(0);
   assert.deepEqual(choices, ['today', 'month']);
   assert.deepEqual(calls('release').at(-1), ['release', SEGMENTS]);
+});
+
+test('zoom passes the full split slot to AppKit for intrinsic centering without an extra glass rim', () => {
+  const harness = createMockObjcHarness({ enableMinimizeBridge: true });
+  const api = createMacosGlassApi(harness.koffi);
+  const { NATIVE_VIEW, SEGMENTS } = harness.constants;
+  const layout = {
+    x: 100, y: 100, width: 260, height: 38, label: 'Period', selected: 'today', interactive: true,
+    items: [{ value: 'today', title: 'Day' }, { value: 'month', title: 'Month' }]
+  };
+  api.apply(NATIVE_VIEW, 'liquid-glass', { sidebar: SIDEBAR });
+  assert.ok(api.syncToolbarControl(NATIVE_VIEW, 'periods', layout, 1.35, () => {}, null, true));
+  const last = method => harness.calls.filter(([name]) => name === method).at(-1);
+  assert.deepEqual(last('jiranFitSlot:'), ['jiranFitSlot:', SEGMENTS, {
+    origin: { x: 135, y: 554 }, size: { width: 351, height: 51 }
+  }]);
+  assert.equal(last('setCornerRadius:')?.[1] === SEGMENTS, false);
 });
 
 test('the sidebar glass follows the zoomed sidebar beneath the renderer', () => {
@@ -789,6 +873,23 @@ test('restoring a window does not touch a sidebar removed while minimized', () =
   assert.equal(harness.getBackingStats().superview, 0n);
 });
 
+test('the split navigation button uses a glass circle and detaches when split mode ends', () => {
+  const harness = createMockObjcHarness({ enableMinimizeBridge: true });
+  const api = createMacosGlassApi(harness.koffi);
+  const { NATIVE_VIEW, REFRESH_BUTTON } = harness.constants;
+  const layout = { x: 96, y: 12, width: 32, height: 32, label: 'Menu' };
+  let clicks = 0;
+  const sync = split => api.syncToolbarControl(NATIVE_VIEW, 'navigation', layout, 1, () => { clicks++; }, null, split);
+  assert.equal(sync(false), false);
+  assert.equal(sync(true), true);
+  assert.ok(harness.calls.some(([name, recv, value]) => name === 'setBorderShape:' && recv === REFRESH_BUTTON && value === 3));
+  assert.ok(harness.calls.some(([name, recv, value]) => name === 'setBezelStyle:' && recv === REFRESH_BUTTON && value === 16));
+  harness.pressRefresh();
+  assert.equal(clicks, 1);
+  assert.equal(sync(false), false);
+  assert.ok(harness.calls.some(([name, recv]) => name === 'removeFromSuperview' && recv === REFRESH_BUTTON));
+});
+
 test('the unified glass toolbar refresh and popup controls use aligned frames and capsule/circle bezels', () => {
   const harness = createMockObjcHarness({ enableMinimizeBridge: true });
   const api = createMacosGlassApi(harness.koffi);
@@ -836,7 +937,7 @@ test('macOS 26 uses AppKit and reuses the fitted control after scrolling', () =>
     x: 260, y: 210, width: 180, height: 28, label: 'Activity', selected: 'all', interactive: true,
     items: [{ value: 'all', title: '全部' }, { value: 'year', title: '近一年' }]
   };
-  const sync = (data, scrolling) => api.syncToolbarControl(NATIVE_VIEW, 'activity', data, 1, () => {}, null, scrolling);
+  const sync = (data, scrolling) => api.syncToolbarControl(NATIVE_VIEW, 'activity', data, 1, () => {}, null, false, scrolling);
   assert.equal(sync(layout), true);
   assert.equal(sync(null, true), false);
   assert.equal(sync({ ...layout, y: 140 }), true);
@@ -990,6 +1091,28 @@ test('JiranSidebarBackdrop sync failure falls back cleanly to direct NSGlassEffe
   assert.equal(harness.getBackdropSuperview(), 0n);
   assert.equal(harness.getGlassSuperview(), harness.constants.CONTENT_VIEW);
   assert.equal(macosGlassBackdropMode(win, { platform: 'darwin', api }), 'regular-fallback');
+});
+
+test('split scroll moves existing glass without reconfiguring the lens or replaying selection', () => {
+  const harness = createMockObjcHarness({ enableMinimizeBridge: true });
+  const api = createMacosGlassApi(harness.koffi);
+  const { NATIVE_VIEW, SEGMENTS } = harness.constants;
+  api.apply(NATIVE_VIEW, 'liquid-glass', { sidebar: SIDEBAR });
+  const base = { x: 320, y: 160, width: 150, height: 38, label: 'Columns', selected: 'compact',
+    interactive: true, items: ['compact', 'full'].map(value => ({ value, title: value })) };
+  const win = harness.makeWindow();
+  const sync = patch => syncMacosToolbar(win, { columns: { ...base, ...patch } }, () => {}, null, { api, split: true, nativeZoom: 1 });
+  assert.deepEqual(sync({}), ['columns']);
+  const start = harness.calls.length;
+  for (let i = 1; i <= 60; i++) sync({ y: 160 + i });
+  const moves = harness.calls.slice(start);
+  assert.equal(moves.filter(([name, target]) => name === 'jiranFitSlot:' && target === SEGMENTS).length, 60);
+  for (const method of ['setCornerRadius:', 'setEffectIsInteractive:', 'setSelectedSegment:', 'removeFromSuperview']) {
+    assert.equal(moves.filter(([name]) => name === method).length, 0, method);
+  }
+  sync({ y: 221, selected: 'full', interactive: false });
+  assert.equal(harness.calls.slice(start).some(([name]) => name === 'setEffectIsInteractive:'), false);
+  assert.ok(harness.calls.slice(start).some(([name, , value]) => name === 'setSelectedSegment:' && value === 1));
 });
 
 test('refreshMacosGlass resets appearance and lays out mounted toolbar controls even without a sidebar glass view', () => {

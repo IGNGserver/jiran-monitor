@@ -28,6 +28,15 @@ test('pop-up buttons anchor the checked choice at the zoomed control and expose 
   assert.equal(await showCommandMenu(menu, win, request), 0);
 });
 
+test('the applied split layout zoom wins over a stale host zoom after navigation', async () => {
+  const menu = fakeMenu((items, options) => {
+    assert.deepEqual([options.x, options.y], [34, 68]);
+    options.callback();
+  });
+  const stale = { ...win, webContents: { getZoomFactor: () => 1 } };
+  assert.equal(await showCommandMenu(menu, stale, request, 1.35), -1);
+});
+
 test('action menus have no selection and dismissal never invokes an action', async () => {
   const menu = fakeMenu((items, options) => {
     assert.equal(options.positioningItem, undefined);

@@ -1,4 +1,5 @@
 #import <AppKit/AppKit.h>
+#import <QuartzCore/QuartzCore.h>
 #import <objc/message.h>
 #include <assert.h>
 #include <dlfcn.h>
@@ -9,6 +10,23 @@ int main(int argc, const char *argv[]) {
         void *handle = dlopen(argv[1], RTLD_NOW | RTLD_GLOBAL);
         assert(handle != NULL);
         [NSApplication sharedApplication];
+        size_t (*readColors)(void *, size_t) = dlsym(handle, "JiranReadColors");
+        assert(readColors);
+        unsigned char buffer[2048];
+        assert(readColors(buffer, 1) == 0);
+        NSAppearance *previous = NSApp.appearance;
+        size_t length = readColors(buffer, sizeof(buffer));
+        assert(length > 0 && length <= sizeof(buffer));
+        NSDictionary *palette = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:buffer length:length]
+                                                                options:0 error:NULL];
+        assert(NSApp.appearance == previous);
+        assert(![palette[@"light"][@"label"] isEqual:palette[@"dark"][@"label"]]);
+        for (NSString *theme in @[@"light", @"dark"]) {
+            for (NSString *role in @[@"accent", @"label", @"separator", @"window", @"green", @"red", @"orange"]) {
+                NSString *hex = palette[theme][role];
+                assert(hex.length == 9 && [hex hasPrefix:@"#"]);
+            }
+        }
         NSPopUpButton *button = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 268, 30) pullsDown:NO];
         [button addItemsWithTitles:@[@"All devices", @"Studio", @"MacBook Air"]];
         NSMenu *menu = button.menu;
@@ -59,6 +77,49 @@ int main(int argc, const char *argv[]) {
         ((void (*)(id, SEL, double))objc_msgSend)(surface, fadeSel, 0.16);
 
         if (NSClassFromString(@"NSGlassEffectView") != nil) {
+            NSView *comparison = [[NSClassFromString(@"JiranCompareBar") alloc] initWithFrame:NSMakeRect(0, 0, 620, 56)];
+            BOOL (*configure)(id, SEL, id) = (void *)objc_msgSend;
+            SEL update = NSSelectorFromString(@"configure:");
+            NSButton *start = nil;
+            NSString *longName = @"sample-model-with-a-very-long-name-and-a-distinct-suffix-2026";
+            CGFloat longWidth = 0;
+            NSArray *longNames = @[longName, [longName stringByAppendingString:@"-2"],
+                                   [longName stringByAppendingString:@"-3"], [longName stringByAppendingString:@"-4"]];
+            for (NSArray *models in @[@[], @[longName, @"B"], @[@"B", longName], @[@"A", @"B", @"C", @"D"], @[@"C"], @[], longNames]) {
+                BOOL compact = models == longNames;
+                if (compact) [comparison setFrameSize:NSMakeSize(648, 44)];
+                NSDictionary *state = @{@"split": @YES, @"models": models, @"label": compact ? @"4 / 4 models selected" : @"Models",
+                                        @"start": compact ? @"Compare (4)" : @"Compare", @"clear": @"Clear", @"remove": @"Remove"};
+                NSData *data = [NSJSONSerialization dataWithJSONObject:state options:0 error:nil];
+                assert(configure(comparison, update, [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]));
+                [comparison layoutSubtreeIfNeeded];
+                NSButton *current = [comparison valueForKey:@"startButton"];
+                if (!start) start = current;
+                assert(start == current && start.enabled == (models.count >= 2));
+                assert(NSWidth(comparison.bounds) - NSMaxX(start.frame) == NSMinY(start.frame));
+                assert(comparison.subviews.count == 2 + models.count + (models.count > 0));
+                NSArray *chips = [comparison valueForKey:@"chips"];
+                assert([[chips valueForKey:@"title"] isEqual:models]);
+                NSButton *clear = [comparison valueForKey:@"clearButton"];
+                for (NSButton *chip in chips) {
+                    assert(NSWidth(chip.frame) > 0 && NSMaxX(chip.frame) <= NSMinX(clear.frame));
+                    if (compact) {
+                        assert(NSWidth(chip.frame) >= 64 && NSMinY(chip.frame) > 0);
+                        assert([chip.accessibilityLabel containsString:chip.title]);
+                    } else if ([chip.title isEqual:longName]) {
+                        if (longWidth) assert(longWidth == NSWidth(chip.frame));
+                        longWidth = NSWidth(chip.frame);
+                    }
+                }
+            }
+            if (@available(macOS 26.0, *)) {
+                NSGlassEffectView *glass = [[NSGlassEffectView alloc] initWithFrame:comparison.frame];
+                glass.style = NSGlassEffectViewStyleClear;
+                ((void (*)(id, SEL, id))objc_msgSend)(comparison, NSSelectorFromString(@"jiranConfigureGlass:"), glass);
+                assert(glass.style == NSGlassEffectViewStyleRegular);
+                assert(glass.layer.shadowOpacity > 0);
+            }
+
             SEL fit = NSSelectorFromString(@"jiranFitSlot:");
             assert([tabs respondsToSelector:fit]);
             for (NSString *title in @[@"Yesterday", @"昨天", @"昨日", @"本週", @"어제"]) {

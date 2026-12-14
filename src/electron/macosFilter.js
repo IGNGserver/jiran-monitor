@@ -27,7 +27,7 @@ function createFilterPresenter({
   sendVoidInt64, sendVoidBool, sendUint64, responds
 }) {
   return (win, nativeView, request, onSelection) => {
-    if (!request) return present(win, nativeView, null, filterAnchor, { filter: true });
+    if (!request || request.anchorLost === true) return present(win, nativeView, request, filterAnchor, { filter: true });
     if (!validFilter(request)) return null;
     const { fields, saved, locale } = request;
     const tr = key => t(locale, 'analysis.' + key);
