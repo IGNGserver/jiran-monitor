@@ -27,7 +27,7 @@ public sealed partial class Workspace
             var menu = new MenuFlyout();
             foreach (var action in row.Rows("menu"))
             {
-                var item = new MenuFlyoutItem { Text = action.Text("title") };
+                var item = new MenuFlyoutItem { Text = action.Text("title"), RequestedTheme = EffectiveTheme };
                 item.Click += (_, _) => Command(action.Text("key"));
                 menu.Items.Add(item);
             }
@@ -178,23 +178,36 @@ public sealed partial class Workspace
 
     private sealed class Region
     {
-        public readonly StackPanel Content = Stack(10);
+        public readonly StackPanel Content = new() { Spacing = 10, VerticalAlignment = VerticalAlignment.Top };
         public FrameworkElement? Header, Note, Tools, Plot, Records;
         public FrameworkElement? Shell;
     }
 
     private readonly Dictionary<int, Region> regions = new();
-    private FrameworkElement? Card(int index, JsonObject? old, JsonObject? card, bool reading, int direction)
+    private FrameworkElement? Card(int index, JsonObject? old, JsonObject? card, bool reading, int direction,
+        Action<FrameworkElement?> snapshot, ref bool layoutChanged, List<FrameworkElement>? addedRegions = null)
     {
-        if (card == null) { regions.Remove(index); return null; }
+        if (card == null)
+        {
+            if (regions.Remove(index, out var removed) && removed.Shell != null)
+            {
+                StopHeight(removed.Shell, clearHeight: true);
+                layoutChanged = true;
+            }
+            return null;
+        }
+        bool created = false;
         if (!regions.TryGetValue(index, out var region))
         {
             regions[index] = region = new Region();
             region.Shell = card["settings"] != null || reading ? region.Content : Panel(region.Content);
             old = null;
+            created = true;
         }
         if (JsonNode.DeepEquals(old, card)) return region.Shell;
 
+        if (!created) snapshot(region.Shell);
+        layoutChanged = true;
         var name = card.Text("title");
         if (old == null || name != old.Text("title") || old.Text("key") != card.Text("key"))
         {
@@ -208,8 +221,10 @@ public sealed partial class Workspace
                 region.Header = Pair(region.Header, link);
             }
         }
+        bool hadNote = region.Note != null;
         if (old == null || old.Text("note") != card.Text("note"))
             region.Note = card.Text("note") == "" ? null : Label(card.Text("note"), "Caption");
+        if (!created && !hadNote && region.Note != null) FadeIn(region.Note);
         region.Tools = UpdateToolbar(region.Tools, old, card);
         if (old == null || old.Flag("line") != card.Flag("line") || old.Flag("heat") != card.Flag("heat") ||
             !JsonNode.DeepEquals(old["points"], card["points"]) ||
@@ -240,6 +255,7 @@ public sealed partial class Workspace
         Arrange(region.Content, region.Header, region.Note, region.Tools, region.Plot, region.Records);
         if (direction != 0 || (index == -1 && old?.Text("title") != name && route.StartsWith(page.Text("view") + "/")))
             Enter(region.Content, direction);
+        if (created && region.Shell != null) addedRegions?.Add(region.Shell);
         return region.Shell;
     }
 
@@ -265,18 +281,28 @@ public sealed partial class Workspace
         return element;
     }
 
+    private readonly CollapsibleSlot loadingSlot = new(), toolbarSlot = new();
     private FrameworkElement? toolbar, metrics, loading;
     private readonly List<(TextBlock Title, TextBlock Value, TextBlock Note)> counters = new();
-    private void UpdateMetrics(bool reading)
+    private void UpdateMetrics(bool reading, bool animate)
     {
         var rows = page.Rows("metrics").ToArray();
         int total = rows.Length;
-        if (rows.Length == 0) { metrics = null; counters.Clear(); return; }
-        if (counters.Count != rows.Length)
+        if (rows.Length == 0)
         {
+            if (metrics != null) StopHeight(metrics, clearHeight: true);
+            metrics = null;
             counters.Clear();
-            var grid = new Grid { ColumnSpacing = 12 };
+            return;
+        }
+        bool reusing = counters.Count == rows.Length && metrics != null;
+        if (!reusing)
+        {
+            if (metrics != null) StopHeight(metrics, clearHeight: true);
+            counters.Clear();
+            var grid = new Grid { ColumnSpacing = 12, VerticalAlignment = VerticalAlignment.Top };
             metrics = reading ? grid : Panel(grid);
+            metrics.Margin = new Thickness(0, 0, 0, 14);
             grid.SizeChanged += (_, e) =>
             {
                 bool narrow = e.NewSize.Width < total * 124;
@@ -310,20 +336,80 @@ public sealed partial class Workspace
         {
             var (title, value, note) = counters[i];
             var row = rows[i];
+            bool wasHidden = note.Visibility == Visibility.Collapsed;
             title.Text = row.Text("title");
             value.Text = row.Text("value");
             note.Text = row.Text("note");
             note.Visibility = VisibilityFor(note.Text.Length > 0);
+            if (reusing && animate && wasHidden && note.Visibility == Visibility.Visible) FadeIn(note);
             if (row["tip"] != null) ToolTipService.SetToolTip(value, row.Text("tip"));
             else value.ClearValue(ToolTipService.ToolTipProperty);
         }
+    }
+
+    private sealed record PendingSlot(CollapsibleSlot Slot, double From, bool Opening, bool Closing);
+
+    private void StageSlot(CollapsibleSlot slot, FrameworkElement? child, bool animate,
+        List<PendingSlot> pendingSlots, ref bool layoutChanged)
+    {
+        if (child != null)
+        {
+            child.Margin = new Thickness(0, 0, 0, 14);
+            child.VerticalAlignment = VerticalAlignment.Top;
+            bool wasClosed = !slot.Open;
+            double from = slot.Host.Visibility == Visibility.Visible && slot.Host.ActualHeight > 0
+                ? slot.Host.ActualHeight : 0;
+            bool changedChild = !ReferenceEquals(slot.Current, child);
+            if (wasClosed || changedChild)
+            {
+                if (heightStates.TryGetValue(slot.Host, out var active) && active.Storyboard != null)
+                {
+                    from = slot.Host.ActualHeight;
+                    StopHeight(slot.Host, clearHeight: true);
+                }
+                slot.Open = true;
+                slot.Host.IsHitTestVisible = true;
+                ResetOpacity(slot.Host);
+                if (changedChild)
+                {
+                    slot.Host.Children.Clear();
+                    slot.Host.Children.Add(child);
+                    slot.Current = child;
+                }
+                slot.Host.Visibility = Visibility.Visible;
+                layoutChanged = true;
+                if (animate) pendingSlots.Add(new(slot, from, wasClosed, false));
+            }
+            return;
+        }
+        if (!slot.Open && slot.Host.Visibility == Visibility.Collapsed)
+        {
+            slot.Current = null;
+            return;
+        }
+        slot.Open = false;
+        layoutChanged = true;
+        if (!animate || !slot.Host.IsLoaded || slot.Host.ActualHeight < 1.5)
+        {
+            StopHeight(slot.Host, clearHeight: true);
+            ResetOpacity(slot.Host);
+            slot.Host.Visibility = Visibility.Collapsed;
+            slot.Host.IsHitTestVisible = true;
+            slot.Host.Children.Clear();
+            slot.Current = null;
+            return;
+        }
+        double current = slot.Host.ActualHeight;
+        StopHeight(slot.Host, clearHeight: false);
+        slot.Host.IsHitTestVisible = false;
+        pendingSlots.Add(new(slot, current, false, true));
     }
 
     private Grid? columns;
     private StackPanel left = null!, right = null!;
     private void Columns(bool overview)
     {
-        columns = new Grid { ColumnSpacing = overview ? 12 : 20 };
+        columns = new Grid { ColumnSpacing = overview ? 12 : 20, Margin = new Thickness(0, 0, 0, 14) };
         left = Stack(12);
         right = Stack(12);
         columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(overview ? 3 : 2, GridUnitType.Star) });
@@ -373,14 +459,46 @@ public sealed partial class Workspace
         var view = page.Text("view");
         var reading = view is "usage" or "devices" or "trends";
         bool reset = previous.Count == 0;
+        bool animateLayout = ready && !reset && MotionEnabled;
+        var snapshots = new List<(FrameworkElement Element, double Height, double Width)>();
+        var pendingSlots = new List<PendingSlot>();
+        var old = previous.Rows("cards").ToArray();
+        var cards = page.Rows("cards").ToArray();
+        var addedRegions = animateLayout && old.Length > 0 ? new List<FrameworkElement>() : null;
+        bool layoutChanged = false;
+
+        void Snapshot(FrameworkElement? element)
+        {
+            if (!animateLayout || element == null || !element.IsLoaded) return;
+            double h = element.ActualHeight;
+            double w = element.ActualWidth;
+            if (h <= 0 || w <= 0) return;
+            StopHeight(element, clearHeight: true);
+            snapshots.Add((element, h, w));
+        }
+
         if (reset)
         {
+            StopHeight(loadingSlot.Host, clearHeight: true);
+            StopHeight(toolbarSlot.Host, clearHeight: true);
+            ResetOpacity(loadingSlot.Host);
+            ResetOpacity(toolbarSlot.Host);
+            loadingSlot.Open = toolbarSlot.Open = false;
+            loadingSlot.Current = toolbarSlot.Current = null;
+            loadingSlot.Host.Children.Clear();
+            toolbarSlot.Host.Children.Clear();
+            loadingSlot.Host.Visibility = toolbarSlot.Host.Visibility = Visibility.Collapsed;
+            loadingSlot.Host.IsHitTestVisible = toolbarSlot.Host.IsHitTestVisible = true;
+            if (metrics != null) StopHeight(metrics, clearHeight: true);
+            foreach (var region in regions.Values)
+                if (region.Shell != null) StopHeight(region.Shell, clearHeight: true);
             Body.Children.Clear();
             columns = null;
             counters.Clear();
             regions.Clear();
             loading = toolbar = metrics = null;
         }
+
         if (reset || previous.Text("loading") != page.Text("loading"))
         {
             loading = null;
@@ -391,46 +509,131 @@ public sealed partial class Workspace
                 loading = progress;
             }
         }
+        StageSlot(loadingSlot, loading, animateLayout, pendingSlots, ref layoutChanged);
+
         toolbar = UpdateToolbar(toolbar, previous, page);
-        if (reset || !JsonNode.DeepEquals(previous["metrics"], page["metrics"])) UpdateMetrics(reading);
+        StageSlot(toolbarSlot, toolbar, animateLayout, pendingSlots, ref layoutChanged);
+
+        if (reset || !JsonNode.DeepEquals(previous["metrics"], page["metrics"]))
+        {
+            if (!reset) Snapshot(metrics);
+            UpdateMetrics(reading, animateLayout);
+            layoutChanged = true;
+        }
 
         int direction = Direction(page["tabs"], previous["tabs"].Text("selected"));
         scopeDirection = view == "trends"
             ? Direction(page.Rows("fields").FirstOrDefault(f => f.Text("id") == "trendsRange"),
                 previous.Rows("fields").FirstOrDefault(f => f.Text("id") == "trendsRange").Text("selected"))
             : Direction(page["periods"], previous["periods"].Text("selected"));
-        var old = previous.Rows("cards").ToArray();
-        var cards = page.Rows("cards").ToArray();
-        var body = view == "usage" ? new List<UIElement?> { loading, metrics, toolbar }
-            : new List<UIElement?> { loading, toolbar, metrics };
-        FrameworkElement? At(int i) => Card(i, old.ElementAtOrDefault(i), cards[i], reading, direction);
-        for (int i = cards.Length; i < old.Length; i++) regions.Remove(i);
+        var body = view == "usage" ? new List<UIElement?> { loadingSlot.Host, metrics, toolbarSlot.Host }
+            : new List<UIElement?> { loadingSlot.Host, toolbarSlot.Host, metrics };
+        FrameworkElement? At(int i, bool stackedInBody)
+        {
+            var shell = Card(i, old.ElementAtOrDefault(i), cards[i], reading, direction, Snapshot, ref layoutChanged, addedRegions);
+            if (shell != null) shell.Margin = stackedInBody ? new Thickness(0, 0, 0, 14) : new Thickness(0);
+            return shell;
+        }
+        for (int i = cards.Length; i < old.Length; i++)
+        {
+            if (regions.Remove(i, out var removed) && removed.Shell != null)
+            {
+                StopHeight(removed.Shell, clearHeight: true);
+                layoutChanged = true;
+            }
+        }
         bool overview = view == "overview";
         if ((overview && cards.Length == 6) || (view is "usage" or "devices" && cards.Length > 0))
         {
-            if (columns == null) Columns(overview);
+            if (columns == null) { Columns(overview); layoutChanged = true; }
             if (overview)
             {
-                Arrange(left, At(0), At(2), At(4));
-                Arrange(right, At(1), At(3), At(5));
+                Arrange(left, At(0, false), At(2, false), At(4, false));
+                Arrange(right, At(1, false), At(3, false), At(5, false));
             }
             else
             {
-                Arrange(left, At(0));
-                Arrange(right, Card(-1, previous["detail"] as JsonObject, page["detail"] as JsonObject, true, direction));
+                Arrange(left, At(0, false));
+                var detailShell = Card(-1, previous["detail"] as JsonObject, page["detail"] as JsonObject,
+                    true, direction, Snapshot, ref layoutChanged);
+                if (detailShell != null) detailShell.Margin = new Thickness(0);
+                Arrange(right, detailShell);
             }
             FitColumns(overview);
             body.Add(columns);
-            if (!overview) for (int i = 1; i < cards.Length; i++) body.Add(At(i));
+            if (!overview) for (int i = 1; i < cards.Length; i++) body.Add(At(i, true));
         }
         else
         {
             columns = null;
-            regions.Remove(-1);
-            for (int i = 0; i < cards.Length; i++) body.Add(At(i));
+            if (regions.Remove(-1, out var removedDetail) && removedDetail.Shell != null)
+            {
+                StopHeight(removedDetail.Shell, clearHeight: true);
+                layoutChanged = true;
+            }
+            for (int i = 0; i < cards.Length; i++) body.Add(At(i, true));
         }
-        Body.Spacing = 14;
+        Body.Spacing = 0;
         Arrange(Body, body.ToArray());
+
+        if (animateLayout && layoutChanged && (snapshots.Count > 0 || pendingSlots.Count > 0 || addedRegions?.Count > 0))
+        {
+            Body.UpdateLayout();
+            foreach (var (element, oldH, oldW) in snapshots)
+            {
+                if (!element.IsLoaded) continue;
+                double newW = element.ActualWidth;
+                double newH = element.ActualHeight;
+                if (newW <= 0 || newH <= 0 || Math.Abs(newW - oldW) > 0.5) continue;
+                if (Math.Abs(newH - oldH) < 1.5) continue;
+                StartHeight(element, oldH, newH, newW, durationMs: 200, clearOnComplete: true);
+            }
+            foreach (var item in pendingSlots)
+            {
+                var host = item.Slot.Host;
+                if (item.Closing)
+                {
+                    double w = host.ActualWidth;
+                    if (w <= 0 || item.From < 1.5)
+                    {
+                        ResetOpacity(host);
+                        host.Visibility = Visibility.Collapsed;
+                        host.IsHitTestVisible = true;
+                        host.Children.Clear();
+                        item.Slot.Current = null;
+                        continue;
+                    }
+                    FadeOpacity(host, 1f, 0f, 160);
+                    StartHeight(host, item.From, 0, w, durationMs: 190, clearOnComplete: true, onComplete: () =>
+                    {
+                        if (item.Slot.Open) return;
+                        ResetOpacity(host);
+                        host.Visibility = Visibility.Collapsed;
+                        host.IsHitTestVisible = true;
+                        host.Children.Clear();
+                        item.Slot.Current = null;
+                    });
+                }
+                else if (item.Slot.Open && host.IsLoaded)
+                {
+                    double newW = host.ActualWidth;
+                    double newH = host.ActualHeight;
+                    if (newW <= 0 || newH < 1.5 || Math.Abs(newH - item.From) < 1.5) continue;
+                    if (item.Opening) FadeOpacity(host, 0f, 1f, 180);
+                    StartHeight(host, item.From, newH, newW, durationMs: 200, clearOnComplete: true);
+                }
+            }
+            if (addedRegions != null)
+            {
+                foreach (var shell in addedRegions)
+                {
+                    if (!shell.IsLoaded || shell.ActualWidth <= 0 || shell.ActualHeight < 1.5) continue;
+                    FadeIn(shell, offsetY: 6f, durationMs: 180);
+                    StartHeight(shell, 0, shell.ActualHeight, shell.ActualWidth, durationMs: 200, clearOnComplete: true);
+                }
+            }
+        }
+
         if (navigation) Enter(Body, navigation: true);
     }
 }

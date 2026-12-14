@@ -209,3 +209,29 @@ test('native selection receipts follow rapid actions and reject stale record com
   assert.equal(events.at(-1).quiet, true);
   assert.deepEqual(calls, []);
 });
+
+test('native pages forward resolvedTheme for system preference and explicit overrides', () => {
+  const { state, page } = fixture();
+  state.desktopSettings.resolvedTheme = 'dark';
+  const systemDark = page('overview', { theme: 'system' });
+  assert.equal(systemDark.theme, 'system');
+  assert.equal(systemDark.resolvedTheme, 'dark');
+
+  state.desktopSettings.resolvedTheme = 'light';
+  const systemLight = page('overview', { theme: 'system' });
+  assert.equal(systemLight.theme, 'system');
+  assert.equal(systemLight.resolvedTheme, 'light');
+
+  const forcedDark = page('settings', { theme: 'dark' });
+  assert.equal(forcedDark.theme, 'dark');
+  assert.equal(forcedDark.resolvedTheme, 'dark');
+
+  const forcedLight = page('settings', { theme: 'light' });
+  assert.equal(forcedLight.theme, 'light');
+  assert.equal(forcedLight.resolvedTheme, 'light');
+
+  delete state.desktopSettings.resolvedTheme;
+  const fallbackSystem = page('overview', { theme: 'system' });
+  assert.equal(fallbackSystem.theme, 'system');
+  assert.equal(fallbackSystem.resolvedTheme, undefined);
+});

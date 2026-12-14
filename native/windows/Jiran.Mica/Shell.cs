@@ -15,14 +15,15 @@ public sealed partial class Workspace
     };
     private readonly TextBlock Heading = Label("", "Title"), Meta = Label("", "Caption");
     private readonly AppBarButton Refresh = new() { Icon = new SymbolIcon(Symbol.Refresh) };
-    private readonly InfoBar Notice = new();
+    private readonly InfoBar Notice = new() { Margin = new Thickness(0, 0, 12, 12) };
+    private readonly Grid noticeSlot = new() { Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Top };
     private readonly ComboBox Devices = new() { MaxWidth = 240, VerticalAlignment = VerticalAlignment.Center };
     private readonly SelectorBar Periods = new(), Tabs = new();
     private readonly Button Dates = new() { Content = new SymbolIcon(Symbol.Calendar) };
     private readonly AppBarButton Filter = new() { Icon = new SymbolIcon(Symbol.Filter) };
     private readonly ScrollViewer Scroll = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
-    private readonly StackPanel Body = new() { Padding = new Thickness(0, 0, 12, 24) };
-    private Grid Scope = null!, Tools = null!;
+    private readonly StackPanel Body = new() { Padding = new Thickness(0, 0, 12, 10) };
+    private Grid surface = null!, head = null!, Scope = null!, Tools = null!;
 
     private static void Add(Grid grid, FrameworkElement child, bool expand = false)
     {
@@ -36,21 +37,24 @@ public sealed partial class Workspace
         var clear = new SolidColorBrush(Colors.Transparent);
         Add(Root, Caption);
         Add(Root, Navigation, true);
-        var surface = new Grid { Padding = new Thickness(28, 16, 20, 0) };
+        surface = new Grid { Padding = new Thickness(28, 16, 20, 0) };
         Navigation.Content = surface;
         var title = Stack(1);
+        title.VerticalAlignment = VerticalAlignment.Top;
         title.Children.Add(Heading);
         title.Children.Add(Meta);
         var commands = new CommandBar { Background = clear, DefaultLabelPosition = CommandBarDefaultLabelPosition.Right };
         commands.PrimaryCommands.Add(Filter);
         commands.PrimaryCommands.Add(Refresh);
-        var head = Pair(title, commands);
+        head = Pair(title, commands);
+        head.VerticalAlignment = VerticalAlignment.Top;
         Navigation.DisplayModeChanged += (_, _) => {
             head.Padding = new Thickness(Navigation.DisplayMode == NavigationViewDisplayMode.Minimal ? 48 : 0, 0, 0, 0);
         };
         head.Margin = new Thickness(0, 0, 12, 12);
         Add(surface, head);
-        Add(surface, Notice);
+        noticeSlot.Children.Add(Notice);
+        Add(surface, noticeSlot);
         var dates = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         dates.Children.Add(Periods);
         dates.Children.Add(Dates);

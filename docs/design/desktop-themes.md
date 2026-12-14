@@ -114,9 +114,16 @@ Use the [Windows controls catalog](https://learn.microsoft.com/windows/apps/desi
 to select controls. Preserve the native selector item instances and their focus when changing selection.
 The controller echoes the window's selection sequence. A pending navigation can supersede an earlier
 reply, but commands on records still require the current view and a registered key.
-Update metrics, cards and keyed list items in place. Animate only the changed content with
-composition translation and opacity (250 ms on navigation, 167 ms within a page). Skip motion
-for quiet frames, reduced motion and disabled Windows animations.
+Update metrics, cards and keyed list items in place. Resolve the `system` colour preference
+explicitly from the Electron host's `resolvedTheme` and live `UISettings` background luminance
+(listening to `ColorValuesChanged`), declare Windows 10/11 OS compatibility in `app.manifest`,
+and sync `AppWindow.TitleBar.PreferredTheme` and popup/dialog themes with the resolved tone.
+Animate changed content entrances with composition translation and opacity (250 ms on navigation,
+167 ms within a page), and smoothly interpolate vertical height transitions on resizing cards,
+KPI strips and collapsible notice/toolbar/loading slots (~190–200 ms ease-out, released to `Auto`
+on completion or width resize) so sibling regions glide in lockstep without gaps or jumps. Skip
+motion when reduced motion is enabled or Windows animations are disabled, and skip entrance
+animations on quiet frames.
 
 The plot uses calendar dates in the reporting zone. For dense bars the available width determines
 whether to combine readings into Monday-based weeks or calendar months. The axis names the unit.
