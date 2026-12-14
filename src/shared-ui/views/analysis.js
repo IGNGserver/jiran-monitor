@@ -23,7 +23,7 @@ function optionsFromHistory(daily = [], dimension) {
   return [...keys];
 }
 
-function optionsFor(period, dimension, historyDailyRows = null) {
+export function optionsFor(period, dimension, historyDailyRows = null) {
   if (Array.isArray(historyDailyRows)) {
     if (dimension === 'project') return [];
     return optionsFromHistory(historyDailyRows, dimension);

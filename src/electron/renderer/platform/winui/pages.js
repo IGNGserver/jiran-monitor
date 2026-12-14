@@ -1,0 +1,260 @@
+import {
+  ALL_DEVICES_OPTION_VALUE, ALL_PROVIDERS_OPTION_VALUE, clientLabel, countActiveDays,
+  clampHomeLimitAccountCount, deviceOptionValue, historyDaily, limitCards, modelRows,
+  quotaAttentionLevel, toolRows
+} from '../../../../shared-ui/core/data.js';
+import { analysisFilters, filterHistoryForAnalysis, topNWithOther } from '../../../../shared-ui/core/analysis.js';
+import { currentRates, formatCompact, formatReset, formatNumber, formatRelative, toDatetimeLocalValue } from '../../../../shared-ui/core/format.js';
+import { syncHealthStateLabel, syncHealthFailureLabel } from '../../../../shared-ui/core/syncHealth.js';
+import { appState, tr, viewHelper } from '../../../../shared-ui/core/viewContext.js';
+import { quotaSummary } from '../../../../shared-ui/core/overviewModel.js';
+import { homeDeviceRows } from '../../../../shared-ui/views/home.js';
+import { optionsFor } from '../../../../shared-ui/views/analysis.js';
+import { historySource } from '../../../../shared-ui/views/trends.js';
+import { groupLimitCards, limitStatusRank, formatLimitHint, formatLimitNextRetry, localizeWindowLabel } from '../../../../shared-ui/views/limits.js';
+import { usage, devices, quantity, money } from './records.js';
+import { settings } from './settings.js';
+
+function filters(state, page, period, bind) {
+  const values = analysisFilters(state.prefs);
+  const daily = page.view === 'trends' ? historyDaily(historySource(), state.prefs.trendsRange) : null;
+  const fields = [];
+  for (const [dimension, selected] of Object.entries(values)) {
+    if (daily && dimension === 'project') continue;
+    const title = tr('analysis.' + dimension);
+    const entries = optionsFor(period, dimension, daily);
+    const items = entries.map(key => Array.isArray(key)
+      ? { value: key[0], title: key[1] }
+      : { value: key, title: dimension === 'client' ? clientLabel(key) : key });
+    if (selected && !items.some(item => item.value === selected)) items.push({ value: selected, title: selected });
+    items.unshift({ value: '', title: tr('analysis.all', { dimension: title }) });
+    fields.push({ title, items, selected, disabled: !daily && Boolean(state.customPeriod),
+      key: bind('setFilter', [dimension], value => items.some(item => item.value === value)) });
+  }
+  page.filter = {
+    title: tr('analysis.filters'), fields,
+    buttons: [
+      { title: tr('analysis.clear'), key: bind('clearFilters', ['all']) },
+      { title: tr('analysis.saveView'), key: bind('saveFilters') },
+      ...(state.prefs.savedAnalysisViews || []).flatMap(item => [
+        { title: item.name, key: bind('applyFilters', [item.id]) },
+        { title: tr('analysis.deleteSavedView') + ' · ' + item.name, key: bind('deleteFilters', [item.id]) }
+      ])
+    ]
+  };
+  page.meta = [page.meta, ...Object.values(values)].filter(Boolean).join(' · ');
+}
+
+function series(daily, metric) {
+  const format = viewHelper('formatTrendValue');
+  return daily.map((day, i) => {
+    const value = viewHelper('trendValue')(day, metric);
+    const missing = day.analysisUnknown || day[metric === 'activeTime' ? 'activeTimeMs' : metric] == null || !Number.isFinite(value);
+    const gap = i > 0 && Date.parse(day.date) - Date.parse(daily[i - 1].date) > 86400000;
+    return { title: day.date, gap, value: missing ? null : value, label: missing ? '—' : format(value, metric) };
+  });
+}
+
+// Reserve the last swatch for Other. Preserve identities across ranking changes
+// while keeping only the visible series for each breakdown in this window.
+function swatches(keys, previous) {
+  const palette = new Map();
+  const free = new Set([0, 1, 2, 3, 4, 5, 6, 7]);
+  for (const key of keys) {
+    if (key === '__other__') palette.set(key, 8);
+    else if (free.delete(previous?.get(key))) palette.set(key, previous.get(key));
+  }
+  for (const key of keys) {
+    if (palette.has(key)) continue;
+    const slot = free.values().next().value;
+    palette.set(key, slot);
+    free.delete(slot);
+  }
+  return palette;
+}
+
+function trends(state, page, bind, chrome) {
+  const prefs = state.prefs;
+  const history = filterHistoryForAnalysis(historySource(), prefs, { custom: Boolean(state.customPeriod) });
+  const metric = prefs.trendsMetric || 'tokens';
+  const stack = prefs.trendsStack === 'model' ? 'model' : 'client';
+  const daily = historyDaily(history, prefs.trendsRange || '30');
+  const field = (name, title, selected, options) => ({
+    id: name, title: tr(title), selected, key: bind('setTrend', [name]),
+    items: options.map(([value, title]) => ({ value, title }))
+  });
+  page.fields = [
+    field('trendsRange', 'trends.range', String(prefs.trendsRange || 30), ['7', '30', '90', '365', 'all'].map(n =>
+      [n, n === 'all' ? tr('trends.range.all') : tr('trends.range.days', { count: n })])),
+    field('trendsMetric', 'trends.metric', metric, [['tokens', tr('stats.tokens')], ['cost', tr('stats.cost')], ['activeTime', tr('home.activeTime')]]),
+    field('trendsStack', 'trends.stack', stack, ['client', 'model'].map(key => [key, tr('trends.stack.' + key)]))
+  ];
+  if (!history.available || (metric === 'activeTime' && !history.activeTimeAvailable)) {
+    page.notice = tr(history.available ? 'analysis.historyActiveTimeUnavailable' : 'analysis.historyProjectUnavailable');
+    return;
+  }
+  if (history.partial) page.notice = tr('analysis.historyPartial');
+  const days = daily.filter(day => !day.analysisUnknown);
+  const format = viewHelper('formatTrendValue');
+  const data = topNWithOther(days, stack, 8, metric);
+  const isolated = data.keys.includes(state.trendsIsolatedSeries) ? state.trendsIsolatedSeries : '';
+  const label = key => key === '__other__' ? tr('analysis.other') : stack === 'client' ? clientLabel(key) : key;
+  const palettes = chrome.palettes ??= {};
+  const colors = palettes[stack] = swatches(data.keys, palettes[stack]);
+  let index = 0;
+  const points = series(daily, metric).map((point, i) => {
+    if (daily[i].analysisUnknown) return point;
+    const values = data.days[index++].values;
+    if (point.value == null) return point;
+    return isolated ? { ...point, value: values[isolated], label: format(values[isolated], metric) }
+      : { ...point, parts: data.keys.map(key => values[key]) };
+  });
+  const rows = data.keys.map(key => ({
+    title: label(key), value: format(data.days.reduce((n, day) => n + day.values[key], 0), metric),
+    key: bind('isolateSeries', [key]), selected: key === isolated, color: colors.get(key)
+  }));
+  page.metrics = [['tokens', 'stats.tokens'], ['cost', 'stats.cost'], ['activeTime', 'home.activeTime']]
+    .map(([id, title]) => ({ title: tr(title), value: id === 'activeTime' && !history.activeTimeAvailable ? '—'
+      : format(days.reduce((n, day) => n + (viewHelper('trendValue')(day, id) || 0), 0), id) }));
+  const { rates } = currentRates();
+  const plot = {
+    metric, color: colors.get(isolated) ?? 0,
+    series: isolated ? [] : rows.map(({ title, color }) => ({ title, color })),
+    day: tr('trends.bucket.day'), week: tr('trends.bucket.week'), month: tr('trends.bucket.month'),
+    incomplete: tr('trends.incomplete'),
+    currency: metric === 'cost' ? rates[prefs.currency] || rates.USD : undefined
+  };
+  page.cards.push({ title: isolated ? label(isolated) : page.title, points, rows, plot, empty: tr('empty.history') });
+}
+
+function quota(card, locale) {
+  return {
+    title: card.name, value: card.lowestRemaining == null ? '' : Math.round(card.lowestRemaining) + '%',
+    note: [card.plan, card.status === 'ok' ? tr('accounts.statusOk') : '',
+      card.status === 'disabled' ? tr('accounts.statusDisabled') : '', formatLimitHint(card), formatLimitNextRetry(card, locale),
+      card.updatedAt && formatRelative(card.updatedAt, locale)].filter(Boolean).join(' · '),
+    warning: quotaAttentionLevel(card) !== 'none',
+    warningText: formatLimitHint(card) || tr('limits.attention'),
+    meters: card.windows.map(window => ({
+      title: window.displayLabel || localizeWindowLabel(window),
+      value: !window.showMeter && window.value || (window.remaining == null ? '—' : Math.round(window.remaining) + '%'),
+      percent: window.showMeter ? window.remaining : null,
+      note: [window.showMeter && window.value, window.detail,
+        window.resetsAt && tr('limits.reset') + ' ' + formatReset(window.resetsAt, locale)].filter(Boolean).join(' · ')
+    }))
+  };
+}
+
+function limits(state, page, stats, bind) {
+  const all = limitCards(stats, state.locale);
+  const cards = all.filter(card => !state.limitProvider || card.provider === state.limitProvider)
+    .sort((a, b) => limitStatusRank(a) - limitStatusRank(b) || a.name.localeCompare(b.name, state.locale));
+  const { groups, ...counts } = groupLimitCards(cards);
+  const items = [{ title: tr('filters.allProviders'), value: ALL_PROVIDERS_OPTION_VALUE },
+    ...[...new Set(all.map(card => card.provider))].map(value => ({ title: clientLabel(value), value }))];
+  page.fields = [{ title: tr('limits.filter'), items, selected: state.limitProvider || ALL_PROVIDERS_OPTION_VALUE,
+    key: bind('selectProvider', [], value => items.some(item => item.value === value)) }];
+  page.metrics = Object.entries(counts).map(([key, value]) => ({ title: tr('limits.' + key), value }));
+  for (const [provider, entries] of groups) {
+    page.cards.push({ title: clientLabel(provider), rows: entries.map(card => quota(card, state.locale)) });
+  }
+  if (!cards.length) page.notice = tr('empty.limits');
+}
+
+function overview(state, page, stats, period, bind) {
+  const { prefs, locale } = state;
+  const tokens = period.totalTokens || 0;
+  const scope = tr('period.' + page.periods.selected);
+  page.metrics = [
+    { title: scope + ' · ' + tr('stats.tokens'), value: formatCompact(tokens), tip: formatNumber(tokens),
+      note: [tokens && period.cacheReadTokens && tr('stats.cacheReadShare', { percent: Math.round(period.cacheReadTokens / tokens * 1000) / 10 }),
+        period.archivedTokens && tr('stats.archived', { value: formatCompact(period.archivedTokens) })].filter(Boolean).join(' · ') },
+    { title: scope + ' · ' + tr('stats.cost'), value: money(period.costUsd || 0) },
+    { title: tr('stats.devices'), value: stats.devices?.length || 0 },
+    { title: tr('stats.live'), value: page.live }
+  ];
+  const history = filterHistoryForAnalysis(historySource(), prefs, { custom: Boolean(state.customPeriod) });
+  const daily = history.available ? history.daily : [];
+  if (!history.available) page.notice = tr('analysis.historyProjectUnavailable');
+  if (history.partial) page.notice = tr('analysis.historyPartial');
+  const activityWindow = prefs.activeDaysWindow || 'all';
+  const metric = prefs.heatmapMetric || 'tokens';
+  const limits = limitCards(stats, locale).sort((a, b) => limitStatusRank(a) - limitStatusRank(b));
+  const jump = view => bind('navigate', [view]);
+  page.cards.push(
+    { title: tr('home.activity'), key: jump('trends'), points: series(daily.slice(-14), 'tokens'), line: true,
+      note: tr('home.activeDays') + ' · ' + countActiveDays(daily, activityWindow), empty: tr('empty.history'),
+      fields: [{ key: bind('setChoice', ['activeDaysWindow']), selected: activityWindow, title: tr('home.activeDaysWindow'),
+        items: ['all', 'year'].map(value => ({ value, title: tr('home.activeDaysWindow.' + value) })) }] },
+    { title: tr('home.limits'), key: jump('limits'), empty: tr('empty.limits'),
+      rows: limits.slice(0, clampHomeLimitAccountCount(prefs.homeLimitAccountCount, 3)).map(card => {
+        const summary = quotaSummary(card, clientLabel(card.provider), quotaAttentionLevel(card) === 'none' ? '' : formatLimitHint(card));
+        const note = [!summary.duplicate && summary.provider, summary.detail,
+          summary.reset && tr('limits.reset') + ' ' + formatReset(summary.reset, locale)].filter(Boolean).join(' · ');
+        return { ...quota(card, locale), note, meters: [], percent: card.lowestRemaining };
+      }) },
+    { title: tr('home.tools'), key: jump('tool'), rows: toolRows(period).slice(0, 5).map(quantity) },
+    { title: tr('home.devices'), key: jump('devices'), rows: homeDeviceRows(stats).map(row => ({ ...quantity(row), note: row.platformDisplay })) },
+    { title: tr('home.models'), key: jump('model'), rows: modelRows(period).slice(0, 5).map(quantity) },
+    { title: tr('home.heatmap'), heat: true, points: series(daily.slice(-90), metric), empty: tr('empty.history'),
+      fields: [{ key: bind('setChoice', ['heatmapMetric']), selected: metric, title: tr('home.heatmapMetric'),
+        items: ['tokens', 'cost'].map(value => ({ value, title: tr('stats.' + value) })) }] }
+  );
+}
+
+export function makePage(model, chrome, bind) {
+  const state = appState();
+  const { prefs, quiet, viewStats, activePeriod } = model;
+  const view = prefs.view;
+  const stats = viewStats();
+  const period = activePeriod();
+  const all = state.stats?.devices || [];
+  const items = [{ title: tr('filters.allDevices'), value: ALL_DEVICES_OPTION_VALUE },
+    ...all.map(device => ({ value: deviceOptionValue(device.deviceId), title: device.hostname || device.deviceId }))];
+  const scoped = chrome.scoped;
+  const now = Date.now();
+  const page = {
+    type: 'page', view, quiet, reduceMotion: state.desktopSettings?.reduceMotion === 'on', brand: tr('brand.name'), title: tr('nav.' + view),
+    locale: state.locale, theme: prefs.theme, live: chrome.live, refresh: tr('accounts.refresh'),
+    nav: ['overview', 'usage', 'trends', 'devices', 'limits', 'settings'].map(value =>
+      ({ value, title: tr('nav.' + value), key: bind('navigate', [value]) })),
+    insights: tr('nav.groupInsights'), resources: tr('nav.groupResources'),
+    sync: ['local', 'upload', 'rest', 'stream'].map(key => {
+      const status = state.desktopSyncHealth?.[key];
+      return { title: tr('settings.sync.health' + key[0].toUpperCase() + key.slice(1)),
+        value: syncHealthStateLabel(status?.state || 'unknown', tr),
+        note: status?.failureCode ? syncHealthFailureLabel(status.failureCode, tr) : '' };
+    }),
+    meta: scoped ? chrome.scopeMeta : '', periods: scoped ? chrome.periods : null,
+    device: (scoped || view === 'trends') && (all.length > 1 || prefs.deviceFilter || state.desktopSettings?.hubMode === 'client')
+      ? { title: tr('filters.device'), items, selected: prefs.deviceFilter ? deviceOptionValue(prefs.deviceFilter) : ALL_DEVICES_OPTION_VALUE,
+        key: bind('selectDevice', [], value => items.some(item => item.value === value)) } : null,
+    range: scoped && chrome.range ? {
+      title: tr('range.title'), from: tr('range.from'), to: tr('range.to'), apply: tr('range.apply'),
+      clear: tr('range.clear'), clearKey: bind('clearRange'), invalid: tr('range.invalid'),
+      start: toDatetimeLocalValue(new Date(state.customRange?.from || now - 86400000)),
+      end: toDatetimeLocalValue(new Date(state.customRange?.to || now))
+    } : null,
+    cards: [], empty: tr('empty.usage'), save: tr('actions.save'), back: tr('actions.close')
+  };
+  if (model.detailStatus) {
+    if (model.detailStatus === 'loading') page.loading = tr('loading');
+    else {
+      page.notice = tr('error.generic');
+      page.buttons = [{ title: tr('actions.retry'), key: bind('retryDetail') }];
+    }
+    return page;
+  }
+  if (state.customPeriod && scoped) page.notice = tr('usage.customRangeGlobal');
+  if (['usage', 'trends', 'overview'].includes(view)) filters(state, page, activePeriod({ applyAnalysis: false }), bind);
+  if (view === 'overview') overview(state, page, stats, period, bind);
+  if (view === 'usage') usage(state, page, stats, period, bind);
+  if (view === 'trends') trends(state, page, bind, chrome);
+  if (view === 'devices') devices(state, page, stats, bind);
+  if (view === 'limits') limits(state, page, stats, bind);
+  if (view === 'settings') settings(state, page, bind);
+  if (period.analysisProvenance === 'partial-joint') page.notice = tr('analysis.noJointData');
+  if (period.analysisProvenance === 'session-derived') page.notice = tr('analysis.sessionDerived');
+  if (state.error && !state.stats) page.notice = tr('error.generic');
+  return page;
+}

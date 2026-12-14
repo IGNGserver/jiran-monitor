@@ -44,21 +44,21 @@ function flushStyle(doc, win) {
 }
 
 function boundedCommit(commit, capMs) {
-  if (typeof commit !== 'function') return Promise.resolve();
+  if (typeof commit !== 'function') return Promise.resolve(undefined);
   let promise;
   try {
     promise = Promise.resolve(commit());
   } catch {
     // The caller holds its own reference to the commit promise/error to surface
     // failures and roll back state; the transition itself must never hang.
-    return Promise.resolve();
+    return Promise.resolve(undefined);
   }
-  if (!Number.isFinite(capMs) || capMs <= 0) return promise.catch(() => {});
+  if (!Number.isFinite(capMs) || capMs <= 0) return promise.catch(() => undefined);
   let timer = null;
   return Promise.race([
-    promise.catch(() => {}),
+    promise.catch(() => undefined),
     new Promise((resolve) => {
-      timer = setTimeout(resolve, capMs);
+      timer = setTimeout(() => resolve(undefined), capMs);
     })
   ]).finally(() => {
     if (timer !== null) clearTimeout(timer);
@@ -127,12 +127,12 @@ export function createThemeTransitionController({
   } = {}) {
     const root = doc?.documentElement;
     const currentTheme = root?.dataset?.theme || null;
-    const visualChange = force || !targetTheme || targetTheme !== currentTheme;
+    const visualChange = force || active || !targetTheme || targetTheme !== currentTheme;
 
     if (!visualChange) {
       apply?.();
-      await boundedCommit(commit, commitCapMs);
-      afterCommit?.();
+      const commitResult = await boundedCommit(commit, commitCapMs);
+      afterCommit?.(commitResult);
       onFinish?.();
       return { animated: false, skipped: true };
     }
@@ -149,12 +149,16 @@ export function createThemeTransitionController({
     appRoot?.setAttribute?.('data-theme-transitioning', '');
 
     const executeUpdate = async () => {
+      if (seq !== sequence) return;
       root?.setAttribute?.('data-theme-switching', '');
       apply?.();
-      await boundedCommit(commit, commitCapMs);
+      const commitResult = await boundedCommit(commit, commitCapMs);
+      if (seq !== sequence) return;
       if (typeof afterCommit === 'function') {
-        await nextFrame(win);
-        afterCommit();
+        const hasAuthoritative = commitResult && (commitResult.resolvedTheme === 'light' || commitResult.resolvedTheme === 'dark');
+        if (!hasAuthoritative) await nextFrame(win);
+        if (seq !== sequence) return;
+        afterCommit(commitResult);
       }
       flushStyle(doc, win);
     };

@@ -4,7 +4,7 @@ import { quotaSummary } from '../core/overviewModel.js';
 // Extracted from app.js so a view can be read and tested on its own. Renders from
 // the app's shared state; anything host-specific goes through transport/.
 
-import { panel } from './sections.js';
+import { rangeStatus, panel } from './sections.js';
 import {
   formatCompact,
   formatCost,
@@ -41,17 +41,21 @@ const uiIcon = (...args) => viewHelper('uiIcon')(...args);
 const segButtons = (...args) => viewHelper('segButtons')(...args);
 const renderCompletenessNotice = (...args) => viewHelper('renderCompletenessNotice')(...args);
 
+export function homeDeviceRows(stats) {
+  const devicePeriod = appState().customPeriod ? 'today' : appState().prefs.period;
+  return deviceRows(stats, devicePeriod).map((row) => {
+    if (!hasAnalysisFilters(appState().prefs) || appState().customPeriod) return row;
+    const scoped = filterPeriodByAnalysis(row.raw?.periods?.[devicePeriod] || {}, appState().prefs);
+    return { ...row, value: Number(scoped.totalTokens || 0), cost: Number(scoped.costUsd || 0) };
+  }).sort((a, b) => b.value - a.value).slice(0, 5);
+}
+
 export function renderHome() {
   const period = activePeriod();
   const stats = viewStats();
   const tools = toolRows(period).slice(0, 5);
   const models = modelRows(period).slice(0, 5);
-  const devicePeriod = appState().customPeriod ? 'today' : appState().prefs.period;
-  const devices = deviceRows(stats, devicePeriod).map((row) => {
-    if (!hasAnalysisFilters(appState().prefs) || appState().customPeriod) return row;
-    const scoped = filterPeriodByAnalysis(row.raw?.periods?.[devicePeriod] || {}, appState().prefs);
-    return { ...row, value: Number(scoped.totalTokens || 0), cost: Number(scoped.costUsd || 0) };
-  }).sort((a, b) => b.value - a.value).slice(0, 5);
+  const devices = homeDeviceRows(stats);
   const allLimits = limitCards(stats, appState().locale);
   const attentionLimits = allLimits.filter((card) => quotaAttentionLevel(card) !== 'none');
   const hasCriticalAttention = attentionLimits.some((card) => quotaAttentionLevel(card) === 'critical');
@@ -258,8 +262,8 @@ export function renderHome() {
     ${renderHistoryScopeNotice()}
     <div class="overview-workspace">
       <div class="overview-activity${hasHistory ? '' : ' is-empty'}">${panel(tr('home.activity'), sparklineBlock, hasHistory ? tr('trends.range.days', { count: daily.length }) : '')}</div>
-      <aside class="overview-health">${panel(tr('home.limits'), limitsBody, '', viewAllAction('limits'))}${panel(tr('home.devices'), devicesBody, '', viewAllAction('device'))}</aside>
-      <div class="overview-breakdowns">${panel(tr('home.tools'), toolsBody, '', viewAllAction('tool'))}${panel(tr('home.models'), modelsBody, '', viewAllAction('model'))}</div>
+      <aside class="overview-health">${panel(tr('home.limits'), limitsBody, '', viewAllAction('limits'))}${panel(tr('home.devices'), period.unresolved ? rangeStatus() : devicesBody, '', viewAllAction('device'))}</aside>
+      <div class="overview-breakdowns">${panel(tr('home.tools'), period.unresolved ? rangeStatus() : toolsBody, '', viewAllAction('tool'))}${panel(tr('home.models'), period.unresolved ? rangeStatus() : modelsBody, '', viewAllAction('model'))}</div>
     </div>
     ${heatDaily.length ? panel(tr('home.summary'), heatmapBody) : ''}
   `;

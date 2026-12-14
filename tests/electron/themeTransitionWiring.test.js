@@ -63,22 +63,40 @@ test('desktop shell loads theme-init.js before stylesheets and renders the surfa
   const cssIdx = html.indexOf('../../shared-ui/styles/app.css');
   assert.ok(scriptIdx > 0 && scriptIdx < cssIdx, 'theme-init.js must execute before stylesheets');
   assert.match(html, /id="surfaceTransitionCurtain"/);
+  assert.match(html, /id="themeTransitionVeil"/);
 
   const desktopCss = read('src', 'electron', 'renderer', 'desktop.css');
   assert.match(desktopCss, /html\[data-surface-transition="leaving"\]/);
   assert.match(desktopCss, /html\[data-surface-transition="entering"\]/);
   assert.match(desktopCss, /html\[data-surface-transition="revealing"\]/);
+  assert.match(desktopCss, /html\[data-theme-veil="hiding"\]/);
+  assert.match(desktopCss, /html\[data-theme-veil="switching"\]/);
+  assert.match(desktopCss, /html\[data-theme-veil="revealing"\]/);
+  // `.app` must stay un-transformed during surface transitions so native
+  // `getBoundingClientRect()` measurements never drift and snap after reveal.
+  for (const phase of ['leaving', 'entering', 'revealing']) {
+    const rule = desktopCss.match(new RegExp(`html\\[data-surface-transition="${phase}"\\]\\s*\\.app\\s*\\{([^}]*)\\}`));
+    assert.ok(rule, `${phase} .app rule must exist`);
+    assert.doesNotMatch(rule[1], /\btransform\s*:/, `${phase} .app must not apply CSS transform`);
+  }
 
-  const micaAdapter = read('src', 'electron', 'renderer', 'themes', 'windows-mica', 'fluentAdapter.js');
-  assert.match(micaAdapter, /:host-context\(html\[data-theme-switching\]\)/);
+  const workspace = read('native', 'windows', 'Jiran.Mica', 'Workspace.xaml.cs');
+  assert.match(workspace, /Root.RequestedTheme/);
+  assert.match(workspace, /Root.ActualThemeChanged/);
 });
 
 test('main process coordinates native theme sync, Liquid Glass refresh, and cross-window curtain handoff', () => {
   const main = read('src', 'electron', 'main.js');
   const preload = read('src', 'electron', 'preload.js');
   const boot = read('src', 'electron', 'renderer', 'boot.js');
+  const sidebar = read('src', 'electron', 'renderer', 'themes', 'macos-liquid-glass', 'sidebar.js');
+  const toolbar = read('src', 'electron', 'renderer', 'themes', 'macos-liquid-glass', 'toolbar.js');
+  const fluent = read('src', 'shared-ui', 'core', 'fluent.js');
 
-  assert.match(main, /suppressNativeThemeUpdatedUntil/);
+  assert.match(main, /nativeThemeStateKey/);
+  assert.match(main, /scheduleMacosGlassAppearanceRefresh/);
+  assert.match(main, /SURFACE_CURTAIN_MIN_HOLD_MS/);
+  assert.match(main, /retiringWebContentsId/);
   assert.match(main, /nativeTheme\?\.on\?\.\('updated'/);
   assert.match(main, /if \(profile\.nativeToolbar\) \{[\s\S]*?refreshMacosGlass\(win\)/);
   assert.match(main, /ipcMain\.handle\('window:prepareSurfaceTransition'/);
@@ -92,7 +110,14 @@ test('main process coordinates native theme sync, Liquid Glass refresh, and cros
   }
   assert.match(boot, /prepareSurfaceTransition/);
   assert.match(boot, /awaitThemeReady/);
+  assert.match(boot, /runHostThemeTransition/);
   assert.match(boot, /onSurfaceReveal/);
+  assert.match(boot, /postRenderSync\(\)/, 'awaitThemeReady must invoke theme layout sync after content renders');
+  assert.match(sidebar, /data-surface-transition[\s\S]*data-theme-veil/, 'sidebar must observe surface and theme veil transitions');
+  assert.match(sidebar, /surfacePhase === 'leaving' \|\| surfacePhase === 'entering' \|\| surfacePhase === 'revealing'/);
+  assert.match(toolbar, /surfaceTransition === 'leaving'/, 'toolbar must never re-attach over the leaving curtain');
+  assert.match(toolbar, /pendingPopupValues/, 'rapid native popup switches must not be dropped against stale field.value');
+  assert.match(fluent, /surfaceTransitionPhase === 'entering' \|\| surfaceTransitionPhase === 'revealing'/, 'Fluent entrance animation must not stack on surface curtain reveal');
 });
 
 test('observeWindowsSurface distinguishes theme echoes from surface events without losing coalesced surface events', async () => {
@@ -140,16 +165,22 @@ test('ipcTransport delegates surface transition and theme readiness hooks cleanl
   }, {
     prepareSurfaceTransition: async (s) => { events.push(['hook:prepare', s]); },
     cancelSurfaceTransition: () => { events.push(['hook:cancel']); },
-    awaitThemeReady: async () => { events.push(['hook:ready']); }
+    awaitThemeReady: async () => { events.push(['hook:ready']); },
+    runThemeTransition: async (opts) => { events.push(['hook:theme', opts.targetTheme]); return { animated: true, skipped: false }; },
+    isThemeTransitioning: () => true
   });
 
   await transport.desktop.prepareSurfaceTransition({ hash: '#/settings', scrollTop: 120 });
   await transport.desktop.awaitThemeReady();
+  const themeRes = await transport.desktop.runThemeTransition({ targetTheme: 'dark' });
+  assert.deepEqual(themeRes, { animated: true, skipped: false });
+  assert.equal(transport.desktop.isThemeTransitioning(), true);
   transport.desktop.cancelSurfaceTransition();
 
   assert.deepEqual(events, [
     ['hook:prepare', { hash: '#/settings', scrollTop: 120 }],
     ['hook:ready'],
+    ['hook:theme', 'dark'],
     ['hook:cancel'],
     ['bridge:cancel']
   ]);

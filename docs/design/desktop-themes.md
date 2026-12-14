@@ -8,11 +8,11 @@ The Hub and Classic use the default shared views.
 
 Paths below are relative to `src/electron/renderer/`.
 
-| Theme | Package under `themes/` | Window and control ownership |
+| Theme | Presentation | Window and control ownership |
 | --- | --- | --- |
 | Classic | `classic` | Shared Fluent 2 UI, available everywhere and the only choice on Linux, Windows 10 and macOS ≤ 15 |
-| Mica | `windows-mica` | Windows 11 (Build ≥ 22621) DWM backdrop, Win32 popup DLL, optional Fluent shadow styling, SelectorBar motion and detail dialogs |
-| Liquid Glass | `macos-liquid-glass` | macOS 26/27 native sidebar and AppKit or SwiftUI controls when eligible. DOM controls during scrolling, clipping or attachment failure |
+| Mica | `platform/winui` and `native/windows/Jiran.Mica` | Windows 11 build 22621 or later. A WinUI 3 window owns the backdrop, layout, controls, flyouts and keyboard focus |
+| Liquid Glass | `macos-liquid-glass` | macOS 26/27 native sidebar material and AppKit controls when eligible. DOM controls during scrolling, clipping or attachment failure |
 
 A package can replace a view, style existing markup, or install native presenters.
 It owns its entry, style sheets, control geometry and policy. Import reusable window mechanics
@@ -72,11 +72,64 @@ export function mount({ bridge, own }) {
 - Liquid Glass owns the fallback control only after a successful attachment. Obsolete
   replies cannot claim new controls. A focused DOM control, modal ancestor, covered region
   or scrolling content keeps its HTML interaction. Suspend quiet refreshes during tracking.
-- Mica still uses DirectComposition and Direct2D for its native popup and Fluent web
-  components for the content. Before adopting WinUI XAML controls, validate runtime
-  packaging, keyboard routing, scaling, focus restoration and teardown in an Electron host.
-  Likewise, a full NSToolbar replacement needs its own window layout and focus validation.
-  The current Mac adapter measures DOM anchors and uses real system controls at those bounds.
+
+## macOS Liquid Glass
+
+Keep the DOM navigation links on the native sidebar backdrop. The selected row uses the
+active system accent and switches to neutral when the window resigns key status.
+Use the public split-view sidebar API and regular glass fallback.
+
+All six segment groups use AppKit. Only Usage represents tab navigation on macOS 27.
+Measure localized labels in the actual native control and present a native pop-up button
+if the group cannot fit. Keep fixed controls mounted through scroll and reuse detached
+in-page instances when the same slot becomes visible again.
+
+The presentation commits changed regions synchronously before the shared renderer
+restores interaction state. Compare input markup before custom elements upgrade.
+The reading area may fade changed content on user navigation. Keep unchanged cards,
+the pinned header, background refreshes and reduced-motion updates still.
+
+## Windows Mica
+
+Build the Windows helper with the .NET 8 SDK and NuGet access. Run
+`node scripts/build-winui.js` in the Windows build workspace after `npm ci`.
+Development and Windows packaging invoke this automatically. The x64 helper ships with
+the .NET runtime and Windows App SDK in `resources/native/winui/`. Keep its resources,
+language packs and native libraries beside the executable.
+
+The [Mica design guidance](https://learn.microsoft.com/windows/apps/design/style/mica)
+places one system backdrop at the window base. Keep the title and navigation on that
+base. Use WinUI theme resources for the reading surface and cards. Give a list and
+its detail pane a common reading surface. Let WinUI manage inactive and high-contrast
+states, popup surfaces, switch tracking, selection indicators, key handling and focus.
+Use the [Windows controls catalog](https://learn.microsoft.com/windows/apps/design/controls/)
+to select controls. Preserve the native selector item instances and their focus when changing selection.
+The controller echoes the window's selection sequence. A pending navigation can supersede an earlier
+reply, but commands on records still require the current view and a registered key.
+Update metrics, cards and keyed list items in place. Animate only the changed content with
+composition translation and opacity (250 ms on navigation, 167 ms within a page). Skip motion
+for quiet frames, reduced motion and disabled Windows animations.
+
+The plot uses calendar dates in the reporting zone. For dense bars the available width determines
+whether to combine readings into Monday-based weeks or calendar months. The axis names the unit.
+Clip the first and last bucket to the selected interval, mark partial data and preserve gaps.
+Never aggregate the source history in place. Each colour has one path. The mouse and keyboard
+share a readout with exact values, series and shares. Use Left/Right, Home/End and Escape.
+Check the calendar logic with `dotnet run --project tests/windows/MicaPlot -c Release` in scratch.
+
+Electron creates one hidden controller for the window. The controller runs shared
+workspace actions and exports only display fields and stable command keys. The C#
+process owns the visible window. The parent starts it with inherited standard streams.
+One UTF-8 JSON object per line carries the initial physical bounds, page frames, visibility,
+dialogs and notifications. The child reports readiness, visibility, commands, dialog
+results, close requests and changes in physical bounds. Only the current window can
+publish frames. Only registered commands for the current page can act on its data.
+Keep Hub credentials out of page frames and diagnostic output.
+
+The parent defers snapshots while hidden and replays the latest state on restore.
+A material change replaces both processes' window state. Closing the pipe terminates
+the helper. If it is missing or fails during startup or operation, the current session
+opens Classic. The Windows web imitation and popup DLL have been removed. The saved preference survives a restart.
 
 ## Verification
 
@@ -85,9 +138,25 @@ run `node scripts/browser/desktop-appearance.js`. Set `APPEARANCE_SCREENSHOTS` t
 directory to save light and dark screenshots for each supported combination. The browser
 fixture simulates the native bridge and tests the fallback and keyboard paths.
 
+Run `JIRAN_GLASS_RENDERER_SMOKE=1 node scripts/browser/native-theme-smoke.js` for the
+Electron renderer check with synthetic data. This verifies tab and metric identity,
+layout, accent selection, reduced motion and the compact breakpoint. On headless Linux,
+prefix the Node command with `xvfb-run -a`.
+
 Run `node scripts/browser/native-theme-smoke.js` on each host with Electron installed.
 Build the corresponding helper first with `node scripts/build-macos-menu.js` on macOS
-or `node scripts/build-windows-native.js` on Windows. The smoke uses hidden windows,
+or `node scripts/build-winui.js` on Windows. The smoke uses a visible WinUI window on Windows,
 a temporary profile and fixture data. Linux can use `xvfb-run -a`. Check actual compositing,
 pointer tracking, scaling, narrow windows, screen readers and accessibility preferences in
 an interactive desktop session before accepting visual changes.
+
+
+On Windows run `node scripts/browser/winui-smoke.js` after building the helper.
+Set `WINUI_SMOKE_ONLY=1` when running `node scripts/browser/native-theme-smoke.js`
+to test the Electron controller, its visible WinUI child and tray restoration.
+Set `WINUI_SCREENSHOTS` to an empty scratch directory to check UI Automation and
+capture the fixture window for all six pages. CI uploads these images for three days.
+Use a Windows 11 desktop to check 100%, 150% and 200% DPI, a change of monitor,
+system accent, transparency disabled, high contrast, Narrator and keyboard navigation.
+Check tray close and restore, quit, a Classic → Mica → Classic round trip and clean
+startup without a machine-wide Windows App SDK installation.

@@ -102,6 +102,27 @@ size_t JiranReadColors(void *output, size_t capacity) {
 @interface JiranSegments : NSSegmentedControl
 @end
 @implementation JiranSegments
+- (BOOL)mouseDownCanMoveWindow { return NO; }
+- (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
+
+// Use AppKit's label metrics, including localized titles and bezel insets.
+// The renderer reserves the slot. Never draw into a neighbouring control.
+- (BOOL)jiranFitSlot:(NSRect)slot {
+    self.segmentDistribution = NSSegmentDistributionFillProportionally;
+    NSControlSize sizes[] = { self.controlSize, NSControlSizeRegular, NSControlSizeSmall };
+    for (NSUInteger i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+        self.controlSize = sizes[i];
+        NSSize natural = self.intrinsicContentSize;
+        NSSize fitting = self.fittingSize;
+        CGFloat width = ceil(MAX(natural.width, fitting.width));
+        CGFloat height = ceil(MAX(natural.height, fitting.height));
+        if (width <= 0 || height <= 0 || width > NSWidth(slot) || height > NSHeight(slot)) continue;
+        self.frame = NSMakeRect(NSMinX(slot), NSMidY(slot) - height / 2, NSWidth(slot), height);
+        return YES;
+    }
+    return NO;
+}
+
 - (void)keyDown:(NSEvent *)event {
     NSEventModifierFlags modifiers = NSEventModifierFlagCommand | NSEventModifierFlagControl |
         NSEventModifierFlagOption | NSEventModifierFlagShift;
@@ -377,36 +398,81 @@ API_AVAILABLE(macos(26.0))
 - (NSView *)hitTest:(NSPoint)point { return nil; }
 @end
 
+// Non-interactive passthrough NSVisualEffectView used beneath the floating
+// Liquid Glass sidebar so macOS Desktop/Wallpaper Tinting supplies the live
+// desktop wallpaper hue while blocking underlying app windows from bleeding
+// text straight through the sidebar.
+@interface JiranWallpaperUnderlayView : NSVisualEffectView
+@end
+
+@implementation JiranWallpaperUnderlayView
+- (BOOL)mouseDownCanMoveWindow { return NO; }
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+@end
+
+typedef NS_ENUM(NSInteger, JiranUnderlayPolicy) {
+    JiranUnderlayPolicyWindowBackground = 0,
+    JiranUnderlayPolicySidebar = 1,
+    JiranUnderlayPolicyUnderWindow = 2,
+    JiranUnderlayPolicyNone = 3,
+};
+
+static JiranUnderlayPolicy jiranSidebarUnderlayPolicy(void) {
+    NSString *raw = NSProcessInfo.processInfo.environment[@"JIRAN_MACOS_SIDEBAR_UNDERLAY"];
+    if (!raw.length) return JiranUnderlayPolicyWindowBackground;
+    NSString *mode = raw.lowercaseString;
+    if ([mode isEqualToString:@"sidebar"]) return JiranUnderlayPolicySidebar;
+    if ([mode isEqualToString:@"under-window"] || [mode isEqualToString:@"underwindow"]) {
+        return JiranUnderlayPolicyUnderWindow;
+    }
+    if ([mode isEqualToString:@"none"] || [mode isEqualToString:@"off"]) {
+        return JiranUnderlayPolicyNone;
+    }
+    return JiranUnderlayPolicyWindowBackground;
+}
+
+static NSVisualEffectMaterial jiranMaterialForUnderlayPolicy(JiranUnderlayPolicy policy) {
+    switch (policy) {
+        case JiranUnderlayPolicySidebar:
+            return NSVisualEffectMaterialSidebar;
+        case JiranUnderlayPolicyUnderWindow:
+            return NSVisualEffectMaterialUnderWindowBackground;
+        case JiranUnderlayPolicyWindowBackground:
+        case JiranUnderlayPolicyNone:
+        default:
+            return NSVisualEffectMaterialWindowBackground;
+    }
+}
+
+static BOOL jiranIsDarkAppearance(NSView *view) {
+    NSAppearance *effective = view.effectiveAppearance ?: NSApp.effectiveAppearance;
+    if (!effective) return NO;
+    NSAppearanceName match = [effective bestMatchFromAppearancesWithNames:@[
+        NSAppearanceNameAqua,
+        NSAppearanceNameDarkAqua
+    ]];
+    return [match isEqualToString:NSAppearanceNameDarkAqua];
+}
+
+static NSImage *jiranRoundedMaskImage(CGFloat radius) {
+    if (radius <= 0.5) return nil;
+    CGFloat edge = ceil(radius) * 2.0 + 2.0;
+    NSSize size = NSMakeSize(edge, edge);
+    NSImage *image = [NSImage imageWithSize:size flipped:NO drawingHandler:^BOOL(NSRect dstRect) {
+        [NSColor.blackColor setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:dstRect xRadius:radius yRadius:radius] fill];
+        return YES;
+    }];
+    image.capInsets = NSEdgeInsetsMake(radius, radius, radius, radius);
+    image.resizingMode = NSImageResizingModeStretch;
+    return image;
+}
+
 typedef NS_ENUM(NSInteger, JiranSidebarBackdropMode) {
     JiranSidebarBackdropModeNone = 0,
     JiranSidebarBackdropModeSplitView = 1,
-    JiranSidebarBackdropModeGlassVariant = 2,
     JiranSidebarBackdropModeGlassPublic = 3,
 };
-
-// Probes NSGlassEffectView's internal sidebar material selector with strict
-// runtime argument-type verification so an unexpected ABI or removed SPI never
-// crashes and cleanly falls back to public NSGlassEffectViewStyleRegular.
-static BOOL jiranApplyGlassVariant(NSView *glass, NSInteger variant) {
-    static const char *const selectors[] = { "set_variant:", "_setVariant:", "setVariant:" };
-    for (size_t i = 0; i < sizeof(selectors) / sizeof(selectors[0]); i++) {
-        SEL sel = sel_registerName(selectors[i]);
-        if (![glass respondsToSelector:sel]) continue;
-        Method method = class_getInstanceMethod(glass.class, sel);
-        if (!method || method_getNumberOfArguments(method) != 3) continue;
-        char retType[8] = {0};
-        method_getReturnType(method, retType, sizeof(retType));
-        if (retType[0] != 'v') continue;
-        char argType[8] = {0};
-        method_getArgumentType(method, 2, argType, sizeof(argType));
-        if (argType[0] == 'q' || argType[0] == 'Q' || argType[0] == 'i' ||
-            argType[0] == 'I' || argType[0] == 'l' || argType[0] == 'L') {
-            ((void (*)(id, SEL, NSInteger))objc_msgSend)(glass, sel, variant);
-            return YES;
-        }
-    }
-    return NO;
-}
 
 static NSView *jiranFindGlassDescendant(NSView *root, Class glassClass) {
     if (!root || !glassClass) return nil;
@@ -419,23 +485,26 @@ static NSView *jiranFindGlassDescendant(NSView *root, Class glassClass) {
 }
 
 // macOS 26/27 native Liquid Glass sidebar backdrop container:
+// - Underlay: official NSVisualEffectView (NSVisualEffectMaterialWindowBackground)
+//   providing macOS Desktop/Wallpaper Tinting beneath the glass platter so the
+//   sidebar samples desktop wallpaper atmosphere without punching through to
+//   underlying app windows (matching Apple Notes / System Settings).
 // - Path A (preferred): public AppKit NSSplitViewController + sidebar
 //   NSSplitViewItem, accepted only after verifying at runtime that AppKit
 //   attaches a live glass platter whose geometry aligns with the renderer slot.
-// - Path B1 (fallback): NSGlassEffectView tuned with Sidebar (16) for floating
-//   macOS 26 sidebars or AbuttedSidebar (17) for edge-to-edge macOS 27 sidebars.
-// - Path B2 (public fallback): public NSGlassEffectViewStyleRegular (0) paired
-//   with achromatic CSS luminance calibration in the renderer.
+// - Path B (public fallback): public NSGlassEffectViewStyleRegular (0) paired
+//   with achromatic luminance calibration.
 API_AVAILABLE(macos(26.0))
 @interface JiranSidebarBackdrop : NSView
 @property(nonatomic, readonly) NSInteger jiranBackdropMode;
+@property(nonatomic, strong) JiranWallpaperUnderlayView *wallpaperUnderlay;
+@property(nonatomic) CGFloat underlayCornerRadius;
 @property(nonatomic, strong) NSSplitViewController *splitController;
 @property(nonatomic, strong) NSSplitViewItem *sidebarItem;
 @property(nonatomic, weak) NSView *splitGlassView;
 @property(nonatomic, strong) NSGlassEffectView *fallbackGlassView;
 @property(nonatomic) BOOL splitViewIncompatible;
 @property(nonatomic) BOOL floating;
-@property(nonatomic) BOOL hasAppliedFallbackVariant;
 @end
 
 @implementation JiranSidebarBackdrop
@@ -445,6 +514,7 @@ API_AVAILABLE(macos(26.0))
         self.wantsLayer = YES;
         self.layer.backgroundColor = NSColor.clearColor.CGColor;
         _jiranBackdropMode = JiranSidebarBackdropModeNone;
+        _underlayCornerRadius = -1.0;
     }
     return self;
 }
@@ -452,6 +522,14 @@ API_AVAILABLE(macos(26.0))
 - (BOOL)isOpaque { return NO; }
 - (BOOL)mouseDownCanMoveWindow { return NO; }
 - (NSView *)hitTest:(NSPoint)point { return nil; }
+
+- (void)teardownWallpaperUnderlay {
+    if (self.wallpaperUnderlay) {
+        [self.wallpaperUnderlay removeFromSuperview];
+        self.wallpaperUnderlay = nil;
+    }
+    self.underlayCornerRadius = -1.0;
+}
 
 - (void)teardownSplitController {
     if (self.splitController) {
@@ -467,7 +545,74 @@ API_AVAILABLE(macos(26.0))
         [self.fallbackGlassView removeFromSuperview];
         self.fallbackGlassView = nil;
     }
-    self.hasAppliedFallbackVariant = NO;
+}
+
+- (void)applyGlassTintForCurrentAppearance:(NSGlassEffectView *)glass {
+    if (!glass) return;
+    if (jiranIsDarkAppearance(self)) {
+        glass.tintColor = nil;
+    } else {
+        // Lift Light Mode's wallpaper-tinted windowBackground underlay gently
+        // above #f5f5f7 so the floating glass platter matches System Settings
+        // and Notes while preserving subtle desktop tinting.
+        glass.tintColor = [NSColor.whiteColor colorWithAlphaComponent:0.32];
+    }
+}
+
+- (void)syncWallpaperUnderlayWithRect:(NSRect)localRect cornerRadius:(CGFloat)cornerRadius {
+    JiranUnderlayPolicy policy = jiranSidebarUnderlayPolicy();
+    if (policy == JiranUnderlayPolicyNone) {
+        [self teardownWallpaperUnderlay];
+        return;
+    }
+
+    CGFloat clampedRadius = MIN(MAX(0.0, cornerRadius), MIN(NSWidth(localRect) * 0.5, NSHeight(localRect) * 0.5));
+    NSVisualEffectMaterial material = jiranMaterialForUnderlayPolicy(policy);
+    BOOL createdNow = NO;
+    if (!self.wallpaperUnderlay) {
+        JiranWallpaperUnderlayView *underlay = [[JiranWallpaperUnderlayView alloc] initWithFrame:localRect];
+        underlay.autoresizingMask = NSViewHeightSizable;
+        underlay.material = material;
+        underlay.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+        underlay.state = NSVisualEffectStateFollowsWindowActiveState;
+        underlay.wantsLayer = YES;
+        if (@available(macOS 10.15, *)) {
+            underlay.layer.cornerCurve = kCACornerCurveContinuous;
+        }
+        underlay.layer.masksToBounds = YES;
+        [self addSubview:underlay positioned:NSWindowBelow relativeTo:nil];
+        self.wallpaperUnderlay = underlay;
+        self.underlayCornerRadius = -1.0;
+        createdNow = YES;
+    }
+
+    JiranWallpaperUnderlayView *underlay = self.wallpaperUnderlay;
+    underlay.frame = localRect;
+    underlay.material = material;
+    underlay.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+    underlay.state = NSVisualEffectStateFollowsWindowActiveState;
+    underlay.layer.cornerRadius = clampedRadius;
+    if (fabs(self.underlayCornerRadius - clampedRadius) > 0.25) {
+        underlay.maskImage = jiranRoundedMaskImage(clampedRadius);
+        self.underlayCornerRadius = clampedRadius;
+    }
+    if (createdNow) {
+        underlay.appearance = nil;
+        underlay.needsLayout = YES;
+        [underlay layoutSubtreeIfNeeded];
+    }
+    [underlay setNeedsDisplay:YES];
+}
+
+- (void)viewDidChangeEffectiveAppearance {
+    [super viewDidChangeEffectiveAppearance];
+    if (self.fallbackGlassView) {
+        [self applyGlassTintForCurrentAppearance:self.fallbackGlassView];
+        [self.fallbackGlassView setNeedsDisplay:YES];
+    }
+    if (self.wallpaperUnderlay) {
+        [self.wallpaperUnderlay setNeedsDisplay:YES];
+    }
 }
 
 - (void)applySplitThickness:(CGFloat)thickness {
@@ -528,7 +673,16 @@ API_AVAILABLE(macos(26.0))
         sidebarItem.holdingPriority = NSLayoutPriorityDefaultHigh;
 
         NSViewController *contentVC = [[NSViewController alloc] init];
-        contentVC.view = [[JiranPassthroughView alloc] initWithFrame:NSMakeRect(0, 0, MAX(1.0, NSWidth(self.bounds) - NSWidth(localRect)), MAX(1.0, NSHeight(self.bounds)))];
+        JiranUnderlayPolicy policy = jiranSidebarUnderlayPolicy();
+        if (policy != JiranUnderlayPolicyNone) {
+            JiranWallpaperUnderlayView *contentBackdrop = [[JiranWallpaperUnderlayView alloc] initWithFrame:NSMakeRect(0, 0, MAX(1.0, NSWidth(self.bounds) - NSWidth(localRect)), MAX(1.0, NSHeight(self.bounds)))];
+            contentBackdrop.material = jiranMaterialForUnderlayPolicy(policy);
+            contentBackdrop.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+            contentBackdrop.state = NSVisualEffectStateFollowsWindowActiveState;
+            contentVC.view = contentBackdrop;
+        } else {
+            contentVC.view = [[JiranPassthroughView alloc] initWithFrame:NSMakeRect(0, 0, MAX(1.0, NSWidth(self.bounds) - NSWidth(localRect)), MAX(1.0, NSHeight(self.bounds)))];
+        }
         NSSplitViewItem *contentItem = [NSSplitViewItem splitViewItemWithViewController:contentVC];
         contentItem.allowsFullHeightLayout = YES;
         SEL safeAreaSel = NSSelectorFromString(@"setAutomaticallyAdjustsSafeAreaInsets:");
@@ -542,7 +696,7 @@ API_AVAILABLE(macos(26.0))
 
         splitVC.view.frame = self.bounds;
         splitVC.view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-        [self addSubview:splitVC.view];
+        [self addSubview:splitVC.view positioned:NSWindowAbove relativeTo:self.wallpaperUnderlay];
         self.splitController = splitVC;
         self.sidebarItem = sidebarItem;
     } else {
@@ -587,23 +741,15 @@ API_AVAILABLE(macos(26.0))
 - (BOOL)syncFallbackGlassWithRect:(NSRect)localRect cornerRadius:(CGFloat)cornerRadius floating:(BOOL)floating {
     [self teardownSplitController];
     CGFloat clampedRadius = MIN(MAX(0.0, cornerRadius), MIN(NSWidth(localRect) * 0.5, NSHeight(localRect) * 0.5));
-    NSInteger variant = floating ? 16 : 17;
     BOOL createdNow = NO;
     if (!self.fallbackGlassView) {
         NSGlassEffectView *glass = [[NSGlassEffectView alloc] initWithFrame:localRect];
         glass.autoresizingMask = NSViewHeightSizable;
         glass.style = NSGlassEffectViewStyleRegular;
         glass.cornerRadius = clampedRadius;
-        // AppKit internal Liquid Glass variants: 16 = floating Sidebar (macOS 26),
-        // 17 = edge-to-edge AbuttedSidebar (macOS 27). Configure before inserting
-        // and leave NSGlassEffectView's private backing layer untouched so AppKit
-        // owns backdrop lensing on cold start.
-        BOOL appliedVariant = jiranApplyGlassVariant(glass, variant);
-        self.hasAppliedFallbackVariant = YES;
-        _jiranBackdropMode = appliedVariant
-            ? JiranSidebarBackdropModeGlassVariant
-            : JiranSidebarBackdropModeGlassPublic;
-        [self addSubview:glass];
+        [self applyGlassTintForCurrentAppearance:glass];
+        _jiranBackdropMode = JiranSidebarBackdropModeGlassPublic;
+        [self addSubview:glass positioned:NSWindowAbove relativeTo:self.wallpaperUnderlay];
         self.fallbackGlassView = glass;
         createdNow = YES;
     }
@@ -611,15 +757,8 @@ API_AVAILABLE(macos(26.0))
     NSGlassEffectView *glass = self.fallbackGlassView;
     glass.frame = localRect;
     glass.cornerRadius = clampedRadius;
+    [self applyGlassTintForCurrentAppearance:glass];
 
-    if (!createdNow && (!self.hasAppliedFallbackVariant || self.floating != floating)) {
-        glass.style = NSGlassEffectViewStyleRegular;
-        BOOL appliedVariant = jiranApplyGlassVariant(glass, variant);
-        self.hasAppliedFallbackVariant = YES;
-        _jiranBackdropMode = appliedVariant
-            ? JiranSidebarBackdropModeGlassVariant
-            : JiranSidebarBackdropModeGlassPublic;
-    }
     if (createdNow) {
         glass.appearance = nil;
         glass.needsLayout = YES;
@@ -661,6 +800,8 @@ API_AVAILABLE(macos(26.0))
         ? [data[@"floating"] boolValue]
         : (radius > 0.0);
 
+    [self syncWallpaperUnderlayWithRect:localRect cornerRadius:radius];
+
     if ([self trySyncSplitViewWithRect:localRect floating:floating]) {
         self.floating = floating;
         return YES;
@@ -671,6 +812,12 @@ API_AVAILABLE(macos(26.0))
 }
 
 - (void)jiranRefreshBackdrop {
+    if (self.wallpaperUnderlay) {
+        self.wallpaperUnderlay.appearance = nil;
+        self.wallpaperUnderlay.needsLayout = YES;
+        [self.wallpaperUnderlay layoutSubtreeIfNeeded];
+        [self.wallpaperUnderlay setNeedsDisplay:YES];
+    }
     if (_jiranBackdropMode == JiranSidebarBackdropModeSplitView) {
         self.splitController.view.appearance = nil;
         self.splitController.view.needsLayout = YES;
@@ -686,11 +833,7 @@ API_AVAILABLE(macos(26.0))
     }
     if (self.fallbackGlassView) {
         self.fallbackGlassView.style = NSGlassEffectViewStyleRegular;
-        if (_jiranBackdropMode == JiranSidebarBackdropModeGlassVariant) {
-            if (!jiranApplyGlassVariant(self.fallbackGlassView, self.floating ? 16 : 17)) {
-                _jiranBackdropMode = JiranSidebarBackdropModeGlassPublic;
-            }
-        }
+        [self applyGlassTintForCurrentAppearance:self.fallbackGlassView];
         self.fallbackGlassView.appearance = nil;
         self.fallbackGlassView.needsLayout = YES;
         [self.fallbackGlassView layoutSubtreeIfNeeded];

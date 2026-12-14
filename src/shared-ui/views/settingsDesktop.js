@@ -25,12 +25,12 @@ import { tr, escapeHtml, appState, settingsOptionList } from '../core/viewContex
 import { CURRENCY_OPTIONS, LANGUAGE_OPTIONS, THEME_OPTIONS } from '../core/data.js';
 
 // The host resolves capabilities and legacy preferences before the first paint.
-const REDUCE_MOTION = [
+export const REDUCE_MOTION = [
   ['system', 'desktop.settings.motionSystem'],
   ['on', 'desktop.settings.motionOn'],
   ['off', 'desktop.settings.motionOff']
 ];
-const UPDATE_CHANNEL_OPTIONS = [
+export const UPDATE_CHANNEL_OPTIONS = [
   ['stable', 'desktop.settings.channelStable'],
   ['preview', 'desktop.settings.channelPrerelease']
 ];
@@ -121,6 +121,41 @@ export function appUpdateToastText(update) {
   return tr('desktop.settings.upToDate');
 }
 
+export function desktopUpdateModel(settings, info) {
+  const update = appState()?.desktopAppUpdate;
+  const updateChannel = settings.updateChannel === 'preview' ? 'preview' : 'stable';
+  const currentVersion = update?.currentVersion || info.version || '';
+  const installedChannel = update?.installedChannel || null;
+  const latest = update?.latest || null;
+  const checkedAt = formatCheckedAt(update?.lastCheckedAt);
+  const currentVersionText = currentVersion
+    ? tr('desktop.settings.currentVersion', { version: versionWithChannel(currentVersion, installedChannel) })
+    : '';
+  const latestText = latest
+    ? tr('desktop.settings.latestVersion', { version: versionWithChannel(latest.version, releaseChannelOf(latest)) })
+    : '';
+  const installVisible = Boolean(update?.hasUpdate || update?.downloaded);
+  const installSupported = update?.installSupported !== false;
+  const installBlockedKey = INSTALL_SUPPORT_KEYS[update?.installSupportReason] || 'desktop.settings.installBlockedUnsupported';
+  const statusText = (() => {
+    if (!update) return tr('desktop.settings.notCheckedYet');
+    if (update.checking || update.installPhase === 'checking') return tr('desktop.settings.checkingUpdates');
+    if (update.lastError) return updateErrorText(update);
+    if (update.installPhase === 'downloading') {
+      return tr('desktop.settings.updateProgress', { pct: Math.round(Number(update.installProgress) || 0) });
+    }
+    if (update.installPhase === 'error') return installErrorText(update);
+    if (update.downloaded) return tr('desktop.settings.readyToInstall');
+    if (update.hasUpdate) return tr('desktop.settings.updateAvailable');
+    if (update.currentAhead) return tr('desktop.settings.aheadOfChannel', { channel: channelLabel(updateChannel) });
+    if (update.latest) return tr('desktop.settings.upToDate');
+    if (update.noChannelRelease) return tr('desktop.settings.noChannelRelease', { channel: channelLabel(updateChannel) });
+    return tr('desktop.settings.notCheckedYet');
+  })();
+  return { update, updateChannel, currentVersion, checkedAt, currentVersionText, latestText, installVisible,
+    installSupported, installBlockedKey, statusText };
+}
+
 function checkbox(name, labelKey, checked, { description = '', id = '' } = {}) {
   const controlId = id || `desktop-setting-${name}`;
   const labelId = `${controlId}-label`;
@@ -200,36 +235,8 @@ export function renderDesktopSettings(settings = {}, info = {}) {
   // Update controls: the channel is an explicit user choice, and both the
   // release-list check and electron-updater read it. The install action only
   // appears when the pushed state actually has something to install.
-  const update = appState()?.desktopAppUpdate;
-  const updateChannel = settings.updateChannel === 'preview' ? 'preview' : 'stable';
-  const currentVersion = update?.currentVersion || info.version || '';
-  const installedChannel = update?.installedChannel || null;
-  const latest = update?.latest || null;
-  const checkedAt = formatCheckedAt(update?.lastCheckedAt);
-  const currentVersionText = currentVersion
-    ? tr('desktop.settings.currentVersion', { version: versionWithChannel(currentVersion, installedChannel) })
-    : '';
-  const latestText = latest
-    ? tr('desktop.settings.latestVersion', { version: versionWithChannel(latest.version, releaseChannelOf(latest)) })
-    : '';
-  const installVisible = Boolean(update?.hasUpdate || update?.downloaded);
-  const installSupported = update?.installSupported !== false;
-  const installBlockedKey = INSTALL_SUPPORT_KEYS[update?.installSupportReason] || 'desktop.settings.installBlockedUnsupported';
-  const statusText = (() => {
-    if (!update) return tr('desktop.settings.notCheckedYet');
-    if (update.checking || update.installPhase === 'checking') return tr('desktop.settings.checkingUpdates');
-    if (update.lastError) return updateErrorText(update);
-    if (update.installPhase === 'downloading') {
-      return tr('desktop.settings.updateProgress', { pct: Math.round(Number(update.installProgress) || 0) });
-    }
-    if (update.installPhase === 'error') return installErrorText(update);
-    if (update.downloaded) return tr('desktop.settings.readyToInstall');
-    if (update.hasUpdate) return tr('desktop.settings.updateAvailable');
-    if (update.currentAhead) return tr('desktop.settings.aheadOfChannel', { channel: channelLabel(updateChannel) });
-    if (update.latest) return tr('desktop.settings.upToDate');
-    if (update.noChannelRelease) return tr('desktop.settings.noChannelRelease', { channel: channelLabel(updateChannel) });
-    return tr('desktop.settings.notCheckedYet');
-  })();
+  const { update, updateChannel, currentVersion, checkedAt, currentVersionText, latestText, installVisible,
+    installSupported, installBlockedKey, statusText } = desktopUpdateModel(settings, info);
   const checkButton = actionButton('check-updates', 'desktop.settings.checkUpdates', 'transparent', {
     disabled: Boolean(update?.checking)
   });

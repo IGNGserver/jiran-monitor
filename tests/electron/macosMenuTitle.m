@@ -119,38 +119,19 @@ int main(int argc, const char *argv[]) {
                 assert(glass.style == NSGlassEffectViewStyleRegular);
                 assert(glass.layer.shadowOpacity > 0);
             }
-            Class glassTabs = NSClassFromString(@"JiranGlassTabs");
-            assert(glassTabs != nil);
-            assert([glassTabs isSubclassOfClass:NSView.class]);
-            NSView *bar = [[glassTabs alloc] initWithFrame:NSMakeRect(0, 0, 260, 30)];
-            assert(bar != nil);
-            assert(bar.mouseDownCanMoveWindow == NO);
-            assert([bar acceptsFirstMouse:nil] == YES);
-            SEL configureSel = NSSelectorFromString(@"configure:");
-            SEL selectedSel = NSSelectorFromString(@"selectedSegment");
-            SEL setSelectedSel = NSSelectorFromString(@"setSelectedSegment:");
-            SEL setInteractiveSel = NSSelectorFromString(@"setInteractive:");
-            assert([bar respondsToSelector:configureSel]);
-            assert([bar respondsToSelector:selectedSel]);
-            assert([bar respondsToSelector:setSelectedSel]);
-            assert([bar respondsToSelector:setInteractiveSel]);
 
-            NSString *invalid = @"{\"titles\":[]}";
-            assert(!((BOOL (*)(id, SEL, id))objc_msgSend)(bar, configureSel, invalid));
-
-            NSString *payload = @"{\"titles\":[\"Day\",\"Month\",\"Total\"],\"selected\":1,\"label\":\"Period\",\"interactive\":false,\"fontSize\":13}";
-            assert(((BOOL (*)(id, SEL, id))objc_msgSend)(bar, configureSel, payload));
-            assert(((NSInteger (*)(id, SEL))objc_msgSend)(bar, selectedSel) == 1);
-
-            ((void (*)(id, SEL, NSInteger))objc_msgSend)(bar, setSelectedSel, 2);
-            assert(((NSInteger (*)(id, SEL))objc_msgSend)(bar, selectedSel) == 2);
-
-            NSEvent *left = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
-                modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:@"\uf702"
-                charactersIgnoringModifiers:@"\uf702" isARepeat:NO keyCode:123];
-            [bar keyDown:left];
-            assert(((NSInteger (*)(id, SEL))objc_msgSend)(bar, selectedSel) == 1);
-            ((void (*)(id, SEL, BOOL))objc_msgSend)(bar, setInteractiveSel, YES);
+            SEL fit = NSSelectorFromString(@"jiranFitSlot:");
+            assert([tabs respondsToSelector:fit]);
+            for (NSString *title in @[@"Yesterday", @"昨天", @"昨日", @"本週", @"어제"]) {
+                [tabs setLabel:title forSegment:0];
+                [tabs setLabel:@"Month" forSegment:1];
+                [tabs setLabel:@"Total" forSegment:2];
+                NSRect slot = NSMakeRect(4, 6, 320, 32);
+                assert(((BOOL (*)(id, SEL, NSRect))objc_msgSend)(tabs, fit, slot));
+                assert(NSContainsRect(slot, tabs.frame));
+                assert(NSWidth(tabs.frame) >= tabs.intrinsicContentSize.width);
+                assert(!((BOOL (*)(id, SEL, NSRect))objc_msgSend)(tabs, fit, NSMakeRect(0, 0, 20, 16)));
+            }
 
             Class backdropClass = NSClassFromString(@"JiranSidebarBackdrop");
             assert(backdropClass != nil);
@@ -175,16 +156,24 @@ int main(int argc, const char *argv[]) {
 
             assert(!((BOOL (*)(id, SEL, id))objc_msgSend)(backdrop, syncSidebarSel, @"{}"));
 
-            NSString *floatingPayload = @"{\"x\":10,\"y\":10,\"width\":220,\"height\":700,\"radius\":16,\"floating\":true}";
+            NSString *floatingPayload = @"{\"x\":8,\"y\":8,\"width\":220,\"height\":704,\"radius\":16,\"floating\":true}";
             assert(((BOOL (*)(id, SEL, id))objc_msgSend)(backdrop, syncSidebarSel, floatingPayload));
             NSInteger floatingMode = ((NSInteger (*)(id, SEL))objc_msgSend)(backdrop, backdropModeSel);
             assert(floatingMode >= 1 && floatingMode <= 3);
+            assert(backdrop.subviews.count >= 2);
+            assert([backdrop.subviews.firstObject isKindOfClass:NSVisualEffectView.class]);
+            NSVisualEffectView *underlay = (NSVisualEffectView *)backdrop.subviews.firstObject;
+            assert(underlay.material == NSVisualEffectMaterialWindowBackground);
+            assert(underlay.blendingMode == NSVisualEffectBlendingModeBehindWindow);
+            assert([underlay hitTest:NSMakePoint(40, 40)] == nil);
+            assert(underlay.maskImage != nil);
             ((void (*)(id, SEL))objc_msgSend)(backdrop, refreshBackdropSel);
 
             NSString *abuttedPayload = @"{\"x\":0,\"y\":0,\"width\":224,\"height\":720,\"radius\":0,\"floating\":false}";
             assert(((BOOL (*)(id, SEL, id))objc_msgSend)(backdrop, syncSidebarSel, abuttedPayload));
             NSInteger abuttedMode = ((NSInteger (*)(id, SEL))objc_msgSend)(backdrop, backdropModeSel);
             assert(abuttedMode >= 1 && abuttedMode <= 3);
+            assert(underlay.maskImage == nil);
             ((void (*)(id, SEL))objc_msgSend)(backdrop, refreshBackdropSel);
 
             [backdrop removeFromSuperview];

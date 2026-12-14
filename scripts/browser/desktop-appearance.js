@@ -11,8 +11,8 @@ const { createHub } = require('../../src/hub/server');
 const { MemoryRepository } = require('../../tests/hub/memory-repository');
 const { windowAppearance } = require('../../src/electron/windowAppearance');
 
-function installFixture({ info, stats, theme }) {
-  const settings = { language: 'en', theme, hubMode: 'local', windowSurface: info.effectiveWindowSurface };
+function installFixture({ info, stats, theme, language = 'en' }) {
+  const settings = { language, theme, hubMode: 'local', windowSurface: info.effectiveWindowSurface };
   const noop = () => () => {};
   window.nativeFixture = { settings, updates: [], layouts: {}, attached: false, clicks: 0 };
   const host = window.nativeFixture;
@@ -24,6 +24,8 @@ function installFixture({ info, stats, theme }) {
     tokens: 10000 + (i * 7919) % 40000, cost: 0.1 * (i + 1)
   }));
   window.tokenMonitor = {
+    publishWorkspace: frame => { host.frame = frame; },
+    onWorkspaceEvent: callback => { host.command = callback; },
     getAppInfo: async () => info,
     getSettings: async () => settings,
     updateSettings: async patch => {
@@ -32,7 +34,7 @@ function installFixture({ info, stats, theme }) {
     },
     prefsFromSettings: s => s, prefsToSettingsPatch: p => p,
     hasSecret: async () => false, readFlag: () => null, writeFlag() {},
-    onStatsPush: noop, onStreamStatus: noop, onFilterSelection: noop,
+    onStatsPush: callback => { host.push = callback; }, onStreamStatus: noop, onFilterSelection: noop,
     onWindowRefresh: noop, onDeviceMenuTracking: noop, onToolbarAction: callback => { host.action = callback; },
     onSystemAppearance: callback => { window.changeAppearance = callback; },
     setGlassToolbar: async layouts => {
@@ -53,6 +55,108 @@ function sharedStyles() {
   });
 }
 
+async function exerciseRangeSwitch(page) {
+  // Leave the transport pending even after cancellation to reproduce a late reply.
+  await page.evaluate(() => {
+    const host = window.nativeFixture;
+    const request = window.tokenMonitor.request;
+    host.pending = [];
+    window.tokenMonitor.request = (url, ...args) => url.startsWith('/api/usage/range')
+      ? new Promise(resolve => host.pending.push(resolve))
+      : request(url, ...args);
+  });
+  const click = period => page.locator('label[for="choice-period-' + period + '"]').click();
+  async function reply(payload) {
+    await page.waitForFunction(() => window.nativeFixture.pending.length > 0);
+    await page.evaluate(result => window.nativeFixture.pending.shift()(result), payload);
+  }
+  const metrics = page.locator('.usage-metric-strip');
+  await click('week');
+  await page.waitForSelector('.range-status');
+  await click('month');
+  await reply({ ok: true, data: { totalTokens: 123456 } });
+  await page.evaluate(() => new Promise(resolve => window.requestAnimationFrame(resolve)));
+  assert.match(await metrics.innerText(), /120,000/);
+  await click('yesterday');
+  await reply({ ok: false, error: 'offline' });
+  await page.locator('[data-retry-range]').click();
+  await reply({ ok: true, data: { totalTokens: 123456 } });
+  assert.match(await metrics.innerText(), /123,456/);
+  assert.equal(await page.evaluate(() => window.nativeFixture.header.isConnected), true);
+  await click('today');
+}
+
+async function exerciseGlassLayouts(browser, desktop, stats, errors) {
+  for (const [i, language] of ['en', 'zh-CN', 'zh-TW', 'ja', 'ko'].entries()) {
+    const theme = i % 2 ? 'dark' : 'light';
+    const page = await browser.newPage({ colorScheme: theme, viewport: { width: 1180, height: 780 } });
+    page.on('pageerror', e => errors.push(e.message));
+    const info = { platform: 'darwin', macosGen: '26', effectiveWindowSurface: 'liquid-glass',
+      windowSurfaces: ['regular', 'liquid-glass'] };
+    await page.addInitScript(installFixture, { info, stats, theme, language });
+    await page.goto(desktop);
+    await page.waitForSelector('.overview-workspace');
+    const colors = await page.evaluate(() => [true, false, true].map(active => {
+      window.changeAppearance({ active, accent: '834ad9ff' });
+      return window.getComputedStyle(document.querySelector('.nav-btn.active'), '::before').backgroundColor;
+    }));
+    assert.equal(colors[0], 'rgb(131, 74, 217)');
+    assert.notEqual(colors[1], colors[0]);
+    assert.equal(colors[2], colors[0]);
+    await page.locator('#nav-usage').click();
+    await page.waitForSelector('.usage-metric-strip');
+    if (language === 'en') {
+      await page.waitForTimeout(240);
+      await page.evaluate(snapshot => {
+        const host = window.nativeFixture;
+        host.header = document.querySelector('.usage-header-bar');
+        host.metrics = document.querySelector('.usage-metric-strip');
+        snapshot.periods.today.totalTokens = 135000;
+        host.push({ event: 'stats', data: snapshot });
+      }, stats);
+      await page.waitForFunction(() => document.querySelector('.usage-metric-strip')?.textContent.includes('135,000'));
+      assert.equal(await page.evaluate(() => {
+        const { header, metrics } = window.nativeFixture;
+        return header.isConnected && metrics.isConnected &&
+          !document.querySelector('#content').getAnimations({ subtree: true }).some(a => a.constructor === window.Animation);
+      }), true, 'a changed snapshot updates figures in place without replaying motion');
+    }
+    for (const width of [1180, 900, 861, 800]) {
+      await page.setViewportSize({ width, height: 780 });
+      const failures = await page.evaluate(async () => {
+        await new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
+        const issues = [];
+        for (const group of document.querySelectorAll('#periodTabs, .usage-header-bar .page-tabs')) {
+          const rect = group.getBoundingClientRect();
+          if (rect.left < 0 || rect.right > window.innerWidth + 1) issues.push('offscreen group');
+          for (const item of group.querySelectorAll('.choice-option, .page-tab')) {
+            // Only measure visible text. The invisible Fluent radio has a wider hit area.
+            const range = document.createRange();
+            range.selectNodeContents(item.querySelector('span') || item);
+            const text = range.getBoundingClientRect();
+            const bounds = item.getBoundingClientRect();
+            if (text.left < bounds.left - 1 || text.right > bounds.right + 1
+              || text.top < bounds.top - 1 || text.bottom > bounds.bottom + 1) issues.push(item.textContent.trim());
+          }
+        }
+        return issues;
+      });
+      assert.deepEqual(failures, [], language + ' at ' + width + 'px: ' + failures.join(', '));
+      if (process.env.APPEARANCE_SCREENSHOTS && width === 1180) {
+        await page.waitForTimeout(220);
+        await page.screenshot({ path: path.join(process.env.APPEARANCE_SCREENSHOTS, 'usage-' + language + '.png') });
+      }
+    }
+    if (language === 'en') {
+      await page.setViewportSize({ width: 1180, height: 780 });
+      await page.waitForSelector('.mac-workspace');
+      await exerciseRangeSwitch(page);
+    }
+    await page.close();
+    console.log('PASS Liquid Glass layout', language);
+  }
+}
+
 async function exerciseNativeBridge(page) {
   // Exercise the same bridge used by AppKit. A real NSSwitch/Picker is
   // deliberately absent, so synthetic DOM activation would be observable.
@@ -66,8 +170,17 @@ async function exerciseNativeBridge(page) {
   await page.waitForFunction(() => window.nativeFixture.layouts.periods?.selected === 'month', null, { timeout: 4000 });
   await page.locator('#nav-usage').click();
   await page.waitForSelector('[data-native-owner="usage"]', { state: 'attached', timeout: 4000 });
-  await page.evaluate(() => window.nativeFixture.action('usage', 'models'));
+  await page.evaluate(() => {
+    const host = window.nativeFixture;
+    host.metrics = document.querySelector('.usage-metric-strip');
+    host.header = document.querySelector('.usage-header-bar');
+    host.action('usage', 'models');
+  });
   await page.waitForSelector('#modelSearch', { timeout: 4000 });
+  assert.equal(await page.evaluate(() => {
+    const { metrics, header } = window.nativeFixture;
+    return metrics.isConnected && header.isConnected && header.querySelector('.page-tabs').inert;
+  }), true, 'the native action preserves the pinned header, ownership and summary');
   await page.waitForSelector('[data-native-owner="filter"]', { state: 'attached', timeout: 4000 });
   await page.evaluate(() => window.nativeFixture.action('filter'));
   await page.waitForSelector('#analysis-filter-panel:popover-open', { timeout: 4000 });
@@ -92,6 +205,41 @@ async function exerciseNativeBridge(page) {
   await page.locator('#nav-overview').click();
 }
 
+async function exerciseWinUI(browser, desktop, stats, errors) {
+  const page = await browser.newPage();
+  const info = { platform: 'win32', effectiveWindowSurface: 'mica', windowSurfaces: ['regular', 'mica'], loginItemSupported: true };
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  await page.addInitScript(installFixture, { info, stats, theme: 'light' });
+  await page.goto(desktop + '?platform=win32&winUI=1&windowSurface=mica');
+  await page.waitForFunction(() => window.nativeFixture.frame?.metrics?.[0]?.tip === '120,000', null, { timeout: 6000 });
+  for (const view of ['usage', 'trends', 'devices', 'limits', 'settings', 'overview']) {
+    await page.evaluate(view => {
+      const { frame, command } = window.nativeFixture;
+      command({ type: 'command', key: frame.nav.find(item => item.value === view).key, view: frame.view, value: null });
+    }, view);
+    await page.waitForFunction(id => window.nativeFixture.frame?.view === id, view, { timeout: 5000 });
+    if (view === 'usage') {
+      for (const tab of ['models', 'projects', 'sessions', 'tools']) {
+        await page.evaluate(value => {
+          const { frame, command } = window.nativeFixture;
+          command({ type: 'command', key: frame.tabs.key, view: frame.view, value });
+        }, tab);
+        await page.waitForFunction(tab => window.nativeFixture.frame?.tabs?.selected === tab, tab, { timeout: 5000 });
+      }
+    }
+    if (view === 'settings') {
+      await page.evaluate(() => {
+        const { frame, command } = window.nativeFixture;
+        const key = frame.cards.flatMap(c => c.settings).find(field => field.id === 'closeToTray').key;
+        command({ type: 'command', key, view: frame.view, value: false });
+      });
+      await page.waitForFunction(() => window.nativeFixture.settings.closeToTray === false);
+    }
+  }
+  await page.close();
+}
+
 async function run() {
   const repository = new MemoryRepository();
   const period = { totalTokens: 120000, costUsd: 4, clients: { codex: 80000, claude: 40000 }, models: { example: 120000 } };
@@ -106,6 +254,8 @@ async function run() {
     await hub.start();
     const base = 'http://127.0.0.1:' + hub.server.address().port;
     const stats = await (await fetch(base + '/api/stats')).json();
+    await exerciseWinUI(browser, desktop, stats, errors);
+    await exerciseGlassLayouts(browser, desktop, stats, errors);
     for (const theme of ['light', 'dark']) {
       const options = { colorScheme: theme, reducedMotion: 'reduce', serviceWorkers: 'block',
         viewport: { width: 1180, height: 780 } };
@@ -125,7 +275,7 @@ async function run() {
           await page.addInitScript(installFixture, { info, stats, theme });
           await page.goto(desktop);
           await page.waitForSelector('[data-jump-tool]', { timeout: 8000 });
-          const design = surface === 'regular' ? 'fluent' : platform === 'darwin' ? 'macos' : 'windows';
+          const design = surface === 'liquid-glass' ? 'macos' : 'fluent';
           assert.equal(await page.locator('body').getAttribute('data-design'), design);
           assert.equal(await page.locator('.mac-workspace').count(), Number(design === 'macos'));
           if (design === 'fluent') assert.deepEqual(await page.evaluate(sharedStyles), original);
@@ -165,7 +315,7 @@ async function run() {
           assert.equal(await page.locator('#windowSurfaceInput').count(), Number(profile.options.length > 1));
           assert.ok(await page.locator('.main').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
           await page.close();
-          console.log('PASS', platform, surface, theme);
+          console.log('PASS', platform, surface === 'mica' ? 'mica → Classic recovery' : surface, theme);
         }
       }
     }

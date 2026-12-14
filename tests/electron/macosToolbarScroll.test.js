@@ -350,7 +350,7 @@ test('split Mac toolbar respects system Reduce Motion even when the app allows m
   for (const split of [true, false]) {
     const { flush, sent } = mountToolbar(split, { motion: 'full', reduce: true });
     await flush();
-    assert.equal(sent[0].comparebar.interactive, !split);
+    assert.equal(sent[0].comparebar.interactive, false);
   }
 });
 
@@ -377,7 +377,7 @@ test('unified Mac toolbar still hands scrolling controls back until scrollend', 
   const { flush, scroll, end } = mountToolbar(false);
   assert.deepEqual(await flush(), ['compare', 'comparebar']);
   scroll(10);
-  assert.deepEqual(await flush(), []);
+  assert.deepEqual(await flush(), ['scrolling']);
   end();
   assert.deepEqual(await flush(), ['compare', 'comparebar']);
 });
@@ -506,7 +506,8 @@ test('a newly clipped period group gets its fallback without an extra native rep
   toolbar.report();
   await toolbar.flush();
   assert.equal(toolbar.sent.length, 1);
-  assert.ok(toolbar.flags.has('data-native-glass-fallback-periods'));
+  assert.ok(!toolbar.flags.has('data-native-glass-periods'));
+  assert.ok(!toolbar.nodes.periodTabs.inert && !toolbar.pending().includes('periods'));
 });
 
 test('split scroll coalesces positions behind a slow bridge without delaying clipping or navigation', async () => {
@@ -564,7 +565,7 @@ test('compact Usage tabs stay covered during native reattachment and recover on 
   reply([]);
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(toolbar.pending(), []);
-  assert.ok(toolbar.flags.has('data-native-glass-fallback-usage'));
+  assert.ok(!toolbar.flags.has('data-native-glass-usage'));
   assert.ok(!tabs.inert);
 });
 
@@ -699,7 +700,7 @@ test('split scroll retries respect navigation, background hydration and trackpad
   const frames = [];
   const prefs = { view: 'usage', usageTab: 'models' };
   const context = {
-    state: { prefs }, presentation: () => presentation, document: { querySelector: () => main },
+    scrollRevision: 0, state: { prefs }, presentation: () => presentation, document: { querySelector: () => main },
     els: { content: { querySelector() {}, querySelectorAll: () => [] } },
     finishFluentRender() {}, restoreFormDrafts() {}, syncWebSettingsFormState() {},
     findActiveElement() {}, restoreScrollRegions() {}, requestAnimationFrame: fn => frames.push(fn)

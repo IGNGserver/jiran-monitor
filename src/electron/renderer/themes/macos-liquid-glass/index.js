@@ -2,7 +2,7 @@ import { installListNavigation } from '../../platform/listNavigation.js';
 import { installMacWorkspace, installMacSidebarFooter } from '../../platform/macos/workspace.js';
 import { installMacPanels } from '../../platform/macos/macosPanels.js';
 import { installMacPopups } from '../../platform/macos/macosPopups.js';
-import { installMacMotion } from '../../platform/macos/macosMotion.js';
+import { commitContent, revealSection, installMacMotion } from '../../platform/macos/macosMotion.js';
 import { modelControls } from '../../platform/macos/controls.js';
 import { renderDeviceTools } from './deviceTools.js';
 import { observeLiquidGlassSidebar } from './sidebar.js';
@@ -88,7 +88,7 @@ export const presentation = {
     root.dispatchEvent(new CustomEvent('workspace-rendered', { detail: { view, quiet } }));
     return true;
   },
-  filters: 'popover', rangeFocus: 'invoker', enterView: false, animateDisclosure: false,
+  commitContent, revealSection, filters: 'popover', rangeFocus: 'invoker', enterView: false, animateDisclosure: false,
   modelControls, searchIcon: true, suggestions: true, containCompareBar: true
 };
 
@@ -101,13 +101,15 @@ export function mount({ bridge, transport, info, own }) {
   // retry. Retire that scroll request even for a quick A → B → A switch.
   installMacWorkspace(() => { readingPage = { view: 'settings', tab: null }; });
   installMacSidebarFooter();
+  installMacMotion();
   const showFilter = installMacPanels(bridge, { nativeOverlays: true, own });
   own(installMacPopups(bridge));
   const report = observeLiquidGlassSidebar(bridge, own, showFilter, controls, transport.prefs);
   const ready = report();
   own(bridge.onSettingsPush?.(() => { void report(); }));
-  installMacMotion();
+
   const afterRender = () => report(true);
   afterRender.ready = ready;
+  afterRender.syncToolbar = () => report.syncToolbar(true);
   return afterRender;
 }

@@ -77,12 +77,13 @@ html[data-theme-switching] *::before,
 html[data-theme-switching] *::after {
   transition: none !important;
 }
-/* View Transitions A1: cohesive 220ms GPU cross-fade for light/dark theme switches.
-   Keep the old snapshot solid underneath and fade the new snapshot linearly on top
-   (`mix-blend-mode: normal`) so there is no midpoint transparency dip or flash. */
+/* View Transitions A1: cohesive 200ms GPU cross-fade for light/dark theme switches.
+   Keep the old snapshot solid underneath and fade the new snapshot on top with
+   an ease-in-out curve (`mix-blend-mode: normal`) so there is no abrupt jump
+   or midpoint transparency dip. */
 ::view-transition-group(root) {
-  animation-duration: 220ms;
-  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  animation-duration: 200ms;
+  animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
 }
 ::view-transition-old(root) {
   animation: none;
@@ -90,7 +91,7 @@ html[data-theme-switching] *::after {
   mix-blend-mode: normal;
 }
 ::view-transition-new(root) {
-  animation: jiran-theme-reveal 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: jiran-theme-reveal 200ms cubic-bezier(0.4, 0, 0.2, 1) both;
   z-index: 2;
   mix-blend-mode: normal;
 }

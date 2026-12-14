@@ -1,6 +1,6 @@
 import { dispatchAction } from '../../../../shared-ui/core/presentation.js';
 
-// Mount official macOS Liquid Glass AppKit/SwiftUI controls across both fixed
+// Mount official macOS Liquid Glass AppKit controls across both fixed
 // toolbar chrome and in-page tabs, dropdowns, switches, and filter buttons
 // (isolated from Classic). The split layout tracks visible
 // slots during scrolling. Only the unified layout hands them off until idle.
@@ -34,7 +34,6 @@ const popups = {
   motion: '[name="reduceMotion"]',
   channel: '[name="updateChannel"]'
 };
-const prehideSlots = new Set(['periods', 'calendar', 'refresh', 'device', 'usage', 'filter']);
 const navigationKeys = [
   'view', 'usageTab', 'managementSection', 'managementTab', 'selectedModelId', 'selectedSessionId',
   'selectedDeviceId', 'selectedToolId', 'modelCompare', 'period', 'deviceFilter',
@@ -74,6 +73,23 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
   let scrolling = false;
   let scrollIdleTimer = 0;
   const splitLayout = () => body.hasAttribute('data-macos27-style');
+  // Track the latest dispatched value for async settings popups so rapid
+  // back-and-forth clicks are never dropped against a lagging DOM `field.value`.
+  const pendingPopupValues = new Map();
+  const pendingPopupTimers = new Map();
+  function clearPendingPopup(slot) {
+    pendingPopupValues.delete(slot);
+    const timer = pendingPopupTimers.get(slot);
+    if (timer) {
+      clearTimeout(timer);
+      pendingPopupTimers.delete(slot);
+    }
+  }
+  function rememberPendingPopup(slot, value) {
+    clearPendingPopup(slot);
+    pendingPopupValues.set(slot, value);
+    pendingPopupTimers.set(slot, setTimeout(() => clearPendingPopup(slot), 1800));
+  }
 
   function deviceSlotVisible() {
     if (!device || !periods || periods.classList.contains('hidden')) return false;
@@ -140,13 +156,17 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     } else if (slot === 'device' || Object.hasOwn(popups, slot)) {
       const field = popup(slot);
       if (!field || field.disabled || field.closest('[hidden], .hidden, [inert]:not([data-native-owner])')) return;
-      if (field.value === value || !field.enabledOptions.some(option => (option.value || option.getAttribute('value')) === value)) return;
+      const effectiveCurrent = pendingPopupValues.has(slot) ? pendingPopupValues.get(slot) : field.value;
+      if (effectiveCurrent === value || !field.enabledOptions.some(option => (option.value || option.getAttribute('value')) === value)) return;
       if (slot === 'device' || slot === 'trenddevice') dispatchAction('selectDevice', value);
       else if (slot === 'provider') dispatchAction('selectProvider', value);
       else if (slot === 'modelsort') dispatchAction('setSort', 'models', value);
       else if (slot === 'usagesort') dispatchAction('setSort', field.dataset.usageListSort, value);
       else if (field.dataset.trendsSetting) dispatchAction('setTrend', field.dataset.trendsSetting, value);
-      else dispatchAction('saveSetting', field.getAttribute('name'), value);
+      else {
+        rememberPendingPopup(slot, value);
+        dispatchAction('saveSetting', field.getAttribute('name'), value);
+      }
     } else if (slot === 'calendar') {
       dispatchAction('toggleRange');
     } else if (slot === 'refresh') {
@@ -156,7 +176,9 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     } else if (slot === 'filter') {
       void showFilter();
     }
-    scheduleReport();
+    if (document.documentElement.dataset.surfaceTransition !== 'leaving') {
+      scheduleReport();
+    }
   }));
 
   // The slot owns only the inert attribute it set. Never release a modal
@@ -190,8 +212,8 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     const compact = !main.closest('.mac-workspace');
     const split = splitLayout();
     if (!split && paintedMenus.size) releaseMenus();
-    if (!compact && !split && !body.hasAttribute('data-native-glass-sidebar')) return next;
     const handoff = scrolling && !split;
+    if (handoff) next.scrolling = true;
     const viewport = main.getBoundingClientRect();
     // The compact split title stays above scrolling content. AppKit views
     // live outside Chromium's stacking order, so clip at its actual edge.
@@ -230,7 +252,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     const comparison = content.querySelector('.model-compare-bar');
     const floatingBar = split && comparison?.getBoundingClientRect();
     const preference = document.documentElement.dataset.motion;
-    const interactive = preference !== 'reduce' && (!motion.matches || (!split && preference === 'full'));
+    const interactive = preference !== 'reduce' && !motion.matches;
 
     function add(slot, element, details) {
       if (!element || !details.label || element.matches(':focus-within') || element.closest('[inert]:not([data-native-owner])')) return;
@@ -260,11 +282,18 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
         title: option.textContent.trim()
       }));
       const selectedOption = options.find(option => option.selected || option.hasAttribute('selected'));
-      const selected = field.value
+      const domSelected = field.value
         || selectedOption?.value
         || selectedOption?.getAttribute('value')
         || items[0]?.value
         || '';
+      if (pendingPopupValues.has(slot) && domSelected === pendingPopupValues.get(slot)) {
+        clearPendingPopup(slot);
+      }
+      const pending = pendingPopupValues.get(slot);
+      const selected = pending && items.some(item => item.value === pending)
+        ? pending
+        : domSelected;
       if (!items.length || !selected) return;
       add(slot, field, {
         label: field.getAttribute('aria-label') || field.closest('label')?.querySelector('span')?.textContent.trim(),
@@ -372,16 +401,6 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     return next;
   }
 
-  function slotPresent(slot) {
-    if (slot === 'refresh') return Boolean(refresh && !refresh.classList.contains('hidden'));
-    if (slot === 'periods') return Boolean(periods && !periods.classList.contains('hidden'));
-    if (slot === 'device') return deviceSlotVisible();
-    if (slot === 'calendar') return Boolean(calendar && !calendar.classList.contains('hidden') && !periods.classList.contains('hidden'));
-    if (slot === 'usage') return Boolean(usageBar()?.querySelector('.page-tabs'));
-    if (slot === 'filter') return Boolean(usageBar()?.querySelector('[data-analysis-toggle]'));
-    return false;
-  }
-
   // A quiet render can replace the nodes while AppKit is attaching an
   // identical layout. Apply the reply to the latest measured controls.
   let measured;
@@ -401,6 +420,19 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
 
   function flushReport(force = false) {
     pendingFrame = 0;
+    // Never re-attach native controls over the retiring window's transition curtain;
+    // release DOM slot hiding so pixel-aligned fallbacks fade out cleanly with `.app`.
+    if (document.documentElement.dataset.surfaceTransition === 'leaving') {
+      revision++;
+      inFlight = null;
+      body.removeAttribute('data-mac-pending-controls');
+      lastRequest = '';
+      for (const slot of slots) {
+        setOwner(slot, null);
+        body.removeAttribute('data-native-glass-' + slot);
+      }
+      return Promise.resolve();
+    }
     const header = usageBar();
     if (header !== observedHeader) {
       if (observedHeader) sizes.unobserve(observedHeader);
@@ -438,13 +470,6 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     measured = elements;
     if (force !== true && key === lastRequest) {
       for (const slot of [...owners.keys()]) setOwner(slot, elements.get(slot));
-      // A new clipped or focused control can appear without changing the
-      // native layout. Reveal its fallback even when no IPC round trip runs.
-      if (split) {
-        for (const slot of prehideSlots) {
-          if (!next[slot]) body.toggleAttribute('data-native-glass-fallback-' + slot, slotPresent(slot));
-        }
-      }
       return Promise.resolve();
     }
     lastRequest = key;
@@ -456,8 +481,6 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     if (split && next.usage && owners.has('usage')) setOwner('usage', elements.get('usage'));
     // Suppress the first fallback paint only while an eligible native view
     // is being mounted. A clipped slot or a failed request stays usable.
-    // Compact windows have no fixed toolbar pre-hide rule. Cover the same
-    // slots there, including tabs that scroll back into view.
     const pending = split ? slots.filter(slot => next[slot]
       && !rejected.has(slot) && !body.hasAttribute('data-native-glass-' + slot)) : [];
     if (pending.length) body.setAttribute('data-mac-pending-controls', pending.join(' '));
@@ -467,14 +490,14 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
         rejected.delete(slot);
         setOwner(slot, null);
         body.removeAttribute('data-native-glass-' + slot);
-        if (prehideSlots.has(slot)) {
-          body.toggleAttribute('data-native-glass-fallback-' + slot, slotPresent(slot));
-        }
-      } else if (prehideSlots.has(slot)) {
-        body.removeAttribute('data-native-glass-fallback-' + slot);
       }
     }
-    return bridge.setGlassToolbar(next).catch(() => []).then(attached => {
+    // Transfer visibility and keyboard ownership together, after AppKit has
+    // acknowledged the entire batch. An older response cannot claim a new slot.
+    return bridge.setGlassToolbar(next).catch(() => {
+      if (request === revision) lastRequest = '';
+      return [];
+    }).then(attached => {
       if (disposed || request !== revision) return;
       inFlight = null;
       // A quiet replacement or a Tab press can beat the next observation
@@ -491,9 +514,6 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
         setOwner(slot, isAttached ? measured.get(slot) : null);
         if (split && next[slot] && !isAttached) rejected.add(slot);
         body.toggleAttribute('data-native-glass-' + slot, isAttached);
-        if (prehideSlots.has(slot)) {
-          body.toggleAttribute('data-native-glass-fallback-' + slot, slotPresent(slot) && !isAttached);
-        }
       }
       if (positionChanged) return commitBeforePaint();
     });
@@ -659,6 +679,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     document.removeEventListener('beforetoggle', prepareOverlay, true);
     document.removeEventListener('transitionend', finishOverlay, true);
     document.removeEventListener('transitioncancel', finishOverlay, true);
+    for (const slot of [...pendingPopupTimers.keys()]) clearPendingPopup(slot);
     for (const slot of [...owners.keys()]) setOwner(slot, null);
     clearTimeout(scrollIdleTimer);
     cancelAnimationFrame(pendingFrame);

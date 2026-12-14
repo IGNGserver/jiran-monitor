@@ -39,18 +39,164 @@ async function waitFor(win, expression) {
   throw new Error('Timed out waiting for ' + expression);
 }
 
+async function checkWinUI() {
+  const { workspacePath, startWinUI } = require('../../src/electron/winuiHost');
+  const win = new BrowserWindow({
+    show: false, width: 1180, height: 780,
+    webPreferences: { preload: path.join(__dirname, 'theme-smoke-preload.js'), backgroundThrottling: false }
+  });
+  let failed = false;
+  let page;
+  const session = startWinUI(win, {
+    executable: workspacePath(app), bounds: { width: 1180, height: 780 },
+    fallback() { failed = true; }
+  });
+  const until = async check => {
+    for (let i = 0; i < 160; i++) {
+      assert.equal(failed, false, 'native process exited or fell back');
+      if (check()) return;
+      await delay(80);
+    }
+    throw Error('WinUI did not acknowledge the controller');
+  };
+  ipcMain.handle('smoke:info', () => ({
+    platform: 'win32', effectiveWindowSurface: 'mica', windowSurfaces: ['regular', 'mica']
+  }));
+  function forward(event, frame) {
+    assert.equal(event.sender, win.webContents);
+    if (frame.type === 'page') page = frame;
+    session.publish(frame);
+  }
+  ipcMain.on('smoke:frame', forward);
+  try {
+    session.show();
+    await win.loadFile(path.resolve(__dirname, '../../src/electron/renderer/index.html'),
+      { query: { platform: 'win32', windowSurface: 'mica', winUI: '1' } });
+    await until(() => session.visible && page?.view === 'overview');
+    let selection = 0;
+    const select = (key, value = null) => win.webContents.send('winui:event',
+      { type: 'command', view: page.view, key, value, selection: ++selection });
+    const navigate = view => select(page.nav.find(item => item.value === view).key);
+    for (const period of ['month', 'today', 'allTime']) select('period', period);
+    await until(() => page?.selection === selection && page.periods.selected === 'allTime');
+    navigate('usage');
+    await until(() => page?.view === 'usage' && page.tabs);
+    for (const tab of ['models', 'tools', 'projects']) select(page.tabs.key, tab);
+    await until(() => page?.selection === selection && page.tabs.selected === 'projects');
+    navigate('settings');
+    await until(() => page?.view === 'settings' && page.selection === selection);
+    session.hide();
+    assert.equal(session.visible, false);
+    session.show();
+    await until(() => session.visible);
+    assert.equal(win.isVisible(), false, 'controller must stay hidden');
+    console.log('PASS Electron controller + WinUI, settings and tray restore');
+  } finally {
+    win.destroy();
+    ipcMain.removeListener('smoke:frame', forward);
+    ipcMain.removeHandler('smoke:info');
+  }
+}
+
+// Exercise the real Electron renderer with synthetic data even on hosts that
+// cannot load AppKit. No native attachment is acknowledged in this check.
+async function checkGlassRenderer() {
+  const win = new BrowserWindow({
+    width: 1180, height: 780, show: false,
+    webPreferences: { preload: path.join(__dirname, 'theme-smoke-preload.js'), backgroundThrottling: false }
+  });
+  const errors = [];
+  win.webContents.on('console-message', event => {
+    if (event.level === 'error') errors.push(event.message);
+  });
+  ipcMain.handle('smoke:info', () => ({
+    platform: 'darwin', macosGen: '26', effectiveWindowSurface: 'liquid-glass',
+    windowSurfaces: ['regular', 'liquid-glass'], systemAppearance: { active: true, accent: '0066ccff' }
+  }));
+  ipcMain.handle('smoke:sidebar', () => false);
+  ipcMain.handle('smoke:toolbar', () => []);
+  const read = expression => win.webContents.executeJavaScript(expression);
+  async function capture(name) {
+    const dir = process.env.JIRAN_GLASS_SCREENSHOTS;
+    if (!dir) return;
+    fs.mkdirSync(dir, { recursive: true });
+    await read(`(async () => {
+      await document.fonts.ready;
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    })()`);
+    await delay(240);
+    const image = await win.webContents.capturePage();
+    assert.ok(!image.isEmpty());
+    fs.writeFileSync(path.join(dir, 'fallback-' + name + '.png'), image.toPNG());
+  }
+  try {
+    await win.loadFile(path.resolve(__dirname, '../../src/electron/renderer/index.html'));
+    // A hidden window can keep the first compositor frame even after the DOM is ready.
+    if (process.env.JIRAN_GLASS_SCREENSHOTS) win.showInactive();
+    win.setContentSize(1180, 780);
+    await waitFor(win, "innerWidth > 860 && !!document.querySelector('.overview-workspace [data-jump-tool]')");
+    assert.equal(await read("getComputedStyle(document.querySelector('.nav-btn.active'), '::before').backgroundColor"), 'rgb(0, 102, 204)');
+    await capture('overview');
+    await read("document.querySelector('#nav-usage').click()");
+    await waitFor(win, "!!document.querySelector('.usage-metric-strip')");
+    await delay(240);
+    await capture('usage');
+    const result = await read(`(async () => {
+      const row = document.querySelector('.usage-metric-strip');
+      const tabs = document.querySelector('.page-tabs');
+      const bounds = node => JSON.stringify(node.getBoundingClientRect());
+      const rect = bounds(row);
+      const points = [];
+      for (const tab of ['models', 'projects', 'sessions', 'tools']) {
+        document.querySelector('[data-usage-tab="' + tab + '"]').click();
+        const animated = document.querySelector('.usage-tabpanel').getAnimations({ subtree: true })
+          .some(a => a.constructor === Animation);
+        const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        points.push({
+          tab, correctMotion: animated !== reduced, sameRow: row.isConnected, sameTabs: tabs.isConnected, stable: bounds(row) === rect,
+          selected: document.querySelector('.page-tabs .active')?.dataset.usageTab,
+          motion: row.getAnimations({ subtree: true }).length
+        });
+      }
+      return points;
+    })()`);
+    for (const point of result) {
+      assert.deepEqual(point, { tab: point.tab, correctMotion: true, sameRow: true, sameTabs: true, stable: true, selected: point.tab, motion: 0 });
+    }
+    await read("document.documentElement.dataset.motion = 'reduce'; document.querySelector('#nav-overview').click()");
+    assert.equal(await read("document.getElementById('content').getAnimations({ subtree: true }).filter(a => a instanceof Animation && a.constructor === Animation).length"), 0);
+    for (const width of [860, 861, 1180]) {
+      win.setContentSize(width, 780);
+      await delay(90);
+      assert.equal(await read("document.documentElement.scrollWidth <= innerWidth && !document.getElementById('periodTabs').inert"), true);
+    }
+    assert.deepEqual(errors, []);
+    console.log('PASS Liquid Glass renderer, stable tabs and metrics, reduced motion and responsive fallback');
+  } finally {
+    if (errors.length) console.error(errors);
+    win.destroy();
+    for (const name of ['info', 'sidebar', 'toolbar']) ipcMain.removeHandler('smoke:' + name);
+  }
+}
+
 async function run() {
+  if (process.env.JIRAN_GLASS_RENDERER_SMOKE === '1') return checkGlassRenderer();
+  if (process.platform === 'win32' && process.env.WINUI_SMOKE_ONLY === '1') return checkWinUI();
   const platform = process.platform;
   const osRelease = os.release();
   const macosGen = macosLiquidGlassGeneration({ platform, osRelease });
   const liquidSupported = platform === 'darwin' && mac.macosLiquidGlassSupported();
   if (macosGen) assert.ok(liquidSupported, 'AppKit glass support');
   if (platform === 'win32') {
-    assert.ok(require('../../src/electron/windowsNative').loadWindowsNative(), 'popup DLL');
+    if (Number(osRelease.split('.')[2]) >= 22621) await checkWinUI();
   }
   const appearance = windowAppearance({ platform, osRelease, liquidSupported });
-  for (const id of appearance.options) {
+  const cases = appearance.options.map(id => ({ id, split: false }));
+  if (liquidSupported) cases.push({ id: 'liquid-glass', split: true });
+  for (const { id, split } of cases) {
     const profile = appearance.profile(id);
+    if (profile.nativeWorkspace) continue;
     const win = new BrowserWindow({
       width: 1180, height: 780, show: false,
       ...(profile.design === 'macos' ? { transparent: true, titleBarStyle: 'hiddenInset', visualEffectState: 'followWindow' } : {}),
@@ -60,31 +206,44 @@ async function run() {
     const check = event => assert.equal(event.sender, win.webContents);
     ipcMain.handle('smoke:info', event => {
       check(event);
-      return { platform, macosGen, effectiveWindowSurface: id, windowSurfaces: appearance.options, windowSurfaceLabels: appearance.labels };
+      return { platform, macosGen, macos27Style: split, effectiveWindowSurface: id, windowSurfaces: appearance.options, windowSurfaceLabels: appearance.labels };
     });
     ipcMain.handle('smoke:sidebar', (event, sidebar) => {
       check(event);
       assert.ok(profile.nativeToolbar);
-      if (!sidebar) return mac.clearMacosGlass(win);
+      if (!sidebar) return mac.clearMacosGlass(win, { keepToolbar: split });
       return { sidebar: mac.applyMacosGlass(win, id, { sidebar, zoomFactor: 1 }) };
     });
     ipcMain.handle('smoke:toolbar', (event, layouts) => {
       check(event);
       assert.ok(profile.nativeToolbar);
-      return mac.syncMacosToolbar(win, layouts, () => {}, () => {});
+      return mac.syncMacosToolbar(win, layouts, () => {}, () => {}, split);
     });
     try {
       await win.loadFile(path.resolve(__dirname, '../../src/electron/renderer/index.html'));
+      win.setContentSize(1180, 780);
       await waitFor(win, "document.querySelector('#nav-usage') !== null && document.querySelector('#content .panel') !== null");
       assert.equal(await win.webContents.executeJavaScript('document.body.dataset.windowSurface'), id);
       if (profile.nativeToolbar) {
         await waitFor(win, "document.querySelector('#periodTabs').inert");
         win.webContents.send('smoke:action', 'periods', 'month');
         await waitFor(win, "document.querySelector('#periodTabs').value === 'month'");
+        await win.webContents.executeJavaScript("document.querySelector('#nav-usage').click()");
+        await waitFor(win, "document.querySelector('.usage-header-bar .page-tabs')?.inert");
+        win.webContents.send('smoke:action', 'usage', 'models');
+        await waitFor(win, "!!document.querySelector('#modelSearch')");
+        if (split) {
+          const read = expression => win.webContents.executeJavaScript(expression);
+          await waitFor(win, "document.body.hasAttribute('data-native-glass-compare')");
+          assert.ok(await read("document.body.hasAttribute('data-macos27-style')"));
+          for (const tab of ['tools', 'models', 'tools']) win.webContents.send('smoke:action', 'usage', tab);
+          await waitFor(win, "!!document.querySelector('.tools-layout') && !document.querySelector('#modelSearch')");
+          assert.equal(await read("document.body.matches('[data-native-glass-compare], [data-native-glass-columns]')"), false);
+        }
         await win.webContents.executeJavaScript("document.querySelector('#nav-settings').click()");
         await waitFor(win, "document.querySelector('[data-native-owner=theme]') !== null");
       }
-      console.log('PASS', platform, osRelease, id);
+      console.log('PASS', platform, osRelease, id, split ? 'split' : '');
     } finally {
       if (profile.nativeToolbar) mac.clearMacosGlass(win);
       win.destroy();

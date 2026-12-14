@@ -10,6 +10,9 @@ export function observeLiquidGlassSidebar(bridge, own, showFilter, controls, pre
   const scrim = document.getElementById('navScrim');
   const splitLayout = () => body.hasAttribute('data-macos27-style');
   function controlsAvailable() {
+    const surfacePhase = document.documentElement.dataset.surfaceTransition;
+    if (surfacePhase === 'leaving' || surfacePhase === 'entering' || surfacePhase === 'revealing') return false;
+    if (document.documentElement.hasAttribute('data-theme-veil')) return false;
     if (refresh.closest('[inert]:not([data-native-owner])')) return false;
     const split = splitLayout();
     // Inert and aria-hidden change immediately. The scrim and dialogs can
@@ -21,7 +24,7 @@ export function observeLiquidGlassSidebar(bridge, own, showFilter, controls, pre
       return !split || !dialog.getClientRects().length;
     });
   }
-  const reportToolbar = installGlassToolbar(bridge, () => !opaque.matches && controlsAvailable(), own, showFilter, controls, prefs);
+  const reportToolbar = installGlassToolbar(bridge, () => !(splitLayout() && opaque.matches) && controlsAvailable, own, showFilter, controls, prefs);
 
   function syncNavScrollEdges() {
     if (!nav) return;
@@ -80,7 +83,10 @@ export function observeLiquidGlassSidebar(bridge, own, showFilter, controls, pre
     subtree: true, attributes: true, attributeFilter: ['aria-modal', 'aria-hidden']
   });
   observer.observe(body, { childList: true, attributeFilter: ['data-macos27-style'] });
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['lang', 'data-surface-transition', 'data-theme-veil']
+  });
   for (const id of ['rangePopover', 'settingsDrawer', 'app']) {
     observer.observe(document.getElementById(id), { attributes: true, attributeFilter: ['aria-hidden', 'inert', 'data-native-pending'] });
   }
@@ -122,5 +128,6 @@ export function observeLiquidGlassSidebar(bridge, own, showFilter, controls, pre
     if (splitLayout()) reportToolbar(true);
     else reportLayout();
   });
+  reportLayout.syncToolbar = (force = true) => reportToolbar(force);
   return reportLayout;
 }

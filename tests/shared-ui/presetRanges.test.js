@@ -208,3 +208,37 @@ test('a fleet calendar keeps the ISO Monday week window and DST-safe bounds', ()
   assert.equal(fall.from.toISOString(), '2026-11-01T07:00:00.000Z');
   assert.equal(fall.to.toISOString(), '2026-11-02T07:59:59.999Z');
 });
+
+test('leaving a preset cancels the request and ignores late success and failure', async () => {
+  const vm = require('node:vm');
+  const { createWorkspaceActions } = require('../../src/shared-ui/core/workspaceActions');
+  const source = fs.readFileSync(path.join(REPO_ROOT, 'src/shared-ui/app.js'), 'utf8');
+  const loaders = source.slice(source.indexOf('const PRESET_RANGE_RETRY_MS'), source.indexOf('function switchView('));
+  for (const fail of [true, false]) {
+    const { promise, resolve, reject } = Promise.withResolvers();
+    const state = { prefs: { period: 'today' }, presetRangeSequence: 0 };
+    let signal;
+    const context = {
+      state, AbortController, presetRangeWindow, presetRangeWindowMatches,
+      fleetTimeZone: () => 'UTC', presetRangesEnabled: () => true,
+      periodTabs: () => ['today', 'week'], savePrefs() {}, render() {}, animateDataUpdate() {},
+      customPeriodFromRangePayload: payload => payload,
+      requestUsageRange(_, abort) { signal = abort; return promise; }
+    };
+    vm.runInNewContext(loaders, context);
+    const actions = createWorkspaceActions(context);
+    actions.selectPeriod('week');
+    const pending = state.presetRangeRequest;
+    actions.selectPeriod('today');
+    assert.equal(signal.aborted, true);
+    if (fail) reject(new Error('late'));
+    else resolve({ totalTokens: 42 });
+    await pending;
+    assert.equal(state.customPeriod, null);
+    assert.equal(state.customRange, null);
+    assert.equal(state.presetRangeFailedKey, '');
+    state.prefs.period = 'week';
+    state.customRange = { kind: 'custom' };
+    assert.equal(context.pendingPresetRangeWindow(), null, 'background stats must keep a manual selection');
+  }
+});

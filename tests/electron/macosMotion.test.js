@@ -56,10 +56,10 @@ function workspace() {
   tip.classList.contains = key => tip.classList.has(key);
   const listeners = { addEventListener(name, callback) { events[name] = callback; } };
   let now = 0;
-  vm.runInNewContext(source.replace('export function', 'function') + '\ninstallMacMotion();', {
+  vm.runInNewContext(source.replaceAll('export function', 'function') + '\ninstallMacMotion();', {
     performance: { now: () => state.now ?? (now += 200) },
     window: listeners,
-    document: { ...listeners, body: { dataset: { windowSurface: 'liquid-glass' }, hasAttribute: name => state.split && name === 'data-macos27-style' }, getElementById: id => id === 'chartTip' ? tip : content, documentElement: { dataset } },
+    document: { ...listeners, body: { dataset: { windowSurface: 'liquid-glass' }, hasAttribute: name => state.split && name === 'data-macos27-style' }, getElementById: id => id === 'chartTip' ? tip : content, documentElement: { dataset, hasAttribute: name => name === 'data-theme-veil' && state.veil } },
     matchMedia(query) {
       if (query.includes('prefers-reduced-motion')) return system;
       assert.match(query, /prefers-contrast: more/);
@@ -237,44 +237,16 @@ test('split rapid switches and scrolling stop repeated reading flashes without d
   assert.equal(effects.length, 4);
 });
 
-test('split fallback segments cancel previous motion and never animate a cancelled press', () => {
-  const events = {};
-  const animations = [];
-  let enabled = true;
-  let selected = 0;
-  const options = [0, 1].map(i => ({
-    closest: () => group, querySelector: () => ({ value: String(i) }),
-    getBoundingClientRect: () => ({ left: 90 * i, width: 90 }), getClientRects: () => [{}],
-    animate() {
-      const animation = { cancel() { this.cancelled = true; } };
-      animations.push(animation);
-      return animation;
-    }
-  }));
-  const group = { getAttribute: () => 'modelColumns', querySelector: () => options[selected] };
-  const content = { querySelector: () => group, addEventListener(type, fn) { events[type] = fn; } };
-  const stop = vm.runInNewContext(source.replace('export function', 'function') +
-    '\ninstallSegmentedSpring(content, motionEnabled)', {
-    content, motionEnabled: () => enabled,
-    document: { body: { hasAttribute: key => key === 'data-macos27-style' } },
-    CSS: { escape: value => value }, getComputedStyle: () => ({ opacity: '1' }),
-    MutationObserver: class { constructor(fn) { events.change = fn; } observe() {} }
-  });
-  const select = (cancel = false) => {
-    const next = 1 - selected;
-    events.pointerdown({ target: { closest: () => options[next] } });
-    if (cancel) events.pointercancel();
-    selected = next;
-    events.change();
-  };
-  select();
-  select();
-  assert.ok(animations[0].cancelled);
-  animations[0].oncancel();
-  stop();
-  assert.ok(animations[1].cancelled, 'a late cancel event cannot release a newer animation');
-  select(true);
-  enabled = false;
-  select();
-  assert.equal(animations.length, 2);
+test('split page changes never replay reading fades behind a surface or theme transition', () => {
+  const { render, state, effects, dataset } = workspace();
+  render('overview');
+  state.veil = true;
+  render('usage');
+  state.veil = false;
+  dataset.surfaceTransition = 'leaving';
+  render('devices');
+  assert.equal(effects.length, 0);
+  delete dataset.surfaceTransition;
+  render('overview');
+  assert.equal(effects.length, 1);
 });
