@@ -10,6 +10,7 @@ const {
   applyMacosGlass,
   refreshMacosGlass,
   macosGlassBackdropMode,
+  syncMacosToolbar,
   clearMacosGlass,
   syncMacosMinimizeBacking,
   restoreMacosMinimizeBacking,
@@ -1035,4 +1036,59 @@ test('refreshMacosGlass resets appearance and lays out mounted toolbar controls 
     assert.ok(calls27.some(([m, r]) => m === 'layoutSubtreeIfNeeded' && r === recv));
     assert.ok(calls27.some(([m, r, val]) => m === 'setNeedsDisplay:' && r === recv && val === true));
   }
+});
+
+test('syncMacosToolbar wraps cross-page switches in one CATransaction and reuses pooled controls until full clear', () => {
+  const harness = createMockObjcHarness({ enableMinimizeBridge: true, nativeTabRole: false });
+  const api = createMacosGlassApi(harness.koffi);
+  const win = harness.makeWindow();
+  win.webContents = { getZoomFactor: () => 1 };
+  const { SEGMENTS, POPUP_BUTTON } = harness.constants;
+  const selections = [];
+  const onSelect = (slot, value) => selections.push([slot, value]);
+  const refresh = { x: 1060, y: 10, width: 32, height: 32, label: 'Refresh', disabled: false, interactive: true };
+  const periods = {
+    x: 520, y: 10, width: 280, height: 32, label: 'Period', selected: 'today', interactive: true,
+    items: [{ value: 'today', title: 'Day' }, { value: 'month', title: 'Month' }]
+  };
+  const theme = {
+    x: 420, y: 180, width: 180, height: 28, label: 'Theme', selected: 'system',
+    items: [{ value: 'system', title: 'System' }, { value: 'dark', title: 'Dark' }]
+  };
+
+  assert.deepEqual(syncMacosToolbar(win, { refresh, periods }, onSelect, () => {}, { api }), ['periods', 'refresh']);
+  const beforeSwitch = harness.calls.length;
+  assert.deepEqual(syncMacosToolbar(win, { refresh, theme }, onSelect, () => {}, { api }), ['theme', 'refresh']);
+  const switchCalls = harness.calls.slice(beforeSwitch);
+
+  // Batch is wrapped in one action-free CATransaction and hides retiring slots before attaching incoming ones.
+  const beginIdx = switchCalls.findIndex(([m]) => m === 'begin');
+  const disableIdx = switchCalls.findIndex(([m, , val]) => m === 'setDisableActions:' && val === true);
+  const hidePeriodsIdx = switchCalls.findIndex(([m, recv, val]) => m === 'setHidden:' && recv === SEGMENTS && val === true);
+  const addThemeIdx = switchCalls.findIndex(([m, , view]) => m === 'addSubview:positioned:relativeTo:' && view === POPUP_BUTTON);
+  const commitIdx = switchCalls.findIndex(([m]) => m === 'commit');
+  const flushIdx = switchCalls.findIndex(([m]) => m === 'flush');
+  assert.ok(beginIdx >= 0 && disableIdx > beginIdx && hidePeriodsIdx > disableIdx);
+  assert.ok(addThemeIdx > hidePeriodsIdx && commitIdx > addThemeIdx && flushIdx > commitIdx);
+  assert.equal(harness.calls.filter(([m, recv]) => m === 'release' && recv === SEGMENTS).length, 0);
+
+  // Hidden/pooled controls ignore stale action callbacks while off-page.
+  harness.selectSegment(0);
+  assert.deepEqual(selections, []);
+
+  // Returning to the original page reuses the warm SEGMENTS instance and updates selection before unhiding.
+  const beforeReturn = harness.calls.length;
+  assert.deepEqual(syncMacosToolbar(win, { refresh, periods: { ...periods, selected: 'month' } }, onSelect, () => {}, { api }), ['periods', 'refresh']);
+  const returnCalls = harness.calls.slice(beforeReturn);
+  assert.equal(harness.calls.filter(([m, recv]) => m === 'init' && recv === SEGMENTS).length, 1);
+  const setSelIdx = returnCalls.findIndex(([m, recv, val]) => m === 'setSelectedSegment:' && recv === SEGMENTS && val === 1);
+  const unhidePeriodsIdx = returnCalls.findIndex(([m, recv, val]) => m === 'setHidden:' && recv === SEGMENTS && val === false);
+  assert.ok(setSelIdx >= 0 && unhidePeriodsIdx > setSelIdx, 'selection state updates while hidden before reveal');
+  harness.selectSegment(0);
+  assert.deepEqual(selections, [['periods', 'today']]);
+
+  // Empty layout (modals / theme veil / surface transitions) releases all pooled controls.
+  assert.deepEqual(syncMacosToolbar(win, {}, onSelect, () => {}, { api }), []);
+  assert.equal(harness.calls.filter(([m, recv]) => m === 'release' && recv === SEGMENTS).length, 1);
+  assert.equal(harness.calls.filter(([m, recv]) => m === 'release' && recv === POPUP_BUTTON).length, 1);
 });

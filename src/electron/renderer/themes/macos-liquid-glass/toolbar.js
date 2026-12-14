@@ -337,8 +337,19 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
   // A quiet render can replace the nodes while AppKit is attaching an
   // identical layout. Apply the reply to the latest measured controls.
   let measured;
-  function flushReport(force = false) {
-    pendingFrame = 0;
+  function applyAttached(attached) {
+    for (const slot of slots) {
+      const isAttached = Boolean(measured.get(slot)?.isConnected && attached?.includes(slot));
+      setOwner(slot, isAttached ? measured.get(slot) : null);
+      body.toggleAttribute('data-native-glass-' + slot, isAttached);
+    }
+  }
+
+  function flushReport(force = false, { sync = false } = {}) {
+    if (pendingFrame) {
+      cancelAnimationFrame(pendingFrame);
+      pendingFrame = 0;
+    }
     // Never re-attach native controls over the retiring window's transition curtain;
     // release DOM slot hiding so pixel-aligned fallbacks fade out cleanly with `.app`.
     if (document.documentElement.dataset.surfaceTransition === 'leaving') {
@@ -366,6 +377,20 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     }
     lastRequest = key;
     const request = ++revision;
+    // User-initiated view, tab and settings-section switches align AppKit
+    // before Chromium commits the current frame so retiring and incoming
+    // Liquid Glass controls swap on the same vsync without a 1-frame hitch.
+    if (sync === true && typeof bridge.setGlassToolbarSync === 'function') {
+      let attached;
+      try {
+        attached = bridge.setGlassToolbarSync(next) || [];
+      } catch (_) {
+        if (request === revision) lastRequest = '';
+        attached = [];
+      }
+      if (!disposed && request === revision) applyAttached(attached);
+      return Promise.resolve();
+    }
     // Transfer visibility and keyboard ownership together, after AppKit has
     // acknowledged the entire batch. An older response cannot claim a new slot.
     return bridge.setGlassToolbar(next).catch(() => {
@@ -373,11 +398,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
       return [];
     }).then(attached => {
       if (disposed || request !== revision) return;
-      for (const slot of slots) {
-        const isAttached = Boolean(measured.get(slot)?.isConnected && attached?.includes(slot));
-        setOwner(slot, isAttached ? measured.get(slot) : null);
-        body.toggleAttribute('data-native-glass-' + slot, isAttached);
-      }
+      applyAttached(attached);
     });
   }
 
@@ -394,6 +415,34 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     }
     return Promise.resolve();
   }
+
+  function hasStructuralSlotChange() {
+    for (const [slot, owner] of owners) {
+      if (!owner.isConnected || owner.closest('[hidden], .hidden')) return true;
+      if (slot === 'device' && !deviceSlotVisible()) return true;
+    }
+    const hasNewCandidate = (slot, el) => Boolean(el && !owners.has(slot) && !el.closest('[hidden], .hidden'));
+    for (const slot of Object.keys(popups)) {
+      if (hasNewCandidate(slot, popup(slot))) return true;
+    }
+    for (const slot of Object.keys(switches)) {
+      if (hasNewCandidate(slot, toggle(slot))) return true;
+    }
+    for (const slot of Object.keys(choices)) {
+      if (slot === 'periods') continue;
+      if (hasNewCandidate(slot, groupFor(slot))) return true;
+    }
+    if (hasNewCandidate('usage', usageBar()?.querySelector('.page-tabs'))) return true;
+    if (hasNewCandidate('filter', filterButton())) return true;
+    if (hasNewCandidate('comparebar', content.querySelector('.model-compare-bar'))) return true;
+    return false;
+  }
+
+  scheduleReport.syncImmediate = ({ quiet = false, contentChanged = true } = {}) => {
+    if (disposed || scrolling) return;
+    if (quiet && (!contentChanged || !hasStructuralSlotChange())) return;
+    void flushReport(false, { sync: true });
+  };
 
   const sizes = new ResizeObserver(() => scheduleReport());
   for (const node of [periods, device, calendar, refresh, scope, document.querySelector('.mac-toolbar'), document.querySelector('.topbar')].filter(Boolean)) {

@@ -100,5 +100,6 @@ export function observeLiquidGlassSidebar(bridge, own, showFilter, controls) {
   compact.addEventListener('change', () => reportLayout());
   opaque.addEventListener('change', () => reportLayout());
   reportLayout.syncToolbar = (force = true) => reportToolbar(force);
+  reportLayout.syncToolbarImmediate = (meta) => reportToolbar.syncImmediate(meta);
   return reportLayout;
 }

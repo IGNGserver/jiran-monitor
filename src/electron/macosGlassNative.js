@@ -114,6 +114,8 @@ function createMacosGlassApi(koffi) {
 
   const selWindow = selector('window');
   const selContentView = selector('contentView');
+  const selFirstResponder = selector('firstResponder');
+  const selMakeFirstResponder = selector('makeFirstResponder:');
   const selSuperview = selector('superview');
   const selBounds = selector('bounds');
   const selIsFlipped = selector('isFlipped');
@@ -699,7 +701,10 @@ function createMacosGlassApi(koffi) {
     const entry = attachGlassControl(content, frame, control, [], label);
     if (!entry) return null;
     entry.payload = payload;
-    bridge.actionHandlers.set(pointerKey(control), () => onSelect(Number(sendUint64(control, selector('actionIndex')))));
+    bridge.actionHandlers.set(pointerKey(control), () => {
+      if (entry.detached) return;
+      onSelect(Number(sendUint64(control, selector('actionIndex'))));
+    });
     return entry;
   }
 
@@ -805,18 +810,30 @@ function createMacosGlassApi(koffi) {
     return { view: control, control, items: [], label, active, controlSize };
   }
 
-  function syncToolbarControl(nativeView, slot, layout, zoom, onSelect, onTracking, scrolling = false) {
+  function syncToolbarControl(nativeView, slot, layout, zoom, onSelect, onTracking, retainDetached = false) {
     if (!toolbarSlots.includes(slot)) return false;
     const win = sendPtr(nativeView, selWindow);
     const key = pointerKey(win);
     const bridge = getObserverBridge();
-    // Detach scrolling slots from hit testing, retaining one instance per slot
-    // until the scroll ends. Window cleanup still releases all retained views.
-    if (!layout && scrolling && win) {
+    // Hide absent slots into a per-window reuse pool during scrolling and
+    // page/tab switches so returning views unhide in place without rebuilding
+    // AppKit glass layers. Full clears and window close still release all views.
+    if (!layout && retainDetached && win) {
       const current = toolbarControls.get(key + ':' + slot);
       if (current && !current.detached) {
         forgetSuppressedView(key, current.view);
-        sendVoid(current.view, selRemoveFromSuperview);
+        if (responds(win, selFirstResponder) && responds(win, selMakeFirstResponder)) {
+          const responder = sendPtr(win, selFirstResponder);
+          if (responder && (responder === current.view || responder === current.control)) {
+            sendBoolPtr(win, selMakeFirstResponder, 0);
+          }
+        }
+        if (responds(current.view, selSetHidden)) {
+          sendVoidBool(current.view, selSetHidden, true);
+        } else {
+          sendVoid(current.view, selRemoveFromSuperview);
+          current.removedFromSuperview = true;
+        }
         current.detached = true;
       }
       return false;
@@ -890,14 +907,21 @@ function createMacosGlassApi(koffi) {
       if (state?.suppressed) hideViewsForMinimize(state, [entry.view]);
     }
     const { view, control } = entry;
-    if (entry.detached) {
-      sendVoidPtrInt64Ptr(content, selAddSubviewPositionedRelativeTo, view, 1, 0);
-      const state = minimizeStates.get(key);
-      if (state?.suppressed) hideViewsForMinimize(state, [view]);
-      else if (responds(view, selSetHidden)) sendVoidBool(view, selSetHidden, false);
+    const wasDetached = Boolean(entry.detached);
+    if (wasDetached) {
+      if (entry.removedFromSuperview) {
+        sendVoidPtrInt64Ptr(content, selAddSubviewPositionedRelativeTo, view, 1, 0);
+        entry.removedFromSuperview = false;
+      }
       entry.detached = false;
       entry.frameKey = null;
     }
+    const revealIfDetached = () => {
+      if (!wasDetached) return;
+      const state = minimizeStates.get(key);
+      if (state?.suppressed) hideViewsForMinimize(state, [view]);
+      else if (responds(view, selSetHidden)) sendVoidBool(view, selSetHidden, false);
+    };
     // Scrolling the tool panel also reports the fixed chrome. Avoid native
     // layout writes when the frame and state match, while still reconciling
     // native selection drift if an earlier click was ignored by the renderer.
@@ -916,6 +940,7 @@ function createMacosGlassApi(koffi) {
     if (slot === 'comparebar') {
       sendVoidRect(view, selSetFrame, frame);
       sendVoidDouble(view, selSetCornerRadius, height / 2);
+      revealIfDetached();
       return true;
     }
     if (entry.controlSize !== controlSize) {
@@ -936,9 +961,11 @@ function createMacosGlassApi(koffi) {
       const checked = () => Number(sendUint64(control, selector('state'))) === 1;
       if (checked() !== layout.checked) sendVoidInt64(control, selector('setState:'), layout.checked ? 1 : 0);
       bridge.actionHandlers.set(pointerKey(control), () => {
+        if (entry.detached) return;
         entry.frameKey = null;
         onSelect(checked());
       });
+      revealIfDetached();
       return true;
     }
     if (entry.menu) {
@@ -948,27 +975,35 @@ function createMacosGlassApi(koffi) {
         sendVoidInt64(control, selector('selectItemAtIndex:'), index);
       }
       bridge.actionHandlers.set(pointerKey(control), () => {
+        if (entry.detached) return;
         entry.frameKey = null;
         const item = items[Number(sendUint64(control, selector('indexOfSelectedItem')))];
         if (item) onSelect(item.value);
       });
+      revealIfDetached();
       return true;
     }
     if (!segmented) {
       if (layout.disabled !== undefined) {
         sendVoidBool(control, selector('setEnabled:'), !layout.disabled);
       }
-      bridge.actionHandlers.set(pointerKey(control), () => onSelect(null));
+      bridge.actionHandlers.set(pointerKey(control), () => {
+        if (entry.detached) return;
+        onSelect(null);
+      });
+      revealIfDetached();
       return true;
     }
     if (Number(sendUint64(control, selector('selectedSegment'))) !== index) {
       sendVoidInt64(control, selector('setSelectedSegment:'), index);
     }
     bridge.actionHandlers.set(pointerKey(control), () => {
+      if (entry.detached) return;
       entry.frameKey = null;
       const item = items[Number(sendUint64(control, selector('selectedSegment')))];
       if (item) onSelect(item.value);
     });
+    revealIfDetached();
     return true;
   }
 
@@ -1114,6 +1149,7 @@ function createMacosGlassApi(koffi) {
       return presentFilter(win, nativeHandleValue(win), request, onSelection);
     },
     syncToolbarControl,
+    withDisabledLayerActions,
     apply(nativeView, style, options = {}) {
       if (style === modeApi.MACOS_GLASS_LIQUID) return applyGlass(nativeView, options);
       const nativeWindow = nativeView && sendPtr(nativeView, selWindow);
@@ -1295,22 +1331,46 @@ function validateToolbarSlot(slot, layout) {
     && items.some(item => item.value === layout.selected) ? layout : null;
 }
 
-// A single layout message updates the complete chrome. Missing slots detach
-// their native views so a previous page can never intercept the next click.
-function syncMacosToolbar(win, layouts, onSelect, onTracking) {
-  const api = loadMacosGlassApi();
+// A single layout message updates the complete chrome inside one action-free
+// CATransaction so retiring slots hide before incoming slots appear on the same
+// compositor frame. Normal navigation and scrolling reuse pooled native views;
+// clearing all slots (modals, theme veil, surface transitions) releases them.
+function syncMacosToolbar(win, layouts, onSelect, onTracking, options = {}) {
+  const api = options.api || loadMacosGlassApi();
   if (!api) return [];
   const handle = nativeHandleValue(win);
   const zoom = win.webContents.getZoomFactor();
-  return toolbarSlots.filter(slot => {
-    try {
-      return api.syncToolbarControl(handle, slot, validateToolbarSlot(slot, layouts?.[slot]), zoom,
-        value => onSelect(slot, value), onTracking, layouts?.scrolling === true);
-    } catch (_) {
-      try { api.syncToolbarControl(handle, slot, null, zoom, onSelect); } catch (_) {}
-      return false;
+  const retainPool = layouts?.scrolling === true || toolbarSlots.some(slot => Boolean(layouts?.[slot]));
+  const runBatch = () => {
+    const active = [];
+    for (const slot of toolbarSlots) {
+      const valid = validateToolbarSlot(slot, layouts?.[slot]);
+      if (valid) {
+        active.push([slot, valid]);
+        continue;
+      }
+      try {
+        api.syncToolbarControl(handle, slot, null, zoom, value => onSelect(slot, value), onTracking, retainPool);
+      } catch (_) {
+        try { api.syncToolbarControl(handle, slot, null, zoom, onSelect); } catch (_) {}
+      }
     }
-  });
+    const attached = [];
+    for (const [slot, valid] of active) {
+      try {
+        if (api.syncToolbarControl(handle, slot, valid, zoom,
+          value => onSelect(slot, value), onTracking, retainPool)) {
+          attached.push(slot);
+        }
+      } catch (_) {
+        try { api.syncToolbarControl(handle, slot, null, zoom, onSelect); } catch (_) {}
+      }
+    }
+    return attached;
+  };
+  return typeof api.withDisabledLayerActions === 'function'
+    ? api.withDisabledLayerActions(runBatch)
+    : runBatch();
 }
 
 function clearMacosGlass(win, options = {}) {

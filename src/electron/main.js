@@ -4441,7 +4441,11 @@ app.whenReady().then(() => {
     if (win?.winUI && !win.isDestroyed() && event.sender === win.webContents
         && event.senderFrame === win.webContents.mainFrame) win.winUI.publish(frame);
   });
-  ipcMain.handle('window:glassToolbar', (event, layouts) => {
+  ipcMain.handle('window:glassToolbar', (event, layouts) => handleGlassToolbar(event, layouts));
+  ipcMain.on('window:glassToolbarSync', (event, layouts) => {
+    event.returnValue = handleGlassToolbar(event, layouts);
+  });
+  function handleGlassToolbar(event, layouts) {
     const win = mainWindow;
     if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents
       || event.senderFrame !== win.webContents.mainFrame || !appearance().profile(settings.windowSurface).nativeToolbar) return [];
@@ -4451,7 +4455,7 @@ app.whenReady().then(() => {
     }, open => {
       if (!win.isDestroyed()) win.webContents.send('window:deviceMenuTracking', open);
     });
-  });
+  }
   ipcMain.handle('window:liquidGlassSidebar', (event, sidebar) => {
     const win = mainWindow;
     if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents

@@ -115,6 +115,8 @@ async function checkGlassRenderer() {
   }));
   ipcMain.handle('smoke:sidebar', () => false);
   ipcMain.handle('smoke:toolbar', () => []);
+  const syncFallbackToolbar = event => { event.returnValue = []; };
+  ipcMain.on('smoke:toolbarSync', syncFallbackToolbar);
   const read = expression => win.webContents.executeJavaScript(expression);
   async function capture(name) {
     const dir = process.env.JIRAN_GLASS_SCREENSHOTS;
@@ -164,6 +166,35 @@ async function checkGlassRenderer() {
     for (const point of result) {
       assert.deepEqual(point, { tab: point.tab, correctMotion: true, sameRow: true, sameTabs: true, stable: true, selected: point.tab, motion: 0 });
     }
+    await read("document.querySelector('#nav-settings').click()");
+    await waitFor(win, "document.querySelectorAll('.settings-section-nav .settings-section-ico .ui-icon').length === 3");
+    const settingsNav = await read(`(() => {
+      const nav = document.querySelector('.settings-section-nav');
+      const active = nav.querySelector('.settings-section-link[aria-current]');
+      const inactive = nav.querySelector('.settings-section-link:not([aria-current])');
+      const navStyle = getComputedStyle(nav);
+      const activeStyle = getComputedStyle(active);
+      const iconStyle = getComputedStyle(active.querySelector('.settings-section-ico'));
+      const animsBefore = document.getElementById('content').getAnimations({ subtree: true })
+        .filter(a => a instanceof Animation && a.constructor === Animation).length;
+      inactive.click();
+      const animsAfter = document.getElementById('content').getAnimations({ subtree: true })
+        .filter(a => a instanceof Animation && a.constructor === Animation).length;
+      active.click();
+      return {
+        navRadius: navStyle.borderTopLeftRadius,
+        activeBg: activeStyle.backgroundColor,
+        iconColor: iconStyle.color,
+        animsBefore,
+        animsAfter
+      };
+    })()`);
+    assert.equal(settingsNav.navRadius, '14px');
+    assert.equal(settingsNav.iconColor, 'rgb(0, 102, 204)');
+    assert.equal(settingsNav.animsBefore, 0);
+    assert.equal(settingsNav.animsAfter, 0);
+    assert.notEqual(settingsNav.activeBg, 'rgba(0, 102, 204, 0.13)');
+    await capture('settings');
     await read("document.documentElement.dataset.motion = 'reduce'; document.querySelector('#nav-overview').click()");
     assert.equal(await read("document.getElementById('content').getAnimations({ subtree: true }).filter(a => a instanceof Animation && a.constructor === Animation).length"), 0);
     for (const width of [860, 861, 1180]) {
@@ -176,6 +207,7 @@ async function checkGlassRenderer() {
   } finally {
     if (errors.length) console.error(errors);
     win.destroy();
+    ipcMain.removeListener('smoke:toolbarSync', syncFallbackToolbar);
     for (const name of ['info', 'sidebar', 'toolbar']) ipcMain.removeHandler('smoke:' + name);
   }
 }
@@ -217,6 +249,12 @@ async function run() {
       assert.ok(profile.nativeToolbar);
       return mac.syncMacosToolbar(win, layouts, () => {}, () => {});
     });
+    const handleToolbarSync = (event, layouts) => {
+      check(event);
+      assert.ok(profile.nativeToolbar);
+      event.returnValue = mac.syncMacosToolbar(win, layouts, () => {}, () => {});
+    };
+    ipcMain.on('smoke:toolbarSync', handleToolbarSync);
     try {
       await win.loadFile(path.resolve(__dirname, '../../src/electron/renderer/index.html'));
       win.setContentSize(1180, 780);
@@ -237,6 +275,7 @@ async function run() {
     } finally {
       if (profile.nativeToolbar) mac.clearMacosGlass(win);
       win.destroy();
+      ipcMain.removeListener('smoke:toolbarSync', handleToolbarSync);
       for (const name of ['info', 'sidebar', 'toolbar']) ipcMain.removeHandler('smoke:' + name);
     }
   }

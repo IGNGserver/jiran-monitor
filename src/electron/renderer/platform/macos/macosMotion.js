@@ -16,9 +16,9 @@ function fade(node, duration) {
   animation.oncancel = animation.onfinish = () => running.delete(animation);
 }
 
-export function revealSection(section) {
-  if (motionEnabled()) fade(section, 160);
-}
+// Settings category switches on macOS are instantaneous so form cards never
+// fade behind opaque native AppKit pop-up buttons and switches.
+export function revealSection() {}
 
 function motionEnabled() {
   const root = document.documentElement;
@@ -109,7 +109,6 @@ export function commitContent(root, html, { view, quiet, tab }) {
   const changed = [];
   if (view === 'settings') {
     root.innerHTML = html;
-    if (navigation) changed.push(...root.children);
   } else {
     const template = document.createElement('template');
     template.innerHTML = html;

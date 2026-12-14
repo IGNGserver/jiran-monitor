@@ -114,6 +114,8 @@ test('the main window uses native controls with an inset title bar on macOS', ()
   assert.match(main, /platform:\s*process\.platform/, 'loadWindowFile passes platform synchronously for first paint');
   assert.match(main, /ipcMain\.handle\('window:glassToolbar'[\s\S]*!appearance\(\)\.profile\(settings.windowSurface\)\.nativeToolbar\) return \[\];/,
     'Liquid Glass toolbar IPC must stay isolated from Classic mode');
+  assert.match(main, /ipcMain\.on\('window:glassToolbarSync'[\s\S]*!appearance\(\)\.profile\(settings.windowSurface\)\.nativeToolbar\) return \[\];/,
+    'synchronous Liquid Glass toolbar IPC must share the Classic isolation guard');
   assert.match(main, /ipcMain\.handle\('window:range'[\s\S]*!macosNativeOverlaysAllowed\(\)/,
     'date range native popover must only run when macOS native overlays are allowed');
   assert.match(main, /ipcMain\.handle\('window:filter'[\s\S]*!macosNativeOverlaysAllowed\(\)/,
