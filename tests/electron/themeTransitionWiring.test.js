@@ -81,8 +81,19 @@ test('desktop shell loads theme-init.js before stylesheets and renders the surfa
   }
 
   const workspace = read('native', 'windows', 'Jiran.Mica', 'Workspace.xaml.cs');
-  assert.match(workspace, /Root.RequestedTheme/);
-  assert.match(workspace, /Root.ActualThemeChanged/);
+  const manifest = read('native', 'windows', 'Jiran.Mica', 'app.manifest');
+  const motion = read('native', 'windows', 'Jiran.Mica', 'Motion.cs');
+  const content = read('native', 'windows', 'Jiran.Mica', 'Content.cs');
+  assert.match(manifest, /8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a/, 'WinUI manifest must declare Windows 10/11 compatibility');
+  assert.match(workspace, /Root\.RequestedTheme/);
+  assert.match(workspace, /Root\.ActualThemeChanged/);
+  assert.match(workspace, /ColorValuesChanged/);
+  assert.match(workspace, /UIColorType\.Background/);
+  assert.match(workspace, /TitleBar\.PreferredTheme/);
+  assert.match(workspace, /SetNotice/);
+  assert.match(motion, /StartHeight/);
+  assert.match(motion, /CollapsibleSlot/);
+  assert.match(content, /StageSlot/);
 });
 
 test('main process coordinates native theme sync, Liquid Glass refresh, and cross-window curtain handoff', () => {

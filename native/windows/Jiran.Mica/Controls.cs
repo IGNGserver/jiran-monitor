@@ -146,6 +146,7 @@ public sealed partial class Workspace
     {
         if (page["filter"] is not JsonObject filter) return;
         var panel = Stack(12);
+        panel.RequestedTheme = EffectiveTheme;
         var flyout = new Flyout { Content = panel };
         foreach (var field in filter.Rows("fields"))
         {
@@ -169,6 +170,7 @@ public sealed partial class Workspace
     {
         if (page["range"] is not JsonObject range) return;
         var panel = Stack(12);
+        panel.RequestedTheme = EffectiveTheme;
         var flyout = new Flyout { Content = panel };
         Func<DateTime> Picker(string name, string key)
         {

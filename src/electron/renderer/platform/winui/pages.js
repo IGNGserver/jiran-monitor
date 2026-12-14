@@ -213,9 +213,16 @@ export function makePage(model, chrome, bind) {
     ...all.map(device => ({ value: deviceOptionValue(device.deviceId), title: device.hostname || device.deviceId }))];
   const scoped = chrome.scoped;
   const now = Date.now();
+  const theme = prefs.theme === 'light' || prefs.theme === 'dark' ? prefs.theme : 'system';
+  const documentTheme = typeof document !== 'undefined' ? document.documentElement?.dataset?.theme : '';
+  const resolvedTheme = theme === 'system'
+    ? (state.desktopSettings?.resolvedTheme === 'dark' || state.desktopSettings?.resolvedTheme === 'light'
+      ? state.desktopSettings.resolvedTheme
+      : (documentTheme === 'dark' || documentTheme === 'light' ? documentTheme : ''))
+    : theme;
   const page = {
     type: 'page', view, quiet, reduceMotion: state.desktopSettings?.reduceMotion === 'on', brand: tr('brand.name'), title: tr('nav.' + view),
-    locale: state.locale, theme: prefs.theme, live: chrome.live, refresh: tr('accounts.refresh'),
+    locale: state.locale, theme, ...(resolvedTheme ? { resolvedTheme } : {}), live: chrome.live, refresh: tr('accounts.refresh'),
     nav: ['overview', 'usage', 'trends', 'devices', 'limits', 'settings'].map(value =>
       ({ value, title: tr('nav.' + value), key: bind('navigate', [value]) })),
     insights: tr('nav.groupInsights'), resources: tr('nav.groupResources'),

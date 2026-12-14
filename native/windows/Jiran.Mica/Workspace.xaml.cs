@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Input;
 using System.Text.Json.Nodes;
 using Windows.Graphics;
+using Windows.UI.ViewManagement;
 
 namespace Jiran.Mica;
 
@@ -16,11 +17,40 @@ public sealed partial class Workspace : Window
     private readonly Dictionary<string, NavigationViewItem> routes = new();
     private JsonObject page = new();
     private JsonObject? pending;
-    private bool updating, ready, showing, minimized;
+    private bool updating, ready, showing, minimized, noticeOpen, closingNotice;
     private int tracking, selection;
     private string route = "", language = "";
+    private ElementTheme appliedTheme = ElementTheme.Default;
+    private Windows.UI.Color appliedAccent;
+    private bool appliedHighContrast;
     private readonly DispatcherTimer toast = new() { Interval = TimeSpan.FromSeconds(4) };
     private readonly DispatcherTimer bounds = new() { Interval = TimeSpan.FromMilliseconds(350) };
+
+    private ElementTheme EffectiveTheme => appliedTheme == ElementTheme.Default
+        ? (SystemTheme() ?? Root.ActualTheme)
+        : appliedTheme;
+
+    private ElementTheme? SystemTheme()
+    {
+        try
+        {
+            var bg = colors.GetColorValue(UIColorType.Background);
+            return (5 * bg.G + 2 * bg.R + bg.B) > 8 * 128 ? ElementTheme.Light : ElementTheme.Dark;
+        }
+        catch { return null; }
+    }
+
+    private ElementTheme ResolveTheme(JsonObject frame, JsonObject previous)
+    {
+        var pref = frame.Text("theme");
+        if (pref == "light") return ElementTheme.Light;
+        if (pref == "dark") return ElementTheme.Dark;
+        var resolved = frame.Text("resolvedTheme");
+        bool hostChanged = !ready || previous.Text("theme") != pref || previous.Text("resolvedTheme") != resolved;
+        if (hostChanged && resolved is "light" or "dark")
+            return resolved == "dark" ? ElementTheme.Dark : ElementTheme.Light;
+        return SystemTheme() ?? (resolved == "dark" ? ElementTheme.Dark : ElementTheme.Light);
+    }
 
     internal Workspace(Action<object> send)
     {
@@ -78,17 +108,52 @@ public sealed partial class Workspace : Window
         };
         Dates.Click += (_, _) => OpenDates();
         Filter.Click += (_, _) => OpenFilter();
+        Notice.Closing += (_, e) =>
+        {
+            if (closingNotice || !noticeOpen) return;
+            if (!ready || !MotionEnabled || !noticeSlot.IsLoaded || noticeSlot.ActualHeight < 1.5)
+            {
+                noticeOpen = false;
+                noticeSlot.Visibility = Visibility.Collapsed;
+                return;
+            }
+            e.Cancel = true;
+            SetNotice("", animate: true);
+        };
         toast.Tick += (_, _) =>
         {
             toast.Stop();
-            Notice.Message = page.Text("notice");
-            Notice.IsOpen = Notice.Message != "";
+            SetNotice(page.Text("notice"), animate: true);
         };
         Root.LostFocus += (_, _) => Replay();
+        try { appliedAccent = colors.GetColorValue(UIColorType.Accent); } catch { }
+        appliedHighContrast = accessibility.HighContrast;
+        colors.ColorValuesChanged += (_, _) => DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!ready || updating) return;
+            bool themeChanged = false;
+            var pref = page.Text("theme");
+            if (pref is "" or "system" && SystemTheme() is ElementTheme next && next != appliedTheme)
+            {
+                appliedTheme = next;
+                Root.RequestedTheme = next;
+                SyncCaption(next);
+                themeChanged = true;
+            }
+            bool paletteChanged = accessibility.HighContrast != appliedHighContrast;
+            appliedHighContrast = accessibility.HighContrast;
+            try
+            {
+                var accent = colors.GetColorValue(UIColorType.Accent);
+                if (accent != appliedAccent) { appliedAccent = accent; paletteChanged = true; }
+            }
+            catch { }
+            if ((themeChanged || paletteChanged) && !Busy()) Repaint(new JsonObject(), false);
+        });
         Root.ActualThemeChanged += (_, _) =>
         {
             if (!ready || updating) return;
-            SyncCaption();
+            SyncCaption(EffectiveTheme);
             if (!Busy()) Repaint(new JsonObject(), false);
         };
     }
@@ -120,6 +185,7 @@ public sealed partial class Workspace : Window
 
     private void Popup(Button button, FrameworkElement content)
     {
+        content.RequestedTheme = EffectiveTheme;
         var flyout = new Flyout { Content = content };
         flyout.Opened += (_, _) => tracking++;
         flyout.Closed += (_, _) => { tracking--; Replay(); };
@@ -145,8 +211,7 @@ public sealed partial class Workspace : Window
             case "hide": showing = false; AppWindow.Hide(); break;
             case "dialog": _ = Dialog(frame); break;
             case "toast":
-                Notice.Message = frame.Text("message");
-                Notice.IsOpen = true;
+                SetNotice(frame.Text("message"), animate: true);
                 toast.Stop(); toast.Start();
                 break;
             case "page":
@@ -167,7 +232,7 @@ public sealed partial class Workspace : Window
             var prompt = frame["initial"] != null;
             var input = new TextBox { Text = frame.Text("initial") };
             var dialog = new ContentDialog {
-                XamlRoot = Root.XamlRoot, Title = frame.Text("message"),
+                XamlRoot = Root.XamlRoot, RequestedTheme = EffectiveTheme, Title = frame.Text("message"),
                 Content = prompt ? input : null, PrimaryButtonText = frame.Text("accept"),
                 CloseButtonText = frame.Text("cancel"), DefaultButton = ContentDialogButton.Close
             };
@@ -183,6 +248,73 @@ public sealed partial class Workspace : Window
 
     private static Visibility VisibilityFor(bool show) => show ? Visibility.Visible : Visibility.Collapsed;
 
+    private void SetNotice(string message, bool animate)
+    {
+        bool show = message.Length > 0;
+        if (show)
+        {
+            bool wasClosed = !noticeOpen;
+            double from = noticeSlot.Visibility == Visibility.Visible && noticeSlot.ActualHeight > 0
+                ? noticeSlot.ActualHeight : 0;
+            if (heightStates.TryGetValue(noticeSlot, out var active) && active.Storyboard != null)
+            {
+                from = noticeSlot.ActualHeight;
+                StopHeight(noticeSlot, clearHeight: true);
+            }
+            noticeOpen = true;
+            Notice.Message = message;
+            Notice.IsOpen = true;
+            noticeSlot.IsHitTestVisible = true;
+            ResetOpacity(noticeSlot);
+            noticeSlot.Visibility = Visibility.Visible;
+            if (!animate || !ready || !MotionEnabled) return;
+            double width = noticeSlot.ActualWidth > 0 ? noticeSlot.ActualWidth
+                : Math.Max(0, surface.ActualWidth - 48);
+            if (width <= 0) return;
+            noticeSlot.Height = double.NaN;
+            noticeSlot.UpdateLayout();
+            double target = noticeSlot.ActualHeight;
+            if (target >= 1.5 && Math.Abs(target - from) >= 1.5)
+            {
+                if (wasClosed) FadeOpacity(noticeSlot, 0f, 1f, 180);
+                StartHeight(noticeSlot, from, target, width, durationMs: 200, clearOnComplete: true);
+            }
+            return;
+        }
+        if (!noticeOpen && noticeSlot.Visibility == Visibility.Collapsed)
+        {
+            Notice.Message = "";
+            return;
+        }
+        noticeOpen = false;
+        if (!animate || !ready || !MotionEnabled || !noticeSlot.IsLoaded || noticeSlot.ActualHeight < 1.5)
+        {
+            StopHeight(noticeSlot, clearHeight: true);
+            ResetOpacity(noticeSlot);
+            closingNotice = true;
+            try { Notice.IsOpen = false; } finally { closingNotice = false; }
+            Notice.Message = "";
+            noticeSlot.Visibility = Visibility.Collapsed;
+            noticeSlot.IsHitTestVisible = true;
+            return;
+        }
+        double current = noticeSlot.ActualHeight;
+        double w = noticeSlot.ActualWidth;
+        StopHeight(noticeSlot, clearHeight: false);
+        noticeSlot.IsHitTestVisible = false;
+        FadeOpacity(noticeSlot, 1f, 0f, 160);
+        StartHeight(noticeSlot, current, 0, w, durationMs: 190, clearOnComplete: true, onComplete: () =>
+        {
+            if (noticeOpen) return;
+            ResetOpacity(noticeSlot);
+            closingNotice = true;
+            try { Notice.IsOpen = false; } finally { closingNotice = false; }
+            Notice.Message = "";
+            noticeSlot.Visibility = Visibility.Collapsed;
+            noticeSlot.IsHitTestVisible = true;
+        });
+    }
+
     private void Apply(JsonObject frame)
     {
         pending = null;
@@ -194,8 +326,10 @@ public sealed partial class Workspace : Window
         page = frame;
         try
         {
-            Root.RequestedTheme = frame.Text("theme") switch {
-                "light" => ElementTheme.Light, "dark" => ElementTheme.Dark, _ => ElementTheme.Default };
+            var nextTheme = ResolveTheme(frame, previous);
+            bool themeChanged = appliedTheme != nextTheme;
+            appliedTheme = nextTheme;
+            Root.RequestedTheme = nextTheme;
             if (!ready || language != frame.Text("locale"))
             {
                 language = frame.Text("locale");
@@ -208,10 +342,35 @@ public sealed partial class Workspace : Window
             Navigation.IsBackButtonVisible = frame["backKey"] != null
                 ? NavigationViewBackButtonVisible.Visible : NavigationViewBackButtonVisible.Collapsed;
             Navigation.IsBackEnabled = frame["backKey"] != null;
-            SyncCaption();
+            SyncCaption(nextTheme);
+            bool navigation = previous.Text("view") != view;
+            bool restyle = themeChanged || previous.Text("locale") != language;
+            bool animateChrome = ready && !navigation && !restyle && MotionEnabled;
+            double headBeforeH = 0, headBeforeW = 0;
+            bool metaWasHidden = Meta.Visibility == Visibility.Collapsed;
+            if (animateChrome && head.IsLoaded && head.ActualHeight > 0 && head.ActualWidth > 0)
+            {
+                headBeforeH = head.ActualHeight;
+                headBeforeW = head.ActualWidth;
+                StopHeight(head, clearHeight: true);
+            }
+            else if (navigation || restyle)
+            {
+                StopHeight(head, clearHeight: true);
+            }
             Heading.Text = frame.Text("title");
             Meta.Text = frame.Text("meta");
             Meta.Visibility = VisibilityFor(Meta.Text != "");
+            if (animateChrome && headBeforeH > 0 && (metaWasHidden != (Meta.Visibility == Visibility.Collapsed)))
+            {
+                if (metaWasHidden && Meta.Visibility == Visibility.Visible) FadeIn(Meta);
+                head.UpdateLayout();
+                if (head.ActualWidth > 0 && Math.Abs(head.ActualWidth - headBeforeW) < 0.5
+                    && Math.Abs(head.ActualHeight - headBeforeH) >= 1.5)
+                {
+                    StartHeight(head, headBeforeH, head.ActualHeight, head.ActualWidth, durationMs: 180, clearOnComplete: true);
+                }
+            }
             Refresh.Label = frame.Text("refresh");
             Scope.Visibility = VisibilityFor(frame["periods"] != null || frame["device"] != null);
             Devices.Visibility = VisibilityFor(frame["device"] != null);
@@ -227,11 +386,8 @@ public sealed partial class Workspace : Window
             if (previous.Text("notice") != frame.Text("notice"))
             {
                 toast.Stop();
-                Notice.Message = frame.Text("notice");
-                Notice.IsOpen = Notice.Message != "";
+                SetNotice(frame.Text("notice"), animate: animateChrome);
             }
-            bool navigation = previous.Text("view") != view;
-            bool restyle = previous.Text("theme") != frame.Text("theme") || previous.Text("locale") != language;
             Repaint(navigation || restyle ? new JsonObject() : previous, ready && navigation);
             if (changed) Scroll.ChangeView(null, 0, null, true);
             route = next;
@@ -239,6 +395,7 @@ public sealed partial class Workspace : Window
             {
                 Content = Root;
                 SetTitleBar(Caption);
+                SyncCaption(appliedTheme);
                 ready = true;
                 send(new { type = "ready" });
             }
@@ -246,9 +403,14 @@ public sealed partial class Workspace : Window
         finally { updating = false; }
     }
 
-    private void SyncCaption()
+    private void SyncCaption(ElementTheme theme)
     {
-        AppWindow.TitleBar.ButtonForegroundColor = (Heading.Foreground as SolidColorBrush)?.Color;
+        if (AppWindowTitleBar.IsCustomizationSupported())
+        {
+            AppWindow.TitleBar.PreferredTheme = theme == ElementTheme.Dark
+                ? TitleBarTheme.Dark
+                : TitleBarTheme.Light;
+        }
     }
 
     private void SelectRoute()

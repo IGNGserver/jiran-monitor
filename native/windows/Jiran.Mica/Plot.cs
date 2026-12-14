@@ -17,7 +17,7 @@ public sealed partial class Workspace
     private readonly UISettings colors = new();
     private readonly AccessibilitySettings accessibility = new();
 
-    private bool DarkPlot => (Root.RequestedTheme == ElementTheme.Default ? Root.ActualTheme : Root.RequestedTheme) == ElementTheme.Dark;
+    private bool DarkPlot => EffectiveTheme == ElementTheme.Dark;
 
     private SolidColorBrush SeriesBrush(int index)
     {
