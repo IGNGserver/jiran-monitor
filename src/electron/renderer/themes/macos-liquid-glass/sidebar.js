@@ -24,7 +24,7 @@ export function observeLiquidGlassSidebar(bridge, own, showFilter, controls, pre
       return !split || !dialog.getClientRects().length;
     });
   }
-  const reportToolbar = installGlassToolbar(bridge, () => !(splitLayout() && opaque.matches) && controlsAvailable, own, showFilter, controls, prefs);
+  const reportToolbar = installGlassToolbar(bridge, controlsAvailable, own, showFilter, controls, prefs);
 
   function syncNavScrollEdges() {
     if (!nav) return;
@@ -122,12 +122,7 @@ export function observeLiquidGlassSidebar(bridge, own, showFilter, controls, pre
   window.addEventListener('resize', () => reportLayout());
   window.addEventListener('focus', () => reportLayout(true));
   compact.addEventListener('change', () => reportLayout());
-  opaque.addEventListener('change', () => {
-    // Split navigation is already opaque. Hand off its controls in the
-    // preference change frame, without rebuilding the sidebar.
-    if (splitLayout()) reportToolbar(true);
-    else reportLayout();
-  });
+  opaque.addEventListener('change', () => reportLayout(true));
   reportLayout.syncToolbar = (force = true) => reportToolbar(force);
   return reportLayout;
 }

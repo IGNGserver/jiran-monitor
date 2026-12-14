@@ -203,6 +203,7 @@ async function run() {
       ...(profile.backgroundMaterial ? { backgroundMaterial: profile.backgroundMaterial } : {}),
       webPreferences: { preload: path.join(__dirname, 'theme-smoke-preload.js'), backgroundThrottling: false }
     });
+    let toolbarState;
     const check = event => assert.equal(event.sender, win.webContents);
     ipcMain.handle('smoke:info', event => {
       check(event);
@@ -217,7 +218,9 @@ async function run() {
     ipcMain.handle('smoke:toolbar', (event, layouts) => {
       check(event);
       assert.ok(profile.nativeToolbar);
-      return mac.syncMacosToolbar(win, layouts, () => {}, () => {}, split);
+      const attached = mac.syncMacosToolbar(win, layouts, () => {}, () => {}, split);
+      toolbarState = { slots: Object.keys(layouts), attached };
+      return attached;
     });
     try {
       await win.loadFile(path.resolve(__dirname, '../../src/electron/renderer/index.html'));
@@ -244,6 +247,20 @@ async function run() {
         await waitFor(win, "document.querySelector('[data-native-owner=theme]') !== null");
       }
       console.log('PASS', platform, osRelease, id, split ? 'split' : '');
+    } catch (error) {
+      if (profile.nativeToolbar) {
+        const state = await win.webContents.executeJavaScript(`(() => {
+          const tabs = document.getElementById('periodTabs');
+          return {
+            viewport: [innerWidth, innerHeight], split: document.body.hasAttribute('data-macos27-style'),
+            periods: tabs && [tabs.offsetWidth, tabs.scrollWidth, tabs.offsetHeight, tabs.inert],
+            focus: document.activeElement?.id, transition: document.documentElement.dataset.surfaceTransition,
+            visibleDialogs: [...document.querySelectorAll('[aria-modal=true]')].filter(d => d.getClientRects().length).map(d => d.id)
+          };
+        })()`).catch(() => null);
+        console.error('Native toolbar state', JSON.stringify({ toolbarState, state }));
+      }
+      throw error;
     } finally {
       if (profile.nativeToolbar) mac.clearMacosGlass(win);
       win.destroy();
