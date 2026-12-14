@@ -60,8 +60,9 @@ test('macOS Liquid Glass (macOS 26/27) owns its shell, controls, and native slot
 
   // liquid-glass/theme.css owns complete macOS 26/27 Liquid Glass scale,
   // brightened system-accent sidebar icons, Apple Notes/Finder source-list
-  // typography/spacing (18px icons, 13.5px text, 1px intra-group / 18px
-  // inter-group rhythm, hidden desktop brand header on macOS 26),
+  // typography/spacing (18px icons, integer 13px Regular/Medium text matched
+  // to CoreText smoothing, 1px intra-group / 18px inter-group rhythm, hidden
+  // desktop brand header on macOS 26),
   // system accent selection with contrasting icon and text,
   // achromatic macOS 26 floating glass with 8px margin + 20px gutter mask,
   // regular-fallback neutral lift, scroll-edge nav mask, reduced-transparency
@@ -77,7 +78,7 @@ test('macOS Liquid Glass (macOS 26/27) owns its shell, controls, and native slot
   assert.match(liquid, /\.nav-btn\.active \.nav-ico\s*\{[^}]*color:\s*inherit/);
   assert.match(liquid, /& \.sidebar \.nav\s*\{[^}]*gap:\s*18px;/);
   assert.match(liquid, /& \.sidebar \.nav-group\s*\{[^}]*gap:\s*1px;/);
-  assert.match(liquid, /& \.sidebar \.nav-btn\s*\{[^}]*gap:\s*6px;[^}]*font-size:\s*13\.5px;[^}]*font-weight:\s*400;/);
+  assert.match(liquid, /& \.sidebar \.nav-btn\s*\{[^}]*gap:\s*6px;[^}]*font-size:\s*13px;[^}]*font-weight:\s*400;/);
   assert.match(liquid, /& \.sidebar \.nav-btn \.nav-ico \.ui-icon\s*\{[^}]*width:\s*18px;[^}]*height:\s*18px;/);
   assert.match(liquid, /& \.sidebar \.nav-btn\.active::before\s*\{\s*box-shadow:\s*none;\s*\}/);
   assert.match(liquid, /&\[data-window-inactive\]\s*\{[^}]*--mac-sidebar-selected:/);
@@ -86,6 +87,22 @@ test('macOS Liquid Glass (macOS 26/27) owns its shell, controls, and native slot
   assert.match(liquid, /& \.settings-section-link \.settings-section-ico \.ui-icon\s*\{[^}]*width:\s*16px;[^}]*height:\s*16px;/);
   assert.match(liquid, /& \.settings-section-link\[aria-current\]\s*\{[^}]*background:\s*var\(--mac-secondary-selected\);/);
   assert.doesNotMatch(mac, /\.settings-section-link\[aria-current\]\s*\{[^}]*background:\s*var\(--accent-soft\)/, 'macOS secondary menu must use neutral secondary selection, not pale accent tint');
+  assert.doesNotMatch(mac, /\.settings-section-nav\s*\{[^}]*border-right/, 'rounded secondary menu card must not carry obsolete vertical rail borders');
+
+  // Native macOS CoreText smoothing, unified 400/500/600 weight ramp (no
+  // PingFang SC faux-bold 700 or Fluent fractional weights), and consistent
+  // table/form/metric typography across all macOS Liquid Glass stylesheets.
+  const allMac = `${mac}\n${liquid}`;
+  assert.match(mac, /-webkit-font-smoothing:\s*auto;/);
+  assert.match(mac, /--fontFamilyNumeric:\s*var\(--fontFamilyBase\);/);
+  assert.match(mac, /& \.page-title\s*\{[^}]*font-size:\s*16px;[^}]*font-weight:\s*600;[^}]*letter-spacing:\s*0;/);
+  assert.match(mac, /& \.stream-status\s*\{[^}]*font-weight:\s*400;/);
+  assert.match(mac, /& :is\(\.hero-value,\s*\.usage-metric-card strong,\s*\.summary-chip strong\)\s*\{[^}]*font-weight:\s*600;/);
+  assert.match(mac, /& \.trends-breakdown-table thead th\s*\{[^}]*font-size:\s*12px;[^}]*font-weight:\s*500;/);
+  assert.match(mac, /& \.trends-breakdown-table tbody th\s*\{[^}]*font-size:\s*13px;[^}]*font-weight:\s*400;/);
+  assert.match(mac, /& \.data-table \.table-sort\s*\{\s*font-weight:\s*500;\s*\}/);
+  assert.match(mac, /& \.desktop-settings-body \.field > span,\s*& \.desktop-settings-body \.desktop-setting-switch-label,\s*& \.desktop-settings-body fluent-text-input::part\(label\)\s*\{[^}]*font-size:\s*13px;[^}]*font-weight:\s*400;/);
+  assert.doesNotMatch(allMac.replace(/\/\*[\s\S]*?\*\//g, ''), /font-weight:\s*(550|650|700|750|800)\b/, 'macOS Liquid Glass must use real system weights 400/500/600 only');
   assert.match(liquid, /& \.sidebar \.nav\[data-scrolled-top\]/);
   assert.match(liquid, /& \.sidebar \.nav\[data-scrolled-bottom\]/);
   assert.match(liquid, /& fluent-dropdown\s*\{[^}]*border-radius:\s*var\(--mac-dropdown-radius\)/);

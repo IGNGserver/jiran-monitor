@@ -126,9 +126,9 @@ body[data-window-surface="liquid-glass"] {
     padding: 0 12px;
     border: 0;
     border-radius: calc(var(--mac-seg-radius) - 1.5px);
-    font-size: 12px;
+    font-size: 13px;
     line-height: 1;
-    font-weight: 500;
+    font-weight: 400;
     white-space: nowrap;
   }
   & :is(:is(.seg, .period-tabs) .choice-option, fluent-radio-group .mode-toggle) fluent-radio {
@@ -187,6 +187,9 @@ body[data-window-surface="liquid-glass"] {
     min-height: var(--mac-control);
     padding: 0;
   }
+  & fluent-button.primary-btn {
+    font-weight: 500;
+  }
   /* Match 28px in-card segmented controls so header actions align dead-center. */
   & .panel-head-action {
     min-width: 0;
@@ -196,6 +199,7 @@ body[data-window-surface="liquid-glass"] {
     box-shadow: none;
     font-size: 12px;
     line-height: 1;
+    font-weight: 500;
     display: inline-flex;
     align-items: center;
     color: var(--accent);
@@ -302,11 +306,11 @@ body[data-window-surface="liquid-glass"] {
   & #rangePopover[data-calendar-field="rangeTo"] label:has(#rangeTo) > span { color: var(--accent); font-weight: 600; }
   & .range-calendar { padding: 9px 0 4px; }
   & .calendar-head { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; }
-  & .calendar-head strong { flex: 1; font-size: 14px; }
+  & .calendar-head strong { flex: 1; font-size: 14px; font-weight: 600; }
   & .range-calendar button { color: inherit; font: inherit; border: none; background: transparent; border-radius: 8px; min-height: 28px; }
   & .calendar-head button { width: 28px; font-size: 20px; border-radius: 50%; }
   & .calendar-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 3px; text-align: center; }
-  & .calendar-days > span { color: var(--muted); font-size: 11px; }
+  & .calendar-days > span { color: var(--muted); font-size: 11px; font-weight: 500; }
   & .calendar-days button {
     display: grid;
     place-items: center;

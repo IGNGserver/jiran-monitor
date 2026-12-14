@@ -13,9 +13,6 @@ body[data-design="macos"] {
   & :is(.trend-ranking, .device-tool-model-group) {
     border-left: 1px solid var(--mac-separator);
   }
-  & .settings-section-nav {
-    border-right: 1px solid var(--mac-separator);
-  }
   & :is(.trends-breakdown-table thead th, .settings-form .drawer-actions) {
     background: color-mix(in srgb, var(--bg-elevated) 88%, transparent);
     backdrop-filter: blur(12px);
@@ -44,14 +41,10 @@ body[data-design="macos"] {
     & :is(.trend-ranking, .device-tool-model-group) {
       border-left-width: 0.5px;
     }
-    & .settings-section-nav {
-      border-right-width: 0.5px;
-    }
   }
 }
 @media (width <= 860px) {
   body[data-design="macos"] .main > :is(.topbar, .scope-commandbar, .hero, .content) { flex-shrink: 0; }
-  body[data-design="macos"] .settings-section-nav { border-right: 0; }
 }
 @container trend-panel (width < 840px) {
   body[data-design="macos"] .trend-chart-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
