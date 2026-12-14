@@ -84,8 +84,8 @@ body[data-window-surface="liquid-glass"] {
 
   /* Native macOS 26 source-list typography, icon weight, and vertical rhythm:
      tight 1px intra-group rows (31px pitch), airy 18px inter-group separation,
-     crisp 18px accent icons with compact 6px icon-to-text gap, and soft
-     high-legibility Regular/Medium text. */
+     crisp 18px accent icons with compact 6px icon-to-text gap, and integer
+     13px Regular/Medium text matched to CoreText smoothing. */
   & .sidebar .nav {
     gap: 18px;
     padding: 2px 0;
@@ -98,13 +98,13 @@ body[data-window-surface="liquid-glass"] {
     font-size: 11px;
     line-height: 14px;
     font-weight: 600;
-    color: light-dark(rgb(0 0 0 / 0.48), rgb(255 255 255 / 0.48));
+    color: light-dark(rgb(0 0 0 / 0.55), rgb(255 255 255 / 0.55));
     opacity: 1;
   }
   & .sidebar .nav-btn {
     padding: 0 8px;
     gap: 6px;
-    font-size: 13.5px;
+    font-size: 13px;
     line-height: 18px;
     font-weight: 400;
     color: light-dark(rgb(0 0 0 / 0.85), rgb(255 255 255 / 0.88));
@@ -181,7 +181,6 @@ body[data-window-surface="liquid-glass"] {
   }
   & :is(.seg .choice-option, .mode-toggle-group .mode-toggle, .period-tabs .choice-option, .page-tabs fluent-tab) {
     flex-shrink: 0;
-    font-weight: 500;
   }
   & :is(#customRangeBtn, #refreshBtn, button.filter-trigger-btn) {
     border-radius: 999px;

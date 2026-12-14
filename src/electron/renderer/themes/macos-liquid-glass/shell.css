@@ -1,7 +1,9 @@
 body[data-window-surface="liquid-glass"] {
   --fontFamilyBase: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --fontFamilyMonospace: ui-monospace, "SF Mono", Menlo, monospace;
+  --fontFamilyNumeric: var(--fontFamilyBase);
   --font: var(--fontFamilyBase);
-  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --mono: var(--fontFamilyMonospace);
 
   --bg: light-dark(#f5f5f7, #1c1c1e);
   --bg-soft: light-dark(#f0f0f3, #242426);
@@ -64,6 +66,8 @@ body[data-window-surface="liquid-glass"] {
   font-family: var(--font);
   font-size: 13px;
   line-height: 18px;
+  -webkit-font-smoothing: auto;
+  text-rendering: auto;
 
   /* Native macOS desktop ergonomics: subtle overlay-like scrollbars, arrow cursor
      on controls, selective text selection on data values only. */
@@ -136,7 +140,7 @@ body[data-window-surface="liquid-glass"] {
     border-radius: var(--mac-nav-radius);
     font-size: 13px;
     line-height: 18px;
-    font-weight: 500;
+    font-weight: 400;
     color: var(--text);
     background: transparent;
     transition: none;
@@ -160,7 +164,7 @@ body[data-window-surface="liquid-glass"] {
   & .nav-btn.active {
     color: var(--text);
     background: transparent;
-    font-weight: 600;
+    font-weight: 500;
     box-shadow: none;
   }
   /* Paint the full-width active selection pill in ::before and explicitly reset
@@ -213,10 +217,11 @@ body[data-window-surface="liquid-glass"] {
     background: transparent;
     font-size: 12px;
     line-height: 16px;
-    font-weight: 500;
+    font-weight: 400;
     gap: 7px;
     flex-wrap: nowrap;
   }
+  & .stream-status-detail { font-variant-numeric: tabular-nums; }
   & .stream-status-detail:empty { display: none; }
   & .sidebar-foot[data-sync-available] .stream-status:hover {
     background: var(--mac-sidebar-hover);
@@ -252,10 +257,11 @@ body[data-window-surface="liquid-glass"] {
     background: var(--mac-group);
     gap: 4px;
   }
-  & .desktop-sync-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-bottom: 2px; font-size: 11px; font-weight: 600; }
-  & .desktop-sync-source, & .desktop-sync-row :is(span, strong) { font-size: 11px; line-height: 16px; }
+  & .desktop-sync-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-bottom: 2px; font-size: 11px; line-height: 14px; font-weight: 600; }
+  & .desktop-sync-source, & .desktop-sync-row span { font-size: 11px; line-height: 16px; font-weight: 400; }
+  & .desktop-sync-source { font-variant-numeric: tabular-nums; }
   & .desktop-sync-row { line-height: 16px; }
-  & .desktop-sync-row strong { font-variant-numeric: tabular-nums; }
+  & .desktop-sync-row strong { font-size: 11px; line-height: 16px; font-weight: 500; font-variant-numeric: tabular-nums; }
   & .stream-dot { width: 7px; height: 7px; box-shadow: none; }
   @media (height < 760px) {
     & .app .sidebar { gap: 8px; }
@@ -344,10 +350,10 @@ body[data-window-surface="liquid-glass"] {
   }
   & .page-title {
     flex: none;
-    font-size: 18px;
-    line-height: 22px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
+    font-size: 16px;
+    line-height: 20px;
+    font-weight: 600;
+    letter-spacing: 0;
     white-space: nowrap;
   }
   /* Keep the same short scope line when the sidebar becomes a drawer. */
@@ -358,6 +364,8 @@ body[data-window-surface="liquid-glass"] {
     color: var(--muted);
     font-size: 12px;
     line-height: 16px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -368,6 +376,7 @@ body[data-window-surface="liquid-glass"] {
     color: var(--muted);
     font-weight: 500;
     font-size: 12px;
+    line-height: 16px;
     margin-right: 0;
   }
   & .mac-workspace #deviceFilter {
