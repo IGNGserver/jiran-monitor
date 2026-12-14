@@ -17,6 +17,7 @@ async function publishWinUI(nativeDir = path.resolve(__dirname, '../build/native
   header.writeUInt32LE(header.length, 18);
   fs.mkdirSync(output, { recursive: true });
   fs.writeFileSync(path.join(output, 'Jiran.ico'), Buffer.concat([header, icon]));
+  fs.writeFileSync(path.join(output, 'Jiran.png'), icon);
   const project = path.resolve(__dirname, '../native/windows/Jiran.Mica/Jiran.Mica.csproj');
   execFileSync('dotnet', ['publish', project, '-c', 'Release', '-o', output,
     '-p:BaseIntermediateOutputPath=' + path.resolve(__dirname, '../build/winui/obj') + path.sep,

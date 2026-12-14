@@ -125,7 +125,7 @@ test('the main window uses native controls with an inset title bar on macOS', ()
   assert.doesNotMatch(main, /setVibrancy\(/, 'retired macOS vibrancy calls are removed');
   assert.doesNotMatch(main, /setVisualEffectState\(/, 'dead BrowserWindow.setVisualEffectState calls are removed');
   assert.match(main, /previousRuntimeSettings\.windowSurface !== settings\.windowSurface\) \{\s*rebuildWindow\(\)/, 'material changes must detach previous native views');
-  assert.match(main, /createWindow\(bounds,\s*\{\s*waitForContent:\s*true,\s*inactive:\s*!wasFocused\s*\}\)/, 'rebuildWindow waits for content before revealing');
+  assert.match(main, /createWindow\(bounds,\s*\{\s*waitForContent:\s*true,\s*inactive:\s*!wasFocused\b/, 'rebuildWindow waits for content before revealing');
   assert.match(main, /win\.once\('closed',\s*\(\)\s*=>\s*\{\s*clearMacosGlass\(win\);/, 'closing window cleans up macOS glass view');
   assert.match(main, /syncMacosMinimizeBacking\(win,\s*macosMinimizeBackingOptions\(win,\s*source\)\)/, 'macOS material updates wire solid minimize backing for Liquid Glass');
   assert.match(main, /restoreMacosMinimizeBacking\(win\)/, 'reveal handlers safeguard minimize backing restoration');

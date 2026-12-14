@@ -1,6 +1,7 @@
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Controls;
 
 namespace Jiran.Mica;
@@ -12,6 +13,13 @@ public sealed partial class Workspace
     private readonly NavigationView Navigation = new() {
         IsTitleBarAutoPaddingEnabled = false, IsSettingsVisible = false,
         IsBackButtonVisible = NavigationViewBackButtonVisible.Collapsed, OpenPaneLength = 240
+    };
+    private readonly Grid TransitionCurtain = new() {
+        Visibility = Visibility.Collapsed, IsHitTestVisible = false,
+        HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch
+    };
+    private readonly ProgressRing TransitionSpinner = new() {
+        Width = 24, Height = 24, IsActive = false, HorizontalAlignment = HorizontalAlignment.Center
     };
     private readonly TextBlock Heading = Label("", "Title"), Meta = Label("", "Caption");
     private readonly AppBarButton Refresh = new() { Icon = new SymbolIcon(Symbol.Refresh) };
@@ -80,5 +88,26 @@ public sealed partial class Workspace
         Add(surface, Tools);
         Scroll.Content = Body;
         Add(surface, Scroll, true);
+        var curtainCard = new StackPanel {
+            Spacing = 14, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+        };
+        var iconPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Jiran.png");
+        if (File.Exists(iconPath))
+        {
+            curtainCard.Children.Add(new Border {
+                Width = 36, Height = 36, CornerRadius = new CornerRadius(10),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Child = new Image {
+                    Source = new BitmapImage(new Uri(iconPath)),
+                    Width = 36, Height = 36, Stretch = Stretch.UniformToFill
+                }
+            });
+        }
+        curtainCard.Children.Add(TransitionSpinner);
+        TransitionCurtain.Children.Add(curtainCard);
+        Grid.SetRow(TransitionCurtain, 0);
+        Grid.SetRowSpan(TransitionCurtain, 2);
+        Canvas.SetZIndex(TransitionCurtain, 100);
+        Root.Children.Add(TransitionCurtain);
     }
 }

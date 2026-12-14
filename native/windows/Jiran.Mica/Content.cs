@@ -71,6 +71,7 @@ public sealed partial class Workspace
         };
         list.SelectionMode = interactive ? ListViewSelectionMode.Single : ListViewSelectionMode.None;
         list.IsItemClickEnabled = interactive;
+        var itemPadding = interactive ? new Thickness(16, 4, 12, 4) : new Thickness(0, 3, 0, 3);
         AutomationProperties.SetName(list, card.Text("title"));
         // Keep the command with its container, including when a sorted row moves.
         var previousItems = list.Items.OfType<ListViewItem>().ToArray();
@@ -88,10 +89,14 @@ public sealed partial class Workspace
             {
                 item = new ListViewItem {
                     Tag = row["key"]?.ToString(), HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                    Padding = new Thickness(8, 3, 8, 3)
+                    Padding = itemPadding
                 };
                 AutomationProperties.SetAutomationId(item, "record");
                 last = -1;
+            }
+            else if (item.Padding != itemPadding)
+            {
+                item.Padding = itemPadding;
             }
             used.Add(item);
             if (last < 0 || (rows.Length > 40) != (before.Length > 40) || !JsonNode.DeepEquals(before.ElementAtOrDefault(last), row))

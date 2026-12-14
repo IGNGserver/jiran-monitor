@@ -235,3 +235,78 @@ test('native pages forward resolvedTheme for system preference and explicit over
   assert.equal(fallbackSystem.theme, 'system');
   assert.equal(fallbackSystem.resolvedTheme, undefined);
 });
+
+test('WinUI host tracks client bounds, maximized state, and transition curtain handoff', async () => {
+  const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), kill() {} });
+  const win = Object.assign(new EventEmitter(), { isDestroyed: () => false, webContents: new EventEmitter() });
+  const frames = [];
+  const persisted = [];
+  const commands = [];
+  win.webContents.send = (_ch, msg) => commands.push(msg);
+  child.stdin.on('data', chunk => {
+    for (const line of chunk.toString().split('\n').filter(Boolean)) frames.push(JSON.parse(line));
+  });
+  const session = startWinUI(win, {
+    launch: () => child,
+    fallback: () => assert.fail('unexpected fallback'),
+    bounds: { x: 150, y: 120, width: 1770, height: 1170 },
+    maximized: true,
+    entering: true,
+    resolvedTheme: 'dark',
+    toDips: rect => ({
+      x: Math.round(rect.x / 1.5),
+      y: Math.round(rect.y / 1.5),
+      width: Math.round(rect.width / 1.5),
+      height: Math.round(rect.height / 1.5)
+    }),
+    onBounds: dips => persisted.push(dips)
+  });
+
+  assert.deepEqual(frames[0], {
+    type: 'init',
+    x: 150,
+    y: 120,
+    width: 1770,
+    height: 1170,
+    maximized: true,
+    entering: true,
+    resolvedTheme: 'dark'
+  });
+  assert.equal(session.maximized, true);
+  assert.deepEqual(session.windowState().bounds, { x: 100, y: 80, width: 1180, height: 780 });
+
+  const receive = message => child.stdout.write(JSON.stringify(message) + '\n');
+  receive({ type: 'ready' });
+  session.setTransition('reveal');
+  assert.deepEqual(frames.at(-1), { type: 'transition', state: 'reveal' });
+
+  // Restored bounds persist and update windowState; maximized updates keep normal bounds without persisting.
+  receive({ type: 'bounds', x: 300, y: 180, width: 1920, height: 1200, maximized: false });
+  assert.equal(session.maximized, false);
+  assert.deepEqual(persisted, [{ x: 200, y: 120, width: 1280, height: 800 }]);
+  receive({ type: 'bounds', x: 300, y: 180, width: 1920, height: 1200, maximized: true });
+  assert.equal(session.maximized, true);
+  assert.equal(persisted.length, 1);
+  assert.deepEqual(session.windowState().bounds, { x: 200, y: 120, width: 1280, height: 800 });
+
+  // Leaving transition suppresses further commands and resolves on transitionAck after bounds flush.
+  const leavingPromise = session.setTransition('leaving');
+  assert.deepEqual(frames.at(-1), { type: 'transition', state: 'leaving' });
+  receive({ type: 'command', key: 'refresh' });
+  assert.equal(commands.length, 0);
+  receive({ type: 'bounds', x: 330, y: 210, width: 1950, height: 1230, maximized: true });
+  receive({ type: 'transitionAck' });
+  await leavingPromise;
+  assert.deepEqual(session.windowState(), {
+    bounds: { x: 220, y: 140, width: 1300, height: 820 },
+    physicalBounds: { x: 330, y: 210, width: 1950, height: 1230 },
+    maximized: true
+  });
+
+  // Cancelling re-enables command dispatch.
+  session.setTransition('cancel');
+  assert.deepEqual(frames.at(-1), { type: 'transition', state: 'cancel' });
+  receive({ type: 'command', key: 'refresh' });
+  assert.equal(commands.length, 1);
+  win.emit('closed');
+});
