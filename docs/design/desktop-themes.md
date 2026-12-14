@@ -135,9 +135,12 @@ Check the calendar logic with `dotnet run --project tests/windows/MicaPlot -c Re
 Electron creates one hidden controller for the window. The controller runs shared
 workspace actions and exports only display fields and stable command keys. The C#
 process owns the visible window. The parent starts it with inherited standard streams.
-One UTF-8 JSON object per line carries the initial physical bounds, page frames, visibility,
-dialogs and notifications. The child reports readiness, visibility, commands, dialog
-results, close requests and changes in physical bounds. Only the current window can
+One UTF-8 JSON object per line carries the initial client-area physical bounds, maximized and
+surface-transition state, page frames, visibility, dialogs and notifications. The child reports
+readiness, visibility, commands, dialog results, close requests, transition acknowledgements and
+changes in client-area physical bounds and maximized state. Both Classic and Mica exchange visible
+client-area geometry and normal/maximized state across surface switches, and Mica locks input
+behind a matching native transition curtain while retiring or entering. Only the current window can
 publish frames. Only registered commands for the current page can act on its data.
 Keep Hub credentials out of page frames and diagnostic output.
 

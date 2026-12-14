@@ -580,24 +580,76 @@ function updateRendererViewState(patch) {
 
 
 
-function persistBoundsSoon() {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  if (mainWindow.isMinimized() || mainWindow.isFullScreen()) return;
+const normalWindowBounds = new WeakMap();
+
+function readWindowClientBounds(win) {
+  if (!win || win.isDestroyed()) return null;
+  const rect = process.platform === 'win32' && typeof win.getContentBounds === 'function'
+    ? win.getContentBounds()
+    : win.getBounds();
+  if (!rect || !Number.isFinite(rect.width) || !Number.isFinite(rect.height)) return null;
+  return {
+    x: Math.round(rect.x),
+    y: Math.round(rect.y),
+    width: Math.round(rect.width),
+    height: Math.round(rect.height)
+  };
+}
+
+function readNormalBounds(win) {
+  if (!win || win.isDestroyed()) return null;
+  const isNormal = !win.isMaximized?.() && !win.isMinimized?.() && !win.isFullScreen?.();
+  if (isNormal && !win.winUI) {
+    const live = readWindowClientBounds(win);
+    if (live) {
+      normalWindowBounds.set(win, live);
+      return live;
+    }
+  }
+  const cached = normalWindowBounds.get(win);
+  if (cached) return { ...cached };
+  const fallback = typeof win.getNormalBounds === 'function' ? win.getNormalBounds() : win.getBounds();
+  return fallback
+    ? {
+      x: Math.round(fallback.x),
+      y: Math.round(fallback.y),
+      width: Math.round(fallback.width),
+      height: Math.round(fallback.height)
+    }
+    : null;
+}
+
+function schedulePersistBounds(rect) {
+  if (!rect || !Number.isFinite(rect.width) || !Number.isFinite(rect.height)) return;
+  const next = {
+    x: Math.round(rect.x),
+    y: Math.round(rect.y),
+    width: Math.round(rect.width),
+    height: Math.round(rect.height)
+  };
   stopPersistBoundsTimer();
   persistBoundsTimer = setTimeout(() => {
     persistBoundsTimer = null;
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    const next = mainWindow.getBounds();
+    if (!settings) return;
     const prev = settings.windowBounds || {};
     // A normal window keeps its position and size across restarts.
     if (prev.x === next.x && prev.y === next.y && prev.width === next.width && prev.height === next.height) return;
-    settings.windowBounds = { x: next.x, y: next.y, width: next.width, height: next.height };
+    settings.windowBounds = next;
     try {
       saveSettings();
     } catch (error) {
       console.log(`[window] could not persist bounds: ${error.message}`);
     }
   }, 300);
+}
+
+function persistBoundsSoon() {
+  if (!mainWindow || mainWindow.isDestroyed() || mainWindow.winUI) return;
+  if (mainWindow.isMinimized() || mainWindow.isMaximized() || mainWindow.isFullScreen()) return;
+  const next = readWindowClientBounds(mainWindow);
+  if (!next) return;
+  normalWindowBounds.set(mainWindow, next);
+  schedulePersistBounds(next);
 }
 
 // Hash navigation can reset Electron's reported zoom to 1 while Chromium
@@ -3244,6 +3296,18 @@ function revealWindow(target = mainWindow, options = {}) {
   if (!target || target.isDestroyed() || target.isVisible()) return;
   if (target.winUI) return target.winUI.show();
   const inactive = options.inactive === true;
+  if (options.maximized === true && typeof target.maximize === 'function') {
+    if (inactive) {
+      pendingActiveReveal.delete(target);
+      target.maximize();
+      if (!target.isVisible() && typeof target.showInactive === 'function') target.showInactive();
+    } else {
+      target.maximize();
+      if (!target.isVisible()) target.show();
+      if (typeof target.focus === 'function') target.focus();
+    }
+    return;
+  }
   if (inactive && typeof target.showInactive === 'function') {
     pendingActiveReveal.delete(target);
     target.showInactive();
@@ -3267,7 +3331,7 @@ function loadWindowFile(target, options = {}) {
       armHiddenWindowIdleTeardown(target);
       return;
     }
-    revealWindow(target, { inactive: options.inactive === true });
+    revealWindow(target, { inactive: options.inactive === true, maximized: options.maximized === true });
   };
   const waitForContent = options.waitForContent === true;
   const waitForChrome = !waitForContent && options.waitForChrome === true;
@@ -3360,12 +3424,16 @@ function createWindow(boundsOverride, options = {}) {
   // On macOS, Liquid Glass mode (`liquid-glass`) must enable window transparency
   // at construction time so Chromium clears transparent WebContents pixels between frames and
   // AppKit lets NSGlassEffectView sample behind the clear NSWindow.
+  const surfaceTransition = options.waitForContent === true ? pendingSurfaceTransition : null;
+  if (options.waitForContent === true) pendingSurfaceTransition = null;
+  const resolvedTheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
   const winUI = profile.nativeWorkspace === true;
   const win = new BrowserWindow({
     width: bounds.width,
     height: bounds.height,
     ...(typeof bounds.x === 'number' ? { x: bounds.x, y: bounds.y } : {}),
-    ...WINDOW_LIMITS,
+    minWidth: WINDOW_LIMITS.minWidth,
+    minHeight: WINDOW_LIMITS.minHeight,
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' } : {}),
     ...(process.platform === 'win32'
       ? { titleBarStyle: 'hidden', titleBarOverlay: windowsTitleBarOverlayOptions(settings) }
@@ -3384,11 +3452,34 @@ function createWindow(boundsOverride, options = {}) {
     }
   });
   mainWindow = win;
+  const targetBounds = typeof bounds.x === 'number'
+    ? {
+      x: Math.round(bounds.x),
+      y: Math.round(bounds.y),
+      width: Math.round(bounds.width),
+      height: Math.round(bounds.height)
+    }
+    : null;
+  if (targetBounds) {
+    normalWindowBounds.set(win, targetBounds);
+    if (process.platform === 'win32' && typeof win.setContentBounds === 'function') {
+      win.setContentBounds(targetBounds);
+    }
+  }
   if (winUI) {
+    const initialWinUIBounds = options.physicalBounds
+      || screen.dipToScreenRect(win, targetBounds || readWindowClientBounds(win) || win.getBounds());
     win.winUI = startWinUI(win, {
       executable: workspacePath(app),
-      bounds: screen.dipToScreenRect(win, win.getBounds()),
+      bounds: initialWinUIBounds,
+      maximized: options.maximized === true,
+      entering: Boolean(surfaceTransition),
+      resolvedTheme,
       toDips: rect => screen.screenToDipRect(null, rect),
+      onBounds(dips) {
+        normalWindowBounds.set(win, dips);
+        schedulePersistBounds(dips);
+      },
       fallback() {
         if (win !== mainWindow || quitRequested) return;
         winUIFailed = true;
@@ -3509,8 +3600,15 @@ function createWindow(boundsOverride, options = {}) {
     clearMacosGlass(win);
     if (win === mainWindow) clearHiddenWindowIdleTeardown();
   });
+  win.on('show', () => {
+    if (!win.winUI && !win.isDestroyed() && !win.isMaximized() && !win.isMinimized() && !win.isFullScreen()) {
+      const live = readWindowClientBounds(win);
+      if (live) normalWindowBounds.set(win, live);
+    }
+  });
   win.on('resized', persistBoundsSoon);
   win.on('moved', persistBoundsSoon);
+  win.on('unmaximize', persistBoundsSoon);
   // Keep the collector alive when the user closes the window. The explicit Quit
   // action (tray menu, app menu, update hand-off or signal) sets quitRequested
   // first and is therefore still allowed to destroy the window and process.
@@ -3526,14 +3624,12 @@ function createWindow(boundsOverride, options = {}) {
   });
   win.webContents.on('before-input-event', handleZoomShortcut);
   const macosGen = macosLiquidGlassGeneration({ platform: process.platform, osRelease: os.release() });
-  const surfaceTransition = options.waitForContent === true ? pendingSurfaceTransition : null;
-  if (options.waitForContent === true) pendingSurfaceTransition = null;
-  const resolvedTheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
   const reduceMotion = motionPreferenceApi.normalize(settings.reduceMotion);
   loadWindowFile(win, {
     waitForContent: options.waitForContent === true,
     waitForChrome: options.waitForContent !== true && Boolean(profile.nativeToolbar),
     inactive: options.inactive === true,
+    maximized: options.maximized === true,
     startHidden,
     ...(surfaceTransition?.hash ? { hash: surfaceTransition.hash } : {}),
     query: {
@@ -3899,10 +3995,29 @@ const desktopRouter = createRequestRouter({
   hubRequest: (path, options) => requestHubRoute(path, options)
 });
 
+function captureWindowGeometry(win) {
+  if (!win || win.isDestroyed()) return { bounds: null, physicalBounds: null, maximized: false };
+  if (win.winUI) {
+    const state = win.winUI.windowState();
+    return {
+      bounds: state.bounds || readNormalBounds(win),
+      physicalBounds: state.physicalBounds || null,
+      maximized: Boolean(state.maximized)
+    };
+  }
+  const maximized = Boolean(win.isMaximized?.());
+  const bounds = readNormalBounds(win);
+  const physicalBounds = process.platform === 'win32' && bounds && typeof bounds.x === 'number'
+    ? screen.dipToScreenRect(win, bounds)
+    : null;
+  return { bounds, physicalBounds, maximized };
+}
+
 function rebuildWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   clearHiddenWindowIdleTeardown();
-  const bounds = mainWindow.getBounds();
+  const geometry = captureWindowGeometry(mainWindow);
+  const bounds = geometry.bounds || mainWindow.getBounds();
   const wasFocused = mainWindow.winUI?.visible ?? mainWindow.isFocused();
   const old = mainWindow;
   old.removeAllListeners('close');
@@ -3910,7 +4025,12 @@ function rebuildWindow() {
   pendingSurfaceTransition ||= { hash: '', scrollTop: 0, startedAt: Date.now() };
   // Build the new window first so total window count never drops to 0
   // (otherwise window-all-closed fires and quits the app on Windows).
-  createWindow(bounds, { waitForContent: true, inactive: !wasFocused });
+  createWindow(bounds, {
+    waitForContent: true,
+    inactive: !wasFocused,
+    maximized: geometry.maximized,
+    physicalBounds: geometry.physicalBounds
+  });
   const nextWin = mainWindow;
   nextWin.once('show', () => {
     const finishHandoff = () => {
@@ -3923,6 +4043,9 @@ function rebuildWindow() {
       const sendReveal = () => {
         if (!nextWin.isDestroyed() && !nextWin.webContents.isDestroyed()) {
           try { nextWin.webContents.send('window:surfaceReveal'); } catch (_) {}
+        }
+        if (!nextWin.isDestroyed() && nextWin.winUI) {
+          nextWin.winUI.setTransition('reveal');
         }
       };
       if (remainingHold > 0) setTimeout(sendReveal, remainingHold);
@@ -4413,7 +4536,7 @@ app.whenReady().then(() => {
   ipcMain.on('window:viewState', (_event, patch) => {
     updateRendererViewState(patch);
   });
-  ipcMain.handle('window:prepareSurfaceTransition', (event, state) => {
+  ipcMain.handle('window:prepareSurfaceTransition', async (event, state) => {
     const win = mainWindow;
     if (!win || win.isDestroyed() || event.sender !== win.webContents
       || event.senderFrame !== win.webContents.mainFrame) return { ok: false };
@@ -4425,6 +4548,9 @@ app.whenReady().then(() => {
       startedAt: Date.now(),
       retiringWebContentsId: win.webContents.id
     };
+    if (win.winUI) {
+      await win.winUI.setTransition('leaving');
+    }
     if (process.platform === 'darwin' && appearance().profile(settings.windowSurface).nativeToolbar) {
       // Detach floating AppKit toolbar controls before the curtain covers the
       // retiring window so native glass views do not linger over the transition.
@@ -4435,6 +4561,9 @@ app.whenReady().then(() => {
   ipcMain.on('window:cancelSurfaceTransition', (event) => {
     if (mainWindow && !mainWindow.isDestroyed() && event.sender !== mainWindow.webContents) return;
     pendingSurfaceTransition = null;
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.winUI) {
+      mainWindow.winUI.setTransition('cancel');
+    }
   });
   ipcMain.handle('window:range', (event, request) => {
     const win = mainWindow;

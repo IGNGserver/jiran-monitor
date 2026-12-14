@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Input;
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using Windows.Graphics;
 using Windows.UI.ViewManagement;
@@ -13,11 +14,22 @@ namespace Jiran.Mica;
 
 public sealed partial class Workspace : Window
 {
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT { public int X, Y; }
+
+    [DllImport("user32.dll")]
+    private static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr hWnd);
+
     private readonly Action<object> send;
+    private readonly IntPtr hwnd;
     private readonly Dictionary<string, NavigationViewItem> routes = new();
     private JsonObject page = new();
     private JsonObject? pending;
-    private bool updating, ready, showing, minimized, noticeOpen, closingNotice;
+    private bool updating, ready, showing, minimized, maximized, pendingMaximize, hasInitPos, transitioning, noticeOpen, closingNotice;
+    private RectInt32? pendingInitRect, lastNormalClientRect;
     private int tracking, selection;
     private string route = "", language = "";
     private ElementTheme appliedTheme = ElementTheme.Default;
@@ -25,6 +37,8 @@ public sealed partial class Workspace : Window
     private bool appliedHighContrast;
     private readonly DispatcherTimer toast = new() { Interval = TimeSpan.FromSeconds(4) };
     private readonly DispatcherTimer bounds = new() { Interval = TimeSpan.FromMilliseconds(350) };
+    private readonly DispatcherTimer curtainHide = new() { Interval = TimeSpan.FromMilliseconds(190) };
+    private readonly DispatcherTimer curtainSafety = new() { Interval = TimeSpan.FromSeconds(2) };
 
     private ElementTheme EffectiveTheme => appliedTheme == ElementTheme.Default
         ? (SystemTheme() ?? Root.ActualTheme)
@@ -56,18 +70,16 @@ public sealed partial class Workspace : Window
     {
         this.send = send;
         BuildShell();
+        hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         SystemBackdrop = new MicaBackdrop();
         ExtendsContentIntoTitleBar = true;
         if (File.Exists(System.IO.Path.Combine(AppContext.BaseDirectory, "Jiran.ico")))
             AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Jiran.ico"));
         AppWindow.Closing += (_, e) => { e.Cancel = true; send(new { type = "close" }); };
-        if (AppWindow.Presenter is OverlappedPresenter presenter)
-        {
-            presenter.PreferredMinimumWidth = 900;
-            presenter.PreferredMinimumHeight = 600;
-        }
+        UpdateMinimumSize();
         AppWindow.Changed += (_, e) =>
         {
+            if (e.DidPositionChange || e.DidSizeChange) UpdateMinimumSize();
             if (!showing || AppWindow.Presenter is not OverlappedPresenter p) return;
             var hidden = p.State == OverlappedPresenterState.Minimized;
             if (hidden != minimized)
@@ -75,15 +87,40 @@ public sealed partial class Workspace : Window
                 minimized = hidden;
                 send(new { type = hidden ? "minimized" : "shown" });
             }
-            if (e.DidPositionChange || e.DidSizeChange) { bounds.Stop(); bounds.Start(); }
+            if (hidden) return;
+            var isMax = p.State == OverlappedPresenterState.Maximized;
+            if (isMax != maximized)
+            {
+                maximized = isMax;
+                bounds.Stop();
+                if (!isMax && CurrentClientRect() is RectInt32 restored) lastNormalClientRect = restored;
+                SendBounds(isMax);
+            }
+            else if (p.State == OverlappedPresenterState.Restored && (e.DidPositionChange || e.DidSizeChange))
+            {
+                if (CurrentClientRect() is RectInt32 current) lastNormalClientRect = current;
+                bounds.Stop();
+                bounds.Start();
+            }
         };
         bounds.Tick += (_, _) =>
         {
             bounds.Stop();
             if (AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Restored }) return;
-            var pos = AppWindow.Position;
-            var size = AppWindow.Size;
-            send(new { type = "bounds", x = pos.X, y = pos.Y, width = size.Width, height = size.Height });
+            SendBounds(false);
+        };
+        curtainHide.Tick += (_, _) =>
+        {
+            curtainHide.Stop();
+            if (transitioning) return;
+            ResetOpacity(TransitionCurtain);
+            TransitionCurtain.Visibility = Visibility.Collapsed;
+            TransitionSpinner.IsActive = false;
+        };
+        curtainSafety.Tick += (_, _) =>
+        {
+            curtainSafety.Stop();
+            if (transitioning && TransitionCurtain.Visibility == Visibility.Visible) SetTransition("reveal");
         };
         Refresh.Click += (_, _) => Command("refresh");
         Navigation.Loaded += (_, _) => SelectRoute();
@@ -138,6 +175,7 @@ public sealed partial class Workspace : Window
                 appliedTheme = next;
                 Root.RequestedTheme = next;
                 SyncCaption(next);
+                if (TransitionCurtain.Visibility == Visibility.Visible) TransitionCurtain.Background = CurtainBrush();
                 themeChanged = true;
             }
             bool paletteChanged = accessibility.HighContrast != appliedHighContrast;
@@ -154,13 +192,145 @@ public sealed partial class Workspace : Window
         {
             if (!ready || updating) return;
             SyncCaption(EffectiveTheme);
+            if (TransitionCurtain.Visibility == Visibility.Visible) TransitionCurtain.Background = CurtainBrush();
             if (!Busy()) Repaint(new JsonObject(), false);
         };
     }
 
+    private SolidColorBrush CurtainBrush() => new(EffectiveTheme == ElementTheme.Dark
+        ? Windows.UI.Color.FromArgb(255, 0x1A, 0x1A, 0x1A)
+        : Windows.UI.Color.FromArgb(255, 0xF5, 0xF5, 0xF5));
+
+    private bool TryGetClientOrigin(out POINT point)
+    {
+        point = default;
+        return hwnd != IntPtr.Zero && ClientToScreen(hwnd, ref point);
+    }
+
+    private RectInt32? CurrentClientRect()
+    {
+        var size = AppWindow.ClientSize;
+        if (size.Width <= 0 || size.Height <= 0) return null;
+        if (!TryGetClientOrigin(out var origin)) return null;
+        return new RectInt32(origin.X, origin.Y, size.Width, size.Height);
+    }
+
+    private void UpdateMinimumSize()
+    {
+        if (AppWindow.Presenter is not OverlappedPresenter presenter) return;
+        uint dpi = hwnd != IntPtr.Zero ? GetDpiForWindow(hwnd) : 96;
+        double scale = dpi > 0 ? dpi / 96.0 : 1.0;
+        int minW = Math.Max(900, (int)Math.Round(900 * scale));
+        int minH = Math.Max(600, (int)Math.Round(600 * scale));
+        if (presenter.PreferredMinimumWidth != minW) presenter.PreferredMinimumWidth = minW;
+        if (presenter.PreferredMinimumHeight != minH) presenter.PreferredMinimumHeight = minH;
+    }
+
+    private void ApplyClientRect(RectInt32 target, bool move)
+    {
+        if (target.Width <= 0 || target.Height <= 0) return;
+        if (move) AppWindow.Move(new PointInt32(target.X, target.Y));
+        UpdateMinimumSize();
+        AppWindow.ResizeClient(new SizeInt32(target.Width, target.Height));
+        if (!move) return;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            if (!TryGetClientOrigin(out var origin)) break;
+            var pos = AppWindow.Position;
+            int targetOuterX = target.X - (origin.X - pos.X);
+            int targetOuterY = target.Y - (origin.Y - pos.Y);
+            if (pos.X == targetOuterX && pos.Y == targetOuterY) break;
+            AppWindow.Move(new PointInt32(targetOuterX, targetOuterY));
+            UpdateMinimumSize();
+            if (AppWindow.ClientSize.Width != target.Width || AppWindow.ClientSize.Height != target.Height)
+                AppWindow.ResizeClient(new SizeInt32(target.Width, target.Height));
+        }
+    }
+
+    private void SendBounds(bool isMax)
+    {
+        if (!isMax && CurrentClientRect() is RectInt32 live) lastNormalClientRect = live;
+        if (lastNormalClientRect is RectInt32 r && r.Width > 0 && r.Height > 0)
+            send(new { type = "bounds", x = r.X, y = r.Y, width = r.Width, height = r.Height, maximized = isMax });
+        else
+            send(new { type = "bounds", maximized = isMax });
+    }
+
+    private void FlushBounds()
+    {
+        bounds.Stop();
+        bool isMax = AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Maximized };
+        maximized = isMax;
+        SendBounds(isMax);
+    }
+
+    private void SetTransition(string state)
+    {
+        curtainHide.Stop();
+        curtainSafety.Stop();
+        switch (state)
+        {
+            case "leaving":
+                transitioning = true;
+                Navigation.IsEnabled = false;
+                Navigation.IsHitTestVisible = false;
+                TransitionCurtain.Background = CurtainBrush();
+                TransitionSpinner.IsActive = true;
+                TransitionCurtain.IsHitTestVisible = true;
+                TransitionCurtain.Visibility = Visibility.Visible;
+                if (ready && MotionEnabled) FadeOpacity(TransitionCurtain, 0f, 1f, 150);
+                else ResetOpacity(TransitionCurtain);
+                FlushBounds();
+                send(new { type = "transitionAck" });
+                break;
+            case "entering":
+                transitioning = true;
+                Navigation.IsEnabled = false;
+                Navigation.IsHitTestVisible = false;
+                TransitionCurtain.Background = CurtainBrush();
+                TransitionSpinner.IsActive = true;
+                TransitionCurtain.IsHitTestVisible = true;
+                TransitionCurtain.Visibility = Visibility.Visible;
+                ResetOpacity(TransitionCurtain);
+                if (showing) curtainSafety.Start();
+                break;
+            case "reveal":
+                transitioning = false;
+                Navigation.IsEnabled = true;
+                Navigation.IsHitTestVisible = true;
+                TransitionCurtain.IsHitTestVisible = false;
+                if (TransitionCurtain.Visibility != Visibility.Visible)
+                {
+                    TransitionSpinner.IsActive = false;
+                    break;
+                }
+                if (!ready || !MotionEnabled)
+                {
+                    ResetOpacity(TransitionCurtain);
+                    TransitionCurtain.Visibility = Visibility.Collapsed;
+                    TransitionSpinner.IsActive = false;
+                }
+                else
+                {
+                    FadeOpacity(TransitionCurtain, 1f, 0f, 180);
+                    curtainHide.Start();
+                }
+                break;
+            case "cancel":
+                transitioning = false;
+                Navigation.IsEnabled = true;
+                Navigation.IsHitTestVisible = true;
+                TransitionCurtain.IsHitTestVisible = false;
+                ResetOpacity(TransitionCurtain);
+                TransitionCurtain.Visibility = Visibility.Collapsed;
+                TransitionSpinner.IsActive = false;
+                break;
+        }
+    }
+
     private void Command(string key, object? value = null, bool selectionChange = false)
     {
-        if (updating || string.IsNullOrEmpty(key)) return;
+        if (updating || transitioning || string.IsNullOrEmpty(key)) return;
         pending = null;
         if (selectionChange) selection++;
         send(new { type = "command", key, value, selection, view = page.Text("view") });
@@ -198,17 +368,67 @@ public sealed partial class Workspace : Window
         {
             case "init":
                 var rect = new RectInt32(frame.Int("x"), frame.Int("y"), frame.Int("width"), frame.Int("height"));
-                if (frame.ContainsKey("x")) AppWindow.MoveAndResize(rect);
-                else AppWindow.Resize(new SizeInt32(rect.Width, rect.Height));
+                hasInitPos = frame.ContainsKey("x") && frame.ContainsKey("y");
+                pendingInitRect = rect.Width > 0 && rect.Height > 0 ? rect : null;
+                if (hasInitPos && pendingInitRect is RectInt32 initial) lastNormalClientRect = initial;
+                pendingMaximize = frame.Flag("maximized");
+                maximized = pendingMaximize;
+                if (frame.Text("resolvedTheme") is "light" or "dark")
+                {
+                    appliedTheme = frame.Text("resolvedTheme") == "dark" ? ElementTheme.Dark : ElementTheme.Light;
+                    Root.RequestedTheme = appliedTheme;
+                }
+                if (pendingInitRect is RectInt32 initTarget) ApplyClientRect(initTarget, hasInitPos);
+                if (frame.Flag("entering")) SetTransition("entering");
                 break;
             case "show":
-                if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } p) p.Restore();
+                if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } minP) minP.Restore();
                 showing = true;
-                AppWindow.Show();
-                Activate();
+                if (pendingMaximize && AppWindow.Presenter is OverlappedPresenter maxP)
+                {
+                    pendingMaximize = false;
+                    pendingInitRect = null;
+                    maximized = true;
+                    maxP.Maximize();
+                    if (!AppWindow.IsVisible) AppWindow.Show();
+                    Activate();
+                    if (maxP.State != OverlappedPresenterState.Maximized) maxP.Maximize();
+                }
+                else
+                {
+                    AppWindow.Show();
+                    if (pendingInitRect is RectInt32 targetRect && !maximized)
+                    {
+                        pendingInitRect = null;
+                        var live = CurrentClientRect();
+                        if (live is null || live.Value.Width != targetRect.Width || live.Value.Height != targetRect.Height
+                            || (hasInitPos && (live.Value.X != targetRect.X || live.Value.Y != targetRect.Y)))
+                        {
+                            ApplyClientRect(targetRect, hasInitPos);
+                        }
+                        if (CurrentClientRect() is RectInt32 settled) lastNormalClientRect = settled;
+                    }
+                    Activate();
+                }
+                if (transitioning && TransitionCurtain.Visibility == Visibility.Visible)
+                {
+                    curtainSafety.Stop();
+                    curtainSafety.Start();
+                }
                 send(new { type = "shown" });
                 break;
-            case "hide": showing = false; AppWindow.Hide(); break;
+            case "hide":
+                if (AppWindow.Presenter is OverlappedPresenter hideP)
+                {
+                    maximized = hideP.State == OverlappedPresenterState.Maximized;
+                    pendingMaximize = maximized;
+                }
+                showing = false;
+                AppWindow.Hide();
+                break;
+            case "transition":
+                SetTransition(frame.Text("state"));
+                break;
             case "dialog": _ = Dialog(frame); break;
             case "toast":
                 SetNotice(frame.Text("message"), animate: true);
@@ -330,6 +550,7 @@ public sealed partial class Workspace : Window
             bool themeChanged = appliedTheme != nextTheme;
             appliedTheme = nextTheme;
             Root.RequestedTheme = nextTheme;
+            if (TransitionCurtain.Visibility == Visibility.Visible) TransitionCurtain.Background = CurtainBrush();
             if (!ready || language != frame.Text("locale"))
             {
                 language = frame.Text("locale");
@@ -396,6 +617,7 @@ public sealed partial class Workspace : Window
                 Content = Root;
                 SetTitleBar(Caption);
                 SyncCaption(appliedTheme);
+                if (pendingInitRect is RectInt32 initBounds) ApplyClientRect(initBounds, hasInitPos);
                 ready = true;
                 send(new { type = "ready" });
             }

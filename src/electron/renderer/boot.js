@@ -229,6 +229,13 @@ async function prepareSurfaceTransition(state) {
     cancelSurfaceTransition();
     bridge.cancelSurfaceTransition?.();
   }, 3000);
+  if (controller) {
+    // WinUI owns the visible window: await the native curtain ack and its
+    // leave fade instead of waiting on rAF inside the hidden BrowserWindow.
+    await notify;
+    if (!prefersReducedMotion()) await sleep(160);
+    return;
+  }
   // Confirm the curtain's initial frame has painted before counting the leave
   // transition duration so the retiring window visibly covers before rebuild.
   await nextAnimationFrame();

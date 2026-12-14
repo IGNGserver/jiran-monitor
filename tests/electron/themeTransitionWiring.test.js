@@ -81,9 +81,11 @@ test('desktop shell loads theme-init.js before stylesheets and renders the surfa
   }
 
   const workspace = read('native', 'windows', 'Jiran.Mica', 'Workspace.xaml.cs');
+  const shell = read('native', 'windows', 'Jiran.Mica', 'Shell.cs');
   const manifest = read('native', 'windows', 'Jiran.Mica', 'app.manifest');
   const motion = read('native', 'windows', 'Jiran.Mica', 'Motion.cs');
   const content = read('native', 'windows', 'Jiran.Mica', 'Content.cs');
+  const buildWinUI = read('scripts', 'build-winui.js');
   assert.match(manifest, /8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a/, 'WinUI manifest must declare Windows 10/11 compatibility');
   assert.match(workspace, /Root\.RequestedTheme/);
   assert.match(workspace, /Root\.ActualThemeChanged/);
@@ -91,9 +93,20 @@ test('desktop shell loads theme-init.js before stylesheets and renders the surfa
   assert.match(workspace, /UIColorType\.Background/);
   assert.match(workspace, /TitleBar\.PreferredTheme/);
   assert.match(workspace, /SetNotice/);
+  assert.match(workspace, /ClientToScreen/);
+  assert.match(workspace, /GetDpiForWindow/);
+  assert.match(workspace, /ResizeClient/);
+  assert.match(workspace, /SetTransition/);
+  assert.match(workspace, /transitionAck/);
+  assert.match(workspace, /pendingMaximize/);
+  assert.match(shell, /TransitionCurtain/);
+  assert.match(shell, /TransitionSpinner/);
+  assert.match(buildWinUI, /Jiran\.png/);
   assert.match(motion, /StartHeight/);
   assert.match(motion, /CollapsibleSlot/);
   assert.match(content, /StageSlot/);
+  assert.match(content, /new Thickness\(16, 4, 12, 4\)/, 'interactive WinUI list items must clear the left selection indicator');
+  assert.match(content, /new Thickness\(0, 3, 0, 3\)/, 'non-interactive WinUI list items should align flush with card headers');
 });
 
 test('main process coordinates native theme sync, Liquid Glass refresh, and cross-window curtain handoff', () => {
@@ -112,6 +125,14 @@ test('main process coordinates native theme sync, Liquid Glass refresh, and cros
   assert.match(main, /if \(profile\.nativeToolbar\) \{[\s\S]*?refreshMacosGlass\(win\)/);
   assert.match(main, /ipcMain\.handle\('window:prepareSurfaceTransition'/);
   assert.match(main, /ipcMain\.on\('window:cancelSurfaceTransition'/);
+  assert.match(main, /win\.winUI\.setTransition\('leaving'\)/);
+  assert.match(main, /mainWindow\.winUI\.setTransition\('cancel'\)/);
+  assert.match(main, /nextWin\.winUI\.setTransition\('reveal'\)/);
+  assert.match(main, /captureWindowGeometry/);
+  assert.match(main, /readNormalBounds/);
+  assert.match(main, /mainWindow\.isMaximized\(\)/);
+  assert.match(main, /win\.setContentBounds\(targetBounds\)/);
+  assert.match(main, /options\.maximized === true/);
   assert.match(main, /resolvedTheme,/);
   assert.match(main, /surfaceTransition:\s*'1'/);
   assert.match(main, /window:surfaceReveal/);
@@ -120,6 +141,7 @@ test('main process coordinates native theme sync, Liquid Glass refresh, and cros
     assert.ok(preload.includes(api), `preload should expose ${api}`);
   }
   assert.match(boot, /prepareSurfaceTransition/);
+  assert.match(boot, /if \(controller\) \{[\s\S]*?await notify;/, 'hidden WinUI controller must not wait on hidden-window rAF during surface transition');
   assert.match(boot, /awaitThemeReady/);
   assert.match(boot, /runHostThemeTransition/);
   assert.match(boot, /onSurfaceReveal/);
