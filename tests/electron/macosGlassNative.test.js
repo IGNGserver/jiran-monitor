@@ -1158,3 +1158,24 @@ test('JiranSidebarBackdrop sync failure falls back cleanly to direct NSGlassEffe
   assert.equal(harness.getGlassSuperview(), harness.constants.CONTENT_VIEW);
   assert.equal(macosGlassBackdropMode(win, { platform: 'darwin', api }), 'regular-fallback');
 });
+
+test('split scroll moves existing glass without reconfiguring the lens or replaying selection', () => {
+  const harness = createMockObjcHarness({ enableMinimizeBridge: true });
+  const api = createMacosGlassApi(harness.koffi);
+  const { NATIVE_VIEW, PERIOD_GLASS } = harness.constants;
+  api.apply(NATIVE_VIEW, 'liquid-glass', { sidebar: SIDEBAR });
+  const base = { x: 320, y: 160, width: 150, height: 38, label: 'Columns', selected: 'compact',
+    interactive: true, items: ['compact', 'full'].map(value => ({ value, title: value })) };
+  const sync = patch => api.syncToolbar(NATIVE_VIEW, { columns: { ...base, ...patch } }, 1, () => {}, null, true);
+  assert.deepEqual(sync({}), ['columns']);
+  const start = harness.calls.length;
+  for (let i = 1; i <= 60; i++) sync({ y: 160 + i });
+  const moves = harness.calls.slice(start);
+  assert.equal(moves.filter(([name, target]) => name === 'setFrame:' && target === PERIOD_GLASS).length, 60);
+  for (const method of ['setCornerRadius:', 'setEffectIsInteractive:', 'setSelectedSegment:', 'removeFromSuperview']) {
+    assert.equal(moves.filter(([name]) => name === method).length, 0, method);
+  }
+  sync({ y: 221, selected: 'full', interactive: false });
+  assert.ok(harness.calls.slice(start).some(([name, , value]) => name === 'setEffectIsInteractive:' && !value));
+  assert.ok(harness.calls.slice(start).some(([name, , value]) => name === 'setSelectedSegment:' && value === 1));
+});

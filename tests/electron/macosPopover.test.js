@@ -73,3 +73,78 @@ test('the calendar toggles a single system popover and honors motion preferences
     assert.equal(win.listenerCount('resize'), 0);
   }
 });
+
+test('split date fallback keeps keyboard focus visible and distinguishes stale anchors from pending scans', async () => {
+  const fs = require('node:fs');
+  const vm = require('node:vm');
+  const { anchorMoved } = require('../../src/electron/renderer/platform/macos/macosFilter');
+  const source = fs.readFileSync(require.resolve('../../src/electron/renderer/platform/macos/macosPanels'), 'utf8')
+    .replace(/^import .*$/gm, '').replaceAll('export function', 'function');
+  let split = true, y = 65, reply, revealDay, scroll, progress, focus;
+  const actions = [], offsets = [], attributes = new Set(), observers = new Map();
+  const card = { append() {}, offsetWidth: 348, offsetHeight: 360, style: { setProperty() {} }, scrollTop: 70 };
+  const trigger = {
+    closest: () => null,
+    getBoundingClientRect: () => ({ x: 510, y, top: y, left: 510, right: 540, bottom: y + 30, width: 30, height: 30 })
+  };
+  const field = { value: '2026-05-31T12:00', focus() { focus = 'field'; } };
+  const apply = { disabled: false };
+  const error = { classList: { contains: () => false } };
+  const nodes = { '.popover-card': card, '#rangeFrom': field, '#rangeTo': field, '#rangeApply': apply,
+    '#rangeError': error, '#rangeClose': { focus() { focus = 'cancel'; } } };
+  const range = {
+    classList: { contains: () => false }, querySelector: key => nodes[key],
+    hasAttribute: name => attributes.has(name), setAttribute: name => attributes.add(name),
+    removeAttribute: name => attributes.delete(name), matches: () => attributes.has('data-native-loading')
+  };
+  const document = {
+    body: { hasAttribute: () => split }, documentElement: { dataset: {} },
+    getElementById: id => ({ rangePopover: range, customRangeBtn: trigger, content: { addEventListener() {} } })[id],
+    createElement: () => ({ setAttribute() {} }), querySelector: () => ({ addEventListener() {} }),
+    addEventListener(type, fn) { if (type === 'scroll') scroll = fn; }
+  };
+  vm.runInNewContext(source + '\ninstallMacPanels(bridge, { own() {} })', {
+    document, anchorMoved, innerHeight: 375, innerWidth: 562, window: { addEventListener() {} },
+    bridge: { showRange: () => new Promise(resolve => { reply = resolve; }) },
+    installMacFilter: () => null, installRangeCalendar(range, options) { revealDay = options.revealDay; return () => {}; },
+    dispatchAction: (...args) => actions.push(args), toDatetimeLocalValue: date => date.toISOString(),
+    matchMedia: () => ({ matches: false }), setTimeout(fn) { progress = fn; },
+    MutationObserver: class {
+      constructor(fn) { this.fn = fn; }
+      observe(target) { observers.set(target, this.fn); }
+    },
+    ResizeObserver: class { observe() {} }
+  });
+  const day = { scrollIntoView(options) { offsets.push({ ...options }); } };
+  revealDay(day);
+  assert.deepEqual(offsets, [{ block: 'nearest', inline: 'nearest', container: 'nearest', behavior: 'instant' }]);
+  const open = observers.get(range);
+  const first = open();
+  y -= 50;
+  reply({ action: 'clear' });
+  await first;
+  assert.deepEqual(actions.splice(0), [['openRange', false]]);
+  const second = open();
+  reply({ action: 'apply', from: 1, to: 2 });
+  await second;
+  apply.disabled = true;
+  y += 50;
+  progress();
+  scroll();
+  assert.equal(focus, 'cancel');
+  apply.disabled = false;
+  observers.get(error)();
+  assert.equal(focus, 'field');
+  assert.equal(card.scrollTop, 0);
+  assert.deepEqual(actions.splice(0), [['applyRange']]);
+  y -= 20;
+  scroll();
+  assert.deepEqual(actions.splice(0), [['openRange', false]]);
+  assert.ok(attributes.has('data-anchor-lost'));
+  split = false;
+  y += 20;
+  revealDay(day);
+  scroll();
+  assert.equal(offsets.length, 1);
+  assert.deepEqual(actions, []);
+});

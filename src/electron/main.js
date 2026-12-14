@@ -31,6 +31,7 @@ const {
 } = require('../shared/clientTracking');
 const { collectCustomRangeOnce, localTodayKey, lookupModelPricing } = require('../shared/collector');
 const { createDeviceRuntime } = require('../shared/deviceRuntime');
+const { hubRangePeriod } = require('./hubRangePeriod');
 const { createRequestRouter } = require('./desktopRequestRouter');
 const { createRequestRegistry } = require('./requestRegistry');
 const {
@@ -3505,6 +3506,22 @@ function handleZoomShortcut(event, input) {
 
 
 
+async function fetchHubHistory(hubUrl, secret, signal, deviceId = '') {
+  const historyUrl = new URL(`${hubUrl.replace(/\/$/, '')}/api/history`);
+  if (deviceId) historyUrl.searchParams.set('deviceId', deviceId);
+  const response = await fetchBufferedWithTimeout(fetch, historyUrl, {
+    headers: secret ? { authorization: `Bearer ${secret}` } : {},
+    signal
+  }, HUB_REQUEST_TIMEOUT_MS);
+  if (!response.ok) {
+    const error = new Error('Hub history request failed');
+    error.status = response.status;
+    error.code = stableSyncFailureCode(error, 'hub_history_failed');
+    throw error;
+  }
+  return response.json();
+}
+
 async function getDashboardHistory(options = {}) {
   const deviceId = String(options?.query?.get?.('deviceId') || '').trim();
   const localDeviceHistory = () => deviceId && String(localDevice?.deviceId || '') === deviceId
@@ -3551,20 +3568,8 @@ async function getDashboardHistory(options = {}) {
       || desktopSnapshotCache?.local?.history
       || aggregateHistory(lastCollectedDevice ? [lastCollectedDevice] : []);
   }
-  const historyUrl = new URL(`${hubUrl.replace(/\/$/, '')}/api/history`);
-  if (deviceId) historyUrl.searchParams.set('deviceId', deviceId);
   try {
-    const response = await fetchBufferedWithTimeout(fetch, historyUrl, {
-      headers: secret ? { authorization: `Bearer ${secret}` } : {},
-      signal: options.signal
-    }, HUB_REQUEST_TIMEOUT_MS);
-    if (!response.ok) {
-      const error = new Error('Hub history request failed');
-      error.status = response.status;
-      error.code = stableSyncFailureCode(error, 'hub_history_failed');
-      throw error;
-    }
-    const history = await response.json();
+    const history = await fetchHubHistory(hubUrl, secret, options.signal, deviceId);
     if (!deviceId) cacheHubSnapshot({ history });
     updateSyncHealth('rest', { state: 'ok', lastSuccessAt: new Date().toISOString(), failureCode: null, status: null });
     return history;
@@ -3983,28 +3988,8 @@ async function fetchCustomRangeStats(rangeInput, requestOptions = {}) {
         }
         const body = await response.json();
         updateSyncHealth('rest', { state: 'ok', lastSuccessAt: new Date().toISOString(), failureCode: null, status: null });
-        const hubPeriod = {
-          totalTokens: Math.round(Number(body.totalTokens) || 0),
-          costUsd: Number(body.costUsd) || 0,
-          cacheReadTokens: 0,
-          cacheWriteTokens: 0,
-          outputTokens: 0,
-          clients: body.clients || {},
-          clientCosts: body.clientCosts || {},
-          clientCredits: body.clientCredits || {},
-          clientCacheReads: {},
-          clientCacheWrites: {},
-          clientOutputs: {},
-          models: body.models || {},
-          modelCosts: body.modelCosts || {},
-          modelCacheReads: {},
-          modelCacheWrites: {},
-          modelOutputs: {},
-          clientModels: body.clientModels || {},
-          clientModelCosts: body.clientModelCosts || {},
-          projects: Object.create(null),
-          sessions: {}
-        };
+        const hubPeriod = await hubRangePeriod(body, rangeMeta,
+          () => fetchHubHistory(hubUrl, secret, requestOptions.signal), requestOptions.signal);
         if (!isEmptyCustomRangePeriod(hubPeriod)) {
           return rememberCompletedRange({
             ok: true,

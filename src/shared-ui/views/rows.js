@@ -47,7 +47,7 @@ export function shareBarHtml(rows, { clientIcons = true } = {}) {
         </div>
         <div class="row-metrics">
           <div class="row-value">${escapeHtml(formatNumber(row.value))}</div>
-          <div class="row-cost">${escapeHtml(formatCost(row.cost, appState().prefs.currency))}</div>
+          <div class="row-cost">${row.cost === null ? '—' : escapeHtml(formatCost(row.cost, appState().prefs.currency))}</div>
         </div>
       </div>
       ${percent == null ? '' : `<div class="share-meter" aria-hidden="true"><span style="width:${percent}%; background:${row.color}"></span></div>`}

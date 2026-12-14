@@ -12,13 +12,18 @@ function fallbackMotionEnabled() {
   return !matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-function installSegmentedSpring(content) {
+function installSegmentedSpring(content, splitMotionEnabled) {
   const lastByGroup = new Map();
   let lastRect = null;
   let lastGroupName = '';
+  let splitPress = false;
+  let indicator;
 
   function resetPress() {
-    if (!document.body.hasAttribute('data-macos27-style')) return;
+    if (!splitPress && !indicator && !document.body.hasAttribute('data-macos27-style')) return;
+    indicator?.cancel();
+    indicator = null;
+    splitPress = false;
     lastRect = null;
     lastGroupName = '';
   }
@@ -31,6 +36,7 @@ function installSegmentedSpring(content) {
     if (!name || getComputedStyle(group).opacity === '0') return;
     const current = group.querySelector('.selected');
     if (current && current !== option) {
+      splitPress = document.body.hasAttribute('data-macos27-style');
       lastGroupName = name;
       lastRect = current.getBoundingClientRect();
       lastByGroup.set(name, current.querySelector('fluent-radio')?.value || '');
@@ -54,22 +60,32 @@ function installSegmentedSpring(content) {
     const from = lastRect;
     lastRect = null;
     lastGroupName = '';
-    if (!fallbackMotionEnabled() || !next.getClientRects().length || getComputedStyle(group).opacity === '0') return;
+    splitPress = false;
+    const split = document.body.hasAttribute('data-macos27-style');
+    const enabled = split ? splitMotionEnabled() : fallbackMotionEnabled();
+    if (!enabled || !next.getClientRects().length || getComputedStyle(group).opacity === '0') return;
     const to = next.getBoundingClientRect();
     const dx = from.left - to.left;
     const sx = to.width > 0 ? from.width / to.width : 1;
     if (Math.abs(dx) < 1) return;
-    next.animate([
+    const animation = next.animate([
       { transform: `translateX(${dx}px) scaleX(${sx})` },
       { transform: 'translateX(0) scaleX(1)' }
     ], { pseudoElement: '::before', duration: 220, easing: SPRING_EASING });
+    if (split) {
+      indicator = animation;
+      animation.oncancel = animation.onfinish = () => {
+        if (indicator === animation) indicator = null;
+      };
+    }
   });
   observer.observe(content, { subtree: true, childList: true, attributeFilter: ['class', 'value'] });
+  return resetPress;
 }
 
 // The shared chart tooltip lives on body, outside the scrolling page.
 // A stationary pointer need not send a move when its chart scrolls away.
-function installChartTipDismissal(content) {
+function installChartTipDismissal(content, onScroll) {
   function dismiss() {
     if (!document.body.hasAttribute('data-macos27-style')) return;
     const tip = document.getElementById('chartTip');
@@ -79,7 +95,11 @@ function installChartTipDismissal(content) {
     const hit = event.target.closest?.('[data-tip]');
     if (hit && !hit.contains(event.relatedTarget)) dismiss();
   });
-  document.addEventListener('scroll', dismiss, { capture: true, passive: true });
+  document.addEventListener('scroll', event => {
+    dismiss();
+    if (document.body.hasAttribute('data-macos27-style')
+      && (event.target?.matches?.('.main') || content.contains(event.target))) onScroll();
+  }, { capture: true, passive: true });
   document.addEventListener('pointerdown', dismiss, true);
   document.addEventListener('beforetoggle', dismiss, true);
   document.addEventListener('keydown', event => {
@@ -95,13 +115,21 @@ function installChartTipDismissal(content) {
 export function installMacMotion() {
   const content = document.getElementById('content');
   if (!content) return;
-  installSegmentedSpring(content);
-  const dismissChartTip = installChartTipDismissal(content);
   const system = matchMedia('(prefers-reduced-motion: reduce)');
-  const contrast = matchMedia('(prefers-contrast: more), (forced-colors: active)');
+  const opaque = matchMedia('(prefers-contrast: more), (forced-colors: active), (prefers-reduced-transparency: reduce)');
   const motionEnabled = () => document.body.hasAttribute('data-macos27-style')
-    && document.documentElement.dataset.motion !== 'reduce' && !system.matches && !contrast.matches;
+    && document.documentElement.dataset.motion !== 'reduce' && !system.matches && !opaque.matches;
+  const stopSegmentMotion = installSegmentedSpring(content, motionEnabled);
   const active = new Set();
+  // Let the first interruption settle quickly. During continuous navigation
+  // or scrolling, show new data at full contrast without another opacity dip.
+  const settleMs = 150;
+  let settleUntil = 0;
+  const dismissChartTip = installChartTipDismissal(content, () => {
+    settleUntil = performance.now() + settleMs;
+    stopSegmentMotion();
+    if (active.size) stopReadingMotion();
+  });
   let previous;
   let settingsSection;
 
@@ -114,13 +142,19 @@ export function installMacMotion() {
     const interrupted = active.size > 0;
     stopReadingMotion();
     if (!element || !motionEnabled()) return;
-    // A translucent ancestor also fades the opaque background of sticky
-    // tools, while its AppKit siblings remain at full opacity.
-    const controls = '.trends-toolbar, .model-toolbar, .model-compare-bar, fluent-dropdown, fluent-switch, fluent-radio-group';
-    const regions = element.querySelector?.(controls)
-      ? Array.from(element.children).filter(child => !child.matches(controls) && !child.querySelector(controls))
-      : [element];
+    const now = performance.now();
+    const settling = now < settleUntil;
+    if (interrupted || settling) settleUntil = now + settleMs;
+    if (settling) return;
+    // Only fade reading content. Even a control-free page can have opaque
+    // cards, pinned cells and focus rings that must never fade with the data.
+    const regions = element.querySelectorAll(
+      '.panel-title, .usage-metric-card > strong, .summary-chip > strong, .chart-svg, '
+      + '.panel > .token-mix, .panel > .share-list, .limit-windows'
+    );
     for (const region of regions) {
+      if (region.closest('[hidden], .hidden, .trends-toolbar, .model-toolbar, .model-compare-bar, :focus')
+        || region.querySelector('button, input, a, summary, fluent-button, fluent-dropdown, fluent-switch, fluent-radio-group')) continue;
       const animation = region.animate([{ opacity: interrupted ? 0.92 : 0.8 }, { opacity: 1 }], {
         duration: interrupted ? 80 : duration, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)'
       });
@@ -130,10 +164,14 @@ export function installMacMotion() {
   }
 
   function syncMotion() {
-    if (!motionEnabled()) stopReadingMotion();
+    if (!motionEnabled()) {
+      settleUntil = 0;
+      stopSegmentMotion();
+      stopReadingMotion();
+    }
   }
   system.addEventListener('change', syncMotion);
-  contrast.addEventListener('change', syncMotion);
+  opaque.addEventListener('change', syncMotion);
   const observer = new MutationObserver(syncMotion);
   observer.observe(document.documentElement, { attributeFilter: ['data-motion'] });
   observer.observe(document.body, { attributeFilter: ['data-macos27-style'] });
@@ -142,7 +180,7 @@ export function installMacMotion() {
     dismissChartTip();
     const panel = view === 'usage' && content.querySelector('.usage-tabpanel');
     const tab = panel ? panel.getAttribute('aria-labelledby') : '';
-    const detail = Boolean(panel && panel.querySelector('.model-detail-view'));
+    const detail = Boolean(panel && panel.querySelector('.model-detail-view, .session-detail-view'));
     const selected = content.querySelector('[data-select-tool][aria-pressed="true"], [data-select-device][aria-current="true"]');
     const selection = selected?.dataset.selectTool || selected?.dataset.selectDevice;
     const last = previous;

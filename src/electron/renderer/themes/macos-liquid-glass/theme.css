@@ -369,7 +369,15 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
     background: var(--mac-sidebar);
     backdrop-filter: none;
   }
+  /* Keep the outgoing keyboard target focusable until the breakpoint
+     handler moves the title and transfers focus, before the next paint. */
+  & .main > .topbar #menuToggle:focus-within { display: inline-flex; }
+  & .sidebar:focus-within:has(+ .mac-workspace) { visibility: visible; }
   @media (width > 860px) {
+    /* While the compact title is still in the scroller, Chromium can
+       compensate for its removal twice. Restore normal anchoring as
+       soon as .main moves under .mac-workspace. */
+    & .app > .main { overflow-anchor: none; }
     &[data-macos-gen] .app .sidebar {
       margin: 0;
       padding: calc(52px + var(--safe-top)) 10px 10px;
@@ -384,9 +392,11 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
   /* Text-only navigation has no visible group headings. Keep the same
      rhythm across the group boundaries, including in the compact drawer. */
   & .sidebar :is(.nav, .nav-group) { gap: 3px; }
+  & .sidebar .nav { scroll-padding-block: 14px; }
   & .sidebar .nav-btn { font-weight: 400; }
   & .sidebar .nav-btn.active { box-shadow: none; font-weight: 600; }
   & .sidebar .nav-btn:focus-visible { outline-color: var(--mac-focus); }
+  & .settings-section-link { transition: none; }
   & .settings-section-link[aria-current] { background: var(--mac-sidebar-selected); }
   & .brand-mark { width: 28px; height: 28px; }
   & .page-title { font-size: 22px; line-height: 28px; }
@@ -395,13 +405,23 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
   /* Clipped and keyboard-focused fields stay in Chromium. Use one neutral
      fill across the reading pane so the handoff never exposes a white glint. */
   @media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
-    & .main fluent-dropdown {
+    & .mac-toolbar #deviceFilter, & .main fluent-dropdown {
       background: var(--mac-track);
       border-color: transparent;
       box-shadow: none;
     }
+    & .mac-toolbar #deviceFilter:is(:hover, [data-menu-open]):not([disabled]),
     & .main fluent-dropdown:is(:hover, [data-menu-open]):not([disabled]) {
       background: color-mix(in srgb, var(--text) 4%, var(--mac-track));
+    }
+    /* A clipped or keyboard-focused fallback must not flash a second
+       glossy bezel while AppKit releases the slot. */
+    & :is(#refreshBtn, #customRangeBtn, button.filter-trigger-btn) {
+      background: var(--mac-group);
+      border-color: var(--mac-separator);
+      box-shadow: none;
+      &:hover:not([disabled]) { background: var(--mac-track); }
+      &:active:not([disabled]) { background: var(--accent-soft); }
     }
     & :is(.seg, .mode-toggle-group, .period-tabs, tm-tablist.page-tabs) {
       background: var(--mac-group);
@@ -413,6 +433,129 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
       box-shadow: none;
     }
   }
+  /* Reading panels share one opaque plane. Keep the pinned Trends
+     surround separate so it can still cover scrolling content. */
+  --mac-inset-fill: color-mix(in srgb, var(--mac-tone-ink) 4%, var(--bg-elevated));
+  --mac-float-shadow: 0 6px 20px light-dark(#0000001f, #00000059), 0 1px 4px #00000012;
+  --mac-row-hover: color-mix(in srgb, var(--mac-tone-ink) 9%, var(--bg-elevated));
+  & :is(.hero, .usage-metric-strip, .trends-toolbar, .panel, .stat-card, .row-card) {
+    background: var(--bg-elevated);
+    border-color: var(--mac-separator);
+    box-shadow: none;
+  }
+  & :is(.summary-grid, .status-block, .empty-card:where(:not(.panel > :only-of-type))) {
+    background: var(--mac-inset-fill);
+  }
+  & .trends-breakdown-table tbody tr:nth-child(even) { background: var(--mac-inset-fill); }
+  & .settings-form .drawer-actions {
+    background: var(--bg-elevated);
+    backdrop-filter: none;
+    border-top: var(--mac-hairline) solid var(--mac-separator);
+  }
+  & #rangePopover .calendar-days button { scroll-margin-block: 6px; }
+  & #rangePopover[data-anchor-lost], & #rangePopover[data-anchor-lost] .popover-card { transition: none; }
+
+  /* These are renderer fallbacks. AppKit draws its own materials outside
+     the web view. Never sample the scrolling table through a second blur. */
+  & :is(.chart-tip, .drawer-panel, .popover-card, .row-action-popover, fluent-listbox[popover]),
+  & #rangePopover .popover-card, & #analysis-filter-panel[popover] {
+    background: var(--bg-elevated);
+    backdrop-filter: none;
+    border: var(--mac-hairline) solid var(--mac-separator);
+    box-shadow: var(--mac-float-shadow);
+  }
+  & .chart-tip {
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    border-radius: var(--mac-inset);
+  }
+  /* A scaled fallback reports a smaller rectangle while opening, letting
+     native views draw over its edges. Fade within the final bounds instead.
+     AppKit menus and popovers keep their own presentation animations. */
+  & :is(fluent-listbox[popover], .row-action-popover, #analysis-filter-panel[popover]) {
+    animation: none;
+    scale: none;
+    transform: none;
+    transition: none;
+  }
+  @media (prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference)
+    and (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+    html:not([data-motion="reduce"]) & :is(
+      fluent-listbox[popover]:not([data-anchor-lost], [data-anchor-lost] *),
+      .row-action-popover,
+      #analysis-filter-panel[popover]:not([data-resumed], [data-anchor-lost])
+    ) {
+      transition: opacity 120ms ease-out, display 120ms allow-discrete, overlay 120ms allow-discrete;
+    }
+  }
+  & .model-workspace-table input[data-compare-model] {
+    width: 19px;
+    height: 19px;
+    margin: 0;
+    accent-color: var(--mac-system-accent);
+  }
+
+  /* One disclosure per tool. Keep the numeric columns on a shared trailing
+     edge and indent the model names to the tool label, past the icon. */
+  & .mac-device-tools {
+    container: device-tools / inline-size;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+  }
+  & .mac-tool-group + .mac-tool-group { border-top: var(--mac-hairline) solid var(--mac-separator); }
+  & .mac-tool-heading {
+    display: grid;
+    grid-template-columns: 14px 28px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 7px 9px;
+    padding: 10px 6px;
+    list-style: none;
+    border-radius: 8px;
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  & summary.mac-tool-heading { cursor: default; user-select: none; }
+  & summary.mac-tool-heading:focus-visible { outline: 2px solid var(--mac-focus); outline-offset: 1px; }
+  & .mac-tool-heading .ui-icon { width: 14px; height: 14px; color: var(--muted); transform: rotate(-90deg); }
+  & .mac-tool-group[open] .ui-icon { transform: none; }
+  & .mac-tool-heading .client-icon { grid-column: 2; width: 28px; height: 28px; }
+  & .mac-tool-heading small { display: block; color: var(--muted); font-size: 12px; line-height: 17px; font-weight: 400; }
+  & .mac-tool-amount { text-align: end; }
+  & .mac-tool-heading .share-meter { grid-column: 3 / -1; height: 4px; background: var(--mac-track); }
+  & .mac-tool-heading .mac-tool-model { grid-column: 3 / -1; }
+  & .mac-tool-breakdown { list-style: none; margin: 0; padding: 0 6px 10px 66px; }
+  & .mac-tool-breakdown li { padding: 7px 0; border-top: var(--mac-hairline) solid var(--mac-separator); }
+  & .mac-tool-model {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 5ch 17ch 11ch;
+    gap: 3px 10px;
+    align-items: baseline;
+    font-size: 12px;
+    line-height: 17px;
+    font-weight: 400;
+    overflow-wrap: anywhere;
+    text-align: end;
+  }
+  & .mac-model-name { display: flex; gap: 7px; align-items: baseline; text-align: start; }
+  & .mac-model-name .swatch { width: 8px; height: 8px; }
+  & :is(.mac-model-cost, .mac-model-share) { color: var(--muted); }
+  @media (hover: hover) {
+    & summary.mac-tool-heading:hover { background: var(--mac-group); }
+    & summary.mac-tool-heading:active { background: var(--mac-track); }
+  }
+  @container device-tools (width < 510px) {
+    & .mac-tool-model { grid-template-columns: minmax(0, 1fr) auto; }
+    & .mac-model-tokens { text-align: start; padding-inline-start: 15px; }
+  }
+  @container device-tools (width < 360px) {
+    & .mac-tool-heading { grid-template-columns: 12px 24px minmax(0, 1fr) auto; gap: 6px; }
+    & .mac-tool-heading .client-icon { width: 24px; height: 24px; }
+    & .mac-tool-heading .mac-tool-model { grid-column: 2 / -1; }
+    & .mac-tool-breakdown { padding-inline-start: 24px; }
+  }
+
   /* Use the same type hierarchy in the reading column and detail panes. */
   & .panel-title { line-height: 21px; letter-spacing: normal; }
   & :is(.usage-detail-label, .device-detail-section h3, .limit-window-group-title) {
@@ -499,8 +642,8 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
      gradient used to jump to the final tint before the rest of the row. */
   & :is(.model-workspace-table, .model-compare-table) tbody tr {
     background: var(--bg-elevated);
-    &:nth-child(even) { background: color-mix(in srgb, var(--mac-tone-ink) 4%, var(--bg-elevated)); }
-    &:hover { background: color-mix(in srgb, var(--mac-tone-ink) 9%, var(--bg-elevated)); }
+    &:nth-child(even) { background: var(--mac-inset-fill); }
+    &:hover { background: var(--mac-row-hover); }
     &.is-compared {
       background: light-dark(color-mix(in srgb, var(--mac-system-accent) 12%, var(--bg-elevated)),
         color-mix(in srgb, var(--mac-system-accent) 15%, var(--bg-elevated)));
@@ -522,6 +665,11 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
   & .desktop-setting-switch-row { padding-inline: 0; }
   &[data-native-glass-navigation] #menuToggle,
   &[data-mac-pending-controls~="navigation"] #menuToggle,
+  &[data-mac-pending-controls~="usage"] .usage-header-bar .page-tabs,
+  &[data-mac-pending-controls~="periods"] #periodTabs,
+  &[data-mac-pending-controls~="device"] #deviceFilter,
+  &[data-mac-pending-controls~="calendar"] #customRangeBtn,
+  &[data-mac-pending-controls~="refresh"] #refreshBtn,
   &[data-mac-pending-controls~="columns"] fluent-radio-group[name="modelColumns"],
   &[data-mac-pending-controls~="comparebar"] .model-compare-bar,
   &[data-mac-pending-controls~="compare"] fluent-switch[name="modelCompare"],
@@ -566,6 +714,7 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
     border-radius: 999px;
     backdrop-filter: none;
     background: var(--bg-elevated);
+    box-shadow: var(--mac-float-shadow);
     @media (width >= 560px) { padding-block: 8px; }
   }
   @media (prefers-contrast: more), (forced-colors: active) {
@@ -581,6 +730,8 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
     --warn: light-dark(#653000, #ffe0a9);
     --bad: light-dark(#851318, #ffc4bf);
     --mac-separator: var(--muted);
+    --mac-hairline: 1px;
+    --mac-float-shadow: none;
     & .model-compare-bar { box-shadow: none; border-color: var(--line); }
     & .model-workspace-table tbody tr.is-compared > td:first-child { border-inline-start: 3px solid var(--mac-focus); }
   }
@@ -596,9 +747,11 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
     }
   }
   @media (prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
-    html:not([data-motion="reduce"]) & :is(.settings-section-link, .sidebar .nav-btn:not(.active),
+    /* Ease into hover only. Leaving a row or changing the selection must
+       clear its previous fill before the next row is painted. */
+    html:not([data-motion="reduce"]) & :is(summary.mac-tool-heading, .settings-section-link:not([aria-current]), .sidebar .nav-btn:not(.active),
         .trends-breakdown-table tbody tr, .model-workspace-table tbody tr, .model-compare-table tbody tr,
-        .model-suggestions button, .home-limit-card, .model-source-row, .usage-table-row) {
+        .model-suggestions button, .home-limit-card, .model-source-row, .usage-table-row):hover {
       transition: background-color 110ms ease-out;
     }
     html:not([data-motion="reduce"]) & :is(.panel-head-action, .table-sort) {
@@ -606,7 +759,7 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
     }
   }
   @media (hover: hover) and (forced-colors: none) {
-    & .trends-breakdown-table tbody tr:hover { background: var(--mac-track); }
+    & .trends-breakdown-table tbody tr:hover { background: var(--mac-row-hover); }
     & .sidebar .nav-btn:not(.active):active { background: var(--mac-sidebar-selected); }
   }
 
@@ -614,18 +767,27 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
     html:not([data-motion="reduce"]) & {
       /* Animate the actual disclosure height in both directions. The browser
          owns the open state and keyboard interaction, including rapid reversal. */
-      & :is(details.usage-table-row, .device-status-details)::details-content {
+      & :is(details.usage-table-row, .device-status-details, .mac-tool-group)::details-content {
         interpolate-size: allow-keywords;
         height: 0;
         opacity: 0;
         overflow: clip;
         transition: height 180ms ease-in-out, opacity 130ms ease-out, content-visibility 180ms allow-discrete;
       }
-      & :is(details.usage-table-row, .device-status-details)[open]::details-content {
+      & :is(details.usage-table-row, .device-status-details, .mac-tool-group)[open]::details-content {
         height: auto;
         opacity: 1;
       }
-      & .device-status-details > summary::before, & .usage-row-chevron { transition: transform 160ms ease-out; }
+      & .device-status-details > summary::before, & .usage-row-chevron, & .mac-tool-heading .ui-icon { transition: transform 160ms ease-out; }
+      /* A refresh can measure the replacement row while it is still closed.
+         Restore its full height before scrollTop is applied. The shared
+         toggle handler clears this marker for the next manual interaction. */
+      & details[data-restored-open],
+      & details[data-restored-open]::details-content,
+      & details[data-restored-open] > summary::before,
+      & details[data-restored-open] > summary :is(.usage-row-chevron, .ui-icon) {
+        transition: none;
+      }
       & .sidebar-foot[data-sync-available] { gap: 0; }
       & .sidebar-foot[data-sync-available] .desktop-sync-status {
         min-height: 0;
@@ -661,12 +823,16 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
     border-top: var(--mac-hairline) solid var(--mac-scroll-divider);
     opacity: 0;
     transition: none;
-    @media (prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference) {
-      html:not([data-motion="reduce"]) & { transition: opacity 120ms ease-out; }
+  }
+  & .mac-workspace[data-scrolled]:not(:has(.usage-header-bar))::after,
+  & .main > .topbar[data-scrolled]::after {
+    opacity: 1;
+    /* The outgoing edge disappears immediately on route changes. */
+    @media (prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference)
+      and (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+      html:not([data-motion="reduce"]) & { transition: opacity 100ms ease-out; }
     }
   }
-  & .mac-workspace[data-scrolled]::after,
-  & .main > .topbar[data-scrolled]::after { opacity: 1; }
 
   /* Keep one- and two-row filter groups in the viewport. A taller stack
      or a short window needs the entire reading area for the chart. */

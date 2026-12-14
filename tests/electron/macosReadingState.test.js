@@ -1,0 +1,120 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+const { presentation } = require('../../src/electron/renderer/themes/macos-liquid-glass/index.js');
+
+function workspace(t, kind) {
+  let split = true;
+  const prefs = { view: 'usage', usageTab: kind + 's', period: 'today' };
+  const selected = kind === 'model' ? 'selectedModelId' : 'selectedSessionId';
+  const back = {};
+  let reveals = 0;
+  const opener = { scrollIntoView() { reveals++; } };
+  const root = {
+    querySelector(selector) {
+      if (selector === '.usage-tabpanel') return {};
+      if (selector === '[data-close-' + kind + ']') return back;
+      if (selector === '[data-select-' + kind + '="selected"]') return opener;
+      return null;
+    }
+  };
+  const previous = { document: global.document, CSS: global.CSS };
+  global.document = {
+    activeElement: opener,
+    body: { hasAttribute: attr => split && attr === 'data-macos27-style' }
+  };
+  global.CSS = { escape: value => value };
+  const render = (id, snapshot = {}) => {
+    prefs[selected] = id;
+    return presentation.readingSnapshot(root, prefs, snapshot);
+  };
+  t.after(() => {
+    split = false;
+    render('');
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete global[key];
+      else global[key] = value;
+    }
+  });
+  render('');
+  return { render, prefs, back, reveals: () => reveals, disable: () => { split = false; } };
+}
+
+for (const kind of ['model', 'session']) {
+  test('split ' + kind + ' detail starts at its back button and returns to the list after quiet updates', async t => {
+    const { render, back, reveals } = workspace(t, kind);
+    const list = {
+      mainScrollTop: 2198.5,
+      openDetails: [{ type: 'rowKey', value: 'selected' }],
+      scrollRegions: [{ selector: '.table-scroll', scrollLeft: 73 }]
+    };
+    const entry = render('selected', { ...list, openDropdowns: ['old menu'] });
+    assert.equal(entry.mainScrollTop, 0);
+    assert.equal(entry.active.id, back.id);
+    assert.deepEqual(entry.openDetails, []);
+    assert.deepEqual(entry.scrollRegions, []);
+    assert.equal(render('selected', { quiet: true, mainScrollTop: 333 }), undefined);
+    const returned = render('', { mainScrollTop: 333 });
+    assert.deepEqual(returned, {
+      ...list, active: { kind: 'data', attribute: 'data-select-' + kind, value: 'selected' }
+    });
+    await Promise.resolve();
+    assert.equal(reveals(), 1);
+    assert.equal(render('', { quiet: true }), undefined);
+  });
+}
+
+test('split Settings restores only the active heading, not another field in the draft', t => {
+  const { disable } = workspace(t, 'model');
+  const source = fs.readFileSync(path.join(__dirname, '../../src/shared-ui/app.js'), 'utf8');
+  const section = { id: 'settings-section-display', querySelector: () => title };
+  const title = {
+    tagName: 'H2', closest: selector => selector.includes('.settings-sections') ? section : null,
+    matches: () => false
+  };
+  const replacement = { ...section, querySelector: () => nextTitle };
+  const nextTitle = { tagName: 'H2' };
+  const document = {
+    activeElement: title, querySelector: () => ({ scrollTop: 110 }),
+    getElementById: id => id === replacement.id ? replacement : null
+  };
+  const context = {
+    document, window: {}, state: { presentation }, els: { content: { querySelectorAll: () => [], querySelector: () => null } },
+    draftScopes: () => [], draftScopeFor: () => null, draftKeyForForm: () => ''
+  };
+  vm.runInNewContext(source.slice(source.indexOf('const IDENTITY_ATTRIBUTES'), source.indexOf('function restoreRenderState')), context);
+  const saved = context.captureRenderState();
+  assert.equal(saved.mainScrollTop, 110);
+  assert.equal(context.findActiveElement(saved.active), nextTitle);
+  replacement.hidden = true;
+  assert.equal(context.findActiveElement(saved.active), null);
+  disable();
+  assert.equal(context.captureRenderState().active, null);
+});
+
+test('split return cannot revive missing rows, a changed scope or a previous page', async t => {
+  const { render, prefs, reveals, disable } = workspace(t, 'model');
+  render('missing', { mainScrollTop: 500 });
+  const missing = render('');
+  assert.equal(missing.mainScrollTop, 0);
+  assert.equal(missing.active.id, 'modelSearch');
+  render('selected', { mainScrollTop: 500 });
+  prefs.deviceFilter = 'other';
+  assert.equal(render('').mainScrollTop, 0);
+  render('selected', { mainScrollTop: 500 });
+  render('');
+  prefs.view = 'overview';
+  render('');
+  await Promise.resolve();
+  assert.equal(reveals(), 0, 'late reveal must not scroll a replacement page');
+  prefs.view = 'usage';
+  render('');
+  render('selected', { mainScrollTop: 500 });
+  disable();
+  assert.equal(render(''), undefined);
+  assert.equal(render('selected'), undefined);
+});

@@ -228,6 +228,9 @@ test('macOS 27 uses opaque navigation without losing native controls', () => {
   const renderer = file => fs.readFileSync(path.join(__dirname, '../../src/electron/renderer', file), 'utf8');
   const liquid = renderer('themes/macos-liquid-glass/theme.css');
   const style = liquid.split('body[data-window-surface="liquid-glass"][data-macos27-style] {')[1];
+  assert.match(style, /\.main > \.topbar #menuToggle:focus-within\s*\{\s*display: inline-flex/);
+  assert.match(style, /\.sidebar:focus-within:has\(\+ \.mac-workspace\)\s*\{\s*visibility: visible/);
+  assert.match(style, /@media \(width > 860px\)\s*\{[^{]*& \.app > \.main\s*\{\s*overflow-anchor: none/);
   assert.match(style, /\.mac-workspace:not\(:has\(\.usage-header-bar\)\)::after,[^{]+\.topbar::after\s*\{[^}]*background: none;[^}]*border-top: var\(--mac-hairline\)/);
   assert.match(style, /\.mac-workspace \.usage-header-bar\s*\{[^}]*background: var\(--bg\);/);
   assert.match(style, /--mac-sidebar: light-dark\(#[\da-f]{6}, #[\da-f]{6}\)/);
@@ -243,4 +246,30 @@ test('macOS 27 uses opaque navigation without losing native controls', () => {
   assert.match(style, /\.mac-workspace\[data-scrolled\] \.trends-toolbar::after,[^{]+\.topbar\[data-scrolled\]\) \.trends-toolbar::after\s*\{[^}]*border-bottom-color: var\(--mac-scroll-divider\)/);
   assert.match(style, /\.main fluent-dropdown\s*\{[^}]*background: var\(--mac-track\);[^}]*box-shadow: none/);
   assert.match(liquid, /data-native-glass-style27\] fluent-switch\[name="macos27Style"\]/);
+});
+
+test('split disclosures restore their full height and indicator before scroll restoration', () => {
+  const [other, split] = readLayer('themes/macos-liquid-glass/theme.css')
+    .split('body[data-window-surface="liquid-glass"][data-macos27-style] {');
+  assert.doesNotMatch(other, /data-restored-open/);
+  const restore = rules(split).find(rule => rule.selector.includes('[data-restored-open]::details-content'));
+  assert.ok(restore);
+  assert.match(restore.selector, /summary::before/);
+  assert.match(restore.selector, /\.usage-row-chevron/);
+  assert.match(restore.selector, /\.ui-icon/);
+  assert.match(restore.body, /transition:\s*none\b/);
+  assert.match(split, /::details-content\s*\{[^}]*transition:\s*height\b/, 'manual disclosure retains motion');
+});
+
+test('split macOS reading surfaces stay opaque and fallback controls do not resample the page', () => {
+  const style = readLayer('themes/macos-liquid-glass/theme.css')
+    .split('body[data-window-surface="liquid-glass"][data-macos27-style] {')[1];
+  assert.match(style, /:is\(\.hero, [^)]*\.panel,[^)]*\)\s*\{[^}]*background: var\(--bg-elevated\);[^}]*box-shadow: none/);
+  for (const selector of ['.settings-form .drawer-actions', '.chart-tip', '.row-action-popover', '#analysis-filter-panel[popover]']) {
+    const rule = style.slice(style.indexOf(selector)).split('}')[0];
+    assert.match(rule, /background: var\(--bg-elevated\);/);
+    assert.match(rule, /backdrop-filter: none;/);
+  }
+  assert.match(style, /\.model-workspace-table input\[data-compare-model\]\s*\{[^}]*accent-color: var\(--mac-system-accent\)/);
+  assert.match(readLayer('platform/macos/content.css'), /&:where\(:not\(\[data-macos27-style\]\)\)\s*\{\s*& \.model-compare-bar\s*\{[^}]+\}\s*& \.model-workspace-table input\[data-compare-model\]\s*\{\s*appearance: none/);
 });

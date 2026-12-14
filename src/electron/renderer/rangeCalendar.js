@@ -7,7 +7,7 @@ function dayKey(date) {
     String(date.getDate()).padStart(2, '0')].join('-');
 }
 
-export function installRangeCalendar(range) {
+export function installRangeCalendar(range, { revealDay } = {}) {
   const from = range.querySelector('#rangeFrom');
   const to = range.querySelector('#rangeTo');
   const calendar = document.createElement('div');
@@ -74,6 +74,12 @@ export function installRangeCalendar(range) {
     grid.replaceChildren(fragment);
   }
 
+  function focusDay() {
+    const button = grid.querySelector('[tabindex="0"]');
+    button.focus({ preventScroll: true });
+    revealDay?.(button);
+  }
+
   function edit(input) {
     field = input;
     const date = new Date(field.value);
@@ -92,7 +98,7 @@ export function installRangeCalendar(range) {
       // Chromium calendar on top of the visible month.
       if ((event.altKey && event.key === 'ArrowDown') || event.key === 'F4') {
         event.preventDefault();
-        grid.querySelector('[tabindex="0"]').focus({ preventScroll: true });
+        focusDay();
       }
       if (event.key === 'Enter' && !event.isComposing && !event.repeat &&
         !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
@@ -110,7 +116,7 @@ export function installRangeCalendar(range) {
     } else {
       field.value = button.dataset.day + 'T' + (field.value.split('T')[1] || '00:00');
       field.dispatchEvent(new Event('input', { bubbles: true }));
-      grid.querySelector('[tabindex="0"]').focus({ preventScroll: true });
+      focusDay();
     }
   });
   grid.addEventListener('keydown', event => {
@@ -119,7 +125,7 @@ export function installRangeCalendar(range) {
     event.preventDefault();
     cursor.setDate(cursor.getDate() + delta);
     draw();
-    grid.querySelector('[tabindex="0"]').focus({ preventScroll: true });
+    focusDay();
   });
   return () => edit(from);
 }

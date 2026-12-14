@@ -971,7 +971,8 @@ function createMacosGlassApi(koffi) {
     // Scrolling the tool panel also reports the fixed chrome. Avoid native
     // layout writes when the frame and state match, while still reconciling
     // native selection drift if an earlier click was ignored by the renderer.
-    const frameKey = [frame.origin.x, frame.origin.y, width, height, index, interactive, layout.checked, layout.disabled].join('/');
+    const stateKey = [width, height, index, interactive, layout.checked, layout.disabled].join('/');
+    const frameKey = [frame.origin.x, frame.origin.y, stateKey].join('/');
     if (!createdNow && entry.frameKey === frameKey) {
       if (segmented && Number(sendUint64(control, selector('selectedSegment'))) !== index) {
         sendVoidInt64(control, selector('setSelectedSegment:'), index);
@@ -982,7 +983,16 @@ function createMacosGlassApi(koffi) {
       }
       return true;
     }
+    // Moving the same split control doesn't change its lens, tracking or
+    // selection. Native actions and comparison edits invalidate frameKey.
+    const moveOnly = split && entry.frameKey && entry.stateKey === stateKey;
     entry.frameKey = frameKey;
+    entry.stateKey = split ? stateKey : null;
+    if (moveOnly) {
+      if (entry.menu || (!segmented && !isSwitch && slot !== 'comparebar')) setAlignedFrame(view, frame);
+      else sendVoidRect(view, selSetFrame, frame);
+      return true;
+    }
     if (slot === 'comparebar') {
       sendVoidRect(view, selSetFrame, frame);
       sendVoidDouble(view, selSetCornerRadius, height / 2);

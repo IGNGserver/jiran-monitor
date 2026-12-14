@@ -36,7 +36,7 @@ function installContext(period) {
     state: appStateValue,
     activePeriod: () => period,
     toolRows: (nextPeriod) => toolRows(nextPeriod),
-    emptyHtml: () => '<div class="empty"></div>',
+    emptyHtml: (key) => '<div class="empty">' + lookup(key) + '</div>',
     renderTokenMix: () => '<div class="token-mix"></div>'
   });
 }
@@ -168,4 +168,12 @@ test('every locale labels credits and the estimate caveat', () => {
       assert.ok(value && value !== key, `${locale}/${key} must resolve to real copy`);
     }
   }
+});
+
+test('usage and unavailable model details have distinct empty states', () => {
+  installContext(qoderPeriod({ clientModels: {} }));
+  assert.ok(renderTools().includes(lookup('tools.modelsUnavailable')));
+  assert.ok(!renderTools().includes(lookup('empty.usage')));
+  installContext({ totalTokens: 0, clients: {} });
+  assert.ok(renderTools().includes(lookup('empty.usage')));
 });

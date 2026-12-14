@@ -71,7 +71,7 @@ export function renderTools() {
         ${selected.metrics ? `<div class="usage-detail-label">${escapeHtml(tr('usage.breakdown'))}</div>${renderTokenMix(selected.metrics)}` : ''}
         ${selected.estimated ? `<div class="usage-measurement-note tiny">${escapeHtml(tr('usage.estimatedHint'))}</div>` : ''}
         <div class="usage-detail-label usage-detail-label-spaced">${escapeHtml(tr('usage.tabs.models'))}</div>
-        ${models.length ? shareBarHtml(models.slice(0, 16), { clientIcons: false }) : emptyHtml('empty.usage')}
+        ${models.length ? shareBarHtml(models.slice(0, 16), { clientIcons: false }) : emptyHtml(selected.value > 0 || selected.credits > 0 ? 'tools.modelsUnavailable' : 'empty.usage')}
       </section>
     </div>
   `;
@@ -134,11 +134,13 @@ export function renderUsageMetricRows(rows, { kind, showIcon = false, emptyKey =
   if (!rows.length) return renderListView([], emptyKey);
   return `<div class="usage-table" data-usage-kind="${escapeHtml(kind || '')}">${rows.map((row) => {
     const hasMetrics = row.metrics && row.metrics.totalTokens > 0;
-    const openDetail = kind === 'session' ? `<fluent-button appearance="secondary" type="button" data-select-session="${escapeHtml(row.key)}">${escapeHtml(tr('analysis.openSession'))}</fluent-button>` : '';
+    const rowKey = row.key || row.name || '';
+    const id = hasMetrics && escapeHtml(appState().presentation?.disclosureKey?.(kind, rowKey) || '');
+    const openDetail = kind === 'session' ? `<fluent-button appearance="secondary" type="button" data-select-session="${escapeHtml(row.key)}"${id ? ` id="${id}-open"` : ''}>${escapeHtml(tr('analysis.openSession'))}</fluent-button>` : '';
     const detail = hasMetrics ? `<div class="usage-row-detail"><div class="usage-detail-label">${escapeHtml(tr('usage.breakdown'))}</div>${renderTokenMix(row.metrics)}${openDetail}</div>` : '';
     return detail
-      ? `<details class="usage-table-row" data-row-key="${escapeHtml(row.key || row.name || '')}"><summary>${usageRowSummary(row, { icon: showIcon, detail: true })}</summary>${detail}</details>`
-      : `<article class="usage-table-row" data-row-key="${escapeHtml(row.key || row.name || '')}">${usageRowSummary(row, { icon: showIcon })}</article>`;
+      ? `<details class="usage-table-row" data-row-key="${id || escapeHtml(rowKey)}"><summary${id ? ` id="${id}"` : ''}>${usageRowSummary(row, { icon: showIcon, detail: true })}</summary>${detail}</details>`
+      : `<article class="usage-table-row" data-row-key="${escapeHtml(rowKey)}">${usageRowSummary(row, { icon: showIcon })}</article>`;
   }).join('')}</div>`;
 }
 

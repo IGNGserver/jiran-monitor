@@ -3,7 +3,7 @@ import { dispatchAction } from '../../../shared-ui/core/presentation.js';
 
 // One tracking session per window. Null requests the HTML fallback, while -1
 // means the user dismissed the menu. Both paths release deferred data frames.
-export function installNativeMenus(bridge, { placement, dropdowns = true, danger = false }) {
+export function installNativeMenus(bridge, { placement, dropdowns = true, danger = false, acceptAnchor }) {
   if (!bridge || typeof bridge.showWindowPopup !== 'function') return;
   const lifetime = new AbortController();
   const app = document.getElementById('app');
@@ -11,11 +11,13 @@ export function installNativeMenus(bridge, { placement, dropdowns = true, danger
 
   async function open(event, trigger, nodes, selected, choose, reopen) {
     if (!nodes.length || !event.cancelable || fallback) return;
+    const cancelled = event.defaultPrevented;
     event.preventDefault();
     if (event.type === 'beforetoggle') event.stopPropagation();
     if (app?.hasAttribute('data-popup-open')) return;
 
     const rect = trigger.getBoundingClientRect();
+    if (acceptAnchor && !acceptAnchor(trigger, rect, cancelled)) return;
     const items = nodes.map((node) => ({
       label: node.textContent.trim(),
       disabled: Boolean(node.disabled),
@@ -34,6 +36,9 @@ export function installNativeMenus(bridge, { placement, dropdowns = true, danger
         ...placement(rect, selected)
       }).catch(() => null);
       if (lifetime.signal.aborted || !trigger.isConnected || trigger.closest('[inert]') || trigger.disabled) return;
+      // A menu can outlive its panel even while its trigger is connected.
+      // Validate before applying a choice, returning focus or opening HTML.
+      if (acceptAnchor && !acceptAnchor(trigger, rect)) return;
       if (index === null) {
         fallback = true;
         reopen();

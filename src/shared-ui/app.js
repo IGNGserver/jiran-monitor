@@ -91,6 +91,7 @@ import {
 import {
   clientIconPath,
   clampHomeLimitAccountCount,
+  customPeriodFromRangePayload,
   ALL_DEVICES_OPTION_VALUE,
   ALL_PROVIDERS_OPTION_VALUE,
   deviceIdFromOptionValue,
@@ -742,29 +743,6 @@ function showToast(message) {
   els.toast.classList.remove('hidden');
   clearTimeout(state.toastTimer);
   state.toastTimer = setTimeout(() => els.toast.classList.add('hidden'), 2200);
-}
-
-/**
- * Build a client -> model -> value map from session rows.
- *
- * Used where the wire payload only carries flat per-client and per-model maps but
- * the UI renders a nested split (Usage -> Tools under a custom range).
- */
-function deriveClientModels(sessions, field) {
-  const result = {};
-  for (const session of Object.values(sessions || {})) {
-    const client = String(session?.client || '').trim();
-    if (!client) continue;
-    const values = session?.[field];
-    if (!values || typeof values !== 'object') continue;
-    const bucket = result[client] || (result[client] = {});
-    for (const [model, value] of Object.entries(values)) {
-      const numeric = Number(value);
-      if (!Number.isFinite(numeric) || numeric <= 0) continue;
-      bucket[model] = (bucket[model] || 0) + numeric;
-    }
-  }
-  return result;
 }
 
 function setStreamStatus(status, meta = {}) {
@@ -1496,6 +1474,10 @@ function describeActiveElement(element) {
 
 function findActiveElement(snapshot) {
   if (!snapshot) return null;
+  if (snapshot.kind === 'settings-heading') {
+    const section = document.getElementById(snapshot.id);
+    return section && !section.hidden ? section.querySelector('h2') : null;
+  }
   if (snapshot.kind === 'compare-remove') {
     const buttons = [...els.content.querySelectorAll(snapshot.selector)];
     return buttons.find(button => button.dataset.compareModel === snapshot.model)
@@ -1617,8 +1599,13 @@ function captureRenderState() {
   const pageScrollTop = scrolling
     ? scrolling.scrollTop
     : (typeof window.scrollY === 'number' ? window.scrollY : null);
+  // The section switch focuses its title. It lives inside the draft scope
+  // but has no form name, so restore it by its section's stable ID.
+  const section = state.presentation?.restoreSettingsHeading?.() && active?.tagName === 'H2'
+    ? active.closest('.settings-sections > :not([hidden])') : null;
   return {
-    active: describeActiveElement(active),
+    active: section?.id && section.querySelector('h2') === active
+      ? { kind: 'settings-heading', id: section.id } : describeActiveElement(active),
     openDetails,
     filterView: els.content.querySelector('#analysis-filter-panel:popover-open') ? lastRenderedView : null,
     openDropdowns: openDropdowns.map((entry) => entry.identity),
@@ -1641,13 +1628,17 @@ function findByIdentity(identity) {
  * offset; the content that restores the height (history, a chart, a detail
  * document) may land a frame later, and without the retry the position is lost.
  */
-function restoreScrollOffset(read, write, top, attempts = 2) {
+function restoreScrollOffset(read, write, top, isCurrent, attempts = 2) {
   write(top);
   if (attempts <= 0 || typeof requestAnimationFrame !== 'function') return;
   // Only a clamped write needs a retry. Re-applying an offset that already landed
   // would fight a user who starts scrolling on the next frame.
-  if (Math.abs(read() - top) <= 1) return;
-  requestAnimationFrame(() => restoreScrollOffset(read, write, top, attempts - 1));
+  const clamped = read();
+  if (Math.abs(clamped - top) <= 1) return;
+  requestAnimationFrame(() => {
+    if (isCurrent && (!isCurrent() || Math.abs(read() - clamped) > 1)) return;
+    restoreScrollOffset(read, write, top, isCurrent, attempts - 1);
+  });
 }
 
 function restoreRenderState(snapshot) {
@@ -1724,7 +1715,9 @@ function restoreRenderState(snapshot) {
   if (typeof snapshot?.mainScrollTop === 'number') {
     const mainEl = document.querySelector('.main');
     if (mainEl) {
-      restoreScrollOffset(() => mainEl.scrollTop, (top) => { mainEl.scrollTop = top; }, snapshot.mainScrollTop);
+      const page = presentation().readingScroll?.(state.prefs.view, state.prefs.usageTab, snapshot.quiet);
+      restoreScrollOffset(() => mainEl.scrollTop, (top) => { mainEl.scrollTop = top; },
+        page?.reset ? 0 : snapshot.mainScrollTop, page?.isCurrent);
     }
   }
   restoreScrollRegions(snapshot?.scrollRegions);
@@ -2434,7 +2427,8 @@ function writeContentHtml(html, renderState) {
   els.content.innerHTML = html;
   lastRenderedHtml = html;
   lastRenderedView = view;
-  restoreRenderState(renderState);
+  const next = state.presentation?.readingSnapshot?.(els.content, state.prefs, renderState);
+  restoreRenderState(next ?? renderState);
   if (typeof renderDesktopConnectionError === 'function') renderDesktopConnectionError();
 }
 
@@ -3553,54 +3547,6 @@ async function fetchAllPricing() {
     state.pricingSaving = false;
     render();
   }
-}
-
-// The range API answers both a hand-picked range and the calendar presets, so the
-// payload is folded into a period once, here.
-function customPeriodFromRangePayload(payload) {
-  const sessions = payload.sessions || {};
-  const sessionRows = Object.values(sessions);
-  const hasComponents = sessionRows.some((session) => ['outputTokens', 'cacheReadTokens', 'cacheWriteTokens']
-    .some((key) => session?.[key] !== null && session?.[key] !== undefined));
-  return {
-    totalTokens: payload.totalTokens || 0,
-    costUsd: payload.costUsd || 0,
-    clients: payload.clients || {},
-    clientCosts: payload.clientCosts || {},
-    models: payload.models || {},
-    modelCosts: payload.modelCosts || {},
-    cacheReadTokens: payload.cacheReadTokens,
-    cacheWriteTokens: payload.cacheWriteTokens,
-    outputTokens: payload.outputTokens,
-    clientCacheReads: payload.clientCacheReads || {},
-    clientCacheWrites: payload.clientCacheWrites || {},
-    clientOutputs: payload.clientOutputs || {},
-    modelCacheReads: payload.modelCacheReads || {},
-    modelCacheWrites: payload.modelCacheWrites || {},
-    modelOutputs: payload.modelOutputs || {},
-    metricAvailability: {
-      components: hasComponents || Number(payload.totalTokens || 0) === 0,
-      clientComponents: ['clientOutputs', 'clientCacheReads', 'clientCacheWrites'].some((key) => Object.prototype.hasOwnProperty.call(payload, key)),
-      modelComponents: ['modelOutputs', 'modelCacheReads', 'modelCacheWrites'].some((key) => Object.prototype.hasOwnProperty.call(payload, key)),
-      ...(payload.metricAvailability || {})
-    },
-    // /api/usage/range does not nest client->model maps, so derive them from the
-    // returned sessions. Without this the per-client model split read "No usage"
-    // for every custom range while the preset periods showed it.
-    clientModels: payload.clientModels || deriveClientModels(payload.sessions, 'models'),
-    clientModelCosts: payload.clientModelCosts || deriveClientModels(payload.sessions, 'modelCosts'),
-    clientEstimated: payload.clientEstimated || {},
-    clientCredits: payload.clientCredits || {},
-    clientMeasurements: payload.clientMeasurements || {},
-    estimated: payload.estimated === true,
-    projects: payload.projects || {},
-    sessions,
-    source: payload.source || 'usage-range',
-    timeBasis: payload.timeBasis || 'fleet-calendar',
-    range: payload.range || { from: payload.from, to: payload.to, startDate: payload.startDate, endDate: payload.endDate },
-    coverage: payload.coverage || null,
-    provenance: payload.provenance || null
-  };
 }
 
 // The range is sent as both the caller's own calendar-day labels and the

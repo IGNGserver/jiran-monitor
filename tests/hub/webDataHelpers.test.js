@@ -460,7 +460,8 @@ test('hub web app wires tool drill and trends stack', () => {
   assert.match(app, /function renderTools\(/);
   assert.match(app, /data-select-tool/);
   assert.match(app, /selectedToolId/);
-  assert.match(app, /clientModels/);
+  assert.match(app, /modelsForTool\(/);
+  assert.match(source, /clientModels/);
   assert.match(app, /trendsStack/);
   assert.match(app, /ensureHistory/);
   assert.match(app, /\/api\/history/);
@@ -666,13 +667,21 @@ test('the dashboard detects an idle stream and reports how old its data is', () 
 });
 
 test('a custom range derives the per-client model split from its sessions', () => {
-  // /api/usage/range returns flat clients/models maps, so the nested split the
-  // Usage -> Tools view renders was empty ("No usage") for every custom range
-  // while the preset periods showed it.
-  const appSource = uiSource();
-  assert.match(appSource, /function deriveClientModels\(/, 'the derivation helper should exist');
-  assert.match(appSource, /clientModels: payload\.clientModels \|\| deriveClientModels\(payload\.sessions, 'models'\)/);
-  assert.match(appSource, /clientModelCosts: payload\.clientModelCosts \|\| deriveClientModels\(payload\.sessions, 'modelCosts'\)/);
+  const { customPeriodFromRangePayload } = dataApi;
+  const sessions = {
+    one: { client: 'codex', models: { shared: 30 }, modelCosts: { shared: 2 } },
+    two: { client: 'codex', models: { shared: 50 }, modelCosts: { shared: 1 } }
+  };
+  for (const map of [undefined, {}]) {
+    const result = customPeriodFromRangePayload({ sessions, clientModels: map, clientModelCosts: map });
+    assert.equal(result.clientModels.codex.shared, 80);
+    assert.equal(result.clientModelCosts.codex.shared, 3);
+  }
+  const period = customPeriodFromRangePayload({ sessions, clientModels: { codex: { shared: 100 } },
+    clientModelCosts: { codex: { shared: null } }, metricAvailability: { components: false }, totalTokens: 100 });
+  assert.equal(period.clientModels.codex.shared, 100);
+  assert.equal(period.clientModelCosts.codex.shared, null);
+  assert.equal(period.metricAvailability.components, false);
 });
 
 test('every locale defines every shared-UI translation key', async () => {
