@@ -418,8 +418,23 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     return true;
   }
 
-  function flushReport(force = false) {
-    pendingFrame = 0;
+  function applyAttached(attached, next, split) {
+    inFlight = null;
+    rejected.clear();
+    body.removeAttribute('data-mac-pending-controls');
+    for (const slot of slots) {
+      const isAttached = Boolean(measured.get(slot)?.isConnected && attached?.includes(slot));
+      setOwner(slot, isAttached ? measured.get(slot) : null);
+      if (split && next[slot] && !isAttached) rejected.add(slot);
+      body.toggleAttribute('data-native-glass-' + slot, isAttached);
+    }
+  }
+
+  function flushReport(force = false, { sync = false } = {}) {
+    if (pendingFrame) {
+      cancelAnimationFrame(pendingFrame);
+      pendingFrame = 0;
+    }
     // Never re-attach native controls over the retiring window's transition curtain;
     // release DOM slot hiding so pixel-aligned fallbacks fade out cleanly with `.app`.
     if (document.documentElement.dataset.surfaceTransition === 'leaving') {
@@ -465,15 +480,29 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     // If AppKit falls behind, keep just the latest scroll position. A
     // clipped slot, replacement page or changed value always goes through
     // immediately, even while earlier positions await their replies.
-    positionChanged = split && force !== true && key !== lastRequest && sameControls(elements, next);
+    positionChanged = !sync && split && force !== true && key !== lastRequest && sameControls(elements, next);
     if (positionChanged) return Promise.resolve();
     measured = elements;
-    if (force !== true && key === lastRequest) {
+    if (force !== true && key === lastRequest && !(sync && inFlight)) {
       for (const slot of [...owners.keys()]) setOwner(slot, elements.get(slot));
       return Promise.resolve();
     }
     lastRequest = key;
     const request = ++revision;
+    // User-initiated view, tab and settings-section switches align AppKit
+    // before Chromium commits the current frame so retiring and incoming
+    // Liquid Glass controls swap on the same vsync without a 1-frame hitch.
+    if (sync === true && typeof bridge.setGlassToolbarSync === 'function') {
+      let attached;
+      try {
+        attached = bridge.setGlassToolbarSync(next) || [];
+      } catch (_) {
+        if (request === revision) lastRequest = '';
+        attached = [];
+      }
+      if (!disposed && request === revision) applyAttached(attached, next, split);
+      return Promise.resolve();
+    }
     inFlight = split ? { layout: next, width: innerWidth, height: innerHeight } : null;
     // Usage recreates its DOM tabs on each selection but keeps the same
     // AppKit segment group. Route the next click immediately to the live
@@ -507,14 +536,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
         lastRequest = null;
         return commitBeforePaint();
       }
-      rejected.clear();
-      body.removeAttribute('data-mac-pending-controls');
-      for (const slot of slots) {
-        const isAttached = Boolean(measured.get(slot)?.isConnected && attached?.includes(slot));
-        setOwner(slot, isAttached ? measured.get(slot) : null);
-        if (split && next[slot] && !isAttached) rejected.add(slot);
-        body.toggleAttribute('data-native-glass-' + slot, isAttached);
-      }
+      applyAttached(attached, next, split);
       if (positionChanged) return commitBeforePaint();
     });
   }
@@ -524,7 +546,6 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
   function scheduleReport(force = false) {
     if (disposed) return Promise.resolve();
     if (force === true) {
-      if (pendingFrame) cancelAnimationFrame(pendingFrame);
       return flushReport(true);
     }
     if (!pendingFrame) {
@@ -532,6 +553,34 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     }
     return Promise.resolve();
   }
+
+  function hasStructuralSlotChange() {
+    for (const [slot, owner] of owners) {
+      if (!owner.isConnected || owner.closest('[hidden], .hidden')) return true;
+      if (slot === 'device' && !deviceSlotVisible()) return true;
+    }
+    const hasNewCandidate = (slot, el) => Boolean(el && !owners.has(slot) && !el.closest('[hidden], .hidden'));
+    for (const slot of Object.keys(popups)) {
+      if (hasNewCandidate(slot, popup(slot))) return true;
+    }
+    for (const slot of Object.keys(switches)) {
+      if (hasNewCandidate(slot, toggle(slot))) return true;
+    }
+    for (const slot of Object.keys(choices)) {
+      if (slot === 'periods') continue;
+      if (hasNewCandidate(slot, groupFor(slot))) return true;
+    }
+    if (hasNewCandidate('usage', usageBar()?.querySelector('.page-tabs'))) return true;
+    if (hasNewCandidate('filter', filterButton())) return true;
+    if (hasNewCandidate('comparebar', content.querySelector('.model-compare-bar'))) return true;
+    return false;
+  }
+
+  scheduleReport.syncImmediate = ({ quiet = false, contentChanged = true } = {}) => {
+    if (disposed || scrolling) return;
+    if (quiet && (!contentChanged || !hasStructuralSlotChange())) return;
+    void flushReport(false, { sync: true });
+  };
 
   // The AppKit views and the document have different compositors. Commit
   // user navigation once the shared render has restored scroll and focus,
@@ -542,17 +591,16 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
       commit = Promise.resolve().then(() => {
         commit = null;
         if (disposed || !splitLayout()) return;
-        if (pendingFrame) cancelAnimationFrame(pendingFrame);
         flushReport(false);
       });
     }
     return commit;
   }
   content.addEventListener('workspace-rendered', ({ detail }) => {
-    if (splitLayout() && !detail.quiet) commitBeforePaint();
+    if (splitLayout() && !detail.quiet && !bridge.setGlassToolbarSync) commitBeforePaint();
   });
   content.addEventListener('settings-section-change', () => {
-    if (splitLayout()) commitBeforePaint();
+    if (splitLayout() && !bridge.setGlassToolbarSync) commitBeforePaint();
   });
 
   // A tab click saves the cleared detail and the new route separately.

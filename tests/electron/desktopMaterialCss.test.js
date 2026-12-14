@@ -81,6 +81,11 @@ test('macOS Liquid Glass (macOS 26/27) owns its shell, controls, and native slot
   assert.match(liquid, /& \.sidebar \.nav-btn \.nav-ico \.ui-icon\s*\{[^}]*width:\s*18px;[^}]*height:\s*18px;/);
   assert.match(liquid, /& \.sidebar \.nav-btn\.active::before\s*\{\s*box-shadow:\s*none;\s*\}/);
   assert.match(liquid, /&\[data-window-inactive\]\s*\{[^}]*--mac-sidebar-selected:/);
+  assert.match(liquid, /--mac-secondary-selected:/);
+  assert.match(liquid, /& \.settings-section-nav\s*\{[^}]*border-radius:\s*var\(--mac-card\);[^}]*background:\s*var\(--bg-elevated\);/);
+  assert.match(liquid, /& \.settings-section-link \.settings-section-ico \.ui-icon\s*\{[^}]*width:\s*16px;[^}]*height:\s*16px;/);
+  assert.match(liquid, /& \.settings-section-link\[aria-current\]\s*\{[^}]*background:\s*var\(--mac-secondary-selected\);/);
+  assert.doesNotMatch(mac, /\.settings-section-link\[aria-current\]\s*\{[^}]*background:\s*var\(--accent-soft\)/, 'macOS secondary menu must use neutral secondary selection, not pale accent tint');
   assert.match(liquid, /& \.sidebar \.nav\[data-scrolled-top\]/);
   assert.match(liquid, /& \.sidebar \.nav\[data-scrolled-bottom\]/);
   assert.match(liquid, /& fluent-dropdown\s*\{[^}]*border-radius:\s*var\(--mac-dropdown-radius\)/);
@@ -148,6 +153,8 @@ test('macOS toolbar mounts all Liquid Glass slots with scroll handoff and animat
   assert.match(toolbar, /data-single-device/);
   assert.match(toolbar, /function scheduleReport\(/);
   assert.match(toolbar, /requestAnimationFrame\(\(\) => flushReport\(false\)\)/);
+  assert.match(toolbar, /setGlassToolbarSync/);
+  assert.match(toolbar, /scheduleReport\.syncImmediate/);
   assert.match(toolbar, /addEventListener\('scrollend'/);
   assert.match(toolbar, /export function installMacSidebarFooter\(/);
   assert.doesNotMatch(toolbar, /:focus-visible\)/, 'keyboard focus must not tear down native floating chrome');
@@ -161,7 +168,10 @@ test('macOS toolbar mounts all Liquid Glass slots with scroll handoff and animat
   assert.doesNotMatch(motion, /translateY|translate3d|scale\(/, 'macOS settings switches must not animate vertically');
   assert.doesNotMatch(fluent, /windowSurface|dataset\?\.design/, 'shared Fluent view enter animation must stay disabled on macOS');
   assert.match(boot, /urlParams\.get\('macosGen'\)/);
-  assert.equal(require('../../src/electron/renderer/themes/macos-liquid-glass/index').presentation.enterView, false);
+  const glassEntry = require('../../src/electron/renderer/themes/macos-liquid-glass/index');
+  assert.equal(glassEntry.presentation.enterView, false);
+  assert.equal(typeof glassEntry.presentation.afterRender, 'function');
+  assert.equal(typeof glassEntry.presentation.decorateSettingsNav, 'function');
   assert.match(readLayer('themes/macos-liquid-glass/sidebar.js'), /window\.addEventListener\('focus',\s*\(\) => reportLayout\(true\)\)/);
 });
 

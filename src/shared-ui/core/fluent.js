@@ -233,10 +233,12 @@ function settingsNavigation(root) {
     section.querySelector('h2')?.focus({ preventScroll: true });
   };
   sections.forEach((section, index) => {
-    section.id = `settings-section-${section.dataset.settingsSection || section.dataset.desktopGroup || index}`;
+    const sectionKey = section.dataset.settingsSection || section.dataset.desktopGroup || String(index);
+    section.id = `settings-section-${sectionKey}`;
     const link = document.createElement('a');
     link.href = `#${section.id}`;
     link.id = `nav-${section.id}`;
+    link.dataset.settingsNav = sectionKey;
     link.textContent = section.querySelector('h2')?.textContent || '';
     link.className = 'settings-section-link';
     link.addEventListener('click', (event) => {
@@ -250,6 +252,7 @@ function settingsNavigation(root) {
         bubbles: true,
         detail: { section: section.dataset.settingsSection || section.dataset.desktopGroup || '' }
       }));
+      if (changed) presentation().afterRender?.({ view: 'settings', quiet: false, section: sectionKey, contentChanged: true });
     });
     nav.append(link);
     // Retain the desktop settings boundary and per-section draft key after reparenting.
@@ -271,6 +274,7 @@ function settingsNavigation(root) {
     || sections[0];
   sections.forEach((section) => { section.hidden = section !== preferred; });
   nav.querySelector(`[href="#${preferred?.id}"]`)?.setAttribute('aria-current', 'location');
+  presentation().decorateSettingsNav?.(nav, sections);
 }
 
 export function finishFluentRender(root, view, quiet = false) {

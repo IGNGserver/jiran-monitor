@@ -10,6 +10,7 @@ const {
   applyMacosGlass,
   refreshMacosGlass,
   macosGlassBackdropMode,
+  syncMacosToolbar,
   clearMacosGlass,
   syncMacosMinimizeBacking,
   restoreMacosMinimizeBacking,
@@ -457,9 +458,10 @@ test('date anchors account for zoom and content coordinates and reject malformed
 test('split toolbar drops departing controls and their actions before mounting the next page', () => {
   const harness = createMockObjcHarness({ enableMinimizeBridge: true });
   const api = createMacosGlassApi(harness.koffi);
-  const { NATIVE_VIEW, SEGMENTS, SWITCH } = harness.constants;
+  const { SEGMENTS, SWITCH } = harness.constants;
+  const win = harness.makeWindow();
   const actions = [];
-  const sync = layouts => api.syncToolbar(NATIVE_VIEW, layouts, 1, slot => actions.push(slot), null, true);
+  const sync = layouts => syncMacosToolbar(win, layouts, slot => actions.push(slot), null, { api, split: true, nativeZoom: 1 });
   const columns = { x: 320, y: 120, width: 150, height: 38, label: 'Columns', selected: 'compact',
     items: ['compact', 'full'].map(value => ({ value, title: value })) };
   const toggle = { x: 250, y: 124, width: 54, height: 24, label: 'Compare', checked: true };
@@ -470,7 +472,8 @@ test('split toolbar drops departing controls and their actions before mounting t
   const calls = harness.calls.slice(before);
   const mount = calls.findIndex(([name]) => name === 'addSubview:positioned:relativeTo:');
   for (const view of [SEGMENTS, SWITCH]) {
-    const detach = calls.findIndex(([name, target]) => name === 'removeFromSuperview' && target === view);
+    const detach = calls.findIndex(([name, target, hidden]) => target === view
+      && (view === SEGMENTS ? name === 'removeFromSuperview' : name === 'setHidden:' && hidden));
     assert.ok(detach >= 0 && detach < mount);
   }
   harness.selectSegment(0);
@@ -1097,7 +1100,8 @@ test('split scroll moves existing glass without reconfiguring the lens or replay
   api.apply(NATIVE_VIEW, 'liquid-glass', { sidebar: SIDEBAR });
   const base = { x: 320, y: 160, width: 150, height: 38, label: 'Columns', selected: 'compact',
     interactive: true, items: ['compact', 'full'].map(value => ({ value, title: value })) };
-  const sync = patch => api.syncToolbar(NATIVE_VIEW, { columns: { ...base, ...patch } }, 1, () => {}, null, true);
+  const win = harness.makeWindow();
+  const sync = patch => syncMacosToolbar(win, { columns: { ...base, ...patch } }, () => {}, null, { api, split: true, nativeZoom: 1 });
   assert.deepEqual(sync({}), ['columns']);
   const start = harness.calls.length;
   for (let i = 1; i <= 60; i++) sync({ y: 160 + i });
@@ -1155,4 +1159,59 @@ test('refreshMacosGlass resets appearance and lays out mounted toolbar controls 
     assert.ok(calls27.some(([m, r]) => m === 'layoutSubtreeIfNeeded' && r === recv));
     assert.ok(calls27.some(([m, r, val]) => m === 'setNeedsDisplay:' && r === recv && val === true));
   }
+});
+
+test('syncMacosToolbar wraps cross-page switches in one CATransaction and reuses pooled controls until full clear', () => {
+  const harness = createMockObjcHarness({ enableMinimizeBridge: true, nativeTabRole: false });
+  const api = createMacosGlassApi(harness.koffi);
+  const win = harness.makeWindow();
+  win.webContents = { getZoomFactor: () => 1 };
+  const { SEGMENTS, POPUP_BUTTON } = harness.constants;
+  const selections = [];
+  const onSelect = (slot, value) => selections.push([slot, value]);
+  const refresh = { x: 1060, y: 10, width: 32, height: 32, label: 'Refresh', disabled: false, interactive: true };
+  const periods = {
+    x: 520, y: 10, width: 280, height: 32, label: 'Period', selected: 'today', interactive: true,
+    items: [{ value: 'today', title: 'Day' }, { value: 'month', title: 'Month' }]
+  };
+  const theme = {
+    x: 420, y: 180, width: 180, height: 28, label: 'Theme', selected: 'system',
+    items: [{ value: 'system', title: 'System' }, { value: 'dark', title: 'Dark' }]
+  };
+
+  assert.deepEqual(syncMacosToolbar(win, { refresh, periods }, onSelect, () => {}, { api }), ['periods', 'refresh']);
+  const beforeSwitch = harness.calls.length;
+  assert.deepEqual(syncMacosToolbar(win, { refresh, theme }, onSelect, () => {}, { api }), ['theme', 'refresh']);
+  const switchCalls = harness.calls.slice(beforeSwitch);
+
+  // Batch is wrapped in one action-free CATransaction and hides retiring slots before attaching incoming ones.
+  const beginIdx = switchCalls.findIndex(([m]) => m === 'begin');
+  const disableIdx = switchCalls.findIndex(([m, , val]) => m === 'setDisableActions:' && val === true);
+  const hidePeriodsIdx = switchCalls.findIndex(([m, recv, val]) => m === 'setHidden:' && recv === SEGMENTS && val === true);
+  const addThemeIdx = switchCalls.findIndex(([m, , view]) => m === 'addSubview:positioned:relativeTo:' && view === POPUP_BUTTON);
+  const commitIdx = switchCalls.findIndex(([m]) => m === 'commit');
+  const flushIdx = switchCalls.findIndex(([m]) => m === 'flush');
+  assert.ok(beginIdx >= 0 && disableIdx > beginIdx && hidePeriodsIdx > disableIdx);
+  assert.ok(addThemeIdx > hidePeriodsIdx && commitIdx > addThemeIdx && flushIdx > commitIdx);
+  assert.equal(harness.calls.filter(([m, recv]) => m === 'release' && recv === SEGMENTS).length, 0);
+
+  // Hidden/pooled controls ignore stale action callbacks while off-page.
+  harness.selectSegment(0);
+  assert.deepEqual(selections, []);
+
+  // Returning to the original page reuses the warm SEGMENTS instance and updates selection before unhiding.
+  const beforeReturn = harness.calls.length;
+  assert.deepEqual(syncMacosToolbar(win, { refresh, periods: { ...periods, selected: 'month' } }, onSelect, () => {}, { api }), ['periods', 'refresh']);
+  const returnCalls = harness.calls.slice(beforeReturn);
+  assert.equal(harness.calls.filter(([m, recv]) => m === 'init' && recv === SEGMENTS).length, 1);
+  const setSelIdx = returnCalls.findIndex(([m, recv, val]) => m === 'setSelectedSegment:' && recv === SEGMENTS && val === 1);
+  const unhidePeriodsIdx = returnCalls.findIndex(([m, recv, val]) => m === 'setHidden:' && recv === SEGMENTS && val === false);
+  assert.ok(setSelIdx >= 0 && unhidePeriodsIdx > setSelIdx, 'selection state updates while hidden before reveal');
+  harness.selectSegment(0);
+  assert.deepEqual(selections, [['periods', 'today']]);
+
+  // Empty layout (modals / theme veil / surface transitions) releases all pooled controls.
+  assert.deepEqual(syncMacosToolbar(win, {}, onSelect, () => {}, { api }), []);
+  assert.equal(harness.calls.filter(([m, recv]) => m === 'release' && recv === SEGMENTS).length, 1);
+  assert.equal(harness.calls.filter(([m, recv]) => m === 'release' && recv === POPUP_BUTTON).length, 1);
 });

@@ -96,6 +96,7 @@ contextBridge.exposeInMainWorld('tokenMonitor', {
   updateSettings: (patch) => ipcRenderer.invoke('settings:update', patch),
   setLiquidGlassSidebar: (bounds, refreshEnabled) => ipcRenderer.invoke('window:liquidGlassSidebar', bounds, refreshEnabled),
   setGlassToolbar: layouts => ipcRenderer.invoke('window:glassToolbar', layouts),
+  setGlassToolbarSync: layouts => ipcRenderer.sendSync('window:glassToolbarSync', layouts),
   showFilter: request => ipcRenderer.invoke('window:filter', request),
   onFilterSelection: callback => subscribeWindowEvent('window:filterSelection', callback),
   showRange: request => ipcRenderer.invoke('window:range', request),

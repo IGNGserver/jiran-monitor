@@ -38,6 +38,8 @@ body[data-window-surface="liquid-glass"] {
   --mac-selection: light-dark(#ffffff, #545458);
   --mac-sidebar-selected: var(--mac-system-accent);
   --mac-sidebar-hover: light-dark(rgb(0 0 0 / 0.045), rgb(255 255 255 / 0.07));
+  --mac-secondary-selected: light-dark(rgb(0 0 0 / 0.07), rgb(255 255 255 / 0.13));
+  --mac-secondary-hover: light-dark(rgb(0 0 0 / 0.04), rgb(255 255 255 / 0.06));
   --mac-navigation-tint: var(--mac-system-accent);
   --mac-lift: 0 1px 3px rgb(0 0 0 / 0.09), 0 0 0 0.5px light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.08));
 
@@ -144,6 +146,7 @@ body[data-window-surface="liquid-glass"] {
   &[data-window-inactive] {
     --mac-navigation-tint: var(--muted);
     --mac-sidebar-selected: light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.085));
+    --mac-secondary-selected: light-dark(rgb(0 0 0 / 0.045), rgb(255 255 255 / 0.08));
   }
   &[data-window-inactive] .sidebar .nav-btn.active::before {
     box-shadow: none;
@@ -193,12 +196,98 @@ body[data-window-surface="liquid-glass"] {
   & .range-status { min-height: 136px; }
   & .usage-tabpanel > .range-status { min-height: 260px; }
 
+  /* macOS 26 secondary menu (Settings sub-navigation): concentric rounded
+     grouped card matching adjacent reading panels, neutral secondary
+     selection (stepping down from the primary Liquid Glass sidebar's accent
+     pill), and 16px system-accent wireframe icons. */
+  & .settings-section-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px;
+    border: 1px solid var(--mac-separator);
+    border-radius: var(--mac-card);
+    background: var(--bg-elevated);
+    box-shadow: 0 1px 3px light-dark(rgb(0 0 0 / 0.04), rgb(0 0 0 / 0.18));
+  }
+  & .settings-section-link {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    padding: 0 10px;
+    border-radius: 8px;
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 400;
+    color: light-dark(rgb(0 0 0 / 0.85), rgb(255 255 255 / 0.88));
+    background: transparent;
+    box-shadow: none;
+    transition: none;
+  }
+  & .settings-section-link .settings-section-ico {
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 16px;
+    width: 16px;
+    height: 16px;
+    color: var(--mac-navigation-tint);
+    transition: none;
+  }
+  & .settings-section-link .settings-section-ico .ui-icon {
+    width: 16px;
+    height: 16px;
+    stroke-width: 1.75;
+  }
+  & .settings-section-link .settings-section-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  & .settings-section-link:hover:not([aria-current]) {
+    background: var(--mac-secondary-hover);
+  }
+  & .settings-section-link[aria-current] {
+    color: var(--text);
+    background: var(--mac-secondary-selected);
+    border-radius: 8px;
+    font-weight: 500;
+    box-shadow: none;
+  }
+
   /* Deeper, softer reading-card elevation matching macOS 26/27 rounded geometry. */
   & :is(.hero, .usage-metric-strip, .trends-toolbar, .panel, .stat-card, .row-card) {
     box-shadow: 0 1px 3px light-dark(rgb(0 0 0 / 0.04), rgb(0 0 0 / 0.18));
   }
   & :is(.hero, .usage-metric-strip) {
     box-shadow: none;
+  }
+}
+
+@media (resolution >= 2dppx) {
+  body[data-window-surface="liquid-glass"] .settings-section-nav {
+    border-width: 0.5px;
+  }
+}
+
+@media (width > 860px) {
+  body[data-window-surface="liquid-glass"] .settings-layout {
+    grid-template-columns: clamp(176px, 16vw, 208px) minmax(0, 940px);
+    gap: var(--mac-gap);
+  }
+}
+
+@media (width <= 860px) {
+  body[data-window-surface="liquid-glass"] .settings-section-nav {
+    flex-direction: row;
+    overflow-x: auto;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 12px;
+  }
+  body[data-window-surface="liquid-glass"] .settings-section-link {
+    flex: none;
   }
 }
 
@@ -1064,6 +1153,10 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
       box-shadow: none;
     }
     & .sidebar .nav-btn.active {
+      box-shadow: none;
+    }
+    & .settings-section-nav {
+      border-color: var(--line);
       box-shadow: none;
     }
   }

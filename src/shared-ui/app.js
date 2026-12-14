@@ -2511,6 +2511,7 @@ function writeContentHtml(html, renderState) {
   if (html === lastRenderedHtml && view === lastRenderedView) {
     if (typeof syncDesktopSettingsControls === 'function') syncDesktopSettingsControls();
     if (typeof renderDesktopConnectionError === 'function') renderDesktopConnectionError();
+    state.presentation?.afterRender?.({ view, quiet: Boolean(renderState.quiet), tab: state.prefs.usageTab, contentChanged: false });
     return;
   }
   const commit = state.presentation?.commitContent;
@@ -2521,6 +2522,7 @@ function writeContentHtml(html, renderState) {
   const next = state.presentation?.readingSnapshot?.(els.content, state.prefs, renderState);
   restoreRenderState(next ?? renderState);
   if (typeof renderDesktopConnectionError === 'function') renderDesktopConnectionError();
+  state.presentation?.afterRender?.({ view, quiet: Boolean(renderState.quiet), tab: state.prefs.usageTab, contentChanged: true });
 }
 
 async function ensureHistory({ force = false, deviceId = state.prefs.deviceFilter || '' } = {}) {
