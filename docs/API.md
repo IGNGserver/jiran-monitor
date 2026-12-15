@@ -700,6 +700,8 @@ Preferred query parameters (local calendar days, same family as day/month tabs a
 - `startDate` / `endDate` — inclusive `YYYY-MM-DD` bounds (aliases: `since` / `until`)
 - `startHour` / `endHour` — optional `0–23` (defaults `0` / `23`). Hours are accepted for UI labels and future precision, but **totals are day-rounded**: the hub sums whole local days in `[startDate, endDate]`.
 
+Daily responses also report `coverage.dailyFrom`, `dailyTo` and `head` (`not-needed`, `ledger` or `missing`). A missing prefix means the total may be incomplete. The ledger prefix stops before the first daily bucket in the reporting time zone.
+
 Callers should send **both** the day keys and the instants they name. The hub aggregates `history_daily` on the caller's `startDate`/`endDate` labels — which is what makes the window correct when the browser and the hub host sit in different timezones — and filters the `usage_events` ledger / head fill on the caller's absolute `from`/`to`. When only `from`/`to` are provided (legacy callers, e.g. a cached client bundle), the hub maps them to inclusive calendar day keys in a valid IANA `tz` when one is supplied, else in the Hub's calendar (`fleetTimeZone` when configured, otherwise the hub host's zone). `to` is exclusive, so the last included day is the calendar day of `to - 1ms`. The host-clock fallback is correct for same-zone callers.
 
 Response:

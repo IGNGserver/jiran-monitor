@@ -170,6 +170,19 @@ function firstKeyChangeMs(currentKey, fromMs, keyOf, boundMs) {
   return hi;
 }
 
+// Find the first instant with this calendar label, even across a DST change.
+function dayBoundaryMs(key, zone = '') {
+  const utc = Date.parse(`${key}T00:00:00Z`);
+  let lo = utc - DAY_MS;
+  let hi = utc + DAY_MS;
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (dayKeyOf(new Date(mid), zone) < key) lo = mid;
+    else hi = mid;
+  }
+  return hi;
+}
+
 function nextDayStartMs(dayKey, fromMs, zone) {
   return firstKeyChangeMs(dayKey, fromMs, (ms) => dayKeyOf(new Date(ms), zone), MAX_DAY_SPAN_MS);
 }
@@ -299,6 +312,7 @@ module.exports = {
   DATE_KEY_RE,
   clearFleetTimeZoneState,
   computePeriodWindows,
+  dayBoundaryMs,
   dayKeyAddDays,
   dayKeyOf,
   envFleetTimeZone,

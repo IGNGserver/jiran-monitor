@@ -10,7 +10,7 @@ import { appState, tr, viewHelper } from '../../../../shared-ui/core/viewContext
 import { quotaSummary } from '../../../../shared-ui/core/overviewModel.js';
 import { homeDeviceRows, overviewAlert } from '../../../../shared-ui/views/home.js';
 import { optionsFor } from '../../../../shared-ui/views/analysis.js';
-import { historySource } from '../../../../shared-ui/views/trends.js';
+import { historySource, rangeScopeNotice } from '../../../../shared-ui/views/trends.js';
 import { groupLimitCards, limitStatusRank, formatLimitHint, formatLimitNextRetry, localizeWindowLabel } from '../../../../shared-ui/views/limits.js';
 import { usage, devices, quantity, money } from './records.js';
 import { settings } from './settings.js';
@@ -196,7 +196,7 @@ function overview(state, page, stats, period, bind) {
         return { ...quota(card, locale), note, meters: [], percent: card.lowestRemaining };
       }) },
     { title: tr('home.tools'), key: jump('tool'), rows: toolRows(period).slice(0, 5).map(quantity) },
-    { title: tr('home.devices'), key: jump('devices'), rows: homeDeviceRows(stats).map(row => ({ ...quantity(row), note: row.platformDisplay })) },
+    { title: tr('home.devices') + (state.customPeriod ? ' · ' + tr('period.today') : ''), key: jump('devices'), rows: homeDeviceRows(stats).map(row => ({ ...quantity(row), note: row.platformDisplay })) },
     { title: tr('home.models'), key: jump('model'), rows: modelRows(period).slice(0, 5).map(quantity) },
     { title: tr('home.heatmap'), heat: true, points: series(daily.slice(-90), metric), empty: tr('empty.history'),
       fields: [{ key: bind('setChoice', ['heatmapMetric']), selected: metric, title: tr('home.heatmapMetric'),
@@ -246,6 +246,13 @@ export function makePage(model, chrome, bind) {
     } : null,
     cards: [], empty: tr('empty.usage'), save: tr('actions.save'), back: tr('actions.close')
   };
+  if (scoped && period.unresolved) {
+    if (state.presetRangeFailedKey) {
+      page.notice = tr('range.failed');
+      page.buttons = [{ title: tr('actions.retry'), key: bind('selectPeriod', [prefs.period]) }];
+    } else page.loading = tr('loading');
+    return page;
+  }
   if (model.detailStatus) {
     if (model.detailStatus === 'loading') page.loading = tr('loading');
     else {
@@ -254,7 +261,7 @@ export function makePage(model, chrome, bind) {
     }
     return page;
   }
-  if (state.customPeriod && scoped) page.notice = tr('usage.customRangeGlobal');
+
   if (['usage', 'trends', 'overview'].includes(view)) filters(state, page, activePeriod({ applyAnalysis: false }), bind);
   if (view === 'overview') overview(state, page, stats, period, bind);
   if (view === 'usage') usage(state, page, stats, period, bind);
@@ -264,6 +271,7 @@ export function makePage(model, chrome, bind) {
   if (view === 'settings') settings(state, page, bind);
   if (period.analysisProvenance === 'partial-joint') page.notice = tr('analysis.noJointData');
   if (period.analysisProvenance === 'session-derived') page.notice = tr('analysis.sessionDerived');
+  if (state.customPeriod && scoped) page.notice = [rangeScopeNotice(state), page.notice].filter(Boolean).join(' ');
   if (state.error && !state.stats) page.notice = tr('error.generic');
   return page;
 }

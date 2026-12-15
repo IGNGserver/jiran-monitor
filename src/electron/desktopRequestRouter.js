@@ -25,32 +25,30 @@ function splitPath(path) {
   return { path: clean || '/', query };
 }
 
-/**
- * The shared UI asks for a custom range as ISO `from`/`to` instants, matching
- * the Hub's `?from=&to=` route. The main process normalizes date+hour parts
- * instead, so convert rather than duplicating the range logic here.
- */
+// Preserve reporting-calendar labels independently of absolute event bounds.
+// Legacy instant-only callers use the desktop calendar and an exclusive end.
 function rangeQueryToParts(query) {
   const from = query.get('from');
   const to = query.get('to');
-  if (!from && !to) return {};
-  const parts = (value) => {
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return null;
-    const pad = (n) => String(n).padStart(2, '0');
-    return {
-      date: `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
-      hour: date.getHours()
-    };
-  };
-  const start = from ? parts(from) : null;
-  const end = to ? parts(to) : null;
-  if (from && !start) return null;
-  if (to && !end) return null;
-  return {
-    ...(start ? { startDate: start.date, startHour: start.hour } : {}),
-    ...(end ? { endDate: end.date, endHour: end.hour } : {})
-  };
+  const result = {};
+  if (from || to) {
+    const first = new Date(from || '');
+    const end = new Date(to || '');
+    if (!(first < end)) return null;
+    const last = new Date(end.getTime() - 1);
+    const pad = n => String(n).padStart(2, '0');
+    const key = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    Object.assign(result, { from: first.toISOString(), to: end.toISOString(),
+      startDate: key(first), startHour: first.getHours(), endDate: key(last), endHour: last.getHours() });
+  }
+  if (query.has('startDate') || query.has('endDate')) {
+    if (!query.get('startDate') || !query.get('endDate')) return null;
+    result.startDate = query.get('startDate');
+    result.endDate = query.get('endDate');
+    result.startHour = Number(query.get('startHour') ?? 0);
+    result.endHour = Number(query.get('endHour') ?? 23);
+  }
+  return result;
 }
 
 /**

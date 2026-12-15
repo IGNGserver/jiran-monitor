@@ -2052,6 +2052,7 @@ const PAGE_MESSAGES = {
     'usage.details': 'Details',
     'usage.scope': 'Current scope',
     'usage.allDevices': 'All devices',
+    'range.localFallback': 'Hub unavailable. Showing this device only.',
     'usage.customRangeGlobal': 'This range is aggregated Hub-wide; the device filter does not apply to it.',
     'limits.health': 'Quota health',
     'limits.healthy': 'Healthy',
@@ -2236,7 +2237,7 @@ const PAGE_MESSAGES = {
     'devices.lastSeen': 'Last seen',
     'devices.dataWindow': 'Data window',
     'devices.scope': 'Device scope',
-    'devices.customRangeNotice': 'Custom ranges are Hub-wide. Device details below use the selected standard period.'
+    'devices.customRangeNotice': 'Device details below show today’s usage.'
   },
   'zh-CN': {
     'nav.primary': '主导航',
@@ -2281,6 +2282,7 @@ const PAGE_MESSAGES = {
     'usage.details': '详情',
     'usage.scope': '当前范围',
     'usage.allDevices': '全部设备',
+    'range.localFallback': 'Hub 暂不可用，仅显示本机用量。',
     'usage.customRangeGlobal': '该范围是 Hub 全局汇总，设备筛选不会作用于这个范围。',
     'limits.health': '额度健康',
     'limits.healthy': '正常',
@@ -2465,7 +2467,7 @@ const PAGE_MESSAGES = {
     'devices.lastSeen': '最近上报',
     'devices.dataWindow': '数据窗口',
     'devices.scope': '设备范围',
-    'devices.customRangeNotice': '自定义范围是 Hub 全局数据，下面的设备详情使用选定的标准周期。'
+    'devices.customRangeNotice': '下方设备详情显示今日用量。'
   },
   'zh-TW': {
     'nav.primary': '主要導覽',
@@ -2510,6 +2512,7 @@ const PAGE_MESSAGES = {
     'usage.details': '詳情',
     'usage.scope': '目前範圍',
     'usage.allDevices': '所有裝置',
+    'range.localFallback': 'Hub 暫時無法使用，僅顯示本機用量。',
     'usage.customRangeGlobal': '該範圍是 Hub 全域彙總，裝置篩選不會套用到此範圍。',
     'limits.health': '額度健康',
     'limits.healthy': '正常',
@@ -2694,7 +2697,7 @@ const PAGE_MESSAGES = {
     'devices.lastSeen': '最近上報',
     'devices.dataWindow': '資料窗口',
     'devices.scope': '裝置範圍',
-    'devices.customRangeNotice': '自訂範圍是 Hub 全域資料，以下裝置詳情使用選定的標準週期。'
+    'devices.customRangeNotice': '下方裝置詳情顯示今日用量。'
   },
   ja: {
     'nav.primary': 'メイン ナビゲーション',
@@ -2739,6 +2742,7 @@ const PAGE_MESSAGES = {
     'usage.details': '詳細',
     'usage.scope': '現在の範囲',
     'usage.allDevices': 'すべてのデバイス',
+    'range.localFallback': 'Hub に接続できないため、このデバイスの使用量のみ表示しています。',
     'usage.customRangeGlobal': 'この範囲は Hub 全体の集計です。デバイスフィルターは適用されません。',
     'limits.health': '上限の状態',
     'limits.healthy': '正常',
@@ -2923,7 +2927,7 @@ const PAGE_MESSAGES = {
     'devices.lastSeen': '最終確認',
     'devices.dataWindow': 'データ期間',
     'devices.scope': 'デバイス範囲',
-    'devices.customRangeNotice': 'カスタム範囲は Hub 全体です。以下のデバイス詳細には選択した標準期間を表示します。'
+    'devices.customRangeNotice': '以下のデバイス詳細は今日の使用量です。'
   },
   ko: {
     'nav.primary': '기본 탐색',
@@ -2968,6 +2972,7 @@ const PAGE_MESSAGES = {
     'usage.details': '세부 정보',
     'usage.scope': '현재 범위',
     'usage.allDevices': '모든 기기',
+    'range.localFallback': 'Hub에 연결할 수 없어 이 기기의 사용량만 표시합니다.',
     'usage.customRangeGlobal': '이 범위는 Hub 전체 집계이며 기기 필터가 적용되지 않습니다.',
     'limits.health': '한도 상태',
     'limits.healthy': '정상',
@@ -3152,7 +3157,7 @@ const PAGE_MESSAGES = {
     'devices.lastSeen': '최근 확인',
     'devices.dataWindow': '데이터 기간',
     'devices.scope': '기기 범위',
-    'devices.customRangeNotice': '사용자 지정 범위는 Hub 전체입니다. 아래 기기 상세에는 선택한 표준 기간을 표시합니다.'
+    'devices.customRangeNotice': '아래 기기 세부 정보는 오늘의 사용량입니다.'
   }
 };
 

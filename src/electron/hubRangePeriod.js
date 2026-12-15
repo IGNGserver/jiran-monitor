@@ -10,6 +10,7 @@ async function hubRangePeriod(body, range, readHistory, signal) {
     totalTokens: Math.round(Number(body.totalTokens) || 0),
     costUsd: Number(body.costUsd) || 0,
     source: body.source,
+    coverage: body.coverage || (body.truncated ? { head: body.headSource ? 'ledger' : 'missing' } : null),
     range,
     projects: {},
     sessions: {}

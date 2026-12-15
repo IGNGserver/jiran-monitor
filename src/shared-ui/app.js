@@ -3718,14 +3718,14 @@ async function applyCustomRange() {
       // a raw `from`/`to` pair before the labels existed.
       endDate: localDayKey(new Date(to.getTime() - 1)),
       startHour: from.getHours(),
-      endHour: to.getHours()
+      endHour: new Date(to.getTime() - 1).getHours()
     });
     if (attempt !== rangeSubmission || fromValue !== els.rangeFrom.value || toValue !== els.rangeTo.value) return;
     cancelPresetRange();
     state.customRange = {
       kind: 'custom', from: from.toISOString(), to: to.toISOString(),
       startDate: localDayKey(from), endDate: localDayKey(new Date(to.getTime() - 1)),
-      startHour: from.getHours(), endHour: to.getHours()
+      startHour: from.getHours(), endHour: new Date(to.getTime() - 1).getHours()
     };
     state.customPeriod = customPeriodFromRangePayload(payload);
     openRange(false);
@@ -3780,7 +3780,8 @@ function pendingPresetRangeWindow() {
     || (state.presetController && !state.presetRangeRequestKey)) return null;
   const rangeWindow = presetRangeWindow(state.prefs.period, new Date(), fleetTimeZone());
   if (!rangeWindow) return null;
-  if (presetRangeWindowMatches(rangeWindow, state.customRange)) return null;
+  if (presetRangeWindowMatches(rangeWindow, state.customRange)
+    && (state.customPeriod?.source !== 'local_fallback_after_hub_error' || Date.now() < state.presetRangeRetryAfter)) return null;
   const key = presetRangeKey(rangeWindow);
   if (state.presetRangeRequest && state.presetRangeRequestKey === key) return null;
   if (key === state.presetRangeFailedKey && Date.now() < state.presetRangeRetryAfter) return null;
@@ -3809,7 +3810,7 @@ function loadPresetRange(rangeWindow, { notify = false } = {}) {
     try {
       const payload = await requestUsageRange({
         from: rangeWindow.from,
-        to: rangeWindow.to,
+        to: new Date(rangeWindow.to.getTime() + 1),
         startDate: rangeWindow.startDate,
         endDate: rangeWindow.endDate,
         startHour: 0,
@@ -3819,12 +3820,13 @@ function loadPresetRange(rangeWindow, { notify = false } = {}) {
       state.customRange = {
         kind: rangeWindow.period,
         from: rangeWindow.from.toISOString(),
-        to: rangeWindow.to.toISOString(),
+        to: new Date(rangeWindow.to.getTime() + 1).toISOString(),
         startDate: rangeWindow.startDate,
         endDate: rangeWindow.endDate
       };
       state.customPeriod = customPeriodFromRangePayload(payload);
       state.presetRangeFailedKey = '';
+      if (state.customPeriod.source === 'local_fallback_after_hub_error') state.presetRangeRetryAfter = Date.now() + PRESET_RANGE_RETRY_MS;
     } catch (error) {
       if (!current()) return;
       if (error?.status === 401) showAuth(true);

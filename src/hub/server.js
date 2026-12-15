@@ -32,7 +32,7 @@ const { createHubSessionService } = require('./sessionService');
 const { HUB_API_VERSION, hubCapabilities } = require('../shared/hubCapabilities');
 const { createFixedWindowRateLimiter } = require('../shared/hubRateLimit');
 const { validateDeviceRecordPayload } = require('../shared/wireValidation');
-const { dayKeyOf, normalizeTimeZone } = require('../shared/fleetTimeZone');
+const { dayBoundaryMs, dayKeyOf, normalizeTimeZone } = require('../shared/fleetTimeZone');
 const { loadDotEnv, parseArgs } = require('../shared/config');
 const { tryServeStatic } = require('./static');
 const { lookupModelPricing, normalizePromaPricing } = require('../shared/collector');
@@ -855,6 +855,7 @@ function createHub({
       ? query
       : {};
     const { normalizeCustomRange } = require('../shared/customRange');
+    const calendar = normalizeRangeTimeZone(params.tz) || resolvedFleetTimeZone;
     let range;
     let from;
     let to;
@@ -930,6 +931,8 @@ function createHub({
         startHour: range.startHour,
         endHour: range.endHour,
         source: 'history_daily',
+        coverage: { dailyFrom: historyAgg.coveredFrom, dailyTo: historyAgg.coveredTo,
+          head: historyAgg.truncated ? 'missing' : 'not-needed' },
         ...payload
       };
       // The daily history is a rolling window, so a request that reaches further
@@ -937,7 +940,7 @@ function createHub({
       // uncovered head from the append-only ledger and say so, instead of
       // presenting a partial total as the whole range.
       if (historyAgg.truncated && historyAgg.coveredFrom && typeof store.aggregateUsageRange === 'function') {
-        const uncoveredTo = new Date(`${historyAgg.coveredFrom}T00:00:00.000Z`);
+        const uncoveredTo = new Date(Math.min(to.getTime(), dayBoundaryMs(historyAgg.coveredFrom, calendar)));
         if (uncoveredTo.getTime() > from.getTime()) {
           try {
             const head = await store.aggregateUsageRange({ from, to: uncoveredTo });
@@ -965,6 +968,7 @@ function createHub({
               mergeRangeHead(response, head);
               response.source = 'history_daily+usage_events';
               response.headSource = 'usage_events';
+              response.coverage.head = 'ledger';
             }
           } catch (error) {
             logger.warn?.(`[hub-range] head fill failed: ${error?.message || error}`);

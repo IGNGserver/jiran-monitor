@@ -67,3 +67,41 @@ test('legacy enrichment rejects inconsistent totals and preserves the successful
     controller.signal.throwIfAborted();
   }, controller.signal), { name: 'AbortError' });
 });
+
+test('desktop rechecks a provisional device result and respects authoritative zero and revisions', async () => {
+  const fs = require('node:fs');
+  const vm = require('node:vm');
+  const file = require.resolve('../../src/electron/main.js');
+  const source = fs.readFileSync(file, 'utf8');
+  const latestHubStats = { historyRevision: 'one' };
+  let total = null;
+  let scans = 0;
+  let calls = 0;
+  const query = vm.runInNewContext('(' + source.slice(source.indexOf('async function fetchCustomRangeStats'),
+    source.indexOf('// Sleep leaves the collection timer late')).trim() + ')', {
+    require: require('node:module').createRequire(file), latestHubStats, hubRangePeriod, mode: 'sync', modeGeneration: 1,
+    settings: { hubMode: 'client', deviceId: 'demo' }, localTodayKey: () => '2026-07-21', resolveFleetTimeZone: () => 'UTC',
+    customRangeCache: new Map(), MAX_CUSTOM_RANGE_CACHE: 16, safeEffectiveHubConfig: () => ({ ok: true, url: 'https://test.invalid' }),
+    URLSearchParams, fetch, HUB_REQUEST_TIMEOUT_MS: 1000, updateSyncHealth() {}, stableSyncFailureCode: () => 'offline',
+    process, os: require('node:os'), TRACKED_CLIENTS: '', collectorRuntimeDeps: () => ({}), COLLECTOR_SCAN_TIMEOUT_MS: 1000,
+    collectCustomRangeOnce: async () => { scans++; return { period: { totalTokens: 10 } }; },
+    fetchBufferedWithTimeout: async (_, url) => {
+      calls++;
+      assert.equal(new URL(url).searchParams.get('to'), '2026-07-21T00:00:00Z');
+      if (total == null) throw new Error('offline');
+      return { ok: true, json: async () => ({ totalTokens: total, source: 'history_daily' }) };
+    }
+  });
+  const input = { ...range, from: '2026-07-20T00:00:00Z', to: '2026-07-21T00:00:00Z' };
+  assert.equal((await query(input)).period.source, 'local_fallback_after_hub_error');
+  total = 0;
+  assert.equal((await query(input)).period.totalTokens, 0);
+  total = 50;
+  assert.equal((await query(input)).period.totalTokens, 50);
+  await query(input);
+  assert.equal(calls, 3);
+  latestHubStats.historyRevision = 'two';
+  total = 70;
+  assert.equal((await query(input)).period.totalTokens, 70);
+  assert.equal(scans, 1);
+});

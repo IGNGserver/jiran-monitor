@@ -283,7 +283,7 @@ export function renderHome() {
       ${uiIcon('warning')}<span>${escapeHtml(alert.message)}</span>${uiIcon('arrowUpRight')}</fluent-button>` : ''}
     <div class="overview-workspace">
       <div class="overview-activity${hasHistory ? '' : ' is-empty'}">${panel(tr('home.activity'), sparklineBlock, hasHistory ? tr('trends.range.days', { count: daily.length }) : '')}</div>
-      <aside class="overview-health">${panel(tr('home.limits'), limitsBody, '', viewAllAction('limits'))}${panel(tr('home.devices'), period.unresolved ? rangeStatus() : devicesBody, '', viewAllAction('device'))}</aside>
+      <aside class="overview-health">${panel(tr('home.limits'), limitsBody, '', viewAllAction('limits'))}${panel(tr('home.devices') + (appState().customPeriod ? ' · ' + tr('period.today') : ''), period.unresolved ? rangeStatus() : devicesBody, '', viewAllAction('device'))}</aside>
       <div class="overview-breakdowns">${panel(tr('home.tools'), period.unresolved ? rangeStatus() : toolsBody, '', viewAllAction('tool'))}${panel(tr('home.models'), period.unresolved ? rangeStatus() : modelsBody, '', viewAllAction('model'))}</div>
     </div>
     ${heatDaily.length ? panel(tr('home.summary'), heatmapBody) : ''}

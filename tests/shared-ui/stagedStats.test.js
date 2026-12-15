@@ -171,3 +171,18 @@ test('a detail revision bump keeps the previous document of the same scope rende
   cache.clear();
   assert.equal(cache.last(next), null, 'logout drops documents with the cache');
 });
+
+test('late detail replies cannot rewind the last good revision', async () => {
+  const { createDetailCache } = await load();
+  const replies = [];
+  const cache = createDetailCache(() => new Promise(resolve => replies.push(resolve)));
+  const spec = key => ({ key, period: 'today' });
+  const older = cache.load(spec('one'));
+  const newer = cache.load(spec('two'));
+  await Promise.resolve();
+  replies[1]({ sessions: [], total: 2 });
+  await newer;
+  replies[0]({ sessions: [], total: 1 });
+  await older;
+  assert.equal(cache.last(spec('three')).total, 2);
+});

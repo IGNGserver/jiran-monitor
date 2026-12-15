@@ -310,3 +310,21 @@ test('WinUI host tracks client bounds, maximized state, and transition curtain h
   assert.equal(commands.length, 1);
   win.emit('closed');
 });
+
+test('WinUI separates pending, failed and genuinely empty calendar windows', () => {
+  const { page, state, period } = fixture();
+  period.unresolved = true;
+  period.totalTokens = 0;
+  for (const view of ['overview', 'usage', 'devices']) {
+    state.presetRangeFailedKey = '';
+    const pending = page(view, { period: 'yesterday' });
+    assert.ok(pending.loading);
+    assert.equal(pending.metrics, undefined);
+    state.presetRangeFailedKey = 'yesterday';
+    const failure = page(view);
+    assert.ok(failure.notice);
+    assert.equal(failure.buttons[0].key, JSON.stringify(['selectPeriod', 'yesterday']));
+  }
+  period.unresolved = false;
+  assert.equal(page('overview').metrics[0].value, '0');
+});

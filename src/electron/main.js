@@ -4096,17 +4096,16 @@ async function fetchCustomRangeStats(rangeInput, requestOptions = {}) {
       && range.endDate
       && range.endDate < activeTodayKey
     );
-    const cacheKey = isCompletedHistoricalWindow
-      ? `${mode}:${String(settings?.hubUrl || '')}:${String(settings?.deviceId || defaultDeviceId())}:${range.startDate}:${range.endDate}:${range.startHour}:${range.endHour}`
+    const revision = mode === 'local' ? latestStats?.historyRevision : latestHubStats?.historyRevision;
+    const cacheKey = isCompletedHistoricalWindow && (mode === 'local' || revision)
+      ? JSON.stringify([mode, modeGeneration, settings?.hubUrl, settings?.deviceId, revision,
+        range.startDate, range.endDate, rangeInput.from, rangeInput.to])
       : '';
     if (cacheKey && customRangeCache.has(cacheKey)) {
-      return {
-        ...customRangeCache.get(cacheKey),
-        updatedAt: new Date().toISOString()
-      };
+      return customRangeCache.get(cacheKey);
     }
     const rememberCompletedRange = (result) => {
-      if (cacheKey && result?.ok && !isEmptyCustomRangePeriod(result.period)) {
+      if (cacheKey && result?.ok && result.period?.coverage?.head !== 'missing' && !isEmptyCustomRangePeriod(result.period)) {
         if (!customRangeCache.has(cacheKey) && customRangeCache.size >= MAX_CUSTOM_RANGE_CACHE) {
           const oldest = customRangeCache.keys().next().value;
           if (oldest !== undefined) customRangeCache.delete(oldest);
@@ -4139,9 +4138,9 @@ async function fetchCustomRangeStats(rangeInput, requestOptions = {}) {
 
     // Hub modes prefer /api/usage/range so multi-device totals match mobile/web
     // without spawning a redundant local tokscale scan on every Yesterday/Week click.
-    // Fall back to a local tokscale scan only when Hub history is empty or unavailable.
+    // A successful Hub zero is authoritative. Never cache a local estimate as a fleet total.
     if (mode !== 'local') {
-      let hubError = null;
+      let hubError;
       try {
         const config = safeEffectiveHubConfig();
         if (!config.ok) {
@@ -4161,6 +4160,10 @@ async function fetchCustomRangeStats(rangeInput, requestOptions = {}) {
           startHour: String(range.startHour),
           endHour: String(range.endHour)
         });
+        if (rangeInput.from && rangeInput.to) {
+          params.set('from', rangeInput.from);
+          params.set('to', rangeInput.to);
+        }
         const url = `${hubUrl.replace(/\/$/, '')}/api/usage/range?${params}`;
         const response = await fetchBufferedWithTimeout(fetch, url, {
           headers: secret ? { authorization: `Bearer ${secret}` } : {},
@@ -4176,16 +4179,11 @@ async function fetchCustomRangeStats(rangeInput, requestOptions = {}) {
         updateSyncHealth('rest', { state: 'ok', lastSuccessAt: new Date().toISOString(), failureCode: null, status: null });
         const hubPeriod = await hubRangePeriod(body, rangeMeta,
           () => fetchHubHistory(hubUrl, secret, requestOptions.signal), requestOptions.signal);
-        if (!isEmptyCustomRangePeriod(hubPeriod)) {
-          return rememberCompletedRange({
-            ok: true,
-            range: rangeMeta,
-            period: hubPeriod,
-            devices: [],
-            source: body.source || 'history_daily',
-            updatedAt: new Date().toISOString()
-          });
-        }
+        if (!Number.isFinite(body.totalTokens)) throw new Error('Invalid Hub range');
+        return rememberCompletedRange({
+          ok: true, range: rangeMeta, period: hubPeriod, devices: [],
+          source: body.source || 'history_daily', updatedAt: new Date().toISOString()
+        });
       } catch (error) {
         if (requestOptions.signal?.aborted) throw requestOptions.signal.reason || error;
         hubError = error;
@@ -4197,37 +4195,18 @@ async function fetchCustomRangeStats(rangeInput, requestOptions = {}) {
         });
       }
 
-      try {
-        const local = await collectLocalCustomRange();
-        if (!isEmptyCustomRangePeriod(local.period) || !hubError) {
-          return rememberCompletedRange({
-            ...local,
-            source: local.source || (hubError ? 'local_fallback_after_hub_error' : 'local_fallback_empty_hub')
-          });
+      // Only a transport failure can use a provisional device result.
+      if (!hubError.status || hubError.status >= 500) {
+        try {
+          const local = await collectLocalCustomRange();
+          if (!isEmptyCustomRangePeriod(local.period)) {
+            return { ...local, period: { ...local.period, source: 'local_fallback_after_hub_error' } };
+          }
+        } catch (error) {
+          if (requestOptions.signal?.aborted) throw requestOptions.signal.reason || error;
         }
-      } catch (localError) {
-        if (requestOptions.signal?.aborted) throw requestOptions.signal.reason || localError;
-        if (hubError) {
-          return {
-            ok: false,
-            error: hubError?.code || 'hub-range-failed',
-            message: hubError?.message || String(hubError)
-          };
-        }
-        return {
-          ok: false,
-          error: localError?.code || 'collect-failed',
-          message: localError?.message || String(localError)
-        };
       }
-
-      if (hubError) {
-        return {
-          ok: false,
-          error: hubError?.code || 'hub-range-failed',
-          message: hubError?.message || String(hubError)
-        };
-      }
+      return { ok: false, error: hubError.code || 'hub-range-failed', message: hubError.message };
     }
 
     try {
