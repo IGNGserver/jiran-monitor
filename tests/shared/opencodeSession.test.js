@@ -134,6 +134,8 @@ maybe('readSessionEvents builds prompt/turn events in time order', () => {
   assert.strictEqual(out.events[0].text, 'Hello there');
   assert.strictEqual(out.events[2].text, 'Do a search');
   assert.deepStrictEqual(out.events[1].tools, ['bash']);
+  assert.equal(out.events[1].provider, 'opencode');
+  assert.equal(out.events[1].model, 'big-pickle');
   assert.deepStrictEqual(out.events[3].tools, ['websearch']);
   assert.deepStrictEqual(out.events[4].tools, []);
   assert.strictEqual(out.events[1].timestamp, new Date(T1).toISOString());

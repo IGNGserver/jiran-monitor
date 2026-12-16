@@ -24,6 +24,8 @@ test('parseClaudeTranscript yields prompts and turns with exact tokens + tools',
   assert.equal(events[1].tokens.total, 360);
   assert.equal(events[1].tokens.cacheRead, 200);
   assert.deepEqual(events[1].tools, ['Read']);
+  assert.equal(events[1].evidence.source, 'claude-code');
+  assert.equal(events[1].evidence.evidence, 'client-record');
   assert.equal(events[2].tokens.total, 410);
   assert.deepEqual(events[2].tools, ['Bash']);
 });
@@ -99,6 +101,7 @@ test('parseCodexTranscript reads last_token_usage and attaches preceding tools',
   assert.equal(events[1].tokens.output, 200); // output stays whole (includes reasoning)
   assert.equal(events[1].tokens.reasoning, 50); // informational subset of output, not added
   assert.deepEqual(events[1].tools, ['exec_command']);
+  assert.equal(events[1].evidence.source, 'codex');
   assert.equal(events[2].tokens.total, 6300);
   assert.deepEqual(events[2].tools, []);
 });
@@ -231,4 +234,20 @@ test('readSessionDetail reports not found instead of throwing', () => {
   const detail = readSessionDetail({ client: 'claude', sessionId: 'nope', period: 'total', sessionCost: 0, home });
   assert.equal(detail.found, false);
   assert.deepEqual(detail.exchanges, []);
+});
+
+test('Codex inherits only the current turn context and separates response metadata', () => {
+  const tick = { type: 'token_count', info: { last_token_usage: { input_tokens: 3 } } };
+  const events = parseCodexTranscript([
+    { type: 'turn_context', payload: { model: 'a', effort: 'high' } },
+    { type: 'event_msg', payload: tick },
+    { type: 'turn_context', payload: { model: 'b' } },
+    { type: 'event_msg', payload: { ...tick, response_model: 'c' } }
+  ].map(row => JSON.stringify(row)).join('\n'));
+  assert.equal(events[0].evidence.effort, 'high');
+  assert.equal(events[0].evidence.declaredModel, 'a');
+  assert.equal(events[0].evidence.metadataMatch, null);
+  assert.equal(events[1].evidence.effort, '');
+  assert.equal(events[1].evidence.declaredModel, 'b');
+  assert.equal(events[1].evidence.metadataMatch, false);
 });

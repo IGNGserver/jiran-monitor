@@ -58,6 +58,8 @@ function rangeQueryToParts(query) {
  * @param {() => object} deps.getCustomRange     Custom-range aggregation.
  * @param {(options: object) => object} deps.getHistory Scoped history document.
  * @param {() => object|null} deps.getSessionDetail
+ * @param {(options: object) => Promise<object>} deps.runModelEvidence
+ * @param {() => object} deps.getModelEvidenceHistory
  * @param {(path: string, options: object) => Promise<object>} deps.hubRequest
  *        Authenticated proxy for Hub-owned routes. Rejects with
  *        `{ code: 'hub_not_configured' }` when there is no Hub.
@@ -97,6 +99,15 @@ function createRequestRouter(deps) {
     }
     if (path === '/session-detail' && READ_METHODS.has(method)) {
       return call(deps.getSessionDetail, options?.body || options);
+    }
+    if (path === '/model-evidence' || path.startsWith('/model-evidence/')) {
+      const caps = await call(deps.getCapabilities);
+      if (caps?.capabilities?.modelEvidence !== true) {
+        throw Object.assign(new Error('Local mode required'), { code: 'not_supported' });
+      }
+      if (path === '/model-evidence' && method === 'POST') return call(deps.runModelEvidence, options.body || {}, options.signal);
+      if (path === '/model-evidence/calls' && method === 'GET') return call(deps.getCallEvidence, options.body || {}, options.signal);
+      if (path === '/model-evidence/history' && method === 'GET') return call(deps.getModelEvidenceHistory);
     }
     // Custom ranges are computed locally in local mode and aggregated by the Hub
     // in client mode; the main process owns that decision.

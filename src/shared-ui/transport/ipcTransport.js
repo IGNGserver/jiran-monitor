@@ -69,7 +69,8 @@ function createIpcTransport(bridge, hooks = {}) {
       themeEditor: true,
       accounts: true,
       subscriptions: true,
-      pricing: true
+      pricing: true,
+      modelEvidence: true
     },
     request,
     fetchJson: request,

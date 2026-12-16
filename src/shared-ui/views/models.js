@@ -1,3 +1,4 @@
+import { renderModelEvidencePanel } from './modelEvidence.js';
 import { usageMetricCard } from './rows.js';
 import { panel, usageDetailPane } from './sections.js';
 import {
@@ -249,6 +250,7 @@ function renderModelDetail(period) {
       ${usageMetricCard(tr('analysis.sessions'), formatNumber(row.sessions), tr('analysis.clientsCount', { count: row.clients }))}
     </div>
     ${notes.length ? `<div class="notice model-comparison-note">${escapeHtml(notes.join(' · '))}</div>` : ''}
+    ${renderModelEvidencePanel(model)}
     <div class="model-detail-grid">
       <div>${panel(tr('usage.breakdown'), renderTokenMix(metrics))}${renderModelTrend(comparison, model)}</div>
       <div>${panel(tr('analysis.clients'), clients.length ? `<div class="model-source-list">${clients.map((client) => `<button type="button" class="model-source-row" data-filter-client="${escapeHtml(client.key)}"><span>${escapeHtml(clientLabel(client.key))}</span><strong>${formatNumber(client.tokens)}</strong><span>${escapeHtml(cost(client.cost, client.costEstimated))}</span></button>`).join('')}</div>` : `<p class="muted">${escapeHtml(tr('analysis.noJointData'))}</p>`)}

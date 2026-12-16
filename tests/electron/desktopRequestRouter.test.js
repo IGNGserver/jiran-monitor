@@ -16,7 +16,9 @@ function router(overrides = {}) {
     getHistory: () => ({ daily: [] }),
     getCustomRange: (input) => ({ ok: true, period: { totalTokens: 100, range: input } }),
     getSessionDetail: (args) => ({ sessions: [], args }),
-    getCapabilities: () => ({ capabilities: { stats: true } }),
+    runModelEvidence: async (args) => ({ ok: true, args }),
+    getModelEvidenceHistory: () => ({ runs: [] }),
+    getCapabilities: () => ({ capabilities: { stats: true, modelEvidence: true } }),
     getRates: () => ({ rates: { USD: 1 } }),
     hubRequest: async (path, options) => {
       calls.push({ path, options });
@@ -76,6 +78,14 @@ test('a custom range query is converted into the date+hour parts the collector w
   assert.equal(result.range.startHour, new Date('2026-03-04T05:06:07.000Z').getHours());
 });
 
+test('model evidence stays local and accepts an explicit audit body', async () => {
+  const { instance, calls } = router();
+  const result = await instance.route('/api/model-evidence', { method: 'POST', body: { baseUrl: 'https://example.test/v1', model: 'm' } });
+  assert.deepEqual(result, { ok: true, args: { baseUrl: 'https://example.test/v1', model: 'm' } });
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await instance.route('/api/model-evidence/history'), { runs: [] });
+});
+
 test('a malformed custom range fails loudly instead of silently widening', async () => {
   const { instance } = router();
   await assert.rejects(
@@ -128,4 +138,12 @@ test('desktop preserves fleet labels and instants, including exclusive midnight'
   const result = await instance.route('/api/usage/range?from=2026-03-04T00:00&to=2026-03-05T00:00');
   assert.equal(result.range.endDate, '2026-03-04');
   assert.equal(result.range.endHour, 23);
+});
+
+test('client mode refuses model evidence, including history, without forwarding credentials', async () => {
+  const { instance, calls } = router({ getCapabilities: () => ({ capabilities: { modelEvidence: false } }) });
+  for (const [path, method] of [['', 'POST'], ['/calls', 'GET'], ['/history', 'GET']]) {
+    await assert.rejects(instance.route('/api/model-evidence' + path, { method, body: { apiKey: 'private' } }), { code: 'not_supported' });
+  }
+  assert.deepEqual(calls, []);
 });

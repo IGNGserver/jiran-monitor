@@ -220,9 +220,9 @@ databases / caches          (src/shared)                              │
 Local-first is the actual architecture, not a slogan: prompts, responses, source code and file
 contents stay on your machine, and nothing is sent to the project maintainer — there is no
 telemetry, no analytics and no hosted backend. Network access happens only for documented or
-user-enabled features: the update check, the exchange-rate lookup, the Hub you deploy, and the
-provider endpoints for quotas you configured. Quota accounts are configured on the Hub and probed
-there — the only raw credential the desktop app stores is the Hub key.
+user-enabled features: the update check, the exchange-rate lookup, the Hub you deploy, the
+provider endpoints for quotas you configured, and optional [model fingerprint checks](docs/MODEL_EVIDENCE.md). Quota accounts are configured on the Hub and probed
+there — the only raw credential the desktop app stores is the Hub key. A manual fingerprint check sends built-in prompts and a one-time key to the endpoint you choose. It can incur charges.
 Details: [docs/privacy.md](docs/privacy.md).
 
 ## Configuration

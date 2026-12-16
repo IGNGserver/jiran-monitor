@@ -98,7 +98,9 @@ const MESSAGES_SQL =
           json_extract(data,'$.tokens.output')    AS tOutput,
           json_extract(data,'$.tokens.reasoning') AS tReasoning,
           json_extract(data,'$.tokens.cache.read')  AS tCacheRead,
-          json_extract(data,'$.tokens.cache.write') AS tCacheWrite
+          json_extract(data,'$.tokens.cache.write') AS tCacheWrite,
+          json_extract(data,'$.modelID')            AS modelId,
+          json_extract(data,'$.providerID')         AS providerId
    FROM message
    WHERE session_id = ? AND json_valid(data)
    ORDER BY createdMs ASC, id ASC`;
@@ -151,7 +153,10 @@ function buildEvents(messages, parts) {
       const cost = num(m.cost);
       sessionCost += cost;
       const tools = Array.from(new Set(toolsByMessage.get(m.id) || []));
-      events.push({ kind: 'turn', timestamp, tokens: mapTokens(m), tools, cost });
+      events.push({
+        kind: 'turn', timestamp, tokens: mapTokens(m), tools, cost,
+        model: m.modelId, provider: m.providerId
+      });
     }
   }
   return { events, sessionCost };

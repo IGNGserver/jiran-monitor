@@ -53,3 +53,16 @@ test('session requests use the advanced cursor contract and debounce search', ()
   assert.match(source, /sessionQueryDebounce = setTimeout/);
   assert.match(source, /state\.customPeriod && !isCapable\('desktopSettings'\)|!state\.customPeriod && !isCapable\('desktopSettings'\)/);
 });
+
+test('only a local desktop session exposes model evidence and the editor opens on demand', () => {
+  const state = context('device:claude:two');
+  state.desktopSettings = { hubMode: 'local' };
+  const render = () => renderUsageSessions({ sessions: {} });
+  assert.doesNotMatch(render(), /data-evidence-open/);
+  state.modelEvidenceAvailable = true;
+  assert.match(render(), /data-evidence-model="m2"/);
+  assert.match(render(), /data-evidence-calls\s/);
+  assert.doesNotMatch(render(), /data-evidence-key/);
+  state.desktopSettings.hubMode = 'client';
+  assert.doesNotMatch(render(), /data-evidence-open/);
+});
