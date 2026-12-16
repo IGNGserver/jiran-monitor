@@ -26,6 +26,8 @@ function startWinUI(win, {
   maximized = false,
   entering = false,
   resolvedTheme,
+  scrollTop = 0,
+  focusSurface = false,
   fallback,
   launch = spawn,
   toDips = rect => rect,
@@ -47,10 +49,10 @@ function startWinUI(win, {
   const transitionResolvers = [];
   const timer = setTimeout(fail, 15000);
   const input = readline.createInterface({ input: child.stdout });
-  function flushTransitionResolvers() {
+  function flushTransitionResolvers(view = undefined) {
     while (transitionResolvers.length > 0) {
       const resolve = transitionResolvers.shift();
-      resolve();
+      resolve(view);
     }
   }
   function stop() {
@@ -130,7 +132,10 @@ function startWinUI(win, {
         break;
       }
       case 'transitionAck':
-        flushTransitionResolvers();
+        flushTransitionResolvers({
+          scrollTop: Math.min(1_000_000, Math.max(0, Math.round(Number(message.scrollTop) || 0))),
+          focusSurface: message.focusSurface === true
+        });
         break;
       case 'command':
         if (ready && !leaving) win.webContents.send('winui:event', message);
@@ -145,7 +150,9 @@ function startWinUI(win, {
     ...bounds,
     ...(maximized ? { maximized: true } : {}),
     ...(entering ? { entering: true } : {}),
-    ...(resolvedTheme === 'light' || resolvedTheme === 'dark' ? { resolvedTheme } : {})
+    ...(resolvedTheme === 'light' || resolvedTheme === 'dark' ? { resolvedTheme } : {}),
+    ...(scrollTop > 0 ? { scrollTop } : {}),
+    ...(focusSurface ? { focusSurface: true } : {})
   });
   return {
     get visible() { return visible; },
@@ -173,11 +180,11 @@ function startWinUI(win, {
         if (!active || !ready) return Promise.resolve();
         return new Promise(resolve => {
           let settled = false;
-          const finish = () => {
+          const finish = (view) => {
             if (settled) return;
             settled = true;
             clearTimeout(ackTimer);
-            resolve();
+            resolve(view);
           };
           const ackTimer = setTimeout(finish, 250);
           ackTimer.unref?.();

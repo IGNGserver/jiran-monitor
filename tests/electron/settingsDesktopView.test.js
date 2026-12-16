@@ -297,3 +297,12 @@ test('only a Liquid Glass switch change persists the macOS 27 override', () => {
     assert.deepEqual(readDesktopSettingsPatch(form, 'macos27Style'), { macos27Style: checked });
   }
 });
+
+test('fallback retains the saved choice without resubmitting it on ordinary edits', () => {
+  const { renderDesktopSettings, readDesktopSettingsPatch } = loadView();
+  const form = { querySelector: key => key === '[name="windowSurface"]' ? { value: 'mica' } : null };
+  assert.deepEqual(readDesktopSettingsPatch(form, 'currency'), {});
+  assert.deepEqual(readDesktopSettingsPatch(form, 'windowSurface'), { windowSurface: 'mica' });
+  assert.match(renderDesktopSettings({ windowSurface: 'mica', effectiveWindowSurface: 'regular' },
+    { platform: 'win32', windowSurfaces: ['regular', 'mica'] }), /data-desktop-action="retry-surface"/);
+});

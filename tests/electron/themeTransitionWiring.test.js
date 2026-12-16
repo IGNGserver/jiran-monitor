@@ -119,7 +119,9 @@ test('main process coordinates native theme sync, Liquid Glass refresh, and cros
 
   assert.match(main, /nativeThemeStateKey/);
   assert.match(main, /scheduleMacosGlassAppearanceRefresh/);
-  assert.match(main, /SURFACE_CURTAIN_MIN_HOLD_MS/);
+  assert.doesNotMatch(main, /SURFACE_CURTAIN_MIN_HOLD_MS/);
+  assert.match(boot, /getAnimations/);
+  assert.match(main, /previousEffectiveSurface !== effectiveWindowSurface\(settings\)/);
   assert.match(main, /retiringWebContentsId/);
   assert.match(main, /nativeTheme\?\.on\?\.\('updated'/);
   assert.match(main, /if \(profile\.nativeToolbar\) \{[\s\S]*?refreshMacosGlass\(win\)/);

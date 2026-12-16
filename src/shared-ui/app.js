@@ -488,6 +488,7 @@ const state = {
   trendsIsolatedSeries: '',
   searchComposing: false,
   searchRenderDebounce: null,
+  searchPrefSaveTimers: new Map(),
   loading: true,
   error: null,
   customRange: null,
@@ -2365,9 +2366,30 @@ function renderDeferred() {
   if (renderPending) render({ quiet: true });
 }
 
+function queueSearchPrefWrite(key, value) {
+  const timers = state.searchPrefSaveTimers;
+  const previous = timers.get(key);
+  if (previous) clearTimeout(previous);
+  const timer = setTimeout(() => {
+    timers.delete(key);
+    savePrefs({ [key]: value });
+  }, 350);
+  timers.set(key, timer);
+}
+
+function flushSearchPrefWrites() {
+  for (const [key, timer] of state.searchPrefSaveTimers) {
+    clearTimeout(timer);
+    state.searchPrefSaveTimers.delete(key);
+    savePrefs({ [key]: state.prefs[key] });
+  }
+}
+
 document.addEventListener('visibilitychange', () => {
+  if (document.hidden) flushSearchPrefWrites();
   if ((!document.hidden || state.presentation?.backgroundController) && renderPending) render({ quiet: true });
 });
+if (typeof window !== 'undefined') window.addEventListener('pagehide', flushSearchPrefWrites);
 // The replay listeners are installed in `bindEvents()` rather than at module
 // scope: booting the app is a host concern, and a module-scope `for` loop here
 // would also run in the unit tests that evaluate a slice of this file.
@@ -4140,7 +4162,7 @@ bindWorkspaceActions({
   searchUsage(key, value) {
     if (!['modelQuery', 'projectQuery', 'sessionQuery'].includes(key)) return;
     state.prefs[key] = String(value).slice(0, 256);
-    savePrefs({ [key]: state.prefs[key] });
+    queueSearchPrefWrite(key, state.prefs[key]);
     render();
   },
   selectRecord,
@@ -4666,7 +4688,7 @@ function bindEvents() {
     if (!modelSearch && !usageSearch) return;
     const key = modelSearch ? 'modelQuery' : usageSearch.dataset.usageSearch === 'sessions' ? 'sessionQuery' : 'projectQuery';
     state.prefs[key] = String(target.value || '').slice(0, 256);
-    savePrefs({ [key]: state.prefs[key] });
+    queueSearchPrefWrite(key, state.prefs[key]);
     if (!modelSearch && usageSearch.dataset.usageSearch === 'sessions') {
       state.sessionAnalytics.stale = true;
       clearTimeout(state.sessionQueryDebounce);
@@ -5100,17 +5122,19 @@ function syncDesktopSettingsControls() {
 }
 
 /** Persist a desktop settings patch and refresh the cached snapshot. */
-async function saveDesktopSettings(patch, form = null) {
+async function saveDesktopSettings(patch, form = null, { forceSurfaceRefresh = false } = {}) {
   const desktop = getTransport().desktop;
   if (!desktop) return false;
   const previousSettings = state.desktopSettings || {};
   const previousHubMode = previousSettings.hubMode === 'client' ? 'client' : 'local';
   const previousSurface = previousSettings.effectiveWindowSurface || previousSettings.windowSurface || 'regular';
+  const previousSavedSurface = previousSettings.windowSurface || previousSurface;
   const previousThemePref = (pendingThemeSeq > 0 && pendingThemePref)
     || state.prefs.theme
     || previousSettings.theme
     || 'system';
-  const surfaceChanging = patch?.windowSurface !== undefined && patch.windowSurface !== previousSurface;
+  const surfaceChanging = patch?.windowSurface !== undefined
+    && (patch.windowSurface !== previousSavedSurface || forceSurfaceRefresh);
   const themeChanging = !surfaceChanging && patch?.theme !== undefined && patch.theme !== previousThemePref;
   let themeOptimisticallyApplied = false;
   const myThemeSeq = themeChanging ? ++themeMutationSeq : 0;
@@ -5124,7 +5148,8 @@ async function saveDesktopSettings(patch, form = null) {
       const scrollTop = Math.max(0, Math.round(document.querySelector('.main')?.scrollTop || 0));
       await desktop.prepareSurfaceTransition?.({
         hash: window.location?.hash || '',
-        scrollTop
+        scrollTop,
+        focusSurface: forceSurfaceRefresh
       });
       next = await desktop.updateSettings(patch);
     } else if (themeChanging) {
@@ -5236,6 +5261,11 @@ async function runDesktopAction(action, element, suppliedValue) {
   if (!desktop) return;
   try {
     switch (action) {
+      case 'retry-surface':
+        await saveDesktopSettings({ windowSurface: state.desktopSettings?.windowSurface || 'mica' }, null,
+          { forceSurfaceRefresh: true });
+        render();
+        break;
       case 'check-updates': {
         element?.setAttribute('disabled', 'disabled');
         const update = await desktop.checkAppUpdateNow();

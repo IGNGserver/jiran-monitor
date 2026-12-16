@@ -295,8 +295,8 @@ test('WinUI host tracks client bounds, maximized state, and transition curtain h
   receive({ type: 'command', key: 'refresh' });
   assert.equal(commands.length, 0);
   receive({ type: 'bounds', x: 330, y: 210, width: 1950, height: 1230, maximized: true });
-  receive({ type: 'transitionAck' });
-  await leavingPromise;
+  receive({ type: 'transitionAck', scrollTop: 213, focusSurface: true });
+  assert.deepEqual(await leavingPromise, { scrollTop: 213, focusSurface: true });
   assert.deepEqual(session.windowState(), {
     bounds: { x: 220, y: 140, width: 1300, height: 820 },
     physicalBounds: { x: 330, y: 210, width: 1950, height: 1230 },

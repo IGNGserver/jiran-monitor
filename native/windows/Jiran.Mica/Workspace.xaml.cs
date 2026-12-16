@@ -28,7 +28,8 @@ public sealed partial class Workspace : Window
     private readonly Dictionary<string, NavigationViewItem> routes = new();
     private JsonObject page = new();
     private JsonObject? pending;
-    private bool updating, ready, showing, minimized, maximized, pendingMaximize, hasInitPos, transitioning, noticeOpen, closingNotice;
+    private bool updating, ready, showing, minimized, maximized, pendingMaximize, hasInitPos, transitioning, noticeOpen, closingNotice, focusSurface;
+    private double pendingScrollTop;
     private RectInt32? pendingInitRect, lastNormalClientRect;
     private int tracking, selection;
     private string route = "", language = "";
@@ -281,7 +282,7 @@ public sealed partial class Workspace : Window
                 if (ready && MotionEnabled) FadeOpacity(TransitionCurtain, 0f, 1f, 150);
                 else ResetOpacity(TransitionCurtain);
                 FlushBounds();
-                send(new { type = "transitionAck" });
+                send(new { type = "transitionAck", scrollTop = Scroll.VerticalOffset, focusSurface });
                 break;
             case "entering":
                 transitioning = true;
@@ -373,12 +374,16 @@ public sealed partial class Workspace : Window
                 if (hasInitPos && pendingInitRect is RectInt32 initial) lastNormalClientRect = initial;
                 pendingMaximize = frame.Flag("maximized");
                 maximized = pendingMaximize;
+                focusSurface = frame.Flag("focusSurface");
+                pendingScrollTop = Math.Max(0, frame["scrollTop"]?.GetValue<double>() ?? 0);
                 if (frame.Text("resolvedTheme") is "light" or "dark")
                 {
                     appliedTheme = frame.Text("resolvedTheme") == "dark" ? ElementTheme.Dark : ElementTheme.Light;
                     Root.RequestedTheme = appliedTheme;
                 }
                 if (pendingInitRect is RectInt32 initTarget) ApplyClientRect(initTarget, hasInitPos);
+                if (pendingScrollTop > 0)
+                    DispatcherQueue.TryEnqueue(() => Scroll.ChangeView(null, pendingScrollTop, null, true));
                 if (frame.Flag("entering")) SetTransition("entering");
                 break;
             case "show":

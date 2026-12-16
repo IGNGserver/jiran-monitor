@@ -142,7 +142,8 @@ export function installMacMotion() {
 function motionEnabled() {
   const root = document.documentElement;
   return root.dataset.motion !== 'reduce' && !root.dataset.surfaceTransition
-    && !root.hasAttribute('data-theme-veil') && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    && !root.hasAttribute('data-theme-veil')
+    && !matchMedia('(prefers-reduced-motion: reduce), (prefers-contrast: more), (forced-colors: active), (prefers-reduced-transparency: reduce)').matches;
 }
 
 function identity(node) {
