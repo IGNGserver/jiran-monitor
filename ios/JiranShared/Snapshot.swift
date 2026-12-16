@@ -7,8 +7,6 @@ struct Snapshot: Codable, Sendable {
         let title: String
         let usage: Double?
         let status: String
-        let reset: String
-        let balance: Decimal?
     }
     let timestamp: Date
     let zone: String
@@ -37,12 +35,12 @@ struct Snapshot: Codable, Sendable {
         let days = stats["historyPreview"]["daily"].rows
         trend = (-6...0).map { offset in
             let key = clock.day(clock.calendar.date(byAdding:.day,value:offset,to:now)!)
-            return days.first { $0["date"].text == key }?["tokens"].count
+            return offset == 0 ? period["totalTokens"].count : days.first { $0["date"].text == key }?["tokens"].count
         }
         quotas = stats.quotas.prefix(4).map { p in
             let window = p["windows"].rows.max { ($0.percent ?? -1) < ($1.percent ?? -1) } ?? .null
-            return Quota(title:p["provider"].text+" "+p.account,usage:window.percent,
-                         status:p["status"].text,reset:window["resetsAt"].text,balance:hide ? nil : p["balanceUsd"].decimal)
+            return Quota(title:[p["provider"].text,p["accountLabel"].text].filter { !$0.isEmpty }.joined(separator:" "),usage:window.percent,
+                         status:p["status"].text)
         }
         online = stats.devices.filter { !$0["stale"].yes }.count
         total = stats.devices.count

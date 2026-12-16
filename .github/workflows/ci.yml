@@ -247,13 +247,28 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --omit=dev --ignore-scripts
       - name: Generate iOS resources
         run: node scripts/prepare-ios.mjs
       - name: Run iOS tests
         run: |
           set -euo pipefail
+          fixture=ios/JiranTests/Loopback.json
+          node scripts/ios-test-hub.cjs "$fixture" &
+          hub_pid=$!
+          trap 'kill "$hub_pid" || true; rm -f "$fixture"' EXIT
+          for _ in {1..50}; do
+            test ! -s "$fixture" || break
+            sleep 0.2
+          done
+          test -s "$fixture"
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for runtime,devices in sorted(json.load(sys.stdin)["devices"].items(),reverse=True) if ".iOS-" in runtime for d in devices if d["name"].startswith("iPhone")))')
-          xcodebuild -project ios/Jiran.xcodeproj -scheme Jiran -configuration Debug -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO test
+          xcodebuild -project ios/Jiran.xcodeproj -scheme Jiran -configuration Debug -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO test | tee "$RUNNER_TEMP/ios-test.log"
+          grep -E 'testHubRoundTrip.*passed' "$RUNNER_TEMP/ios-test.log"
       - name: Verify iPhone archive and embedded widget
         run: bash scripts/build-ios.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

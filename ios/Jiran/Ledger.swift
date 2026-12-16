@@ -179,7 +179,7 @@ private struct LedgerFields: View {
         } else {
             TextField(tr("Amount minor"),text:$row.amount).keyboardType(.numberPad)
             Picker(tr("Interval"),selection:$row.interval) {
-                Text(tr("month")).tag("month")
+                Text(tr("Per month")).tag("month")
                 Text(tr("year")).tag("year")
             }
             Stepper(tr("Interval count")+" \(row.count)",value:$row.count,in:1...24)

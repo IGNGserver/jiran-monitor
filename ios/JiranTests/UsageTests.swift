@@ -49,3 +49,35 @@ extension UsageTests {
         XCTAssertThrowsError(try draft.payload())
     }
 }
+
+extension UsageTests {
+    func testSnapshotDoesNotStoreRawUsageOrHiddenCosts() throws {
+        let doc = Value.map([
+            "periods":.map(["today":.map(["costUsd":.number(1234),"totalTokens":.number(37),
+                "sessions":.map(["sensitive-session":.map([:])])])]),
+            "limits":.map(["providers":.list([.map(["accountKey":.string("private-key")])])])
+        ])
+        let snapshot = Snapshot(doc,money:Money(),hide:true)
+        XCTAssertNil(snapshot.cost)
+        XCTAssertEqual(snapshot.trend[6],37)
+        let json = String(decoding:try JSONEncoder().encode(snapshot),as:UTF8.self)
+        XCTAssertFalse(json.contains("private-key"))
+        XCTAssertFalse(json.contains("sensitive-session"))
+    }
+
+    @MainActor
+    func testReleaseMatchesTagAndHasDigest() {
+        let name = "Jiran-iOS-2.0.0.ipa"
+        let url = "https://github.com/IGNGserver/jiran-monitor/releases/download/v2.0.0/"+name
+        func release(_ link: String, _ hash: String?) -> Updater.Release {
+            let asset = Updater.Asset(name:name,size:42,browser_download_url:link,digest:hash)
+            return Updater.Release(tag_name:"v2.0.0",version:"2.0.0",prerelease:false,assets:[asset])
+        }
+        let digest = "sha256:"+String(repeating:"0",count:64)
+        XCTAssertNotNil(Updater.asset(release(url,digest)))
+        XCTAssertNil(Updater.asset(release(url,nil)))
+        XCTAssertNil(Updater.asset(release(url.replacingOccurrences(of:"/v2.",with:"/v1."),digest)))
+        XCTAssertEqual(Updater.versionKey("1.2.3-rev.2"),[1,2,3,2])
+        XCTAssertNil(Updater.versionKey("../../bad"))
+    }
+}
