@@ -676,7 +676,6 @@ jobs:
         run: docker compose -f docker-compose.yml -f docker-compose.build.yml down -v
 
   ios:
-    # Published asset name: Jiran-iOS-${version}.ipa
     needs: verify
     runs-on: macos-26
     timeout-minutes: 25
@@ -687,14 +686,7 @@ jobs:
       - name: Generate iOS resources
         run: node scripts/prepare-ios.mjs
       - name: Build unsigned iOS archive
-        run: |
-          set -euo pipefail
-          rm -rf build-ios
-          xcodebuild -project ios/Jiran.xcodeproj -scheme Jiran -sdk iphoneos -configuration Release -derivedDataPath build-ios -archivePath build-ios/Jiran.xcarchive archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
-          mkdir -p dist-ios/Payload
-          cp -R build-ios/Jiran.xcarchive/Products/Applications/Jiran.app dist-ios/Payload/
-          (cd dist-ios && ditto -c -k --sequesterRsrc --keepParent Payload Jiran-iOS-${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}.zip)
-          mv dist-ios/Jiran-iOS-*.zip dist-ios/Jiran-iOS-${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}.ipa
+        run: bash scripts/build-ios.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: jiran-ios

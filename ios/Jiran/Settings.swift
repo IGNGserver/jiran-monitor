@@ -18,11 +18,11 @@ struct Settings: View {
     var body: some View {
         Form {
             Section(tr("Hub connection")) {
-                TextField(tr("Hub URL"),text:$address).textInputAutocapitalization(.never).keyboardType(.URL)
-                SecureField(tr("Owner secret"),text:$secret)
+                TextField(tr("Hub URL"),text:$address).textInputAutocapitalization(.never).keyboardType(.URL).accessibilityIdentifier("hub.address")
+                SecureField(tr("Owner secret"),text:$secret).accessibilityIdentifier("hub.secret")
                 Toggle(tr("Allow local HTTP"),isOn:$allowHTTP)
                 if !error.isEmpty{Text(error).foregroundStyle(.red)}
-                Button(connected ? tr("Sign out") : tr("Connect")){Task{await connect()}}
+                Button(connected ? tr("Sign out") : tr("Connect")){Task{await connect()}}.accessibilityIdentifier("hub.connect")
             }
             if connected {
                 Section(tr("Appearance")) {

@@ -92,22 +92,24 @@ struct Root: View {
         }
         .task(id:app.rangeKey+app.generation.uuidString) { await app.loadRange() }
         .task(id:app.detailKey+String(app.retry)+app.generation.uuidString) { await app.loadDetail() }
-        .onOpenURL { url in
-            guard url.scheme == "jiran" else { return }
-            guard let host = url.host else { return }
-            guard app.hub != nil else { return }
-            let isQuota = host == "quota"
-            let isAnalysis = host == "trend" || host == "models"
-            if isQuota {
-                app.page = .more
-            } else if isAnalysis {
-                app.page = .analysis
-            } else {
-                app.page = .overview
-            }
-            app.destination = host
-        }
+        .onOpenURL(perform: openWidget)
     }
+
+    private func openWidget(_ url: URL) {
+        guard url.scheme == "jiran", let host = url.host, app.hub != nil else { return }
+        switch host {
+        case "quota": app.page = .more
+        case "trend", "models": app.page = .analysis
+        case "today", "dashboard": app.page = .overview
+        default: return
+        }
+        app.destination = host
+    }
+
+    private var sidebarSelection: Binding<Page?> {
+        Binding(get: { app.page }, set: { if let page = $0 { app.page = page } })
+    }
+
     @ViewBuilder
     func navigationContent() -> some View {
         @Bindable var model = app
@@ -115,7 +117,9 @@ struct Root: View {
             NavigationStack { Settings() }
         } else if size == .regular {
             NavigationSplitView {
-                List(Page.allCases,selection:$model.page) { p in p.label.tag(p) }
+                List(Page.allCases, selection: sidebarSelection) { page in
+                    NavigationLink(value: page) { page.label }
+                }
                     .navigationTitle(tr("brand.name"))
             } detail: { stack(app.page).id(app.page) }
         } else {
