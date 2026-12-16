@@ -41,9 +41,9 @@ export function groupAntigravityWindows(windows = []) {
 
   for (const window of windows) {
     const rawLabel = String(window.label || '').trim();
-    const match = rawLabel.match(suffixPattern);
-    if ((window.kind === 'session' || window.kind === 'weekly') && match) {
-      const groupName = rawLabel.replace(suffixPattern, '').trim() || 'General';
+    // Older local probes send the pool name alone, without a cadence suffix.
+    const groupName = rawLabel.replace(suffixPattern, '').trim();
+    if ((window.kind === 'session' || window.kind === 'weekly') && groupName && !/^(session|5-hour|weekly)$/i.test(groupName)) {
       const cleanWindow = {
         ...window,
         displayLabel: window.kind === 'session' ? tr('limits.window.session') : tr('limits.window.weekly')

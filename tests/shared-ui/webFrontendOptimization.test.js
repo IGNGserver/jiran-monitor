@@ -209,7 +209,7 @@ function setupContext(overrides = {}) {
 
   configureViewContext({
     state,
-    tr,
+    tr: overrides.tr || tr,
     escapeHtml,
     toolIconHtml: (id) => `<span class="icon-${escapeHtml(id)}"></span>`,
     activePeriod: () => period,
@@ -511,6 +511,72 @@ test('devices, accounts, CSS tokens, HTML shell, and app.js interactive guards a
   assert.match(appSource, /compositionstart/);
   assert.match(appSource, /row-action-menu\[open\]/);
   assert.match(appSource, /open-up/);
+});
+
+function firstOverviewQuotaCard() {
+  return renderHome().match(/class="home-limit-card[^"]*"[\s\S]*?<\/fluent-button>/)[0];
+}
+
+test('overview scopes Antigravity percentages to model groups within one account', () => {
+  const { stats, state } = setupContext({
+    tr: (key, params) => t('zh-CN', key, params),
+    prefs: { homeLimitAccountCount: 1 }
+  });
+  const provider = {
+    provider: 'antigravity', accountEmail: 'test@example.org', plan: 'Pro', status: 'ok',
+    windows: [
+      { kind: 'session', label: 'Gemini 5-hour', remainingPercent: 82 },
+      { kind: 'weekly', label: 'Gemini weekly', remainingPercent: 65 },
+      { kind: 'session', label: 'Claude/GPT 5-hour', remainingPercent: 0 },
+      { kind: 'weekly', label: 'Claude/GPT weekly', remainingPercent: 50 },
+      { kind: 'weekly', label: 'Argon weekly', remainingPercent: 0, showMeter: false }
+    ]
+  };
+  stats.limits.providers = [provider];
+  for (const presentation of [undefined, liquidGlass]) {
+    state.presentation = presentation;
+    const html = firstOverviewQuotaCard();
+    assert.ok(renderHome().includes(t('zh-CN', 'limits.attentionSummary', { count: 1 })));
+    assert.match(html, /Antigravity · Pro/);
+    assert.match(html, /Gemini[\s\S]*?每周额度[\s\S]*?remaining-tone-ok">65%/);
+    assert.match(html, /Claude\/GPT[\s\S]*?5 小时额度[\s\S]*?remaining-tone-critical">0%/);
+    assert.equal(html.match(/class="home-limit-val/g).length, 2);
+    assert.doesNotMatch(html, /Argon/);
+  }
+  state.presentation = { compactLayout: true };
+  const alert = renderHome().match(/class="overview-alert[^"]*"[\s\S]*?<\/fluent-button>/)[0];
+  assert.match(alert, /Claude\/GPT 5 小时额度 · 剩余 0%/);
+  assert.doesNotMatch(alert, /Gemini/);
+  provider.windows[0].remainingPercent = 7;
+  assert.ok(renderHome().includes(t('zh-CN', 'limits.attentionSummary', { count: 1 })), 'two low pools still count as one account');
+  provider.windows[2].remainingPercent = 98;
+  const refreshed = firstOverviewQuotaCard();
+  assert.match(refreshed, /Gemini[\s\S]*?5 小时额度[\s\S]*?remaining-tone-critical">7%/);
+  assert.match(refreshed, /Claude\/GPT[\s\S]*?每周额度[\s\S]*?remaining-tone-ok">50%/);
+});
+
+test('Antigravity overview skips missing readings and keeps partial and legacy pool names', () => {
+  const { stats } = setupContext();
+  const provider = { provider: 'antigravity', status: 'ok', windows: [
+    { kind: 'session', label: 'Gemini 5-hour', remainingPercent: null, usedPercent: null },
+    { kind: 'weekly', label: 'Claude/GPT weekly', remainingPercent: null, usedPercent: 100 }
+  ] };
+  stats.limits.providers = [provider];
+  const partial = firstOverviewQuotaCard();
+  assert.match(partial, /Claude\/GPT[\s\S]*?>0%/);
+  assert.doesNotMatch(partial, /Gemini/);
+  provider.windows.pop();
+  assert.doesNotMatch(renderHome(), /home-attention-bar/);
+  assert.match(firstOverviewQuotaCard(), /remaining-tone-unknown">—/);
+  provider.windows = [
+    { kind: 'weekly', label: 'Gemini Flash', remainingPercent: 72 },
+    { kind: 'weekly', label: 'Claude', remainingPercent: 0 }
+  ];
+  provider.stale = true;
+  const html = firstOverviewQuotaCard();
+  assert.match(html, /Gemini Flash[\s\S]*?>72%/);
+  assert.match(html, /Claude[\s\S]*?>0%/);
+  assert.match(html, /limits\.hintStale/);
 });
 
 test('the optional presentation shows only the reset time of the displayed quota window while current', () => {

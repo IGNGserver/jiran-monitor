@@ -23,13 +23,14 @@ import {
   limitAttentionLevel,
   limitCards,
   limitRemainingTone,
+  lowestMeterWindow,
   quotaAttentionLevel,
   modelRows,
   toolRows
 } from '../core/data.js';
 import { tr, escapeHtml, appState, toolIconHtml, viewHelper } from '../core/viewContext.js';
 import { historySource, renderSparkline, renderHeatmap, renderHistoryScopeNotice } from './trends.js';
-import { formatLimitBadge, formatLimitHint } from './limits.js';
+import { formatLimitBadge, formatLimitHint, groupAntigravityWindows, localizeWindowLabel } from './limits.js';
 import { renderAnalysisScopeBar } from './analysis.js';
 import { filterHistoryForAnalysis, filterPeriodByAnalysis, hasAnalysisFilters } from '../core/analysis.js';
 
@@ -50,6 +51,43 @@ export function homeDeviceRows(stats) {
   }).sort((a, b) => b.value - a.value).slice(0, 5);
 }
 
+function homeMeter(remaining, tone, stale) {
+  const pct = remaining == null ? 0 : Math.max(0, Math.min(100, Math.round(remaining)));
+  return {
+    value: `<span class="home-limit-val remaining-tone-${tone}">${remaining == null ? '—' : `${pct}%`}</span>`,
+    bar: `<div class="home-limit-bar meter-${tone}${stale ? ' meter-stale' : ''}"><span style="width:${pct}%"></span></div>`
+  };
+}
+
+// The account minimum determines priority, but each independent pool has
+// its own limiting window. Keep that window's cadence beside its reading.
+function antigravityReadings(card) {
+  if (card.provider !== 'antigravity') return [];
+  const windows = card.windows.filter(w => w.showMeter && w.remaining != null);
+  if (!windows.length) return [];
+  const grouped = groupAntigravityWindows(windows);
+  const rows = (grouped?.groups || []).map(({ title, items }) => {
+    const window = lowestMeterWindow(items);
+    return { title, cadence: window.displayLabel, remaining: window.remaining };
+  });
+  for (const window of grouped?.ungrouped ?? windows) {
+    rows.push({ title: localizeWindowLabel(window), remaining: window.remaining });
+  }
+  return rows;
+}
+
+function renderAntigravityMeters(card) {
+  const rows = antigravityReadings(card);
+  if (!rows.length) return '';
+  return `<div class="home-limit-pools">${rows.map(({ title, cadence, remaining }) => {
+    const meter = homeMeter(remaining, limitRemainingTone(remaining), card.stale);
+    return `<div class="home-limit-pool">
+      <span>${escapeHtml(title)}${cadence ? ` <span class="muted">${escapeHtml(cadence)}</span>` : ''}</span>
+      ${meter.bar}${meter.value}
+    </div>`;
+  }).join('')}</div>`;
+}
+
 // A stale reading must not promise a reset or present an old percentage as current.
 export function overviewAlert(cards, locale) {
   const attention = cards.filter(card => quotaAttentionLevel(card) !== 'none');
@@ -57,12 +95,14 @@ export function overviewAlert(cards, locale) {
   if (!card) return null;
   const hint = formatLimitHint(card);
   const summary = quotaSummary(card, clientLabel(card.provider), hint);
+  const limiting = hint ? [] : antigravityReadings(card).filter(row => row.remaining === card.lowestRemaining);
+  const scope = limiting.map(row => [row.title, row.cadence].filter(Boolean).join(' ')).join(' · ');
   const detail = hint || (card.lowestRemaining == null ? '' :
     tr('limits.remainingPercent', { percent: Math.round(card.lowestRemaining) }));
   return {
     critical: quotaAttentionLevel(card) === 'critical',
-    message: [!summary.duplicate && summary.provider, card.name, detail,
-      summary.reset && tr('limits.reset') + ' ' + formatReset(summary.reset, locale),
+    message: [!summary.duplicate && summary.provider, card.name, scope, detail,
+      limiting.length <= 1 && summary.reset && tr('limits.reset') + ' ' + formatReset(summary.reset, locale),
       attention.length > 1 && tr('limits.attentionSummary', { count: attention.length })
     ].filter(Boolean).join(' · ')
   };
@@ -200,11 +240,12 @@ export function renderHome() {
         const tone = isAbnormal
           ? (attention === 'critical' ? 'critical' : 'warn')
           : (remaining == null ? 'unknown' : limitRemainingTone(remaining));
-        const toneClass = `meter-${tone}${card.stale ? ' meter-stale' : ''}`;
-        const pct = remaining == null ? 0 : Math.max(0, Math.min(100, Math.round(remaining)));
+        const pools = renderAntigravityMeters(card);
+        const meter = pools ? { value: '', bar: pools } : homeMeter(remaining, tone, card.stale);
         const badgeHtml = isAbnormal ? formatLimitBadge(card) : '';
         const hintText = isAbnormal ? formatLimitHint(card) : '';
         const summary = quotaSummary(card, clientLabel(card.provider), hintText);
+        if (pools) summary.reset = null;
         const subParts = (appState().presentation?.quotaLines?.(summary, reset =>
           tr('limits.reset') + ' ' + formatReset(reset, appState().locale))
           ?? [summary.provider, summary.detail]).filter(Boolean);
@@ -216,12 +257,9 @@ export function renderHome() {
                 ${toolIconHtml(card.provider)}
                 <span class="home-limit-name">${escapeHtml(card.name)}</span>
               </div>
-              <div class="home-limit-trail">
-                ${badgeHtml}
-                <span class="home-limit-val remaining-tone-${tone}">${remaining == null ? '—' : `${pct}%`}</span>
-              </div>
+              ${badgeHtml || meter.value ? `<div class="home-limit-trail">${badgeHtml}${meter.value}</div>` : ''}
             </div>
-            <div class="home-limit-bar ${toneClass}"><span style="width:${pct}%"></span></div>
+            ${meter.bar}
             ${subParts.length ? `<div class="home-limit-sub${hintText ? ' home-limit-sub-hint' : ''}">${escapeHtml(subParts.join(' · '))}</div>` : ''}
           </fluent-button>
         `;
