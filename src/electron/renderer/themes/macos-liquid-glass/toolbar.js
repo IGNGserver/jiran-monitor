@@ -5,6 +5,7 @@ import { dispatchAction } from '../../../../shared-ui/core/presentation.js';
 // (isolated from Classic). The split layout tracks visible
 // slots during scrolling. Only the unified layout hands them off until idle.
 const switches = {
+  monitor: 'monitorEnabled',
   style27: 'macos27Style',
   compare: 'modelCompare',
   login: 'startAtLogin',
@@ -20,6 +21,9 @@ const choices = {
   sync: 'fluent-radio-group[name="hubMode"]'
 };
 const popups = {
+  retention: '[name="monitorDays"]',
+  probes: '[name="probeCount"]',
+  baseline: '[name="referenceId"]',
   provider: '[data-limit-provider]',
   usagesort: '[data-usage-list-sort]',
   modelsort: '[data-model-sort-select]',
@@ -145,6 +149,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
       const control = toggle(slot);
       if (!control || control.disabled || typeof value !== 'boolean' || Boolean(control.checked) === value) return;
       if (slot === 'compare') dispatchAction('setCompareMode', value);
+      else if (slot === 'monitor') dispatchAction('trace', 'enabled', value);
       else dispatchAction('saveSetting', switches[slot], value);
     } else if (Object.hasOwn(choices, slot)) {
       if (slot === 'periods') {
@@ -172,6 +177,11 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
       const effectiveCurrent = pendingPopupValues.has(slot) ? pendingPopupValues.get(slot) : field.value;
       if (effectiveCurrent === value || !field.enabledOptions.some(option => (option.value || option.getAttribute('value')) === value)) return;
       if (slot === 'device' || slot === 'trenddevice') dispatchAction('selectDevice', value);
+      else if (slot === 'retention') dispatchAction('trace', 'days', value);
+      else if (slot === 'probes' || slot === 'baseline') {
+        field.value = value;
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+      }
       else if (slot === 'provider') dispatchAction('selectProvider', value);
       else if (slot === 'modelsort') dispatchAction('setSort', 'models', value);
       else if (slot === 'usagesort') dispatchAction('setSort', field.dataset.usageListSort, value);

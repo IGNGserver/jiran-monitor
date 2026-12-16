@@ -1,3 +1,6 @@
+import { traceModel, traceRows } from './trace.js';
+import { filteredTraceModels, summarize } from '../../../../shared-ui/core/modelTrace.js';
+import { traceStatus } from '../../../../shared-ui/views/trace.js';
 import { appState, tr } from '../../../../shared-ui/core/viewContext.js';
 import {
   clientLabel, clientStatusEntries, deviceBreakdownRows, deviceRows, mapRows, modelsForTool,
@@ -52,9 +55,12 @@ function modelDetail(state, page, stats, period, item, bind) {
       ...machines.map(quantity)
     ]
   };
+  traceModel(state, page, bind, name);
+  const eventDays = new Set(state.trace?.events.filter(r => r.model === name).map(r => r.day));
   if (comparison?.daily.length) page.cards.push({ title: tr('analysis.modelTrend'), line: true,
-    points: comparison.daily.slice(-60).map(day => ({ title: day.date, value: day.tokens, label: num(day.tokens) })) });
-  const related = relatedSessions(period, name);
+    points: comparison.daily.slice(-60).map(day => ({ title: day.date, value: day.tokens, label: num(day.tokens), event: eventDays.has(day.date) ? tr('evidence.timeline') : '' })) });
+  const affected = new Set(state.trace?.models.get(name)?.differences.map(item => item.sessionKey));
+  const related = relatedSessions(period, name).sort((a, b) => Number(affected.has(b.key)) - Number(affected.has(a.key)));
   if (related.length) page.cards.push({ title: tr('analysis.sessions'), rows: related.slice(0, 20).map(row => ({
     ...quantity({ ...row, name: row.sessionId || row.key, sub: row.projectLabel }), key: bind('selectRecord', ['sessions', row.key])
   })) });
@@ -103,15 +109,16 @@ export function usage(state, page, stats, period, bind) {
       ] };
     }
   } else if (tab === 'models') {
-    const rows = modelAnalyticsRows(period, { query: prefs.modelQuery, sort: prefs.modelSort });
+    const rows = filteredTraceModels(state, modelAnalyticsRows(period, { query: prefs.modelQuery, sort: prefs.modelSort }));
     const compared = prefs.modelCompare || [];
     const detail = rows.find(row => row.key === prefs.selectedModelId);
     card.rows = rows.map(row => ({
-      ...quantity(row), selected: detail === row, key: bind('selectRecord', [tab, row.key]), more: tr('actions.more'),
+      ...quantity({ ...row, sub: traceStatus(state.trace?.models.get(row.key)) }), selected: detail === row, key: bind('selectRecord', [tab, row.key]), more: tr('actions.more'),
       menu: [{ title: tr(compared.includes(row.key) ? 'analysis.removeCompare' : 'analysis.addCompare'),
         key: bind('toggleComparison', [row.key]) }, { title: tr('analysis.copyModel'), key: bind('copyModel', [row.key]) }]
     }));
     page.buttons = [{ title: tr('analysis.exportCsv'), key: bind('exportModels') }];
+    if (state.trace) page.buttons.push({ title: (state.traceOnly ? '✓ ' : '') + tr('evidence.only'), key: bind('trace', ['only']) });
     if (detail) modelDetail(state, page, stats, period, detail, bind);
     if (compared.length) {
       const values = modelAnalyticsRows(period).filter(row => compared.includes(row.key));
@@ -148,8 +155,10 @@ export function usage(state, page, stats, period, bind) {
     if (total > rows.length) card.note = tr(online ? 'sessions.pageCount' : 'sessions.truncated', { shown: rows.length, total });
     if (online && (remote.nextCursor || remote.error)) card.buttons = [
       { title: tr(remote.nextCursor ? 'sessions.loadMore' : 'actions.retry'), disabled: remote.loading, key: bind('moreSessions') }];
-    card.rows = rows.map(row => ({ ...quantity(row), selected: selected === row, key: bind('selectRecord', [tab, row.key]) }));
+    card.rows = rows.map(row => ({ ...quantity({ ...row, sub: [row.sub, state.trace && traceStatus(summarize(state.trace.session(row.raw)), true)].filter(Boolean).join(' · ') }),
+      selected: selected === row, key: bind('selectRecord', [tab, row.key]) }));
     if (selected) {
+      if (state.trace) traceRows(state, page, bind, state.trace.session(selected.raw), 'session');
       page.backKey = bind('selectRecord', [tab, '']);
       page.detail = { title: selected.name, note: [selected.sub, formatRelative(selected.lastUsedAt, state.locale)].join(' · '),
         rows: [

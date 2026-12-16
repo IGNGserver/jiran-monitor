@@ -82,6 +82,7 @@ const { createSyncSummaryTransformer } = require('../shared/syncSummary');
 const { learnFleetTimeZone, normalizeTimeZone, resolveFleetTimeZone } = require('../shared/fleetTimeZone');
 const { mergedLocalAllTimeSessions } = require('../shared/localSessions');
 const { historyPreview, historyRevision } = require('../shared/history');
+const { createModelMonitor } = require('./modelMonitor');
 const { loadCallEvidence } = require('./callEvidence');
 const { readSessionDetail } = require('../shared/sessionDetail');
 const { createModelEvidenceStore } = require('./modelEvidenceStore');
@@ -2545,6 +2546,7 @@ function openSharedUiView(viewId) {
 
 
 function startMode() {
+  modelMonitor.start(settings.hubMode === 'local' && !settings.collectionPaused);
   // Tear down collectors synchronously so they can't double-run while the
   // async reconciliation below is queued.
   customRangeCache.clear();
@@ -3756,6 +3758,11 @@ function fetchSessionDetail(args) {
 
 const modelEvidenceStore = createModelEvidenceStore(() => path.join(app.getPath('userData'), 'model-evidence-runs.json'));
 
+const modelMonitor = createModelMonitor({
+  file: () => path.join(app.getPath('userData'), 'model-monitor.json'),
+  home: os.homedir(), store: modelEvidenceStore, device: () => localDevice
+});
+
 // What this device can serve. The shared UI reads these the same way it reads a
 // Hub's /api/capabilities, so a view can hide a surface it cannot populate
 // instead of rendering an empty state that looks like real data.
@@ -3981,7 +3988,8 @@ const desktopRouter = createRequestRouter({
   getHistory: (options) => getDashboardHistory(options),
   getCustomRange: (rangeInput, requestOptions = {}) => fetchCustomRangeStats(rangeInput, requestOptions),
   getSessionDetail: (args) => fetchSessionDetail(args),
-  runModelEvidence: modelEvidenceStore.run,
+  runModelEvidence: modelMonitor.manual,
+  modelMonitor,
   getModelEvidenceHistory: () => ({ runs: modelEvidenceStore.list() }),
   getCallEvidence: ({ client, sessionId }, signal) => loadCallEvidence({ client, sessionId, home: os.homedir() }, signal),
   getCapabilities: () => localCapabilitiesForRenderer(),
@@ -4846,6 +4854,7 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 app.on('before-quit', () => {
+  modelMonitor.start(false);
   quitRequested = true;
   flushDesktopSnapshotCache();
   // Deliver a queued push before tearing down so the final numbers reach the

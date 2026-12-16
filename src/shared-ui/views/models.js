@@ -1,4 +1,5 @@
-import { renderModelEvidencePanel } from './modelEvidence.js';
+import { filteredTraceModels } from '../core/modelTrace.js';
+import { monitorTools, traceBadge, traceDetail, traceFilter, traceTimeline } from './trace.js';
 import { usageMetricCard } from './rows.js';
 import { panel, usageDetailPane } from './sections.js';
 import {
@@ -181,7 +182,7 @@ function modelTable(rows, period, compared) {
     const color = modelColor(row.key);
     return `<tr class="model-data-row${selected ? ' is-compared' : ''}">
       ${compareMode ? `<td class="col-check"><input type="checkbox" data-compare-model="${escapeHtml(row.key)}" ${selected ? 'checked' : ''} ${!selected && atLimit ? 'disabled' : ''} aria-label="${escapeHtml(tr('analysis.compareModel', { model: row.key }))}" /></td>` : ''}
-      <td class="col-primary"><div class="model-primary-cell">${modelTitle(row.key, { select: true, swatch: true })}<div class="model-share-track"><span style="width:${barWidth}%;background:${color}"></span></div></div></td>
+      <td class="col-primary"><div class="model-primary-cell">${modelTitle(row.key, { select: true, swatch: true })}${traceBadge(appState().trace?.models.get(row.key))}<div class="model-share-track"><span style="width:${barWidth}%;background:${color}"></span></div></div></td>
       <td class="col-num" data-label="${escapeHtml(tr('stats.tokens'))}">${formatNumber(row.tokens)}<span class="model-num-sub">${sharePct}%</span></td>
       <td class="col-num" data-label="${escapeHtml(tr('stats.cost'))}">${escapeHtml(cost(row.cost, row.costEstimated))}</td>
       <td class="col-num" data-label="${escapeHtml(tr('usage.cacheRate'))}">${rate(row.cacheHitPercent)}</td>
@@ -199,7 +200,9 @@ function renderModelTrend(comparison, modelName = '') {
   if (!daily.length) return '';
   const partial = comparison.partial ? `<div class="page-notice" role="note">${escapeHtml(tr('analysis.historyPartial'))}</div>` : '';
   const meta = [modelName, tr('trends.range.days', { count: daily.length })].filter(Boolean).join(' · ');
-  return `${partial}${panel(tr('analysis.modelTrend'), renderSparkline(daily, appState().prefs.trendsMetric === 'cost' ? 'cost' : 'tokens'), meta)}`;
+  const events = appState().trace?.events.filter(event => event.model === modelName && daily.some(day => day.date === event.day)) || [];
+  const chart = renderSparkline(daily, appState().prefs.trendsMetric === 'cost' ? 'cost' : 'tokens', { events });
+  return `${partial}${panel(tr('analysis.modelTrend'), chart + traceTimeline(events), meta)}`;
 }
 
 function renderModelDetail(period) {
@@ -214,7 +217,9 @@ function renderModelDetail(period) {
   const clients = modelClientRows(period, model);
   const deviceDistributionAvailable = !appState().customPeriod && !filters.project;
   const devices = deviceDistributionAvailable ? modelDeviceRows(viewStats(), appState().prefs.period, model, filters.client) : [];
-  const allRelatedSessions = relatedSessions(period, model);
+  const trace = appState().trace?.models.get(model);
+  const affected = new Set(trace?.differences.map(row => row.sessionKey));
+  const allRelatedSessions = relatedSessions(period, model).sort((a, b) => Number(affected.has(b.key)) - Number(affected.has(a.key)));
   const sessions = allRelatedSessions.slice(0, 20);
   const relatedProjects = new Map();
   for (const session of allRelatedSessions) {
@@ -235,7 +240,7 @@ function renderModelDetail(period) {
 
   return `<section class="model-detail-view">
     <div class="model-detail-header">
-      <div>${backBtn}<h2>${modelTitle(model, { swatch: true })}</h2><p class="muted">${escapeHtml(tr('analysis.detailHint'))}</p></div>
+      <div>${backBtn}<h2>${modelTitle(model, { swatch: true })} ${traceBadge(trace)}</h2><p class="muted">${escapeHtml(tr('analysis.detailHint'))}</p></div>
       <div class="page-commands">
         <fluent-button appearance="secondary" type="button" data-compare-model="${escapeHtml(model)}">${uiIcon('compare')}<span>${escapeHtml(compared.includes(model) ? tr('analysis.removeCompare') : tr('analysis.addCompare'))}</span></fluent-button>
         <fluent-button appearance="transparent" type="button" data-jump-view="settings" data-jump-section="consumption" data-jump-usage-tab="pricing" data-pricing-model="${escapeHtml(model)}">${escapeHtml(tr('nav.pricing'))}</fluent-button>
@@ -250,9 +255,9 @@ function renderModelDetail(period) {
       ${usageMetricCard(tr('analysis.sessions'), formatNumber(row.sessions), tr('analysis.clientsCount', { count: row.clients }))}
     </div>
     ${notes.length ? `<div class="notice model-comparison-note">${escapeHtml(notes.join(' · '))}</div>` : ''}
-    ${renderModelEvidencePanel(model)}
+    ${traceDetail(trace)}
     <div class="model-detail-grid">
-      <div>${panel(tr('usage.breakdown'), renderTokenMix(metrics))}${renderModelTrend(comparison, model)}</div>
+      <div>${panel(tr('usage.breakdown'), renderTokenMix(metrics))}${renderModelTrend(comparison, model)}${monitorTools(model)}</div>
       <div>${panel(tr('analysis.clients'), clients.length ? `<div class="model-source-list">${clients.map((client) => `<button type="button" class="model-source-row" data-filter-client="${escapeHtml(client.key)}"><span>${escapeHtml(clientLabel(client.key))}</span><strong>${formatNumber(client.tokens)}</strong><span>${escapeHtml(cost(client.cost, client.costEstimated))}</span></button>`).join('')}</div>` : `<p class="muted">${escapeHtml(tr('analysis.noJointData'))}</p>`)}
       ${panel(tr('home.devices'), !deviceDistributionAvailable ? `<p class="muted">${escapeHtml(tr('analysis.deviceRangeUnavailable'))}</p>` : devices.length ? `<div class="model-source-list">${devices.map((device) => `<button type="button" class="model-source-row" data-jump-view="devices" data-jump-device="${escapeHtml(device.key)}"><span>${escapeHtml(device.name)}</span><strong>${formatNumber(device.tokens)}</strong><span>${escapeHtml(cost(device.cost, device.costEstimated))}</span></button>`).join('')}</div>` : `<p class="muted">${escapeHtml(tr('data.unavailable'))}</p>`)}</div>
     </div>
@@ -292,7 +297,7 @@ export function renderModelWorkspace(period = activePeriod()) {
   const detail = appState().prefs.selectedModelId ? renderModelDetail(period) : '';
   if (detail && appState().presentation?.details !== 'dialog') return detail;
   const prefs = appState().prefs;
-  const rows = modelAnalyticsRows(period, { query: prefs.modelQuery, sort: prefs.modelSort });
+  const rows = modelRowsForExport(period);
   const compared = validComparedRows(rows, period);
   const compareMode = Boolean(appState().modelCompareMode);
   const expanded = Boolean(appState().modelShowAllColumns);
@@ -302,7 +307,7 @@ export function renderModelWorkspace(period = activePeriod()) {
     <label class="field model-search-field"><span class="sr-only">${escapeHtml(tr('analysis.searchModels'))}</span>${searchIcon ? uiIcon('search') : ''}<input id="modelSearch" data-model-search type="search" value="${escapeHtml(prefs.modelQuery || '')}" placeholder="${escapeHtml(tr('analysis.searchModels'))}" autocomplete="off" /></label>
     <div class="model-toolbar-actions">
       <label class="field inline-field model-sort-mobile"><span>${escapeHtml(tr('analysis.sort'))}</span><fluent-dropdown data-model-sort-select><fluent-listbox>${[['tokens-desc', 'stats.tokens'], ['cost-desc', 'stats.cost'], ['output-desc', 'usage.output'], ['cache-desc', 'usage.cacheRead'], ['name-asc', 'analysis.model']].map(([value, key]) => `<fluent-option value="${value}"${prefs.modelSort === value || (!prefs.modelSort && value === 'tokens-desc') ? ' selected' : ''}>${escapeHtml(tr(key))}</fluent-option>`).join('')}</fluent-listbox></fluent-dropdown></label>
-      ${modelDisplayControls(compareMode, expanded, compared.length, rows.length)}
+      ${traceFilter()}${modelDisplayControls(compareMode, expanded, compared.length, rows.length)}
       <fluent-button appearance="transparent" type="button" data-export-models ${rows.length ? '' : 'disabled'}>${uiIcon('download')}<span>${escapeHtml(tr('analysis.exportCsv'))}</span></fluent-button>
     </div>
     ${suggestions ? frequentModels(period, prefs.modelQuery) : ''}
@@ -320,6 +325,7 @@ export function renderModelWorkspace(period = activePeriod()) {
   return controls + note + results + renderComparisonDrawer(compared) + usageDetailPane(tr('usage.tabs.models'), detail);
 }
 
-export function modelRowsForExport() {
-  return modelAnalyticsRows(activePeriod(), { query: appState().prefs.modelQuery, sort: appState().prefs.modelSort });
+export function modelRowsForExport(period = activePeriod()) {
+  const state = appState();
+  return filteredTraceModels(state, modelAnalyticsRows(period, { query: state.prefs.modelQuery, sort: state.prefs.modelSort }));
 }

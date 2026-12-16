@@ -11,7 +11,7 @@ const { createHub } = require('../../src/hub/server');
 const { MemoryRepository } = require('../../tests/hub/memory-repository');
 const { windowAppearance } = require('../../src/electron/windowAppearance');
 
-function installFixture({ info, stats, theme, language = 'en' }) {
+function installFixture({ info, stats, theme, language = 'en', monitor }) {
   const settings = { language, theme, hubMode: 'local', windowSurface: info.effectiveWindowSurface };
   const noop = () => () => {};
   window.nativeFixture = { settings, updates: [], layouts: {}, attached: false, clicks: 0 };
@@ -48,7 +48,21 @@ function installFixture({ info, stats, theme, language = 'en' }) {
     },
     setLiquidGlassSidebar: async bounds => ({ sidebar: Boolean(bounds && host.attached) }),
     showFilter: async () => null, showRange: async () => null, showWindowPopup: async () => null,
-    request: async url => ({ ok: true, data: url.startsWith('/api/stats') ? stats : url.startsWith('/api/history') ? { daily } : {} })
+    request: async (url, options) => {
+      if (monitor && url === '/api/model-evidence/monitor') {
+        if (options.method === 'POST') {
+          host.actionTaken = options.body.action;
+          if (options.body.action === 'authorize') {
+            host.count = options.body.value.probeCount;
+            monitor.jobs.push({ model: 'example', route: 'r', endpoint: 'example.test', probeCount: host.count });
+          }
+          monitor.revision++;
+        }
+        return { ok: true, data: monitor };
+      }
+      if (url === '/api/model-evidence/history') return { ok: true, data: { runs: [] } };
+      return { ok: true, data: url.startsWith('/api/stats') ? stats : url.startsWith('/api/history') ? { daily } : {} };
+    }
   };
 }
 
@@ -265,6 +279,65 @@ async function exerciseWinUI(browser, desktop, stats, errors) {
   await page.close();
 }
 
+async function exerciseTrace(browser, desktop, stats, errors) {
+  const snapshot = structuredClone(stats);
+  snapshot.periods.today.sessions = { 'demo:codex:s': { client: 'codex', sessionId: 's', totalTokens: 100, models: { example: 100 } } };
+  const monitor = { revision: 1, enabled: true, days: 30, jobs: [], aliases: [], runs: [],
+    records: [{ client: 'codex', sessionId: 's', declaredModel: 'requested', observedModel: 'example', provider: '',
+      at: Date.now(), metadataMatch: false, exchange: 3, ordinal: 1, requestId: 'example-id' }] };
+  for (const [platform, surface] of [['linux', 'regular'], ['darwin', 'liquid-glass'], ['win32', 'mica']]) {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 780 }, reducedMotion: 'reduce' });
+    page.on('pageerror', e => errors.push(e.message));
+    page.setDefaultTimeout(6000);
+    const info = { platform, effectiveWindowSurface: surface, windowSurfaces: ['regular', surface], macosGen: '27' };
+    await page.addInitScript(installFixture, { info, stats: snapshot, monitor, theme: platform === 'darwin' ? 'dark' : 'light' });
+    if (surface === 'mica') {
+      await page.goto(desktop + '?platform=win32&winUI=1&windowSurface=mica');
+      await page.waitForFunction(() => window.nativeFixture.frame?.cards.some(c => c.rows?.some(r => r.note?.includes('Different names'))));
+      await page.evaluate(() => {
+        const { frame, command } = window.nativeFixture;
+        const row = frame.cards.flatMap(c => c.rows || []).find(r => r.title === 'example');
+        command({ type: 'command', key: row.key, view: frame.view });
+      });
+      await page.waitForFunction(() => window.nativeFixture.frame?.cards.some(c => c.rows?.some(r => r.note?.includes('example-id'))));
+      await page.evaluate(() => {
+        const { frame, command } = window.nativeFixture;
+        const row = frame.cards.flatMap(c => c.rows || []).find(r => r.note?.includes('example-id'));
+        command({ type: 'command', key: row.key, view: frame.view });
+      });
+      await page.waitForFunction(() => window.nativeFixture.frame.cards.some(c => c.buttons?.some(b => b.title === 'Back to model')));
+      await page.evaluate(() => {
+        const { frame, command } = window.nativeFixture;
+        const button = frame.cards.flatMap(c => c.buttons || []).find(r => r.title === 'Back to model');
+        command({ type: 'command', key: button.key, view: frame.view });
+      });
+      await page.waitForFunction(() => window.nativeFixture.frame.detail?.title === 'example');
+      await page.evaluate(() => {
+        const { frame, command } = window.nativeFixture;
+        const button = frame.cards.flatMap(c => c.buttons || []).find(r => r.title === 'Set up automatic checks');
+        command({ type: 'command', key: button.key, view: frame.view });
+      });
+      await page.waitForFunction(() => window.nativeFixture.frame?.monitor?.automatic === true);
+    } else {
+      await page.goto(desktop);
+      await page.locator('[data-select-model="example"] .trace-warning').click();
+      await page.locator('.trace-detail .trace-record summary').first().click();
+      await page.locator('[data-trace="jump"]').first().click();
+      await page.waitForSelector('.session-detail-view .trace-record[open]');
+      await page.locator('[data-trace="return"]').click();
+      await page.setViewportSize({ width: 780, height: 720 });
+      await page.locator('[data-evidence-open="auto"]').click();
+      await page.locator('[name=baseUrl]').fill('https://example.test/v1');
+      await page.locator('[data-evidence-run]').click();
+      await page.waitForSelector('[data-trace="stop"]');
+      assert.equal(await page.evaluate(() => window.nativeFixture.count), 12);
+      assert.equal(await page.locator('[data-evidence-key]').count(), 0);
+    }
+    await page.close();
+    console.log('PASS model trace', surface);
+  }
+}
+
 async function run() {
   const repository = new MemoryRepository();
   const period = { totalTokens: 120000, costUsd: 4, clients: { codex: 80000, claude: 40000 }, models: { example: 120000 } };
@@ -279,6 +352,7 @@ async function run() {
     await hub.start();
     const base = 'http://127.0.0.1:' + hub.server.address().port;
     const stats = await (await fetch(base + '/api/stats')).json();
+    await exerciseTrace(browser, desktop, stats, errors);
     await exerciseWinUI(browser, desktop, stats, errors);
     await exerciseGlassLayouts(browser, desktop, stats, errors);
     for (const theme of ['light', 'dark']) {

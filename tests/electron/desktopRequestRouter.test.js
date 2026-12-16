@@ -142,7 +142,7 @@ test('desktop preserves fleet labels and instants, including exclusive midnight'
 
 test('client mode refuses model evidence, including history, without forwarding credentials', async () => {
   const { instance, calls } = router({ getCapabilities: () => ({ capabilities: { modelEvidence: false } }) });
-  for (const [path, method] of [['', 'POST'], ['/calls', 'GET'], ['/history', 'GET']]) {
+  for (const [path, method] of [['', 'POST'], ['/calls', 'GET'], ['/history', 'GET'], ['/monitor', 'GET'], ['/monitor', 'POST']]) {
     await assert.rejects(instance.route('/api/model-evidence' + path, { method, body: { apiKey: 'private' } }), { code: 'not_supported' });
   }
   assert.deepEqual(calls, []);

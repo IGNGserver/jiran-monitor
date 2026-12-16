@@ -29,6 +29,7 @@ import {
   toolRows
 } from '../core/data.js';
 import { tr, escapeHtml, appState, toolIconHtml, viewHelper } from '../core/viewContext.js';
+import { traceBadge } from './trace.js';
 import { historySource, renderSparkline, renderHeatmap, renderHistoryScopeNotice } from './trends.js';
 import { formatLimitBadge, formatLimitHint, groupAntigravityWindows, localizeWindowLabel } from './limits.js';
 import { renderAnalysisScopeBar } from './analysis.js';
@@ -194,7 +195,7 @@ export function renderHome() {
                 <span class="swatch" style="background:${row.color}"></span>
                 <div class="row-copy">
                   <div class="row-name">${escapeHtml(row.name)}</div>
-                  <div class="row-sub">${escapeHtml(formatSharePercent(pct))} · ${formatCost(row.cost, appState().prefs.currency)}</div>
+                  <div class="row-sub">${escapeHtml(formatSharePercent(pct))} · ${formatCost(row.cost, appState().prefs.currency)}</div>${traceBadge(appState().trace?.models.get(row.key), true)}
                 </div>
               </div>
               <div class="row-metrics">

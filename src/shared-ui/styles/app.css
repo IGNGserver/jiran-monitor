@@ -2823,12 +2823,9 @@ fluent-text-input::part(label) { font-size: 12px; line-height: 16px; font-weight
 .model-source-row > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-source-row > span:last-child { font-size: 12px; color: var(--muted); }
 .session-detail-view { display: grid; gap: 16px; }
-.model-evidence-panel { border-top: 1px solid var(--line); }
 [data-model-evidence-form] { display: grid; gap: 12px; margin-top: 12px; }
 [data-model-evidence-form] > * { min-width: 0; margin: 0; }
 [data-model-evidence-form] fluent-dropdown { min-width: 0; width: 100%; }
-.model-evidence-panel { min-width: 0; overflow-wrap: anywhere; }
-.model-evidence-panel summary { cursor: pointer; padding: 6px 0; }
 .model-evidence-list { max-height: 240px; overflow: auto; font-size: 13px; }
 .model-evidence-list > * { padding: 6px 0; border-top: 1px solid var(--line); }
 .model-evidence-result details { width: 100%; }
@@ -2878,3 +2875,25 @@ fluent-text-input::part(label) { font-size: 12px; line-height: 16px; font-weight
   .analysis-scope, .analysis-chip, .data-table th, .data-table td, .model-source-row, .model-compare-bar { border-color: CanvasText; }
   .data-table tbody tr.is-compared { outline: 1px solid Highlight; }
 }
+
+.trace-status {
+  display: inline-flex; align-self: flex-start; align-items: center; vertical-align: middle;
+  width: fit-content; max-width: 100%; padding: 2px 6px; border-radius: 4px;
+  color: var(--muted); font-size: 12px; line-height: 16px; font-weight: 500; white-space: normal;
+}
+.trace-warning { color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); }
+.trace-source, .trace-controls .page-commands { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.trace-controls, .trace-settings, .trace-detail, .trace-timeline { display: grid; min-width: 0; gap: 8px; overflow-wrap: anywhere; }
+.trace-controls, .trace-settings { padding-block: 12px; }
+.trace-records { max-height: 270px; overflow: auto; }
+.trace-record, .trace-settings { border-top: 1px solid var(--line); }
+.trace-record { font-size: 13px; padding: 4px; }
+.trace-record[open] { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.trace-timeline summary, .trace-record summary, .trace-controls summary { padding: 6px 0; cursor: pointer; }
+.trace-mark { fill: var(--warn); cursor: pointer; pointer-events: all; }
+@media (forced-colors: active) {
+  .trace-mark { fill: CanvasText; }
+  .trace-warning { border: 1px solid CanvasText; }
+}
+.trace-detail .row-sub, .trace-timeline .row-sub { white-space: normal; overflow-wrap: anywhere; }
+.home-interactive-row:has(.trace-status) { height: auto; }

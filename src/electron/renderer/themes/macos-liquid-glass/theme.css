@@ -409,6 +409,10 @@ body[data-window-surface="liquid-glass"]:is([data-native-glass-currency], [data-
 body[data-window-surface="liquid-glass"]:is([data-native-glass-surface], [data-macos27-style][data-mac-pending-controls~="surface"]) fluent-dropdown[name="windowSurface"],
 body[data-window-surface="liquid-glass"]:is([data-native-glass-motion], [data-macos27-style][data-mac-pending-controls~="motion"]) fluent-dropdown[name="reduceMotion"],
 body[data-window-surface="liquid-glass"]:is([data-native-glass-channel], [data-macos27-style][data-mac-pending-controls~="channel"]) fluent-dropdown[name="updateChannel"],
+body[data-window-surface="liquid-glass"]:is([data-native-glass-retention], [data-macos27-style][data-mac-pending-controls~="retention"]) fluent-dropdown[name="monitorDays"],
+body[data-window-surface="liquid-glass"]:is([data-native-glass-probes], [data-macos27-style][data-mac-pending-controls~="probes"]) fluent-dropdown[name="probeCount"],
+body[data-window-surface="liquid-glass"]:is([data-native-glass-baseline], [data-macos27-style][data-mac-pending-controls~="baseline"]) fluent-dropdown[name="referenceId"],
+body[data-window-surface="liquid-glass"][data-native-glass-monitor] fluent-switch[name="monitorEnabled"],
 body[data-window-surface="liquid-glass"][data-native-glass-compare] fluent-switch[name="modelCompare"],
 body[data-window-surface="liquid-glass"][data-native-glass-style27] fluent-switch[name="macos27Style"],
 body[data-window-surface="liquid-glass"][data-native-glass-login] fluent-switch[name="startAtLogin"],
@@ -847,6 +851,7 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
   &[data-mac-pending-controls~="columns"] fluent-radio-group[name="modelColumns"],
   &[data-mac-pending-controls~="comparebar"] .model-compare-bar,
   &[data-mac-pending-controls~="compare"] fluent-switch[name="modelCompare"],
+  &[data-mac-pending-controls~="monitor"] fluent-switch[name="monitorEnabled"],
   &[data-mac-pending-controls~="style27"] fluent-switch[name="macos27Style"],
   &[data-mac-pending-controls~="login"] fluent-switch[name="startAtLogin"],
   &[data-mac-pending-controls~="hidden"] fluent-switch[name="startHidden"],
@@ -1253,4 +1258,15 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
     }
     & details.usage-table-row[data-restored-open]::details-content { transition: none; }
   }
+}
+
+body[data-window-surface="liquid-glass"] {
+  & .trace-status { border-radius: 10px; font-weight: 500; }
+  & .trace-source { justify-content: space-between; }
+  & .trace-record { padding: 5px 8px; }
+  & .trace-record summary { cursor: default; }
+  & .trace-detail { padding-inline: 8px; }
+  & .trace-settings { gap: 12px; }
+  & .trace-controls .page-commands { justify-content: flex-start; }
+  & .trace-controls .model-evidence-fields { grid-template-columns: repeat(auto-fit, minmax(min(196px, 100%), 1fr)); }
 }

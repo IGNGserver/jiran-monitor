@@ -20,6 +20,8 @@
 // silently drop a user's configuration on upgrade, so the field `name`
 // attributes are the compatibility surface.
 
+import { localEvidence } from '../core/modelTrace.js';
+import { monitorTools } from './trace.js';
 import { sectionHeading } from './sections.js';
 import { tr, escapeHtml, appState, settingsOptionList } from '../core/viewContext.js';
 import { CURRENCY_OPTIONS, LANGUAGE_OPTIONS, THEME_OPTIONS } from '../core/data.js';
@@ -280,6 +282,15 @@ export function renderDesktopSettings(settings = {}, info = {}) {
       ${installVisible && !installSupported ? `<p class="row-sub">${escapeHtml(tr(installBlockedKey))}</p>` : ''}
       ${prereleaseNotice}
     </div>`);
+  const monitor = localEvidence(appState());
+  if (monitor) {
+    behaviourRows.push(`<div class="trace-settings"><h3>${escapeHtml(tr('evidence.title'))}</h3>
+      ${checkbox('monitorEnabled', 'evidence.local', monitor.enabled, { description: tr('evidence.privacy') })
+        .replace('<fluent-switch ', '<fluent-switch data-monitor-field="enabled" ')}
+      ${dropdownField('monitorDays', 'evidence.days', [7, 30, 90].map(n => [String(n), tr('trends.range.days', { count: n })]), String(monitor.days))
+        .replace('<fluent-dropdown ', '<fluent-dropdown data-monitor-field="days" ')}
+      ${monitorTools()}</div>`);
+  }
   groups.push(group('behaviour', 'desktop.settings.groupBehaviour', behaviourRows.join('')));
 
   // --- Connection ----------------------------------------------------------

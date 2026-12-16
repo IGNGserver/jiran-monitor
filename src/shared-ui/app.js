@@ -1,3 +1,5 @@
+import { monitorActions } from './core/monitorActions.js';
+import { buildTrace, localEvidence } from './core/modelTrace.js';
 import { bindModelEvidence } from './core/modelEvidenceActions.js';
 import { presentation, bindWorkspaceActions, renderPage, publishControl } from './core/presentation.js';
 import { createWorkspaceActions, rowCommand } from './core/workspaceActions.js';
@@ -1383,6 +1385,7 @@ function formFieldSnapshot(form) {
 }
 
 function rememberFormDraft(target) {
+  if (target?.closest?.('[data-model-evidence-form], [data-monitor-field]')) return;
   const form = draftScopeFor(target);
   const key = draftKeyForForm(form);
   if (!form || !key) return;
@@ -2345,7 +2348,7 @@ function hasOpenTransientInteraction() {
   if (!content?.querySelector) return false;
   if (content.querySelector('#analysis-filter-panel:popover-open')) return true;
   if (content.querySelector('dialog.usage-detail-pane[open]')) return true;
-  if (content.querySelector('[data-model-evidence-form], [data-evidence-calls-result] > *')) return true;
+  if (content.querySelector('[data-model-evidence-form]')) return true;
   if (content.querySelector('fluent-dropdown fluent-listbox:popover-open')) return true;
   if (content.querySelector('.management-drawer:not(.hidden)')) return true;
   // Only the scope the focused control belongs to counts: a draft abandoned by
@@ -2490,6 +2493,10 @@ function render({ quiet = false } = {}) {
     // Keep the hero update before the view render: it is useful to show the
     // latest aggregate even when a secondary view has a local rendering bug.
     renderHero();
+    if (state.modelEvidenceAvailable) {
+      state.trace = localEvidence(state)?.enabled ? buildTrace(state, activePeriod()) : null;
+      if (!state.trace) state.traceOnly = false;
+    }
     const pageModel = { prefs: state.prefs, activePeriod, viewStats, locale: state.locale, quiet };
     switch (state.prefs.view) {
       case 'usage':
@@ -3990,6 +3997,8 @@ async function refreshWorkspace() {
 }
 
 function selectRecord(tab, id) {
+  state.traceLimit = 30;
+  if (tab !== 'sessions' || state.traceTarget?.[0] !== id) state.traceTarget = null;
   const isModel = tab === 'models';
   const field = isModel ? 'selectedModelId' : 'selectedSessionId';
   const patch = id ? {
@@ -4153,6 +4162,7 @@ function isEditableSetting(name) {
   return name === 'hubUrl' || name === 'deviceId';
 }
 
+const monitor = monitorActions(state, { render, selectRecord, showToast });
 const workspace = createWorkspaceActions({
   state, savePrefs, render, animateDataUpdate, ensureHistory, switchView,
   deviceIdFromOptionValue, periodTabs, presetRangeWindow, fleetTimeZone,
@@ -4160,6 +4170,7 @@ const workspace = createWorkspaceActions({
 });
 
 bindWorkspaceActions({
+  trace: monitor.command,
   navigate: switchView,
   retryDetail() { statsDetails.clear(); render(); },
   searchUsage(key, value) {
@@ -4311,7 +4322,8 @@ function bindEvents() {
   });
 
   state.modelEvidenceAvailable = isCapable('modelEvidence');
-  state.cancelEvidence = bindModelEvidence(els.content, writeHtmlIfChanged, renderDeferred);
+  if (state.modelEvidenceAvailable) monitor.bind(els.content);
+  state.cancelEvidence = bindModelEvidence(els.content, writeHtmlIfChanged, renderDeferred, monitor);
   els.content.addEventListener('click', (event) => {
     // Desktop-only settings actions (folder picker, export, update check).
     const desktopAction = event.target.closest('[data-desktop-action]');
@@ -4818,7 +4830,7 @@ function bindEvents() {
       return;
     }
     const control = event.target.closest('[data-desktop-settings] [name]');
-    if (!control) return;
+    if (!control || control.closest('[data-model-evidence-form], [data-monitor-field]')) return;
     const form = control.closest('[data-desktop-settings]');
     if (!form) return;
     if (control.matches('fluent-radio-group')) {
@@ -5439,6 +5451,7 @@ async function init() {
       state.desktopSettings = stalePush
         ? { ...(next || {}), theme: pendingThemePref }
         : (next || {});
+      if (state.desktopSettings.hubMode !== 'local' || !state.monitor) void monitor.poll();
       syncFluentMotion(state.desktopSettings.reduceMotion || 'system');
       adoptDesktopPrefs(next);
       // The main process pushes settings on a folder-picker or a collector tick;
