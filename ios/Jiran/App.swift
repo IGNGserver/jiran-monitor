@@ -112,8 +112,13 @@ struct Root: View {
             guard app.hub != nil else { return }
             let isQuota = host == "quota"
             let isAnalysis = host == "trend" || host == "models"
-            let nextPage = isQuota ? Page.more : (isAnalysis ? Page.analysis : Page.overview)
-            app.page = nextPage
+            if isQuota {
+                app.page = .more
+            } else if isAnalysis {
+                app.page = .analysis
+            } else {
+                app.page = .overview
+            }
             app.destination = host
         }
     }
