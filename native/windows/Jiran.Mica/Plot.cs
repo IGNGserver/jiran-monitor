@@ -49,6 +49,8 @@ public sealed partial class Workspace
     {
         var days = ReadPoints(card);
         if (days.Length == 0) return Label(card.Text("empty"));
+        var changes = card.Rows("points").Where(row => row.Text("event") != "")
+            .Select(row => (Day: row.Text("title"), Text: row.Text("event"))).ToArray();
         var heat = card.Flag("heat");
         var line = card.Flag("line");
         var spec = card["plot"]?.DeepClone();
@@ -207,7 +209,20 @@ public sealed partial class Workspace
                 if (line) DrawLine(chart, points, X, Y, accent, surface, highContrast);
                 else DrawBars(chart, points, X, Y, spanWidth / span, series, accent);
                 foreach (var point in points)
-                    hits.Add((X(point), point.Value is double v ? Y(v) : double.NaN, PlotTip(point, spec, series)));
+                {
+                    var text = PlotTip(point, spec, series);
+                    var change = changes.FirstOrDefault(e =>
+                        string.CompareOrdinal(e.Day, point.Start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)) >= 0 &&
+                        string.CompareOrdinal(e.Day, point.End.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)) <= 0);
+                    if (change.Text != null)
+                    {
+                        text += " · " + change.Text;
+                        var badge = new Rectangle { Width = 7, Height = 7, Fill = SeriesBrush(2),
+                            RenderTransform = new RotateTransform { Angle = 45, CenterX = 3.5, CenterY = 3.5 } };
+                        Place(badge, X(point) - 3.5, 3);
+                    }
+                    hits.Add((X(point), point.Value is double v ? Y(v) : double.NaN, text));
+                }
             }
             // Before the first layout pass a detached TextBlock can report zero.
             double TextWidth(TextBlock label) => Math.Max(label.DesiredSize.Width,

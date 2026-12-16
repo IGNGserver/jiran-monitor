@@ -1,3 +1,4 @@
+import { traceTools } from './trace.js';
 import { CURRENCY_OPTIONS, LANGUAGE_OPTIONS, THEME_OPTIONS } from '../../../../shared-ui/core/data.js';
 import { tr } from '../../../../shared-ui/core/viewContext.js';
 import { primarySyncHealthFailure } from '../../../../shared-ui/core/syncHealth.js';
@@ -77,4 +78,5 @@ export function settings(state, page, bind) {
     }
   }
   page.cards.push(sync);
+  traceTools(state, page, bind);
 }

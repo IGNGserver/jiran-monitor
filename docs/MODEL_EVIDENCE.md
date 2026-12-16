@@ -1,36 +1,36 @@
-# Model fingerprint checks
+# Model records and fingerprint checks
 
-In the shared desktop interface, choose local mode and open **Usage → Models** or **Usage → Sessions**. Open a record and choose **Check endpoint**. The desktop client can also inspect local session calls for Claude Code, Codex and OpenCode. Hub, agent, Android and the native Windows Mica presentation do not expose this tool.
+Classic, Liquid Glass and Mica support this feature in desktop local mode. It is independent of the usage collector, Hub, agent and mobile clients. Usage totals, prices and billed model labels do not change.
 
-![Local fingerprint check against a simulated service](design/model-evidence.png)
+## Inspect local records
 
-## Inspect a session
+Open **Overview → Top models**, **Usage → Models** or **Usage → Sessions**. A diamond draws attention to differences. Use **Differences only** to narrow the model list. Open a model to see the first difference in scope, coverage, affected sessions and recorded calls. Open a call to inspect available identifiers and navigate to its original question. History charts mark days with changes. The accompanying event list also works with a keyboard.
 
-**Inspect local session calls** reads the entire session on demand, even if a shorter usage period is selected. Claude Code assistant records can include the response model and a request ID. Codex turn context can supply a requested model and effort. OpenCode messages can include a client model and provider. Missing data stays unknown. The reader groups calls under their original question numbers and sends only the projected metadata to the interface. A transcript can omit or misreport the upstream model.
+The desktop reads changed local sessions in a worker. Claude Code can record response names and request IDs. Codex may record a requested model, effort and response metadata. OpenCode can provide a client model and provider. A missing field stays unknown. Only calls with two names count as comparable. A tool can record several calls for a single question. Dates apply to the call time, preserving the original question number across midnight. Records with no usable time cannot be assigned to a range.
 
-## Compare two endpoints
+Names and backend identifiers are observations. Neither proves which model served a request. A gateway can use aliases or change its deployment. Mark a known alias to acknowledge that exact pair for the recorded tool and provider. If no provider is recorded, the rule covers that tool's unknown-provider group. Undo from the record or Settings. The original names remain visible. Distinct connections can share a provider or have no identifying information.
 
-1. Use a trusted OpenAI-compatible Chat Completions base URL including its API prefix, such as `https://api.example.com/v1`. Enter a model name and a key for that service. Check the destination before submitting.
-2. Run without a reference. Use at least eight requests. Only complete runs with eight distinct prompts and no conflicting model names can be selected as references.
-3. Enter the endpoint under test and its own key. Select the same requested model and the earlier run by host and time. Repeat with the same number of probes. Endpoints with the same host and different paths share a display label. Check the timestamp carefully.
-4. Inspect the returned names, request IDs, backend fingerprints, usage and differences. Follow up with the provider using request IDs when available. Model aliases and wrapper changes can explain a mismatch. A matching name alone gives no assurance of identity.
+**Settings → Behaviour → Model fingerprint** controls local analysis and retention in the shared interface. Mica places these controls directly in Settings. Indexing defaults to 30 days, with 7 and 90 day options. The in-memory index covers up to 500 recent supported sessions, 2,000 calls per session and 10,000 calls overall. A partial indicator covers pending, unavailable or limited data. Shorter retention also removes older endpoint summaries. Clear stops automatic checks, removes aliases and summaries and sets a cutoff so old calls do not immediately reappear. Original transcripts remain untouched.
 
-The explicit action sends 1–40 requests, default 12, and may incur charges. It uses 12 fixed English and Chinese prompts in a reproducible order, repeating them for larger runs. The client requests temperature zero and at most two completion tokens. Some reasoning models and gateways reject these options or return no visible content. Each request has a 15-second deadline and a 256 KiB response limit. The run stops on the first failure. Cancellation stops further requests. A provider can still charge for a request it already received.
+## Optional paid requests
 
-## Interpreting the result
+Use the model detail or Settings to test an OpenAI-compatible Chat Completions endpoint. Enter the complete base URL, including its API prefix, the requested name and an optional key for that service. Check the destination. Only HTTPS and local loopback HTTP are accepted. Redirects, embedded credentials, queries and fragments are rejected. Only the built-in tasks, chosen model, generation parameters and optional bearer key go to that service. No conversation or local account credential is sent.
 
-For each common prompt the engine compares normalized response hash distributions by total variation distance. It averages the per-prompt distances, giving each prompt the same weight. It also averages the absolute difference in reported prompt token counts divided by the larger count. Token distance requires eight shared prompts with positive input counts.
+- **Check endpoint** runs once. A completed compatible run with at least eight distinct prompts, no conflicting returned names and low repeat variation can serve as a manual reference. Select a reference with the same requested name. Compare matching request counts for best results.
+- **Set up automatic checks** asks for explicit authorization per endpoint and model. Choose 8, 12 (default) or 24 requests per batch. Existing indexed activity can trigger the first batch immediately. Later batches need fresh local activity for that name and a 24-hour cooldown. A model name triggers scheduling only. The original connection of a historical call may be unknown.
+- The limit is per endpoint and model, including its API path. Up to ten authorizations can coexist. Each batch reserves its full allowance before sending. Stopping cannot cancel charges for accepted requests. A failure pauses the job. Stop and authorize again after correcting the problem. Stopping, clearing, disabling analysis, pausing collection, entering client mode or quitting drops automatic authorization. Closing to the tray leaves the app running.
+- The key stays in memory for the authorized operation. Restarting requires fresh authorization. Short route codes distinguish endpoints on the same host without storing their full paths.
 
-- `metadata_match` means all replies reported the requested name and no reference was selected.
-- `metadata_mismatch` marks a different returned name, including a possible alias.
-- `match` requires a response distance at most 25% and a token distance at most 10%.
-- `anomaly` flags a response distance of at least 75% or a token distance of at least 30%.
-- `inconclusive` covers intermediate results, incomplete runs and too few comparable prompts. `failed` means no usable answer was obtained.
+Each request asks for temperature zero and at most two completion tokens. Some reasoning models and gateways reject these options or return no visible content. Each request has a 15-second deadline and a 256 KiB response limit. The batch stops at the first failure.
 
-The thresholds are experimental heuristics. Scores describe differences from a user-selected baseline. They are uncalibrated for model identification. Sampling variance, templates, tokenizer revisions and deployments can change scores. A gateway can route probes differently. This check cannot prove the identity, reasoning budget or quality of an earlier request.
+## Understanding comparisons
 
-## Storage and transport
+Version 2 uses short bilingual tasks with constrained answers. The default batch uses eight distinct tasks and four repeats. The 24-request batch repeats all twelve tasks. Repeat variation is the mean fraction of answers outside the most frequent response on each repeated task. Eight requests provide no within-batch repeat estimate. An automatic baseline uses the first eligible retained run of the same version, route, model and batch size. Older versions can be viewed but cannot be used as references.
 
-The desktop IPC routes are `/api/model-evidence/calls`, `/api/model-evidence/history` and `POST /api/model-evidence`. The main process enforces local mode. The normal collector never starts a probe. No new Hub API or sync fields are required.
+The engine averages total variation distance across common response hash distributions and the absolute difference in reported prompt token counts divided by the larger count. At least eight common tasks are required. The token comparison also needs eight positive paired input counts. More than 10% repeat variation makes response comparisons inconclusive. A token distance of at least 30% independently flags a deviation. Otherwise a response distance of at least 75% flags a deviation. At most 25% response distance and 10% token distance indicates closeness. Two successive completed deviations against the same automatic baseline produce a sustained change event.
 
-The endpoint receives the built-in prompts, model, parameters and optional bearer key. HTTPS is required except for loopback HTTP. Redirects and URLs with credentials, queries or fragments are rejected. The last 20 runs with successful samples are stored in `model-evidence-runs.json` in the desktop user data directory. Each summary contains the host, time, requested and returned model labels, comparison results, reference ID if selected, token statistics and per-prompt response hashes. These short-answer hashes allow grouping and are easy to guess. API keys, raw responses, session text and per-request IDs are excluded. Close the app and remove the file to clear this history.
+The thresholds are experimental. A close match cannot establish identity or quality. Different tokenizers, templates, sampling or deployment changes can shift these scores. An endpoint can route tests differently from earlier traffic.
+
+## Local storage
+
+Desktop-only IPC uses `/api/model-evidence/monitor`, `/api/model-evidence/calls`, `/api/model-evidence/history` and `POST /api/model-evidence`. Under desktop user data, `model-monitor.json` holds preferences, aliases, the clear cutoff and hashed route scheduling watermarks. Watermarks survive clearing to avoid repeated charges. `model-evidence-runs.json` holds up to 200 retained summaries with time, host, route hash, requested and returned labels, token statistics, response hashes, comparisons and reference IDs. Short-answer hashes can be guessed. Neither file contains raw replies, keys, transcript text or per-request IDs.

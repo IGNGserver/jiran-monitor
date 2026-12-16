@@ -1,16 +1,16 @@
 import { setFluentDropdownValue } from './fluent.js';
 import { fetchJson, isCapable } from '../transport/index.js';
 import { tr } from './viewContext.js';
-import { renderAuditEditor, renderAuditResult, renderCalls } from '../views/modelEvidence.js';
+import { renderAuditEditor, renderAuditResult } from '../views/modelEvidence.js';
 
 // Keep the editor inside its owning detail pane. A reply can update this
 // region while a dialog defers background workspace renders.
-export function bindModelEvidence(root, writeHtml, replay) {
+export function bindModelEvidence(root, writeHtml, replay, monitor) {
   if (!isCapable('modelEvidence')) return;
   let active = null;
 
   function filterReferences(form, selected = '') {
-    const referenceId = form.querySelector('fluent-dropdown');
+    const referenceId = form.querySelector('[name="referenceId"]');
     const model = form.elements.model;
     for (const option of referenceId.querySelectorAll('fluent-option')) {
       option.disabled = Boolean(option.value && option.dataset.model !== model.value.trim());
@@ -23,7 +23,7 @@ export function bindModelEvidence(root, writeHtml, replay) {
   });
 
   root.addEventListener('click', async event => {
-    const button = event.target.closest('[data-evidence-open], [data-evidence-calls], [data-evidence-cancel]');
+    const button = event.target.closest('[data-evidence-open], [data-evidence-cancel]');
     if (!button) return;
     const panel = button.closest('[data-evidence-model]');
     const editor = panel.querySelector('[data-evidence-editor]');
@@ -34,29 +34,19 @@ export function bindModelEvidence(root, writeHtml, replay) {
       replay();
       return;
     }
-    const calls = button.hasAttribute('data-evidence-calls');
-    const target = calls ? panel.querySelector('[data-evidence-calls-result]') : editor;
-    if (button.disabled) return;
-    if (target.childElementCount) {
-      if (calls) {
-        target.replaceChildren();
-        replay();
-      } else target.querySelector('input')?.focus();
+    const target = editor;
+    if (active || button.disabled) return;
+    if (editor.querySelector('form')?.dataset.auto === String(button.dataset.evidenceOpen === 'auto')) {
+      editor.querySelector('input')?.focus();
       return;
     }
     button.disabled = true;
     writeHtml(target, '<span>' + tr('evidence.running') + '</span>');
     try {
-      if (calls) {
-        const { client, session } = button.dataset;
-        const rows = await fetchJson('/api/model-evidence/calls', { body: { client, sessionId: session } });
-        writeHtml(target, renderCalls(rows));
-      } else {
-        const { runs } = await fetchJson('/api/model-evidence/history');
-        writeHtml(editor, renderAuditEditor(panel.dataset.evidenceModel, runs));
-        filterReferences(editor.querySelector('form'));
-        editor.querySelector('input').focus();
-      }
+      const { runs } = await fetchJson('/api/model-evidence/history');
+      writeHtml(editor, renderAuditEditor(panel.dataset.evidenceModel, runs, button.dataset.evidenceOpen === 'auto'));
+      filterReferences(editor.querySelector('form'));
+      editor.querySelector('input').focus();
     } catch {
       target.textContent = tr('error.generic');
     } finally {
@@ -76,8 +66,8 @@ export function bindModelEvidence(root, writeHtml, replay) {
     const body = {
       baseUrl: form.elements.baseUrl.value.trim(),
       model: form.elements.model.value.trim(),
-      probeCount: Number(form.elements.probeCount.value),
-      referenceId: form.querySelector('fluent-dropdown').value || '',
+      probeCount: Number(form.querySelector('[name="probeCount"]').value),
+      referenceId: form.querySelector('[name="referenceId"]').value || '',
       apiKey: key.value.trim()
     };
     key.value = '';
@@ -85,6 +75,12 @@ export function bindModelEvidence(root, writeHtml, replay) {
     fields.forEach(field => { field.disabled = true; });
     writeHtml(output, '<span>' + tr('evidence.running') + '</span>');
     try {
+      if (form.dataset.auto === 'true') {
+        await monitor.change('authorize', { ...body, authorized: true });
+        form.parentElement?.replaceChildren();
+        replay();
+        return;
+      }
       const result = await fetchJson('/api/model-evidence', { method: 'POST', body, signal: controller.signal });
       if (!form.isConnected || controller.signal.aborted) return;
       const { runs } = await fetchJson('/api/model-evidence/history');
@@ -97,7 +93,7 @@ export function bindModelEvidence(root, writeHtml, replay) {
       filterReferences(next, runs.some(row => row.id === body.referenceId) ? body.referenceId : '');
       writeHtml(next.querySelector('[data-evidence-result]'), renderAuditResult(result));
     } catch {
-      output.textContent = tr('evidence.failed');
+      output.textContent = tr(form.dataset.auto === 'true' ? 'evidence.invalid' : 'evidence.failed');
     } finally {
       fields.forEach(field => { field.disabled = false; });
       active = null;

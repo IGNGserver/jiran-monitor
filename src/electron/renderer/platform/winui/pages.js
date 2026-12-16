@@ -13,6 +13,9 @@ import { optionsFor } from '../../../../shared-ui/views/analysis.js';
 import { historySource, rangeScopeNotice } from '../../../../shared-ui/views/trends.js';
 import { groupLimitCards, limitStatusRank, formatLimitHint, formatLimitNextRetry, localizeWindowLabel } from '../../../../shared-ui/views/limits.js';
 import { usage, devices, quantity, money } from './records.js';
+import { buildTrace } from '../../../../shared-ui/core/modelTrace.js';
+import { traceStatus } from '../../../../shared-ui/views/trace.js';
+import { traceRows } from './trace.js';
 import { settings } from './settings.js';
 
 function filters(state, page, period, bind) {
@@ -102,7 +105,10 @@ function trends(state, page, bind, chrome) {
   const palettes = chrome.palettes ??= {};
   const colors = palettes[stack] = swatches(data.keys, palettes[stack]);
   let index = 0;
+  const events = state.trace ? buildTrace(state, viewHelper('activePeriod')(), new Date(), daily)?.events || [] : [];
+  const daysWithChanges = new Set(events.map(row => row.day));
   const points = series(daily, metric).map((point, i) => {
+    if (daysWithChanges.has(point.title)) point.event = tr('evidence.timeline');
     if (daily[i].analysisUnknown) return point;
     const values = data.days[index++].values;
     if (point.value == null) return point;
@@ -125,6 +131,7 @@ function trends(state, page, bind, chrome) {
     currency: metric === 'cost' ? rates[prefs.currency] || rates.USD : undefined
   };
   page.cards.push({ title: isolated ? label(isolated) : page.title, points, rows, plot, empty: tr('empty.history') });
+  traceRows(state, page, bind, events, 'events');
 }
 
 function quota(card, locale) {
@@ -197,7 +204,10 @@ function overview(state, page, stats, period, bind) {
       }) },
     { title: tr('home.tools'), key: jump('tool'), rows: toolRows(period).slice(0, 5).map(quantity) },
     { title: tr('home.devices') + (state.customPeriod ? ' · ' + tr('period.today') : ''), key: jump('devices'), rows: homeDeviceRows(stats).map(row => ({ ...quantity(row), note: row.platformDisplay })) },
-    { title: tr('home.models'), key: jump('model'), rows: modelRows(period).slice(0, 5).map(quantity) },
+    { title: tr('home.models'), key: jump('model'), rows: modelRows(period).slice(0, 5).map(row => ({
+      ...quantity({ ...row, sub: traceStatus(state.trace?.models.get(row.key), true) }),
+      key: bind('selectRecord', ['models', row.key])
+    })) },
     { title: tr('home.heatmap'), heat: true, points: series(daily.slice(-90), metric), empty: tr('empty.history'),
       fields: [{ key: bind('setChoice', ['heatmapMetric']), selected: metric, title: tr('home.heatmapMetric'),
         items: ['tokens', 'cost'].map(value => ({ value, title: tr('stats.' + value) })) }] }

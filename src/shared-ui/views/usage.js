@@ -22,7 +22,8 @@ import {
 import { tr, escapeHtml, appState, toolIconHtml, viewHelper } from '../core/viewContext.js';
 import { renderListView, shareBarHtml, usageMetricCard } from './rows.js';
 import { renderAnalysisScopeBar, renderAnalysisFilterTrigger } from './analysis.js';
-import { renderModelEvidencePanel } from './modelEvidence.js';
+import { sessionTrace, traceBadge } from './trace.js';
+import { summarize } from '../core/modelTrace.js';
 import { renderModelWorkspace } from './models.js';
 
 const viewStats = (...args) => viewHelper('viewStats')(...args);
@@ -141,7 +142,7 @@ export function renderUsageMetricRows(rows, { kind, showIcon = false, emptyKey =
     const openDetail = kind === 'session' ? `<fluent-button appearance="secondary" type="button" data-select-session="${escapeHtml(row.key)}"${id ? ` id="${id}-open"` : ''}>${escapeHtml(tr('analysis.openSession'))}</fluent-button>` : '';
     const detail = hasMetrics ? `<div class="usage-row-detail"><div class="usage-detail-label">${escapeHtml(tr('usage.breakdown'))}</div>${renderTokenMix(row.metrics)}${openDetail}</div>` : '';
     return detail
-      ? `<details class="usage-table-row" data-row-key="${id || escapeHtml(rowKey)}"><summary${id ? ` id="${id}"` : ''}>${usageRowSummary(row, { icon: showIcon, detail: true })}</summary>${detail}</details>`
+      ? `<details class="usage-table-row" data-row-key="${id || escapeHtml(rowKey)}"><summary${id ? ` id="${id}"` : ''}>${usageRowSummary(row, { icon: showIcon, detail: true })}${kind === 'session' && appState().trace ? traceBadge(summarize(appState().trace.session(row.raw)), true) : ''}</summary>${detail}</details>`
       : `<article class="usage-table-row" data-row-key="${escapeHtml(rowKey)}">${usageRowSummary(row, { icon: showIcon })}</article>`;
   }).join('')}</div>`;
 }
@@ -187,7 +188,7 @@ function renderSessionDetail(sessionData, key, period) {
   const breakdownPanel = row.metrics && row.metrics.totalTokens > 0
     ? panel(tr('usage.breakdown'), renderTokenMix(row.metrics))
     : '';
-  const modelEvidence = renderModelEvidencePanel(models[0]?.key || Object.keys(row.raw?.models || {})[0] || '', row.raw);
+  const modelEvidence = sessionTrace(row.raw);
   return `<section class="session-detail-view">${backBtn}<div class="session-detail-heading"><h2>${escapeHtml(row.name)}</h2><span class="muted">${escapeHtml(row.key)}</span></div>${summaryStrip}<div class="session-facts"><span>${escapeHtml(tr('analysis.client'))}: <strong>${escapeHtml(clientLabel(row.client))}</strong></span><span>${escapeHtml(tr('analysis.project'))}: <strong>${escapeHtml(row.raw?.projectLabel || row.raw?.project || '—')}</strong></span><span>${escapeHtml(tr('analysis.recent'))}: <strong>${escapeHtml(formatRelative(row.lastUsedAt, appState().locale))}</strong></span></div>${breakdownPanel}${modelEvidence}${panel(tr('usage.tabs.models'), renderUsageMetricRows(models, { kind: 'model' }))}</section>`;
 }
 
