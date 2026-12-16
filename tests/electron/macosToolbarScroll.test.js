@@ -150,7 +150,9 @@ test('split navigation hands off focus at the breakpoint and reveals links clipp
   status.focus();
   resize(false);
   assert.equal(document.activeElement, menuToggle);
+  navigationPane.inert = true;
   resize(true);
+  assert.equal(navigationPane.inert, false);
   assert.equal(document.activeElement, current);
   resized([{ target: navigationPane }]);
   assert.equal(reveals, 0);
@@ -173,7 +175,7 @@ test('split navigation hands off focus at the breakpoint and reveals links clipp
   assert.equal(document.activeElement, menuToggle);
 });
 
-function mountToolbar(split, { compact = false, attach = Object.keys, motion, reduce = false, menu, prefs, trends } = {}) {
+function mountToolbar(split, { compact = false, attach = Object.keys, motion, reduce = false, menu, prefs, trends, timers } = {}) {
   const handlers = {};
   const frames = [];
   const covers = [];
@@ -245,9 +247,9 @@ function mountToolbar(split, { compact = false, attach = Object.keys, motion, re
       unobserve(node) { observed.delete(node); }
     },
     requestAnimationFrame: fn => frames.push(fn), cancelAnimationFrame: () => frames.pop(),
-    clearTimeout() {}, setTimeout() {}
+    clearTimeout() {}, setTimeout() {}, ...timers
   });
-  const report = install(bridge, () => true, () => {}, () => {}, {}, prefs);
+  const report = install(bridge, () => !main.inert, () => {}, () => {}, {}, prefs);
   const flush = async () => {
     assert.equal(frames.length, 1);
     frames.shift()();
@@ -266,6 +268,55 @@ function mountToolbar(split, { compact = false, attach = Object.keys, motion, re
     }
   };
 }
+
+function mountThemePicker(split) {
+  const pending = new Set();
+  const toolbar = mountToolbar(split, { timers: {
+    setTimeout(fn) { pending.add(fn); return fn; },
+    clearTimeout(fn) { pending.delete(fn); }
+  } });
+  const options = ['system', 'dark', 'light'].map(value => ({ value, textContent: value, hasAttribute: () => false }));
+  const field = {
+    ...toolbar.nodes['fluent-switch[name="modelCompare"]'],
+    dataset: {}, value: 'system', enabledOptions: options, querySelectorAll: () => options,
+    getAttribute: key => key === 'name' ? 'theme' : 'Appearance'
+  };
+  toolbar.nodes['fluent-dropdown[name="theme"]'] = field;
+  return { ...toolbar, field, pending };
+}
+
+test('only split settings reconcile an unconfirmed native selection without waiting for another interaction', async () => {
+  for (const split of [false, true]) {
+    const { flush, action, pending, sent, frames } = mountThemePicker(split);
+    await flush();
+    assert.equal(sent.at(-1).theme.selected, 'system');
+    action('theme', 'dark');
+    await flush();
+    assert.equal(sent.at(-1).theme.selected, 'dark');
+    assert.equal(pending.size, 1);
+    for (const expire of pending) expire();
+    assert.equal(frames.length, split ? 1 : 0);
+    if (split) {
+      await flush();
+      assert.equal(sent.at(-1).theme.selected, 'system');
+    }
+  }
+});
+
+test('split settings keep the latest rapid selection and cancel its timeout on confirmation', async () => {
+  const { flush, action, pending, sent, field, report } = mountThemePicker(true);
+  await flush();
+  action('theme', 'dark');
+  action('theme', 'light');
+  await flush();
+  assert.equal(pending.size, 1);
+  assert.equal(sent.at(-1).theme.selected, 'light');
+  field.value = 'light';
+  report();
+  await flush();
+  assert.equal(pending.size, 0);
+  assert.equal(sent.length, 2);
+});
 
 test('stationary Trends menus skip scroll reports until the layout stops pinning the row', async () => {
   const trends = { offsetHeight: 131, position: 'sticky', isConnected: true };
@@ -344,6 +395,25 @@ test('compact split title clips scrolling controls and forwards the navigation a
   focused = false;
   assert.deepEqual(await mountToolbar(false, { compact: true, menu }).flush(), ['compare']);
   assert.deepEqual(await mountToolbar(true, { menu }).flush(), ['compare', 'comparebar']);
+});
+
+test('split drawer releases native ownership before an immediate Escape or duplicate menu action', async () => {
+  const menu = {
+    isConnected: true, setAttribute() {}, removeAttribute() {},
+    getAttribute: () => 'Menu', matches: () => false, closest: () => null,
+    clientWidth: 32, scrollWidth: 32,
+    click() { toolbar.main.inert = !toolbar.main.inert; },
+    getBoundingClientRect: () => ({ x: 96, y: 112, width: 32, height: 32 })
+  };
+  const toolbar = mountToolbar(true, { compact: true, menu });
+  await toolbar.flush();
+  assert.equal(menu.inert, true);
+  toolbar.action('navigation');
+  assert.equal(menu.inert, false);
+  assert.deepEqual(Object.keys(toolbar.sent.at(-1)), []);
+  toolbar.action('navigation');
+  assert.equal(toolbar.main.inert, true);
+  assert.deepEqual(toolbar.actions, ['toggleNavigation']);
 });
 
 test('split Mac toolbar respects system Reduce Motion even when the app allows motion', async () => {
@@ -472,6 +542,63 @@ test('a late split mount cannot make a newly focused switch inert', async () => 
   await toolbar.flush();
   assert.equal(control.inert, true);
   assert.ok(toolbar.flags.has('data-native-glass-compare'));
+});
+
+test('a modal opened during split toolbar attachment retires the pending controls before the next frame', async () => {
+  let release;
+  const toolbar = mountToolbar(true, { attach(next) {
+    if (!release) return new Promise(resolve => { release = () => resolve(Object.keys(next)); });
+    return Object.keys(next);
+  } });
+  await toolbar.flush();
+  toolbar.main.inert = true;
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(Object.keys(toolbar.sent.at(-1)), []);
+  assert.deepEqual(toolbar.pending(), []);
+  assert.ok(!toolbar.nodes['fluent-switch[name="modelCompare"]'].inert);
+  assert.ok(!toolbar.flags.has('data-native-glass-comparebar'));
+  toolbar.main.inert = false;
+  toolbar.report();
+  assert.deepEqual(await toolbar.flush(), ['compare', 'comparebar']);
+  assert.equal(toolbar.nodes['fluent-switch[name="modelCompare"]'].inert, true);
+});
+
+test('a hidden split section releases its switch on a late reply without dropping visible controls', async () => {
+  let release;
+  const toolbar = mountToolbar(true, { attach(next) {
+    if (!release) return new Promise(resolve => { release = () => resolve(Object.keys(next)); });
+    return Object.keys(next);
+  } });
+  const login = { ...toolbar.nodes['fluent-switch[name="modelCompare"]'] };
+  toolbar.nodes['fluent-switch[name="startAtLogin"]'] = login;
+  await toolbar.flush();
+  assert.ok(toolbar.pending().includes('login'));
+  login.closest = selector => selector.includes('[hidden]') ? {} : null;
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(!login.inert);
+  assert.deepEqual(toolbar.pending(), []);
+  assert.deepEqual(Object.keys(toolbar.sent.at(-1)).sort(), ['compare', 'comparebar']);
+});
+
+test('both modes ignore actions behind a modal and split also rejects a newly hidden section', async () => {
+  for (const split of [true, false]) {
+    const toolbar = mountToolbar(split);
+    const control = { ...toolbar.nodes['fluent-switch[name="modelCompare"]'] };
+    toolbar.nodes['fluent-switch[name="startAtLogin"]'] = control;
+    await toolbar.flush();
+    toolbar.main.inert = true;
+    toolbar.action('login', false);
+    assert.deepEqual(toolbar.actions, []);
+    toolbar.main.inert = false;
+    control.closest = selector => selector.includes('[hidden]') ? {} : null;
+    toolbar.action('login', false);
+    assert.deepEqual(toolbar.actions, split ? [] : ['saveSetting']);
+    control.closest = () => null;
+    toolbar.action('login', false);
+    assert.deepEqual(toolbar.actions, split ? ['saveSetting'] : ['saveSetting', 'saveSetting']);
+  }
 });
 
 test('split slot replies and delayed actions never target detached DOM owners', async () => {

@@ -2500,7 +2500,7 @@ function render({ quiet = false } = {}) {
         html = renderPage('usage', renderUsage, pageModel);
         break;
       case 'devices':
-        html = renderPage('devices', () => activePeriod()?.unresolved ? rangeStatus() : renderDevices(), pageModel);
+        html = renderPage('devices', options => activePeriod()?.unresolved ? rangeStatus() : renderDevices(options), pageModel);
         break;
       case 'limits':
         html = renderPage('limits', renderLimits, pageModel);

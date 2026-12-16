@@ -420,7 +420,7 @@ test('only unmodified Return and keypad Enter submit the native range editor', (
   for (const bit of [17, 18, 19, 20]) assert.equal(isRangeReturn(36, 1 << bit), false);
 });
 
-test('chart and sync pane selectors use the same glass tabs as the reporting period', () => {
+test('all six segment groups keep their roles and acquire one glass host only in split mode', () => {
   for (const [slot, values] of Object.entries({ periods: ['today', 'month'], activity: ['all', 'year'], heatmap: ['tokens', 'cost'], sync: ['local', 'client'], usage: ['tools', 'models'], columns: ['compact', 'full'] })) {
     const harness = createMockObjcHarness({ enableMinimizeBridge: true });
     const api = createMacosGlassApi(harness.koffi);
@@ -440,7 +440,15 @@ test('chart and sync pane selectors use the same glass tabs as the reporting per
     assert.deepEqual(selected, [values[1]]);
     assert.ok(api.syncToolbarControl(NATIVE_VIEW, slot, { ...layout, selected: values[1] }, 1, () => {}));
     assert.equal(harness.calls.filter(([method, recv]) => method === 'init' && recv === SEGMENTS).length, 1);
+    const before = harness.calls.length;
+    assert.ok(api.syncToolbarControl(NATIVE_VIEW, slot, layout, 1, value => selected.push(value), null, true));
+    const splitCalls = harness.calls.slice(before);
+    assert.equal(splitCalls.filter(([method]) => method === 'setContentView:').length, 1);
+    assert.equal(splitCalls.some(([method]) => method === 'setRole:'), slot === 'usage');
+    harness.selectSegment(1);
+    assert.deepEqual(selected, [values[1], values[1]]);
     api.syncToolbarControl(NATIVE_VIEW, slot, null, 1, () => {});
+    assert.deepEqual(last('release'), ['release', harness.constants.PERIOD_GLASS]);
   }
 });
 
@@ -458,7 +466,7 @@ test('date anchors account for zoom and content coordinates and reject malformed
 test('split toolbar drops departing controls and their actions before mounting the next page', () => {
   const harness = createMockObjcHarness({ enableMinimizeBridge: true });
   const api = createMacosGlassApi(harness.koffi);
-  const { SEGMENTS, SWITCH } = harness.constants;
+  const { GLASS_VIEW, SWITCH } = harness.constants;
   const win = harness.makeWindow();
   const actions = [];
   const sync = layouts => syncMacosToolbar(win, layouts, slot => actions.push(slot), null, { api, split: true, nativeZoom: 1 });
@@ -471,9 +479,9 @@ test('split toolbar drops departing controls and their actions before mounting t
   assert.deepEqual(sync({ style27: toggle, columns: { ...columns, width: 0 } }), ['style27']);
   const calls = harness.calls.slice(before);
   const mount = calls.findIndex(([name]) => name === 'addSubview:positioned:relativeTo:');
-  for (const view of [SEGMENTS, SWITCH]) {
+  for (const view of [GLASS_VIEW, SWITCH]) {
     const detach = calls.findIndex(([name, target, hidden]) => target === view
-      && (view === SEGMENTS ? name === 'removeFromSuperview' : name === 'setHidden:' && hidden));
+      && (view === GLASS_VIEW ? name === 'removeFromSuperview' : name === 'setHidden:' && hidden));
     assert.ok(detach >= 0 && detach < mount);
   }
   harness.selectSegment(0);
@@ -648,7 +656,7 @@ test('the glass period control tracks the scrolled slot and dispatches the visib
   assert.deepEqual(calls('release').at(-1), ['release', SEGMENTS]);
 });
 
-test('zoom passes the full split slot to AppKit for intrinsic centering without an extra glass rim', () => {
+test('zoom fits the split period control before mounting a single Regular glass host', () => {
   const harness = createMockObjcHarness({ enableMinimizeBridge: true });
   const api = createMacosGlassApi(harness.koffi);
   const { NATIVE_VIEW, SEGMENTS } = harness.constants;
@@ -660,9 +668,10 @@ test('zoom passes the full split slot to AppKit for intrinsic centering without 
   assert.ok(api.syncToolbarControl(NATIVE_VIEW, 'periods', layout, 1.35, () => {}, null, true));
   const last = method => harness.calls.filter(([name]) => name === method).at(-1);
   assert.deepEqual(last('jiranFitSlot:'), ['jiranFitSlot:', SEGMENTS, {
-    origin: { x: 135, y: 554 }, size: { width: 351, height: 51 }
+    origin: { x: 3, y: 3 }, size: { width: 345, height: 45 }
   }]);
-  assert.equal(last('setCornerRadius:')?.[1] === SEGMENTS, false);
+  assert.deepEqual(last('setContentView:'), ['setContentView:', harness.constants.PERIOD_GLASS, harness.constants.BACKING_VIEW]);
+  assert.deepEqual(last('setCornerRadius:'), ['setCornerRadius:', harness.constants.PERIOD_GLASS, 25.5]);
 });
 
 test('the sidebar glass follows the zoomed sidebar beneath the renderer', () => {
@@ -956,7 +965,8 @@ test('a segment group that cannot fit uses a native menu', () => {
   const { NATIVE_VIEW, POPUP_BUTTON } = harness.constants;
   const layout = { x: 200, y: 10, width: 130, height: 32, label: 'Usage', selected: 'models',
     items: [{ value: 'tools', title: 'Tools' }, { value: 'models', title: 'Models' }] };
-  assert.ok(api.syncToolbarControl(NATIVE_VIEW, 'usage', layout, 1, () => {}, () => {}));
+  assert.ok(api.syncToolbarControl(NATIVE_VIEW, 'usage', layout, 1, () => {}, () => {}, true));
+  assert.equal(harness.calls.some(([m]) => m === 'setContentView:'), false);
   assert.ok(harness.calls.some(([m, recv, index]) => m === 'selectItemAtIndex:' && recv === POPUP_BUTTON && index === 1));
 });
 
@@ -1103,15 +1113,24 @@ test('split scroll moves existing glass without reconfiguring the lens or replay
   const win = harness.makeWindow();
   const sync = patch => syncMacosToolbar(win, { columns: { ...base, ...patch } }, () => {}, null, { api, split: true, nativeZoom: 1 });
   assert.deepEqual(sync({}), ['columns']);
+  const host = harness.constants.PERIOD_GLASS;
+  const glassCalls = method => harness.calls.filter(([name, target]) => name === method && target === host);
+  assert.deepEqual(glassCalls('setStyle:'), [['setStyle:', host, 0]]);
+  assert.deepEqual(glassCalls('setContentView:'), [['setContentView:', host, harness.constants.BACKING_VIEW]]);
+  assert.ok(harness.calls.some(([name, parent, child]) => name === 'addSubview:positioned:relativeTo:'
+    && parent === harness.constants.BACKING_VIEW && child === SEGMENTS));
+  assert.deepEqual(glassCalls('setCornerRadius:'), [['setCornerRadius:', host, 19]]);
+  assert.deepEqual(glassCalls('setEffectIsInteractive:'), [['setEffectIsInteractive:', host, true]]);
+  assert.equal(harness.calls.some(([name]) => name === 'setRole:'), false);
   const start = harness.calls.length;
   for (let i = 1; i <= 60; i++) sync({ y: 160 + i });
   const moves = harness.calls.slice(start);
-  assert.equal(moves.filter(([name, target]) => name === 'jiranFitSlot:' && target === SEGMENTS).length, 60);
-  for (const method of ['setCornerRadius:', 'setEffectIsInteractive:', 'setSelectedSegment:', 'removeFromSuperview']) {
+  assert.equal(moves.filter(([name, target]) => name === 'setFrame:' && target === host).length, 60);
+  for (const method of ['jiranFitSlot:', 'setContentView:', 'setCornerRadius:', 'setEffectIsInteractive:', 'setSelectedSegment:', 'removeFromSuperview']) {
     assert.equal(moves.filter(([name]) => name === method).length, 0, method);
   }
   sync({ y: 221, selected: 'full', interactive: false });
-  assert.equal(harness.calls.slice(start).some(([name]) => name === 'setEffectIsInteractive:'), false);
+  assert.deepEqual(glassCalls('setEffectIsInteractive:').map(call => call[2]), [true, false]);
   assert.ok(harness.calls.slice(start).some(([name, , value]) => name === 'setSelectedSegment:' && value === 1));
 });
 

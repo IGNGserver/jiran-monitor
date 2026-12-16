@@ -22,7 +22,7 @@ int main(int argc, const char *argv[]) {
         assert(NSApp.appearance == previous);
         assert(![palette[@"light"][@"label"] isEqual:palette[@"dark"][@"label"]]);
         for (NSString *theme in @[@"light", @"dark"]) {
-            for (NSString *role in @[@"accent", @"label", @"separator", @"window", @"green", @"red", @"orange"]) {
+            for (NSString *role in @[@"accent", @"label", @"focus", @"separator", @"window", @"green", @"red", @"orange"]) {
                 NSString *hex = palette[theme][role];
                 assert(hex.length == 9 && [hex hasPrefix:@"#"]);
             }

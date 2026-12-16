@@ -78,6 +78,10 @@ body[data-design] {
     & .hero-card:not(:first-child) .hero-value { font-size: 19px; line-height: 26px; }
     & .hero-value, & .usage-metric-card strong { overflow-wrap: anywhere; white-space: normal; }
     & .content { gap: 10px; }
+  }
+  /* The split Mac workspace reflows the full Overview in its reading
+     column. Only the other desktop layouts substitute a short summary. */
+  body[data-design]:where(:not([data-macos27-style])) #app {
     & .overview-alert {
       display: flex;
       width: 100%;
@@ -117,15 +121,19 @@ body[data-design] {
     & .overview-workspace .home-interactive-row:nth-child(n+4) { display: none; }
     & .overview-workspace .row { padding: 0; min-height: 0; }
     & .overview-workspace .share-meter { height: 4px; }
+  }
+  body[data-design] #app {
     & .usage-metric-card { min-width: 0; padding: 10px; }
     & .trend-plot .chart-svg { height: 210px; }
   }
 }
 
 @media (width < 1008px) {
-  body[data-design] #app {
+  body[data-design]:where(:not([data-macos27-style])) #app {
     & .main > .hero { grid-template-columns: 1.4fr 1fr 1fr; }
     & .hero-card:nth-child(3) { display: none; }
+  }
+  body[data-design] #app {
     & .device-row-last-seen { display: none; }
     & .device-row-usage { display: inline; font-variant-numeric: tabular-nums; }
     & .tools-layout, & .devices-layout { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 10px; }
@@ -150,6 +158,11 @@ body[data-design] {
 /* The same period model backs both controls. AppKit gets the measured
    smaller slot and can substitute its native pop-up button. */
 @media (width < 780px) {
+  /* Split Mac cards already span tracks on a 12-column grid. */
+  body[data-design]:where(:not([data-macos27-style])) #app {
+    & .usage-metric-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    & .device-summary-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
   body[data-design] #app {
     & .main > .scope-commandbar:not(.hidden) {
       display: grid;
@@ -162,21 +175,21 @@ body[data-design] {
     & #deviceFilter { width: 100%; max-width: 100%; min-width: 0; }
     & #compactPeriod { display: inline-flex; grid-column: 2; min-width: 0; width: 100%; }
     & #customRangeBtn { grid-column: 3; }
-    & .usage-metric-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    & .device-summary-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     & .settings-layout { grid-template-columns: minmax(0, 1fr); }
     & .settings-section-nav { display: flex; flex-flow: row wrap; position: static; }
   }
 }
 
 @media (width <= 640px) {
-  body[data-design] #app {
+  body[data-design]:where(:not([data-macos27-style])) #app {
     & .main > .hero { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    & .overview-workspace { grid-template-columns: minmax(0, 1fr); }
     & .hero-card:nth-child(4), & .overview-activity,
     & .overview-health > :last-child, & .overview-breakdowns > :last-child .home-interactive-row:nth-child(n+2) { display: none; }
+  }
+  body[data-design] #app {
     & #compactStatus { display: inline; color: var(--muted); font-size: 12px; }
     & #compactStatus[data-state="error"] { color: var(--bad); }
-    & .overview-workspace { grid-template-columns: minmax(0, 1fr); }
     & :is(.tools-layout, .devices-layout) { grid-template-columns: minmax(0, 1fr); }
     & :is(.tools-layout, .devices-layout)[data-detail-selected] > :first-child,
     & :is(.tools-layout, .devices-layout):not([data-detail-selected]) > :last-child { display: none; }
@@ -195,8 +208,10 @@ body[data-design] {
 @media (height < 560px) {
   body[data-design] #app {
     & .hero-card { padding-block: 6px; }
-    & .overview-activity .chart-svg { height: 116px; }
     & .trend-plot .chart-svg { height: 168px; }
+  }
+  body[data-design]:where(:not([data-macos27-style])) #app {
+    & .overview-activity .chart-svg { height: 116px; }
     & .home-interactive-row .row-copy { flex-direction: row; align-items: baseline; gap: 8px; }
     & .home-interactive-row .share-meter { display: none; }
     & .home-interactive-row .row-sub { font-size: 12px; }

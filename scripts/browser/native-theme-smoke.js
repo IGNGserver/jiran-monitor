@@ -39,6 +39,101 @@ async function waitFor(win, expression) {
   throw new Error('Timed out waiting for ' + expression);
 }
 
+async function checkSplitSyncDisclosure(win) {
+  await waitFor(win, "document.querySelector('#streamStatus[aria-expanded]') !== null");
+  const states = await win.webContents.executeJavaScript(`(() => {
+    const status = document.getElementById('streamStatus');
+    status.focus();
+    const initial = status.getAttribute('aria-expanded');
+    const changes = [];
+    for (const key of ['Enter', ' ']) {
+      for (const repeat of [false, true, true]) {
+        const event = new KeyboardEvent('keydown', { key, repeat, bubbles: true, cancelable: true });
+        status.dispatchEvent(event);
+        if (!event.defaultPrevented || document.activeElement !== status) throw Error('Sidebar lost keyboard ownership');
+        changes.push(status.getAttribute('aria-expanded') !== initial);
+      }
+      status.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true }));
+    }
+    return changes;
+  })()`);
+  assert.deepEqual(states, [true, true, true, false, false, false], 'holding a key toggles sync details only once');
+}
+
+async function checkSplitNavigationFocus(win) {
+  const read = expression => win.webContents.executeJavaScript(expression);
+  await read("document.querySelector('#nav-overview').focus()");
+  await waitFor(win, "document.activeElement.id === 'nav-overview'");
+  win.setContentSize(840, 690);
+  await waitFor(win, "innerWidth === 840 && document.querySelector('#navigationPane').inert && document.activeElement.id === 'menuToggle'");
+  // Let AppKit own the trigger, then dismiss before the first drawer frame.
+  await read("document.activeElement.blur()");
+  win.setContentSize(820, 690);
+  await waitFor(win, "innerWidth === 820 && document.querySelector('#menuToggle').inert");
+  await read(`(() => {
+    const pane = document.getElementById('navigationPane');
+    const observer = new MutationObserver(() => {
+      if (!pane.hasAttribute('aria-modal')) return;
+      observer.disconnect();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    observer.observe(pane, { attributeFilter: ['aria-modal'] });
+  })()`);
+  win.webContents.send('smoke:action', 'navigation', true);
+  await waitFor(win, "document.activeElement.id === 'menuToggle' && document.querySelector('#navigationPane').inert");
+  await waitFor(win, "document.querySelector('#refreshBtn').inert");
+  assert.equal(await read("document.activeElement.id"), 'menuToggle', 'reattaching AppKit preserves focus after Escape');
+  win.setContentSize(1180, 780);
+  await waitFor(win, "innerWidth === 1180 && document.activeElement.id === 'nav-overview'");
+}
+
+async function checkSplitLayout(win) {
+  const read = expression => win.webContents.executeJavaScript(expression);
+  // A short window used to remove entire destinations from Overview.
+  for (const [width, height] of [[1180, 620], [520, 670]]) {
+    win.setContentSize(width, height);
+    await waitFor(win, 'innerWidth === ' + width + ' && innerHeight === ' + height);
+    await waitFor(win, "!!document.querySelector('.chart-svg-heat')");
+    const sections = await read(`[...document.querySelectorAll('.overview-workspace .panel, .overview-workspace + .panel')]
+      .filter(panel => panel.offsetHeight && panel.offsetWidth).length`);
+    assert.equal(sections, 6, 'all Overview sections remain reachable at ' + width);
+  }
+  await waitFor(win, "document.getElementById('compactPeriod').inert");
+  for (const [page, selector, columns] of [
+    ['usage', '.usage-metric-strip', 2], ['trends', '.trend-summary', 2],
+    ['devices', '.device-summary-strip', 3], ['limits', '.limit-health-strip', 3],
+    ['settings', '.settings-section-nav', 0], ['overview', '.overview-workspace', 0]
+  ]) {
+    // A focused renderer button deliberately retains keyboard ownership.
+    if (await read("document.getElementById('menuToggle').inert")) {
+      win.webContents.send('smoke:action', 'navigation', true);
+    } else {
+      await read("document.getElementById('menuToggle').click()");
+    }
+    await waitFor(win, "document.getElementById('navigationPane').hasAttribute('aria-modal')");
+    await read("document.getElementById('nav-" + page + "').click()");
+    await waitFor(win, "!!document.querySelector('" + selector + "')?.offsetWidth");
+    const layout = await read(`(() => {
+      const main = document.querySelector('.main');
+      const row = document.querySelector('${selector}');
+      return {
+        overflow: main.scrollWidth - main.clientWidth,
+        columns: [...row.children].filter(el => el.offsetTop === row.firstElementChild.offsetTop).length,
+        stale: document.body.matches('[data-native-glass-compare], [data-native-glass-columns]')
+      };
+    })()`);
+    assert.equal(layout.overflow, 0, page);
+    assert.equal(layout.stale, false, page);
+    if (columns) assert.equal(layout.columns, columns, page);
+    if (page === 'devices') {
+      assert.equal(await read("document.querySelectorAll('.device-detail-section').length"), 1);
+      assert.equal(await read("!!document.querySelector('.mac-tool-heading .mac-tool-model')"), true);
+    }
+  }
+  win.setContentSize(1180, 780);
+  await waitFor(win, "innerWidth === 1180 && document.getElementById('periodTabs').inert");
+}
+
 async function checkWinUI() {
   const { workspacePath, startWinUI } = require('../../src/electron/winuiHost');
   const win = new BrowserWindow({
@@ -212,6 +307,43 @@ async function checkGlassRenderer() {
   }
 }
 
+// Exercise the hidden renderer controls too. Keyboard focus or clipping can
+// return a slot from AppKit without a new page render.
+async function checkSplitSettings(win) {
+  const { webContents } = win;
+  const read = expression => webContents.executeJavaScript(expression);
+  await waitFor(win, "!!document.querySelector('.settings-section-link[aria-current] .settings-section-ico')");
+  const nav = await read(`(() => {
+    const link = document.querySelector('.settings-section-link[aria-current]');
+    const icons = [...document.querySelectorAll('#primaryNav .nav-btn .nav-ico')];
+    return {
+      visible: icons.filter(icon => icon.offsetWidth && icon.offsetHeight).length,
+      count: document.querySelectorAll('#primaryNav .nav-btn').length,
+      ink: getComputedStyle(link.querySelector('.settings-section-ico')).color,
+      fill: getComputedStyle(link).backgroundColor,
+      weight: getComputedStyle(document.querySelector('#primaryNav .nav-btn.active')).fontWeight
+    };
+  })()`);
+  assert.ok(nav.count && nav.visible === nav.count);
+  assert.notEqual(nav.ink, nav.fill, 'the selected settings icon must remain visible');
+  assert.equal(nav.weight, '600');
+  webContents.debugger.attach('1.3');
+  try {
+    await webContents.debugger.sendCommand('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-motion', value: 'reduce' }]
+    });
+    const durations = await read(`(() => {
+      document.documentElement.dataset.motion = 'full';
+      const toggle = document.querySelector('fluent-switch[name="macos27Style"]');
+      const thumb = toggle.shadowRoot.querySelector('[part~="checked-indicator"]');
+      return [toggle, thumb].map(node => getComputedStyle(node).transitionDuration);
+    })()`);
+    assert.deepEqual(durations, ['0s', '0s'], 'Reduce Motion covers the switch and its thumb');
+  } finally {
+    webContents.debugger.detach();
+  }
+}
+
 async function run() {
   if (process.env.JIRAN_GLASS_RENDERER_SMOKE === '1') return checkGlassRenderer();
   if (process.platform === 'win32' && process.env.WINUI_SMOKE_ONLY === '1') return checkWinUI();
@@ -233,7 +365,10 @@ async function run() {
       width: 1180, height: 780, show: false,
       ...(profile.design === 'macos' ? { transparent: true, titleBarStyle: 'hiddenInset', visualEffectState: 'followWindow' } : {}),
       ...(profile.backgroundMaterial ? { backgroundMaterial: profile.backgroundMaterial } : {}),
-      webPreferences: { preload: path.join(__dirname, 'theme-smoke-preload.js'), backgroundThrottling: false }
+      webPreferences: {
+        preload: path.join(__dirname, 'theme-smoke-preload.js'), backgroundThrottling: false,
+        additionalArguments: split ? ['--split-workspace-sample'] : []
+      }
     });
     let toolbarState;
     const check = event => assert.equal(event.sender, win.webContents);
@@ -266,6 +401,11 @@ async function run() {
       assert.equal(await win.webContents.executeJavaScript('document.body.dataset.windowSurface'), id);
       if (profile.nativeToolbar) {
         await waitFor(win, "document.querySelector('#periodTabs').inert");
+        if (split) {
+          await checkSplitSyncDisclosure(win);
+          await checkSplitNavigationFocus(win);
+          await checkSplitLayout(win);
+        }
         win.webContents.send('smoke:action', 'periods', 'month');
         await waitFor(win, "document.querySelector('#periodTabs').value === 'month'");
         await win.webContents.executeJavaScript("document.querySelector('#nav-usage').click()");
@@ -282,6 +422,7 @@ async function run() {
         }
         await win.webContents.executeJavaScript("document.querySelector('#nav-settings').click()");
         await waitFor(win, "document.querySelector('[data-native-owner=theme]') !== null");
+        if (split) await checkSplitSettings(win);
       }
       console.log('PASS', platform, osRelease, id, split ? 'split' : '');
     } catch (error) {
@@ -299,7 +440,12 @@ async function run() {
       }
       throw error;
     } finally {
-      if (profile.nativeToolbar) mac.clearMacosGlass(win);
+      if (profile.nativeToolbar) {
+        // Retire the renderer before removing its IPC handlers. A resize or
+        // media preference change can still have a toolbar request queued.
+        if (!win.isDestroyed()) await win.loadURL('about:blank');
+        mac.clearMacosGlass(win);
+      }
       win.destroy();
       ipcMain.removeListener('smoke:toolbarSync', handleToolbarSync);
       for (const name of ['info', 'sidebar', 'toolbar']) ipcMain.removeHandler('smoke:' + name);
