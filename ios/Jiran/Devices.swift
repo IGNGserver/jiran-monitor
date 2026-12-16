@@ -108,8 +108,8 @@ struct DeviceDetail: View {
                     }
                 }
                 Card {
-                    TextField(tr("Name"),text:$name).textFieldStyle(.roundedBorder)
-                    Button(tr("Rename")) { change(false) }.disabled(name.trimmingCharacters(in:.whitespaces).isEmpty)
+                    TextField(tr("Device ID"),text:$name).textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder)
+                    Button(tr("Rename")) { change(false) }.disabled(busy || name == id || name.trimmingCharacters(in:.whitespaces).isEmpty)
                     Button(tr("Delete"),role:.destructive) { deleting = true }
                         .confirmationDialog(tr("Delete")+" "+summary.name+"?",isPresented:$deleting,titleVisibility:.visible) {
                             Button(tr("Delete"),role:.destructive) { change(true) }
@@ -127,7 +127,7 @@ struct DeviceDetail: View {
                 else { d = try await hub.call("devices/"+Hub.segment(id))["device"] }
                 try Task.checkCancellation()
                 guard d.deviceID == id else { throw Failure.invalid }
-                if detail == .null { name = d.name }
+                if detail == .null { name = d.deviceID }
                 detail = d
             } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
@@ -140,9 +140,9 @@ struct DeviceDetail: View {
             do {
                 let path = "devices/"+(try Hub.segment(id))
                 if delete { _ = try await hub.call(path,"DELETE") }
-                else { _ = try await hub.call(path+"/rename","POST",.map(["hostname":.string(name)])) }
+                else { _ = try await hub.call(path+"/rename","POST",.map(["deviceId":.string(name.trimmingCharacters(in:.whitespacesAndNewlines))])) }
                 await app.refresh()
-                if delete { dismiss() }
+                dismiss()
             } catch { self.error = error.localizedDescription }
         }
     }

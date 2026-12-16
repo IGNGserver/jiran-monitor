@@ -1,5 +1,5 @@
 import SwiftUI
-import AuthenticationServices
+
 
 enum ManagementKind { case accounts, subscriptions, pricing }
 
@@ -17,7 +17,9 @@ struct Accounts: View {
     @Environment(Workspace.self) var app
     @State var doc = Value.null
     @State var error = ""
-    @State var provider = ""
+    @State var clearOnly = false
+    @State var removing: Value?
+    @State var busy = false
     @State var editing: Value?
     @State var showForm = false
     var body: some View {
@@ -32,7 +34,7 @@ struct Accounts: View {
                             Text(Tool.name(account["provider"].text)+" · "+account["status"].text).font(.caption)
                         }
                         Spacer()
-                        Toggle("",isOn:Binding(get:{ account["enabled"].yes },set:{ _ in Task { await patch(account,enabled:!account["enabled"].yes) }})).labelsHidden()
+                        Toggle("",isOn:Binding(get:{ account["enabled"].yes },set:{ value in Task { await mutate(account, "PATCH", body: .map(["enabled":.flag(value)])) }})).labelsHidden()
                     }
                     let limits = account["limits"]
                     if limits != .null {
@@ -40,28 +42,50 @@ struct Accounts: View {
                     }
                     HStack {
                         Button(tr("Edit")) { editing = account; showForm = true }
-                        Button(tr("Refresh")) { Task { await refresh(account) } }
-                        Button(tr("Delete"),role:.destructive) { Task { await remove(account) } }
+                        Button(tr("Refresh")) { Task { await mutate(account, "POST", suffix: "/refresh") } }
+                        Menu {
+                            Button(tr("Clear credential"), role:.destructive) { removing = account; clearOnly = true }
+                            Button(tr("Delete"),role:.destructive) { removing = account; clearOnly = false }
+                        } label: { Label(tr("More actions"),systemImage:"ellipsis.circle") }
                     }.buttonStyle(.bordered)
                 }
             }
             Button(tr("Add account")) { editing = nil; showForm = true }.buttonStyle(.borderedProminent)
         }
+        .disabled(busy)
         .navigationTitle(tr("accounts"))
-        .sheet(isPresented:$showForm) { AccountForm(existing:editing) { await load() } }
+        .confirmationDialog(clearOnly ? tr("Clear credential") : tr("Delete"),
+            isPresented:Binding(get:{ removing != nil },set:{ if !$0 { removing = nil } }),
+            titleVisibility:.visible, presenting:removing) { account in
+                Button(account.first("label","name","id"),role:.destructive) {
+                    Task { await mutate(account, "DELETE", suffix: clearOnly ? "/credential" : "") }
+                }
+        }
+        .sheet(isPresented:$showForm) { AccountForm(existing:editing, supported:doc["providers"].rows.map(\.text)) { await load(); await app.refresh() } }
         .task(id:String(app.retry)) { await load() }
     }
     func load() async {
         guard let hub=app.hub else{return}
-        do { doc = try await hub.call("accounts") } catch { if !Task.isCancelled { self.error=error.localizedDescription } }
+        do { doc = try await hub.call("accounts"); error = "" } catch { if !Task.isCancelled { self.error=error.localizedDescription } }
     }
-    func patch(_ a:Value,enabled:Bool) async { await mutate("accounts/"+(try! Hub.segment(a["id"].text)),"PATCH",.map(["enabled":.flag(enabled)])) }
-    func refresh(_ a:Value) async { await mutate("accounts/"+(try! Hub.segment(a["id"].text))+"/refresh","POST") }
-    func remove(_ a:Value) async { await mutate("accounts/"+(try! Hub.segment(a["id"].text)),"DELETE") }
-    func mutate(_ path:String,_ method:String,_ body:Value?=nil) async { guard let hub=app.hub else{return}; do { _=try await hub.call(path,method,body); await load(); await app.refresh() } catch { self.error=error.localizedDescription } }
+    func mutate(_ account: Value, _ method: String, suffix: String = "", body: Value? = nil) async {
+        guard let hub = app.hub, !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let path = "accounts/" + (try Hub.segment(account["id"].text)) + suffix
+            _ = try await hub.call(path, method, body)
+            await load()
+            await app.refresh()
+        } catch { self.error = error.localizedDescription }
+    }
 }
+
 struct AccountForm: View {
     let existing: Value?
+    let supported: [String]
+    @State var busy = false
+    @State var callback = ""
     let done: () async -> Void
     @Environment(\.dismiss) var dismiss
     @Environment(Workspace.self) var app
@@ -73,13 +97,24 @@ struct AccountForm: View {
     @State var oauth: Value = .null
     @State var error=""
     var providers: [String] {
-        Array(Set(app.stats["capabilities"]["providers"].rows.map(\.text) + ["claude","codex","opencode","cursor","qoder"])).sorted()
+        let available = supported.isEmpty ? ["claude","codex","opencode","cursor","qoder","antigravity"] : supported
+        return Array(Set(available + [existing?["provider"].text ?? ""])).filter { !$0.isEmpty }.sorted()
     }
     var formFields:[String] {
         switch provider {
         case "claude","codex": ["accessToken","refreshToken"]
-        case "opencode","cursor": ["cookie"]
-        case "qoder": ["cookie","site"]
+        case "opencode","commandcode": ["apiKey","cookie"]
+        case "cursor","ollama": ["cookie"]
+        case "qoder","qodercn": ["cookie","site"]
+        case "antigravity": ["csrfToken","endpoint"]
+        case "kimi": ["apiKey","webAccessToken"]
+        case "grok","kiro": ["accessToken"]
+        case "copilot": ["accessToken","enterpriseHost"]
+        case "mimo": ["serviceToken","userId","cookie"]
+        case "zai": ["apiKey","region"]
+        case "zaiteam": ["apiKey","org","project"]
+        case "volcengine": ["accessKeyId","secretAccessKey","apiKey","region"]
+        case "thirdparty": ["adapter","baseUrl","apiKey"]
         default: ["apiKey"]
         }
     }
@@ -87,44 +122,77 @@ struct AccountForm: View {
         NavigationStack {
             Form {
                 Picker(tr("Provider"),selection:$provider) { ForEach(providers,id:\.self){Text(Tool.name($0)).tag($0)} }
+                    .disabled(existing != nil)
+                    .onChange(of:provider) { fields = [:]; oauth = .null; callback = ""; error = "" }
                 TextField(tr("Name"),text:$name); TextField(tr("Label"),text:$label)
-                Toggle(tr("Enabled"),isOn:$enabled)
-                ForEach(formFields,id:\.self) { k in SecureField(tr(k),text:Binding(get:{fields[k] ?? ""},set:{fields[k]=$0})) }
+                if existing != nil && oauth == .null { Toggle(tr("Enabled"),isOn:$enabled) }
+                if oauth == .null { ForEach(formFields,id:\.self) { k in SecureField(tr(k),text:Binding(get:{fields[k] ?? ""},set:{fields[k]=$0})).textInputAutocapitalization(.never).autocorrectionDisabled() } }
                 if ["codex","antigravity"].contains(provider) {
                     Button(oauth == .null ? tr("Start OAuth") : tr("Restart OAuth")) { Task { await startOAuth() } }
-                    if let url=URL(string:oauth["authUrl"].text),oauth != .null { Link(tr("Open authorization"),destination:url); TextField(tr("Callback URL"),text:Binding(get:{fields["redirectUrl"] ?? ""},set:{fields["redirectUrl"]=$0})) }
+                    if let url = URL(string:oauth["authUrl"].text), url.scheme == "https" {
+                        Link(tr("Open authorization"),destination:url)
+                        SecureField(tr("Callback URL"),text:$callback).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        Button(tr("Cancel OAuth")) { oauth = .null; callback = "" }
+                    }
                 }
                 if !error.isEmpty { Text(error).foregroundStyle(.red) }
             }.navigationTitle(existing == nil ? tr("Add account") : tr("Edit"))
             .toolbar {
                 ToolbarItem(placement:.cancellationAction){Button(tr("Cancel")){dismiss()}}
-                ToolbarItem(placement:.confirmationAction){Button(tr("Save")){Task{await save()}}.disabled(provider.isEmpty)}
+                ToolbarItem(placement:.confirmationAction){Button(tr("Save")){Task{await save()}}.disabled(provider.isEmpty || (oauth != .null && callback.isEmpty))}
             }
-        }.onAppear {
+        }.disabled(busy).interactiveDismissDisabled(busy).onAppear {
             if let e=existing { provider=e["provider"].text;name=e["name"].text;label=e["label"].text;enabled=e["enabled"].yes }
             else { provider=providers.first ?? "" }
         }
     }
     func startOAuth() async {
-        guard let hub=app.hub else{return}
-        do { oauth=try await hub.call("accounts/oauth/start","POST",.map(["provider":.string(provider)])) } catch { self.error=error.localizedDescription }
-    }
-    func save() async {
-        guard let hub=app.hub else{return}
-        var body:[String:Value] = ["provider":.string(provider),"name":.string(name),"label":.string(label),"enabled":.flag(enabled)]
-        if existing == nil || fields.values.contains(where:{$0.isEmpty == false}) { body["credential"] = .map(fields.mapValues{.string($0)}) }
+        guard let hub = app.hub, !busy else { return }
+        busy = true
+        defer { busy = false }
         do {
-            if let e=existing { _=try await hub.call("accounts/"+(try Hub.segment(e["id"].text)),"PATCH",.map(body)) }
-            else { _=try await hub.call("accounts","POST",.map(body)) }
-            await done(); dismiss()
-        } catch { self.error=error.localizedDescription }
+            let session = try await hub.call("accounts/oauth/start","POST",.map(["provider":.string(provider)]))
+            guard !session["sessionId"].text.isEmpty,
+                  URL(string:session["authUrl"].text)?.scheme == "https" else { throw Failure.invalid }
+            fields = [:]
+            callback = ""
+            oauth = session
+            error = ""
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func save() async {
+        guard let hub = app.hub, !busy else { return }
+        busy = true
+        defer { busy = false }
+        var body: [String:Value] = ["name":.string(name),"label":.string(label)]
+        do {
+            if oauth != .null {
+                body["sessionId"] = oauth["sessionId"]
+                body["redirectUrl"] = .string(callback.trimmingCharacters(in:.whitespacesAndNewlines))
+                if let existing { body["accountId"] = existing["id"] }
+                _ = try await hub.call("accounts/oauth/exchange","POST",.map(body))
+            } else {
+                let credentials = fields.filter { formFields.contains($0.key) && !$0.value.isEmpty }
+                if !credentials.isEmpty { body["credential"] = .map(credentials.mapValues(Value.string)) }
+                if let existing {
+                    body["enabled"] = .flag(enabled)
+                    _ = try await hub.call("accounts/" + Hub.segment(existing["id"].text),"PATCH",.map(body))
+                } else {
+                    body["provider"] = .string(provider)
+                    _ = try await hub.call("accounts","POST",.map(body))
+                }
+            }
+            await done()
+            dismiss()
+        } catch { self.error = error.localizedDescription }
     }
 }
+
 struct Subscriptions: View {
     @Environment(Workspace.self) var app
     @State var doc = Value.null
     @State var error=""
-    @State var editing: Value?
     @State var edit=false
     var body: some View {
         Surface {
@@ -138,75 +206,16 @@ struct Subscriptions: View {
                     let currency = s["currency"].text
                     let providerCurrency = provider + " · " + currency
                     Text(verbatim: providerCurrency)
-                    LabeledContent(tr("Monthly"),value:s.monthly.formatted())
+                    LabeledContent(tr(s["kind"].text == "topup" ? "Total top-ups" : "Monthly"),value:s.monthly.formatted(.currency(code:currency)))
                     Text(s.first("startDate","nextRenewalOverride","endDate")).font(.caption)
                 }
             }
-            Button(tr("Edit ledger")) { editing=doc;edit=true }.buttonStyle(.borderedProminent)
+            Button(tr("Edit ledger")) { edit=true }.buttonStyle(.borderedProminent).disabled(doc == .null)
         }.navigationTitle(tr("subscriptions"))
         .sheet(isPresented:$edit) {
             SubscriptionEditor(source: doc, done: { await load() })
         }
         .task(id:String(app.retry)) { await load() }
     }
-    func load() async { guard let hub=app.hub else{return}; do{doc=try await hub.call("subscriptions")}catch{self.error=error.localizedDescription} }
-}
-struct SubscriptionEditor: View {
-    let source: Value
-    let done: () async -> Void
-    @Environment(\.dismiss) var dismiss
-    @Environment(Workspace.self) var app
-    @State var rows:[Value]=[]
-    @State var error=""
-    var body: some View {
-        NavigationStack {
-            Form {
-                ForEach(Array(rows.enumerated()),id:\.offset) { i,s in
-                    Section(s["provider"].text) {
-                        TextField(tr("Plan"),text:Binding(get:{s["planName"].text},set:{rows[i]["planName"] = .string($0)}))
-                        TextField(tr("Amount minor"),text:Binding(get:{s["amountMinor"].text},set:{rows[i]["amountMinor"] = .number(Decimal(string:$0) ?? 0)}))
-                        TextField(tr("Currency"),text:Binding(get:{s["currency"].text},set:{rows[i]["currency"] = .string($0)}))
-                        Button(tr("Remove"),role:.destructive){rows.remove(at:i)}
-                    }
-                }
-                Button(tr("Add")) { rows.append(.map(["id":.string(UUID().uuidString),"provider":.string(""),"kind":.string("subscription"),"amountMinor":.number(0),"currency":.string("USD"),"interval":.string("month"),"intervalCount":.number(1),"startDate":.string(""),"autoRenew":.flag(true)])) }
-            }.navigationTitle(tr("subscriptions"))
-            .toolbar {
-                ToolbarItem(placement:.cancellationAction){Button(tr("Cancel")){dismiss()}}
-                ToolbarItem(placement:.confirmationAction){Button(tr("Save")){Task{await save()}}}
-            }
-        }.onAppear{rows=source["subscriptions"].rows}
-    }
-    func save() async {
-        guard let hub=app.hub else{return}
-        do { _=try await hub.call("subscriptions","PUT",.map(["subscriptions":.list(rows),"baseUpdatedAt":.string(source["updatedAt"].text)])); await done();dismiss() }
-        catch{self.error=error.localizedDescription}
-    }
-}
-struct Pricing: View {
-    @Environment(Workspace.self) var app
-    @State var doc=Value.null
-    @State var search=""
-    @State var error=""
-    var body: some View {
-        Surface {
-            TextField(tr("Search"),text:$search).textFieldStyle(.roundedBorder)
-            if !error.isEmpty {Text(error).foregroundStyle(.red)}
-            let pricingRows = doc["pricing"].rows.filter { $0["model"].text.localizedCaseInsensitiveContains(search) }
-            ForEach(pricingRows,id:\.id) { p in
-                Card {
-                    Text(p["model"].text).font(.headline)
-                    LabeledContent("Input",value:p["inputPricePerMillion"].decimal?.formatted() ?? "—")
-                    LabeledContent("Output",value:p["outputPricePerMillion"].decimal?.formatted() ?? "—")
-                    HStack { Button(tr("Edit")){};Button(tr("Refresh")){Task{await upstream(p)}}}
-                }
-            }
-            Button(tr("Refresh all")){Task{await all()}}
-        }.navigationTitle(tr("pricing"))
-        .task(id:String(app.retry)){await load()}
-    }
-    func load() async{guard let hub=app.hub else{return};do{doc=try await hub.call("pricing")}catch{self.error=error.localizedDescription}}
-    func upstream(_ p:Value)async{await post("pricing/"+(try! Hub.segment(p["model"].text))+"/fetch-upstream")}
-    func all()async{await post("pricing/fetch-upstream-all")}
-    func post(_ path:String)async{guard let hub=app.hub else{return};do{_=try await hub.call(path,"POST");await load()}catch{self.error=error.localizedDescription}}
+    func load() async { guard let hub=app.hub else{return}; do{doc=try await hub.call("subscriptions");error=""}catch{self.error=error.localizedDescription} }
 }
