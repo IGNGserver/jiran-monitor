@@ -10,6 +10,19 @@ const { MemoryRepository } = require('../tests/hub/memory-repository');
 async function start() {
   const secret = randomUUID();
   const hub = createHub({ host: '127.0.0.1', port: 0, secret, repository: new MemoryRepository() });
+  // The simulator checks that logout invalidates its session. Record this
+  // final response so CI can detect a skipped test without parsing Xcode logs.
+  let loggedOut = false;
+  hub.server.on('request', (request, response) => {
+    response.once('finish', () => {
+      if (request.method === 'DELETE' && request.url === '/api/auth/session' && response.statusCode === 200) {
+        loggedOut = true;
+      }
+      if (loggedOut && request.url === '/api/stats/summary' && response.statusCode === 401 && process.argv[3]) {
+        writeFileSync(process.argv[3], 'passed\n');
+      }
+    });
+  });
   await hub.start();
   const updatedAt = new Date().toISOString();
   const period = {
