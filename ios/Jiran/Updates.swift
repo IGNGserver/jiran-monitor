@@ -10,7 +10,7 @@ import Observation
     var release:Release?
     var state=""
     var loading=false
-    @AppStorage("channel") var channel="stable"
+    var channel = UserDefaults.standard.string(forKey: "channel") ?? "stable"
     var current: String { Bundle.main.object(forInfoDictionaryKey:"JiranVersion") as? String ?? "0.0.0" }
     func check(manual:Bool) async {
         if loading{return};loading=true;defer{loading=false}
@@ -48,7 +48,7 @@ struct UpdateCard: View {
     @Environment(Updater.self) var updater
     var body: some View {
         VStack(alignment:.leading) {
-            Picker(tr("Channel"),selection:Binding(get:{updater.channel},set:{updater.channel=$0}) ){Text(tr("Stable")).tag("stable");Text(tr("Preview")).tag("preview")}.pickerStyle(.segmented)
+            Picker(tr("Channel"),selection:Binding(get:{updater.channel},set:{updater.channel=$0; UserDefaults.standard.set($0,forKey:"channel")}) ){Text(tr("Stable")).tag("stable");Text(tr("Preview")).tag("preview")}.pickerStyle(.segmented)
             HStack { Text(updater.state.isEmpty ? tr("Not checked") : updater.state); Spacer(); Button(tr("Check")){Task{await updater.check(manual:true)}} }
             if let r=updater.release { Text(r.version); Button(tr("Download")){Task{await updater.download()}} }
             if updater.state.hasSuffix(".ipa") { ShareLink(item:URL(fileURLWithPath:updater.state)) { Label(tr("Share IPA"),systemImage:"square.and.arrow.up") } }
