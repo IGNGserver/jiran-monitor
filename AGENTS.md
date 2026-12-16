@@ -229,6 +229,14 @@ The Administration navigation group has one destination: the view whose id is `s
 
 A device is "stale" if `Date.now() - receivedAt > staleAfterMs` (default 10 min). Stale devices still appear in `/api/stats` with `stale: true`, and the renderer greys them out — this is intentional, not a bug.
 
+## 项目任务完成规则
+
+每次完成本项目的开发任务后，默认执行本地安装和 GitHub 提交，无需用户再次提醒。用户对当次任务有明确指示时，以当次指示为准。
+
+1. 验证本次改动，使用通过验证的代码构建并在本机安装计然，保留用户数据和设置，确认安装后的应用能正常启动。macOS 使用 `npm run pack` 构建本地应用并安装到 `/Applications/Jiran.app`。
+2. 仅提交本次任务的改动，推送到 GitHub 工作分支并核对远端提交。保留其他未提交的工作。合入 `main` 仍走下方的 PR 流程，发布版本需要单独指示。
+3. 完成时报告验证结果、本地安装情况和 GitHub 提交链接。任何一步未完成时，说明具体原因和剩余工作。
+
 ## Collaboration and release authority
 
 This repository has two maintainers (`Collaboration: collaborative`): `@IGNGserver` (owner) and `@huihiya` (write access; GitHub's `maintain` role does not exist for user-owned repositories, and write already allows pushing branches, merging pull requests and publishing releases). Both may push branches, open and merge pull requests, and publish releases. Neither pushes to `main` directly: branch protection requires a PR with the aggregated `verify` CI check green, linear history and resolved review conversations.
