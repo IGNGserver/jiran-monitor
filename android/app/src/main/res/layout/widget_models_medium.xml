@@ -75,7 +75,7 @@
       <TextView android:id="@+id/model_tokens_5" android:layout_width="64dp" android:layout_height="wrap_content" android:fontFeatureSettings="tnum" android:gravity="end" android:maxLines="1" android:text="@string/widget_sample_tokens_5" android:textColor="@android:color/black" android:textSize="11sp" />
       <TextView android:id="@+id/model_cost_5" android:layout_width="72dp" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:fontFeatureSettings="tnum" android:gravity="end" android:maxLines="1" android:text="@string/widget_sample_cost_5" android:textColor="@android:color/darker_gray" android:textSize="11sp" />
     </LinearLayout>
-    <Space android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
     <TextView
       android:id="@+id/widget_state_line"
       android:layout_width="match_parent"

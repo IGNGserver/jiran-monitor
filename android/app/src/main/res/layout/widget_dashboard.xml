@@ -199,7 +199,7 @@
       </LinearLayout>
     </LinearLayout>
 
-    <View
+    <FrameLayout
       android:id="@+id/dash_divider"
       android:layout_width="match_parent"
       android:layout_height="1dp"
@@ -422,7 +422,7 @@
       </LinearLayout>
     </LinearLayout>
 
-    <Space
+    <FrameLayout
       android:layout_width="match_parent"
       android:layout_height="0dp"
       android:layout_weight="1" />

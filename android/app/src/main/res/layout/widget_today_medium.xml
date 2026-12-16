@@ -179,7 +179,7 @@
         android:src="@drawable/widget_preview_bars" />
     </LinearLayout>
 
-    <View
+    <FrameLayout
       android:id="@+id/today_divider"
       android:layout_width="match_parent"
       android:layout_height="1dp"
