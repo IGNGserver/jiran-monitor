@@ -1,7 +1,7 @@
 import SwiftUI
 import BackgroundTasks
 
-enum Page: String, CaseIterable, Identifiable {
+enum Page: String, CaseIterable, Identifiable, Hashable {
     case overview, analysis, devices, more
     var id: String { rawValue }
     var symbol: String {
