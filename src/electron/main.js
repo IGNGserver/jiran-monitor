@@ -82,7 +82,9 @@ const { createSyncSummaryTransformer } = require('../shared/syncSummary');
 const { learnFleetTimeZone, normalizeTimeZone, resolveFleetTimeZone } = require('../shared/fleetTimeZone');
 const { mergedLocalAllTimeSessions } = require('../shared/localSessions');
 const { historyPreview, historyRevision } = require('../shared/history');
+const { loadCallEvidence } = require('./callEvidence');
 const { readSessionDetail } = require('../shared/sessionDetail');
+const { createModelEvidenceStore } = require('./modelEvidenceStore');
 const linuxAutostart = require('./linuxAutostart');
 const macosAutostart = require('./macosAutostart');
 const { classifyStreamFailure } = require('./syncConnection');
@@ -3752,6 +3754,8 @@ function fetchSessionDetail(args) {
   return readSessionDetail({ client, sessionId, period, sessionCost, home: os.homedir() });
 }
 
+const modelEvidenceStore = createModelEvidenceStore(() => path.join(app.getPath('userData'), 'model-evidence-runs.json'));
+
 // What this device can serve. The shared UI reads these the same way it reads a
 // Hub's /api/capabilities, so a view can hide a surface it cannot populate
 // instead of rendering an empty state that looks like real data.
@@ -3779,7 +3783,8 @@ function localCapabilitiesForRenderer() {
       // Desktop-only surfaces, gated so the shared UI can render them
       // consistently without branching on platform.
       themeEditor: true,
-      desktopSettings: true
+      desktopSettings: true,
+      modelEvidence: !clientMode
     }
   };
 }
@@ -3976,6 +3981,9 @@ const desktopRouter = createRequestRouter({
   getHistory: (options) => getDashboardHistory(options),
   getCustomRange: (rangeInput, requestOptions = {}) => fetchCustomRangeStats(rangeInput, requestOptions),
   getSessionDetail: (args) => fetchSessionDetail(args),
+  runModelEvidence: modelEvidenceStore.run,
+  getModelEvidenceHistory: () => ({ runs: modelEvidenceStore.list() }),
+  getCallEvidence: ({ client, sessionId }, signal) => loadCallEvidence({ client, sessionId, home: os.homedir() }, signal),
   getCapabilities: () => localCapabilitiesForRenderer(),
   getHealth: () => {
     const caps = localCapabilitiesForRenderer();

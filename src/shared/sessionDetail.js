@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const { normalizeCallEvidence } = require('./modelEvidence');
 const { resolveSessionFile } = require('./sessionFiles');
 const opencodeSession = require('./opencodeSession');
 const { readReasonixSessionEvents } = require('./reasonixSessionDetail');
@@ -113,7 +114,16 @@ function parseClaudeTranscript(text) {
           cacheWrite: u.cache_creation_input_tokens,
           reasoning: 0
         }),
-        tools: uniqueTools(tools)
+        tools: uniqueTools(tools),
+        evidence: normalizeCallEvidence({
+          source: 'claude-code',
+          declaredModel: obj.requested_model || obj.model,
+          observedModel: message.model,
+          systemFingerprint: message.system_fingerprint,
+          effort: obj.effort,
+          requestId: obj.request_id || obj.requestId,
+          clientRequestId: obj.client_request_id || obj.clientRequestId
+        })
       };
       if (id) turnByMessageId.set(id, event);
       events.push(event);
@@ -133,12 +143,17 @@ function codexToolName(payload) {
 function parseCodexTranscript(text) {
   const events = [];
   let pendingTools = [];
+  let context = {};
   for (const line of String(text || '').split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed) continue;
     let obj;
     try { obj = JSON.parse(trimmed); } catch (_) { continue; }
     const payload = obj.payload || {};
+    if (obj.type === 'turn_context') {
+      context = payload;
+      continue;
+    }
     if (obj.type === 'response_item' && (payload.type === 'function_call' || payload.type === 'custom_tool_call' || payload.type === 'tool_search_call')) {
       const name = codexToolName(payload);
       if (name) pendingTools.push(name);
@@ -169,7 +184,17 @@ function parseCodexTranscript(text) {
         reasoning: u.reasoning_output_tokens
       });
       if (tokens.total === 0) { pendingTools = []; continue; } // empty bookkeeping tick — skip
-      events.push({ kind: 'turn', timestamp: obj.timestamp || '', tokens, tools: uniqueTools(pendingTools) });
+      events.push({
+        kind: 'turn', timestamp: obj.timestamp || '', tokens, tools: uniqueTools(pendingTools),
+        evidence: normalizeCallEvidence({
+          source: 'codex',
+          declaredModel: context.model || payload.model || payload.model_slug || obj.model,
+          observedModel: payload.response_model,
+          requestId: payload.request_id || obj.request_id || obj.requestId,
+          systemFingerprint: payload.system_fingerprint,
+          effort: payload.reasoning_effort || payload.effort || context.effort
+        })
+      });
       pendingTools = [];
     }
   }
@@ -224,7 +249,9 @@ function groupEvents(events) {
         tokens: event.tokens,
         tokensAvailable: event.tokensAvailable !== false,
         tools: event.tools,
-        costEstimate: num(event.cost)
+        costEstimate: num(event.cost),
+        evidence: event.evidence || (event.model || event.provider
+          ? normalizeCallEvidence({ source: 'opencode', model: event.model, provider: event.provider }) : null)
       };
       current.turns.push(turnEntry);
       addTokens(current.tokens, event.tokens);
@@ -351,7 +378,19 @@ function readSessionDetail({ client, sessionId, period = 'total', sessionCost = 
   return { found: true, client, sessionId, period, exchanges: grouped, totals: totalsOf(grouped, sessionCost) };
 }
 
+// Only this projection crosses the model evidence IPC route. The session
+// reader also serves other views and may contain private prompt text.
+function readCallEvidence({ client, sessionId, home, deps }) {
+  if (!['claude', 'codex', 'opencode'].includes(client) ||
+      typeof sessionId !== 'string' || !sessionId || /[\\/]/.test(sessionId)) return [];
+  const { exchanges } = readSessionDetail({ client, sessionId, home, deps });
+  return exchanges.flatMap((exchange, index) => exchange.turns
+    .filter(turn => turn.evidence)
+    .map(turn => ({ exchange: index + 1, timestamp: turn.timestamp, ...turn.evidence })));
+}
+
 module.exports = {
+  readCallEvidence,
   parseClaudeTranscript,
   parseCodexTranscript,
   makeTokens,

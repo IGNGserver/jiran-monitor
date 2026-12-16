@@ -1,3 +1,4 @@
+import { bindModelEvidence } from './core/modelEvidenceActions.js';
 import { presentation, bindWorkspaceActions, renderPage, publishControl } from './core/presentation.js';
 import { createWorkspaceActions, rowCommand } from './core/workspaceActions.js';
 import { setupBrowserPwa } from './core/browserPwa.js';
@@ -2344,6 +2345,7 @@ function hasOpenTransientInteraction() {
   if (!content?.querySelector) return false;
   if (content.querySelector('#analysis-filter-panel:popover-open')) return true;
   if (content.querySelector('dialog.usage-detail-pane[open]')) return true;
+  if (content.querySelector('[data-model-evidence-form], [data-evidence-calls-result] > *')) return true;
   if (content.querySelector('fluent-dropdown fluent-listbox:popover-open')) return true;
   if (content.querySelector('.management-drawer:not(.hidden)')) return true;
   // Only the scope the focused control belongs to counts: a draft abandoned by
@@ -2551,6 +2553,7 @@ function writeContentHtml(html, renderState) {
     state.presentation?.afterRender?.({ view, quiet: Boolean(renderState.quiet), tab: state.prefs.usageTab, contentChanged: false });
     return;
   }
+  state.cancelEvidence?.();
   const commit = state.presentation?.commitContent;
   if (commit) commit(els.content, html, { view, quiet: renderState.quiet, tab: state.prefs.usageTab });
   else els.content.innerHTML = html;
@@ -4307,6 +4310,8 @@ function bindEvents() {
     chartTip.classList.add('hidden');
   });
 
+  state.modelEvidenceAvailable = isCapable('modelEvidence');
+  state.cancelEvidence = bindModelEvidence(els.content, writeHtmlIfChanged, renderDeferred);
   els.content.addEventListener('click', (event) => {
     // Desktop-only settings actions (folder picker, export, update check).
     const desktopAction = event.target.closest('[data-desktop-action]');

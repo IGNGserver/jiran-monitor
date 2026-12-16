@@ -9,9 +9,14 @@ Jiran makes network requests only for documented or user-enabled features:
 - Packaged builds check GitHub Releases for updates.
 - The exchange-rate lookup fetches its public data source.
 - Quota accounts you add to the Hub contact their provider when the Hub refreshes them. A credential you pasted or an OAuth sign-in you completed is sent only to that provider; the desktop app itself does not probe provider accounts or upload local credentials.
+- [Optional model fingerprint checks](#optional-model-fingerprint-checks) contact the endpoint you specify.
 - Multi-device sync sends data to the hub URL configured by the operator.
 
 These requests are processed under the privacy policy of the service receiving them, including the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) for update checks. Review the applicable provider's privacy policy before enabling a provider-backed integration.
+
+## Optional model fingerprint checks
+
+In desktop local mode you can inspect recorded calls without network access. If you choose **Send test requests**, Jiran sends built-in test prompts, the selected model, generation parameters and the optional key you entered to the service you specify. This may incur charges. No conversation or local tool credentials are included. The desktop stores up to twenty local summaries with the host, time, model names, token statistics, response hashes and comparison results. It discards the key and response text. See [model fingerprint checks](MODEL_EVIDENCE.md) for limitations and deletion instructions.
 
 ## Multi-device sync
 

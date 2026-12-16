@@ -22,6 +22,7 @@ import {
 import { tr, escapeHtml, appState, toolIconHtml, viewHelper } from '../core/viewContext.js';
 import { renderListView, shareBarHtml, usageMetricCard } from './rows.js';
 import { renderAnalysisScopeBar, renderAnalysisFilterTrigger } from './analysis.js';
+import { renderModelEvidencePanel } from './modelEvidence.js';
 import { renderModelWorkspace } from './models.js';
 
 const viewStats = (...args) => viewHelper('viewStats')(...args);
@@ -186,7 +187,8 @@ function renderSessionDetail(sessionData, key, period) {
   const breakdownPanel = row.metrics && row.metrics.totalTokens > 0
     ? panel(tr('usage.breakdown'), renderTokenMix(row.metrics))
     : '';
-  return `<section class="session-detail-view">${backBtn}<div class="session-detail-heading"><h2>${escapeHtml(row.name)}</h2><span class="muted">${escapeHtml(row.key)}</span></div>${summaryStrip}<div class="session-facts"><span>${escapeHtml(tr('analysis.client'))}: <strong>${escapeHtml(clientLabel(row.client))}</strong></span><span>${escapeHtml(tr('analysis.project'))}: <strong>${escapeHtml(row.raw?.projectLabel || row.raw?.project || '—')}</strong></span><span>${escapeHtml(tr('analysis.recent'))}: <strong>${escapeHtml(formatRelative(row.lastUsedAt, appState().locale))}</strong></span></div>${breakdownPanel}${panel(tr('usage.tabs.models'), renderUsageMetricRows(models, { kind: 'model' }))}</section>`;
+  const modelEvidence = renderModelEvidencePanel(models[0]?.key || Object.keys(row.raw?.models || {})[0] || '', row.raw);
+  return `<section class="session-detail-view">${backBtn}<div class="session-detail-heading"><h2>${escapeHtml(row.name)}</h2><span class="muted">${escapeHtml(row.key)}</span></div>${summaryStrip}<div class="session-facts"><span>${escapeHtml(tr('analysis.client'))}: <strong>${escapeHtml(clientLabel(row.client))}</strong></span><span>${escapeHtml(tr('analysis.project'))}: <strong>${escapeHtml(row.raw?.projectLabel || row.raw?.project || '—')}</strong></span><span>${escapeHtml(tr('analysis.recent'))}: <strong>${escapeHtml(formatRelative(row.lastUsedAt, appState().locale))}</strong></span></div>${breakdownPanel}${modelEvidence}${panel(tr('usage.tabs.models'), renderUsageMetricRows(models, { kind: 'model' }))}</section>`;
 }
 
 export function renderUsageSessions(period) {
