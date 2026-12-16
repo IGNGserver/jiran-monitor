@@ -843,6 +843,20 @@ export function deviceRows(stats, periodKey) {
     .sort((a, b) => b.value - a.value || a.name.localeCompare(b.name));
 }
 
+export function lowestMeterWindow(windows) {
+  let lowest = null;
+  for (const window of windows) {
+    if (window.showMeter === false || window.remaining == null) continue;
+    if (!lowest || window.remaining < lowest.remaining) lowest = window;
+  }
+  return lowest;
+}
+
+function quotaPercent(value) {
+  if (value == null || String(value).trim() === '') return null;
+  return Number.isFinite(Number(value)) ? Number(value) : null;
+}
+
 export function limitCards(stats, locale = 'en') {
   const providers = stats?.limits?.providers || [];
   return providers.map((provider, index) => {
@@ -853,12 +867,11 @@ export function limitCards(stats, locale = 'en') {
     const providerBalance = Number(provider?.balance?.amount);
     const balanceRowCoversCount = Number.isFinite(providerBalance);
     const windows = (provider?.windows || []).map((window) => {
-      const remaining = Number.isFinite(Number(window.remainingPercent))
-        ? Number(window.remainingPercent)
-        : (Number.isFinite(Number(window.usedPercent)) ? 100 - Number(window.usedPercent) : null);
+      const usedPercent = quotaPercent(window.usedPercent);
+      const remaining = quotaPercent(window.remainingPercent) ?? (usedPercent == null ? null : 100 - usedPercent);
       // Windows whose unit is an amount (Codex credits) report `remaining` as a
       // count without any percentage, matching how the dashboard renders them.
-      const count = Number(window.remaining);
+      const count = window.remaining == null ? null : Number(window.remaining);
       const countValue = remaining == null && !balanceRowCoversCount && Number.isFinite(count) ? String(count) : '';
       const metric = String(window.metric || '').toLowerCase() === 'credits' ? 'credits' : '';
       const showMeter = window.showMeter === false ? false : remaining != null;
@@ -941,10 +954,6 @@ export function limitCards(stats, locale = 'en') {
       }
     }
 
-    const lowest = windows
-      .map((window) => (window.showMeter === false ? null : window.remaining))
-      .filter((value) => value != null)
-      .sort((a, b) => a - b)[0];
     const plan = providerPlanLabel(provider);
     const name = providerDisplayName(provider, peers, locale);
     return {
@@ -965,7 +974,7 @@ export function limitCards(stats, locale = 'en') {
       updatedAt: provider.updatedAt || '',
       color: clientColor(id),
       windows,
-      lowestRemaining: lowest ?? null
+      lowestRemaining: lowestMeterWindow(windows)?.remaining ?? null
     };
   }).sort((a, b) => (a.lowestRemaining ?? 100) - (b.lowestRemaining ?? 100) || a.name.localeCompare(b.name));
 }

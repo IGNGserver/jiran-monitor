@@ -63,7 +63,7 @@ const ANALYSIS_ZH_CN = {
   'analysis.trendsScopeHint': '基于当前趋势时间窗口内的历史数据筛选。',
   'analysis.isolateSeriesHint': '点击排行项可单独聚焦该系列，再次点击恢复全部。',
   'analysis.showAllSeries': '显示全部系列',
-  'limits.attentionSection': '需要关注', 'limits.attentionSummary': '{count} 个账号需要处理',
+  'limits.attentionSection': '需要关注', 'limits.attentionSummary': '{count} 个账号需要关注',
   'devices.filteredNotice': '当前仅显示顶部筛选器选中的设备。', 'devices.showAllDevices': '查看全部设备'
 };
 const ANALYSIS_ZH_TW = {
@@ -131,7 +131,7 @@ const ANALYSIS_ZH_TW = {
   'analysis.trendsScopeHint': '依目前趨勢時間範圍內的歷史資料篩選。',
   'analysis.isolateSeriesHint': '點擊排行項可單獨聚焦該系列，再次點擊恢復全部。',
   'analysis.showAllSeries': '顯示全部系列',
-  'limits.attentionSection': '需要關注', 'limits.attentionSummary': '{count} 個帳號需要處理',
+  'limits.attentionSection': '需要關注', 'limits.attentionSummary': '{count} 個帳號需要關注',
   'devices.filteredNotice': '目前僅顯示頂部篩選器選中的裝置。', 'devices.showAllDevices': '查看全部裝置'
 };
 const ANALYSIS_JA = {

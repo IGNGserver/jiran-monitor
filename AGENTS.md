@@ -229,6 +229,15 @@ The Administration navigation group has one destination: the view whose id is `s
 
 A device is "stale" if `Date.now() - receivedAt > staleAfterMs` (default 10 min). Stale devices still appear in `/api/stats` with `stale: true`, and the renderer greys them out — this is intentional, not a bug.
 
+## 项目任务完成规则
+
+每次完成本项目的开发任务后，默认完成本地安装、GitHub 提交和合入 `main`，无需用户再次提醒。用户对当次任务有明确指示时，以当次指示为准。
+
+1. 先获取最新的 `origin/main`，将主线已有提交同步到工作分支。保留其他未提交的工作，仅提交本次任务的改动。
+2. 验证本次改动，使用通过验证的代码构建并在本机安装计然，保留用户数据和设置，确认安装后的应用能正常启动。macOS 使用 `npm run pack` 构建本地应用并安装到 `/Applications/Jiran.app`。
+3. 推送到 GitHub 工作分支，创建或更新目标为 `main` 的 PR。跟进检查和评审，修复问题后重新验证。按下方协作规则，在 `verify` 通过、评审要求满足且讨论已解决后合入 `main`。禁止直推或绕过保护。发布版本需要单独指示。
+4. 合并后核对远端合并记录，同步本地 `main`，报告验证结果、本地安装情况、PR 和合并提交链接。若有无法自行解决的阻塞，说明具体原因和剩余工作，不得把仅推送分支视为已合并。
+
 ## Collaboration and release authority
 
 This repository has two maintainers (`Collaboration: collaborative`): `@IGNGserver` (owner) and `@huihiya` (write access; GitHub's `maintain` role does not exist for user-owned repositories, and write already allows pushing branches, merging pull requests and publishing releases). Both may push branches, open and merge pull requests, and publish releases. Neither pushes to `main` directly: branch protection requires a PR with the aggregated `verify` CI check green, linear history and resolved review conversations.
