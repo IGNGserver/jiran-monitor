@@ -136,7 +136,8 @@ struct Subscriptions: View {
                     Text(s.first("planName","provider")).font(.headline)
                     let provider = s["provider"].text
                     let currency = s["currency"].text
-                    Text(provider+" · "+currency)
+                    let providerCurrency = provider + " · " + currency
+                    Text(verbatim: providerCurrency)
                     LabeledContent(tr("Monthly"),value:s.monthly.formatted())
                     Text(s.first("startDate","nextRenewalOverride","endDate")).font(.caption)
                 }

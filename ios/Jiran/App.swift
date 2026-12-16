@@ -107,7 +107,9 @@ struct Root: View {
         .task(id:app.rangeKey+app.generation.uuidString) { await app.loadRange() }
         .task(id:app.detailKey+String(app.retry)+app.generation.uuidString) { await app.loadDetail() }
         .onOpenURL { url in
-            guard url.scheme == "jiran",let host = url.host,app.hub != nil else { return }
+            guard url.scheme == "jiran" else { return }
+            guard let host = url.host else { return }
+            guard app.hub != nil else { return }
             let nextPage: Page
             switch host {
             case "quota": nextPage = .more
