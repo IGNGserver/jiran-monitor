@@ -61,21 +61,7 @@ struct Root: View {
     @AppStorage("motion") var motion = "system"
     @AppStorage("haptics") var haptics = "standard"
     var body: some View {
-        @Bindable var model = app
-        Group {
-            if app.hub == nil {
-                NavigationStack { Settings() }
-            } else if size == .regular {
-                NavigationSplitView {
-                    List(Page.allCases,selection:$model.page) { p in p.label.tag(p) }
-                        .navigationTitle(tr("brand.name"))
-                } detail: { stack(app.page).id(app.page) }
-            } else {
-                TabView(selection:$model.page) {
-                    ForEach(Page.allCases) { p in stack(p).tabItem { p.label }.tag(p) }
-                }
-            }
-        }
+        navigationContent()
         .id(app.generation)
         .safeAreaInset(edge:.top) {
             if !app.banner.isEmpty {
@@ -120,6 +106,22 @@ struct Root: View {
                 app.page = .overview
             }
             app.destination = host
+        }
+    }
+    @ViewBuilder
+    func navigationContent() -> some View {
+        @Bindable var model = app
+        if app.hub == nil {
+            NavigationStack { Settings() }
+        } else if size == .regular {
+            NavigationSplitView {
+                List(Page.allCases,selection:$model.page) { p in p.label.tag(p) }
+                    .navigationTitle(tr("brand.name"))
+            } detail: { stack(app.page).id(app.page) }
+        } else {
+            TabView(selection:$model.page) {
+                ForEach(Page.allCases) { p in stack(p).tabItem { p.label }.tag(p) }
+            }
         }
     }
     func stack(_ p: Page) -> some View {
