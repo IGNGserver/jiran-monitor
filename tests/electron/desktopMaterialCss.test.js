@@ -16,6 +16,7 @@ const macLayers = id => themes.find(t => t.id === id).styles.slice(0, -1).map(re
 const css = ['desktop', 'themes/macos-liquid-glass/theme']
   .map(sheet => fs.readFileSync(path.join(__dirname, '../../src/electron/renderer', sheet + '.css'), 'utf8'))
   .join('\n');
+const compact = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/compact.css'), 'utf8');
 
 function rules(text) {
   const out = [];
@@ -196,12 +197,21 @@ test('Classic loads only the shared UI and desktop shell and has no retired tran
   const renderer = path.join(__dirname, '../../src/electron/renderer');
   const html = fs.readFileSync(path.join(renderer, 'index.html'), 'utf8');
   assert.deepEqual([...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(match => match[1]),
-    ['../../shared-ui/styles/app.css', 'desktop.css']);
+    ['../../shared-ui/styles/app.css', 'desktop.css', 'compact.css']);
   assert.doesNotMatch(css, /data-window-surface="(transparent|acrylic|vibrancy)"/);
   assert.deepEqual(themes.find(t => t.id === 'regular').styles, []);
   for (const file of new Set(themes.flatMap(t => t.styles))) {
     assert.doesNotMatch(readLayer(file), /body\.is-(mac|win32|linux)/);
   }
+});
+
+test('desktop compact layout keeps desktop navigation and protects the reading surface', () => {
+  assert.match(compact, /@media \(640px < width < 1008px\)/);
+  assert.match(compact, /body\[data-design="fluent"\][\s\S]*grid-template-columns: 52px/);
+  assert.match(compact, /body\[data-design="fluent"\][\s\S]*#menuToggle/);
+  assert.match(compact, /overview-alert[\s\S]*display: flex/);
+  assert.match(compact, /@media \(width <= 640px\)[\s\S]*data-detail-selected/);
+  assert.doesNotMatch(compact, /mobile-bottom-nav/);
 });
 
 test('Windows Mica uses system controls and a single window backdrop without a renderer stylesheet', () => {

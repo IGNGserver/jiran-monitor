@@ -384,6 +384,8 @@ body[data-window-surface="liquid-glass"] {
    Keep opacity: 0 instead of visibility: hidden so -webkit-app-region: no-drag
    cutouts in the titlebar remain intact behind native controls. */
 body[data-window-surface="liquid-glass"][data-native-glass-comparebar] .model-compare-bar,
+body[data-window-surface="liquid-glass"][data-native-glass-navigation] #menuToggle,
+body[data-window-surface="liquid-glass"][data-native-glass-periods] #compactPeriod,
 body[data-window-surface="liquid-glass"][data-native-glass-periods] #periodTabs,
 body[data-window-surface="liquid-glass"][data-native-glass-usage] .usage-header-bar .page-tabs,
 body[data-window-surface="liquid-glass"]:is([data-native-glass-activity], [data-macos27-style][data-mac-pending-controls~="activity"]) fluent-radio-group[name="activeDaysWindow"],
@@ -804,6 +806,7 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
   &[data-mac-pending-controls~="navigation"] #menuToggle,
   &[data-mac-pending-controls~="filter"] .usage-header-bar .filter-trigger-btn,
   &[data-mac-pending-controls~="usage"] .usage-header-bar .page-tabs,
+  &[data-mac-pending-controls~="periods"] #compactPeriod,
   &[data-mac-pending-controls~="periods"] #periodTabs,
   &[data-mac-pending-controls~="device"] #deviceFilter,
   &[data-mac-pending-controls~="calendar"] #customRangeBtn,

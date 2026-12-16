@@ -8,7 +8,7 @@ import { currentRates, formatCompact, formatReset, formatNumber, formatRelative,
 import { syncHealthStateLabel, syncHealthFailureLabel } from '../../../../shared-ui/core/syncHealth.js';
 import { appState, tr, viewHelper } from '../../../../shared-ui/core/viewContext.js';
 import { quotaSummary } from '../../../../shared-ui/core/overviewModel.js';
-import { homeDeviceRows } from '../../../../shared-ui/views/home.js';
+import { homeDeviceRows, overviewAlert } from '../../../../shared-ui/views/home.js';
 import { optionsFor } from '../../../../shared-ui/views/analysis.js';
 import { historySource } from '../../../../shared-ui/views/trends.js';
 import { groupLimitCards, limitStatusRank, formatLimitHint, formatLimitNextRetry, localizeWindowLabel } from '../../../../shared-ui/views/limits.js';
@@ -181,6 +181,8 @@ function overview(state, page, stats, period, bind) {
   const metric = prefs.heatmapMetric || 'tokens';
   const limits = limitCards(stats, locale).sort((a, b) => limitStatusRank(a) - limitStatusRank(b));
   const jump = view => bind('navigate', [view]);
+  const alert = overviewAlert(limits, locale);
+  if (alert) page.notice = [page.notice, alert.message].filter(Boolean).join(' · ');
   page.cards.push(
     { title: tr('home.activity'), key: jump('trends'), points: series(daily.slice(-14), 'tokens'), line: true,
       note: tr('home.activeDays') + ' · ' + countActiveDays(daily, activityWindow), empty: tr('empty.history'),

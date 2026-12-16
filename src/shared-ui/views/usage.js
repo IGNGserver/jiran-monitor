@@ -61,12 +61,13 @@ export function renderTools() {
   }).join('');
 
   return `
-    <div class="grid-2 tools-layout">
+    <div class="grid-2 tools-layout"${appState().prefs.selectedToolId === selected.key ? ' data-detail-selected' : ''}>
       <section class="panel tool-picker">
         ${sectionHeading(tr('nav.tool'))}
         <div class="tool-select-list" role="group" aria-label="${escapeHtml(tr('nav.tool'))}">${toolList}</div>
       </section>
       <section class="panel">
+        ${appState().presentation?.compactLayout ? `<fluent-button appearance="transparent" class="list-back" data-list-back="tool">${uiIcon('back')}${escapeHtml(tr('nav.tool'))}</fluent-button>` : ''}
         ${sectionHeading(selected.name, { meta: tr('tools.models') })}
         ${selected.metrics ? `<div class="usage-detail-label">${escapeHtml(tr('usage.breakdown'))}</div>${renderTokenMix(selected.metrics)}` : ''}
         ${selected.estimated ? `<div class="usage-measurement-note tiny">${escapeHtml(tr('usage.estimatedHint'))}</div>` : ''}

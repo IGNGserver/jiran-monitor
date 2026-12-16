@@ -220,8 +220,8 @@ public sealed partial class Workspace : Window
         if (AppWindow.Presenter is not OverlappedPresenter presenter) return;
         uint dpi = hwnd != IntPtr.Zero ? GetDpiForWindow(hwnd) : 96;
         double scale = dpi > 0 ? dpi / 96.0 : 1.0;
-        int minW = Math.Max(900, (int)Math.Round(900 * scale));
-        int minH = Math.Max(600, (int)Math.Round(600 * scale));
+        int minW = Math.Max(520, (int)Math.Round(520 * scale));
+        int minH = Math.Max(480, (int)Math.Round(480 * scale));
         if (presenter.PreferredMinimumWidth != minW) presenter.PreferredMinimumWidth = minW;
         if (presenter.PreferredMinimumHeight != minH) presenter.PreferredMinimumHeight = minH;
     }

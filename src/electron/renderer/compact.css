@@ -1,0 +1,204 @@
+/* Desktop owns a single reading scrollport at every zoom level. The Hub's
+   fixed tab bar, safe-area offsets and document scrolling stay on the web. */
+body[data-design] {
+  --mobile-nav-height: 0px;
+  & .app { padding-bottom: 0; }
+  & .main > :is(.topbar, .scope-commandbar, .hero, .content) { flex-shrink: 0; }
+  & .sidebar { overflow-y: auto; }
+  & .sidebar > * { flex-shrink: 0; }
+  & #settingsOpenTop, & #compactStatus, & #compactPeriod,
+  & .overview-alert, & .device-row-usage, & .list-back { display: none; }
+}
+
+/* Classic uses the existing six links in both the rail and its expanded pane. */
+@media (width < 1008px) {
+  body[data-design="fluent"] {
+    & .app { grid-template-columns: minmax(0, 1fr); }
+    & #menuToggle { display: inline-flex; }
+    & .main { padding: 10px 14px 14px; }
+    &.is-win32 .main { padding-top: 40px; }
+    &.is-mac .topbar { padding: 10px 0 0 78px; }
+    & .main > .topbar { padding-bottom: 8px; align-items: center; }
+    & .topbar-left { align-items: center; gap: 8px; }
+    & .page-title { font-size: 20px; line-height: 26px; }
+    & .page-meta { display: none; }
+    & .desktop-scope-meta:not(:empty) { display: block; margin: 0; font-size: 12px; color: var(--muted); }
+    & .app.nav-open .sidebar {
+      position: fixed;
+      inset: 0 auto 0 0;
+      z-index: 30;
+      width: min(292px, 90vw);
+      background: var(--bg-elevated);
+      box-shadow: var(--shadow64);
+    }
+    & .scope-commandbar {
+      flex-wrap: nowrap;
+      gap: 6px;
+      min-height: 0;
+      padding: 4px 8px;
+      margin-bottom: 10px;
+    }
+    & .scope-commandbar .device-filter { flex: 1 1 0; min-width: 0; margin: 0; }
+    & .device-filter fluent-dropdown { min-width: 0; width: 100%; max-width: 208px; }
+    & .scope-commandbar .period-tabs { flex: none; }
+    & .period-tabs .choice-option { padding-inline: 7px; }
+  }
+}
+
+@media (640px < width < 1008px) {
+  body[data-design="fluent"] {
+    & .app { grid-template-columns: 52px minmax(0, 1fr); }
+    & .main { grid-column: 2; padding-left: 6px; }
+    & .app:not(.nav-open) .sidebar {
+      position: relative;
+      inset: auto;
+      visibility: visible;
+      transform: none;
+      transition: none;
+      padding: 12px 5px;
+      width: 52px;
+      background: var(--bg);
+      box-shadow: none;
+      scrollbar-width: thin;
+    }
+    &.is-win32 .app:not(.nav-open) .sidebar { padding-top: 42px; }
+    &.is-mac .app:not(.nav-open) .sidebar { padding-top: 52px; }
+    & .app:not(.nav-open) .sidebar :is(.brand, .nav-label, .nav-group-label, .sidebar-foot) { display: none; }
+    & .app:not(.nav-open) .nav { gap: 12px; }
+    & .app:not(.nav-open) .nav-btn { padding: 0; justify-content: center; }
+  }
+}
+
+/* Prefer data to decoration in short windows, even with ample width. */
+@media (width < 1008px), (height < 720px) {
+  body[data-design] #app {
+    & .main > .hero { min-height: 0; margin-bottom: 10px; }
+    & .hero > .hero-card { padding: 10px 14px; gap: 1px; min-width: 0; }
+    & .hero-card:first-child .hero-value { font-size: 28px; line-height: 32px; }
+    & .hero-card:not(:first-child) .hero-value { font-size: 19px; line-height: 26px; }
+    & .hero-value, & .usage-metric-card strong { overflow-wrap: anywhere; white-space: normal; }
+    & .content { gap: 10px; }
+    & .overview-alert {
+      display: flex;
+      width: 100%;
+      height: auto;
+      min-height: 36px;
+      padding: 6px 12px;
+      color: var(--warn);
+      background: var(--bg-elevated);
+      white-space: normal;
+    }
+    & .overview-alert.is-critical { color: var(--bad); }
+    & .overview-alert::part(content) { width: 100%; gap: 8px; white-space: normal; }
+    & .overview-alert span { overflow-wrap: anywhere; flex: 1; text-align: left; }
+    & .overview-workspace {
+      display: grid;
+      gap: 10px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: stretch;
+    }
+    & .overview-breakdowns, & .overview-health { display: contents; }
+    & .overview-breakdowns > :first-child { grid-area: 1 / 1; }
+    & .overview-activity { grid-area: 1 / 2; }
+    & .overview-breakdowns > :last-child { grid-area: 2 / 1; }
+    & .overview-health > :last-child { grid-area: 2 / 2; }
+    & .overview-health > :first-child { display: none; }
+    & .overview-workspace + .panel { display: none; }
+    & .overview-workspace .panel { min-height: 0; min-width: 0; padding: 10px 12px; }
+    & .panel-head { margin-bottom: 6px; }
+    & .overview-activity .panel { position: relative; }
+    & .overview-activity .panel-head { padding-right: 86px; }
+    & .home-sparkline-controls { position: absolute; top: 10px; right: 12px; }
+    & .home-sparkline-pills, & .home-sparkline-controls .seg,
+    & .overview-activity .panel-meta { display: none; }
+    & .home-sparkline-head { margin: 0; }
+    & .overview-activity .chart-svg { min-width: 0; width: 100%; height: 140px; }
+    & .overview-workspace .home-interactive-row { min-width: 0; padding: 3px 4px; }
+    & .overview-workspace .home-interactive-row:nth-child(n+4) { display: none; }
+    & .overview-workspace .row { padding: 0; min-height: 0; }
+    & .overview-workspace .share-meter { height: 4px; }
+    & .usage-metric-card { min-width: 0; padding: 10px; }
+    & .trend-plot .chart-svg { height: 210px; }
+  }
+}
+
+@media (width < 1008px) {
+  body[data-design] #app {
+    & .main > .hero { grid-template-columns: 1.4fr 1fr 1fr; }
+    & .hero-card:nth-child(3) { display: none; }
+    & .device-row-last-seen { display: none; }
+    & .device-row-usage { display: inline; font-variant-numeric: tabular-nums; }
+    & .tools-layout, & .devices-layout { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 10px; }
+    & :is(.tools-layout, .devices-layout) > .panel { min-width: 0; padding: 12px; }
+    & .device-row-actions { flex-wrap: wrap; }
+    & .device-list-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+    & .device-row-actions { justify-content: space-between; padding-inline: 6px; }
+  }
+}
+
+@media (width <= 860px) {
+  body[data-design="macos"] #app {
+    & .main { padding: 0 14px 14px; }
+    & .main > .topbar { padding-left: 78px; min-height: 48px; align-items: center; }
+    & .main > .scope-commandbar { margin-bottom: 10px; }
+    & .topbar-left { align-items: center; }
+    & .page-title { font-size: 18px; }
+    & #menuToggle { display: inline-flex; }
+  }
+}
+
+/* The same period model backs both controls. AppKit gets the measured
+   smaller slot and can substitute its native pop-up button. */
+@media (width < 780px) {
+  body[data-design] #app {
+    & .main > .scope-commandbar:not(.hidden) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(88px, 30%) auto;
+      gap: 6px;
+      align-items: center;
+    }
+    & .scope-commandbar .device-filter { grid-column: 1; width: 100%; min-width: 0; }
+    & .device-filter > span, & #periodTabs { display: none; }
+    & #deviceFilter { width: 100%; max-width: 100%; min-width: 0; }
+    & #compactPeriod { display: inline-flex; grid-column: 2; min-width: 0; width: 100%; }
+    & #customRangeBtn { grid-column: 3; }
+    & .usage-metric-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    & .device-summary-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    & .settings-layout { grid-template-columns: minmax(0, 1fr); }
+    & .settings-section-nav { display: flex; flex-flow: row wrap; position: static; }
+  }
+}
+
+@media (width <= 640px) {
+  body[data-design] #app {
+    & .main > .hero { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    & .hero-card:nth-child(4), & .overview-activity,
+    & .overview-health > :last-child, & .overview-breakdowns > :last-child .home-interactive-row:nth-child(n+2) { display: none; }
+    & #compactStatus { display: inline; color: var(--muted); font-size: 12px; }
+    & #compactStatus[data-state="error"] { color: var(--bad); }
+    & .overview-workspace { grid-template-columns: minmax(0, 1fr); }
+    & :is(.tools-layout, .devices-layout) { grid-template-columns: minmax(0, 1fr); }
+    & :is(.tools-layout, .devices-layout)[data-detail-selected] > :first-child,
+    & :is(.tools-layout, .devices-layout):not([data-detail-selected]) > :last-child { display: none; }
+    & .list-back { display: inline-flex; margin-bottom: 8px; }
+    & .device-list-row { grid-template-columns: minmax(0, 1fr) auto; }
+    & .trend-plot .chart-svg { min-width: 0; width: 100%; }
+    & .panel { padding: 12px; min-width: 0; }
+    & .usage-header-bar, & .trends-toolbar { gap: 6px; }
+    & .page-tabs { min-width: 0; overflow-x: auto; }
+    & .desktop-scope-meta { display: none; }
+    & .page-commands { align-items: center; }
+    & .topbar-left, & .topbar-left > div { min-width: 0; }
+    & .page-title { white-space: normal; overflow-wrap: anywhere; }
+  }
+}
+@media (height < 560px) {
+  body[data-design] #app {
+    & .hero-card { padding-block: 6px; }
+    & .overview-activity .chart-svg { height: 116px; }
+    & .trend-plot .chart-svg { height: 168px; }
+    & .home-interactive-row .row-copy { flex-direction: row; align-items: baseline; gap: 8px; }
+    & .home-interactive-row .share-meter { display: none; }
+    & .home-interactive-row .row-sub { font-size: 12px; }
+  }
+}

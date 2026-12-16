@@ -366,12 +366,13 @@ export function finishFluentRender(root, view, quiet = false) {
 }
 
 export function setupFluentInteractions() {
-  const mobile = window.matchMedia('(max-width: 860px)');
+  const mobile = window.matchMedia(presentation().drawerQuery || '(max-width: 860px)');
   const syncNav = () => {
     const open = document.getElementById('app').classList.contains('nav-open');
-    document.getElementById('navigationPane')?.toggleAttribute('inert', mobile.matches && !open);
+    document.getElementById('navigationPane')?.toggleAttribute('inert', mobile.matches && !open && !presentation().persistentRail?.());
   };
   mobile.addEventListener('change', syncNav);
+  if (presentation().railQuery) window.matchMedia(presentation().railQuery).addEventListener('change', syncNav);
   syncNav();
   document.addEventListener('keydown', (event) => {
     const tab = event.target.closest('fluent-tab');

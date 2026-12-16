@@ -765,6 +765,11 @@ function setStreamStatus(status, meta = {}) {
   els.streamStatus.dataset.state = collectionPaused ? 'offline' : (live ? 'live' : (status === 'unauthorized' || status === 'error' ? 'error' : 'offline'));
   els.streamStatusText.textContent = collectionPaused ? tr('status.paused') : tr(map[status] || 'status.offline');
   els.liveLabel.textContent = collectionPaused ? tr('status.paused') : (live ? tr('stats.live.on') : tr('stats.live.off'));
+  const compactStatus = document.getElementById('compactStatus');
+  if (compactStatus) {
+    compactStatus.textContent = els.streamStatusText.textContent;
+    compactStatus.dataset.state = els.streamStatus.dataset.state;
+  }
   // Always publish the age of the displayed data: the badge alone used to read
   // "live" while the numbers could be arbitrarily old.
   const at = Number(meta.lastEventAt) || null;
@@ -998,7 +1003,7 @@ function openSettings(open) {
 
 
 function isMobileNav() {
-  return window.matchMedia('(max-width: 860px)').matches;
+  return window.matchMedia(presentation().drawerQuery || '(max-width: 860px)').matches;
 }
 
 function openNav(open) {
@@ -1006,7 +1011,7 @@ function openNav(open) {
   const compact = isMobileNav();
   state.navOpen = Boolean(open) && compact;
   const pane = document.getElementById('navigationPane');
-  pane?.toggleAttribute('inert', compact && !state.navOpen);
+  pane?.toggleAttribute('inert', compact && !state.navOpen && !presentation().persistentRail?.());
   document.querySelector('.main')?.toggleAttribute('inert', state.navOpen);
   pane?.setAttribute('role', state.navOpen ? 'dialog' : 'complementary');
   if (state.navOpen) pane?.setAttribute('aria-modal', 'true');
@@ -1139,7 +1144,7 @@ function renderChrome() {
     const items = visibleViews.filter((view) => ids.includes(view.id));
     if (!items.length) return '';
     return `<div class="nav-group"><span class="nav-group-label">${tr(label)}</span>${items.map((view) => `
-      <a id="nav-${view.id}" href="${isCapable('desktopSettings') ? '#' : ''}${VIEW_PATHS[view.id]}" class="nav-btn ${state.prefs.view === view.id ? 'active' : ''}" data-view="${view.id}" ${state.prefs.view === view.id ? 'aria-current="page"' : ''}>
+      <a id="nav-${view.id}" title="${escapeHtml(tr('nav.' + view.id))}" aria-label="${escapeHtml(tr('nav.' + view.id))}" href="${isCapable('desktopSettings') ? '#' : ''}${VIEW_PATHS[view.id]}" class="nav-btn ${state.prefs.view === view.id ? 'active' : ''}" data-view="${view.id}" ${state.prefs.view === view.id ? 'aria-current="page"' : ''}>
         <span class="nav-ico">${uiIcon(view.icon)}</span><span class="nav-label">${tr(`nav.${view.id}`)}</span>
       </a>`).join('')}</div>`;
   }).join('');
@@ -1172,6 +1177,16 @@ function renderChrome() {
   els.periodTabs.setAttribute('name', 'period');
   els.periodTabs.setAttribute('aria-label', tr('period.label'));
   const periodOptionsKey = periodOptions.map(([value, label]) => `${value}\u0000${label}`).join('\u0001');
+  const picker = document.getElementById('compactPeriod');
+  if (picker) {
+    if (picker.dataset.optionsKey !== periodOptionsKey) {
+      picker.dataset.optionsKey = periodOptionsKey;
+      picker.setAttribute('aria-label', tr('period.label'));
+      writeHtmlIfChanged(picker.querySelector('fluent-listbox'), periodOptions.map(([value, label]) =>
+        `<fluent-option value="${escapeHtml(value)}">${escapeHtml(label)}</fluent-option>`).join(''));
+      setFluentDropdownValue(picker, selectedPeriod);
+    } else if (picker.value !== selectedPeriod) setFluentDropdownValue(picker, selectedPeriod);
+  }
   if (els.periodTabs.dataset.optionsKey !== periodOptionsKey) {
     els.periodTabs.dataset.optionsKey = periodOptionsKey;
     const periodTabsHtml = segButtons(periodOptions, selectedPeriod, 'period');
@@ -1237,7 +1252,7 @@ function renderChrome() {
     }
     els.deviceFilter.title = selectedDevice?.hostname || selectedDevice?.deviceId || tr('filters.allDevices');
   }
-  renderMobileNav();
+  if (!isCapable('desktopSettings')) renderMobileNav();
   refreshPwaUi();
 }
 
@@ -4207,6 +4222,10 @@ function bindEvents() {
   });
 
   els.deviceFilter?.addEventListener('change', () => workspace.selectDevice(els.deviceFilter.value));
+  document.getElementById('compactPeriod')?.addEventListener('change', event => {
+    const value = event.currentTarget.value;
+    if (value !== selectedScopeKey() && periodTabs().includes(value)) workspace.selectPeriod(value);
+  });
   els.periodTabs.addEventListener('change', () => workspace.selectPeriod(String(els.periodTabs.value || '')));
 
   const chartTip = document.createElement('div');
@@ -4878,7 +4897,7 @@ function bindEvents() {
     }
   });
   window.addEventListener('resize', () => {
-    if (!isMobileNav()) openNav(false);
+    if (state.navOpen && !isMobileNav()) openNav(false);
     refreshPwaUi();
   });
 

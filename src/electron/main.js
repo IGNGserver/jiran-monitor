@@ -155,11 +155,9 @@ const DOCK_ICON_PATH = process.platform === 'darwin' && fs.existsSync(MAC_ICON_P
   ? MAC_ICON_PATH
   : APP_ICON_PATH;
 
-// A normal desktop window: big enough that the shared UI's sidebar layout has
-// room (its narrowest breakpoint is 860px), with a floor the user cannot drag
-// under and a ceiling that still leaves the desktop usable.
+// Keep the initial workspace roomy. Compact desktop navigation supports side-by-side windows.
 const DEFAULT_WINDOW = { width: 1180, height: 780 };
-const WINDOW_LIMITS = { minWidth: 900, minHeight: 600, maxWidth: 2560, maxHeight: 1600 };
+const WINDOW_LIMITS = { minWidth: 520, minHeight: 480, maxWidth: 2560, maxHeight: 1600 };
 const ZOOM_LIMITS = { min: 0.7, max: 1.6, step: 0.1 };
 // The shared UI is also served to browsers by the Hub, where its CSP allows
 // inline styles because the view templates carry per-row colours and bar widths
