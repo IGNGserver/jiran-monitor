@@ -39,6 +39,48 @@ async function waitFor(win, expression) {
   throw new Error('Timed out waiting for ' + expression);
 }
 
+async function checkGlassSidebar(win, macosGen) {
+  // Exercise both material policies even when the runner starts with
+  // reduced transparency. Emulation is scoped to this test window.
+  const { debugger: inspector } = win.webContents;
+  const policy = (transparency, contrast) => inspector.sendCommand('Emulation.setEmulatedMedia', {
+    features: [
+      { name: 'prefers-reduced-transparency', value: transparency },
+      { name: 'prefers-contrast', value: contrast },
+      { name: 'forced-colors', value: 'none' }
+    ]
+  });
+  const normal = () => policy('no-preference', 'no-preference');
+  const attached = "document.body.hasAttribute('data-native-glass-sidebar') && document.querySelector('#periodTabs').inert";
+  inspector.attach('1.3');
+  try {
+    await normal();
+    await waitFor(win, attached);
+    const sidebarMode = mac.macosGlassBackdropMode(win);
+    assert.ok(['split-view', 'regular-fallback'].includes(sidebarMode));
+    const sidebar = await win.webContents.executeJavaScript(`(() => {
+      const pane = document.querySelector('#navigationPane');
+      const { x, y } = pane.getBoundingClientRect();
+      return [x, y, pane.scrollWidth - pane.clientWidth, getComputedStyle(pane).backgroundColor, getComputedStyle(document.querySelector('.app')).backgroundColor];
+    })()`);
+    const inset = macosGen === '26' ? 8 : 0;
+    assert.deepEqual(sidebar, [inset, inset, 0, 'rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)']);
+    console.log('AppKit sidebar', macosGen, sidebarMode);
+    for (const [transparency, contrast] of [['reduce', 'no-preference'], ['no-preference', 'more']]) {
+      await policy(transparency, contrast);
+      await waitFor(win, "!document.body.hasAttribute('data-native-glass-sidebar') && document.querySelector('#periodTabs').inert");
+      assert.ok(!mac.macosGlassBackdropMode(win));
+      assert.notEqual(await win.webContents.executeJavaScript(
+        "getComputedStyle(document.querySelector('#navigationPane')).backgroundColor"), 'rgba(0, 0, 0, 0)');
+      await normal();
+      await waitFor(win, attached);
+      assert.ok(mac.macosGlassBackdropMode(win));
+    }
+  } finally {
+    inspector.detach();
+  }
+}
+
 async function checkGlassSyncDisclosure(win) {
   await waitFor(win, "document.querySelector('#streamStatus[aria-expanded]') !== null");
   const states = await win.webContents.executeJavaScript(`(() => {
@@ -368,7 +410,7 @@ async function run() {
         additionalArguments: profile.nativeToolbar ? ['--glass-workspace-sample'] : []
       }
     });
-    let toolbarState;
+    let toolbarState, sidebarState;
     const check = event => assert.equal(event.sender, win.webContents);
     ipcMain.handle('smoke:info', event => {
       check(event);
@@ -377,6 +419,7 @@ async function run() {
     ipcMain.handle('smoke:sidebar', (event, sidebar) => {
       check(event);
       assert.ok(profile.nativeToolbar);
+      sidebarState = sidebar;
       if (!sidebar) return mac.clearMacosGlass(win, { keepToolbar: true });
       return { sidebar: mac.applyMacosGlass(win, id, { sidebar, generation: macosGen, zoomFactor: 1 }) };
     });
@@ -399,17 +442,7 @@ async function run() {
       assert.equal(await win.webContents.executeJavaScript('document.body.dataset.windowSurface'), id);
       if (profile.nativeToolbar) {
         await waitFor(win, "document.querySelector('#periodTabs').inert");
-        await waitFor(win, "document.body.hasAttribute('data-native-glass-sidebar')");
-        const sidebarMode = mac.macosGlassBackdropMode(win);
-        assert.ok(['split-view', 'regular-fallback'].includes(sidebarMode));
-        const sidebar = await win.webContents.executeJavaScript(`(() => {
-          const pane = document.querySelector('#navigationPane');
-          const { x, y } = pane.getBoundingClientRect();
-          return [x, y, pane.scrollWidth - pane.clientWidth, getComputedStyle(pane).backgroundColor, getComputedStyle(document.querySelector('.app')).backgroundColor];
-        })()`);
-        const inset = macosGen === '26' ? 8 : 0;
-        assert.deepEqual(sidebar, [inset, inset, 0, 'rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)']);
-        console.log('AppKit sidebar', macosGen, sidebarMode);
+        await checkGlassSidebar(win, macosGen);
         await checkGlassSyncDisclosure(win);
         await checkGlassNavigationFocus(win);
         await checkGlassLayout(win);
@@ -440,7 +473,7 @@ async function run() {
             visibleDialogs: [...document.querySelectorAll('[aria-modal=true]')].filter(d => d.getClientRects().length).map(d => d.id)
           };
         })()`).catch(() => null);
-        console.error('Native toolbar state', JSON.stringify({ toolbarState, state }));
+        console.error('Native toolbar state', JSON.stringify({ toolbarState, sidebarState, state }));
       }
       throw error;
     } finally {
