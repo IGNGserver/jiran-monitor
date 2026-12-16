@@ -7,7 +7,6 @@ struct PeriodControls: View {
     @State var start = Date.now
     @State var end = Date.now
     var body: some View {
-        @Bindable var vm = app
         ViewThatFits(in:.horizontal) {
             HStack { scope; Spacer(); device }
             VStack(alignment:.leading) { scope; device }
@@ -32,6 +31,10 @@ struct PeriodControls: View {
             }.presentationDetents([.medium,.large])
         }
         if app.period == .null { LoadError(message:app.rangeError) { app.retry += 1 } }
+        if app.scope.range && app.period["coverage"]["head"].text == "missing" {
+            Label(tr("Partial data"),systemImage:"exclamationmark.triangle")
+                .font(.footnote).foregroundStyle(.orange)
+        }
     }
     var scope: some View {
         Menu {
