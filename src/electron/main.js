@@ -1047,7 +1047,6 @@ const NATIVE_SURFACE = Object.freeze({
   dark: { background: '#141414', glyph: '#ffffff' }
 });
 
-const SURFACE_CURTAIN_MIN_HOLD_MS = 280;
 let lastAppliedNativeThemeKey = '';
 let lastPublishedResolvedTheme = '';
 const macosGlassRefreshTimers = new WeakMap();
@@ -3473,6 +3472,8 @@ function createWindow(boundsOverride, options = {}) {
       maximized: options.maximized === true,
       entering: Boolean(surfaceTransition),
       resolvedTheme,
+      scrollTop: surfaceTransition?.scrollTop || 0,
+      focusSurface: surfaceTransition?.focusSurface === true,
       toDips: rect => screen.screenToDipRect(null, rect),
       onBounds(dips) {
         normalWindowBounds.set(win, dips);
@@ -3639,6 +3640,7 @@ function createWindow(boundsOverride, options = {}) {
       reduceMotion,
       ...(surfaceTransition ? { surfaceTransition: '1' } : {}),
       ...(surfaceTransition?.scrollTop > 0 ? { scrollTop: String(surfaceTransition.scrollTop) } : {}),
+      ...(surfaceTransition?.focusSurface ? { focusSurface: '1' } : {}),
       ...(macosGen ? { macosGen, macos27Style: String(appearance().macos27Style(settings)) } : {})
     }
   });
@@ -4019,7 +4021,6 @@ function rebuildWindow() {
   const wasFocused = mainWindow.winUI?.visible ?? mainWindow.isFocused();
   const old = mainWindow;
   old.removeAllListeners('close');
-  const transitionStartedAt = pendingSurfaceTransition?.startedAt || 0;
   pendingSurfaceTransition ||= { hash: '', scrollTop: 0, startedAt: Date.now() };
   // Build the new window first so total window count never drops to 0
   // (otherwise window-all-closed fires and quits the app on Windows).
@@ -4035,9 +4036,6 @@ function rebuildWindow() {
       clearMacosGlass(old);
       if (!old.isDestroyed()) old.destroy();
       if (wasFocused && !nextWin.winUI && !nextWin.isDestroyed()) nextWin.focus();
-      const reduced = motionPreferenceApi.shouldReduceMotion(settings.reduceMotion, false);
-      const elapsed = transitionStartedAt ? Math.max(0, Date.now() - transitionStartedAt) : SURFACE_CURTAIN_MIN_HOLD_MS;
-      const remainingHold = reduced ? 0 : Math.max(0, SURFACE_CURTAIN_MIN_HOLD_MS - elapsed);
       const sendReveal = () => {
         if (!nextWin.isDestroyed() && !nextWin.webContents.isDestroyed()) {
           try { nextWin.webContents.send('window:surfaceReveal'); } catch (_) {}
@@ -4046,8 +4044,7 @@ function rebuildWindow() {
           nextWin.winUI.setTransition('reveal');
         }
       };
-      if (remainingHold > 0) setTimeout(sendReveal, remainingHold);
-      else sendReveal();
+      sendReveal();
     };
     // Let the OS compositor commit the revealed curtain window before tearing
     // down the retiring curtain window underneath, eliminating any swap flash.
@@ -4096,17 +4093,16 @@ async function fetchCustomRangeStats(rangeInput, requestOptions = {}) {
       && range.endDate
       && range.endDate < activeTodayKey
     );
-    const cacheKey = isCompletedHistoricalWindow
-      ? `${mode}:${String(settings?.hubUrl || '')}:${String(settings?.deviceId || defaultDeviceId())}:${range.startDate}:${range.endDate}:${range.startHour}:${range.endHour}`
+    const revision = mode === 'local' ? latestStats?.historyRevision : latestHubStats?.historyRevision;
+    const cacheKey = isCompletedHistoricalWindow && (mode === 'local' || revision)
+      ? JSON.stringify([mode, modeGeneration, settings?.hubUrl, settings?.deviceId, revision,
+        range.startDate, range.endDate, rangeInput.from, rangeInput.to])
       : '';
     if (cacheKey && customRangeCache.has(cacheKey)) {
-      return {
-        ...customRangeCache.get(cacheKey),
-        updatedAt: new Date().toISOString()
-      };
+      return customRangeCache.get(cacheKey);
     }
     const rememberCompletedRange = (result) => {
-      if (cacheKey && result?.ok && !isEmptyCustomRangePeriod(result.period)) {
+      if (cacheKey && result?.ok && result.period?.coverage?.head !== 'missing' && !isEmptyCustomRangePeriod(result.period)) {
         if (!customRangeCache.has(cacheKey) && customRangeCache.size >= MAX_CUSTOM_RANGE_CACHE) {
           const oldest = customRangeCache.keys().next().value;
           if (oldest !== undefined) customRangeCache.delete(oldest);
@@ -4139,9 +4135,9 @@ async function fetchCustomRangeStats(rangeInput, requestOptions = {}) {
 
     // Hub modes prefer /api/usage/range so multi-device totals match mobile/web
     // without spawning a redundant local tokscale scan on every Yesterday/Week click.
-    // Fall back to a local tokscale scan only when Hub history is empty or unavailable.
+    // A successful Hub zero is authoritative. Never cache a local estimate as a fleet total.
     if (mode !== 'local') {
-      let hubError = null;
+      let hubError;
       try {
         const config = safeEffectiveHubConfig();
         if (!config.ok) {
@@ -4161,6 +4157,10 @@ async function fetchCustomRangeStats(rangeInput, requestOptions = {}) {
           startHour: String(range.startHour),
           endHour: String(range.endHour)
         });
+        if (rangeInput.from && rangeInput.to) {
+          params.set('from', rangeInput.from);
+          params.set('to', rangeInput.to);
+        }
         const url = `${hubUrl.replace(/\/$/, '')}/api/usage/range?${params}`;
         const response = await fetchBufferedWithTimeout(fetch, url, {
           headers: secret ? { authorization: `Bearer ${secret}` } : {},
@@ -4176,16 +4176,11 @@ async function fetchCustomRangeStats(rangeInput, requestOptions = {}) {
         updateSyncHealth('rest', { state: 'ok', lastSuccessAt: new Date().toISOString(), failureCode: null, status: null });
         const hubPeriod = await hubRangePeriod(body, rangeMeta,
           () => fetchHubHistory(hubUrl, secret, requestOptions.signal), requestOptions.signal);
-        if (!isEmptyCustomRangePeriod(hubPeriod)) {
-          return rememberCompletedRange({
-            ok: true,
-            range: rangeMeta,
-            period: hubPeriod,
-            devices: [],
-            source: body.source || 'history_daily',
-            updatedAt: new Date().toISOString()
-          });
-        }
+        if (!Number.isFinite(body.totalTokens)) throw new Error('Invalid Hub range');
+        return rememberCompletedRange({
+          ok: true, range: rangeMeta, period: hubPeriod, devices: [],
+          source: body.source || 'history_daily', updatedAt: new Date().toISOString()
+        });
       } catch (error) {
         if (requestOptions.signal?.aborted) throw requestOptions.signal.reason || error;
         hubError = error;
@@ -4197,37 +4192,18 @@ async function fetchCustomRangeStats(rangeInput, requestOptions = {}) {
         });
       }
 
-      try {
-        const local = await collectLocalCustomRange();
-        if (!isEmptyCustomRangePeriod(local.period) || !hubError) {
-          return rememberCompletedRange({
-            ...local,
-            source: local.source || (hubError ? 'local_fallback_after_hub_error' : 'local_fallback_empty_hub')
-          });
+      // Only a transport failure can use a provisional device result.
+      if (!hubError.status || hubError.status >= 500) {
+        try {
+          const local = await collectLocalCustomRange();
+          if (!isEmptyCustomRangePeriod(local.period)) {
+            return { ...local, period: { ...local.period, source: 'local_fallback_after_hub_error' } };
+          }
+        } catch (error) {
+          if (requestOptions.signal?.aborted) throw requestOptions.signal.reason || error;
         }
-      } catch (localError) {
-        if (requestOptions.signal?.aborted) throw requestOptions.signal.reason || localError;
-        if (hubError) {
-          return {
-            ok: false,
-            error: hubError?.code || 'hub-range-failed',
-            message: hubError?.message || String(hubError)
-          };
-        }
-        return {
-          ok: false,
-          error: localError?.code || 'collect-failed',
-          message: localError?.message || String(localError)
-        };
       }
-
-      if (hubError) {
-        return {
-          ok: false,
-          error: hubError?.code || 'hub-range-failed',
-          message: hubError?.message || String(hubError)
-        };
-      }
+      return { ok: false, error: hubError.code || 'hub-range-failed', message: hubError.message };
     }
 
     try {
@@ -4403,6 +4379,7 @@ app.whenReady().then(() => {
   ipcMain.handle('settings:update', (_event, patch) => {
     const previousSettingsState = settings;
     const previousRuntimeSettings = JSON.parse(JSON.stringify(settings));
+    const previousEffectiveSurface = effectiveWindowSurface(settings);
     const previousStartAtLogin = settings.startAtLogin;
     const requestedUpdateChannel = normalizeUpdateChannel(patch.updateChannel ?? settings.updateChannel);
     const updateChannelChanged = requestedUpdateChannel !== normalizeUpdateChannel(previousSettingsState?.updateChannel);
@@ -4459,6 +4436,12 @@ app.whenReady().then(() => {
       startAtLogin: loginItemEnabledHere() ? parseBoolean(patch.startAtLogin ?? settings.startAtLogin, false) : false,
       updateChannel: requestedUpdateChannel
     };
+    // A failed Mica helper is retryable from the settings row. Clear the
+    // process-local failure before resolving the new effective surface so a
+    // retry can rebuild into native Mica without changing the saved choice.
+    if (patch.windowSurface === 'mica' && winUIFailed && fs.existsSync(workspacePath(app))) {
+      winUIFailed = false;
+    }
     delete settings.edgeDrawerEnabled;
     if (updateChannelChanged) resetAppUpdateChannelCache();
     try {
@@ -4487,7 +4470,7 @@ app.whenReady().then(() => {
     applyWindowSettings();
     // A surface owns its native controls and renderer layout for the entire
     // window lifetime. Rebuild once to detach them, even between Mac materials.
-    if (previousRuntimeSettings.windowSurface !== settings.windowSurface) {
+    if (previousEffectiveSurface !== effectiveWindowSurface(settings)) {
       rebuildWindow();
     } else {
       applyNativeTheme(mainWindow, settings);
@@ -4543,11 +4526,16 @@ app.whenReady().then(() => {
     pendingSurfaceTransition = {
       hash,
       scrollTop,
+      focusSurface: state?.focusSurface === true,
       startedAt: Date.now(),
       retiringWebContentsId: win.webContents.id
     };
     if (win.winUI) {
-      await win.winUI.setTransition('leaving');
+      const view = await win.winUI.setTransition('leaving');
+      if (view && pendingSurfaceTransition?.retiringWebContentsId === event.sender.id) {
+        if (Number.isFinite(view.scrollTop)) pendingSurfaceTransition.scrollTop = view.scrollTop;
+        if (view.focusSurface === true) pendingSurfaceTransition.focusSurface = true;
+      }
     }
     if (process.platform === 'darwin' && appearance().profile(settings.windowSurface).nativeToolbar) {
       // Detach floating AppKit toolbar controls before the curtain covers the

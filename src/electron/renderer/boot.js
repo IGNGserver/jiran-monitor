@@ -29,6 +29,7 @@ const restoreScrollTop = Math.max(0, Math.round(Number(urlParams.get('scrollTop'
 function prefersReducedMotion() {
   const pref = document.documentElement.dataset.motion || 'system';
   if (pref === 'reduce') return true;
+  if (window.matchMedia?.('(prefers-contrast: more), (forced-colors: active), (prefers-reduced-transparency: reduce)')?.matches) return true;
   if (pref === 'full') return false;
   return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
 }
@@ -233,14 +234,20 @@ async function prepareSurfaceTransition(state) {
     // WinUI owns the visible window: await the native curtain ack and its
     // leave fade instead of waiting on rAF inside the hidden BrowserWindow.
     await notify;
-    if (!prefersReducedMotion()) await sleep(160);
     return;
   }
   // Confirm the curtain's initial frame has painted before counting the leave
   // transition duration so the retiring window visibly covers before rebuild.
   await nextAnimationFrame();
   await nextAnimationFrame();
-  const leaveDelay = prefersReducedMotion() ? Promise.resolve() : sleep(160);
+  const curtain = document.getElementById('surfaceTransitionCurtain');
+  const animations = curtain?.getAnimations?.() || [];
+  const leaveDelay = prefersReducedMotion() || animations.length === 0
+    ? Promise.resolve()
+    : Promise.race([
+      Promise.allSettled(animations.map(animation => animation.finished)),
+      sleep(300)
+    ]);
   await Promise.all([notify, releaseDomSlots, leaveDelay]);
 }
 
@@ -400,6 +407,9 @@ if (enteringSurfaceTransition) {
       revealFallbackTimer = null;
     }
     applyRestoredScrollTop();
+    if (urlParams.get('focusSurface') === '1' && document.activeElement === document.body) {
+      document.getElementById('windowSurfaceInput')?.focus({ preventScroll: true });
+    }
     if (prefersReducedMotion()) {
       finishReveal();
       return;

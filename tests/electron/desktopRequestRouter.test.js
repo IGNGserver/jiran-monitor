@@ -117,3 +117,15 @@ test('a missing Hub surfaces the configured-code error, not an empty object', as
     (error) => error.code === 'hub_not_configured'
   );
 });
+
+test('desktop preserves fleet labels and instants, including exclusive midnight', async () => {
+  const { instance } = router();
+  const from = '2026-12-13T16:00:00.000Z';
+  const to = '2026-12-14T16:00:00.000Z';
+  const query = new URLSearchParams({ from, to, startDate: '2026-12-14', endDate: '2026-12-14', startHour: 0, endHour: 23 });
+  assert.deepEqual((await instance.route('/api/usage/range?' + query)).range,
+    { from, to, startDate: '2026-12-14', endDate: '2026-12-14', startHour: 0, endHour: 23 });
+  const result = await instance.route('/api/usage/range?from=2026-03-04T00:00&to=2026-03-05T00:00');
+  assert.equal(result.range.endDate, '2026-03-04');
+  assert.equal(result.range.endHour, 23);
+});

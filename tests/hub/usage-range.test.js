@@ -502,3 +502,21 @@ test('daily range does not infer missing pairs or report partial components as z
   assert.equal(full.outputTokens, 40);
   assert.equal(full.cacheReadTokens, 0);
 });
+
+test('ledger head ends at the first daily bucket in the fleet zone', async () => {
+  const repository = new MemoryRepository();
+  const hub = createHub({ port: 0, host: '127.0.0.1', secret: '', repository, fleetTimeZone: 'Asia/Shanghai' });
+  await hub.start();
+  try {
+    await repository.insertUsageEvents('a', ['15:59:59', '16:00:00'].map(time => ({
+      client: 'codex', model: 'm', inputTokens: 100, recordedAt: '2026-12-13T' + time + '.000Z'
+    })));
+    await repository.saveDevice({ deviceId: 'a', hostname: 'host', platform: 'linux',
+      updatedAt: '2026-12-14T05:00:00Z', receivedAt: '2026-12-14T05:00:00Z', periods: {},
+      history: { daily: [{ date: '2026-12-14', tokens: 100, cost: 0 }], monthly: [], summary: {} } });
+    const result = await hub.getUsageRange({ startDate: '2026-12-13', endDate: '2026-12-14',
+      from: '2026-12-12T16:00:00Z', to: '2026-12-14T16:00:00Z' });
+    assert.equal(result.totalTokens, 200);
+    assert.equal(result.coverage.dailyFrom, '2026-12-14');
+  } finally { await hub.stop(); }
+});

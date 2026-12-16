@@ -295,8 +295,8 @@ test('WinUI host tracks client bounds, maximized state, and transition curtain h
   receive({ type: 'command', key: 'refresh' });
   assert.equal(commands.length, 0);
   receive({ type: 'bounds', x: 330, y: 210, width: 1950, height: 1230, maximized: true });
-  receive({ type: 'transitionAck' });
-  await leavingPromise;
+  receive({ type: 'transitionAck', scrollTop: 213, focusSurface: true });
+  assert.deepEqual(await leavingPromise, { scrollTop: 213, focusSurface: true });
   assert.deepEqual(session.windowState(), {
     bounds: { x: 220, y: 140, width: 1300, height: 820 },
     physicalBounds: { x: 330, y: 210, width: 1950, height: 1230 },
@@ -309,4 +309,22 @@ test('WinUI host tracks client bounds, maximized state, and transition curtain h
   receive({ type: 'command', key: 'refresh' });
   assert.equal(commands.length, 1);
   win.emit('closed');
+});
+
+test('WinUI separates pending, failed and genuinely empty calendar windows', () => {
+  const { page, state, period } = fixture();
+  period.unresolved = true;
+  period.totalTokens = 0;
+  for (const view of ['overview', 'usage', 'devices']) {
+    state.presetRangeFailedKey = '';
+    const pending = page(view, { period: 'yesterday' });
+    assert.ok(pending.loading);
+    assert.equal(pending.metrics, undefined);
+    state.presetRangeFailedKey = 'yesterday';
+    const failure = page(view);
+    assert.ok(failure.notice);
+    assert.equal(failure.buttons[0].key, JSON.stringify(['selectPeriod', 'yesterday']));
+  }
+  period.unresolved = false;
+  assert.equal(page('overview').metrics[0].value, '0');
 });

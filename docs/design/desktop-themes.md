@@ -61,8 +61,9 @@ export function mount({ bridge, own }) {
 ## Interaction and fallback
 
 - `lifecycle.js` removes partially loaded styles if a stylesheet or entry fails to load and
-  prepares Classic. A renderer fallback leaves the saved preference intact. A change to
-  the native window material still requires window recreation.
+  prepares Classic. A renderer fallback leaves the saved preference intact and the Settings
+  page announces that Classic is active, with a retry action for a recovered native helper.
+  A change to the native window material still requires window recreation.
 - Native selection and DOM interactions use the same commands in `src/shared-ui/app.js`
   and `src/shared-ui/core/workspaceActions.js`. Send a stable value and validate it against
   the current options. Preserve dirty text edits when saving individual native settings.
@@ -72,6 +73,9 @@ export function mount({ bridge, own }) {
 - Liquid Glass owns the fallback control only after a successful attachment. Obsolete
   replies cannot claim new controls. A focused DOM control, modal ancestor, covered region
   or scrolling content keeps its HTML interaction. Suspend quiet refreshes during tracking.
+- Surface changes carry the reading scroll position and the originating focus target through
+  the native transition. The curtain waits for its actual compositor animation and releases
+  immediately when reduced motion, increased contrast or reduced transparency is enabled.
 
 ## macOS Liquid Glass
 
@@ -144,7 +148,9 @@ behind a matching native transition curtain while retiring or entering. Only the
 publish frames. Only registered commands for the current page can act on its data.
 Keep Hub credentials out of page frames and diagnostic output.
 
-The parent defers snapshots while hidden and replays the latest state on restore.
+The parent defers snapshots while hidden and replays the latest state on restore. A failed
+Mica launch reports the fallback in Settings and retries the saved surface without forcing
+the user to select it again.
 A material change replaces both processes' window state. Closing the pipe terminates
 the helper. If it is missing or fails during startup or operation, the current session
 opens Classic. The Windows web imitation and popup DLL have been removed. The saved preference survives a restart.

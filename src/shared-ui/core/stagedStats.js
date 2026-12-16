@@ -42,13 +42,14 @@ export function createDetailCache(request) {
   const entries = new Map();
   const lastDocuments = new Map();
   let generation = 0;
-  function remember(spec, data) {
+  let sequence = 0;
+  function remember(spec, data, order) {
     const scope = detailScope(spec);
-    if (!scope || !data) return;
+    if (!scope || !data || lastDocuments.get(scope)?.order > order) return;
     // A viewer renders one scope at a time; four covers a selection change and
     // its previous scope without retaining a per-device document for the fleet.
     lastDocuments.delete(scope);
-    lastDocuments.set(scope, data);
+    lastDocuments.set(scope, { data, order });
     while (lastDocuments.size > 4) lastDocuments.delete(lastDocuments.keys().next().value);
   }
   return {
@@ -57,7 +58,7 @@ export function createDetailCache(request) {
      * The last document successfully loaded for this spec's scope, regardless of
      * its revision. A refresh renders this until the new revision arrives.
      */
-    last(spec) { return spec ? lastDocuments.get(detailScope(spec)) || null : null; },
+    last(spec) { return spec ? lastDocuments.get(detailScope(spec))?.data || null : null; },
     clear() {
       generation++;
       for (const entry of entries.values()) entry.controller?.abort();
@@ -74,14 +75,15 @@ export function createDetailCache(request) {
         entries.delete(key);
       }
       const current = generation;
+      const order = ++sequence;
       const entry = { controller: new AbortController(), data: null, error: null };
       entries.set(spec.key, entry);
       entry.promise = Promise.resolve().then(() => request(spec.path, { signal: entry.controller.signal })).then((data) => {
         if (spec.deviceId && (data?.device?.deviceId !== spec.deviceId || !data.device.periods)) throw new Error('bad_device_detail');
         if (spec.period && !Array.isArray(data?.sessions)) throw new Error('bad_session_list');
-        if (generation === current) {
+        if (generation === current && entries.get(spec.key) === entry) {
           entry.data = data;
-          remember(spec, data);
+          remember(spec, data, order);
         }
       }).catch((error) => {
         if (generation === current) entry.error = error;

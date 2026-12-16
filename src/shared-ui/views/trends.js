@@ -42,9 +42,18 @@ export function renderCompletenessNotice(stats, periodName) {
   return `<div class="notice warn completeness-notice" role="status"><strong>${escapeHtml(tr('data.partial'))}</strong><span>${escapeHtml(notes.join(' '))}</span></div>`;
 }
 
+export function rangeScopeNotice(state) {
+  const period = state.customPeriod;
+  if (!period) return '';
+  if (period.source === 'local_fallback_after_hub_error') return tr('range.localFallback');
+  if (period.coverage?.head === 'missing') return tr('analysis.historyPartial');
+  return state.desktopSettings?.hubMode === 'local' ? '' : tr('usage.customRangeGlobal');
+}
+
 export function renderHistoryScopeNotice() {
   const notices = [];
-  if (appState().customPeriod) notices.push(tr('usage.customRangeGlobal'));
+  const scope = rangeScopeNotice(appState());
+  if (scope) notices.push(scope);
   return notices.map((notice) => `<div class="notice" role="status">${escapeHtml(notice)}</div>`).join('');
 }
 

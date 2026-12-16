@@ -206,6 +206,10 @@ export function renderDesktopSettings(settings = {}, info = {}) {
   if (surfaceOptions.length > 1) {
     displayRows.push(dropdownField('windowSurface', 'desktop.settings.windowSurface',
       optionLabels(surfaceOptions), settings.windowSurface || 'regular', { id: 'windowSurfaceInput' }));
+    if (settings.windowSurface === 'mica' && settings.effectiveWindowSurface === 'regular') {
+      displayRows.push(`<div class="notice" role="status">${escapeHtml(tr('desktop.settings.micaFallback'))}
+        ${actionButton('retry-surface', 'actions.retry')}</div>`);
+    }
   }
   if (info.platform === 'darwin' && info.effectiveWindowSurface === 'liquid-glass') {
     displayRows.push(checkbox('macos27Style', 'desktop.settings.macos27Style', settings.macos27Style === true, {
@@ -356,6 +360,6 @@ export function readDesktopSettingsPatch(form, changedName) {
   if (currency) patch.currency = String(currency.value || 'USD');
   const hubMode = form.querySelector('fluent-radio-group[name="hubMode"]');
   if (hubMode) patch.hubMode = String(hubMode.value || '');
-
+  if (changedName) return Object.hasOwn(patch, changedName) ? { [changedName]: patch[changedName] } : {};
   return patch;
 }
