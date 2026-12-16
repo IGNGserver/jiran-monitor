@@ -88,7 +88,7 @@ int main(int argc, const char *argv[]) {
             for (NSArray *models in @[@[], @[longName, @"B"], @[@"B", longName], @[@"A", @"B", @"C", @"D"], @[@"C"], @[], longNames]) {
                 BOOL compact = models == longNames;
                 if (compact) [comparison setFrameSize:NSMakeSize(648, 44)];
-                NSDictionary *state = @{@"split": @YES, @"models": models, @"label": compact ? @"4 / 4 models selected" : @"Models",
+                NSDictionary *state = @{@"models": models, @"label": compact ? @"4 / 4 models selected" : @"Models",
                                         @"start": compact ? @"Compare (4)" : @"Compare", @"clear": @"Clear", @"remove": @"Remove"};
                 NSData *data = [NSJSONSerialization dataWithJSONObject:state options:0 error:nil];
                 assert(configure(comparison, update, [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]));
@@ -163,7 +163,7 @@ int main(int argc, const char *argv[]) {
             assert(backdrop.subviews.count >= 2);
             assert([backdrop.subviews.firstObject isKindOfClass:NSVisualEffectView.class]);
             NSVisualEffectView *underlay = (NSVisualEffectView *)backdrop.subviews.firstObject;
-            assert(underlay.material == NSVisualEffectMaterialWindowBackground);
+            assert(underlay.material == NSVisualEffectMaterialSidebar);
             assert(underlay.blendingMode == NSVisualEffectBlendingModeBehindWindow);
             assert([underlay hitTest:NSMakePoint(40, 40)] == nil);
             assert(underlay.maskImage != nil);

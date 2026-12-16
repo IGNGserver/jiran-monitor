@@ -4,7 +4,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 const period = { totalTokens: 120000, costUsd: 4, clients: { codex: 120000 }, models: { example: 120000 } };
 const stats = { periods: { today: period, month: period, allTime: period }, devices: [], updatedAt: new Date().toISOString() };
-if (process.argv.includes('--split-workspace-sample')) {
+if (process.argv.includes('--glass-workspace-sample')) {
   period.clientModels = { codex: period.models };
   stats.devices = [{ deviceId: 'sample-mac', hostname: 'Sample Mac', periods: stats.periods, updatedAt: stats.updatedAt }];
   stats.limits = { providers: [{ provider: 'codex', status: 'ok', windows: [{ kind: 'weekly', remainingPercent: 58 }] }] };

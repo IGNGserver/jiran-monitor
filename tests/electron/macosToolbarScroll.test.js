@@ -9,8 +9,7 @@ const workspace = fs.readFileSync(path.join(__dirname, '../../src/electron/rende
 const source = workspace + '\n' +
   fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/themes/macos-liquid-glass/toolbar.js'), 'utf8').replace(/^import .*$/m, '');
 
-test('compact reading adjustments follow the macOS 27 switch even without a new render', async () => {
-  let split = false;
+test('compact reading adjustments follow the figures on every workspace render', async () => {
   const handlers = {};
   const value = { textContent: '1,234,567,890,123' };
   const strip = {
@@ -40,7 +39,7 @@ test('compact reading adjustments follow the macOS 27 switch even without a new 
   const title = { toggleAttribute: strip.toggleAttribute };
   const main = { scrollTop: 8, querySelector: () => title, addEventListener: content.addEventListener };
   const document = {
-    body: { hasAttribute: name => split && name === 'data-macos27-style' },
+    body: {},
     querySelector: () => main, getElementById: id => id === 'content' ? content : null,
     createElement: tag => ({ tag, toggleAttribute: strip.toggleAttribute }), addEventListener() {}
   };
@@ -49,11 +48,6 @@ test('compact reading adjustments follow the macOS 27 switch even without a new 
     MutationObserver: class { constructor(fn) { handlers.style = fn; } observe() {} }
   });
   handlers['workspace-rendered']();
-  assert.equal(strip['data-long-figure'], undefined);
-  assert.equal(label.childElementCount, 0);
-  assert.equal(title['data-scrolled'], false);
-  split = true;
-  handlers.style();
   assert.equal(strip['data-long-figure'], true);
   assert.equal(title['data-scrolled'], true);
   value.textContent = '1,234';
@@ -64,11 +58,7 @@ test('compact reading adjustments follow the macOS 27 switch even without a new 
   main.scrollTop = 0;
   await Promise.resolve();
   assert.equal(title['data-scrolled'], false, 'no stale divider after same-turn scroll restoration');
-  split = false;
-  handlers.style();
-  assert.equal(strip['data-long-figure'], undefined);
-  assert.equal(label.childElementCount, 0);
-  assert.equal(title['data-scrolled'], false);
+
 });
 
 test('split Settings cancels pending scroll restoration and clears the divider before measuring controls', () => {
@@ -76,10 +66,9 @@ test('split Settings cancels pending scroll restoration and clears the divider b
   const content = { addEventListener(type, callback) { events[type] = callback; } };
   const title = { toggleAttribute(name, value) { this[name] = value; } };
   const main = { ...content, scrollTop: 400, querySelector: () => title };
-  let split = false;
   let retired = 0;
   const document = {
-    body: { hasAttribute: name => split && name === 'data-macos27-style' },
+    body: {},
     addEventListener() {}, querySelector: () => main, createElement: () => ({ ...title }),
     getElementById: id => id === 'content' ? content : null
   };
@@ -87,10 +76,6 @@ test('split Settings cancels pending scroll restoration and clears the divider b
     document, retire: () => { retired++; }, matchMedia: () => ({ matches: false, addEventListener() {} }),
     MutationObserver: class { observe() {} }
   });
-  events['settings-section-change']();
-  assert.equal(retired, 0);
-  assert.equal(main.scrollTop, 400);
-  split = true;
   events.scroll();
   assert.equal(title['data-scrolled'], true);
   events['settings-section-change']();
@@ -100,7 +85,6 @@ test('split Settings cancels pending scroll restoration and clears the divider b
 });
 
 test('split navigation hands off focus at the breakpoint and reveals links clipped by sync details', () => {
-  let split = true;
   const changes = [];
   const wide = { matches: true, addEventListener: (_, fn) => changes.push(fn) };
   const resize = matches => {
@@ -132,7 +116,7 @@ test('split navigation hands off focus at the breakpoint and reveals links clipp
   const navigationPane = { ...stub, contains: node => node === status || node === current };
   const document = {
     activeElement: menuToggle,
-    body: { hasAttribute: name => split && name === 'data-macos27-style', dataset: {} },
+    body: { dataset: {} },
     documentElement: {}, addEventListener() {}, querySelector: () => main,
     getElementById: id => ({ menuToggle, navigationPane, primaryNav, content: stub })[id],
     createElement: () => ({ ...stub, parentNode: stub })
@@ -164,18 +148,10 @@ test('split navigation hands off focus at the breakpoint and reveals links clipp
   resized([{ target: primaryNav }]);
   assert.equal(document.activeElement, main);
   assert.equal(reveals, 1);
-  split = false;
-  current.focus();
-  resize(false);
-  resized([{ target: primaryNav }]);
-  assert.equal(document.activeElement, current);
-  assert.equal(reveals, 1);
-  menuToggle.focus();
-  resize(true);
-  assert.equal(document.activeElement, menuToggle);
+
 });
 
-function mountToolbar(split, { compact = false, attach = Object.keys, motion, reduce = false, menu, prefs, trends, timers } = {}) {
+function mountToolbar(sidebar, { compact = false, attach = Object.keys, motion, reduce = false, menu, prefs, trends, timers } = {}) {
   const handlers = {};
   const frames = [];
   const covers = [];
@@ -183,7 +159,7 @@ function mountToolbar(split, { compact = false, attach = Object.keys, motion, re
   const actions = [];
   const sent = [];
   let pendingControls;
-  const flags = new Set(split ? ['data-macos27-style'] : ['data-native-glass-sidebar']);
+  const flags = new Set(sidebar ? ['data-native-glass-sidebar'] : []);
   const main = {
     scrollTop: 0,
     style: { getPropertyValue(key) { return this[key] || ''; }, setProperty(key, value) { this[key] = value; }, removeProperty(key) { delete this[key]; } },
@@ -258,7 +234,7 @@ function mountToolbar(split, { compact = false, attach = Object.keys, motion, re
   };
   report();
   return {
-    nodes, handlers, covers, observed, actions, flush, flags, sent, main, frames, report, action: handlers.action, end: handlers.scrollend,
+    nodes, handlers, covers, observed, actions, flush, flags, sent, main, frames, report, action: handlers.action,
     pending: () => pendingControls?.split(' ') || [],
     scroll(y) { main.scrollTop = y; handlers.scroll(); },
     leaveModels() {
@@ -269,9 +245,9 @@ function mountToolbar(split, { compact = false, attach = Object.keys, motion, re
   };
 }
 
-function mountThemePicker(split) {
+function mountThemePicker(sidebar) {
   const pending = new Set();
-  const toolbar = mountToolbar(split, { timers: {
+  const toolbar = mountToolbar(sidebar, { timers: {
     setTimeout(fn) { pending.add(fn); return fn; },
     clearTimeout(fn) { pending.delete(fn); }
   } });
@@ -285,9 +261,9 @@ function mountThemePicker(split) {
   return { ...toolbar, field, pending };
 }
 
-test('only split settings reconcile an unconfirmed native selection without waiting for another interaction', async () => {
-  for (const split of [false, true]) {
-    const { flush, action, pending, sent, frames } = mountThemePicker(split);
+test('settings reconcile an unconfirmed native selection without waiting for another interaction', async () => {
+  for (const sidebar of [false, true]) {
+    const { flush, action, pending, sent, frames } = mountThemePicker(sidebar);
     await flush();
     assert.equal(sent.at(-1).theme.selected, 'system');
     action('theme', 'dark');
@@ -295,11 +271,9 @@ test('only split settings reconcile an unconfirmed native selection without wait
     assert.equal(sent.at(-1).theme.selected, 'dark');
     assert.equal(pending.size, 1);
     for (const expire of pending) expire();
-    assert.equal(frames.length, split ? 1 : 0);
-    if (split) {
-      await flush();
-      assert.equal(sent.at(-1).theme.selected, 'system');
-    }
+    assert.equal(frames.length, 1);
+    await flush();
+    assert.equal(sent.at(-1).theme.selected, 'system');
   }
 });
 
@@ -359,19 +333,6 @@ test('split navigation retires stale views before saving and ignores late mount 
   }
 });
 
-test('unified navigation keeps immediate preference writes and frame-based toolbar updates', async () => {
-  const saved = [];
-  const prefs = { save: patch => saved.push(patch) };
-  const toolbar = mountToolbar(false, { prefs });
-  await toolbar.flush();
-  prefs.save({ usageTab: 'tools' });
-  prefs.save({ view: 'usage' });
-  toolbar.leaveModels();
-  assert.equal(saved.length, 2);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(toolbar.sent.length, 1);
-});
-
 test('compact split title clips scrolling controls and forwards the navigation action to the drawer', async () => {
   let clicks = 0;
   let focused = false;
@@ -393,7 +354,6 @@ test('compact split title clips scrolling controls and forwards the navigation a
   action('navigation');
   assert.equal(clicks, 1);
   focused = false;
-  assert.deepEqual(await mountToolbar(false, { compact: true, menu }).flush(), ['compare']);
   assert.deepEqual(await mountToolbar(true, { menu }).flush(), ['compare', 'comparebar']);
 });
 
@@ -417,8 +377,8 @@ test('split drawer releases native ownership before an immediate Escape or dupli
 });
 
 test('split Mac toolbar respects system Reduce Motion even when the app allows motion', async () => {
-  for (const split of [true, false]) {
-    const { flush, sent } = mountToolbar(split, { motion: 'full', reduce: true });
+  for (const sidebar of [true, false]) {
+    const { flush, sent } = mountToolbar(sidebar, { motion: 'full', reduce: true });
     await flush();
     assert.equal(sent[0].comparebar.interactive, false);
   }
@@ -441,15 +401,6 @@ test('split Mac toolbar follows a continuous scroll without handing off visible 
   scroll(20);
   assert.deepEqual(await flush(), both);
   assert.ok(!flags.has('data-mac-pending-controls'));
-});
-
-test('unified Mac toolbar still hands scrolling controls back until scrollend', async () => {
-  const { flush, scroll, end } = mountToolbar(false);
-  assert.deepEqual(await flush(), ['compare', 'comparebar']);
-  scroll(10);
-  assert.deepEqual(await flush(), ['scrolling']);
-  end();
-  assert.deepEqual(await flush(), ['compare', 'comparebar']);
 });
 
 test('compact split layout keeps the shared control visible after AppKit rejects its slot', async () => {
@@ -582,9 +533,9 @@ test('a hidden split section releases its switch on a late reply without droppin
   assert.deepEqual(Object.keys(toolbar.sent.at(-1)).sort(), ['compare', 'comparebar']);
 });
 
-test('both modes ignore actions behind a modal and split also rejects a newly hidden section', async () => {
-  for (const split of [true, false]) {
-    const toolbar = mountToolbar(split);
+test('toolbar ignores actions behind a modal or a newly hidden section', async () => {
+  for (const sidebar of [true, false]) {
+    const toolbar = mountToolbar(sidebar);
     const control = { ...toolbar.nodes['fluent-switch[name="modelCompare"]'] };
     toolbar.nodes['fluent-switch[name="startAtLogin"]'] = control;
     await toolbar.flush();
@@ -594,10 +545,10 @@ test('both modes ignore actions behind a modal and split also rejects a newly hi
     toolbar.main.inert = false;
     control.closest = selector => selector.includes('[hidden]') ? {} : null;
     toolbar.action('login', false);
-    assert.deepEqual(toolbar.actions, split ? [] : ['saveSetting']);
+    assert.deepEqual(toolbar.actions, []);
     control.closest = () => null;
     toolbar.action('login', false);
-    assert.deepEqual(toolbar.actions, split ? ['saveSetting'] : ['saveSetting', 'saveSetting']);
+    assert.deepEqual(toolbar.actions, ['saveSetting']);
   }
 });
 
@@ -786,11 +737,7 @@ test('split menu resizes reconcile covered switches before paint and release det
     assert.equal(toolbar.frames.length, 0);
   }
   assert.equal(toolbar.observed.has(menu), false);
-  const unified = mountToolbar(false);
-  height = 100;
-  unified.covers.push(menu);
-  await unified.flush();
-  assert.equal(unified.observed.has(menu), false);
+
 });
 
 test('a split popover retires overlapping controls after placement without waiting for toggle', async () => {
@@ -811,16 +758,9 @@ test('a split popover retires overlapping controls after placement without waiti
   assert.equal(toolbar.frames.length, 0);
 });
 
-test('split scroll retries respect navigation, background hydration and trackpad input', t => {
+test('split scroll retries respect navigation, background hydration and trackpad input', () => {
   const { presentation } = require('../../src/electron/renderer/themes/macos-liquid-glass/index.js');
   const app = fs.readFileSync(path.join(__dirname, '../../src/shared-ui/app.js'), 'utf8');
-  const previous = global.document;
-  let split = true;
-  global.document = { body: { hasAttribute: name => split && name === 'data-macos27-style' } };
-  t.after(() => {
-    if (previous === undefined) delete global.document;
-    else global.document = previous;
-  });
   let limit = 1200;
   let offset = 0;
   const main = { get scrollTop() { return offset; }, set scrollTop(top) { offset = Math.min(top, limit); } };
@@ -863,10 +803,5 @@ test('split scroll retries respect navigation, background hydration and trackpad
   frames.shift()();
   assert.equal(offset, 110, 'the user has already scrolled');
 
-  split = false;
-  prefs.view = 'usage';
-  restore(350);
-  prefs.usageTab = 'models';
-  restore(350);
-  assert.equal(offset, 350, 'the unified layout keeps its original behavior');
+
 });

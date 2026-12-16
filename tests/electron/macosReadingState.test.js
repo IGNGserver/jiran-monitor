@@ -9,7 +9,6 @@ const { presentation } = require('../../src/electron/renderer/themes/macos-liqui
 const { configureViewContext } = require('../../src/shared-ui/core/viewContext.js');
 
 function workspace(t, kind) {
-  let split = true;
   const prefs = { view: 'usage', usageTab: kind + 's', period: 'today' };
   const state = { prefs };
   configureViewContext({ state, tr: key => key });
@@ -28,7 +27,6 @@ function workspace(t, kind) {
   const previous = { document: global.document, CSS: global.CSS };
   global.document = {
     activeElement: opener,
-    body: { hasAttribute: attr => split && attr === 'data-macos27-style' }
   };
   global.CSS = { escape: value => value };
   const render = (id, snapshot = {}) => {
@@ -36,7 +34,7 @@ function workspace(t, kind) {
     return presentation.readingSnapshot(root, prefs, snapshot);
   };
   t.after(() => {
-    split = false;
+    prefs.view = 'overview';
     render('');
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) delete global[key];
@@ -44,7 +42,7 @@ function workspace(t, kind) {
     }
   });
   render('');
-  return { render, prefs, state, back, reveals: () => reveals, disable: () => { split = false; } };
+  return { render, prefs, state, back, reveals: () => reveals };
 }
 
 for (const kind of ['model', 'session']) {
@@ -114,7 +112,7 @@ test('split return follows a preset rollover and ignores answers for inactive pr
 });
 
 test('split Settings restores only the active heading, not another field in the draft', t => {
-  const { disable } = workspace(t, 'model');
+  workspace(t, 'model');
   const source = fs.readFileSync(path.join(__dirname, '../../src/shared-ui/app.js'), 'utf8');
   const section = { id: 'settings-section-display', querySelector: () => title };
   const title = {
@@ -137,12 +135,12 @@ test('split Settings restores only the active heading, not another field in the 
   assert.equal(context.findActiveElement(saved.active), nextTitle);
   replacement.hidden = true;
   assert.equal(context.findActiveElement(saved.active), null);
-  disable();
+  context.state.presentation = {};
   assert.equal(context.captureRenderState().active, null);
 });
 
 test('split return cannot revive missing rows, a changed scope or a previous page', async t => {
-  const { render, prefs, reveals, disable } = workspace(t, 'model');
+  const { render, prefs, reveals } = workspace(t, 'model');
   render('missing', { mainScrollTop: 500 });
   const missing = render('');
   assert.equal(missing.mainScrollTop, 0);
@@ -159,7 +157,7 @@ test('split return cannot revive missing rows, a changed scope or a previous pag
   prefs.view = 'usage';
   render('');
   render('selected', { mainScrollTop: 500 });
-  disable();
+  prefs.view = 'settings';
   assert.equal(render(''), undefined);
   assert.equal(render('selected'), undefined);
 });

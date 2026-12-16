@@ -148,7 +148,6 @@ size_t JiranReadColors(void *output, size_t capacity) {
 // owns the selection and resolves each button index against its current rows.
 API_AVAILABLE(macos(26.0))
 @interface JiranCompareBar : NSView
-@property(nonatomic) BOOL split;
 @property(nonatomic, weak) id target;
 @property(nonatomic) SEL action;
 @property(nonatomic) NSInteger actionIndex;
@@ -161,23 +160,12 @@ API_AVAILABLE(macos(26.0))
 - (void)jiranConfigureGlass:(NSGlassEffectView *)glass {
     // Regular protects text over the table. Separate the capsule from pale
     // rows with an exterior shadow, leaving the entire rim to AppKit.
-    glass.style = self.split ? NSGlassEffectViewStyleRegular : NSGlassEffectViewStyleClear;
+    glass.style = NSGlassEffectViewStyleRegular;
     glass.wantsLayer = YES;
     glass.layer.shadowColor = NSColor.blackColor.CGColor;
-    glass.layer.shadowOpacity = self.split ? .16 : .15;
-    glass.layer.shadowRadius = self.split ? 8 : 9;
+    glass.layer.shadowOpacity = .16;
+    glass.layer.shadowRadius = 8;
     glass.layer.shadowOffset = CGSizeMake(0, -3);
-}
-
-// Quiet the scrolling rows directly behind the labels, leaving the rim clear.
-- (void)drawRect:(NSRect)dirtyRect {
-    if (self.split) return;
-    NSColor *base = NSColor.windowBackgroundColor;
-    NSColor *edge = [base colorWithAlphaComponent:0];
-    NSColor *center = [base colorWithAlphaComponent:.62];
-    NSGradient *shade = [[NSGradient alloc] initWithColorsAndLocations:
-        edge, .08, center, .38, center, .62, edge, .92, nil];
-    [shade drawInRect:self.bounds angle:90];
 }
 
 - (void)activate:(NSButton *)sender {
@@ -189,7 +177,7 @@ API_AVAILABLE(macos(26.0))
     NSButton *button = [NSButton buttonWithTitle:title target:self action:@selector(activate:)];
     button.tag = index;
     if (@available(macOS 26.0, *)) {
-        button.bezelStyle = self.split ? NSBezelStylePush : NSBezelStyleGlass;
+        button.bezelStyle = NSBezelStylePush;
     } else {
         button.bezelStyle = NSBezelStyleFlexiblePush;
     }
@@ -204,14 +192,11 @@ API_AVAILABLE(macos(26.0))
                                                         options:0 error:nil];
     if (!data) return NO;
     NSArray<NSString *> *models = data[@"models"];
-    self.split = [data[@"split"] boolValue];
-    BOOL animateInsertion = self.split && self.summary && [data[@"animate"] boolValue]
+    BOOL animateInsertion = self.summary && [data[@"animate"] boolValue]
         && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
     if (!self.summary) {
         self.summary = [NSTextField labelWithString:data[@"label"]];
-        self.summary.font = self.split
-            ? [NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightMedium]
-            : [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
+        self.summary.font = [NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightMedium];
         [self addSubview:self.summary];
         self.chips = [NSMutableArray array];
     }
@@ -240,7 +225,7 @@ API_AVAILABLE(macos(26.0))
         if (!self.clearButton) self.clearButton = [self button:data[@"clear"] index:1];
         self.clearButton.title = data[@"clear"];
         self.clearButton.bordered = NO;
-        if (self.split) self.clearButton.contentTintColor = NSColor.labelColor;
+        self.clearButton.contentTintColor = NSColor.labelColor;
     } else if (self.clearButton) {
         [self.clearButton removeFromSuperview];
         self.clearButton = nil;
@@ -257,8 +242,8 @@ API_AVAILABLE(macos(26.0))
     [super layout];
     if (!self.startButton) return;
     CGFloat mid = NSMidY(self.bounds);
-    CGFloat startHeight = self.split ? 32 : 30;
-    CGFloat right = NSWidth(self.bounds) - (self.split ? round(mid - startHeight / 2) : 10);
+    CGFloat startHeight = 32;
+    CGFloat right = NSWidth(self.bounds) - round(mid - startHeight / 2);
     CGFloat startWidth = ceil(self.startButton.intrinsicContentSize.width) + 14;
     self.startButton.frame = NSMakeRect(right - startWidth, mid - startHeight / 2, startWidth, startHeight);
     right -= startWidth + 8;
@@ -268,13 +253,13 @@ API_AVAILABLE(macos(26.0))
         right -= width + 8;
     }
     NSSize size = self.summary.intrinsicContentSize;
-    self.summary.frame = NSMakeRect(self.split ? 18 : 16, round(mid - size.height / 2), ceil(size.width), size.height);
+    self.summary.frame = NSMakeRect(18, round(mid - size.height / 2), ceil(size.width), size.height);
     CGFloat x = NSMaxX(self.summary.frame) + 10;
     NSInteger remaining = self.chips.count;
     // Reserve short names first so a long name gets the same space in
     // either selection order. Keep the buttons in their original order.
     CGFloat limit = CGFLOAT_MAX;
-    if (self.split && remaining) {
+    if (remaining) {
         CGFloat available = right - x - 6 * (remaining - 1);
         NSMutableArray<NSNumber *> *widths = [NSMutableArray array];
         for (NSButton *chip in self.chips) [widths addObject:@(ceil(chip.intrinsicContentSize.width) + 10)];
@@ -288,11 +273,9 @@ API_AVAILABLE(macos(26.0))
         }
     }
     for (NSButton *chip in self.chips) {
-        CGFloat share = self.split ? limit : floor((right - x + 6) / remaining) - 6;
-        CGFloat width = MAX(0, MIN(share, ceil(chip.intrinsicContentSize.width) + 10));
+        CGFloat width = MAX(0, MIN(limit, ceil(chip.intrinsicContentSize.width) + 10));
         chip.frame = NSMakeRect(x, mid - 13, width, 26);
         x += width + 6;
-        remaining--;
     }
 }
 @end
@@ -420,7 +403,7 @@ typedef NS_ENUM(NSInteger, JiranUnderlayPolicy) {
 
 static JiranUnderlayPolicy jiranSidebarUnderlayPolicy(void) {
     NSString *raw = NSProcessInfo.processInfo.environment[@"JIRAN_MACOS_SIDEBAR_UNDERLAY"];
-    if (!raw.length) return JiranUnderlayPolicyWindowBackground;
+    if (!raw.length) return JiranUnderlayPolicySidebar;
     NSString *mode = raw.lowercaseString;
     if ([mode isEqualToString:@"sidebar"]) return JiranUnderlayPolicySidebar;
     if ([mode isEqualToString:@"under-window"] || [mode isEqualToString:@"underwindow"]) {
@@ -486,10 +469,7 @@ static NSView *jiranFindGlassDescendant(NSView *root, Class glassClass) {
 }
 
 // macOS 26/27 native Liquid Glass sidebar backdrop container:
-// - Underlay: official NSVisualEffectView (NSVisualEffectMaterialWindowBackground)
-//   providing macOS Desktop/Wallpaper Tinting beneath the glass platter so the
-//   sidebar samples desktop wallpaper atmosphere without punching through to
-//   underlying app windows (matching Apple Notes / System Settings).
+// - Underlay: system sidebar material diffuses colors from behind the window.
 // - Path A (preferred): public AppKit NSSplitViewController + sidebar
 //   NSSplitViewItem, accepted only after verifying at runtime that AppKit
 //   attaches a live glass platter whose geometry aligns with the renderer slot.
@@ -553,9 +533,7 @@ API_AVAILABLE(macos(26.0))
     if (jiranIsDarkAppearance(self)) {
         glass.tintColor = nil;
     } else {
-        // Lift Light Mode's wallpaper-tinted windowBackground underlay gently
-        // above #f5f5f7 so the floating glass platter matches System Settings
-        // and Notes while preserving subtle desktop tinting.
+        // Keep text legible over saturated backgrounds in light appearance.
         glass.tintColor = [NSColor.whiteColor colorWithAlphaComponent:0.32];
     }
 }
@@ -647,10 +625,8 @@ API_AVAILABLE(macos(26.0))
 - (BOOL)trySyncSplitViewWithRect:(NSRect)localRect floating:(BOOL)floating {
     if (self.splitViewIncompatible || !self.window) return NO;
     if (NSWidth(self.bounds) < 100.0 || NSHeight(self.bounds) < 100.0) return NO;
-    if ((self.window.styleMask & NSWindowStyleMaskFullSizeContentView) == 0) {
-        self.splitViewIncompatible = YES;
-        return NO;
-    }
+    // Electron hidden-inset windows can host an aligned sidebar without
+    // FullSizeContentView. Validate the actual AppKit geometry below.
     Class glassClass = NSClassFromString(@"NSGlassEffectView");
     if (!glassClass) {
         self.splitViewIncompatible = YES;
@@ -704,9 +680,7 @@ API_AVAILABLE(macos(26.0))
         self.splitController.view.frame = self.bounds;
     }
 
-    CGFloat initialThickness = floating
-        ? (NSMaxX(localRect) + NSMinX(localRect))
-        : NSMaxX(localRect);
+    CGFloat initialThickness = NSWidth(localRect);
     [self applySplitThickness:initialThickness];
 
     NSView *splitGlass = jiranFindGlassDescendant(self.splitController.view, glassClass);

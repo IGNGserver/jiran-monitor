@@ -12,7 +12,7 @@ Paths below are relative to `src/electron/renderer/`.
 | --- | --- | --- |
 | Classic | `classic` | Shared Fluent 2 UI, available everywhere and the only choice on Linux, Windows 10 and macOS ≤ 15 |
 | Mica | `platform/winui` and `native/windows/Jiran.Mica` | Windows 11 build 22621 or later. A WinUI 3 window owns the backdrop, layout, controls, flyouts and keyboard focus |
-| Liquid Glass | `macos-liquid-glass` | macOS 26/27 native sidebar material and AppKit controls when eligible. DOM controls during scrolling, clipping or attachment failure |
+| Liquid Glass | `macos-liquid-glass` | macOS 26/27 native sidebar material and AppKit controls when eligible. DOM controls during clipping or attachment failure |
 
 A package can replace a view, style existing markup, or install native presenters.
 It owns its entry, style sheets, control geometry and policy. Import reusable window mechanics
@@ -79,11 +79,18 @@ export function mount({ bridge, own }) {
 
 ## macOS Liquid Glass
 
-Keep the DOM navigation links on the native sidebar backdrop. The selected row uses the
+Use one workspace and toolbar on macOS 26 and 27. The retired `macos27Style`
+setting has no effect. Keep the 8px floating inset and 16px corners on 26 and
+edge-to-edge navigation on 27. Only window geometry and available AppKit
+APIs vary. Keep DOM navigation links on the native sidebar backdrop. The selected row uses the
 active system accent and switches to neutral when the window resigns key status.
-Use the public split-view sidebar API and regular glass fallback.
+Use the public split-view sidebar API and Regular glass fallback. Expose the
+backdrop only after native attachment. Keep the reading surface opaque. A
+compact drawer, accessibility fallback or sidebar failure must leave toolbar
+ownership intact. Check both generations with a contrasting background, in
+light and dark appearances, and after resizing across 860px.
 
-All six segment groups use AppKit. Only Usage represents tab navigation on macOS 27.
+Each of the six segment groups uses a single Regular glass host with AppKit. Only Usage represents tab navigation on macOS 27.
 Measure localized labels in the actual native control and present a native pop-up button
 if the group cannot fit. Keep fixed controls mounted through scroll, pool hidden native
 instances across page and tab switches inside a single action-free `CATransaction`, and

@@ -5078,7 +5078,6 @@ async function loadDesktopSettings() {
 
 function desktopSettingControlValue(name, settings = {}) {
   switch (name) {
-    case 'macos27Style': return settings.macos27Style === true;
     case 'startAtLogin': return settings.startAtLogin === true;
     case 'startHidden': return settings.startHidden !== false;
     case 'closeToTray': return settings.closeToTray !== false;

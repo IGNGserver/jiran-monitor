@@ -10,7 +10,6 @@ import { renderDeviceTools } from './deviceTools.js';
 import { observeLiquidGlassSidebar } from './sidebar.js';
 
 const controls = {};
-const splitLayout = () => document.body.hasAttribute('data-macos27-style');
 let readingPage;
 let usageLocation;
 
@@ -28,7 +27,7 @@ function usageScope(prefs) {
 function readingSnapshot(root, prefs, snapshot) {
   const previous = usageLocation;
   usageLocation = undefined;
-  if (!splitLayout() || prefs.view !== 'usage') return;
+  if (prefs.view !== 'usage') return;
   const kind = prefs.usageTab === 'models' ? 'model' : prefs.usageTab === 'sessions' ? 'session' : null;
   if (!kind || !root.querySelector('.usage-tabpanel')) return;
   const key = (kind === 'model' ? prefs.selectedModelId : prefs.selectedSessionId) || '';
@@ -58,7 +57,7 @@ function readingSnapshot(root, prefs, snapshot) {
   // A live update may have moved the row. Reveal it only after disclosure
   // and scroll restoration, and never chase a subsequent navigation.
   queueMicrotask(() => {
-    if (usageLocation === here && splitLayout() && document.activeElement === opener) {
+    if (usageLocation === here && document.activeElement === opener) {
       opener.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     }
   });
@@ -67,7 +66,7 @@ function readingSnapshot(root, prefs, snapshot) {
 
 let syncImmediate = null;
 
-// SF-Symbol-inspired monochrome wireframe glyphs for the macOS 26 secondary
+// SF-Symbol-inspired monochrome wireframe glyphs for the macOS secondary
 // settings menu (rendered at 16px in system accent to step down cleanly from
 // the 18px primary Liquid Glass sidebar icons).
 const SETTINGS_NAV_ICONS = Object.freeze({
@@ -101,37 +100,32 @@ function decorateSettingsNav(nav) {
 export const presentation = {
   compactDrawer: () => true,
   compactLayout: true,
-  restoreSettingsHeading: splitLayout,
+  restoreSettingsHeading: () => true,
   readingSnapshot,
   // Refresh restores expansion by row key and focus by control ID.
   // Device health is live and independent of the usage filters.
   disclosureKey(kind, key) {
-    if (!splitLayout() || !key) return '';
+    if (!key) return '';
     const identity = [kind, key];
     if (kind !== 'device-status') identity.push(usageScope(appState().prefs));
     return 'disclosure-' + encodeURIComponent(JSON.stringify(identity));
   },
   readingScroll(view, usageTab, quiet) {
-    if (!splitLayout()) {
-      readingPage = undefined;
-      return;
-    }
     // Usage commits its tab preference before routing. Compare the pages
     // actually rendered, and let only same-page hydration finish a retry.
     const tab = view === 'usage' ? usageTab : null;
     const reset = readingPage && (view !== readingPage.view || tab !== readingPage.tab);
     if (!readingPage || reset || !quiet) readingPage = { view, tab };
     const page = readingPage;
-    return { reset, isCurrent: () => page === readingPage && splitLayout() };
+    return { reset, isCurrent: () => page === readingPage };
   },
   views: {
     devices(_model, renderDefault) {
-      return splitLayout() ? renderDefault({ renderToolList: renderDeviceTools, showDeviceModels: false }) : renderDefault();
+      return renderDefault({ renderToolList: renderDeviceTools, showDeviceModels: false });
     }
   },
   controls: { periods: model => { controls.periods = model; } },
   renderReading({ root, view, quiet }) {
-    if (!splitLayout()) return false;
     root.dispatchEvent(new CustomEvent('workspace-rendered', { detail: { view, quiet } }));
     return true;
   },
@@ -141,12 +135,7 @@ export const presentation = {
   modelControls, searchIcon: true, suggestions: true, containCompareBar: true
 };
 
-export function mount({ bridge, transport, info, own }) {
-  const syncStyle = enabled => document.body.toggleAttribute('data-macos27-style', enabled);
-  syncStyle(info?.macos27Style ?? (new URLSearchParams(location.search).get('macos27Style') === 'true'));
-  own(bridge.onSettingsPush?.(settings => {
-    if (typeof settings.macos27Style === 'boolean') syncStyle(settings.macos27Style);
-  }));
+export function mount({ bridge, transport, own }) {
   own(installListNavigation());
   // A rail click can occur between a clamped refresh and its next-frame
   // retry. Retire that scroll request even for a quick A → B → A switch.

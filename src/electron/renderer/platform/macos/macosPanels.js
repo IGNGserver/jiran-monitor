@@ -33,11 +33,10 @@ export function installMacPanels(bridge, { nativeOverlays = true, own } = {}) {
   const content = document.getElementById('content');
   const filter = nativeOverlays ? installMacFilter(bridge, content, own) : null;
   const filterButton = () => content.querySelector('[data-analysis-toggle]');
-  const split = () => document.body.hasAttribute('data-macos27-style');
   const updateCalendar = installRangeCalendar(range, {
     revealDay(button) {
       // Keep the cursor visible at large zoom without scrolling the page.
-      if (split()) button.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest', behavior: 'instant' });
+      button.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest', behavior: 'instant' });
     }
   });
   const filterTab = () => content.querySelector('.usage-tabpanel')?.getAttribute('aria-labelledby');
@@ -78,21 +77,21 @@ export function installMacPanels(bridge, { nativeOverlays = true, own } = {}) {
     originalTab = undefined;
   }
   function layout() {
-    if (openFilter?.isConnected && (!split() || openFilter.matches(':popover-open'))) {
+    if (openFilter?.isConnected && openFilter.matches(':popover-open')) {
       const anchor = filterButton();
       // Like the native editor, a fallback belongs to one stationary
       // trigger. Never clamp a detached editor against the window edge.
-      if (split() && (!anchor || originalTab !== filterTab() || (filterAnchor && anchorMoved(anchor, filterAnchor)))) {
+      if (!anchor || originalTab !== filterTab() || (filterAnchor && anchorMoved(anchor, filterAnchor))) {
         openFilter.setAttribute('data-anchor-lost', '');
         openFilter.hidePopover();
       } else if (anchor) {
-        if (split() && !filterAnchor) filterAnchor = anchor.getBoundingClientRect();
+        if (!filterAnchor) filterAnchor = anchor.getBoundingClientRect();
         place(openFilter, anchor);
       }
     }
     if (!range.classList.contains('hidden') && !range.hasAttribute('data-native-pending')) {
       // A running scan keeps its cancel button even if the toolbar moves.
-      if (split() && rangeAnchor && !range.hasAttribute('data-native-loading')
+      if (rangeAnchor && !range.hasAttribute('data-native-loading')
         && !range.querySelector('#rangeApply').disabled && anchorMoved(calendarButton, rangeAnchor)) {
         dismissMovedRange();
       } else place(card, calendarButton);
@@ -116,7 +115,7 @@ export function installMacPanels(bridge, { nativeOverlays = true, own } = {}) {
     if (range.classList.contains('hidden')) {
       if (range.hasAttribute('data-native-pending')) {
         if (presenting) {
-          const lost = split() && anchorMoved(calendarButton, rangeAnchor);
+          const lost = anchorMoved(calendarButton, rangeAnchor);
           bridge.showRange(lost ? { anchorLost: true } : null).catch(() => {});
         }
         presenting = false;
@@ -124,8 +123,8 @@ export function installMacPanels(bridge, { nativeOverlays = true, own } = {}) {
       }
       return;
     }
-    if (split()) range.removeAttribute('data-anchor-lost');
-    if (nativeOverlays || split()) rangeAnchor = calendarButton.getBoundingClientRect();
+    range.removeAttribute('data-anchor-lost');
+    rangeAnchor = calendarButton.getBoundingClientRect();
     if (!nativeOverlays) {
       resumeCalendar();
       return;
@@ -143,7 +142,7 @@ export function installMacPanels(bridge, { nativeOverlays = true, own } = {}) {
     }).catch(() => null);
     if (current !== revision) return;
     presenting = false;
-    if (split() && anchorMoved(calendarButton, rangeAnchor)) return dismissMovedRange();
+    if (anchorMoved(calendarButton, rangeAnchor)) return dismissMovedRange();
     if (result?.action === 'apply') {
       from.value = toDatetimeLocalValue(new Date(result.from));
       to.value = toDatetimeLocalValue(new Date(result.to));
@@ -166,7 +165,7 @@ export function installMacPanels(bridge, { nativeOverlays = true, own } = {}) {
     range.removeAttribute('data-native-loading');
     range.removeAttribute('data-native-pending');
     updateCalendar();
-    if (split()) card.scrollTop = 0;
+    card.scrollTop = 0;
     layout();
     from.focus({ preventScroll: true });
   }
@@ -175,7 +174,7 @@ export function installMacPanels(bridge, { nativeOverlays = true, own } = {}) {
     if (error.classList.contains('hidden')) return;
     // A failed scan returns to the editable draft at the current window
     // size. The old anchor may have moved while progress was displayed.
-    if (split() && !range.classList.contains('hidden')) rangeAnchor = calendarButton.getBoundingClientRect();
+    if (!range.classList.contains('hidden')) rangeAnchor = calendarButton.getBoundingClientRect();
     if (range.matches('[data-native-pending], [data-native-loading]')) resumeCalendar();
   });
   errorObserver.observe(error, { attributes: true, attributeFilter: ['class'] });
@@ -190,27 +189,22 @@ export function installMacPanels(bridge, { nativeOverlays = true, own } = {}) {
     if (presenting) dispatchAction('openRange', false);
   }
   function checkAnchors() {
-    if (!split()) return;
     filter?.check(true);
     if (presenting && anchorMoved(calendarButton, rangeAnchor)) dispatchAction('openRange', false);
   }
-  main.addEventListener('scroll', () => {
-    if (split()) checkAnchors();
-    else if (!main.closest('.mac-workspace')) dismissEditors();
-    else filter?.check(true);
-  }, { passive: true });
+  main.addEventListener('scroll', checkAnchors, { passive: true });
   window.addEventListener('resize', checkAnchors);
   content.addEventListener('workspace-rendered', () => {
     if (presenting) queueMicrotask(checkAnchors);
     if (menus.size) queueMicrotask(checkMenus);
-    if (split() && openFilter) queueMicrotask(() => {
+    if (openFilter) queueMicrotask(() => {
       if (openFilter && !openFilter.isConnected) releaseFilter();
     });
   });
   new MutationObserver(() => {
     if (main.inert) {
       dismissEditors();
-      if (split() && (openFilter || menus.size)) layout();
+      if (openFilter || menus.size) layout();
     }
   }).observe(main, { attributes: true, attributeFilter: ['inert'] });
 
@@ -218,12 +212,12 @@ export function installMacPanels(bridge, { nativeOverlays = true, own } = {}) {
     const panel = event.target;
     const opening = event.newState === 'open';
     if (panel.id !== 'analysis-filter-panel') {
-      if (split() && panel.matches('fluent-listbox')) trackMenu(panel, event);
+      if (panel.matches('fluent-listbox')) trackMenu(panel, event);
       return;
     }
     // The shared snapshot can restore a filter within the same view.
     // Usage has several tabs within that view, each with its own editor.
-    const resuming = opening && split() && openFilter && panel.hasAttribute('data-resumed');
+    const resuming = opening && openFilter && panel.hasAttribute('data-resumed');
     if (resuming && originalTab !== filterTab()) {
       event.preventDefault();
       releaseFilter();
@@ -234,20 +228,16 @@ export function installMacPanels(bridge, { nativeOverlays = true, own } = {}) {
     filterButton()?.setAttribute('aria-expanded', String(opening));
     if (!opening) {
       // Fluent uses manual popovers, which outlive a closed auto popover.
-      if (split()) {
-        for (const menu of panel.querySelectorAll('fluent-listbox:popover-open')) menu.hidePopover();
-      }
+      for (const menu of panel.querySelectorAll('fluent-listbox:popover-open')) menu.hidePopover();
       if (openFilter === panel) releaseFilter();
       delete panel.dataset.resumed;
       return;
     }
     const previousAnchor = resuming ? filterAnchor : undefined;
     if (openFilter) releaseFilter();
-    if (split()) {
-      panel.removeAttribute('data-anchor-lost');
-      filterAnchor = previousAnchor;
-      originalTab = filterTab();
-    }
+    panel.removeAttribute('data-anchor-lost');
+    filterAnchor = previousAnchor;
+    originalTab = filterTab();
     openFilter = panel;
     sizes.observe(panel);
     queueMicrotask(() => {
