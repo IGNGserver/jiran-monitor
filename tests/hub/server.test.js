@@ -498,22 +498,31 @@ test('catalog fallback uses models.dev costs and caches its upstream response', 
   assert.equal(calls, 1);
 });
 
-test('oversized ingest returns 413 without storing the device', async () => {
+test('oversized ingest returns 413 before the body arrives without storing the device', async () => {
+  const { request } = require('node:http');
+  const { once } = require('node:events');
+  const { json } = require('node:stream/consumers');
   const { hub } = createMemoryHub();
   await hub.start();
+  let req;
   try {
-    const { port } = hub.server.address();
-    const response = await fetch(`http://127.0.0.1:${port}/api/ingest`, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ deviceId: 'oversized', padding: 'x'.repeat(1024 * 1024) })
+    // The declared size alone must trigger the response. A concurrent upload
+    // can race the server closing the connection and hide the 413 on macOS.
+    req = request({
+      host: '127.0.0.1', port: hub.server.address().port, path: '/api/ingest', method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': 1024 * 1024 + 1 },
+      signal: AbortSignal.timeout(5000)
     });
-    assert.equal(response.status, 413);
-    assert.equal(response.headers.get('connection'), 'close');
-    assert.equal((await response.json()).error, 'payload_too_large');
+    req.flushHeaders();
+    const [response] = await once(req, 'response');
+    assert.equal(response.statusCode, 413);
+    assert.equal(response.headers.connection, 'close');
+    assert.equal((await json(response)).error, 'payload_too_large');
     assert.equal(hub.server.headersTimeout, 15_000);
     assert.equal(hub.server.requestTimeout, 30_000);
     assert.equal((await hub.getStats()).devices.length, 0);
   } finally {
+    req?.destroy();
     await hub.stop();
   }
 });
