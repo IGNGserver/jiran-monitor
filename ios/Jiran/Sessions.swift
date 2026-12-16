@@ -14,18 +14,28 @@ struct Sessions: View {
     @State var loading = false
     @State var identity = ""
     @State var page = ""
+    @State var sort = "lastUsedAt"
+    var missingRange: Bool { app.scope.range && app.period != .null && app.period["sessions"] == .null }
+    var omitted: Bool {
+        let counts = app.stats["sessionDetailsOmitted"]
+        return counts.yes || (counts[app.scope.rawValue].count ?? 0) > 0
+    }
     var advanced: Bool { app.stats["capabilities"]["sessionQuery"].yes }
     var key: String {
         [app.rangeKey,app.filter,app.stats["sessionRevision"][app.scope.rawValue].text,
-         String(advanced),search].joined(separator:"|")
+         String(advanced),sort,model,client,project,search].joined(separator:"|")
     }
     var body: some View {
         Surface {
             PeriodControls()
             TextField(tr("Search"),text:$search).textFieldStyle(.roundedBorder)
-            if app.stats["sessionDetailsOmitted"].yes { Text(tr("Partial data")) }
+            Picker(tr("Sort by"),selection:$sort) {
+                ForEach(["lastUsedAt","totalTokens","costUsd","client"],id:\.self) { Text(tr($0)).tag($0) }
+            }
+            if omitted { Text(tr("Partial data")) }
+            if missingRange { Text(tr("Range details unavailable")) }
             if loading || !error.isEmpty { LoadError(message:error) { app.retry += 1 } }
-            Text("\(rows.count) / \(total)").font(.caption)
+            if !missingRange { Text("\(rows.count) / \(total)").font(.caption) }
             ForEach(rows,id:\.sessionKey) { row in
                 NavigationLink { SessionDetail(row:row) } label: {
                     Card {
@@ -39,11 +49,11 @@ struct Sessions: View {
             if !cursor.isEmpty { Button(tr("Load more")) { page = cursor }.disabled(loading) }
         }
         .navigationTitle(tr("Sessions"))
-        .task(id:key+page+String(app.period["sessions"].dict.count)) { await load() }
+        .task(id:[key,page,String(app.period["sessions"].dict.count),String(app.stats.validStats)]) { await load() }
     }
     func load() async {
         guard let hub = app.hub,app.stats.validStats else { return }
-        let current = key
+        let current = key, requested = page
         if identity != current {
             identity = current
             rows = []; total = 0; cursor = ""
@@ -64,12 +74,14 @@ struct Sessions: View {
                 var query = ["period":app.scope.rawValue]
                 if advanced {
                     let args = ["model":model,"client":client,"project":project,"deviceId":app.filter,"q":search,"cursor":page,"limit":"100"]
+                    query["sort"] = sort
+                    query["order"] = sort == "client" ? "asc" : "desc"
                     query.merge(args.filter { !$0.value.isEmpty }) { $1 }
                 }
                 doc = try await hub.call("sessions",query:query)
             }
             try Task.checkCancellation()
-            guard current == key else { return }
+            guard current == key, page == requested else { return }
             let list = doc["sessions"].rows
             let filtered = advanced && !local ? list : list.filter { r in
                 let fields = [r.name,r.sessionKey,r["client"].text,r["projectLabel"].text,r["sessionId"].text]+Array(r["models"].dict.keys)
@@ -77,7 +89,19 @@ struct Sessions: View {
                 (project.isEmpty || project == r["projectId"].text || project == r["projectLabel"].text) &&
                 (search.isEmpty || fields.joined(separator:" ").localizedCaseInsensitiveContains(search))
             }
-            if page.isEmpty { rows = filtered } else { rows += filtered }
+            if local || !advanced {
+                rows = filtered.sorted { left,right in
+                    switch sort {
+                    case "client": return left["client"].text < right["client"].text
+                    case "lastUsedAt": return left.first("lastUsedAt","startedAt") > right.first("lastUsedAt","startedAt")
+                    default: return (left[sort].decimal ?? 0) > (right[sort].decimal ?? 0)
+                    }
+                }
+            } else if page.isEmpty { rows = filtered }
+            else {
+                var seen = Set(rows.map(\.sessionKey))
+                rows += filtered.filter { seen.insert($0.sessionKey).inserted }
+            }
             cursor = doc["nextCursor"].text
             total = Int(doc["total"].count ?? Int64(rows.count))
         } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
@@ -127,8 +151,13 @@ struct Projects: View {
                 Text(tr("All")).tag("")
                 ForEach(app.period["clients"].ranked,id:\.self) { Text(Tool.name($0)).tag($0) }
             }
-            if app.stats["projectsIncomplete"].yes || app.stats["periodProjectsOmitted"].yes { Text(tr("Partial data")) }
-            if projects.isEmpty { Text(tr("No data")) }
+            let omitted = app.stats["periodProjectsOmitted"]
+            if app.stats["projectsIncomplete"].yes || omitted.yes || (omitted[app.scope.rawValue].count ?? 0) > 0 {
+                Text(tr("Partial data"))
+            }
+            if projects.isEmpty && app.period != .null {
+                Text(tr(app.scope.range && app.period["projects"] == .null ? "Range details unavailable" : "No data"))
+            }
             ForEach(projects.keys.sorted { (projects[$0]?["tokens"].count ?? 0) > (projects[$1]?["tokens"].count ?? 0) },id:\.self) { key in
                 let p = projects[key] ?? .null
                 let name = p["label"].text.isEmpty ? key : p["label"].text

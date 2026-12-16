@@ -1,22 +1,47 @@
-# iOS client
+# Jiran for iPhone and iPad
 
-Jiran iOS is a native SwiftUI read and administration client for the Docker
-Compose Hub. It targets iOS 17 and iPadOS 17, uses the classic Fluent 2
-presentation, and shares the Hub wire contract with Android.
+The native SwiftUI client requires iOS or iPadOS 17 and a Jiran Hub. It uses
+the Classic theme in light or dark mode. It displays fleet usage, trends,
+sessions, projects and quotas. Management actions write to the connected Hub.
+Usage collection stays on the computers running the desktop app or agent.
 
-The app stores only a revocable Hub session token in Keychain. It does not run
-the collector or upload usage. REST summary data and a slim SSE stream keep the
-foreground view current. Device, history, session, range, account,
-subscription, and pricing documents are requested on demand. An app-group
-snapshot contains display-only values for the five WidgetKit cards. It never
-contains a Hub URL, session token, credential, or raw session identifier.
+## Install and connect
 
-`npm run prepare:ios` generates the version xcconfig, AppIcon, and client icon
-catalog from repository sources. `npm run verify:ios` checks the project shape
-and prevents credentials from entering the iOS source tree. Xcode and a macOS
-runner are required for the simulator build and IPA archive.
+1. Download `Jiran-iOS-<version>.ipa` from the selected GitHub Release. Pull
+   request builds appear in the `jiran-ios-unsigned` Actions artifact for seven days.
+2. Re-sign the app and its embedded WidgetKit extension with profiles authorized
+   for the target device. The unsigned IPA cannot be installed directly. For
+   widgets, both profiles need the same App Group. The group in both
+   `JiranAppGroup` Info.plist entries must match the signed entitlement.
+   If your team uses different identifiers, build with its `JIRAN_BUNDLE` and
+   `JIRAN_GROUP` values and sign both targets in Xcode.
+3. Enter the Hub HTTPS URL, including any proxy path prefix, and owner secret.
+   HTTP requires explicit opt-in and is limited to local addresses. Use it only
+   on a trusted network because it transmits credentials in clear text.
+4. Sign in once before adding widgets. The app writes a display snapshot to
+   the App Group and asks WidgetKit to refresh. iOS determines the actual
+   background schedule. An expired snapshot or a new fleet day prompts a refresh.
 
-The release workflow publishes `Jiran-iOS-<version>.ipa`. The first artifact is
-unsigned so it can be re-signed by the recipient's approved sideloading or
-enterprise process. A registered-device Ad Hoc profile can be added when the
-signing secrets and device set are available.
+Current Hubs exchange the owner secret for a revocable device token. Keychain
+stores the Hub URL and token on this device. For old Hubs without device
+sessions, the compatibility path keeps the owner secret in Keychain instead.
+Signing out clears the connection and widget data and requests revocation
+of the previous session. If the Hub was unreachable, revoke that session from
+the Hub dashboard. Widgets never receive the Hub URL, credentials or session archive.
+
+## Development and verification
+
+Run `npm run prepare:ios` to generate version settings, branding and the icon
+catalog. Run `npm run verify:ios` to check the project structure, then open
+`ios/Jiran.xcodeproj` and use the shared Jiran scheme. The CI job runs XCTest
+and a first-launch UI test on an iPhone simulator. For the integration test,
+start `node scripts/ios-test-hub.cjs ios/JiranTests/Loopback.json` before
+building the tests and stop it and remove the temporary JSON afterwards.
+It binds only to loopback and uses an in-memory repository. The test target
+receives the temporary configuration. The app and extension do not.
+
+The CI archive check builds for generic iOS, verifies the app and extension
+executables and the injected version, and checks ZIP integrity. Check a
+re-signed installation on hardware before distributing to users. Verify
+Keychain persistence through relaunch, widget sharing and deep links,
+background refresh, local network permission and provider authorization.

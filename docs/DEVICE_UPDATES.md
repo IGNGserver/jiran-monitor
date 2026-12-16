@@ -1,6 +1,6 @@
 # Device updates
 
-Desktop and Android read the repository-owned static index at
+Desktop, Android and iOS read the repository-owned static index at
 `https://raw.githubusercontent.com/IGNGserver/jiran-monitor/updates/updates.json`.
 The index is published from complete GitHub Releases by the release workflow. A
 release is installable only after its platform package and required metadata are

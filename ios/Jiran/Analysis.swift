@@ -99,7 +99,8 @@ extension Value {
         let other = ["modelOutputs","modelCacheReads","modelCacheWrites"].map { self[$0][model] }
         let counts = other.compactMap(\.decimal)
         let n = (self["models"][model].decimal ?? -1)-counts.reduce(0,+)
-        return [counts.count == 3 && n >= 0 ? .number(n) : .null] + other
+        let complete = (self["modelUnclassifiedTokens"][model].count ?? 0) == 0
+        return [complete && counts.count == 3 && n >= 0 ? .number(n) : .null] + other
     }
 }
 struct Ranking: View {
@@ -112,8 +113,10 @@ struct Ranking: View {
     @State var tool = ""
     var body: some View {
         let p = app.period
-        let values = p[models ? "models" : "clients"]
-        let costs = p[models ? "modelCosts" : "clientCosts"]
+        let scoped = models && !tool.isEmpty && p["clients"][tool] != .null
+        let values = scoped ? p["clientModels"][tool] : p[models ? "models" : "clients"]
+        let costs = scoped ? p["clientModelCosts"][tool] : p[models ? "modelCosts" : "clientCosts"]
+        let denominator = scoped ? p["clients"][tool] : p["totalTokens"]
         let names = sorted(values,costs,p)
         let shown = Array(names.prefix(limit ?? names.count))
         if p != .null {
@@ -121,12 +124,16 @@ struct Ranking: View {
                 if limit == nil {
                     HStack {
                         Picker(tr("Sort"),selection:$sort) {
-                            ForEach(models ? ["Tokens","Cost","Input","Output","Name"] : ["Tokens","Cost","Name"],id:\.self) { Text(tr($0)).tag($0) }
+                            ForEach(models && !scoped ? ["Tokens","Cost","Input","Output","Name"] : ["Tokens","Cost","Name"],id:\.self) { Text(tr($0)).tag($0) }
                         }
                         if models {
                             Picker(tr("Tools"),selection:$tool) {
                                 Text(tr("All")).tag("")
                                 ForEach(p["clients"].ranked,id:\.self) { Text(Tool.name($0)).tag($0) }
+                            }.onChange(of:tool) {
+                                if sort == "Input" || sort == "Output" { sort = "Tokens" }
+                            }.onChange(of:p["clients"].ranked) { _,available in
+                                if !available.contains(tool) { tool = "" }
                             }
                         }
                     }
@@ -152,7 +159,7 @@ struct Ranking: View {
                                         Spacer()
                                         Text(money(costs[id]))
                                     }.font(.caption).foregroundStyle(.secondary)
-                                    if let total = p["totalTokens"].double,total > 0,let part = values[id].double {
+                                    if let total = denominator.double,total > 0,let part = values[id].double {
                                         ProgressView(value:min(1,max(0,part/total))) {
                                             Text((part/total).formatted(.percent.precision(.fractionLength(1)))).font(.caption2)
                                         }
@@ -168,8 +175,7 @@ struct Ranking: View {
     }
     func sorted(_ values: Value,_ costs: Value,_ p: Value) -> [String] {
         let names = values.ranked.filter { name in
-            (search.isEmpty || name.localizedCaseInsensitiveContains(search) || (!models && Tool.name(name).localizedCaseInsensitiveContains(search))) &&
-            (!models || tool.isEmpty || p["clientModels"][tool][name] != .null)
+            search.isEmpty || name.localizedCaseInsensitiveContains(search) || (!models && Tool.name(name).localizedCaseInsensitiveContains(search))
         }
         if sort == "Name" { return names.sorted() }
         if sort == "Tokens" { return names }

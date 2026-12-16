@@ -81,3 +81,32 @@ extension UsageTests {
         XCTAssertNil(Updater.versionKey("../../bad"))
     }
 }
+
+extension UsageTests {
+    func testConnectionAndPrefix() throws {
+        XCTAssertThrowsError(try Connection("http://example.org",token:"",http:true))
+        XCTAssertThrowsError(try Connection("http://192.168.1.5",token:"",http:false))
+        XCTAssertThrowsError(try Connection("https://user@example.org",token:"",http:false))
+        XCTAssertThrowsError(try Hub.segment(".."))
+        let hub = try Hub(connection:Connection("https://example.org/a%2Fb",token:"",http:false))
+        let request = try hub.request("pricing/"+Hub.segment("model/name"))
+        XCTAssertEqual(request.url?.absoluteString,"https://example.org/a%2Fb/api/pricing/model%2Fname")
+    }
+
+    func testFleetYesterdayHasCalendarDayBoundsAcrossDST() throws {
+        let clock = FleetClock("America/New_York")
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from:"2026-03-09T12:00:00Z"))
+        let bounds = clock.bounds(.yesterday,now:now,start:now,end:now)
+        XCTAssertEqual(bounds["from"],"2026-03-08T05:00:00Z")
+        XCTAssertEqual(bounds["to"],"2026-03-09T04:00:00Z")
+    }
+
+    func testModelWithUnclassifiedTokensHasNoInferredInput() {
+        let period = Value.map([
+            "models":.map(["x":.number(7)]),"modelOutputs":.map(["x":.number(2)]),
+            "modelCacheReads":.map(["x":.number(0)]),"modelCacheWrites":.map(["x":.number(0)]),
+            "modelUnclassifiedTokens":.map(["x":.number(5)])
+        ])
+        XCTAssertEqual(period.mix("x").first,Value.null)
+    }
+}

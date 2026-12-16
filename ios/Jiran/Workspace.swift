@@ -81,7 +81,11 @@ final class Workspace {
         publish()
     }
     func publish(force: Bool = false) {
-        guard stats.validStats, force || Date.now.timeIntervalSince(lastWidget) > 30 else { return }
+        guard stats.validStats else {
+            if force { Snapshot.clear(); WidgetCenter.shared.reloadAllTimelines() }
+            return
+        }
+        guard force || Date.now.timeIntervalSince(lastWidget) > 30 else { return }
         let prefs = UserDefaults.standard
         let snapshot = Snapshot(stats,money:money(prefs.string(forKey:"currency") ?? "USD"),
             hide:prefs.bool(forKey:"hideCost"),minutes:prefs.object(forKey:"minutes") as? Int ?? 30,
@@ -138,7 +142,7 @@ final class Workspace {
             guard id == generation else { return }
             if live { delay = 1 }
             live = false
-            try? await Task.sleep(for:.seconds(max(cooldown,delay)))
+            try? await Task.sleep(for:.seconds(min(86400,max(cooldown,delay))))
             delay = min(delay*2,60)
         }
     }

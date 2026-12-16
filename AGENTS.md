@@ -201,6 +201,12 @@ Two caveats on top of the table:
 
 The Docker Compose Hub stores normalized device records (`normalizeDeviceRecord` in `usage.js`) and aggregates on read (`aggregateDevices`). The wire shape between device and Hub is whatever `collectUsageOnce()` returns — that function is the source of truth, and `docs/API.md` documents the full contract. The core is `{deviceId, hostname, platform, updatedAt, agentVersion, today, month, allTime}` (each period has `{totalTokens, costUsd, clients, clientCosts, models, modelCosts}`), plus attribution fields (`trackedClients`, `clientStatus`, `wslStatus`, `periodWindows`, `projectsEnabled`) and optional `osName` / `osVersion` / `agentRuntime` / `history` / `limits`.
 
+### iOS client
+
+The [iOS and iPadOS client](docs/ios-client.md) uses SwiftUI with Classic styling on iOS 17+. Keep Hub calls, Keychain sessions and polling in the app target. `JiranShared` contains the wire types, calendar, formatting, localized resources and display-only App Group snapshot. The five WidgetKit configurations read that snapshot without opening a network connection. Use the same Monday-based range and staged read contract as Android.
+
+Run `npm run prepare:ios` before opening the Xcode project and `npm run verify:ios` for the structural checks. The `ios` CI job runs the simulator suite against a temporary in-memory Hub, then checks the unsigned archive including its embedded extension. CI and tagged releases use `scripts/build-ios.sh` and the root `VERSION` to produce `Jiran-iOS-<version>.ipa`. Only the tagged release workflow publishes it to Releases.
+
 ### Android widgets
 
 The five Android home-screen widgets (今日 / 额度 / 趋势 / 仪表盘 / 热门模型) are a separate read surface, not a second app: they render **only** from an app-private `WidgetSnapshot` written by the refresh worker or the foreground `HubViewModel`, never from a ViewModel or the SSE stream. `/api/stats/summary` (falling back to `/api/stats` on an old Hub) is the single fetch; it already carries `periods`, `limits` and `historyPreview`. WorkManager owns the cadence (`updatePeriodMillis` is 0 in all five provider XMLs), and a card whose snapshot is old or from a previous local day says so instead of pretending to be live. The surface is RemoteViews plus Canvas bitmaps so the Fluent palette in `Color.kt` remains the only measured colour source. The full contract, including the 00:05 rollover and the non-exported action receiver, is in `docs/design/android-widgets.md`.
@@ -229,7 +235,7 @@ This repository has two maintainers (`Collaboration: collaborative`): `@IGNGserv
 
 - `.github/CODEOWNERS` requests both maintainers on every PR. Either maintainer may self-merge their own PR once CI is green and the description records the validation that actually ran; changes to release plumbing (`VERSION`, `package.json`, `.github/workflows/`, signing/build configs), the sync/wire contract or credentials should get the other maintainer's review first.
 - Release authority is shared. Either maintainer may cut a release by the policy above: `VERSION`/`package.json`/lock in sync, one note file per version under `.github/release-notes/`, a `v<version>` tag, and a prerelease unless a formal release is explicitly requested. Fetch and compare the latest tag first so two maintainers cannot publish the same version; publishing never happens automatically on merge.
-- `verify` is the verification of record for pull requests and covers the Android and Compose jobs too. The full platform build matrix runs in Actions; never build release artifacts on a developer machine or the NAS volume.
+- `verify` is the verification of record for pull requests and covers the Android, iOS and Compose jobs too. The full platform build matrix runs in Actions; never build release artifacts on a developer machine or the NAS volume.
 - Adding collaborators or changing repository security settings requires the owner's explicit approval. Keep this section and `.github/CODEOWNERS` in sync when the maintainer list changes.
 
 ## Conventions

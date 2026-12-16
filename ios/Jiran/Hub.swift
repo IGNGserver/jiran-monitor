@@ -32,7 +32,7 @@ struct Connection: Codable, Sendable {
                   (ip[0] == 172 && (16...31).contains(ip[1])) || (ip[0] == 100 && (64...127).contains(ip[1]))))
             guard parts.scheme == "http", http, local else { throw Failure.insecure }
         }
-        if !parts.path.hasSuffix("/") { parts.path += "/" }
+        if !parts.percentEncodedPath.hasSuffix("/") { parts.percentEncodedPath += "/" }
         guard let url = parts.url else { throw Failure.invalid }
         base = url
         self.token = token
@@ -123,9 +123,13 @@ struct Hub: Sendable {
         let anonymous = try Hub(connection:Connection(address,token:"",http:http))
         let health = try await anonymous.call("health")
         guard health["ok"].yes else { throw Failure.invalid }
+        if health["secretRequired"] == .flag(false) && !health["sessionAuth"].yes {
+            _ = try await anonymous.summary()
+            return anonymous
+        }
         do {
             let response = try await anonymous.call("auth/login","POST",.map(["secret":.string(secret),
-                "platform":.string("ios"),"mode":.string("token"),"deviceName":.string("Jiran iOS"),"remember":.flag(true)]))
+                "platform":.string("ios"),"mode":.string("token"),"deviceName":.string(tr("brand.name")+" iOS"),"remember":.flag(true)]))
             let token = response["token"].text
             guard !token.isEmpty else { throw Failure.invalid }
             return try Hub(connection:Connection(address,token:token,http:http))
@@ -153,7 +157,7 @@ struct Hub: Sendable {
         for try await line in bytes.lines where line.hasPrefix("data:") {
             try Task.checkCancellation()
             let frame = try JSONDecoder().decode(Value.self,from:Data(line.dropFirst(5).utf8))
-            let stats = frame["stats"]
+            let stats = frame["stats"] == .null ? frame : frame["stats"]
             if stats.validStats { await receive(stats) }
         }
     }

@@ -131,27 +131,41 @@ struct WidgetCard: View {
             .chartXAxis(.hidden)
             .chartYAxis(.hidden)
             .accessibilityLabel(tr("Last seven days"))
-            Text(tr("Last seven days")+" · "+snapshot.trend.compactMap { $0 }.reduce(Decimal.zero) { $0+Decimal($1) }.formatted())
+            let total = snapshot.trend.compactMap { $0 }.reduce(Decimal.zero) { $0+Decimal($1) }
+            Text(tr("Last seven days")+" · "+total.formatted())
                 .font(.caption2)
         }
     }
 }
 
-struct UsageWidget: Widget {
-    let kind: CardKind
-    var body: some WidgetConfiguration {
-        StaticConfiguration(kind:kind.rawValue,provider:Provider()) { entry in
-            WidgetCard(entry:entry,kind:kind)
-        }.configurationDisplayName(tr(kind.title)).supportedFamilies(kind.families)
-    }
+@MainActor private func configuration(_ kind: CardKind) -> some WidgetConfiguration {
+    StaticConfiguration(kind:kind.rawValue,provider:Provider()) { entry in
+        WidgetCard(entry:entry,kind:kind)
+    }.configurationDisplayName(tr(kind.title)).supportedFamilies(kind.families)
+}
+
+private struct TodayWidget: Widget {
+    var body: some WidgetConfiguration { configuration(.today) }
+}
+private struct QuotaWidget: Widget {
+    var body: some WidgetConfiguration { configuration(.quota) }
+}
+private struct TrendWidget: Widget {
+    var body: some WidgetConfiguration { configuration(.trend) }
+}
+private struct DashboardWidget: Widget {
+    var body: some WidgetConfiguration { configuration(.dashboard) }
+}
+private struct ModelsWidget: Widget {
+    var body: some WidgetConfiguration { configuration(.models) }
 }
 
 @main struct JiranWidgets: WidgetBundle {
     var body: some Widget {
-        UsageWidget(kind:.today)
-        UsageWidget(kind:.quota)
-        UsageWidget(kind:.trend)
-        UsageWidget(kind:.dashboard)
-        UsageWidget(kind:.models)
+        TodayWidget()
+        QuotaWidget()
+        TrendWidget()
+        DashboardWidget()
+        ModelsWidget()
     }
 }
