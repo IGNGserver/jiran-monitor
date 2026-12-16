@@ -36,6 +36,13 @@ module.exports = [
   },
 
   {
+    // Small build-time generators use native Node ESM so they can share the
+    // browser-facing icon catalog without a second loader.
+    files: ['scripts/**/*.mjs'],
+    languageOptions: { sourceType: 'module', globals: { ...globals.node } },
+  },
+
+  {
     // The shared UI package is browser ESM consumed by BOTH the Hub dashboard
     // and the Electron renderer, so it may not assume either host's globals:
     // every data access goes through src/shared-ui/transport/.

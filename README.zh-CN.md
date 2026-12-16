@@ -53,6 +53,7 @@ AI 编程环境通常只有两个数字说不清，计然都从数据所在的�
 | **Hub** — Docker Compose + MySQL | 接收上报、聚合、SSE 推送，并用同端口提供 Web 仪表板 / 可安装 PWA | — |
 | **Headless agent** — `src/agent` | 没有图形界面的采集端，用于服务器与 WSL 发行版 | 是 |
 | **Android 客户端** — Kotlin / Compose | 在手机上查看设备群组的用量与额度；不采集、不上报 | 是 |
+| **iOS / iPadOS 客户端** — SwiftUI | 查看用量、额度和趋势，管理 Hub 账号、订阅与定价，提供五种小组件 | 是 |
 
 桌面应用与 Hub 网页渲染的是**同一套**界面（`src/shared-ui/`），一次排布的页面在两处行为一致。
 两者唯一的差别是数据怎么到达视图，这一层收在 transport 模块里（Hub 用 `httpTransport`，Electron
@@ -102,6 +103,7 @@ AI 编程环境通常只有两个数字说不清，计然都从数据所在的�
 | Windows 10/11 | `Jiran-Setup-<version>.exe`（安装版）或 `Jiran-<version>.exe`（便携版），已[代码签名](docs/code-signing.md) |
 | Linux x64 | `Jiran-<version>.AppImage` 或 `Jiran-<version>.deb` |
 | Android | `Jiran-Android-<version>.apk`（Hub 的读端） |
+| iOS / iPadOS 17+ | [安装说明](docs/ios-client.md) · `Jiran-iOS-<version>.ipa`，安装前需重新签名 |
 | 无界面 / 服务器 | `Jiran-Headless-<version>.tar.gz`，需 Node.js 22.13+，装好依赖用 `npm ci --omit=dev` |
 
 Linux 上直接下载 Release 里的 `.deb` 安装：
@@ -113,7 +115,7 @@ sudo apt install ./Jiran-<version>.deb
 AppImage 是单文件替代方案。项目不再维护 APT 仓库：下载与升级都以 GitHub Releases 为准，
 升级就是安装新的 `.deb`，而不是 `apt upgrade`。
 
-桌面与 Android 设备直接读取仓库静态更新索引，不依赖 Hub 或 GitHub REST 列表接口；在平台支持自装的前提下，管理页的「行为」组提供「检查更新」、
+桌面、Android 与 iOS 设备直接读取仓库静态更新索引，不依赖 Hub 或 GitHub REST 列表接口；在平台支持自装的前提下，管理页的「行为」组提供「检查更新」、
 「下载并安装」与更新通道选择。更新通道由用户显式选择：**稳定版**只接收正式发布；**预发布版**会
 提前收到预发布构建（也接受更新的正式版）。切回稳定版不会降级，只会安装严格更高的正式版。请求缓存、服务器冷却与安装校验见 [Device updates](docs/DEVICE_UPDATES.md)。
 
@@ -147,6 +149,7 @@ LAN 模式。镜像是 `ghcr.io/igngserver/jiran-hub`，生产环境请用 `JIRA
   当 WSL 里的工具把用量存在 SQLite 时也用它——Windows 侧的扫描读不到那种库
   （见 [docs/wsl-sqlite-setup.zh-CN.md](docs/wsl-sqlite-setup.zh-CN.md)）。
 - **Android** → 填入 Hub 地址与同一个密钥。正式版只接受 HTTPS。
+- **iOS / iPadOS** → 使用 HTTPS 地址和所有者密钥连接。仅在可信本地网络中按需启用 HTTP。
 
 `JIRAN_SECRET` 是唯一的所有者密钥：读取、上报与管理（包括额度账号）都用它。设备标识的是**数据
 来源**，不是用户。浏览器与原生客户端会用它与 Hub 换取**可撤销的设备会话**：浏览器只保存 HttpOnly
@@ -166,7 +169,7 @@ AI 工具在本机写          tokscale              POST /api/ingest     MySQL
 transcript / 会话  ──▶  采集器  ──────────────────────────▶  归一化 + 聚合
 数据库 / 缓存           （src/shared）                             │
       ▲   监听文件变化                                              │ SSE /api/stats/stream
-      └── 每几秒一帧 ──────────────────────────────────────────────┴▶ 桌面 · 浏览器 · Android
+      └── 每几秒一帧 ──────────────────────────────────────────────┴▶ 桌面 · 浏览器 · Android · iOS
 ```
 
 - `src/shared/collector.js` 是唯一调用 `tokscale` 的地方；输出统一经过一个防御式解析器，因此上游

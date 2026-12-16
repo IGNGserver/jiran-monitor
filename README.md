@@ -59,6 +59,7 @@ already lives — your own disk:
 | **Hub** — Docker Compose + MySQL | ingest, aggregation, SSE, and the same dashboard as a web app / installable PWA | — |
 | **Headless agent** — `src/agent` | the collector with no GUI, for servers and WSL distros | yes |
 | **Android client** — Kotlin / Compose | reads the fleet and the quotas on a phone; it collects nothing and posts nothing | yes |
+| **iOS and iPadOS client** — SwiftUI | shows usage, quotas and trends, manages Hub accounts, subscriptions and pricing, and includes five widgets | yes |
 
 The desktop app and the Hub dashboard render the *same* interface from `src/shared-ui/`, so a
 screen you arranged once behaves the same in both. The only call each host makes differently —
@@ -119,6 +120,7 @@ Grab the current build from [GitHub Releases](https://github.com/IGNGserver/jira
 | Windows 10/11 | `Jiran-Setup-<version>.exe` (installer) or `Jiran-<version>.exe` (portable) — [code-signed](docs/code-signing.md) |
 | Linux x64 | `Jiran-<version>.AppImage` or `Jiran-<version>.deb` |
 | Android | `Jiran-Android-<version>.apk` — a Hub read client |
+| iOS and iPadOS 17+ | [Installation guide](docs/ios-client.md) · `Jiran-iOS-<version>.ipa` requires re-signing |
 | Headless / server | `Jiran-Headless-<version>.tar.gz` — Node.js 22.13+, then `npm ci --omit=dev` |
 
 On Linux, download the `.deb` from the release assets and install it directly:
@@ -130,7 +132,7 @@ sudo apt install ./Jiran-<version>.deb
 The AppImage is a single-file alternative. There is no APT repository: GitHub Releases is the
 download and upgrade source, so an upgrade is a new `.deb` install rather than an `apt upgrade`.
 
-Desktop and Android devices check a repository-owned static update index directly, without a Hub or GitHub REST release enumeration. Where the platform supports self-install, Management's
+Desktop, Android and iOS devices check a repository-owned static update index directly, without a Hub or GitHub REST release enumeration. Where the platform supports self-install, Management's
 **Behaviour** group offers **Check for updates**, **Download and install**, and an update channel.
 The channel is an explicit user choice: **Stable** receives formal releases only; **Prerelease**
 receives prerelease builds earlier and also accepts newer formal releases. Switching back to stable
@@ -169,6 +171,7 @@ Then, on each machine:
   SQLite, which the Windows-side scan cannot read
   ([docs/wsl-sqlite-setup.md](docs/wsl-sqlite-setup.md)).
 - **Android** → point the app at the Hub URL and the same key. Release builds require HTTPS.
+- **iOS and iPadOS** → enter the HTTPS Hub URL and owner key. Only enable HTTP on a trusted local network.
 
 `JIRAN_SECRET` is the one owner key: it covers reads, ingest and administration, including the
 quota accounts. Devices identify *data sources*, not users. Browsers and native clients exchange
@@ -190,7 +193,7 @@ AI tools write local        tokscale         POST /api/ingest      MySQL
 transcripts / session  ──▶  collector  ──────────────────────▶  normalize + aggregate
 databases / caches          (src/shared)                              │
       ▲   watch for changes                                           │ SSE /api/stats/stream
-      └── every few seconds ──────────────────────────────────────────┴▶ desktop · browser · Android
+      └── every few seconds ──────────────────────────────────────────┴▶ desktop · browser · Android · iOS
 ```
 
 - `src/shared/collector.js` is the only place that invokes `tokscale`; it funnels the output

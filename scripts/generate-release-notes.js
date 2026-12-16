@@ -29,7 +29,8 @@ const RELEASE_ARTIFACTS = Object.freeze([
   { label: 'Windows 便携版', file: 'Jiran-{version}.exe', note: '免安装' },
   { label: 'Linux x64 AppImage', file: 'Jiran-{version}.AppImage', note: '应用内自动更新用这个' },
   { label: 'Linux x64 Debian 包', file: 'Jiran-{version}.deb', note: '直接安装；不再提供 APT 仓库' },
-  { label: 'Android 手机端', file: 'Jiran-Android-{version}.apk', note: 'Hub 的读端，已用长期签名密钥签名' }
+  { label: 'Android 手机端', file: 'Jiran-Android-{version}.apk', note: 'Hub 的读端，已用长期签名密钥签名' },
+  { label: 'iOS 手机端', file: 'Jiran-iOS-{version}.ipa', note: 'GitHub Releases IPA；安装前需使用受信任的签名方式重签' }
 ]);
 
 function projectVersion(version) {

@@ -27,3 +27,13 @@ dist-headless/
 # Local-only secret material. Machine-local .git/info/exclude is not enough:
 # it is absent on a fresh clone or CI checkout.
 /.secrets/
+
+# Xcode user state and generated iOS resources
+xcuserdata/
+*.xcuserstate
+*.ipa
+*.mobileprovision
+ios/Jiran/Assets.xcassets/
+ios/Jiran/Branding.json
+ios/Version.xcconfig
+ios/JiranTests/Loopback.json

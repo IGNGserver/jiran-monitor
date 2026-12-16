@@ -675,8 +675,25 @@ jobs:
         if: always()
         run: docker compose -f docker-compose.yml -f docker-compose.build.yml down -v
 
+  ios:
+    needs: verify
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('v{0}', inputs.version) || github.ref }}
+      - name: Generate iOS resources
+        run: node scripts/prepare-ios.mjs
+      - name: Build unsigned iOS archive
+        run: bash scripts/build-ios.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: jiran-ios
+          path: dist-ios/*.ipa
+
   release:
-    needs: [build, android, headless, hub-image, compose-smoke]
+    needs: [build, android, ios, headless, hub-image, compose-smoke]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -699,6 +716,11 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: jiran-android
+          path: artifacts
+      - name: Download iOS artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: jiran-ios
           path: artifacts
       - name: Download headless agent artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -768,6 +790,7 @@ jobs:
             artifacts/*.AppImage
             artifacts/*.deb
             artifacts/Jiran-Android-*.apk
+            artifacts/Jiran-iOS-*.ipa
             artifacts/Jiran-Headless-*.tar.gz
             artifacts/latest.yml
             artifacts/latest-linux.yml

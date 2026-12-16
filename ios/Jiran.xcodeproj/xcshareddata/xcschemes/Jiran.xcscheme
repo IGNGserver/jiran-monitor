@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Scheme LastUpgradeVersion="2600" version="1.7">
+ <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES">
+  <BuildActionEntries>
+   <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="01AEA6A758D5B36BC29CB9FE" BuildableName="Jiran.app" BlueprintName="Jiran" ReferencedContainer="container:Jiran.xcodeproj"/></BuildActionEntry>
+  </BuildActionEntries>
+ </BuildAction>
+ <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES">
+  <Testables>
+   <TestableReference skipped="NO"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="1B020B8144C4F6F04D92DE19" BuildableName="JiranTests.xctest" BlueprintName="JiranTests" ReferencedContainer="container:Jiran.xcodeproj"/></TestableReference>
+   <TestableReference skipped="NO"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="DF29A6610979B91199A69FB5" BuildableName="JiranUITests.xctest" BlueprintName="JiranUITests" ReferencedContainer="container:Jiran.xcodeproj"/></TestableReference>
+  </Testables>
+ </TestAction>
+ <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" launchStyle="0">
+  <BuildableProductRunnable runnableDebuggingMode="0"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="01AEA6A758D5B36BC29CB9FE" BuildableName="Jiran.app" BlueprintName="Jiran" ReferencedContainer="container:Jiran.xcodeproj"/></BuildableProductRunnable>
+ </LaunchAction>
+ <ProfileAction buildConfiguration="Release" shouldUseLaunchSchemeArgsEnv="YES"><BuildableProductRunnable runnableDebuggingMode="0"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="01AEA6A758D5B36BC29CB9FE" BuildableName="Jiran.app" BlueprintName="Jiran" ReferencedContainer="container:Jiran.xcodeproj"/></BuildableProductRunnable></ProfileAction>
+ <AnalyzeAction buildConfiguration="Debug"/>
+ <ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES"/>
+</Scheme>

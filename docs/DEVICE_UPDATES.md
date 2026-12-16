@@ -1,6 +1,6 @@
 # Device updates
 
-Desktop and Android read the repository-owned static index at
+Desktop, Android and iOS read the repository-owned static index at
 `https://raw.githubusercontent.com/IGNGserver/jiran-monitor/updates/updates.json`.
 The index is published from complete GitHub Releases by the release workflow. A
 release is installable only after its platform package and required metadata are
@@ -58,3 +58,12 @@ eligibility, channel switching and historical revision comparisons. Android
 MockWebServer. Existing download integrity, package and platform tests remain in
 place. Real installer/signing handoff requires the corresponding signed release
 on a supported device; a unit test or successful compilation does not prove it.
+
+## iOS IPA
+
+The iOS client reads the same static feed and selects `Jiran-iOS-<version>.ipa`.
+It verifies the HTTPS download length and SHA-256 digest before saving the IPA in
+the share sheet. iOS does not permit an arbitrary downloaded IPA to install
+silently. The recipient must use an approved signing or sideloading process, and
+the release workflow therefore publishes an unsigned archive until an Ad Hoc or
+enterprise signing identity is configured.
