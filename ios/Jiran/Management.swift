@@ -134,7 +134,9 @@ struct Subscriptions: View {
             ForEach(rows,id:\.id) { s in
                 Card {
                     Text(s.first("planName","provider")).font(.headline)
-                    Text(s["provider"].text+" · "+s["currency"].text)
+                    let provider = s["provider"].text
+                    let currency = s["currency"].text
+                    Text(provider+" · "+currency)
                     LabeledContent(tr("Monthly"),value:s.monthly.formatted())
                     Text(s.first("startDate","nextRenewalOverride","endDate")).font(.caption)
                 }
