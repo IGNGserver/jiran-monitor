@@ -302,12 +302,11 @@ test('a data update does not replay the entrance or chart sweep', () => {
 });
 
 test('the Android syncing indicator cannot change the header height', () => {
-  // It is always composed (only alpha animates), so flipping `isRefreshing` between
-  // frames cannot re-measure the header and push the list the user is reading.
+  // The Material indicator is a Box overlay. Its translated position cannot move list items.
   const overview = fs.readFileSync(path.join(
     __dirname, '..', '..', 'android', 'app', 'src', 'main', 'java', 'com', 'igng', 'tokenmonitor', 'android', 'ui', 'overview', 'OverviewScreen.kt'
   ), 'utf8');
-  assert.match(overview, /targetValue = if \(state\.isRefreshing\) 1f else 0f/, 'visibility is animated, not toggled');
+  assert.match(overview, /PullToRefreshDefaults\.Indicator\(\s*state = refreshState,\s*isRefreshing = state\.isRefreshing,\s*modifier = Modifier\s*\.align\(Alignment\.TopCenter\)/);
   assert.doesNotMatch(overview, /if \(state\.isRefreshing\) \{\s*\n\s*Row\(/, 'the row is not conditionally composed');
 });
 

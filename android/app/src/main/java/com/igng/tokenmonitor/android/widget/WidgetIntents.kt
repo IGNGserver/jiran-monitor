@@ -20,7 +20,7 @@ object WidgetIntents {
   fun routeFor(kind: WidgetKind): String = when (kind) {
     WidgetKind.Today, WidgetKind.Dashboard -> "overview"
     WidgetKind.Quota -> "status"
-    WidgetKind.Trend -> "analytics"
+    WidgetKind.Trend -> "analytics/trends"
     WidgetKind.Models -> "analytics/models"
   }
 

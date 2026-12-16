@@ -15,11 +15,11 @@ Use official `@fluentui/web-components` 3.1.3 with Fluent 2 tokens. The existing
 | Components | Hand-built account menus and single-choice buttons without form semantics | Fluent Button, Tab/Tablist, Dropdown, RadioGroup, Badge, MessageBar and Spinner; links navigate; native HTML select remains for platform-native form behavior |
 | Interaction | Incomplete single-choice semantics, unclear motion labels, and a system reduced-motion preference that could not be overridden | RadioGroup for one-of-many filters; Dropdown for provider choice; explicit selected, disabled, busy, error and focus states; motion preference labels describe the actual behavior |
 | Motion | Isolated hover transitions and no coherent reduced-motion override | Fluent duration/easing tokens for page navigation, overlays, disclosures, and refresh feedback; stream snapshots do not replay entry; system reduction is honored unless the user explicitly allows motion |
-| Adaptation | Crowded mobile navigation, desktop override conflicts, and oversized Android shapes | Persistent desktop navigation and modal mobile navigation; 44px web touch targets, forced colors, system/light/dark, reduced motion, keyboard and screen reader support; Android keeps native Compose semantics with shared Fluent colors, shapes and type hierarchy |
+| Adaptation | Crowded mobile navigation and desktop override conflicts | Persistent desktop navigation and modal mobile navigation; 44px web touch targets, forced colors, system/light/dark, reduced motion, keyboard and screen reader support |
 
 ## Platform mapping
 
-Electron, Compose Hub and the PWA use the same shared renderer, Fluent Web Components and checked-in tokens. The native Android client keeps Compose Material 3 controls because they provide Android navigation, input, accessibility and touch conventions; its default blue palette, neutral surfaces, 4dp spacing aliases and shared shape/type scales follow Fluent tokens. Android's system theme seed continues to follow wallpaper colors when the user chooses System, as a platform-native adaptation.
+Electron, Compose Hub and the PWA use the same shared renderer, Fluent Web Components and checked-in tokens. The [Android client](android-material.md) follows its own platform design.
 
 ## Preserved contracts
 

@@ -16,8 +16,8 @@ import org.junit.Test
  * onto a Compose slide direction.
  */
 class NavMotionTest {
-  /** The bar's order is the input, exactly as `FluentDestinations.all` declares it. */
-  private val bar = listOf("overview", "analytics", "devices", "more")
+
+  private val bar = listOf("overview", "analytics", "status", "devices", "more")
 
   @Test
   fun onlyTwoPrimaryTabsMakeATabSwitch() {

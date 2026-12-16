@@ -1,6 +1,11 @@
 package com.igng.tokenmonitor.android.widget
 
+import androidx.compose.material3.MaterialTheme
+import com.igng.tokenmonitor.android.ui.theme.*
 import android.appwidget.AppWidgetManager
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.ui.res.stringResource
+import com.igng.tokenmonitor.android.R
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -30,22 +35,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.igng.tokenmonitor.android.data.local.ThemeMode
 import com.igng.tokenmonitor.android.data.local.UserPreferencesStore
 import com.igng.tokenmonitor.android.ui.components.AppCard
-import com.igng.tokenmonitor.android.ui.components.FluentButton
-import com.igng.tokenmonitor.android.ui.components.FluentCardList
-import com.igng.tokenmonitor.android.ui.components.FluentChoiceRow
-import com.igng.tokenmonitor.android.ui.components.FluentSection
-import com.igng.tokenmonitor.android.ui.components.FluentToggle
-import com.igng.tokenmonitor.android.ui.components.FluentTopBar
+import com.igng.tokenmonitor.android.ui.components.ActionButton
+import com.igng.tokenmonitor.android.ui.components.RowGroup
+import com.igng.tokenmonitor.android.ui.components.ChoiceRow
+import com.igng.tokenmonitor.android.ui.components.SettingsGroup
+import com.igng.tokenmonitor.android.ui.components.SwitchRow
+import com.igng.tokenmonitor.android.ui.components.DetailBar
 import com.igng.tokenmonitor.android.ui.components.providerDisplayName
-import com.igng.tokenmonitor.android.ui.theme.FluentSpacingDefaults
-import com.igng.tokenmonitor.android.ui.theme.FluentTypeRamp
-import com.igng.tokenmonitor.android.ui.theme.LocalFluentColors
-import com.igng.tokenmonitor.android.ui.theme.TokenMonitorTheme
+import com.igng.tokenmonitor.android.ui.theme.Space
+import com.igng.tokenmonitor.android.ui.theme.JiranTheme
 import dagger.hilt.android.AndroidEntryPoint
 import java.time.ZoneId
 import javax.inject.Inject
@@ -74,6 +76,7 @@ class WidgetConfigActivity : ComponentActivity() {
       WidgetRegistry.kindForWidget(this, widgetId)
     }
     if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID || kind == null) {
+      android.widget.Toast.makeText(this, R.string.widget_config_missing_id, android.widget.Toast.LENGTH_SHORT).show()
       setResult(RESULT_CANCELED)
       finish()
       return
@@ -98,7 +101,7 @@ class WidgetConfigActivity : ComponentActivity() {
           else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         )
       }
-      TokenMonitorTheme(themeSeed = prefs.themeSeed, themeMode = prefs.themeMode) {
+      JiranTheme(themeSeed = prefs.themeSeed, themeMode = prefs.themeMode, motion = prefs.reduceMotionMode) {
         WidgetConfigContent(
           kind = kind,
           prefs = prefs,
@@ -143,16 +146,14 @@ private fun WidgetConfigContent(
   onCancel: () -> Unit,
   onDone: () -> Unit
 ) {
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   var metric by remember { mutableStateOf(initialMetric) }
   var accounts by remember { mutableStateOf(initialAccounts) }
   val scroll = rememberScrollState()
 
-  // The platform window is light or dark by *system* mode; the in-app appearance
-  // can be pinned the other way, so this page paints its own Fluent surface.
-  Column(Modifier.fillMaxSize().background(colors.neutralBackground1)) {
-    FluentTopBar(
-      title = "配置小组件",
+  Column(Modifier.fillMaxSize().background(colors.surface).safeDrawingPadding()) {
+    DetailBar(
+      title = stringResource(R.string.widget_config_title),
       subtitle = when (kind) {
         WidgetKind.Today -> "今日"
         WidgetKind.Quota -> "额度"
@@ -168,39 +169,39 @@ private fun WidgetConfigContent(
         .verticalScroll(scroll)
         .navigationBarsPadding()
         .padding(
-          start = FluentSpacingDefaults.l,
-          end = FluentSpacingDefaults.l,
-          top = FluentSpacingDefaults.s,
-          bottom = FluentSpacingDefaults.xxxl
+          start = Space.l,
+          end = Space.l,
+          top = Space.s,
+          bottom = Space.xxxl
         ),
-      verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.m)
+      verticalArrangement = Arrangement.spacedBy(Space.m)
     ) {
       if (kind == WidgetKind.Trend || kind == WidgetKind.Dashboard) {
-        FluentSection(
-          title = "默认指标",
+        SettingsGroup(
+          title = stringResource(R.string.widget_config_trend_metric),
           subtitle = if (kind == WidgetKind.Trend) {
             "点按组件上的两个标签也可以随时切换"
           } else {
             "仪表盘的趋势图使用这个指标"
           }
         ) {
-          FluentCardList {
-            FluentChoiceRow(
+          RowGroup {
+            ChoiceRow(
               selected = metric == WidgetTrendMetric.Tokens,
               onSelect = {
                 metric = WidgetTrendMetric.Tokens
                 onSaveMetric(metric)
               },
-              label = "Token",
+              label = stringResource(R.string.widget_config_trend_tokens),
               role = androidx.compose.ui.semantics.Role.RadioButton
             )
-            FluentChoiceRow(
+            ChoiceRow(
               selected = metric == WidgetTrendMetric.Cost,
               onSelect = {
                 metric = WidgetTrendMetric.Cost
                 onSaveMetric(metric)
               },
-              label = "费用",
+              label = stringResource(R.string.widget_config_trend_cost),
               role = androidx.compose.ui.semantics.Role.RadioButton
             )
           }
@@ -208,24 +209,24 @@ private fun WidgetConfigContent(
       }
 
       if (kind == WidgetKind.Quota || kind == WidgetKind.Dashboard) {
-        FluentSection(
-          title = "展示账号",
-          subtitle = "按紧迫度排序，最多展示 4 个"
+        SettingsGroup(
+          title = stringResource(R.string.widget_config_accounts),
+          subtitle = stringResource(R.string.widget_config_accounts_hint)
         ) {
           val available = snapshot?.accounts.orEmpty()
           if (available.isEmpty()) {
             AppCard {
               Text(
-                "还没有额度快照，先打开计然刷新一次再配置。",
-                style = FluentTypeRamp.body2,
-                color = colors.neutralForeground2
+                stringResource(R.string.widget_config_unavailable),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant
               )
             }
           } else {
-            FluentCardList {
+            RowGroup {
               available.forEach { account ->
                 val row = WidgetCopy.row(account, System.currentTimeMillis(), ZoneId.systemDefault())
-                FluentChoiceRow(
+                ChoiceRow(
                   selected = account.id in accounts,
                   onSelect = {
                     accounts = if (account.id in accounts) {
@@ -247,16 +248,12 @@ private fun WidgetConfigContent(
                 )
               }
             }
-            Text(
-              "不选择任何账号时自动展示最紧急的几个。",
-              style = FluentTypeRamp.caption2,
-              color = colors.neutralForeground3
-            )
+
           }
         }
       }
 
-      FluentSection(
+      SettingsGroup(
         title = "隐私",
         subtitle = "对所有计然小组件生效"
       ) {
@@ -267,21 +264,21 @@ private fun WidgetConfigContent(
           ) {
             Column(Modifier.weight(1f)) {
               Text(
-                "隐藏费用",
-                style = FluentTypeRamp.body1,
+                stringResource(R.string.widget_config_hide_cost),
+                style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.SemiBold,
-                color = colors.neutralForeground1
+                color = colors.onSurface
               )
               Text(
-                "只显示 token，金额显示为 ••••。",
-                style = FluentTypeRamp.caption2,
-                color = colors.neutralForeground3
+                stringResource(R.string.widget_config_hide_cost_hint),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant
               )
             }
-            FluentToggle(
+            SwitchRow(
               checked = prefs.widgetHideCost,
               onCheckedChange = onHideCost,
-              label = "隐藏费用"
+              label = stringResource(R.string.widget_config_hide_cost)
             )
           }
         }
@@ -289,12 +286,12 @@ private fun WidgetConfigContent(
 
       Text(
         "桌面上的卡片可以拖动改变尺寸；尺寸变化后内容会自动调整。",
-        style = FluentTypeRamp.caption2,
-        color = colors.neutralForeground3
+        style = MaterialTheme.typography.labelSmall,
+        color = colors.onSurfaceVariant
       )
-      Spacer(Modifier.height(FluentSpacingDefaults.s))
-      FluentButton(
-        label = "完成",
+      Spacer(Modifier.height(Space.s))
+      ActionButton(
+        label = stringResource(R.string.widget_config_done),
         filledWidth = true,
         onClick = onDone
       )

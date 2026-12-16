@@ -18,13 +18,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.util.Locale
 
-/**
- * The pure logic the Fluent 2 client migration added.
- *
- * JVM-only on purpose: the Android test runner in this module cannot load the Compose
- * runtime (see the note in `DisplayFx.kt`), so every helper exercised here is kept free
- * of Compose types, and the ones that render are asserted by the Node guards instead.
- */
+
 class ScopeAndProvenanceTest {
   private val monday = LocalDate.of(2026, 9, 21) // a Monday
   private val wednesday = LocalDate.of(2026, 9, 23)

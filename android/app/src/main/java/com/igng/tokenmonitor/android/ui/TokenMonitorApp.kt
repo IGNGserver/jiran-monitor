@@ -2,21 +2,16 @@
 
 package com.igng.tokenmonitor.android.ui
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.animation.*
+import com.igng.tokenmonitor.android.ui.theme.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.ui.draw.shadow
-import com.igng.tokenmonitor.android.ui.theme.FluentElevationDefaults
-import com.igng.tokenmonitor.android.ui.theme.FluentShapeDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -26,14 +21,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import com.igng.tokenmonitor.android.ui.theme.LocalFluentAdaptation
-import com.igng.tokenmonitor.android.ui.theme.FluentSpacingDefaults
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -52,14 +42,8 @@ import com.igng.tokenmonitor.android.ui.analytics.ModelCompareScreen
 import com.igng.tokenmonitor.android.ui.analytics.ModelDetailScreen
 import com.igng.tokenmonitor.android.ui.components.LocalDisplayFx
 import com.igng.tokenmonitor.android.ui.components.DisplayFx
-import com.igng.tokenmonitor.android.ui.components.FluentDestination
-import com.igng.tokenmonitor.android.ui.components.FluentDestinations
-import com.igng.tokenmonitor.android.ui.components.FluentNavBar
-import com.igng.tokenmonitor.android.ui.components.FluentNavRail
 import com.igng.tokenmonitor.android.ui.devices.DeviceDetailScreen
 import com.igng.tokenmonitor.android.ui.devices.DevicesScreen
-import com.igng.tokenmonitor.android.ui.haptics.HapticEvent
-import com.igng.tokenmonitor.android.ui.haptics.rememberAppHaptics
 import com.igng.tokenmonitor.android.ui.more.AccountsScreen
 import com.igng.tokenmonitor.android.ui.more.SubscriptionsScreen
 import com.igng.tokenmonitor.android.ui.more.MoreHubScreen
@@ -80,39 +64,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import com.igng.tokenmonitor.android.ui.core.LateralArrival
 import com.igng.tokenmonitor.android.ui.core.NavMotion
-import com.igng.tokenmonitor.android.ui.theme.FluentMotion
-import com.igng.tokenmonitor.android.ui.theme.fluentMotionEnabled
-import com.igng.tokenmonitor.android.ui.theme.FluentTypeRamp
-import com.igng.tokenmonitor.android.ui.theme.LocalFluentColors
-import com.igng.tokenmonitor.android.ui.theme.fluentContentPopEnter
-import com.igng.tokenmonitor.android.ui.theme.fluentContentPopExit
-import com.igng.tokenmonitor.android.ui.theme.fluentContentPushEnter
-import com.igng.tokenmonitor.android.ui.theme.fluentContentPushExit
-import com.igng.tokenmonitor.android.ui.theme.fluentTabEnter
-import com.igng.tokenmonitor.android.ui.theme.fluentTabExit
-
-// ─── Adaptive layout policy ─────────────────────────────────────────────────
-//
-// Fluent 2 drives layout from window width, not device kind: a phone gets the
-// bottom global-navigation bar, a 2-column width (>= 600dp, i.e. foldables,
-// tablets and landscape phones) gets the leading rail so the content column can
-// use the full height.  We also cap the content measure width on very large
-// windows — a dashboard stretched to 1400dp reads as broken columns.
-
-private val RailThresholdDp = 600.dp
-private val ContentMaxWidthDp = 720.dp
-private val RailWidthDp = 84.dp
-
-/**
- * Compact = bottom bar, Medium+ = leading rail — the same rule the shared web UI
- * applies with its persistent-desktop / modal-mobile navigation, expressed in the
- * platform's own size classes.  Reads `FluentAdaptation` rather than
- * `LocalConfiguration` so this and every other adaptation decision see one window
- * measurement; `Configuration.screenWidthDp` is the display, which is wrong in
- * split-screen and on a half-folded device.
- */
-@Composable
-private fun useNavigationRail(): Boolean = !LocalFluentAdaptation.current.isCompact
+import com.igng.tokenmonitor.android.ui.theme.motionEnabled
 
 @Composable
 fun TokenMonitorApp(
@@ -178,9 +130,8 @@ fun TokenMonitorApp(
   val snackbarHost = remember { SnackbarHostState() }
   val navBackStack by navController.currentBackStackEntryAsState()
   val destinationRoute = navBackStack?.destination?.route
-  val currentRoute = if (destinationRoute == "analytics/models") "analytics" else destinationRoute
-  val showGlobalNav = currentRoute in FluentDestinations.routes
-  val colors = LocalFluentColors.current
+  val currentRoute = destinationRoute
+  val colors = MaterialTheme.colorScheme
 
   // A live stream retries on its own every few seconds, so the same transient
   // failure is re-reported on every frame while a screen the user is reading sits
@@ -199,23 +150,6 @@ fun TokenMonitorApp(
     connectionState.message?.let { snackbarHost.showSnackbar(it) }
   }
 
-  // An incomplete connection cannot render any data page, so route to settings
-  // rather than showing an empty dashboard.
-  LaunchedEffect(
-    connectionState.loading,
-    connectionState.hubUrl,
-    connectionState.secret,
-    connectionState.sessionToken,
-    currentRoute
-  ) {
-    if (connectionState.loading) return@LaunchedEffect
-    val incomplete = connectionState.hubUrl.isBlank()
-      || (connectionState.secret.isBlank() && connectionState.sessionToken.isBlank())
-    if (incomplete && currentRoute != null && currentRoute != "settings") {
-      navController.navigate("settings") { launchSingleTop = true }
-    }
-  }
-
   val navigateHome: () -> Unit = {
     navController.navigate("overview") {
       popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -224,7 +158,7 @@ fun TokenMonitorApp(
     }
   }
 
-  val selectDestination: (FluentDestination) -> Unit = { destination ->
+  val selectDestination: (Destination) -> Unit = { destination ->
     navController.navigate(destination.route) {
       popUpTo(navController.graph.findStartDestination().id) { saveState = true }
       launchSingleTop = true
@@ -232,132 +166,34 @@ fun TokenMonitorApp(
     }
   }
 
-  // Scaffold owns the snackbar layer and its insets; the global nav lives in its
-  // bottomBar slot on compact windows and as a leading rail on medium+. Keeping
-  // the bar in the slot (rather than a hand-stacked Column) is what stops the
-  // snackbar from landing on top of it.
-  // One measurement, one truth: the content area is measured here and handed down as
-  // the width class, so the rail decision, the reading-width cap and every adaptive
-  // component all agree — and all of them are correct in split-screen.
-  BoxWithConstraints(Modifier.fillMaxSize()) {
-  val baseAdaptation = LocalFluentAdaptation.current
-  val adaptation = remember(maxWidth, baseAdaptation) { baseAdaptation.measuredAgainst(maxWidth) }
-  val rail = !adaptation.isCompact
-  CompositionLocalProvider(LocalFluentAdaptation provides adaptation) {
-  // One currency for the whole tree: the preference plus the Hub's live rate block.
   val displayFx = remember(prefs.currency, hubState.rates) {
     DisplayFx(currency = prefs.currency.code, rates = hubState.rates)
   }
   CompositionLocalProvider(LocalDisplayFx provides displayFx) {
-  Scaffold(
-    containerColor = colors.neutralBackground1,
-    contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
-    snackbarHost = { FluentSnackbar(snackbarHost) },
-    bottomBar = {
-      if (showGlobalNav && !rail) {
-        FluentNavBar(
-          destinations = FluentDestinations.all,
-          currentRoute = currentRoute,
-          onSelect = selectDestination
-        )
-      }
+    val screen: @Composable (@Composable () -> Unit) -> Unit = { body ->
+      Scaffold(
+        containerColor = colors.surface,
+        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
+        snackbarHost = { SnackbarHost(snackbarHost) }
+      ) { padding -> Box(Modifier.fillMaxSize().padding(padding)) { body() } }
     }
-  ) { barInsets ->
-    val hostModifier = Modifier.fillMaxSize().padding(bottom = barInsets.calculateBottomPadding())
-    if (rail) {
-      Row(Modifier.fillMaxSize()) {
-        if (showGlobalNav) {
-          FluentNavRail(
-            destinations = FluentDestinations.all,
-            currentRoute = currentRoute,
-            onSelect = selectDestination
-          )
-        }
-        // Centre the reading column on very wide windows instead of stretching it.
-        Box(
-          Modifier
-            .weight(1f)
-            .fillMaxSize(),
-          contentAlignment = Alignment.TopCenter
-        ) {
-          AppNavHost(
-            navController = navController,
-            hubState = hubState,
-            connectionState = connectionState,
-            hubViewModel = hubViewModel,
-            connectionViewModel = connectionViewModel,
-            updateViewModel = updateViewModel,
-            navigateHome = navigateHome,
-            selectDestination = selectDestination,
-            initialDestination = initialDestination,
-            onDestinationConsumed = onDestinationConsumed,
-            modifier = hostModifier.contentWidthCapped()
-          )
+    when {
+      connectionState.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        com.igng.tokenmonitor.android.ui.components.Busy()
+      }
+      !connectionState.configured -> screen {
+        WelcomeScreen(connectionState, connectionViewModel, hubViewModel::onConnectionChanged)
+      }
+      else -> AdaptiveNavigation(currentRoute, selectDestination) {
+        screen {
+          AppNavHost(navController, hubState, connectionState, hubViewModel, connectionViewModel,
+            updateViewModel, navigateHome, selectDestination, initialDestination, onDestinationConsumed,
+            Modifier.fillMaxSize())
         }
       }
-    } else {
-      Box(
-        hostModifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
-      ) {
-        AppNavHost(
-          navController = navController,
-          hubState = hubState,
-          connectionState = connectionState,
-          hubViewModel = hubViewModel,
-          connectionViewModel = connectionViewModel,
-          updateViewModel = updateViewModel,
-          navigateHome = navigateHome,
-          selectDestination = selectDestination,
-          initialDestination = initialDestination,
-          onDestinationConsumed = onDestinationConsumed,
-          modifier = Modifier.contentWidthCapped()
-        )
-      }
-    }
-  }
-  }
-  }
-  }
-}
-
-/** Fluent toast surface: inverse colours, 8px radius, no Material action tint. */
-@Composable
-private fun FluentSnackbar(state: SnackbarHostState) {
-  val colors = LocalFluentColors.current
-  SnackbarHost(state) { data ->
-    Row(
-      Modifier
-        .padding(FluentSpacingDefaults.l)
-        .shadow(FluentElevationDefaults.level8, FluentShapeDefaults.cardCorner, clip = false)
-        .clip(FluentShapeDefaults.cardCorner)
-        .background(colors.inverseBackground)
-        .padding(horizontal = FluentSpacingDefaults.l, vertical = FluentSpacingDefaults.m),
-      verticalAlignment = Alignment.CenterVertically
-    ) {
-      Text(
-        data.visuals.message,
-        style = FluentTypeRamp.body2,
-        color = colors.inverseForeground
-      )
     }
   }
 }
-
-/**
- * Cap the reading width on very large windows instead of stretching a single column
- * across the whole thing.
- *
- * This used to re-measure the window inside the modifier — a second source of truth
- * beside `FluentAdaptation`, one that disagreed with it in split-screen and did not
- * account for the rail's own 84 dp.  A max-width plus the parent's `TopCenter`
- * alignment gets the same result with nothing to keep in sync.
- */
-private val ModifierContentMaxWidth = ContentMaxWidthDp
-
-@Composable
-private fun Modifier.contentWidthCapped(): Modifier = this.widthIn(max = ModifierContentMaxWidth)
-
 
 @Composable
 private fun AppNavHost(
@@ -368,57 +204,44 @@ private fun AppNavHost(
   connectionViewModel: ConnectionViewModel,
   updateViewModel: UpdateViewModel,
   navigateHome: () -> Unit,
-  selectDestination: (FluentDestination) -> Unit,
+  selectDestination: (Destination) -> Unit,
   initialDestination: String?,
   onDestinationConsumed: () -> Unit,
   modifier: Modifier = Modifier
 ) {
   // Read the flag here: the transition lambdas below are not composable scope,
   // so a CompositionLocal cannot be read from inside them.
-  val motion = fluentMotionEnabled()
+  val motion = motionEnabled()
+  val scheme = MaterialTheme.motionScheme
+  val effect = scheme.fastEffectsSpec<Float>()
+  val move = scheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
   // The bar's order is the direction policy's input, so it is taken from the one
   // place that declares the bar rather than from a Set whose iteration order is
   // not part of its contract.
-  val tabRoutes = remember { FluentDestinations.all.map { it.route } }
+  val tabRoutes = remember { Destinations.all.map { it.route } }
   NavHost(
     navController = navController,
     startDestination = "overview",
     modifier = modifier,
-    // Tab switches slide laterally, in the bar's own order; drill-ins rise from the
-    // bottom; pops recede.  Splitting these three grammars is what makes the
-    // hierarchy legible — Fluent reserves vertical motion for "a new layer was
-    // pushed", and the pop is the platform's back gesture, whose spec lives in
-    // `Motion.kt` next to the reason it does not translate.
-    // Respect the platform animation-scale / reduce-motion setting: the content
-    // still swaps correctly, it simply does not travel.
     enterTransition = {
       val from = initialState.destination.route
       val to = targetState.destination.route
       if (!motion) EnterTransition.None
       else if (NavMotion.isTabSwitch(from, to, tabRoutes)) {
-        fluentTabEnter(NavMotion.tabArrival(from, to, tabRoutes).toSlideDirection())
+        slideIntoContainer(NavMotion.tabArrival(from, to, tabRoutes).toSlideDirection(), move, initialOffset = { it / 10 }) + fadeIn(effect)
       } else {
-        fluentContentPushEnter()
+        fadeIn(effect) + slideInVertically(move) { it / 14 }
       }
     },
-    exitTransition = {
-      val from = initialState.destination.route
-      val to = targetState.destination.route
-      if (!motion) ExitTransition.None
-      else if (NavMotion.isTabSwitch(from, to, tabRoutes)) {
-        fluentTabExit(NavMotion.tabArrival(from, to, tabRoutes).toSlideDirection())
-      } else {
-        fluentContentPushExit()
-      }
-    },
+    exitTransition = { if (motion) fadeOut(effect) else ExitTransition.None },
     popEnterTransition = {
       val from = initialState.destination.route
       val to = targetState.destination.route
       if (!motion) EnterTransition.None
       else if (NavMotion.isTabSwitch(from, to, tabRoutes)) {
-        fluentTabEnter(NavMotion.tabArrival(from, to, tabRoutes).toSlideDirection())
+        slideIntoContainer(NavMotion.tabArrival(from, to, tabRoutes).toSlideDirection(), move, initialOffset = { it / 10 }) + fadeIn(effect)
       } else {
-        fluentContentPopEnter()
+        fadeIn(effect)
       }
     },
     popExitTransition = {
@@ -426,188 +249,246 @@ private fun AppNavHost(
       val to = targetState.destination.route
       if (!motion) ExitTransition.None
       else if (NavMotion.isTabSwitch(from, to, tabRoutes)) {
-        fluentTabExit(NavMotion.tabArrival(from, to, tabRoutes).toSlideDirection())
+        fadeOut(effect)
       } else {
-        fluentContentPopExit()
+        fadeOut(effect)
       }
     }
   ) {
     composable("overview") {
-      OverviewScreen(
-        state = hubState,
-        onRefresh = hubViewModel::refreshAll,
-        onOpenAnalytics = { selectDestination(FluentDestinations.all[1]) },
-        onOpenDevices = { selectDestination(FluentDestinations.all[2]) },
-        onOpenSettings = { navController.navigate("settings") },
-        onSelectPeriod = hubViewModel::setAnalyticsPeriod,
-        onOpenLimits = { navController.navigate("status") },
-        onOpenClient = { id -> navController.navigate("client/${Uri.encode(id)}") },
-        onOpenModel = { id -> navController.navigate("model/${Uri.encode(id)}") },
-        hubViewModel = hubViewModel
-      )
+      Workspace("overview", hubState, navController, hubViewModel) {
+        OverviewScreen(
+          state = hubState,
+          onRefresh = hubViewModel::refreshAll,
+          onOpenAnalytics = { selectDestination(Destinations.all.first { it.route == "analytics" }) },
+          onOpenTrends = { navController.navigate("analytics/trends") },
+          onOpenDevices = { selectDestination(Destinations.all.first { it.route == "devices" }) },
+          onOpenSettings = { navController.navigate("settings") },
+          onSelectPeriod = hubViewModel::setAnalyticsPeriod,
+          onOpenLimits = { navController.navigate("status") },
+          onOpenClient = { id -> navController.navigate("client/${Uri.encode(id)}?fleet=true") },
+          onOpenModel = { id -> navController.navigate("model/${Uri.encode(id)}?fleet=true") },
+          hubViewModel = hubViewModel
+        )
+      }
     }
     composable("analytics") {
-      AnalyticsScreen(state = hubState, viewModel = hubViewModel, navController = navController)
+      Workspace("analytics", hubState, navController, hubViewModel) {
+        AnalyticsScreen(state = hubState, viewModel = hubViewModel, navController = navController)
+      }
+    }
+    composable("analytics/trends") {
+      Workspace("analytics/trends", hubState, navController, hubViewModel) {
+        AnalyticsScreen(state = hubState, viewModel = hubViewModel, navController = navController, initialTab = 2)
+      }
     }
     composable("analytics/models") {
-      AnalyticsScreen(state = hubState, viewModel = hubViewModel, navController = navController, initialTab = 1)
+      Workspace("analytics/models", hubState, navController, hubViewModel) {
+        AnalyticsScreen(state = hubState, viewModel = hubViewModel, navController = navController, initialTab = 1)
+      }
     }
     composable("models/compare") {
-      ModelCompareScreen(
-        state = hubState,
-        onBack = { navController.popBackStack() },
-        onRemoveModel = hubViewModel::toggleModelComparison,
-        onClearAll = hubViewModel::clearModelComparison,
-        onOpenModel = { id -> navController.navigate("model/${Uri.encode(id)}") },
-        onHome = navigateHome
-      )
+      Workspace("models/compare", hubState, navController, hubViewModel) {
+        ModelCompareScreen(
+          state = hubState,
+          onBack = { navController.popBackStack() },
+          onRemoveModel = hubViewModel::toggleModelComparison,
+          onClearAll = hubViewModel::clearModelComparison,
+          onOpenModel = { id -> navController.navigate("model/${Uri.encode(id)}") },
+          onHome = navigateHome
+        )
+      }
     }
     composable("devices") {
-      DevicesScreen(hubState.devices, navController, isLoading = hubState.isLoading)
+      Workspace("devices", hubState, navController, hubViewModel) {
+        DevicesScreen(hubState.devices, navController, isLoading = hubState.isLoading)
+      }
     }
     composable("more") {
-      MoreHubScreen(navController, hubState)
+      Workspace("more", hubState, navController, hubViewModel) {
+        MoreHubScreen(navController, hubState, hubViewModel)
+      }
     }
     composable("sessions") {
-      SessionsScreen(
-        state = hubState,
-        onOpen = { key -> navController.navigate("session/${Uri.encode(key)}") },
-        onBack = { navController.popBackStack() },
-        onHome = navigateHome,
-        onEnsureSessions = { hubViewModel.refreshSessions() },
-        onRetrySessions = { hubViewModel.refreshSessions() }
-      )
+      Workspace("sessions", hubState, navController, hubViewModel) {
+        SessionsScreen(
+          state = hubState,
+          onOpen = { key -> navController.navigate("session/${Uri.encode(key)}") },
+          onBack = { navController.popBackStack() },
+          onHome = navigateHome,
+          onEnsureSessions = { hubViewModel.refreshSessions() },
+          onRetrySessions = { hubViewModel.refreshSessions() }
+        )
+      }
     }
     composable("status") {
-      StatusScreen(
-        stats = hubState.stats,
-        onBack = { navController.popBackStack() },
-        onOpenDevice = { id -> navController.navigate("device/${Uri.encode(id)}") },
-        onHome = navigateHome
-      )
+      Workspace("status", hubState, navController, hubViewModel) {
+        StatusScreen(
+          stats = hubState.stats,
+          onManage = { navController.navigate("accounts") },
+          onOpenDevice = { id -> navController.navigate("device/${Uri.encode(id)}") },
+          onHome = navigateHome
+        )
+      }
     }
     composable("projects") {
-      ProjectsScreen(
-        state = hubState,
-        onBack = { navController.popBackStack() },
-        onEnsureDevice = hubViewModel::refreshDeviceDetail,
-        onEnsureRange = hubViewModel::retryScopeRange,
-        onHome = navigateHome
-      )
+      Workspace("projects", hubState, navController, hubViewModel) {
+        ProjectsScreen(
+          state = hubState,
+          onBack = { navController.popBackStack() },
+          onEnsureDevice = hubViewModel::refreshDeviceDetail,
+          onEnsureRange = hubViewModel::retryScopeRange,
+          onHome = navigateHome
+        )
+      }
     }
     composable("accounts") {
-      AccountsScreen(
-        state = hubState,
-        viewModel = hubViewModel,
-        onBack = { navController.popBackStack() },
-        onHome = navigateHome
-      )
+      Workspace("accounts", hubState, navController, hubViewModel) {
+        AccountsScreen(
+          state = hubState,
+          viewModel = hubViewModel,
+          onBack = { navController.popBackStack() },
+          onHome = navigateHome
+        )
+      }
     }
     composable("subscriptions") {
-      SubscriptionsScreen(
-        state = hubState,
-        viewModel = hubViewModel,
-        onBack = { navController.popBackStack() },
-        onHome = navigateHome
-      )
+      Workspace("subscriptions", hubState, navController, hubViewModel) {
+        SubscriptionsScreen(
+          state = hubState,
+          viewModel = hubViewModel,
+          onBack = { navController.popBackStack() },
+          onHome = navigateHome
+        )
+      }
     }
     composable("pricing") {
-      PricingScreen(
-        state = hubState,
-        viewModel = hubViewModel,
-        onBack = { navController.popBackStack() },
-        onHome = navigateHome
-      )
+      Workspace("pricing", hubState, navController, hubViewModel) {
+        PricingScreen(
+          state = hubState,
+          viewModel = hubViewModel,
+          onBack = { navController.popBackStack() },
+          onHome = navigateHome
+        )
+      }
     }
     composable("settings") {
-      SettingsScreen(
-        state = connectionState,
-        viewModel = connectionViewModel,
-        // Saving a connection must reset Hub-derived state: restartRealtime
-        // alone kept the previous Hub's stats/devices/history on screen.
-        restartRealtime = hubViewModel::onConnectionChanged,
-        hubRates = hubState.rates,
-        hubRatesDate = hubState.ratesDate,
-        updateViewModel = updateViewModel,
-        onHome = navigateHome,
-        onBack = {
-          if (!navController.popBackStack()) {
-            navController.navigate("overview") { launchSingleTop = true }
+      Workspace("settings", hubState, navController, hubViewModel) {
+        SettingsScreen(
+          state = connectionState,
+          viewModel = connectionViewModel,
+          // Saving a connection must reset Hub-derived state: restartRealtime
+          // alone kept the previous Hub's stats/devices/history on screen.
+          restartRealtime = hubViewModel::onConnectionChanged,
+          hubRates = hubState.rates,
+          hubRatesDate = hubState.ratesDate,
+          updateViewModel = updateViewModel,
+          onHome = navigateHome,
+          onBack = {
+            if (!navController.popBackStack()) {
+              navController.navigate("overview") { launchSingleTop = true }
+            }
           }
-        }
-      )
+        )
+      }
     }
     composable("widgets") {
-      WidgetsScreen(
-        onBack = {
-          if (!navController.popBackStack()) {
-            navController.navigate("overview") { launchSingleTop = true }
-          }
-        },
-        onHome = navigateHome
-      )
+      Workspace("widgets", hubState, navController, hubViewModel) {
+        WidgetsScreen(
+          onBack = {
+            if (!navController.popBackStack()) {
+              navController.navigate("overview") { launchSingleTop = true }
+            }
+          },
+          onHome = navigateHome
+        )
+      }
     }
     composable("session/{key}") { backStack ->
-      SessionDetailScreen(
-        state = hubState,
-        key = Uri.decode(backStack.arguments?.getString("key").orEmpty()),
-        onBack = { navController.popBackStack() },
-        onOpenModel = { id -> navController.navigate("model/${Uri.encode(id)}") },
-        onHome = navigateHome
-      )
+      Workspace("session/{key}", hubState, navController, hubViewModel) {
+        SessionDetailScreen(
+          state = hubState,
+          key = backStack.arguments?.getString("key").orEmpty(),
+          onBack = { navController.popBackStack() },
+          onOpenModel = { id -> navController.navigate("model/${Uri.encode(id)}") },
+          onHome = navigateHome
+        )
+      }
     }
     composable("device/{id}") { backStack ->
-      val id = Uri.decode(backStack.arguments?.getString("id").orEmpty())
-      DeviceDetailScreen(
-        device = hubState.devices.firstOrNull { it.deviceId == id },
-        onBack = { navController.popBackStack() },
-        onHome = navigateHome,
-        hubState = hubState,
-        canManage = hubState.authorization?.authenticated == true,
-        onRenameDevice = hubViewModel::renameDevice,
-        onDeleteDevice = hubViewModel::deleteDevice,
-        detail = hubState.deviceDetails[id],
-        detailLoading = hubState.deviceDetailLoading && hubState.deviceDetailStatusId == id,
-        detailError = hubState.deviceDetailError.takeIf { hubState.deviceDetailStatusId == id },
-        detailSupported = hubState.authorization?.capabilities?.deviceDetail == true,
-        onRetryDetail = { hubViewModel.refreshDeviceDetail(id) }
-      )
-      // Ask for the device's own history once, when the page opens.
-      LaunchedEffect(id) {
-        if (hubState.authorization?.authenticated == true) {
-          hubViewModel.refreshDeviceHistory(id)
+      Workspace("device/{id}", hubState, navController, hubViewModel) {
+        val id = backStack.arguments?.getString("id").orEmpty()
+        DeviceDetailScreen(
+          device = hubState.devices.firstOrNull { it.deviceId == id },
+          onBack = { navController.popBackStack() },
+          onHome = navigateHome,
+          hubState = hubState,
+          canManage = hubState.authorization?.authenticated == true,
+          onRenameDevice = hubViewModel::renameDevice,
+          onDeleteDevice = hubViewModel::deleteDevice,
+          detail = hubState.deviceDetails[id],
+          detailLoading = hubState.deviceDetailLoading && hubState.deviceDetailStatusId == id,
+          detailError = hubState.deviceDetailError.takeIf { hubState.deviceDetailStatusId == id },
+          detailSupported = hubState.authorization?.capabilities?.deviceDetail == true,
+          onRetryDetail = { hubViewModel.refreshDeviceDetail(id) }
+        )
+        // Ask for the device's own history once, when the page opens.
+        LaunchedEffect(id) {
+          if (hubState.authorization?.authenticated == true) {
+            hubViewModel.refreshDeviceHistory(id)
+          }
         }
-      }
-      // And its full periods (session archive + client×model grain), which the
-      // first-paint summary omits.
-      LaunchedEffect(id) {
-        if (hubState.authorization?.capabilities?.deviceDetail == true) {
-          hubViewModel.refreshDeviceDetail(id)
+        // And its full periods (session archive + client×model grain), which the
+        // first-paint summary omits.
+        LaunchedEffect(id) {
+          if (hubState.authorization?.capabilities?.deviceDetail == true) {
+            hubViewModel.refreshDeviceDetail(id)
+          }
         }
       }
     }
-    composable("client/{id}") { backStack ->
-      val id = Uri.decode(backStack.arguments?.getString("id").orEmpty())
-      ClientDetailScreen(
-        clientId = id,
-        state = hubState,
-        onBack = { navController.popBackStack() },
-        onOpenModel = { modelId -> navController.navigate("model/${Uri.encode(modelId)}") },
-        onHome = navigateHome
-      )
+    composable(
+      "client/{id}?fleet={fleet}",
+      arguments = listOf(androidx.navigation.navArgument("fleet") {
+        type = androidx.navigation.NavType.BoolType
+        defaultValue = false
+      })
+    ) { backStack ->
+      val fleet = backStack.arguments?.getBoolean("fleet") == true
+      val detailState = if (fleet) hubState.copy(deviceFilter = null) else hubState
+      Workspace("client/{id}", detailState, navController, hubViewModel) {
+        val id = backStack.arguments?.getString("id").orEmpty()
+        ClientDetailScreen(
+          clientId = id,
+          state = detailState,
+          onBack = { navController.popBackStack() },
+          onOpenModel = { modelId -> navController.navigate("model/${Uri.encode(modelId)}?fleet=$fleet") },
+          onHome = navigateHome
+        )
+      }
     }
-    composable("model/{id}") { backStack ->
-      val id = Uri.decode(backStack.arguments?.getString("id").orEmpty())
-      ModelDetailScreen(
-        modelId = id,
-        state = hubState,
-        onBack = { navController.popBackStack() },
-        onOpenSession = { key -> navController.navigate("session/${Uri.encode(key)}") },
-        onOpenClient = { clientId -> navController.navigate("client/${Uri.encode(clientId)}") },
-        onToggleComparison = hubViewModel::toggleModelComparison,
-        onOpenCompare = { navController.navigate("models/compare") },
-        onHome = navigateHome
-      )
+    composable(
+      "model/{id}?fleet={fleet}",
+      arguments = listOf(androidx.navigation.navArgument("fleet") {
+        type = androidx.navigation.NavType.BoolType
+        defaultValue = false
+      })
+    ) { backStack ->
+      val fleet = backStack.arguments?.getBoolean("fleet") == true
+      val detailState = if (fleet) hubState.copy(deviceFilter = null) else hubState
+      Workspace("model/{id}", detailState, navController, hubViewModel) {
+        val id = backStack.arguments?.getString("id").orEmpty()
+        ModelDetailScreen(
+          modelId = id,
+          state = detailState,
+          onBack = { navController.popBackStack() },
+          onOpenSession = { key -> navController.navigate("session/${Uri.encode(key)}") },
+          onOpenClient = { clientId -> navController.navigate("client/${Uri.encode(clientId)}?fleet=$fleet") },
+          onToggleComparison = hubViewModel::toggleModelComparison,
+          onOpenCompare = { navController.navigate("models/compare") },
+          onHome = navigateHome
+        )
+      }
     }
   }
 
@@ -626,6 +507,7 @@ private val WIDGET_DESTINATIONS = setOf(
   "overview",
   "analytics",
   "analytics/models",
+  "analytics/trends",
   "status",
   "settings",
   "widgets"

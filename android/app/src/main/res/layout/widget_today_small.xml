@@ -39,11 +39,11 @@
         android:ellipsize="end"
         android:fontFamily="sans-serif-medium"
         android:includeFontPadding="false"
-        android:letterSpacing="0.10"
+        android:letterSpacing="0.02"
         android:maxLines="1"
-        android:text="今日"
+        android:text="@string/widget_sample_today"
         android:textColor="@android:color/black"
-        android:textSize="8sp" />
+        android:textSize="11sp" />
 
       <ImageView
         android:id="@+id/widget_status_dot"
@@ -59,9 +59,9 @@
         android:fontFamily="sans-serif"
         android:includeFontPadding="false"
         android:maxLines="1"
-        android:text="2 分钟前"
+        android:text="@string/widget_sample_two_minutes_ago"
         android:textColor="@android:color/darker_gray"
-        android:textSize="7sp" />
+        android:textSize="11sp" />
     </LinearLayout>
 
     <LinearLayout
@@ -79,7 +79,7 @@
         android:fontFeatureSettings="tnum"
         android:includeFontPadding="false"
         android:maxLines="1"
-        android:text="1.28M"
+        android:text="@string/widget_sample_today_tokens"
         android:textColor="@android:color/black"
         android:textSize="23sp" />
 
@@ -91,9 +91,9 @@
         android:layout_marginBottom="2dp"
         android:fontFamily="sans-serif"
         android:includeFontPadding="false"
-        android:text="token"
+        android:text="@string/widget_sample_unit"
         android:textColor="@android:color/darker_gray"
-        android:textSize="8sp" />
+        android:textSize="11sp" />
     </LinearLayout>
 
     <TextView
@@ -105,9 +105,9 @@
       android:fontFeatureSettings="tnum"
       android:includeFontPadding="false"
       android:maxLines="1"
-      android:text="US$24.36"
+      android:text="@string/widget_sample_usd_total"
       android:textColor="@android:color/holo_blue_dark"
-      android:textSize="10sp" />
+      android:textSize="11sp" />
 
     <TextView
       android:id="@+id/today_delta"
@@ -118,9 +118,9 @@
       android:fontFeatureSettings="tnum"
       android:includeFontPadding="false"
       android:maxLines="1"
-      android:text="↑ 12.4% 较昨日"
+      android:text="@string/widget_sample_change"
       android:textColor="@android:color/darker_gray"
-      android:textSize="7sp" />
+      android:textSize="11sp" />
 
     <Space
       android:layout_width="match_parent"
@@ -131,7 +131,7 @@
       android:id="@+id/today_spark"
       android:layout_width="match_parent"
       android:layout_height="18dp"
-      android:contentDescription="最近七日用量"
+      android:contentDescription="@string/widget_sample_usage_week"
       android:scaleType="fitXY"
       android:src="@drawable/widget_preview_spark" />
 
@@ -146,7 +146,7 @@
       android:maxLines="1"
       android:text=""
       android:textColor="@android:color/darker_gray"
-      android:textSize="7sp"
+      android:textSize="11sp"
       android:visibility="gone" />
   </LinearLayout>
 </FrameLayout>

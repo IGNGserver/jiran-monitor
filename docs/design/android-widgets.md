@@ -11,7 +11,7 @@ change something.
 | --- | --- | --- | --- |
 | Today | 2×2, 4×2 | How much did I use today, and how does it compare with yesterday? | Overview |
 | Limits | 2×2, 4×2 | Which quota is closest to running out, and when does it reset? | Service status |
-| Trend | 4×2 | What has the last seven days looked like? | Analytics |
+| Trend | 4×2 | What has the last seven days looked like? | Analytics › Trends |
 | Dashboard | 4×4 | Everything above in one card. | Overview |
 | Top Models | 4×2, 4×3 | Which models have the highest token usage today, and what did they cost when exact cost is available? | Analytics › Models |
 
@@ -66,18 +66,12 @@ an unreachable Hub therefore still shows the last known numbers with an honest
 
 ## Rendering
 
-RemoteViews, not Glance. The pieces that need real drawing — the rounded surface,
-the seven-day chart, the quota ring and the progress bars — are Canvas bitmaps;
-text remains native so font scaling and TalkBack still work. This keeps the
-background path free of Compose and gives exact control over the Fluent hierarchy.
-
-The palette is resolved at render time from the same `FluentLightColors` /
-`FluentDarkColors` aliases and `FluentBrandSeeds` the app uses. Widget layouts
-carry only platform-colour placeholders for the launcher picker; every live
-surface, chart, ring and state colour comes from the measured alias set, so
-`verify:android-fluent-contrast` remains the single measured source.
-`ThemeSeedId.System` uses the measured default ramp, not a wallpaper accent that
-no guard can measure.
+RemoteViews renders native text for font scaling and accessibility. Canvas bitmaps
+supply the surface, seven-day chart, quota ring and progress bars. The render path
+uses the app’s Material colour scheme and semantic status colours. System follows
+the wallpaper on Android 12 and later, with a static indigo fallback. The launcher
+picker uses platform placeholders. Run `npm run verify:android` for static colour
+checks and verify wallpaper combinations on a device.
 
 ## States
 

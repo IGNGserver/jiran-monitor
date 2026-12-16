@@ -1,7 +1,7 @@
 package com.igng.tokenmonitor.android.ui.components
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
+import com.igng.tokenmonitor.android.ui.theme.contentMotion
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -9,23 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import com.igng.tokenmonitor.android.ui.theme.FluentMotion
-import com.igng.tokenmonitor.android.ui.theme.fluentMotionEnabled
-
-// ─── Fluent 2 data-motion helpers ───────────────────────────────────────────
-//
-// Fluent's rule for data is that a value already on screen must never restart
-// from zero when it merely *changes* — that reads as the data being lost. Only
-// an element's first reveal earns a grow-in. The helpers below split those
-// cases explicitly, and all of them ease on Fluent curves (decelerate for
-// arrival, standard for in-place property change).
-//
-// The client used to violate the first half of that rule on every stats frame: SSE
-// pushes a fresh snapshot every few seconds, the decoded lists are new instances, and
-// a producer/reveal keyed on *values* therefore replayed a full 0→1 sweep each time.
-// Keys here are therefore derived from the identity of a set (`entries.keys`), never
-// from its magnitudes, and a mark that merely re-enters composition starts at the
-// value it is supposed to show rather than re-growing into it.
+import com.igng.tokenmonitor.android.ui.theme.motionEnabled
 
 /** Identity of a keyed series: which entries exist, not how big they are. */
 internal fun shareSeriesKey(entries: List<ShareEntry>): String =
@@ -44,18 +28,18 @@ internal fun shareSeriesKey(entries: List<ShareEntry>): String =
  */
 @Composable
 fun animateGrowFraction(
-  target: Float,
-  durationMillis: Int = FluentMotion.slow
+  target: Float
 ): Float {
   val safe = target.coerceIn(0f, 1f)
-  if (!fluentMotionEnabled()) return safe
+  if (!motionEnabled()) return safe
   // Only the initial value is read from this capture; every later change animates
   // from wherever the mark currently sits.
+  val spec = contentMotion<Float>()
   val animatable = remember { Animatable(safe) }
   LaunchedEffect(safe) {
     animatable.animateTo(
       targetValue = safe,
-      animationSpec = tween(durationMillis, easing = FluentMotion.standard)
+      animationSpec = spec
     )
   }
   return animatable.value
@@ -81,13 +65,13 @@ fun animateGrowFraction(
  */
 @Composable
 fun animateGrowProgress(
-  resetKey: Any?,
-  durationMillis: Int = FluentMotion.slower
+  resetKey: Any?
 ): Float {
-  if (!fluentMotionEnabled()) return 1f
+  if (!motionEnabled()) return 1f
   // `resetKey` as the input, not the value: a *set* change resets "played" and earns a new
   // sweep, while the same set returning to composition keeps it and starts at 1f.
   var played by rememberSaveable(resetKey) { mutableStateOf(false) }
+  val spec = contentMotion<Float>()
   val animatable = remember { Animatable(1f) }
   LaunchedEffect(resetKey) {
     if (played) {
@@ -99,7 +83,7 @@ fun animateGrowProgress(
     animatable.snapTo(0f)
     animatable.animateTo(
       targetValue = 1f,
-      animationSpec = tween(durationMillis, easing = FluentMotion.decelerate)
+      animationSpec = spec
     )
     played = true
   }
@@ -112,15 +96,15 @@ fun animateGrowProgress(
  */
 @Composable
 fun animateNumeric(
-  target: Long,
-  durationMillis: Int = FluentMotion.slow
+  target: Long
 ): Float {
-  if (!fluentMotionEnabled()) return target.toFloat()
+  if (!motionEnabled()) return target.toFloat()
+  val spec = contentMotion<Float>()
   val animatable = remember { Animatable(target.toFloat()) }
   LaunchedEffect(target) {
     animatable.animateTo(
       targetValue = target.toFloat(),
-      animationSpec = tween(durationMillis, easing = FluentMotion.standard)
+      animationSpec = spec
     )
   }
   return animatable.value

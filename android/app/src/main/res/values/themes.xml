@@ -1,12 +1,4 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-  <!--
-    The client draws its own chrome, so the platform theme only has to survive the
-    window before Compose's first frame.  It used to inherit
-    `android:style/Theme.Material.Light.NoActionBar` — a Material *2* platform theme
-    with a light window background and no night variant, which is what flashed white
-    on every cold start in dark mode.  DeviceDefault is the neutral platform theme
-    and pairs with values-night, so the pre-Compose frame matches the Fluent surface.
-  -->
   <style name="Theme.TokenMonitor" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
     <item name="android:windowBackground">@color/window_background</item>
     <item name="android:statusBarColor">@android:color/transparent</item>

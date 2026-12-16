@@ -4,35 +4,20 @@ import android.content.Context
 import android.content.res.Configuration
 import androidx.compose.ui.graphics.toArgb
 import com.igng.tokenmonitor.android.data.local.ThemeMode
-import com.igng.tokenmonitor.android.data.local.ThemeSeedId
 import com.igng.tokenmonitor.android.data.local.UserPreferences
-import com.igng.tokenmonitor.android.ui.theme.FluentBrandSeeds
-import com.igng.tokenmonitor.android.ui.theme.FluentDarkColors
-import com.igng.tokenmonitor.android.ui.theme.FluentLightColors
-import com.igng.tokenmonitor.android.ui.theme.brandTokensForSeed
+import com.igng.tokenmonitor.android.ui.theme.*
 
-/**
- * ARGB form of the same Fluent aliases the Compose tree paints with. There is no
- * second palette in XML: the app's `Color.kt` remains the only measured source,
- * and this object only converts the resolved alias set for Canvas/RemoteViews.
- *
- * `ThemeSeedId.System` uses the default Fluent ramp rather than the Android 12
- * wallpaper accent. A wallpaper-derived hue cannot be contrast-checked by
- * `verify-android-fluent-contrast`, so the widget deliberately stays on the
- * measured ramp instead of shipping an unmeasured colour.
- */
 data class WidgetPalette(
   val isDark: Boolean,
   val surfaceTop: Int,
-  val surfaceBottom: Int,
   val hairline: Int,
-  val specular: Int,
   val fg1: Int,
   val fg2: Int,
   val fg3: Int,
   val fg4: Int,
   val brand: Int,
   val brandFill: Int,
+  val onBrandFill: Int,
   val brandTint: Int,
   val brandTintFg: Int,
   val track: Int,
@@ -81,40 +66,31 @@ object WidgetPalettes {
       ThemeMode.Dark -> true
       ThemeMode.System -> systemDark
     }
-    val seed = when (preferences.themeSeed) {
-      ThemeSeedId.System -> null
-      else -> FluentBrandSeeds.firstOrNull {
-        it.id == preferences.themeSeed.name.lowercase()
-      }
-    }
-    val tokens = seed?.let { brandTokensForSeed(it, dark) }
-      ?: if (dark) FluentDarkColors else FluentLightColors
-
+    val tokens = appScheme(context, preferences.themeSeed, dark)
     return WidgetPalette(
       isDark = dark,
-      surfaceTop = tokens.surfaceCard.toArgb(),
-      surfaceBottom = (if (dark) tokens.neutralBackground1 else tokens.neutralBackground2).toArgb(),
-      hairline = tokens.neutralStroke3.toArgb(),
-      specular = if (dark) 0x14FFFFFF else 0xCCFFFFFF.toInt(),
-      fg1 = tokens.neutralForeground1.toArgb(),
-      fg2 = tokens.neutralForeground2.toArgb(),
-      fg3 = tokens.neutralForeground3.toArgb(),
-      fg4 = tokens.neutralForeground4.toArgb(),
-      brand = tokens.brandForeground1.toArgb(),
-      brandFill = tokens.brandBackground.toArgb(),
-      brandTint = tokens.brandContainer.toArgb(),
-      brandTintFg = tokens.brandContainerForeground.toArgb(),
-      track = tokens.neutralLayerInner.toArgb(),
-      trackInner = tokens.brandContainer.toArgb(),
-      success = tokens.successForeground.toArgb(),
-      successBg = tokens.successBackground.toArgb(),
-      successOnSubtle = tokens.successForegroundOnSubtle.toArgb(),
-      warning = tokens.warningForeground.toArgb(),
-      warningBg = tokens.warningBackground.toArgb(),
-      warningOnSubtle = tokens.warningForegroundOnSubtle.toArgb(),
-      danger = tokens.errorForeground.toArgb(),
-      dangerBg = tokens.errorBackground.toArgb(),
-      dangerOnSubtle = tokens.errorForegroundOnSubtle.toArgb()
+      surfaceTop = tokens.surfaceContainerLow.toArgb(),
+      hairline = tokens.outlineVariant.toArgb(),
+      fg1 = tokens.onSurface.toArgb(),
+      fg2 = tokens.onSurfaceVariant.toArgb(),
+      fg3 = tokens.onSurfaceVariant.toArgb(),
+      fg4 = tokens.onSurfaceVariant.toArgb(),
+      brand = tokens.primary.toArgb(),
+      brandFill = tokens.primary.toArgb(),
+      onBrandFill = tokens.onPrimary.toArgb(),
+      brandTint = tokens.primaryContainer.toArgb(),
+      brandTintFg = tokens.onPrimaryContainer.toArgb(),
+      track = tokens.surfaceContainerHighest.toArgb(),
+      trackInner = tokens.primaryContainer.toArgb(),
+      success = tokens.success.toArgb(),
+      successBg = tokens.successContainer.toArgb(),
+      successOnSubtle = tokens.onSuccessContainer.toArgb(),
+      warning = tokens.warning.toArgb(),
+      warningBg = tokens.warningContainer.toArgb(),
+      warningOnSubtle = tokens.onWarningContainer.toArgb(),
+      danger = tokens.error.toArgb(),
+      dangerBg = tokens.errorContainer.toArgb(),
+      dangerOnSubtle = tokens.onErrorContainer.toArgb()
     )
   }
 }

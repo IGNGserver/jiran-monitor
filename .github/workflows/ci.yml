@@ -73,7 +73,7 @@ jobs:
           retention-days: 3
           if-no-files-found: ignore
       # Keep CI on the same gate developers use locally: this includes the
-      # product-scope, shared-UI boundary, renderer CSS and Android Fluent guards
+      # product-scope, shared-UI boundary, renderer CSS and Android Material checks
       # in addition to lint and the Node test suite.
       - run: npm run verify
       # A missing `dist/web` used to turn the web-build assertions into a silent
@@ -205,11 +205,7 @@ jobs:
         if: always()
         run: docker compose -f docker-compose.yml -f docker-compose.build.yml down -v
 
-  # The Android client is a separate toolchain, so it gets its own job rather than
-  # a step that can only be reached after npm ci on three OSes. This exists because
-  # the whole Fluent 2 client migration (~6.6k changed lines) shipped with no gate
-  # at all: `runUnitTests` only ran on a release tag, so nothing ever compiled the
-  # UI layer on a pull request.
+  # Android builds and JVM tests use the wrapper and JDK 17 independently of Node.
   android:
     runs-on: ubuntu-latest
     steps:
@@ -222,12 +218,12 @@ jobs:
       - name: Compile the client
         run: |
           chmod +x android/gradlew
-          ./android/gradlew --no-daemon -p android :app:compileDebugKotlin :app:compileDebugUnitTestKotlin
+          ./android/gradlew --no-daemon -p android :app:compileDebugKotlin :app:compileDebugUnitTestKotlin :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Run Android JVM tests
         # `testDebugUnitTest`, not the JUnitCore `runUnitTests` task: the latter exists as a
         # Windows argfile workaround and hard-codes AGP intermediate paths.
         run: ./android/gradlew --no-daemon -p android :app:testDebugUnitTest
-      # The Fluent colour and component contracts are Node scripts, but they read
+      # The Material colour and component contracts are Node scripts, but they read
       # the Kotlin source, so they belong next to the client they guard as well as
       # inside `npm run verify`.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4

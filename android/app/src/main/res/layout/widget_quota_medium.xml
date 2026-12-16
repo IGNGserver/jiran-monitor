@@ -15,7 +15,9 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="13dp">
+    android:paddingHorizontal="12dp"
+    android:paddingTop="0dp"
+    android:paddingBottom="6dp">
 
     <LinearLayout
       android:layout_width="match_parent"
@@ -39,11 +41,11 @@
         android:ellipsize="end"
         android:fontFamily="sans-serif-medium"
         android:includeFontPadding="false"
-        android:letterSpacing="0.10"
+        android:letterSpacing="0.02"
         android:maxLines="1"
-        android:text="额度 · LIMITS"
+        android:text="@string/widget_sample_quota_title"
         android:textColor="@android:color/black"
-        android:textSize="8sp" />
+        android:textSize="11sp" />
 
       <FrameLayout
         android:layout_width="84dp"
@@ -65,26 +67,26 @@
           android:gravity="center"
           android:includeFontPadding="false"
           android:maxLines="1"
-          android:text="1 项告急"
+          android:text="@string/widget_sample_urgent"
           android:textColor="@android:color/black"
-          android:textSize="7.5sp" />
+          android:textSize="11sp" />
       </FrameLayout>
 
       <ImageView
         android:id="@+id/widget_refresh"
-        android:layout_width="20dp"
-        android:layout_height="20dp"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:layout_marginStart="3dp"
         android:contentDescription="@string/widget_refresh"
-        android:padding="4dp"
-        android:src="@drawable/fluent_arrow_clockwise" />
+        android:padding="14dp"
+        android:src="@drawable/ms_refresh" />
     </LinearLayout>
 
     <LinearLayout
       android:id="@+id/quota_row_1"
       android:layout_width="match_parent"
       android:layout_height="wrap_content"
-      android:layout_marginTop="6dp"
+      android:layout_marginTop="2dp"
       android:gravity="center_vertical"
       android:orientation="horizontal">
 
@@ -115,9 +117,9 @@
             android:fontFamily="sans-serif-medium"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Cursor"
+            android:text="@string/widget_sample_cursor"
             android:textColor="@android:color/black"
-            android:textSize="9.5sp" />
+            android:textSize="11sp" />
 
           <TextView
             android:id="@+id/quota_plan_1"
@@ -129,9 +131,9 @@
             android:fontFamily="sans-serif"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Pro · 月度"
+            android:text="@string/widget_sample_pro_plan"
             android:textColor="@android:color/darker_gray"
-            android:textSize="7sp" />
+            android:textSize="11sp" />
         </LinearLayout>
 
         <ImageView
@@ -160,9 +162,9 @@
           android:gravity="end"
           android:includeFontPadding="false"
           android:maxLines="1"
-          android:text="剩余 8%"
+          android:text="@string/widget_sample_quota_urgent"
           android:textColor="@android:color/black"
-          android:textSize="9.5sp" />
+          android:textSize="11sp" />
 
         <TextView
           android:id="@+id/quota_reset_1"
@@ -175,9 +177,9 @@
           android:gravity="end"
           android:includeFontPadding="false"
           android:maxLines="1"
-          android:text="11月01日"
+          android:text="@string/widget_sample_reset_date"
           android:textColor="@android:color/darker_gray"
-          android:textSize="6.5sp" />
+          android:textSize="11sp" />
       </LinearLayout>
     </LinearLayout>
 
@@ -185,7 +187,7 @@
       android:id="@+id/quota_row_2"
       android:layout_width="match_parent"
       android:layout_height="wrap_content"
-      android:layout_marginTop="6dp"
+      android:layout_marginTop="2dp"
       android:gravity="center_vertical"
       android:orientation="horizontal">
 
@@ -216,9 +218,9 @@
             android:fontFamily="sans-serif-medium"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Codex"
+            android:text="@string/widget_sample_codex"
             android:textColor="@android:color/black"
-            android:textSize="9.5sp" />
+            android:textSize="11sp" />
 
           <TextView
             android:id="@+id/quota_plan_2"
@@ -230,9 +232,9 @@
             android:fontFamily="sans-serif"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Plus · 每周"
+            android:text="@string/widget_sample_plus_plan"
             android:textColor="@android:color/darker_gray"
-            android:textSize="7sp" />
+            android:textSize="11sp" />
         </LinearLayout>
 
         <ImageView
@@ -261,9 +263,9 @@
           android:gravity="end"
           android:includeFontPadding="false"
           android:maxLines="1"
-          android:text="剩余 43%"
+          android:text="@string/widget_sample_quota_normal"
           android:textColor="@android:color/black"
-          android:textSize="9.5sp" />
+          android:textSize="11sp" />
 
         <TextView
           android:id="@+id/quota_reset_2"
@@ -276,9 +278,9 @@
           android:gravity="end"
           android:includeFontPadding="false"
           android:maxLines="1"
-          android:text="周四 09:00"
+          android:text="@string/widget_sample_reset_thu"
           android:textColor="@android:color/darker_gray"
-          android:textSize="6.5sp" />
+          android:textSize="11sp" />
       </LinearLayout>
     </LinearLayout>
 
@@ -286,7 +288,7 @@
       android:id="@+id/quota_row_3"
       android:layout_width="match_parent"
       android:layout_height="wrap_content"
-      android:layout_marginTop="6dp"
+      android:layout_marginTop="2dp"
       android:gravity="center_vertical"
       android:orientation="horizontal"
       android:visibility="gone">
@@ -318,9 +320,9 @@
             android:fontFamily="sans-serif-medium"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Claude"
+            android:text="@string/widget_sample_claude"
             android:textColor="@android:color/black"
-            android:textSize="9.5sp" />
+            android:textSize="11sp" />
 
           <TextView
             android:id="@+id/quota_plan_3"
@@ -332,9 +334,9 @@
             android:fontFamily="sans-serif"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Max · 每周"
+            android:text="@string/widget_sample_max_plan"
             android:textColor="@android:color/darker_gray"
-            android:textSize="7sp" />
+            android:textSize="11sp" />
         </LinearLayout>
 
         <ImageView
@@ -363,9 +365,9 @@
           android:gravity="end"
           android:includeFontPadding="false"
           android:maxLines="1"
-          android:text="剩余 62%"
+          android:text="@string/widget_sample_quota_high"
           android:textColor="@android:color/black"
-          android:textSize="9.5sp" />
+          android:textSize="11sp" />
 
         <TextView
           android:id="@+id/quota_reset_3"
@@ -378,9 +380,9 @@
           android:gravity="end"
           android:includeFontPadding="false"
           android:maxLines="1"
-          android:text="周五 18:00"
+          android:text="@string/widget_sample_reset_fri"
           android:textColor="@android:color/darker_gray"
-          android:textSize="6.5sp" />
+          android:textSize="11sp" />
       </LinearLayout>
     </LinearLayout>
 
@@ -388,7 +390,7 @@
       android:id="@+id/quota_row_4"
       android:layout_width="match_parent"
       android:layout_height="wrap_content"
-      android:layout_marginTop="6dp"
+      android:layout_marginTop="2dp"
       android:gravity="center_vertical"
       android:orientation="horizontal"
       android:visibility="gone">
@@ -420,9 +422,9 @@
             android:fontFamily="sans-serif-medium"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Claude"
+            android:text="@string/widget_sample_claude"
             android:textColor="@android:color/black"
-            android:textSize="9.5sp" />
+            android:textSize="11sp" />
 
           <TextView
             android:id="@+id/quota_plan_4"
@@ -434,9 +436,9 @@
             android:fontFamily="sans-serif"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Max · 每周"
+            android:text="@string/widget_sample_max_plan"
             android:textColor="@android:color/darker_gray"
-            android:textSize="7sp" />
+            android:textSize="11sp" />
         </LinearLayout>
 
         <ImageView
@@ -465,9 +467,9 @@
           android:gravity="end"
           android:includeFontPadding="false"
           android:maxLines="1"
-          android:text="剩余 62%"
+          android:text="@string/widget_sample_quota_high"
           android:textColor="@android:color/black"
-          android:textSize="9.5sp" />
+          android:textSize="11sp" />
 
         <TextView
           android:id="@+id/quota_reset_4"
@@ -480,9 +482,9 @@
           android:gravity="end"
           android:includeFontPadding="false"
           android:maxLines="1"
-          android:text="周五 18:00"
+          android:text="@string/widget_sample_reset_fri"
           android:textColor="@android:color/darker_gray"
-          android:textSize="6.5sp" />
+          android:textSize="11sp" />
       </LinearLayout>
     </LinearLayout>
 
@@ -499,8 +501,8 @@
       android:fontFamily="sans-serif"
       android:includeFontPadding="false"
       android:maxLines="1"
-      android:text="同步于 5 分钟前"
+      android:text="@string/widget_sample_sync_age"
       android:textColor="@android:color/darker_gray"
-      android:textSize="7sp" />
+      android:textSize="11sp" />
   </LinearLayout>
 </FrameLayout>

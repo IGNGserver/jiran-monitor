@@ -1,31 +1,26 @@
 package com.igng.tokenmonitor.android.ui.components
 
-import androidx.compose.foundation.background
+import androidx.compose.material3.MaterialTheme
+import com.igng.tokenmonitor.android.ui.theme.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.igng.tokenmonitor.android.data.model.DeviceDto
-import com.igng.tokenmonitor.android.ui.theme.FluentChartPalette
-import com.igng.tokenmonitor.android.ui.theme.FluentMotion
-import com.igng.tokenmonitor.android.ui.theme.FluentShapeDefaults
-import com.igng.tokenmonitor.android.ui.theme.FluentSpacingDefaults
-import com.igng.tokenmonitor.android.ui.theme.FluentTypeRamp
-import com.igng.tokenmonitor.android.ui.theme.LocalFluentColors
+import com.igng.tokenmonitor.android.ui.theme.chartPalette
+import com.igng.tokenmonitor.android.ui.theme.Space
 
 data class DeviceShare(
   val id: String,
@@ -50,15 +45,6 @@ fun devicesToShares(devices: List<DeviceDto>, limit: Int = 8): List<DeviceShare>
     }
 }
 
-/**
- * Cross-device comparison.
- *
- * Fluent ranks by *ordering and weight* rather than by colouring each bar
- * differently: the leader is emphasised with `title3`/SemiBold and the accent
- * fill, and the rest recede to a single neutral-series hue.  Giving every device
- * its own colour (as the previous version did) spent the colour budget on
- * identity that the label already carries.
- */
 @Composable
 fun DeviceComparisonChart(
   devices: List<DeviceDto>,
@@ -66,22 +52,22 @@ fun DeviceComparisonChart(
   limit: Int = 8,
   showCost: Boolean = true
 ) {
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   val costFormatter = rememberCostFormatter()
   val shares = devicesToShares(devices, limit)
   if (shares.isEmpty()) return
   val maxTokens = shares.maxOf { it.tokens }.coerceAtLeast(1L)
-  val leaderColor = colors.brandForeground1
-  val followerColor = FluentChartPalette[0].copy(alpha = 0.55f)
-  val staleColor = colors.neutralStroke2
+  val leaderColor = colors.primary
+  val followerColor = chartPalette[0].copy(alpha = 0.55f)
+  val staleColor = colors.outlineVariant
 
   Column(
     modifier = modifier.fillMaxWidth(),
-    verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.m)
+    verticalArrangement = Arrangement.spacedBy(Space.m)
   ) {
     shares.forEachIndexed { index, share ->
       val targetFraction = (share.tokens.toFloat() / maxTokens.toFloat()).coerceIn(0.02f, 1f)
-      val fraction = animateGrowFraction(targetFraction, durationMillis = FluentMotion.slow)
+      val fraction = animateGrowFraction(targetFraction)
       val isLeader = index == 0 && !share.stale
       val barColor = when {
         share.stale -> staleColor
@@ -107,34 +93,34 @@ fun DeviceComparisonChart(
             verticalAlignment = Alignment.CenterVertically
           ) {
             StatusDot(active = !share.stale, size = 6.dp)
-            Spacer(Modifier.width(FluentSpacingDefaults.s))
+            Spacer(Modifier.width(Space.s))
             Text(
               share.name,
-              style = if (isLeader) FluentTypeRamp.body1 else FluentTypeRamp.body2,
+              style = if (isLeader) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
               fontWeight = if (isLeader) FontWeight.SemiBold else FontWeight.Normal,
-              color = if (share.stale) colors.neutralForeground3 else colors.neutralForeground1,
+              color = if (share.stale) colors.onSurfaceVariant else colors.onSurface,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
               modifier = Modifier.weight(1f, fill = false)
             )
           }
-          Spacer(Modifier.width(FluentSpacingDefaults.s))
+          Spacer(Modifier.width(Space.s))
           Text(
             formatTokensShort(share.tokens),
-            style = FluentTypeRamp.caption1,
+            style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold,
-            color = if (share.stale) colors.neutralForeground3 else colors.neutralForeground2
+            color = if (share.stale) colors.onSurfaceVariant else colors.onSurfaceVariant
           )
           if (showCost) {
-            Spacer(Modifier.width(FluentSpacingDefaults.s))
+            Spacer(Modifier.width(Space.s))
             Text(
               costFormatter.format(share.costUsd, compact = true),
-              style = FluentTypeRamp.caption2,
-              color = colors.neutralForeground3
+              style = MaterialTheme.typography.labelSmall,
+              color = colors.onSurfaceVariant
             )
           }
         }
-        Spacer(Modifier.height(FluentSpacingDefaults.xs))
+        Spacer(Modifier.height(Space.xs))
         // Inline track so the comparison bar is directly under its label.
         androidx.compose.foundation.Canvas(
           Modifier
@@ -143,7 +129,7 @@ fun DeviceComparisonChart(
         ) {
           val h = size.height
           val r = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx(), 2.dp.toPx())
-          drawRoundRect(color = colors.neutralForeground3.copy(alpha = 0.18f), cornerRadius = r)
+          drawRoundRect(color = colors.onSurfaceVariant.copy(alpha = 0.18f), cornerRadius = r)
           drawRoundRect(
             color = barColor,
             size = androidx.compose.ui.geometry.Size(

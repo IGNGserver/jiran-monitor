@@ -1,0 +1,4 @@
+Material Symbols Rounded by Google
+https://github.com/google/material-design-icons
+Licensed under the Apache License, Version 2.0 (MaterialSymbols-LICENSE.txt).
+The selected SVG paths are packaged as Android VectorDrawable resources with translated coordinates.
