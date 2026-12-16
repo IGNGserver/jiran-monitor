@@ -1,8 +1,10 @@
 package com.igng.tokenmonitor.android.ui.components
 
+import androidx.compose.material3.MaterialTheme
+import com.igng.tokenmonitor.android.ui.theme.*
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.LinearEasing
-import com.igng.tokenmonitor.android.ui.theme.fluentMotionEnabled
+import com.igng.tokenmonitor.android.ui.theme.motionEnabled
 import com.igng.tokenmonitor.android.ui.theme.rememberAmbientMotion
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -28,59 +30,40 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.igng.tokenmonitor.android.ui.theme.FluentMotion
-import com.igng.tokenmonitor.android.ui.theme.FluentShapeDefaults
-import com.igng.tokenmonitor.android.ui.theme.FluentSpacingDefaults
-import com.igng.tokenmonitor.android.ui.theme.LocalFluentColors
+import com.igng.tokenmonitor.android.ui.theme.Timing
+import com.igng.tokenmonitor.android.ui.theme.GroupShapes
+import com.igng.tokenmonitor.android.ui.theme.Space
 
-// ─── Fluent 2 loading state ─────────────────────────────────────────────────
-//
-// Fluent treats loading as a *layout-preserving* state: the skeleton renders the
-// same geometry as the content that will replace it, so nothing shifts when the
-// data lands.  Every block below mirrors a real component from
-// OverviewScreen / DevicesScreen (header, hero card, metric tiles, plot well,
-// list rows), and the radii + gaps come from the shape and spacing tokens rather
-// than from magic numbers.
 
-/**
- * One Fluent "cut-out" placeholder: a slot carved out of the surface ladder
- * (`neutralBackground3` → `neutralBackground2`), never an `onSurface` tint, so a
- * loading row can't be mistaken for a real row.  The two stops are adjacent
- * steps, which keeps the delta deliberately low; the hairline is what holds the
- * slot readable on a card whose own fill is `surfaceCard`.
- *
- * The sweep runs on Fluent's `standard` curve — it eases out as it leaves, which
- * is what stops the loop from reading as a Material gloss pass — on the nearest
- * documented duration token (`ultraSlow`) to the previous 1100 ms restart cycle.
- */
+
 @Composable
 fun SkeletonBox(
   modifier: Modifier = Modifier,
   height: Dp = 16.dp,
-  shape: RoundedCornerShape = FluentShapeDefaults.cardCorner
+  shape: RoundedCornerShape = GroupShapes.cardCorner
 ) {
-  val colors = LocalFluentColors.current
-  val base = colors.neutralForeground3.copy(alpha = 0.12f)
-  val highlight = colors.neutralForeground3.copy(alpha = 0.22f)
+  val colors = MaterialTheme.colorScheme
+  val base = colors.onSurfaceVariant.copy(alpha = 0.12f)
+  val highlight = colors.onSurfaceVariant.copy(alpha = 0.22f)
   // The shimmer is the loading *affordance*; with motion suppressed the bones still
   // read as loading, they just stop sweeping.  An `infiniteRepeatable` with a zero
   // duration still recomposes forever, so the branch has to skip the transition
   // rather than shorten it.
-  val motion = fluentMotionEnabled()
+  val motion = motionEnabled()
   // Shared with every other ambient mark on screen; see `ProvideAmbientMotion`. On first
   // load a dashboard shows a dozen boxes, and a private loop each is a dozen frame
   // clocks (and, with SSE frames recreating them, a dozen unrelated phases).
   val ambient = rememberAmbientMotion()
   val shift = when {
     !motion -> 0.5f
-    ambient != null -> ambient.phase(FluentMotion.slower)
+    ambient != null -> ambient.phase(Timing.skeletonSweep)
     else -> {
       val transition = rememberInfiniteTransition(label = "skeleton")
       transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-          animation = tween(FluentMotion.slower, easing = LinearEasing),
+          animation = tween(Timing.skeletonSweep, easing = LinearEasing),
           repeatMode = RepeatMode.Restart
         ),
         label = "skeletonShift"
@@ -97,7 +80,7 @@ fun SkeletonBox(
       .height(height)
       .clip(shape)
       .background(brush)
-      .border(0.5.dp, colors.neutralStroke3, shape)
+      .border(0.5.dp, colors.outlineVariant, shape)
   )
 }
 
@@ -106,50 +89,48 @@ fun OverviewSkeleton() {
   Column(
     Modifier
       .fillMaxWidth()
-      .padding(FluentSpacingDefaults.l),
-    verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.m)
+      .padding(Space.l),
+    verticalArrangement = Arrangement.spacedBy(Space.m)
   ) {
     // Screen header: title3 + caption1 on the leading edge, live-status chip
     // (a controlCorner tag, not a pill) trailing.
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-      Column(verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)) {
+      Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
         SkeletonBox(Modifier.size(width = 120.dp, height = 24.dp))
         SkeletonBox(Modifier.size(width = 160.dp, height = 16.dp))
       }
       SkeletonBox(
         Modifier.size(width = 72.dp, height = 20.dp),
-        shape = FluentShapeDefaults.controlCorner
+        shape = GroupShapes.controlCorner
       )
     }
     // Hero card: the display-scale read-out plus its trailing qualifier, then the
     // secondary metric strip.
     AppCard {
-      SkeletonBox(Modifier.fillMaxWidth(), height = 96.dp, shape = FluentShapeDefaults.cardCorner)
-      Spacer(Modifier.height(FluentSpacingDefaults.m))
-      Row(horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)) {
+      SkeletonBox(Modifier.fillMaxWidth(), height = 96.dp, shape = GroupShapes.cardCorner)
+      Spacer(Modifier.height(Space.m))
+      Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
         repeat(3) {
           SkeletonBox(Modifier.weight(1f), height = 56.dp)
         }
       }
     }
-    // Trend card: section header line + plot well.  Fluent caps corners at
-    // `largeCorner`, so a nested well never out-rounds its own card.
     AppCard {
       SkeletonBox(Modifier.size(width = 100.dp, height = 22.dp))
-      Spacer(Modifier.height(FluentSpacingDefaults.m))
+      Spacer(Modifier.height(Space.m))
       SkeletonBox(
         Modifier.fillMaxWidth(),
         height = 180.dp,
-        shape = FluentShapeDefaults.largeCorner
+        shape = GroupShapes.largeCorner
       )
     }
     // Grouped list card: header + three stacked rows.
     AppCard {
       SkeletonBox(Modifier.size(width = 80.dp, height = 22.dp))
-      Spacer(Modifier.height(FluentSpacingDefaults.m))
+      Spacer(Modifier.height(Space.m))
       repeat(3) {
         SkeletonBox(Modifier.fillMaxWidth(), height = 36.dp)
-        Spacer(Modifier.height(FluentSpacingDefaults.s))
+        Spacer(Modifier.height(Space.s))
       }
     }
   }
@@ -160,18 +141,18 @@ fun DevicesSkeleton() {
   Column(
     Modifier
       .fillMaxWidth()
-      .padding(FluentSpacingDefaults.l),
-    verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.m)
+      .padding(Space.l),
+    verticalArrangement = Arrangement.spacedBy(Space.m)
   ) {
     AppCard {
       SkeletonBox(Modifier.size(width = 120.dp, height = 22.dp))
-      Spacer(Modifier.height(FluentSpacingDefaults.m))
+      Spacer(Modifier.height(Space.m))
       SkeletonBox(Modifier.fillMaxWidth(), height = 160.dp)
     }
     repeat(4) {
       AppCard {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-          Column(verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.xxs)) {
+          Column(verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
             SkeletonBox(Modifier.size(width = 140.dp, height = 20.dp))
             SkeletonBox(Modifier.size(width = 100.dp, height = 16.dp))
           }

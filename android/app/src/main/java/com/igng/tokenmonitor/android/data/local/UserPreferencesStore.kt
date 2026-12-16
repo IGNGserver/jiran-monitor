@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 enum class ThemeSeedId(val storageKey: String, val labelZh: String) {
   System("system", "系统"),
+  Indigo("indigo", "计然靛紫"),
   Blue("blue", "蓝色"),
   Green("green", "绿色"),
   Purple("purple", "紫色"),

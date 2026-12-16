@@ -17,7 +17,6 @@ import com.igng.tokenmonitor.android.data.model.HubAuthorizationDto
 import com.igng.tokenmonitor.android.data.model.PeriodDto
 import com.igng.tokenmonitor.android.data.model.PricingDto
 import com.igng.tokenmonitor.android.data.model.PricingRequestDto
-import com.igng.tokenmonitor.android.data.model.SessionRowDto
 import com.igng.tokenmonitor.android.data.model.StatsDto
 import com.igng.tokenmonitor.android.data.model.UsageRangeDto
 import com.igng.tokenmonitor.android.data.repository.HubRepository
@@ -192,6 +191,12 @@ class HubViewModel @Inject constructor(
   private var rangeFailedKey = ""
   private var rangeRetryAfterMs = 0L
   private val requestJobs = mutableSetOf<Job>()
+  internal val accountDraft = AccountDraft()
+  internal fun clearAccountDraft() {
+    accountDraft.clear()
+    clearOAuthSession()
+  }
+
   private var connectionGeneration = 0L
   /** Validator for the fleet history document, so a repeat read can be a 304. */
   private var historyEtag: String? = null
@@ -553,6 +558,7 @@ class HubViewModel @Inject constructor(
    *  new Hub happened to answer — presenting one deployment's numbers as another's.
    */
   fun onConnectionChanged() {
+    clearAccountDraft()
     widgetPublishJob?.cancel()
     viewModelScope.launch { runCatching { widgetUpdater.clearForConnectionChange() } }
     connectionGeneration += 1
@@ -1156,7 +1162,6 @@ class HubViewModel @Inject constructor(
     }
   }
 
-
 }
 
 internal fun UsageRangeDto.toPeriodDto(): PeriodDto = PeriodDto(
@@ -1180,10 +1185,20 @@ internal fun UsageRangeDto.toPeriodDto(): PeriodDto = PeriodDto(
   estimated = estimated
 )
 
-
 fun formatRangeLabel(startDate: String, endDate: String, startHour: Int, endHour: Int): String {
   fun pad(n: Int) = n.toString().padStart(2, '0')
   val start = "$startDate ${pad(startHour)}:00"
   val end = "$endDate ${pad(endHour)}:00"
   return "$start → $end"
+}
+
+/** Ephemeral form values only. No StateHandle, disk or saved-instance serialization. */
+internal class AccountDraft {
+  var values = emptyMap<String, String>()
+  var paste = ""
+
+  fun clear() {
+    values = emptyMap()
+    paste = ""
+  }
 }

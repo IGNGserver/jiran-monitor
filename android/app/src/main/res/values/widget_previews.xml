@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="zh">
+  <!-- Launcher preview content and the labels shared by RemoteViews. -->
+  <string name="widget_sample_usage_week" formatted="false">最近七日用量</string>
+  <string name="widget_sample_trend_week" formatted="false">最近七日趋势</string>
+  <string name="widget_sample_quota_remaining" formatted="false">额度剩余百分比</string>
+  <string name="widget_sample_cost_5" formatted="false">$0.20</string>
+  <string name="widget_sample_cost_4" formatted="false">$0.40</string>
+  <string name="widget_sample_cost_3" formatted="false">$0.90</string>
+  <string name="widget_sample_cost_2" formatted="false">$1.80</string>
+  <string name="widget_sample_cost_1" formatted="false">$2.40</string>
+  <string name="widget_sample_minute_ago" formatted="false">1 分钟前</string>
+  <string name="widget_sample_urgent" formatted="false">1 项告急</string>
+  <string name="widget_sample_estimate" formatted="false">1,284,930 · 含估算来源</string>
+  <string name="widget_sample_model_total" formatted="false">1.20M</string>
+  <string name="widget_sample_today_tokens" formatted="false">1.28M</string>
+  <string name="widget_sample_total_short" formatted="false">1.2M</string>
+  <string name="widget_sample_reset_date" formatted="false">11月01日</string>
+  <string name="widget_sample_reset_time" formatted="false">11月01日 09:00</string>
+  <string name="widget_sample_two_minutes_ago" formatted="false">2 分钟前</string>
+  <string name="widget_sample_online" formatted="false">2/2 台在线</string>
+  <string name="widget_sample_tokens_5" formatted="false">260K</string>
+  <string name="widget_sample_tokens_4" formatted="false">410K</string>
+  <string name="widget_sample_tokens_3" formatted="false">486K</string>
+  <string name="widget_sample_tokens_2" formatted="false">620K</string>
+  <string name="widget_sample_week_total" formatted="false">7 日合计</string>
+  <string name="widget_sample_quota_low" formatted="false">8%</string>
+  <string name="widget_sample_trend_total" formatted="false">8.42M</string>
+  <string name="widget_sample_tokens_1" formatted="false">840K</string>
+  <string name="widget_sample_claude" formatted="false">Claude</string>
+  <string name="widget_sample_sonnet" formatted="false">Claude Sonnet</string>
+  <string name="widget_sample_codex" formatted="false">Codex</string>
+  <string name="widget_sample_cursor" formatted="false">Cursor</string>
+  <string name="widget_sample_deepseek" formatted="false">DeepSeek</string>
+  <string name="widget_sample_gpt" formatted="false">GPT-5</string>
+  <string name="widget_sample_gemini" formatted="false">Gemini</string>
+  <string name="widget_sample_max_plan" formatted="false">Max · 每周</string>
+  <string name="widget_sample_plus_plan" formatted="false">Plus · 每周</string>
+  <string name="widget_sample_pro_plan" formatted="false">Pro · 月度</string>
+  <string name="widget_sample_qwen" formatted="false">Qwen</string>
+  <string name="widget_sample_token" formatted="false">Token</string>
+  <string name="widget_sample_usd_total" formatted="false">US$24.36</string>
+  <string name="widget_sample_usd_today" formatted="false">US$8.92</string>
+  <string name="widget_sample_unit" formatted="false">token</string>
+  <string name="widget_sample_change" formatted="false">↑ 12.4% 较昨日</string>
+  <string name="widget_sample_today" formatted="false">今日</string>
+  <string name="widget_sample_today_title" formatted="false">今日 · TODAY</string>
+  <string name="widget_sample_usage_today" formatted="false">今日用量</string>
+  <string name="widget_sample_total" formatted="false">全部 186M</string>
+  <string name="widget_sample_remaining" formatted="false">剩余</string>
+  <string name="widget_sample_quota_normal" formatted="false">剩余 43%</string>
+  <string name="widget_sample_quota_high" formatted="false">剩余 62%</string>
+  <string name="widget_sample_quota_urgent" formatted="false">剩余 8%</string>
+  <string name="widget_sample_sync_age" formatted="false">同步于 5 分钟前</string>
+  <string name="widget_sample_critical" formatted="false">告急</string>
+  <string name="widget_sample_reset_fri" formatted="false">周五 18:00</string>
+  <string name="widget_sample_reset_thu" formatted="false">周四 09:00</string>
+  <string name="widget_sample_peak" formatted="false">峰值 2.10M · 周五</string>
+  <string name="widget_sample_average" formatted="false">日均</string>
+  <string name="widget_sample_recent_update" formatted="false">更新于 1 分钟前</string>
+  <string name="widget_sample_last_update" formatted="false">更新于 2 分钟前</string>
+  <string name="widget_sample_updated" formatted="false">更新于刚刚</string>
+  <string name="widget_sample_month" formatted="false">本月 12.4M</string>
+  <string name="widget_sample_models" formatted="false">热门模型 · 今日</string>
+  <string name="widget_sample_dashboard" formatted="false">计然 · 仪表盘</string>
+  <string name="widget_sample_cost" formatted="false">费用</string>
+  <string name="widget_sample_trend" formatted="false">趋势 · 7 日</string>
+  <string name="widget_sample_quota" formatted="false">额度</string>
+  <string name="widget_sample_quota_title" formatted="false">额度 · LIMITS</string>
+</resources>

@@ -1,5 +1,7 @@
 package com.igng.tokenmonitor.android.ui.components
 
+import androidx.compose.material3.MaterialTheme
+import com.igng.tokenmonitor.android.ui.theme.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,24 +37,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.igng.tokenmonitor.android.ui.theme.FluentChartPalette
-import com.igng.tokenmonitor.android.ui.theme.FluentMotion
-import com.igng.tokenmonitor.android.ui.theme.FluentShapeDefaults
-import com.igng.tokenmonitor.android.ui.theme.FluentSpacingDefaults
-import com.igng.tokenmonitor.android.ui.theme.FluentTypeRamp
-import com.igng.tokenmonitor.android.ui.theme.LocalFluentColors
-
-// ─── Fluent 2 data visualisation ────────────────────────────────────────────
-//
-// Three deliberate departures from the previous Material-flavoured charts:
-//
-//   1. Marks are squared, not pill-rounded.  Fluent's bar grammar uses a small
-//      control radius (2dp) — a full pill makes thin bars look like capsules and
-//      destroys the linear reading of length.
-//   2. Bars are 4dp, not 8–12dp.  A thinner mark keeps the *label* as the
-//      dominant element and lets more rows fit without the chart shouting.
-//   3. Adjacent segments are separated by a real gap rather than abutting,
-//      so a donut's slice count is readable without consulting the legend.
+import com.igng.tokenmonitor.android.ui.theme.chartPalette
+import com.igng.tokenmonitor.android.ui.theme.GroupShapes
+import com.igng.tokenmonitor.android.ui.theme.Space
 
 @Composable
 fun DonutChart(
@@ -66,132 +52,132 @@ fun DonutChart(
   showLegend: Boolean = true,
   brandClients: Boolean = true
 ) {
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   val total = entries.sumOf { it.tokens }.coerceAtLeast(1L)
-  val palette = FluentChartPalette
-  // Fluent's "empty track" is a stroke-coloured ring, not a tinted surface.
-  val track = colors.neutralStroke3
+  val palette = chartPalette
+  val track = colors.outlineVariant
   // The reveal is keyed on which slices exist, never on their magnitudes: an SSE
   // frame that only moves a number must interpolate, not replay 0→1 (which read as
   // the chart blinking on every refresh).
   val resetKey = shareSeriesKey(entries)
-  val grow = animateGrowProgress(resetKey = resetKey, durationMillis = FluentMotion.slower)
+  val grow = animateGrowProgress(resetKey = resetKey)
 
   fun sliceColor(index: Int, key: String): Color =
     if (brandClients) ClientBranding.color(key) else palette[index % palette.size]
 
-  val rowModifier = if (showLegend) modifier.fillMaxWidth() else modifier
-
-  Row(
-    modifier = rowModifier,
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = if (showLegend) {
-      Arrangement.spacedBy(FluentSpacingDefaults.l)
-    } else {
-      Arrangement.Center
-    }
-  ) {
-    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(chartSize)) {
-      Canvas(Modifier.size(chartSize)) {
-        val stroke = strokeWidth.toPx()
-        val diameter = this.size.minDimension - stroke
-        val topLeft = Offset(stroke / 2f, stroke / 2f)
-        val arcSize = Size(diameter, diameter)
-        drawArc(
-          color = track,
-          startAngle = -90f,
-          sweepAngle = 360f,
-          useCenter = false,
-          topLeft = topLeft,
-          size = arcSize,
-          style = Stroke(width = stroke, cap = StrokeCap.Butt)
-        )
-        if (entries.isEmpty() || grow <= 0f) return@Canvas
-        // One gap per boundary, expressed in degrees and clamped so a slice can
-        // never be eaten entirely on a many-way split.
-        val gap = if (entries.size > 1) 2f else 0f
-        var start = -90f
-        entries.forEachIndexed { index, entry ->
-          val fullSweep = (entry.tokens.toFloat() / total.toFloat()) * 360f
-          val sweep = (fullSweep - gap).coerceAtLeast(0.6f) * grow
-          if (sweep > 0f) {
-            drawArc(
-              color = sliceColor(index, entry.key),
-              startAngle = start + gap / 2f,
-              sweepAngle = sweep,
-              useCenter = false,
-              topLeft = topLeft,
-              size = arcSize,
-              style = Stroke(width = stroke, cap = StrokeCap.Butt)
+  androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth()) {
+    val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    val stack = maxWidth < chartSize + 184.dp * scale
+    val donut: @Composable () -> Unit = {
+      Box(contentAlignment = Alignment.Center, modifier = Modifier.size(chartSize)) {
+        Canvas(Modifier.size(chartSize)) {
+          val stroke = strokeWidth.toPx()
+          val diameter = this.size.minDimension - stroke
+          val topLeft = Offset(stroke / 2f, stroke / 2f)
+          val arcSize = Size(diameter, diameter)
+          drawArc(
+            color = track,
+            startAngle = -90f,
+            sweepAngle = 360f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = stroke, cap = StrokeCap.Butt)
+          )
+          if (entries.isEmpty() || grow <= 0f) return@Canvas
+          // One gap per boundary, expressed in degrees and clamped so a slice can
+          // never be eaten entirely on a many-way split.
+          val gap = if (entries.size > 1) 2f else 0f
+          var start = -90f
+          entries.forEachIndexed { index, entry ->
+            val fullSweep = (entry.tokens.toFloat() / total.toFloat()) * 360f
+            val sweep = (fullSweep - gap).coerceAtLeast(0.6f) * grow
+            if (sweep > 0f) {
+              drawArc(
+                color = sliceColor(index, entry.key),
+                startAngle = start + gap / 2f,
+                sweepAngle = sweep,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Butt)
+              )
+            }
+            start += fullSweep * grow
+          }
+        }
+        val innerHole = (chartSize - strokeWidth * 2 - Space.m).coerceAtLeast(48.dp)
+        Column(
+          modifier = Modifier.widthIn(max = innerHole),
+          horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+          if (centerPrimary != null && scale < 1.5f) {
+            Text(
+              centerPrimary,
+              style = MaterialTheme.typography.titleLargeEmphasized,
+              color = colors.onSurface,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
             )
           }
-          start += fullSweep * grow
-        }
-      }
-      val innerHole = (chartSize - strokeWidth * 2 - FluentSpacingDefaults.m).coerceAtLeast(48.dp)
-      Column(
-        modifier = Modifier.widthIn(max = innerHole),
-        horizontalAlignment = Alignment.CenterHorizontally
-      ) {
-        if (centerPrimary != null) {
-          Text(
-            centerPrimary,
-            style = FluentTypeRamp.title2,
-            color = colors.neutralForeground1,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-          )
-        }
-        if (centerSecondary != null) {
-          Spacer(Modifier.height(FluentSpacingDefaults.xxs))
-          Text(
-            centerSecondary,
-            style = FluentTypeRamp.caption2,
-            color = colors.neutralForeground3,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-          )
+          if (centerSecondary != null && scale < 1.5f) {
+            Spacer(Modifier.height(Space.xxs))
+            Text(
+              centerSecondary,
+              style = MaterialTheme.typography.labelSmall,
+              color = colors.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+          }
         }
       }
     }
-
-    if (showLegend) {
+    val legend: @Composable (Modifier) -> Unit = { layout ->
       Column(
-        modifier = Modifier.weight(1f),
-        verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.xs)
+        modifier = layout,
+        verticalArrangement = Arrangement.spacedBy(Space.xs)
       ) {
         entries.forEachIndexed { index, entry ->
           Row(verticalAlignment = Alignment.CenterVertically) {
             if (brandClients) {
               ClientMonogram(entry.key, size = 18.dp)
             } else {
-              // Fluent legend keys are small rounded squares, matching the
-              // squared mark geometry rather than introducing a new shape.
               Box(
                 Modifier
                   .size(10.dp)
-                  .clip(FluentShapeDefaults.smallCorner)
+                  .clip(GroupShapes.smallCorner)
                   .background(sliceColor(index, entry.key))
               )
             }
-            Spacer(Modifier.width(FluentSpacingDefaults.s))
+            Spacer(Modifier.width(Space.s))
             Text(
               if (brandClients) ClientBranding.label(entry.key) else entry.key,
-              style = FluentTypeRamp.caption1,
-              color = colors.neutralForeground1,
+              style = MaterialTheme.typography.bodySmall,
+              color = colors.onSurface,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
               modifier = Modifier.weight(1f)
             )
             Text(
               formatPercent(entry.tokens, total),
-              style = FluentTypeRamp.caption1,
+              style = MaterialTheme.typography.bodySmall,
               fontWeight = FontWeight.SemiBold,
-              color = colors.neutralForeground2
+              color = colors.onSurfaceVariant
             )
           }
         }
       }
+    }
+    if (stack || !showLegend) {
+      Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        donut()
+        if (showLegend) legend(Modifier.fillMaxWidth())
+      }
+    } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+      donut()
+      legend(Modifier.weight(1f))
     }
   }
 }
@@ -206,10 +192,10 @@ fun ShareBarList(
   onEntryClick: ((ShareEntry) -> Unit)? = null
 ) {
   val total = (totalOverride ?: entries.sumOf { it.tokens }).coerceAtLeast(1L)
-  val palette = FluentChartPalette
+  val palette = chartPalette
   Column(
     modifier = modifier.fillMaxWidth(),
-    verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.m)
+    verticalArrangement = Arrangement.spacedBy(Space.m)
   ) {
     entries.forEachIndexed { index, entry ->
       val color =
@@ -247,11 +233,11 @@ fun ShareBarRow(
   trailingAccessory: (@Composable () -> Unit)? = null,
   onClick: (() -> Unit)? = null
 ) {
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   val cost = rememberCostFormatter()
   val interaction = remember { MutableInteractionSource() }
   val pressed by interaction.collectIsPressedAsState()
-  val hovered = onClick != null && rememberFluentHover(interaction)
+  val hovered = onClick != null && rememberHover(interaction)
 
   val body: @Composable () -> Unit = {
     Column(
@@ -259,48 +245,47 @@ fun ShareBarRow(
         .fillMaxWidth()
         .background(
           when {
-            onClick != null && pressed -> colors.subtleBackgroundPressed
-            hovered -> colors.subtleBackgroundHover
+            onClick != null && pressed -> colors.surfaceContainerHighest
+            hovered -> colors.surfaceContainerHigh
             else -> Color.Transparent
           }
         )
         .padding(
-          horizontal = if (onClick != null) FluentSpacingDefaults.xs else 0.dp,
-          vertical = FluentSpacingDefaults.xs
+          horizontal = if (onClick != null) Space.xs else 0.dp,
+          vertical = Space.xs
         ),
-      verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.xs)
+      verticalArrangement = Arrangement.spacedBy(Space.xs)
     ) {
-      Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-      ) {
+      val stack = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f
+      val heading: @Composable (Modifier) -> Unit = { layout ->
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier.weight(1f)
+          modifier = layout
         ) {
           if (leading != null) {
             leading()
-            Spacer(Modifier.width(FluentSpacingDefaults.s))
+            Spacer(Modifier.width(Space.s))
           } else {
             Box(
               Modifier
                 .size(8.dp)
-                .clip(FluentShapeDefaults.smallCorner)
+                .clip(GroupShapes.smallCorner)
                 .background(color)
             )
-            Spacer(Modifier.width(FluentSpacingDefaults.s))
+            Spacer(Modifier.width(Space.s))
           }
           Text(
             name,
-            style = FluentTypeRamp.body2,
-            color = colors.neutralForeground1,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false)
           )
         }
-        Spacer(Modifier.width(FluentSpacingDefaults.s))
+      }
+      val amount: @Composable () -> Unit = {
+        Spacer(Modifier.width(Space.s))
         // A credits-only row (Qoder) has no token figure to show, and printing `0`
         // there states a falsehood.  The unit is named in the text itself, never by
         // a symbol borrowed from currency.
@@ -310,24 +295,33 @@ fun ShareBarRow(
           } else {
             formatTokensShort(tokens)
           },
-          style = FluentTypeRamp.body2,
+          style = MaterialTheme.typography.bodyMedium,
           fontWeight = FontWeight.SemiBold,
-          color = colors.neutralForeground1
+          color = colors.onSurface
         )
         if (showCost && !(credits != null && credits > 0.0 && tokens == 0L)) {
-          Spacer(Modifier.width(FluentSpacingDefaults.s))
+          Spacer(Modifier.width(Space.s))
           Text(
             costUsd?.let { cost.format(it, compact = true) } ?: "—",
-            style = FluentTypeRamp.caption1,
-            color = colors.neutralForeground3
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant
           )
         }
         if (trailingAccessory != null) {
-          Spacer(Modifier.width(FluentSpacingDefaults.xs))
+          Spacer(Modifier.width(Space.xs))
           trailingAccessory()
         } else if (onClick != null) {
-          Spacer(Modifier.width(FluentSpacingDefaults.xxs))
+          Spacer(Modifier.width(Space.xxs))
           DisclosureChevron()
+        }
+      }
+      if (stack) {
+        heading(Modifier.fillMaxWidth())
+        androidx.compose.foundation.layout.FlowRow { amount() }
+      } else {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+          heading(Modifier.weight(1f))
+          amount()
         }
       }
       ShareProgressBar(fraction = fraction, color = color)
@@ -338,13 +332,13 @@ fun ShareBarRow(
     if (onClick != null) {
       Modifier
         .fillMaxWidth()
-        .heightIn(min = FluentTouchMin)
-        .clip(FluentShapeDefaults.controlCorner)
-        .fluentClickable(
+        .heightIn(min = TouchMin)
+        .clip(GroupShapes.controlCorner)
+        .actionable(
           interaction = interaction,
           onClick = onClick,
           role = Role.Button,
-          focusShape = FluentShapeDefaults.controlCorner
+          focusShape = GroupShapes.controlCorner
         )
     } else {
       Modifier.fillMaxWidth()
@@ -353,10 +347,6 @@ fun ShareBarRow(
   ) { body() }
 }
 
-/**
- * Fluent progress bar: 4dp thick with a 2dp end radius.  The previous 8dp pill
- * read as a capsule at list-row widths and overstated small fractions.
- */
 @Composable
 fun ShareProgressBar(
   fraction: Float,
@@ -364,9 +354,9 @@ fun ShareProgressBar(
   modifier: Modifier = Modifier,
   height: Dp = 4.dp
 ) {
-  val colors = LocalFluentColors.current
-  val track = colors.neutralForeground3.copy(alpha = 0.18f)
-  val animated = animateGrowFraction(fraction, durationMillis = FluentMotion.slow)
+  val colors = MaterialTheme.colorScheme
+  val track = colors.onSurfaceVariant.copy(alpha = 0.18f)
+  val animated = animateGrowFraction(fraction)
   Canvas(
     modifier
       .fillMaxWidth()
@@ -376,8 +366,6 @@ fun ShareProgressBar(
     val r = CornerRadius(2.dp.toPx(), 2.dp.toPx())
     drawRoundRect(color = track, cornerRadius = r)
     if (animated > 0f) {
-      // Fluent never renders a zero-length mark as nothing: clamp to the full
-      // cap so a 0.3% share stays visible and countable.
       drawRoundRect(
         color = color,
         size = Size((size.width * animated).coerceAtLeast(h), h),
@@ -393,15 +381,15 @@ fun SegmentedTokenBar(
   modifier: Modifier = Modifier,
   height: Dp = 10.dp
 ) {
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   val total = segments.sumOf { it.second }.coerceAtLeast(1L)
-  val palette = FluentChartPalette
+  val palette = chartPalette
   // Same rule as the donut: the set identifies the reveal, the counts do not.
   val resetKey = segments.joinToString("|") { it.first }
-  val grow = animateGrowProgress(resetKey = resetKey, durationMillis = FluentMotion.slower)
+  val grow = animateGrowProgress(resetKey = resetKey)
   Column(
     modifier = modifier.fillMaxWidth(),
-    verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)
+    verticalArrangement = Arrangement.spacedBy(Space.s)
   ) {
     Canvas(Modifier.fillMaxWidth().height(height)) {
       val r = CornerRadius(2.dp.toPx(), 2.dp.toPx())
@@ -421,7 +409,7 @@ fun SegmentedTokenBar(
         x += size.width * fraction * grow
       }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.xs)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
       segments.forEachIndexed { index, (name, value) ->
         if (value <= 0L) return@forEachIndexed
         Row(
@@ -433,21 +421,21 @@ fun SegmentedTokenBar(
             Box(
               Modifier
                 .size(8.dp)
-                .clip(FluentShapeDefaults.smallCorner)
+                .clip(GroupShapes.smallCorner)
                 .background(palette[index % palette.size])
             )
-            Spacer(Modifier.width(FluentSpacingDefaults.s))
+            Spacer(Modifier.width(Space.s))
             Text(
               name,
-              style = FluentTypeRamp.caption1,
-              color = colors.neutralForeground2
+              style = MaterialTheme.typography.bodySmall,
+              color = colors.onSurfaceVariant
             )
           }
           Text(
             formatTokensShort(value),
-            style = FluentTypeRamp.caption1,
+            style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold,
-            color = colors.neutralForeground1
+            color = colors.onSurface
           )
         }
       }

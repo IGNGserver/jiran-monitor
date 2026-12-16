@@ -24,6 +24,7 @@ data class ConnectionUiState(
   /** Non-blank means this device already holds a revocable Hub session. */
   val sessionToken: String = "",
   val loading: Boolean = true,
+  val configured: Boolean = false,
   val testing: Boolean = false,
   val message: String? = null,
   val health: HealthDto? = null
@@ -41,6 +42,7 @@ class ConnectionViewModel @Inject constructor(private val repository: HubReposit
       try {
         val saved = withContext(Dispatchers.IO) { repository.connection() }
         _state.value = ConnectionUiState(
+          configured = saved.hubUrl.isNotBlank() && (saved.secret.isNotBlank() || saved.sessionToken.isNotBlank()),
           hubUrl = saved.hubUrl,
           secret = saved.secret,
           allowInsecureHttp = saved.allowInsecureHttp,
@@ -90,6 +92,7 @@ class ConnectionViewModel @Inject constructor(private val repository: HubReposit
         is HubResult.Success -> {
           val saved = withContext(Dispatchers.IO) { repository.connection() }
           _state.value = _state.value.copy(
+            configured = true,
             secret = saved.secret,
             sessionToken = saved.sessionToken,
             message = if (saved.sessionToken.isNotBlank()) {

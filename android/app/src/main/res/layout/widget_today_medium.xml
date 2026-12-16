@@ -15,7 +15,9 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="13dp">
+    android:paddingHorizontal="12dp"
+    android:paddingTop="0dp"
+    android:paddingBottom="6dp">
 
     <LinearLayout
       android:layout_width="match_parent"
@@ -39,11 +41,11 @@
         android:ellipsize="end"
         android:fontFamily="sans-serif-medium"
         android:includeFontPadding="false"
-        android:letterSpacing="0.10"
+        android:letterSpacing="0.02"
         android:maxLines="1"
-        android:text="今日 · TODAY"
+        android:text="@string/widget_sample_today_title"
         android:textColor="@android:color/black"
-        android:textSize="8sp" />
+        android:textSize="11sp" />
 
       <ImageView
         android:id="@+id/widget_status_dot"
@@ -59,24 +61,24 @@
         android:fontFamily="sans-serif"
         android:includeFontPadding="false"
         android:maxLines="1"
-        android:text="2 分钟前"
+        android:text="@string/widget_sample_two_minutes_ago"
         android:textColor="@android:color/darker_gray"
-        android:textSize="7.5sp" />
+        android:textSize="11sp" />
 
       <ImageView
         android:id="@+id/widget_refresh"
-        android:layout_width="20dp"
-        android:layout_height="20dp"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:layout_marginStart="3dp"
         android:contentDescription="@string/widget_refresh"
-        android:padding="4dp"
-        android:src="@drawable/fluent_arrow_clockwise" />
+        android:padding="14dp"
+        android:src="@drawable/ms_refresh" />
     </LinearLayout>
 
     <LinearLayout
       android:layout_width="match_parent"
       android:layout_height="0dp"
-      android:layout_marginTop="7dp"
+      android:layout_marginTop="0dp"
       android:layout_weight="1"
       android:baselineAligned="false"
       android:orientation="horizontal">
@@ -102,9 +104,9 @@
             android:fontFeatureSettings="tnum"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="1.28M"
+            android:text="@string/widget_sample_today_tokens"
             android:textColor="@android:color/black"
-            android:textSize="29sp" />
+            android:textSize="24sp" />
 
           <TextView
             android:id="@+id/today_unit"
@@ -114,9 +116,9 @@
             android:layout_marginBottom="3dp"
             android:fontFamily="sans-serif"
             android:includeFontPadding="false"
-            android:text="token"
+            android:text="@string/widget_sample_unit"
             android:textColor="@android:color/darker_gray"
-            android:textSize="8sp" />
+            android:textSize="11sp" />
         </LinearLayout>
 
         <TextView
@@ -128,9 +130,9 @@
           android:fontFeatureSettings="tnum"
           android:includeFontPadding="false"
           android:maxLines="1"
-          android:text="1,284,930 · 含估算来源"
+          android:text="@string/widget_sample_estimate"
           android:textColor="@android:color/darker_gray"
-          android:textSize="8sp" />
+          android:textSize="11sp" />
 
         <LinearLayout
           android:layout_width="wrap_content"
@@ -147,7 +149,7 @@
             android:fontFeatureSettings="tnum"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="US$24.36"
+            android:text="@string/widget_sample_usd_total"
             android:textColor="@android:color/holo_blue_dark"
             android:textSize="12.5sp" />
 
@@ -160,24 +162,24 @@
             android:fontFeatureSettings="tnum"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="↑ 12.4% 较昨日"
+            android:text="@string/widget_sample_change"
             android:textColor="@android:color/darker_gray"
-            android:textSize="8sp" />
+            android:textSize="11sp" />
         </LinearLayout>
       </LinearLayout>
 
       <ImageView
         android:id="@+id/today_chart"
         android:layout_width="100dp"
-        android:layout_height="54dp"
+        android:layout_height="match_parent"
         android:layout_gravity="center_vertical"
         android:layout_marginStart="6dp"
-        android:contentDescription="最近七日用量"
+        android:contentDescription="@string/widget_sample_usage_week"
         android:scaleType="fitXY"
         android:src="@drawable/widget_preview_bars" />
     </LinearLayout>
 
-    <View
+    <FrameLayout
       android:id="@+id/today_divider"
       android:layout_width="match_parent"
       android:layout_height="1dp"
@@ -200,9 +202,9 @@
         android:fontFeatureSettings="tnum"
         android:includeFontPadding="false"
         android:maxLines="1"
-        android:text="本月 12.4M"
+        android:text="@string/widget_sample_month"
         android:textColor="@android:color/darker_gray"
-        android:textSize="7.5sp" />
+        android:textSize="11sp" />
 
       <TextView
         android:id="@+id/today_all"
@@ -214,9 +216,9 @@
         android:fontFeatureSettings="tnum"
         android:includeFontPadding="false"
         android:maxLines="1"
-        android:text="全部 186M"
+        android:text="@string/widget_sample_total"
         android:textColor="@android:color/darker_gray"
-        android:textSize="7.5sp" />
+        android:textSize="11sp" />
 
       <TextView
         android:id="@+id/today_online"
@@ -226,9 +228,9 @@
         android:fontFeatureSettings="tnum"
         android:includeFontPadding="false"
         android:maxLines="1"
-        android:text="2/2 台在线"
+        android:text="@string/widget_sample_online"
         android:textColor="@android:color/darker_gray"
-        android:textSize="7.5sp" />
+        android:textSize="11sp" />
     </LinearLayout>
 
     <TextView
@@ -242,7 +244,7 @@
       android:maxLines="1"
       android:text=""
       android:textColor="@android:color/darker_gray"
-      android:textSize="7sp"
+      android:textSize="11sp"
       android:visibility="gone" />
   </LinearLayout>
 </FrameLayout>

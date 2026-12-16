@@ -221,10 +221,8 @@ object WidgetRenderer {
     }
     val width = size.widthDp.coerceIn(minW, 600)
     val height = size.heightDp.coerceIn(minH, 600)
-    // The rounded Canvas surface leaves its four corner pixels to the host. Paint
-    // the root with the same top colour so an unclipped host sees the card, not
-    // the wallpaper or a stale white preview background.
-    views.setInt(R.id.widget_root, "setBackgroundColor", palette.surfaceTop)
+    // Transparent corners preserve the platform widget radius on launchers without host clipping.
+    views.setInt(R.id.widget_root, "setBackgroundColor", android.graphics.Color.TRANSPARENT)
     views.setImageViewBitmap(R.id.widget_surface, bitmaps.surface(width.toFloat(), height.toFloat(), palette))
   }
 
@@ -510,11 +508,11 @@ object WidgetRenderer {
     )
     val tokensActive = metric == WidgetTrendMetric.Tokens
     if (tokensActive) {
-      views.image(R.id.trend_tokens_bg, bitmaps.pill(37f, 18f, palette.brandTint))
+      views.image(R.id.trend_tokens_bg, bitmaps.pill(52f, 32f, palette.brandTint))
       views.setViewVisibility(R.id.trend_cost_bg, View.GONE)
     } else {
       views.setViewVisibility(R.id.trend_tokens_bg, View.GONE)
-      views.image(R.id.trend_cost_bg, bitmaps.pill(37f, 18f, palette.brandTint))
+      views.image(R.id.trend_cost_bg, bitmaps.pill(52f, 32f, palette.brandTint))
     }
     views.text(
       R.id.trend_tokens,

@@ -1,9 +1,10 @@
 package com.igng.tokenmonitor.android.ui.devices
 
+import androidx.compose.material3.MaterialTheme
+import com.igng.tokenmonitor.android.ui.theme.*
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -57,18 +58,18 @@ import com.igng.tokenmonitor.android.ui.components.DailyTrendChart
 import com.igng.tokenmonitor.android.ui.components.DeviceComparisonChart
 import com.igng.tokenmonitor.android.ui.components.DevicesSkeleton
 import com.igng.tokenmonitor.android.ui.components.EmptyState
-import com.igng.tokenmonitor.android.ui.components.FluentButton
-import com.igng.tokenmonitor.android.ui.components.FluentButtonVariant
-import com.igng.tokenmonitor.android.ui.components.FluentCardList
-import com.igng.tokenmonitor.android.ui.components.FluentDialog
-import com.igng.tokenmonitor.android.ui.components.FluentIconButton
-import com.igng.tokenmonitor.android.ui.components.FluentIcons
-import com.igng.tokenmonitor.android.ui.components.FluentListRow
-import com.igng.tokenmonitor.android.ui.components.FluentPageHeader
-import com.igng.tokenmonitor.android.ui.components.FluentProgressRing
-import com.igng.tokenmonitor.android.ui.components.FluentSegmentedControl
-import com.igng.tokenmonitor.android.ui.components.FluentTextField
-import com.igng.tokenmonitor.android.ui.components.FluentTopBar
+import com.igng.tokenmonitor.android.ui.components.ActionButton
+import com.igng.tokenmonitor.android.ui.components.ActionStyle
+import com.igng.tokenmonitor.android.ui.components.RowGroup
+import com.igng.tokenmonitor.android.ui.components.FormDialog
+import com.igng.tokenmonitor.android.ui.components.IconAction
+import com.igng.tokenmonitor.android.ui.components.Symbols
+import com.igng.tokenmonitor.android.ui.components.DataRow
+import com.igng.tokenmonitor.android.ui.components.PageHeading
+import com.igng.tokenmonitor.android.ui.components.Busy
+import com.igng.tokenmonitor.android.ui.components.OptionGroup
+import com.igng.tokenmonitor.android.ui.components.FormField
+import com.igng.tokenmonitor.android.ui.components.DetailBar
 import com.igng.tokenmonitor.android.ui.components.ListGroupPosition
 import com.igng.tokenmonitor.android.ui.components.MetricHeroCard
 import com.igng.tokenmonitor.android.ui.components.PlatformOsIcon
@@ -95,11 +96,8 @@ import com.igng.tokenmonitor.android.ui.components.wslStatusLabel
 import com.igng.tokenmonitor.android.ui.haptics.HapticEvent
 import com.igng.tokenmonitor.android.ui.haptics.rememberAppHaptics
 import com.igng.tokenmonitor.android.ui.overview.deviceSecondaryPeriods
-import com.igng.tokenmonitor.android.ui.theme.FluentMotion
-import com.igng.tokenmonitor.android.ui.theme.FluentShapeDefaults
-import com.igng.tokenmonitor.android.ui.theme.FluentSpacingDefaults
-import com.igng.tokenmonitor.android.ui.theme.FluentTypeRamp
-import com.igng.tokenmonitor.android.ui.theme.LocalFluentColors
+import com.igng.tokenmonitor.android.ui.theme.GroupShapes
+import com.igng.tokenmonitor.android.ui.theme.Space
 
 private val periodOptions = listOf("今日", "本月", "全部")
 
@@ -107,7 +105,8 @@ private val periodOptions = listOf("今日", "本月", "全部")
 fun DevicesScreen(
   devices: List<DeviceDto>,
   navController: NavHostController,
-  isLoading: Boolean = false
+  isLoading: Boolean = false,
+  selectedDevice: String? = null
 ) {
   val haptics = rememberAppHaptics()
   val listState = rememberLazyListState()
@@ -118,7 +117,7 @@ fun DevicesScreen(
   val onlineCount = fleetOnlineCount(devices)
 
   Column(Modifier.fillMaxSize()) {
-    FluentPageHeader(
+    PageHeading(
       title = "设备",
       subtitle = if (devices.isEmpty()) "暂无上报设备" else "$onlineCount 在线 · ${devices.size} 台合计"
     )
@@ -127,27 +126,27 @@ fun DevicesScreen(
       sorted.isEmpty() -> EmptyState(
         title = "无设备",
         text = "还没有设备上报到 Hub。",
-        icon = FluentIcons.PhoneLaptop
+        icon = Symbols.PhoneLaptop
       )
       else -> LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-          start = FluentSpacingDefaults.l,
-          end = FluentSpacingDefaults.l,
-          top = FluentSpacingDefaults.xs,
-          bottom = FluentSpacingDefaults.xxxl
+          start = Space.l,
+          end = Space.l,
+          top = Space.xs,
+          bottom = Space.xxxl
         ),
         verticalArrangement = Arrangement.spacedBy(0.dp)
       ) {
         if (activeDevices.size >= 2) {
           item(key = "devices-comparison") {
-            AppCard(modifier = Modifier.padding(bottom = FluentSpacingDefaults.m)) {
+            AppCard(modifier = Modifier.padding(bottom = Space.m)) {
               SectionHeader(
                 title = "今日对比",
                 subtitle = "按设备 Token 用量"
               )
-              Spacer(Modifier.height(FluentSpacingDefaults.m))
+              Spacer(Modifier.height(Space.m))
               DeviceComparisonChart(devices = activeDevices, limit = 10, showCost = true)
             }
           }
@@ -160,13 +159,14 @@ fun DevicesScreen(
           val device = item.device
           val deviceId = device.deviceId?.trim().orEmpty()
           DeviceRow(
+            selected = selectedDevice == deviceId,
             device = device,
             dividerAbove = index > 0,
             groupPosition = listGroupPosition(index, keyed.size),
             onClick = deviceId.takeIf { it.isNotBlank() }?.let { id ->
               {
                 haptics.perform(HapticEvent.Tap)
-                navController.navigate("device/${Uri.encode(id)}")
+                navController.navigate("device/${Uri.encode(id)}") { launchSingleTop = true }
               }
             }
           )
@@ -178,6 +178,7 @@ fun DevicesScreen(
 
 @Composable
 private fun DeviceRow(
+  selected: Boolean,
   device: DeviceDto,
   dividerAbove: Boolean,
   groupPosition: ListGroupPosition,
@@ -185,7 +186,8 @@ private fun DeviceRow(
 ) {
   val costFormatter = rememberCostFormatter()
   val isOnline = deviceCountsAsOnline(device.stale, device.clientStatus)
-  FluentListRow(
+  DataRow(
+    selected = selected,
     primary = device.hostname ?: device.deviceId.orEmpty(),
     secondary = buildString {
       append(devicePlatformLabel(device.platform, device.osName, device.osVersion))
@@ -200,7 +202,7 @@ private fun DeviceRow(
     leading = {
       Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.xs)
+        horizontalArrangement = Arrangement.spacedBy(Space.xs)
       ) {
         StatusDot(active = isOnline, size = 8.dp)
         PlatformOsIcon(platform = device.platform ?: device.osName, size = 16.dp)
@@ -230,7 +232,7 @@ fun DeviceDetailScreen(
   detailSupported: Boolean = false,
   onRetryDetail: () -> Unit = {}
 ) {
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   val haptics = rememberAppHaptics()
   var periodIndex by rememberSaveable { mutableIntStateOf(0) }
   var trendMetricIndex by rememberSaveable { mutableIntStateOf(0) }
@@ -252,7 +254,7 @@ fun DeviceDetailScreen(
   val hasAdminActions = shown != null && (canRename || canDelete)
 
   Column(Modifier.fillMaxSize()) {
-    FluentTopBar(
+    DetailBar(
       title = resolved?.hostname ?: "设备详情",
       onBack = {
         haptics.perform(HapticEvent.Tap)
@@ -265,14 +267,14 @@ fun DeviceDetailScreen(
       },
       actions = {
         if (hasAdminActions) {
-          FluentIconButton(
-            icon = FluentIcons.Settings,
+          IconAction(
+            icon = Symbols.Settings,
             contentDescription = "管理设备",
             onClick = {
               haptics.perform(HapticEvent.Tap)
               showManageDialog = true
             },
-            tint = colors.neutralForeground1
+            tint = colors.onSurface
           )
         }
       }
@@ -280,18 +282,18 @@ fun DeviceDetailScreen(
     if (shown == null) {
       if (detailLoading) {
         Row(
-          Modifier.padding(FluentSpacingDefaults.l),
+          Modifier.padding(Space.l),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)
+          horizontalArrangement = Arrangement.spacedBy(Space.s)
         ) {
-          FluentProgressRing(size = 16.dp, strokeWidth = 2.dp)
-          Text("正在获取本设备明细…", style = FluentTypeRamp.caption1, color = colors.neutralForeground2)
+          Busy(size = 16.dp, strokeWidth = 2.dp)
+          Text("正在获取本设备明细…", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
       } else if (detailError != null) {
-        Column(Modifier.padding(FluentSpacingDefaults.l)) {
-          Text(detailError, style = FluentTypeRamp.body2, color = colors.neutralForeground2)
-          Spacer(Modifier.height(FluentSpacingDefaults.s))
-          FluentButton(label = "重试", onClick = onRetryDetail, variant = FluentButtonVariant.Outline)
+        Column(Modifier.padding(Space.l)) {
+          Text(detailError, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+          Spacer(Modifier.height(Space.s))
+          ActionButton(label = "重试", onClick = onRetryDetail, variant = ActionStyle.Outline)
         }
       } else {
         EmptyState(text = "设备已从当前 Hub 快照中移除。")
@@ -312,22 +314,22 @@ fun DeviceDetailScreen(
         .fillMaxSize()
         .verticalScroll(scrollState)
         .padding(
-          start = FluentSpacingDefaults.l,
-          end = FluentSpacingDefaults.l,
-          top = FluentSpacingDefaults.m,
-          bottom = FluentSpacingDefaults.xxxl
+          start = Space.l,
+          end = Space.l,
+          top = Space.m,
+          bottom = Space.xxxl
         ),
-      verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.m)
+      verticalArrangement = Arrangement.spacedBy(Space.m)
     ) {
       // 1. Identity block
       Row(verticalAlignment = Alignment.CenterVertically) {
         StatusDot(active = isOnline, size = 10.dp)
-        Spacer(Modifier.width(FluentSpacingDefaults.m))
+        Spacer(Modifier.width(Space.m))
         Column {
           Text(
             shown.hostname ?: shown.deviceId.orEmpty(),
-            style = FluentTypeRamp.title1,
-            color = colors.neutralForeground1,
+            style = MaterialTheme.typography.headlineSmallEmphasized,
+            color = colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
           )
@@ -341,19 +343,19 @@ fun DeviceDetailScreen(
                 append(it)
               }
             },
-            style = FluentTypeRamp.caption1,
-            color = colors.neutralForeground2
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant
           )
           Text(
             "上次上报 ${formatRelativeTime(shown.receivedAt)}",
-            style = FluentTypeRamp.caption2,
-            color = colors.neutralForeground3
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.onSurfaceVariant
           )
         }
       }
 
       // 2. Period switcher + Hero metric (primary content above the fold)
-      FluentSegmentedControl(
+      OptionGroup(
         options = periodOptions,
         selectedIndex = safePeriodIndex,
         onSelect = {
@@ -368,27 +370,27 @@ fun DeviceDetailScreen(
         Row(
           Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)
+          horizontalArrangement = Arrangement.spacedBy(Space.s)
         ) {
-          FluentProgressRing(size = 16.dp, strokeWidth = 2.dp)
-          Text("正在获取本设备明细…", style = FluentTypeRamp.caption1, color = colors.neutralForeground2)
+          Busy(size = 16.dp, strokeWidth = 2.dp)
+          Text("正在获取本设备明细…", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
       } else if (detail == null && detailError != null) {
         AppCard {
-          Text(detailError, style = FluentTypeRamp.body2, color = colors.neutralForeground2)
-          Spacer(Modifier.height(FluentSpacingDefaults.s))
-          FluentButton(label = "重试", onClick = onRetryDetail, variant = FluentButtonVariant.Outline)
+          Text(detailError, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+          Spacer(Modifier.height(Space.s))
+          ActionButton(label = "重试", onClick = onRetryDetail, variant = ActionStyle.Outline)
         }
       } else if (detail == null && detailSupported) {
-        FluentButton(
+        ActionButton(
           label = "加载本设备明细",
           onClick = onRetryDetail,
-          variant = FluentButtonVariant.Outline
+          variant = ActionStyle.Outline
         )
       }
 
       // 3. Deduplicated reference periods
-      Row(horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)) {
+      Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
         secondarySlots.forEach { slot ->
           CompactMetricCard(
             title = slot.label,
@@ -411,8 +413,8 @@ fun DeviceDetailScreen(
         val totalClientTokens = clients.sumOf { it.tokens }.coerceAtLeast(1L)
         AppCard {
           SectionHeader(title = "${periodLabel}客户端", subtitle = "点击客户端展开模型明细")
-          Spacer(Modifier.height(FluentSpacingDefaults.m))
-          Column(verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.m)) {
+          Spacer(Modifier.height(Space.m))
+          Column(verticalArrangement = Arrangement.spacedBy(Space.m)) {
             clients.forEach { entry ->
               val nested = if (entry.key != "其他") {
                 selectedPeriod.clientModels[entry.key].orEmpty()
@@ -425,7 +427,7 @@ fun DeviceDetailScreen(
               val isExpanded = entry.key in expandedClients
               val chevronRotation by animateFloatAsState(
                 targetValue = if (isExpanded) 180f else 0f,
-                animationSpec = tween(FluentMotion.normal, easing = FluentMotion.standard),
+                animationSpec = contentMotion(),
                 label = "clientExpand"
               )
               Column(Modifier.fillMaxWidth()) {
@@ -440,9 +442,9 @@ fun DeviceDetailScreen(
                   trailingAccessory = if (expandable) {
                     {
                       Icon(
-                        painter = painterResource(FluentIcons.ChevronDown),
+                        painter = painterResource(Symbols.ChevronDown),
                         contentDescription = if (isExpanded) "收起模型" else "展开模型",
-                        tint = colors.neutralForeground3,
+                        tint = colors.onSurfaceVariant,
                         modifier = Modifier
                           .size(16.dp)
                           .rotate(chevronRotation)
@@ -462,26 +464,26 @@ fun DeviceDetailScreen(
                 )
                 AnimatedVisibility(
                   visible = expandable && isExpanded,
-                  enter = expandVertically(tween(FluentMotion.normal, easing = FluentMotion.standard)) +
-                    fadeIn(tween(FluentMotion.normal)),
-                  exit = shrinkVertically(tween(FluentMotion.normal, easing = FluentMotion.standard)) +
-                    fadeOut(tween(FluentMotion.fast))
+                  enter = expandVertically(spatialMotion()) +
+                    fadeIn(contentMotion()),
+                  exit = shrinkVertically(spatialMotion()) +
+                    fadeOut(contentMotion())
                 ) {
                   Column(
                     Modifier
                       .fillMaxWidth()
-                      .padding(top = FluentSpacingDefaults.xs)
-                      .clip(FluentShapeDefaults.controlCorner)
-                      .background(colors.neutralLayerInner)
-                      .padding(FluentSpacingDefaults.m)
+                      .padding(top = Space.xs)
+                      .clip(GroupShapes.controlCorner)
+                      .background(colors.surfaceContainerHighest)
+                      .padding(Space.m)
                   ) {
                     Text(
                       "${ClientBranding.label(entry.key)} · ${modelEntries.size} 个模型",
-                      style = FluentTypeRamp.caption2,
+                      style = MaterialTheme.typography.labelSmall,
                       fontWeight = FontWeight.SemiBold,
-                      color = colors.neutralForeground3
+                      color = colors.onSurfaceVariant
                     )
-                    Spacer(Modifier.height(FluentSpacingDefaults.s))
+                    Spacer(Modifier.height(Space.s))
                     ShareBarList(modelEntries, brandClients = false)
                   }
                 }
@@ -500,7 +502,7 @@ fun DeviceDetailScreen(
       if (models.isNotEmpty()) {
         AppCard {
           SectionHeader(title = "${periodLabel}模型", subtitle = "本设备汇总")
-          Spacer(Modifier.height(FluentSpacingDefaults.m))
+          Spacer(Modifier.height(Space.m))
           ShareBarList(models, brandClients = false)
         }
       }
@@ -514,8 +516,8 @@ fun DeviceDetailScreen(
               title = "本机历史",
               subtitle = "近 ${own.daily.takeLast(30).size} 天，按本机上报聚合"
             )
-            Spacer(Modifier.height(FluentSpacingDefaults.s))
-            FluentSegmentedControl(
+            Spacer(Modifier.height(Space.s))
+            OptionGroup(
               options = listOf("Token", "费用"),
               selectedIndex = trendMetricIndex,
               onSelect = {
@@ -523,7 +525,7 @@ fun DeviceDetailScreen(
                 trendMetricIndex = it
               }
             )
-            Spacer(Modifier.height(FluentSpacingDefaults.m))
+            Spacer(Modifier.height(Space.m))
             DailyTrendChart(
               days = own.daily.takeLast(30),
               metric = if (trendMetricIndex == 1) TrendMetric.Cost else TrendMetric.Tokens
@@ -543,18 +545,18 @@ fun DeviceDetailScreen(
         }.joinToString(" · ")
         val diagRotation by animateFloatAsState(
           targetValue = if (diagnosticsExpanded) 180f else 0f,
-          animationSpec = tween(FluentMotion.normal, easing = FluentMotion.standard),
+          animationSpec = contentMotion(),
           label = "diagExpand"
         )
-        FluentCardList {
-          FluentListRow(
+        RowGroup {
+          DataRow(
             primary = "采集诊断",
             secondary = diagSummary,
             trailing = {
               Icon(
-                painter = painterResource(FluentIcons.ChevronDown),
+                painter = painterResource(Symbols.ChevronDown),
                 contentDescription = if (diagnosticsExpanded) "收起采集诊断" else "展开采集诊断",
-                tint = colors.neutralForeground3,
+                tint = colors.onSurfaceVariant,
                 modifier = Modifier
                   .size(20.dp)
                   .rotate(diagRotation)
@@ -567,24 +569,24 @@ fun DeviceDetailScreen(
           )
           AnimatedVisibility(
             visible = diagnosticsExpanded,
-            enter = expandVertically(tween(FluentMotion.normal, easing = FluentMotion.standard)) +
-              fadeIn(tween(FluentMotion.normal)),
-            exit = shrinkVertically(tween(FluentMotion.normal, easing = FluentMotion.standard)) +
-              fadeOut(tween(FluentMotion.fast))
+            enter = expandVertically(spatialMotion()) +
+              fadeIn(contentMotion()),
+            exit = shrinkVertically(spatialMotion()) +
+              fadeOut(contentMotion())
           ) {
             Column(
               Modifier
                 .fillMaxWidth()
-                .background(colors.neutralLayerInner)
-                .padding(FluentSpacingDefaults.l),
-              verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)
+                .background(colors.surfaceContainerHighest)
+                .padding(Space.l),
+              verticalArrangement = Arrangement.spacedBy(Space.s)
             ) {
               if (hasClientStatus) {
                 Text(
                   "工具采集状态",
-                  style = FluentTypeRamp.caption1,
+                  style = MaterialTheme.typography.bodySmall,
                   fontWeight = FontWeight.SemiBold,
-                  color = colors.neutralForeground2
+                  color = colors.onSurfaceVariant
                 )
                 shown.clientStatus.entries
                   .sortedBy { it.key }
@@ -596,45 +598,45 @@ fun DeviceDetailScreen(
                           contentDescription =
                             "${ClientBranding.label(client)} ${clientStatusLabel(state)}"
                         }
-                        .padding(vertical = FluentSpacingDefaults.xxs),
+                        .padding(vertical = Space.xxs),
                       horizontalArrangement = Arrangement.SpaceBetween,
                       verticalAlignment = Alignment.CenterVertically
                     ) {
                       Text(
                         ClientBranding.label(client),
-                        style = FluentTypeRamp.body2,
-                        color = colors.neutralForeground1
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurface
                       )
                       Text(
                         clientStatusLabel(state),
-                        style = FluentTypeRamp.caption1,
-                        color = colors.neutralForeground2
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant
                       )
                     }
                   }
               }
               if (wslState != null) {
-                if (hasClientStatus) Spacer(Modifier.height(FluentSpacingDefaults.xs))
+                if (hasClientStatus) Spacer(Modifier.height(Space.xs))
                 Text(
                   "WSL：${wslStatusLabel(wslState)}",
-                  style = FluentTypeRamp.caption1,
+                  style = MaterialTheme.typography.bodySmall,
                   fontWeight = FontWeight.SemiBold,
-                  color = colors.neutralForeground2
+                  color = colors.onSurfaceVariant
                 )
                 val detected = shown.wslStatus?.detected.orEmpty()
                 val withData = shown.wslStatus?.withData.orEmpty()
                 if (detected.isNotEmpty()) {
                   Text(
                     "已检测：" + detected.joinToString { ClientBranding.label(it) },
-                    style = FluentTypeRamp.caption1,
-                    color = colors.neutralForeground2
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant
                   )
                 }
                 if (withData.isNotEmpty()) {
                   Text(
                     "有数据：" + withData.joinToString { ClientBranding.label(it) },
-                    style = FluentTypeRamp.caption1,
-                    color = colors.neutralForeground2
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant
                   )
                 }
               }
@@ -645,8 +647,8 @@ fun DeviceDetailScreen(
 
       // 8. Compact entry to device management dialog (rename / remove)
       if (hasAdminActions) {
-        FluentCardList {
-          FluentListRow(
+        RowGroup {
+          DataRow(
             primary = "管理此设备",
             secondary = "重命名或从 Hub 移除历史与快照",
             disclosure = true,
@@ -687,12 +689,12 @@ private fun DeviceManageDialog(
   onRename: (String) -> Unit,
   onDelete: () -> Unit
 ) {
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   val haptics = rememberAppHaptics()
-  var hostname by remember(device.deviceId) { mutableStateOf(device.hostname.orEmpty()) }
-  var confirmingDelete by remember(device.deviceId) { mutableStateOf(false) }
+  var hostname by rememberSaveable(device.deviceId) { mutableStateOf(device.hostname.orEmpty()) }
+  var confirmingDelete by rememberSaveable(device.deviceId) { mutableStateOf(false) }
 
-  FluentDialog(
+  FormDialog(
     onDismissRequest = onDismiss,
     title = "管理设备",
     subtitle = "重命名只影响展示；移除设备会一并清除它的历史与当前快照。",
@@ -705,9 +707,9 @@ private fun DeviceManageDialog(
     } else null,
     dismissText = "取消"
   ) {
-    Column(verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.m)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.m)) {
       if (canRename) {
-        FluentTextField(
+        FormField(
           value = hostname,
           onValueChange = { hostname = it },
           label = "显示名称",
@@ -716,7 +718,7 @@ private fun DeviceManageDialog(
         )
       }
       if (canDelete) {
-        FluentButton(
+        ActionButton(
           label = if (confirmingDelete) "确认删除「${device.hostname ?: device.deviceId.orEmpty()}」" else "从 Hub 删除此设备",
           onClick = {
             if (confirmingDelete) {
@@ -727,14 +729,14 @@ private fun DeviceManageDialog(
               confirmingDelete = true
             }
           },
-          variant = if (confirmingDelete) FluentButtonVariant.Filled else FluentButtonVariant.Outline,
+          variant = if (confirmingDelete) ActionStyle.Filled else ActionStyle.Outline,
           filledWidth = true
         )
         if (confirmingDelete) {
           Text(
             "删除不可撤销：这台设备的历史记录会一并移除，需要它重新上报才会回来。",
-            style = FluentTypeRamp.caption2,
-            color = colors.errorForeground
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.error
           )
         }
       }

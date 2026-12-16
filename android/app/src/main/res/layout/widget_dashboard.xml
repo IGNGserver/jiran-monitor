@@ -15,7 +15,8 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="14dp">
+    android:paddingHorizontal="14dp"
+    android:paddingBottom="8dp">
 
     <LinearLayout
       android:layout_width="match_parent"
@@ -39,11 +40,11 @@
         android:ellipsize="end"
         android:fontFamily="sans-serif-medium"
         android:includeFontPadding="false"
-        android:letterSpacing="0.08"
+        android:letterSpacing="0.02"
         android:maxLines="1"
-        android:text="计然 · 仪表盘"
+        android:text="@string/widget_sample_dashboard"
         android:textColor="@android:color/black"
-        android:textSize="9sp" />
+        android:textSize="11sp" />
 
       <ImageView
         android:id="@+id/widget_status_dot"
@@ -60,24 +61,24 @@
         android:fontFeatureSettings="tnum"
         android:includeFontPadding="false"
         android:maxLines="1"
-        android:text="1 分钟前"
+        android:text="@string/widget_sample_minute_ago"
         android:textColor="@android:color/darker_gray"
-        android:textSize="7.5sp" />
+        android:textSize="11sp" />
 
       <ImageView
         android:id="@+id/widget_refresh"
-        android:layout_width="20dp"
-        android:layout_height="20dp"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:layout_marginStart="3dp"
         android:contentDescription="@string/widget_refresh"
-        android:padding="4dp"
-        android:src="@drawable/fluent_arrow_clockwise" />
+        android:padding="14dp"
+        android:src="@drawable/ms_refresh" />
     </LinearLayout>
 
     <LinearLayout
       android:layout_width="match_parent"
       android:layout_height="wrap_content"
-      android:layout_marginTop="12dp"
+      android:layout_marginTop="2dp"
       android:gravity="bottom"
       android:orientation="horizontal">
 
@@ -92,10 +93,10 @@
           android:layout_height="wrap_content"
           android:fontFamily="sans-serif-medium"
           android:includeFontPadding="false"
-          android:letterSpacing="0.10"
-          android:text="今日用量"
+          android:letterSpacing="0.02"
+          android:text="@string/widget_sample_usage_today"
           android:textColor="@android:color/darker_gray"
-          android:textSize="7.5sp" />
+          android:textSize="11sp" />
 
         <LinearLayout
           android:layout_width="wrap_content"
@@ -112,7 +113,7 @@
             android:fontFeatureSettings="tnum"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="486K"
+            android:text="@string/widget_sample_tokens_3"
             android:textColor="@android:color/black"
             android:textSize="31sp" />
 
@@ -124,9 +125,9 @@
             android:layout_marginBottom="3dp"
             android:fontFamily="sans-serif"
             android:includeFontPadding="false"
-            android:text="token"
+            android:text="@string/widget_sample_unit"
             android:textColor="@android:color/darker_gray"
-            android:textSize="8sp" />
+            android:textSize="11sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -144,7 +145,7 @@
             android:fontFeatureSettings="tnum"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="US$8.92"
+            android:text="@string/widget_sample_usd_today"
             android:textColor="@android:color/holo_blue_dark"
             android:textSize="12sp" />
 
@@ -157,9 +158,9 @@
             android:fontFeatureSettings="tnum"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="↑ 12.4% 较昨日"
+            android:text="@string/widget_sample_change"
             android:textColor="@android:color/darker_gray"
-            android:textSize="8sp" />
+            android:textSize="11sp" />
         </LinearLayout>
       </LinearLayout>
 
@@ -178,9 +179,9 @@
           android:gravity="end"
           android:includeFontPadding="false"
           android:maxLines="1"
-          android:text="本月 12.4M"
+          android:text="@string/widget_sample_month"
           android:textColor="@android:color/darker_gray"
-          android:textSize="7.5sp" />
+          android:textSize="11sp" />
 
         <TextView
           android:id="@+id/dash_all"
@@ -192,13 +193,13 @@
           android:gravity="end"
           android:includeFontPadding="false"
           android:maxLines="1"
-          android:text="全部 186M"
+          android:text="@string/widget_sample_total"
           android:textColor="@android:color/darker_gray"
-          android:textSize="7.5sp" />
+          android:textSize="11sp" />
       </LinearLayout>
     </LinearLayout>
 
-    <View
+    <FrameLayout
       android:id="@+id/dash_divider"
       android:layout_width="match_parent"
       android:layout_height="1dp"
@@ -210,7 +211,7 @@
       android:layout_width="match_parent"
       android:layout_height="46dp"
       android:layout_marginTop="9dp"
-      android:contentDescription="最近七日趋势"
+      android:contentDescription="@string/widget_sample_trend_week"
       android:scaleType="fitXY"
       android:src="@drawable/widget_preview_bars" />
 
@@ -255,9 +256,9 @@
               android:fontFamily="sans-serif-medium"
               android:includeFontPadding="false"
               android:maxLines="1"
-              android:text="Cursor"
+              android:text="@string/widget_sample_cursor"
               android:textColor="@android:color/black"
-              android:textSize="8.5sp" />
+              android:textSize="11sp" />
 
             <TextView
               android:id="@+id/dash_plan_1"
@@ -269,9 +270,9 @@
               android:fontFamily="sans-serif"
               android:includeFontPadding="false"
               android:maxLines="1"
-              android:text="Pro · 月度"
+              android:text="@string/widget_sample_pro_plan"
               android:textColor="@android:color/darker_gray"
-              android:textSize="7sp" />
+              android:textSize="11sp" />
           </LinearLayout>
 
           <ImageView
@@ -300,9 +301,9 @@
             android:gravity="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="剩余 8%"
+            android:text="@string/widget_sample_quota_urgent"
             android:textColor="@android:color/black"
-            android:textSize="9sp" />
+            android:textSize="11sp" />
 
           <TextView
             android:id="@+id/dash_reset_1"
@@ -314,9 +315,9 @@
             android:gravity="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="11月01日"
+            android:text="@string/widget_sample_reset_date"
             android:textColor="@android:color/darker_gray"
-            android:textSize="6.5sp" />
+            android:textSize="11sp" />
         </LinearLayout>
       </LinearLayout>
 
@@ -355,9 +356,9 @@
               android:fontFamily="sans-serif-medium"
               android:includeFontPadding="false"
               android:maxLines="1"
-              android:text="Codex"
+              android:text="@string/widget_sample_codex"
               android:textColor="@android:color/black"
-              android:textSize="8.5sp" />
+              android:textSize="11sp" />
 
             <TextView
               android:id="@+id/dash_plan_2"
@@ -369,9 +370,9 @@
               android:fontFamily="sans-serif"
               android:includeFontPadding="false"
               android:maxLines="1"
-              android:text="Plus · 每周"
+              android:text="@string/widget_sample_plus_plan"
               android:textColor="@android:color/darker_gray"
-              android:textSize="7sp" />
+              android:textSize="11sp" />
           </LinearLayout>
 
           <ImageView
@@ -400,9 +401,9 @@
             android:gravity="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="剩余 43%"
+            android:text="@string/widget_sample_quota_normal"
             android:textColor="@android:color/black"
-            android:textSize="9sp" />
+            android:textSize="11sp" />
 
           <TextView
             android:id="@+id/dash_reset_2"
@@ -414,14 +415,14 @@
             android:gravity="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="周四 09:00"
+            android:text="@string/widget_sample_reset_thu"
             android:textColor="@android:color/darker_gray"
-            android:textSize="6.5sp" />
+            android:textSize="11sp" />
         </LinearLayout>
       </LinearLayout>
     </LinearLayout>
 
-    <Space
+    <FrameLayout
       android:layout_width="match_parent"
       android:layout_height="0dp"
       android:layout_weight="1" />
@@ -440,9 +441,9 @@
         android:fontFeatureSettings="tnum"
         android:includeFontPadding="false"
         android:maxLines="1"
-        android:text="2/2 台在线"
+        android:text="@string/widget_sample_online"
         android:textColor="@android:color/darker_gray"
-        android:textSize="7.5sp" />
+        android:textSize="11sp" />
 
       <TextView
         android:id="@+id/widget_state_line"
@@ -455,9 +456,9 @@
         android:gravity="end"
         android:includeFontPadding="false"
         android:maxLines="1"
-        android:text="更新于 1 分钟前"
+        android:text="@string/widget_sample_recent_update"
         android:textColor="@android:color/darker_gray"
-        android:textSize="7sp" />
+        android:textSize="11sp" />
     </LinearLayout>
   </LinearLayout>
 </FrameLayout>

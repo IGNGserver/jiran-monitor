@@ -1,5 +1,7 @@
 package com.igng.tokenmonitor.android.ui.components
 
+import androidx.compose.material3.MaterialTheme
+import com.igng.tokenmonitor.android.ui.theme.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -31,10 +33,8 @@ import androidx.compose.ui.unit.dp
 import com.igng.tokenmonitor.android.data.model.FleetCalendar
 import com.igng.tokenmonitor.android.data.model.HistoryDayDto
 import com.igng.tokenmonitor.android.data.model.parseHistoryDate
-import com.igng.tokenmonitor.android.ui.theme.FluentShapeDefaults
-import com.igng.tokenmonitor.android.ui.theme.FluentSpacingDefaults
-import com.igng.tokenmonitor.android.ui.theme.FluentTypeRamp
-import com.igng.tokenmonitor.android.ui.theme.LocalFluentColors
+import com.igng.tokenmonitor.android.ui.theme.GroupShapes
+import com.igng.tokenmonitor.android.ui.theme.Space
 import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.math.ceil
@@ -103,20 +103,6 @@ internal fun heatmapWeekdayLabels(firstDayOfWeek: DayOfWeek): Map<Int, String> {
   }
 }
 
-// ─── Fluent 2 contribution heatmap ──────────────────────────────────────────
-//
-// Fluent data-visualisation rules applied here:
-//   • cells are square and share ONE hue ramp (brand for tokens, the semantic
-//     warning hue for cost), so the series reads as intensity, not as category;
-//   • both hues are theme-resolved aliases rather than literal hexes, which is
-//     what keeps the low steps perceptible in dark mode;
-//   • the gutter sits on the 4 dp grid (2 dp between 12 dp cells) and cell
-//     corners use `smallCorner` — Fluent never pill-rounds a data mark;
-//   • the empty step is the "cut-out" surface plus a hairline, so a zero day is
-//     still a visible slot instead of a hole in the grid;
-//   • the grid is announceable: one merged content description carries the
-//     window, the active-day count and the peak, and today is ringed with
-//     `neutralStroke1` (a structural ring — status colour is never borrowed).
 
 @Composable
 fun ContributionHeatmap(
@@ -127,23 +113,21 @@ fun ContributionHeatmap(
   fleetTimeZone: String? = null,
   onMetricChange: ((HeatmapMetric) -> Unit)? = null
 ) {
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   val costFormatter = rememberCostFormatter()
   val days = remember(daily, dayCount) { historyDailyForHeatmap(daily, dayCount) }
   val values = remember(days, metric) { days.map { heatmapValue(it, metric) } }
   val maxValue = remember(values) { max(1.0, values.maxOrNull() ?: 1.0) }
   val active = values.count { it > 0.0 }
 
-  val seriesHue = if (metric == HeatmapMetric.Cost) colors.warningForeground else colors.brandForeground1
-  val levelColors = remember(seriesHue, colors.neutralForeground3) {
-    listOf(colors.neutralForeground3.copy(alpha = 0.10f)) + HeatmapAlphaSteps.map { seriesHue.copy(alpha = it) }
+  val seriesHue = if (metric == HeatmapMetric.Cost) colors.warning else colors.primary
+  val levelColors = remember(seriesHue, colors.onSurfaceVariant) {
+    listOf(colors.onSurfaceVariant.copy(alpha = 0.10f)) + HeatmapAlphaSteps.map { seriesHue.copy(alpha = it) }
   }
   val cell = 14.dp
-  val gap = FluentSpacingDefaults.xxs
-  val labelStyle = remember {
-    FluentTypeRamp.caption2.copy(platformStyle = PlatformTextStyle(includeFontPadding = false))
-  }
-  val labelColor = colors.neutralForeground3
+  val gap = Space.xxs
+  val labelStyle = MaterialTheme.typography.labelSmall.copy(platformStyle = PlatformTextStyle(includeFontPadding = false))
+  val labelColor = colors.onSurfaceVariant
 
   // The week starts where the user's calendar says it does.  This is a *grid*, so it
   // follows CLDR via `DateRanges.firstDayOfWeek` — the 本周 scope window deliberately
@@ -220,19 +204,19 @@ fun ContributionHeatmap(
       val options = remember {
         listOf(HeatmapMetric.Tokens to "Token", HeatmapMetric.Cost to "费用")
       }
-      FluentSegmentedControl(
+      OptionGroup(
         options = options.map { it.second },
         selectedIndex = options.indexOfFirst { it.first == metric }.coerceAtLeast(0),
         onSelect = { index -> onMetricChange(options[index].first) }
       )
-      Spacer(Modifier.height(FluentSpacingDefaults.s))
+      Spacer(Modifier.height(Space.s))
     }
 
     if (days.isEmpty()) {
       Text(
         "暂无历史热力图数据",
-        style = FluentTypeRamp.caption1,
-        color = colors.neutralForeground2
+        style = MaterialTheme.typography.bodySmall,
+        color = colors.onSurfaceVariant
       )
     } else {
       val slotWidth = cell + gap
@@ -240,9 +224,9 @@ fun ContributionHeatmap(
       Row(Modifier.fillMaxWidth()) {
         // Keep weekday labels pinned at the leading edge while the grid scrolls horizontally.
         Column {
-          Spacer(Modifier.height(FluentSpacingDefaults.l))
+          Spacer(Modifier.height(Space.l))
           Column(
-            modifier = Modifier.width(FluentSpacingDefaults.l),
+            modifier = Modifier.width(Space.l),
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(gap)
           ) {
@@ -259,7 +243,7 @@ fun ContributionHeatmap(
             }
           }
         }
-        Spacer(Modifier.width(FluentSpacingDefaults.xs))
+        Spacer(Modifier.width(Space.xs))
         Column(
           Modifier
             .weight(1f)
@@ -269,8 +253,8 @@ fun ContributionHeatmap(
           // ("10月" / "11月" / "12月") never get clipped to a single 14 dp column.
           Box(
             Modifier
-              .width(totalGridWidth + FluentSpacingDefaults.xl)
-              .height(FluentSpacingDefaults.l),
+              .width(totalGridWidth + Space.xl)
+              .height(Space.l),
             contentAlignment = Alignment.CenterStart
           ) {
             var lastPlacedWeek = -3
@@ -323,22 +307,22 @@ fun ContributionHeatmap(
         }
       }
 
-      Spacer(Modifier.height(FluentSpacingDefaults.s))
+      Spacer(Modifier.height(Space.s))
       Row(
         Modifier
           .fillMaxWidth()
-          .padding(end = FluentSpacingDefaults.xs),
+          .padding(end = Space.xs),
         verticalAlignment = Alignment.CenterVertically
       ) {
         Text(
           "近 ${days.size} 天 · $active 天有用量 · $metricName",
-          style = FluentTypeRamp.caption1,
-          color = colors.neutralForeground2,
+          style = MaterialTheme.typography.bodySmall,
+          color = colors.onSurfaceVariant,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
           modifier = Modifier.weight(1f)
         )
-        Spacer(Modifier.width(FluentSpacingDefaults.s))
+        Spacer(Modifier.width(Space.s))
         HeatmapRampLegend(levelColors = levelColors, cell = 10.dp, gap = gap, textColor = labelColor)
       }
     }
@@ -348,17 +332,17 @@ fun ContributionHeatmap(
 /** A single day mark: an alpha step of the series hue, plus its structural ring. */
 @Composable
 private fun HeatmapCell(fill: Color, level: Int, isToday: Boolean, size: Dp) {
-  val colors = LocalFluentColors.current
-  val shape = FluentShapeDefaults.smallCorner
+  val colors = MaterialTheme.colorScheme
+  val shape = GroupShapes.smallCorner
   val base = Modifier
     .size(size)
     .background(fill, shape)
   Box(
     when {
       // `neutralStroke1` reads as "this axis", never as an alert.
-      isToday -> base.border(1.dp, colors.neutralStroke1, shape)
+      isToday -> base.border(1.dp, colors.outline, shape)
       // The lowest step must stay perceptible against the container.
-      level == 0 -> base.border(0.5.dp, colors.neutralStroke3, shape)
+      level == 0 -> base.border(0.5.dp, colors.outlineVariant, shape)
       else -> base
     }
   )
@@ -373,16 +357,16 @@ private fun HeatmapRampLegend(
   textColor: Color
 ) {
   Row(verticalAlignment = Alignment.CenterVertically) {
-    Text("少", style = FluentTypeRamp.caption2, color = textColor, maxLines = 1)
+    Text("少", style = MaterialTheme.typography.labelSmall, color = textColor, maxLines = 1)
     Spacer(Modifier.width(gap))
     levelColors.forEach { fill ->
       Box(
         Modifier
           .padding(end = gap)
           .size(cell)
-          .background(fill, FluentShapeDefaults.smallCorner)
+          .background(fill, GroupShapes.smallCorner)
       )
     }
-    Text("多", style = FluentTypeRamp.caption2, color = textColor, maxLines = 1)
+    Text("多", style = MaterialTheme.typography.labelSmall, color = textColor, maxLines = 1)
   }
 }
