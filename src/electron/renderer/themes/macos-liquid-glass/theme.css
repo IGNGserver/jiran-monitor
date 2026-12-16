@@ -1,41 +1,18 @@
-/* ==========================================================================
- * macOS 26 (Tahoe) & macOS 27 (Golden Gate) Native Liquid Glass Design System
- *
- * - Authentic native sidebar glass hosted by AppKit NSSplitViewController
- *   (Path A) or public NSGlassEffectView (Path B) beneath
- *   floating (macOS 26) and edge-to-edge (macOS 27) split shells while keeping
- *   the reading canvas opaque
- * - Achromatic macOS 26 floating glass sidebar (zero artificial accent wash)
- *   with unclipped floating elevation shadow over the workspace gutter,
- *   system accent selection, and soft
- *   scroll-edge nav fading
- * - Authentic macOS 26/27 proportions: 52pt unified toolbar, 32pt Large glass
- *   capsule toolbar controls, 28pt Regular glass form controls, 14px/16px cards
- * - Full AppKit Liquid Glass coverage across fixed chrome and in-page
- *   tabs, pop-up buttons, switches, filter trigger, and model comparison bar,
- *   with aligned Liquid Glass DOM fallbacks during scroll or reduced transparency
- * ========================================================================== */
-
+/* One workspace for both generations. Keep the reading canvas opaque
+   and expose only a confirmed AppKit sidebar behind the navigation. */
 body[data-window-surface="liquid-glass"] {
   & :is(.tool-select-row, .device-row-select):focus-visible {
     outline: 2px solid var(--mac-focus);
     outline-offset: -2px;
   }
   /* --- Liquid Glass Neutrals, Specular Glints & Accent Ramp --- */
-  --bg: light-dark(#f5f5f7, #1c1c1e);
-  --bg-soft: light-dark(#ededf1, #242426);
-  --bg-elevated: light-dark(#ffffff, #2c2c2e);
   --mac-sidebar: light-dark(#ececef, #222224);
-  --mac-group: light-dark(rgb(120 120 128 / 0.06), rgb(242 242 255 / 0.06));
-  --mac-separator: light-dark(rgb(60 60 67 / 0.12), rgb(255 255 255 / 0.12));
   --line: var(--mac-separator);
   --mac-divider: var(--mac-separator);
   --line-strong: light-dark(rgb(60 60 67 / 0.20), rgb(235 235 245 / 0.22));
   --mac-glint:
     inset 0 0.5px 0 light-dark(rgb(255 255 255 / 0.90), rgb(255 255 255 / 0.22)),
     inset 0 -0.5px 0 rgb(0 0 0 / 0.06);
-  --mac-track: light-dark(rgb(118 118 128 / 0.12), rgb(118 118 128 / 0.26));
-  --mac-selection: light-dark(#ffffff, #545458);
   --mac-sidebar-selected: var(--mac-system-accent);
   --mac-sidebar-hover: light-dark(rgb(0 0 0 / 0.045), rgb(255 255 255 / 0.07));
   --mac-secondary-selected: light-dark(rgb(0 0 0 / 0.07), rgb(255 255 255 / 0.13));
@@ -45,13 +22,6 @@ body[data-window-surface="liquid-glass"] {
 
   /* --- macOS 26/27 Concentric Geometry & Control Scale --- */
   --sidebar-width: clamp(220px, 18vw, 244px);
-  --mac-card: 14px;
-  --mac-card-hero: 16px;
-  --mac-inset: 10px;
-  /* Toolbar chrome maps to macOS 26/27 NSControlSizeLarge (32pt); form controls to Regular (28pt). */
-  --mac-control: 32px;
-  --mac-control-form: 28px;
-  --mac-nav-height: 32px;
   --mac-nav-radius: 10px;
   --mac-seg-radius: 999px;
   --mac-dropdown-radius: 999px;
@@ -66,26 +36,6 @@ body[data-window-surface="liquid-glass"] {
     background: var(--bg);
   }
 
-  /* macOS 26 (Tahoe) allocates 16px (8pt + 8pt) of horizontal floating gutter
-     so the glass sidebar card itself measures a comfortable 212–236pt inside
-     the track, matching Apple Notes / Finder source-list proportions. */
-  &[data-macos-gen="26"] {
-    --sidebar-width: clamp(228px, 18.5vw, 252px);
-    --mac-nav-height: 30px;
-    --mac-nav-radius: 9px;
-  }
-
-  /* macOS 27 (Golden Gate) restores an edge-to-edge glass sidebar. */
-  &[data-macos-gen="27"] {
-    --sidebar-width: clamp(220px, 18vw, 244px);
-    --mac-nav-height: 30px;
-    --mac-nav-radius: 9px;
-  }
-
-  /* Native macOS 26 source-list typography, icon weight, and vertical rhythm:
-     tight 1px intra-group rows (31px pitch), airy 18px inter-group separation,
-     crisp 18px accent icons with compact 6px icon-to-text gap, and integer
-     13px Regular/Medium text matched to CoreText smoothing. */
   & .sidebar .nav {
     gap: 18px;
     padding: 2px 0;
@@ -195,7 +145,7 @@ body[data-window-surface="liquid-glass"] {
   & .range-status { min-height: 136px; }
   & .usage-tabpanel > .range-status { min-height: 260px; }
 
-  /* macOS 26 secondary menu (Settings sub-navigation): concentric rounded
+  /* macOS secondary menu (Settings sub-navigation): concentric rounded
      grouped card matching adjacent reading panels, neutral secondary
      selection (stepping down from the primary Liquid Glass sidebar's accent
      pill), and 16px system-accent wireframe icons. */
@@ -346,38 +296,16 @@ body[data-window-surface="liquid-glass"] {
       0 0 0 20px var(--bg);
   }
 
-  /* If neither NSSplitViewController (Path A) nor the Sidebar glass variant
-     (Path B1) is available, calibrate public NSGlassEffectViewStyleRegular
-     with a strictly achromatic veil. */
-  body[data-window-surface="liquid-glass"][data-macos-gen="26"][data-native-glass-sidebar][data-native-glass-sidebar-mode="regular-fallback"] .app .sidebar {
-    background: light-dark(rgb(255 255 255 / 0.28), rgb(34 34 38 / 0.18));
-  }
-
-  /* Extend the sidebar drag strip across the 8pt top floating gutter. */
+  /* Keep the drag strip inside the horizontal scroll bounds. */
   body[data-window-surface="liquid-glass"][data-macos-gen="26"] .app .sidebar::before {
-    inset: -8px -8px auto -8px;
+    inset: -8px 0 auto;
     height: 46px;
   }
 
-  /* macOS 27 (Golden Gate): edge-to-edge glass sidebar with enhanced optical
-     diffusion, crisp darkened inner hairline, and subtle active-window tint. */
-  body[data-window-surface="liquid-glass"]:where(:not([data-macos27-style]))[data-macos-gen="27"] .app .sidebar {
-    margin: 0;
-    padding: calc(52px + var(--safe-top)) 10px 10px;
-    border-radius: 0;
-    box-shadow:
-      inset -0.5px 0 light-dark(rgb(0 0 0 / 0.14), rgb(255 255 255 / 0.14)),
-      inset 0 0.5px 0 light-dark(rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.10));
-  }
-
+  /* Only the separator sits over the edge-to-edge AppKit backdrop. */
   body[data-window-surface="liquid-glass"][data-macos-gen="27"][data-native-glass-sidebar] .app .sidebar {
-    background: light-dark(rgb(245 245 247 / 0.16), rgb(28 28 30 / 0.22));
+    box-shadow: inset calc(-1 * var(--mac-hairline)) 0 var(--mac-separator);
   }
-
-  body[data-window-surface="liquid-glass"][data-macos-gen="27"][data-native-glass-sidebar]:not([data-window-inactive]) .app .sidebar {
-    background: color-mix(in srgb, var(--mac-system-accent) 4%, light-dark(rgb(245 245 247 / 0.16), rgb(28 28 30 / 0.22)));
-  }
-
 }
 
 /* Reserve DOM layout slots while AppKit owns their Liquid Glass views.
@@ -388,33 +316,32 @@ body[data-window-surface="liquid-glass"][data-native-glass-navigation] #menuTogg
 body[data-window-surface="liquid-glass"][data-native-glass-periods] #compactPeriod,
 body[data-window-surface="liquid-glass"][data-native-glass-periods] #periodTabs,
 body[data-window-surface="liquid-glass"][data-native-glass-usage] .usage-header-bar .page-tabs,
-body[data-window-surface="liquid-glass"]:is([data-native-glass-activity], [data-macos27-style][data-mac-pending-controls~="activity"]) fluent-radio-group[name="activeDaysWindow"],
-body[data-window-surface="liquid-glass"]:is([data-native-glass-heatmap], [data-macos27-style][data-mac-pending-controls~="heatmap"]) fluent-radio-group[name="heatmapMetric"],
+body[data-window-surface="liquid-glass"]:is([data-native-glass-activity], [data-mac-pending-controls~="activity"]) fluent-radio-group[name="activeDaysWindow"],
+body[data-window-surface="liquid-glass"]:is([data-native-glass-heatmap], [data-mac-pending-controls~="heatmap"]) fluent-radio-group[name="heatmapMetric"],
 body[data-window-surface="liquid-glass"][data-native-glass-columns] fluent-radio-group[name="modelColumns"],
-body[data-window-surface="liquid-glass"]:is([data-native-glass-sync], [data-macos27-style][data-mac-pending-controls~="sync"]) fluent-radio-group[name="hubMode"],
+body[data-window-surface="liquid-glass"]:is([data-native-glass-sync], [data-mac-pending-controls~="sync"]) fluent-radio-group[name="hubMode"],
 body[data-window-surface="liquid-glass"][data-native-glass-calendar] #customRangeBtn,
 body[data-window-surface="liquid-glass"][data-native-glass-refresh] #refreshBtn,
-body[data-window-surface="liquid-glass"]:is([data-native-glass-filter], [data-macos27-style][data-mac-pending-controls~="filter"]) :is(.usage-header-bar, .trends-toolbar) .filter-trigger-btn,
+body[data-window-surface="liquid-glass"]:is([data-native-glass-filter], [data-mac-pending-controls~="filter"]) :is(.usage-header-bar, .trends-toolbar) .filter-trigger-btn,
 body[data-window-surface="liquid-glass"][data-native-glass-device] #deviceFilter,
-body[data-window-surface="liquid-glass"]:is([data-native-glass-provider], [data-macos27-style][data-mac-pending-controls~="provider"]) fluent-dropdown[data-limit-provider],
-body[data-window-surface="liquid-glass"]:is([data-native-glass-usagesort], [data-macos27-style][data-mac-pending-controls~="usagesort"]) fluent-dropdown[data-usage-list-sort],
-body[data-window-surface="liquid-glass"]:is([data-native-glass-modelsort], [data-macos27-style][data-mac-pending-controls~="modelsort"]) fluent-dropdown[data-model-sort-select],
-body[data-window-surface="liquid-glass"]:is([data-native-glass-trenddevice], [data-macos27-style][data-mac-pending-controls~="trenddevice"]) fluent-dropdown[data-trends-device],
-body[data-window-surface="liquid-glass"]:is([data-native-glass-trendrange], [data-macos27-style][data-mac-pending-controls~="trendrange"]) fluent-dropdown[data-trends-setting="trendsRange"],
-body[data-window-surface="liquid-glass"]:is([data-native-glass-trendmetric], [data-macos27-style][data-mac-pending-controls~="trendmetric"]) fluent-dropdown[data-trends-setting="trendsMetric"],
-body[data-window-surface="liquid-glass"]:is([data-native-glass-trendstack], [data-macos27-style][data-mac-pending-controls~="trendstack"]) fluent-dropdown[data-trends-setting="trendsStack"],
-body[data-window-surface="liquid-glass"]:is([data-native-glass-language], [data-macos27-style][data-mac-pending-controls~="language"]) fluent-dropdown[name="language"],
-body[data-window-surface="liquid-glass"]:is([data-native-glass-theme], [data-macos27-style][data-mac-pending-controls~="theme"]) fluent-dropdown[name="theme"],
-body[data-window-surface="liquid-glass"]:is([data-native-glass-currency], [data-macos27-style][data-mac-pending-controls~="currency"]) fluent-dropdown[name="currency"],
-body[data-window-surface="liquid-glass"]:is([data-native-glass-surface], [data-macos27-style][data-mac-pending-controls~="surface"]) fluent-dropdown[name="windowSurface"],
-body[data-window-surface="liquid-glass"]:is([data-native-glass-motion], [data-macos27-style][data-mac-pending-controls~="motion"]) fluent-dropdown[name="reduceMotion"],
-body[data-window-surface="liquid-glass"]:is([data-native-glass-channel], [data-macos27-style][data-mac-pending-controls~="channel"]) fluent-dropdown[name="updateChannel"],
-body[data-window-surface="liquid-glass"]:is([data-native-glass-retention], [data-macos27-style][data-mac-pending-controls~="retention"]) fluent-dropdown[name="monitorDays"],
-body[data-window-surface="liquid-glass"]:is([data-native-glass-probes], [data-macos27-style][data-mac-pending-controls~="probes"]) fluent-dropdown[name="probeCount"],
-body[data-window-surface="liquid-glass"]:is([data-native-glass-baseline], [data-macos27-style][data-mac-pending-controls~="baseline"]) fluent-dropdown[name="referenceId"],
+body[data-window-surface="liquid-glass"]:is([data-native-glass-provider], [data-mac-pending-controls~="provider"]) fluent-dropdown[data-limit-provider],
+body[data-window-surface="liquid-glass"]:is([data-native-glass-usagesort], [data-mac-pending-controls~="usagesort"]) fluent-dropdown[data-usage-list-sort],
+body[data-window-surface="liquid-glass"]:is([data-native-glass-modelsort], [data-mac-pending-controls~="modelsort"]) fluent-dropdown[data-model-sort-select],
+body[data-window-surface="liquid-glass"]:is([data-native-glass-trenddevice], [data-mac-pending-controls~="trenddevice"]) fluent-dropdown[data-trends-device],
+body[data-window-surface="liquid-glass"]:is([data-native-glass-trendrange], [data-mac-pending-controls~="trendrange"]) fluent-dropdown[data-trends-setting="trendsRange"],
+body[data-window-surface="liquid-glass"]:is([data-native-glass-trendmetric], [data-mac-pending-controls~="trendmetric"]) fluent-dropdown[data-trends-setting="trendsMetric"],
+body[data-window-surface="liquid-glass"]:is([data-native-glass-trendstack], [data-mac-pending-controls~="trendstack"]) fluent-dropdown[data-trends-setting="trendsStack"],
+body[data-window-surface="liquid-glass"]:is([data-native-glass-language], [data-mac-pending-controls~="language"]) fluent-dropdown[name="language"],
+body[data-window-surface="liquid-glass"]:is([data-native-glass-theme], [data-mac-pending-controls~="theme"]) fluent-dropdown[name="theme"],
+body[data-window-surface="liquid-glass"]:is([data-native-glass-currency], [data-mac-pending-controls~="currency"]) fluent-dropdown[name="currency"],
+body[data-window-surface="liquid-glass"]:is([data-native-glass-surface], [data-mac-pending-controls~="surface"]) fluent-dropdown[name="windowSurface"],
+body[data-window-surface="liquid-glass"]:is([data-native-glass-motion], [data-mac-pending-controls~="motion"]) fluent-dropdown[name="reduceMotion"],
+body[data-window-surface="liquid-glass"]:is([data-native-glass-channel], [data-mac-pending-controls~="channel"]) fluent-dropdown[name="updateChannel"],
+body[data-window-surface="liquid-glass"]:is([data-native-glass-retention], [data-mac-pending-controls~="retention"]) fluent-dropdown[name="monitorDays"],
+body[data-window-surface="liquid-glass"]:is([data-native-glass-probes], [data-mac-pending-controls~="probes"]) fluent-dropdown[name="probeCount"],
+body[data-window-surface="liquid-glass"]:is([data-native-glass-baseline], [data-mac-pending-controls~="baseline"]) fluent-dropdown[name="referenceId"],
 body[data-window-surface="liquid-glass"][data-native-glass-monitor] fluent-switch[name="monitorEnabled"],
 body[data-window-surface="liquid-glass"][data-native-glass-compare] fluent-switch[name="modelCompare"],
-body[data-window-surface="liquid-glass"][data-native-glass-style27] fluent-switch[name="macos27Style"],
 body[data-window-surface="liquid-glass"][data-native-glass-login] fluent-switch[name="startAtLogin"],
 body[data-window-surface="liquid-glass"][data-native-glass-hidden] fluent-switch[name="startHidden"],
 body[data-window-surface="liquid-glass"][data-native-glass-tray] fluent-switch[name="closeToTray"],
@@ -423,10 +350,8 @@ body[data-window-surface="liquid-glass"][data-native-glass-insecure] fluent-swit
   pointer-events: none;
 }
 
-/* Jiran's macOS 27 layout. The sidebar is a solid reading surface.
-   Native controls keep their own materials and track the new slot geometry. */
-body[data-window-surface="liquid-glass"][data-macos27-style] {
-  --mac-sidebar: light-dark(#ececed, #222224);
+/* Shared Liquid Glass workspace. Only AppKit owns sidebar material. */
+body[data-design="macos"][data-window-surface="liquid-glass"] {
   /* Keep the reading plane neutral and opaque. AppKit resolves both appearances
      so changing the app theme independently of the desktop never inverts ink. */
   --mac-window: var(--mac-native-window, light-dark(white, #1e1e1e));
@@ -513,10 +438,6 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
   --mac-hairline: 1px;
   @media (resolution >= 2dppx) { --mac-hairline: 0.5px; }
 
-  & .app .sidebar {
-    background: var(--mac-sidebar);
-    backdrop-filter: none;
-  }
   /* Keep the outgoing keyboard target focusable until the breakpoint
      handler moves the title and transfers focus, before the next paint. */
   & .main > .topbar #menuToggle:focus-within { display: inline-flex; }
@@ -526,12 +447,6 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
        compensate for its removal twice. Restore normal anchoring as
        soon as .main moves under .mac-workspace. */
     & .app > .main { overflow-anchor: none; }
-    &[data-macos-gen] .app .sidebar {
-      margin: 0;
-      padding: calc(52px + var(--safe-top)) 10px 10px;
-      border-radius: 0;
-      box-shadow: inset calc(-1 * var(--mac-hairline)) 0 var(--mac-separator);
-    }
   }
   @media (width <= 860px) {
     & .app.nav-open .sidebar { transition-property: transform; }
@@ -852,7 +767,6 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
   &[data-mac-pending-controls~="comparebar"] .model-compare-bar,
   &[data-mac-pending-controls~="compare"] fluent-switch[name="modelCompare"],
   &[data-mac-pending-controls~="monitor"] fluent-switch[name="monitorEnabled"],
-  &[data-mac-pending-controls~="style27"] fluent-switch[name="macos27Style"],
   &[data-mac-pending-controls~="login"] fluent-switch[name="startAtLogin"],
   &[data-mac-pending-controls~="hidden"] fluent-switch[name="startHidden"],
   &[data-mac-pending-controls~="tray"] fluent-switch[name="closeToTray"],
@@ -1070,6 +984,7 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
   }
   @media (width > 860px) {
     --sidebar-width: clamp(196px, 15.5vw, 224px);
+    &[data-macos-gen="26"] { --sidebar-width: calc(clamp(196px, 15.5vw, 224px) + 16px); }
 
     & .mac-workspace > .mac-toolbar { row-gap: 10px; }
     & .mac-toolbar .page-commands { order: 2; }

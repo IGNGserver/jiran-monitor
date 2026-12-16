@@ -120,7 +120,6 @@ test('split filters stay with stationary buttons and retire on a new tab or a mo
   let tab = 'tools';
   let y = 110;
   let finish;
-  let split = true;
   const button = {
     getBoundingClientRect: () => ({ x: 100, y, width: 64, height: 32 }),
     closest: () => null, setAttribute() {}
@@ -145,7 +144,7 @@ test('split filters stay with stationary buttons and retire on a new tab or a mo
   const { show, check } = vm.runInNewContext(source.replace(/^import .*$/m, '').replaceAll('export function', 'function') + '\ninstallMacFilter(bridge, content, () => {})', {
     bridge, content, Event,
     document: {
-      body: { hasAttribute: () => split },
+      body: {},
       documentElement: { dataset: {} },
       getElementById: () => ({ setAttribute() {}, removeAttribute() {} }),
       addEventListener(name, fn) { events[name] = fn; }, dispatchEvent() {}
@@ -174,11 +173,6 @@ test('split filters stay with stationary buttons and retire on a new tab or a mo
   assert.equal(requests[3].id, requests[2].id);
   await trends;
 
-  split = false;
-  const unified = open();
-  check(true);
-  assert.equal(requests.at(-1), null);
-  await unified;
 });
 
 test('split fallback filters stay with the opening tab and anchor across scroll and redraw', async () => {
@@ -189,7 +183,7 @@ test('split fallback filters stay with the opening tab and anchor across scroll 
       .replace(/^import .*$/gm, '').replaceAll('export function', 'function')).join('\n');
   const events = {};
   const observed = new Set();
-  let split = true, tab = 'models', y = 60, expanded, focused = 0;
+  let tab = 'models', y = 60, expanded, focused = 0;
   const button = {
     closest: () => null,
     getBoundingClientRect: () => ({ x: 320, y, left: 320, right: 420, top: y, bottom: y + 30, width: 100, height: 30 }),
@@ -201,7 +195,7 @@ test('split fallback filters stay with the opening tab and anchor across scroll 
   };
   const rangePopover = { querySelector: () => ({ append() {} }), classList: { contains: () => true } };
   const document = {
-    body: { hasAttribute: () => split },
+    body: {},
     getElementById: id => ({ content, rangePopover })[id],
     createElement: () => ({ setAttribute() {} }),
     querySelector: () => ({ addEventListener() {} }),
@@ -226,7 +220,7 @@ test('split fallback filters stay with the opening tab and anchor across scroll 
       style: { setProperty() {} }, offsetWidth: 200, offsetHeight: 120,
       matches: () => panel.open, hasAttribute: name => name === 'data-resumed' && 'resumed' in panel.dataset,
       setAttribute(name) { panel[name] = true; }, removeAttribute(name) { delete panel[name]; },
-      querySelector: () => ({ focus() { focused++; } }),
+      querySelectorAll: () => [], querySelector: () => ({ focus() { focused++; } }),
       hidePopover() {
         events.beforetoggle({ target: panel, newState: 'closed' });
         panel.open = false;
@@ -286,12 +280,6 @@ test('split fallback filters stay with the opening tab and anchor across scroll 
   events.scroll();
   assert.equal(list.open, false);
   assert.ok(list['data-anchor-lost']);
-  split = false;
-  const unified = await show();
-  y = 60;
-  events.scroll();
-  assert.ok(unified.open);
-  assert.equal(unified.style.top, '98px');
 });
 
 test('split native dropdowns ignore cancelled opens and late replies to lost anchors', async t => {
@@ -301,7 +289,7 @@ test('split native dropdowns ignore cancelled opens and late replies to lost anc
     if (original === undefined) delete global.document;
     else global.document = original;
   });
-  let split = true, closed = false, y = 70, finish, beforeToggle;
+  let closed = false, y = 70, finish, beforeToggle;
   const attributes = new Map();
   const effects = [];
   const options = ['First', 'Second'].map((textContent, index) => ({ textContent, selected: !index, isConnected: true }));
@@ -322,7 +310,7 @@ test('split native dropdowns ignore cancelled opens and late replies to lost anc
     showPopover: () => effects.push('fallback')
   };
   global.document = {
-    body: { hasAttribute: name => split && name === 'data-macos27-style' },
+    body: {},
     getElementById: () => trigger,
     addEventListener(type, listener) { if (type === 'beforetoggle') beforeToggle = listener; },
     dispatchEvent(event) { effects.push(event.type); }
@@ -357,6 +345,4 @@ test('split native dropdowns ignore cancelled opens and late replies to lost anc
   assert.deepEqual(await reply(1, 0.5), [1, 'toggle']);
   assert.deepEqual(await reply(null), ['fallback', 'toggle']);
   assert.deepEqual(await reply(-1), ['focus', 'toggle']);
-  split = false;
-  assert.deepEqual(await reply(null, 300), ['fallback', 'toggle']);
 });

@@ -295,7 +295,7 @@ function createMacosGlassApi(koffi) {
     const key = pointerKey(nativeWindow);
     let entry = glassViews.get(key);
     if (entry?.view && responds(entry.view, selSuperview) && sendPtr(entry.view, selSuperview) !== contentView) {
-      removeGlassByKey(key);
+      removeGlassByKey(key, true);
       entry = null;
     }
     loadMenuKit();
@@ -337,14 +337,14 @@ function createMacosGlassApi(koffi) {
           return true;
         }
         if (createdNow || entry?.kind === 'backdrop') {
-          removeGlassByKey(key);
+          removeGlassByKey(key, true);
           entry = null;
         }
       }
     }
 
     if (entry && entry.kind !== 'glass') {
-      removeGlassByKey(key);
+      removeGlassByKey(key, true);
       entry = null;
     }
     let glassView = entry?.view || 0;
@@ -690,7 +690,7 @@ function createMacosGlassApi(koffi) {
     return { view: glass, control, items, label };
   }
 
-  function createCompareBar(content, frame, bridge, payload, label, split) {
+  function createCompareBar(content, frame, bridge, payload, label) {
     const barClass = loadMenuKit() && objcGetClass('JiranCompareBar');
     if (!barClass) return null;
     const control = sendPtrRect(sendPtr(barClass, selAlloc), selInitWithFrame, frame);
@@ -703,7 +703,6 @@ function createMacosGlassApi(koffi) {
     const entry = attachGlassControl(content, frame, control, [], label);
     if (!entry) return null;
     entry.payload = payload;
-    entry.split = split;
     return entry;
   }
 
@@ -718,7 +717,7 @@ function createMacosGlassApi(koffi) {
     return { view: control, control, items: [], label, controlSize };
   }
 
-  function createSegmentGroup(content, frame, bridge, items, label, slot, controlSize, split) {
+  function createSegmentGroup(content, frame, bridge, items, label, slot, controlSize) {
     const nsSegmentedClass = objcGetClass('NSSegmentedControl');
     const segmentClass = (loadMenuKit() && objcGetClass('JiranSegments')) || nsSegmentedClass;
     const control = sendPtr(sendPtr(segmentClass, selAlloc), selInit);
@@ -734,11 +733,11 @@ function createMacosGlassApi(koffi) {
     // Measure inside the rim in host-local coordinates. AppKit expands its
     // contentView to fill the glass, so keep the fitted bezel one level down.
     const inset = frame.size.height >= 34 ? 3 : 2;
-    const slotFrame = split ? {
+    const slotFrame = {
       origin: { x: inset, y: inset },
       size: { width: frame.size.width - 2 * inset, height: frame.size.height - 2 * inset }
-    } : frame;
-    const size = split && slotFrame.size.height < 36 && controlSize === 4 ? 3 : controlSize;
+    };
+    const size = slotFrame.size.height < 36 && controlSize === 4 ? 3 : controlSize;
     sendVoidInt64(control, selector('setControlSize:'), size);
     sendVoidPtr(control, selector('setAccessibilityLabel:'), sendPtrStr(nsStringClass, selStringWithUTF8String, label));
     items.forEach(({ title }, index) => {
@@ -753,23 +752,19 @@ function createMacosGlassApi(koffi) {
         return createPopupPicker(content, frame, bridge, items, label, controlSize);
       }
     } else setAlignedFrame(control, slotFrame);
-    if (split) {
-      const bounds = { origin: { x: 0, y: 0 }, size: frame.size };
-      const body = sendPtrRect(sendPtr(nsViewClass, selAlloc), selInitWithFrame, bounds);
-      if (!body) {
-        sendVoid(control, selRelease);
-        return null;
-      }
-      sendVoidPtrInt64Ptr(body, selAddSubviewPositionedRelativeTo, control, 1, 0);
-      const entry = attachGlassControl(content, frame, control, items, label, body);
-      sendVoid(body, selRelease);
+    const bounds = { origin: { x: 0, y: 0 }, size: frame.size };
+    const body = sendPtrRect(sendPtr(nsViewClass, selAlloc), selInitWithFrame, bounds);
+    if (!body) {
       sendVoid(control, selRelease);
-      if (!entry) return null;
-      sendVoidDouble(entry.view, selSetCornerRadius, frame.size.height / 2);
-      return { ...entry, controlSize };
+      return null;
     }
-    sendVoidPtrInt64Ptr(content, selAddSubviewPositionedRelativeTo, control, 1, 0);
-    return { view: control, control, items, label, controlSize };
+    sendVoidPtrInt64Ptr(body, selAddSubviewPositionedRelativeTo, control, 1, 0);
+    const entry = attachGlassControl(content, frame, control, items, label, body);
+    sendVoid(body, selRelease);
+    sendVoid(control, selRelease);
+    if (!entry) return null;
+    sendVoidDouble(entry.view, selSetCornerRadius, frame.size.height / 2);
+    return { ...entry, controlSize };
   }
 
   function createPopupPicker(content, frame, bridge, items, label, controlSize) {
@@ -833,7 +828,7 @@ function createMacosGlassApi(koffi) {
     return { view: control, control, items: [], label, active, controlSize };
   }
 
-  function syncToolbarControl(nativeView, slot, layout, zoom, onSelect, onTracking, split = false, retainDetached = false) {
+  function syncToolbarControl(nativeView, slot, layout, zoom, onSelect, onTracking, retainDetached = false) {
     if (!toolbarSlots.includes(slot)) return false;
     const win = sendPtr(nativeView, selWindow);
     const key = pointerKey(win);
@@ -898,11 +893,11 @@ function createMacosGlassApi(koffi) {
     let entry = toolbarControls.get(id);
     const { models, start, clear, remove } = layout;
     const payload = slot === 'comparebar' ? JSON.stringify({
-      label, models, start, clear, remove, split, animate: split && interactive === true
+      label, models, start, clear, remove, animate: interactive === true
     }) : undefined;
     // A selection changes the bar's contents, not its glass surface. Update
     // the actions and their snapshot together before returning to AppKit.
-    if (slot === 'comparebar' && split && entry?.split && entry.payload !== payload) {
+    if (slot === 'comparebar' && entry && entry.payload !== payload) {
       const data = sendPtrStr(nsStringClass, selStringWithUTF8String, payload);
       if (!sendBoolPtr(entry.control, selector('configure:'), data)) {
         removeToolbarControl(key, slot);
@@ -915,18 +910,17 @@ function createMacosGlassApi(koffi) {
     let createdNow = false;
     if (!entry || entry.payload !== payload || entry.label !== label || entry.active !== active || entry.items.length !== items.length
       || (isSwitch && entry.controlSize !== switchSize)
-      || (segmented && (entry.split !== split || entry.slotSize !== width + '/' + height))
+      || (segmented && entry.slotSize !== width + '/' + height)
       || items.some((item, i) => item.value !== entry.items[i].value || item.title !== entry.items[i].title)) {
       removeToolbarControl(key, slot);
       if (slot === 'comparebar') {
-        entry = createCompareBar(content, frame, bridge, payload, label, split);
-      } else if (segmented) entry = createSegmentGroup(content, frame, bridge, items, label, slot, controlSize, split);
+        entry = createCompareBar(content, frame, bridge, payload, label);
+      } else if (segmented) entry = createSegmentGroup(content, frame, bridge, items, label, slot, controlSize);
       else if (isSwitch) entry = createSwitch(content, frame, bridge, label, switchSize);
       else if (popupSlots.includes(slot)) entry = createPopupPicker(content, frame, bridge, items, label, controlSize);
       else entry = createToolbarButton(content, frame, bridge, slot, label, active, controlSize);
       if (!entry) return false;
       createdNow = true;
-      if (segmented) entry.split = split;
       entry.slotSize = width + '/' + height;
       toolbarControls.set(id, entry);
       if (entry.menu && onTracking) {
@@ -975,11 +969,11 @@ function createMacosGlassApi(koffi) {
       }
       return true;
     }
-    // Moving the same split control doesn't change its lens, tracking or
+    // Moving the same control doesn't change its lens, tracking or
     // selection. Native actions and comparison edits invalidate frameKey.
-    const moveOnly = split && !segmented && entry.frameKey && entry.stateKey === stateKey;
+    const moveOnly = !segmented && entry.frameKey && entry.stateKey === stateKey;
     entry.frameKey = frameKey;
-    entry.stateKey = split ? stateKey : null;
+    entry.stateKey = stateKey;
     if (moveOnly) {
       if (entry.menu || (!isSwitch && slot !== 'comparebar')) setAlignedFrame(view, frame);
       else sendVoidRect(view, selSetFrame, frame);
@@ -988,7 +982,7 @@ function createMacosGlassApi(koffi) {
     if (slot === 'comparebar') {
       sendVoidRect(view, selSetFrame, frame);
       sendVoidDouble(view, selSetCornerRadius, height / 2);
-      if (split && responds(view, selector('setEffectIsInteractive:'))) {
+      if (responds(view, selector('setEffectIsInteractive:'))) {
         sendVoidBool(view, selector('setEffectIsInteractive:'), interactive === true);
       }
       bridge.actionHandlers.set(pointerKey(control), () => {
@@ -1003,19 +997,13 @@ function createMacosGlassApi(koffi) {
       entry.controlSize = controlSize;
     }
     const position = frame.origin.x + '/' + frame.origin.y;
-    if (segmented && split && !entry.menu) {
+    if (segmented && !entry.menu) {
       if (!createdNow && entry.position !== position) sendVoidRect(view, selSetFrame, frame);
       entry.position = position;
       if (entry.interactive !== interactive && responds(view, selector('setEffectIsInteractive:'))) {
         sendVoidBool(view, selector('setEffectIsInteractive:'), interactive === true);
         entry.interactive = interactive;
       }
-    } else if (segmented && !entry.menu && responds(control, selector('jiranFitSlot:'))) {
-      if (!createdNow && entry.position !== position && !sendBoolRect(control, selector('jiranFitSlot:'), frame)) {
-        removeToolbarControl(key, slot);
-        return false;
-      }
-      entry.position = position;
     } else if (isSwitch) sendVoidRect(view, selSetFrame, frame);
     else setAlignedFrame(view, frame);
     if (isSwitch) {
@@ -1355,7 +1343,7 @@ function applyMacosGlass(win, style, options = {}) {
   }
 }
 
-const switchSlots = ['style27', 'compare', 'login', 'hidden', 'tray', 'insecure', 'monitor'];
+const switchSlots = ['compare', 'login', 'hidden', 'tray', 'insecure', 'monitor'];
 const segmentValues = {
   columns: ['compact', 'full'],
   periods: ['today', 'yesterday', 'week', 'month', 'allTime', 'custom'],
@@ -1413,7 +1401,6 @@ function syncMacosToolbar(win, layouts, onSelect, onTracking, options = {}) {
   if (!api) return [];
   const handle = nativeHandleValue(win);
   const zoom = options.nativeZoom ?? win.webContents.getZoomFactor();
-  const split = options.split === true;
   const retainPool = layouts?.scrolling === true || toolbarSlots.some(slot => Boolean(layouts?.[slot]));
   const runBatch = () => {
     const active = [];
@@ -1424,7 +1411,7 @@ function syncMacosToolbar(win, layouts, onSelect, onTracking, options = {}) {
         continue;
       }
       try {
-        api.syncToolbarControl(handle, slot, null, zoom, value => onSelect(slot, value), onTracking, split, retainPool && !layouts?.[slot]);
+        api.syncToolbarControl(handle, slot, null, zoom, value => onSelect(slot, value), onTracking, retainPool && !layouts?.[slot]);
       } catch (_) {
         try { api.syncToolbarControl(handle, slot, null, zoom, onSelect); } catch (_) {}
       }
@@ -1433,7 +1420,7 @@ function syncMacosToolbar(win, layouts, onSelect, onTracking, options = {}) {
     for (const [slot, valid] of active) {
       try {
         if (api.syncToolbarControl(handle, slot, valid, zoom,
-          value => onSelect(slot, value), onTracking, split, retainPool)) {
+          value => onSelect(slot, value), onTracking, retainPool)) {
           attached.push(slot);
         }
       } catch (_) {

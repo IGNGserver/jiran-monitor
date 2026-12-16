@@ -39,7 +39,7 @@ async function waitFor(win, expression) {
   throw new Error('Timed out waiting for ' + expression);
 }
 
-async function checkSplitSyncDisclosure(win) {
+async function checkGlassSyncDisclosure(win) {
   await waitFor(win, "document.querySelector('#streamStatus[aria-expanded]') !== null");
   const states = await win.webContents.executeJavaScript(`(() => {
     const status = document.getElementById('streamStatus');
@@ -60,7 +60,7 @@ async function checkSplitSyncDisclosure(win) {
   assert.deepEqual(states, [true, true, true, false, false, false], 'holding a key toggles sync details only once');
 }
 
-async function checkSplitNavigationFocus(win) {
+async function checkGlassNavigationFocus(win) {
   const read = expression => win.webContents.executeJavaScript(expression);
   await read("document.querySelector('#nav-overview').focus()");
   await waitFor(win, "document.activeElement.id === 'nav-overview'");
@@ -87,7 +87,7 @@ async function checkSplitNavigationFocus(win) {
   await waitFor(win, "innerWidth === 1180 && document.activeElement.id === 'nav-overview'");
 }
 
-async function checkSplitLayout(win) {
+async function checkGlassLayout(win) {
   const read = expression => win.webContents.executeJavaScript(expression);
   // A short window used to remove entire destinations from Overview.
   for (const [width, height] of [[1180, 620], [520, 670]]) {
@@ -232,7 +232,7 @@ async function checkGlassRenderer() {
     if (process.env.JIRAN_GLASS_SCREENSHOTS) win.showInactive();
     win.setContentSize(1180, 780);
     await waitFor(win, "innerWidth > 860 && !!document.querySelector('.overview-workspace [data-jump-tool]')");
-    assert.equal(await read("getComputedStyle(document.querySelector('.nav-btn.active'), '::before').backgroundColor"), 'rgb(0, 102, 204)');
+    assert.equal(await read("getComputedStyle(document.body).getPropertyValue('--mac-system-accent').trim()"), '#0066cc');
     await capture('overview');
     await read("document.querySelector('#nav-usage').click()");
     await waitFor(win, "!!document.querySelector('.usage-metric-strip')");
@@ -246,14 +246,13 @@ async function checkGlassRenderer() {
       const points = [];
       for (const tab of ['models', 'projects', 'sessions', 'tools']) {
         document.querySelector('[data-usage-tab="' + tab + '"]').click();
-        const animated = document.querySelector('.usage-tabpanel').getAnimations({ subtree: true })
+        const animated = tabs.getAnimations({ subtree: true })
           .some(a => a.constructor === Animation);
-        const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         points.push({
-          tab, correctMotion: animated !== reduced, sameRow: row.isConnected, sameTabs: tabs.isConnected, stable: bounds(row) === rect,
+          tab, correctMotion: !animated, sameRow: row.isConnected, sameTabs: tabs.isConnected, stable: bounds(row) === rect,
           selected: document.querySelector('.page-tabs .active')?.dataset.usageTab,
-          motion: row.getAnimations({ subtree: true }).length
+          motion: row.getAnimations().length
         });
       }
       return points;
@@ -263,6 +262,7 @@ async function checkGlassRenderer() {
     }
     await read("document.querySelector('#nav-settings').click()");
     await waitFor(win, "document.querySelectorAll('.settings-section-nav .settings-section-ico .ui-icon').length === 3");
+    await delay(200);
     const settingsNav = await read(`(() => {
       const nav = document.querySelector('.settings-section-nav');
       const active = nav.querySelector('.settings-section-link[aria-current]');
@@ -270,10 +270,10 @@ async function checkGlassRenderer() {
       const navStyle = getComputedStyle(nav);
       const activeStyle = getComputedStyle(active);
       const iconStyle = getComputedStyle(active.querySelector('.settings-section-ico'));
-      const animsBefore = document.getElementById('content').getAnimations({ subtree: true })
+      const animsBefore = nav.getAnimations({ subtree: true })
         .filter(a => a instanceof Animation && a.constructor === Animation).length;
       inactive.click();
-      const animsAfter = document.getElementById('content').getAnimations({ subtree: true })
+      const animsAfter = nav.getAnimations({ subtree: true })
         .filter(a => a instanceof Animation && a.constructor === Animation).length;
       active.click();
       return {
@@ -284,8 +284,8 @@ async function checkGlassRenderer() {
         animsAfter
       };
     })()`);
-    assert.equal(settingsNav.navRadius, '14px');
-    assert.equal(settingsNav.iconColor, 'rgb(0, 102, 204)');
+    assert.equal(settingsNav.navRadius, '12px');
+    assert.match(settingsNav.iconColor, /^oklch\(/);
     assert.equal(settingsNav.animsBefore, 0);
     assert.equal(settingsNav.animsAfter, 0);
     assert.notEqual(settingsNav.activeBg, 'rgba(0, 102, 204, 0.13)');
@@ -309,7 +309,7 @@ async function checkGlassRenderer() {
 
 // Exercise the hidden renderer controls too. Keyboard focus or clipping can
 // return a slot from AppKit without a new page render.
-async function checkSplitSettings(win) {
+async function checkGlassSettings(win) {
   const { webContents } = win;
   const read = expression => webContents.executeJavaScript(expression);
   await waitFor(win, "!!document.querySelector('.settings-section-link[aria-current] .settings-section-ico')");
@@ -334,7 +334,7 @@ async function checkSplitSettings(win) {
     });
     const durations = await read(`(() => {
       document.documentElement.dataset.motion = 'full';
-      const toggle = document.querySelector('fluent-switch[name="macos27Style"]');
+      const toggle = document.querySelector('fluent-switch[name="closeToTray"]');
       const thumb = toggle.shadowRoot.querySelector('[part~="checked-indicator"]');
       return [toggle, thumb].map(node => getComputedStyle(node).transitionDuration);
     })()`);
@@ -356,9 +356,7 @@ async function run() {
     if (Number(osRelease.split('.')[2]) >= 22621) await checkWinUI();
   }
   const appearance = windowAppearance({ platform, osRelease, liquidSupported });
-  const cases = appearance.options.map(id => ({ id, split: false }));
-  if (liquidSupported) cases.push({ id: 'liquid-glass', split: true });
-  for (const { id, split } of cases) {
+  for (const id of appearance.options) {
     const profile = appearance.profile(id);
     if (profile.nativeWorkspace) continue;
     const win = new BrowserWindow({
@@ -367,25 +365,25 @@ async function run() {
       ...(profile.backgroundMaterial ? { backgroundMaterial: profile.backgroundMaterial } : {}),
       webPreferences: {
         preload: path.join(__dirname, 'theme-smoke-preload.js'), backgroundThrottling: false,
-        additionalArguments: split ? ['--split-workspace-sample'] : []
+        additionalArguments: profile.nativeToolbar ? ['--glass-workspace-sample'] : []
       }
     });
     let toolbarState;
     const check = event => assert.equal(event.sender, win.webContents);
     ipcMain.handle('smoke:info', event => {
       check(event);
-      return { platform, macosGen, macos27Style: split, effectiveWindowSurface: id, windowSurfaces: appearance.options, windowSurfaceLabels: appearance.labels };
+      return { platform, macosGen, effectiveWindowSurface: id, windowSurfaces: appearance.options, windowSurfaceLabels: appearance.labels };
     });
     ipcMain.handle('smoke:sidebar', (event, sidebar) => {
       check(event);
       assert.ok(profile.nativeToolbar);
-      if (!sidebar) return mac.clearMacosGlass(win, { keepToolbar: split });
-      return { sidebar: mac.applyMacosGlass(win, id, { sidebar, zoomFactor: 1 }) };
+      if (!sidebar) return mac.clearMacosGlass(win, { keepToolbar: true });
+      return { sidebar: mac.applyMacosGlass(win, id, { sidebar, generation: macosGen, zoomFactor: 1 }) };
     });
     const handleToolbar = (event, layouts) => {
       check(event);
       assert.ok(profile.nativeToolbar);
-      const attached = mac.syncMacosToolbar(win, layouts, () => {}, () => {}, { split });
+      const attached = mac.syncMacosToolbar(win, layouts, () => {}, () => {});
       toolbarState = { slots: Object.keys(layouts), attached };
       return attached;
     };
@@ -401,36 +399,42 @@ async function run() {
       assert.equal(await win.webContents.executeJavaScript('document.body.dataset.windowSurface'), id);
       if (profile.nativeToolbar) {
         await waitFor(win, "document.querySelector('#periodTabs').inert");
-        if (split) {
-          await checkSplitSyncDisclosure(win);
-          await checkSplitNavigationFocus(win);
-          await checkSplitLayout(win);
-        }
+        await waitFor(win, "document.body.hasAttribute('data-native-glass-sidebar')");
+        const sidebarMode = mac.macosGlassBackdropMode(win);
+        assert.ok(['split-view', 'regular-fallback'].includes(sidebarMode));
+        const sidebar = await win.webContents.executeJavaScript(`(() => {
+          const pane = document.querySelector('#navigationPane');
+          const { x, y } = pane.getBoundingClientRect();
+          return [x, y, pane.scrollWidth - pane.clientWidth, getComputedStyle(pane).backgroundColor, getComputedStyle(document.querySelector('.app')).backgroundColor];
+        })()`);
+        const inset = macosGen === '26' ? 8 : 0;
+        assert.deepEqual(sidebar, [inset, inset, 0, 'rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)']);
+        console.log('AppKit sidebar', macosGen, sidebarMode);
+        await checkGlassSyncDisclosure(win);
+        await checkGlassNavigationFocus(win);
+        await checkGlassLayout(win);
         win.webContents.send('smoke:action', 'periods', 'month');
         await waitFor(win, "document.querySelector('#periodTabs').value === 'month'");
         await win.webContents.executeJavaScript("document.querySelector('#nav-usage').click()");
         await waitFor(win, "document.querySelector('.usage-header-bar .page-tabs')?.inert");
         win.webContents.send('smoke:action', 'usage', 'models');
         await waitFor(win, "!!document.querySelector('#modelSearch')");
-        if (split) {
-          const read = expression => win.webContents.executeJavaScript(expression);
-          await waitFor(win, "document.body.hasAttribute('data-native-glass-compare')");
-          assert.ok(await read("document.body.hasAttribute('data-macos27-style')"));
-          for (const tab of ['tools', 'models', 'tools']) win.webContents.send('smoke:action', 'usage', tab);
-          await waitFor(win, "!!document.querySelector('.tools-layout') && !document.querySelector('#modelSearch')");
-          assert.equal(await read("document.body.matches('[data-native-glass-compare], [data-native-glass-columns]')"), false);
-        }
+        const read = expression => win.webContents.executeJavaScript(expression);
+        await waitFor(win, "document.body.hasAttribute('data-native-glass-compare')");
+        for (const tab of ['tools', 'models', 'tools']) win.webContents.send('smoke:action', 'usage', tab);
+        await waitFor(win, "!!document.querySelector('.tools-layout') && !document.querySelector('#modelSearch')");
+        assert.equal(await read("document.body.matches('[data-native-glass-compare], [data-native-glass-columns]')"), false);
         await win.webContents.executeJavaScript("document.querySelector('#nav-settings').click()");
         await waitFor(win, "document.querySelector('[data-native-owner=theme]') !== null");
-        if (split) await checkSplitSettings(win);
+        await checkGlassSettings(win);
       }
-      console.log('PASS', platform, osRelease, id, split ? 'split' : '');
+      console.log('PASS', platform, osRelease, id);
     } catch (error) {
       if (profile.nativeToolbar) {
         const state = await win.webContents.executeJavaScript(`(() => {
           const tabs = document.getElementById('periodTabs');
           return {
-            viewport: [innerWidth, innerHeight], split: document.body.hasAttribute('data-macos27-style'),
+            viewport: [innerWidth, innerHeight], sidebar: document.body.hasAttribute('data-native-glass-sidebar'),
             periods: tabs && [tabs.offsetWidth, tabs.scrollWidth, tabs.offsetHeight, tabs.inert],
             focus: document.activeElement?.id, transition: document.documentElement.dataset.surfaceTransition,
             visibleDialogs: [...document.querySelectorAll('[aria-modal=true]')].filter(d => d.getClientRects().length).map(d => d.id)

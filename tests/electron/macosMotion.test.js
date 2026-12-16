@@ -11,7 +11,7 @@ const source = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer
 function workspace() {
   const events = {};
   const effects = [];
-  const state = { tab: 'tools', selected: 'one', detail: false, split: true };
+  const state = { tab: 'tools', selected: 'one', detail: false };
   const element = id => ({
     id,
     querySelectorAll(selector) {
@@ -59,7 +59,7 @@ function workspace() {
   vm.runInNewContext(source.replaceAll('export function', 'function') + '\ninstallMacMotion();', {
     performance: { now: () => state.now ?? (now += 200) },
     window: listeners,
-    document: { ...listeners, body: { dataset: { windowSurface: 'liquid-glass' }, hasAttribute: name => state.split && name === 'data-macos27-style' }, getElementById: id => id === 'chartTip' ? tip : content, documentElement: { dataset, hasAttribute: name => name === 'data-theme-veil' && state.veil } },
+    document: { ...listeners, body: { dataset: { windowSurface: 'liquid-glass' } }, getElementById: id => id === 'chartTip' ? tip : content, documentElement: { dataset, hasAttribute: name => name === 'data-theme-veil' && state.veil } },
     matchMedia(query) {
       if (query.includes('prefers-reduced-motion')) return system;
       assert.match(query, /prefers-contrast: more/);
@@ -149,14 +149,14 @@ test('split motion leaves pinned chrome opaque and cancels all reading fades tog
   assert.ok(effects.every(effect => effect.cancelled));
 });
 
-test('rapid navigation keeps text legible and leaving split mode stops an active fade', () => {
+test('rapid navigation keeps text legible and a theme transition stops an active fade', () => {
   const { effects, render, state, events } = workspace();
   render('overview');
   render('usage');
   render('settings');
   assert.ok(effects[1].frames[0].opacity > effects[0].frames[0].opacity);
   assert.ok(effects[1].options.duration < effects[0].options.duration);
-  state.split = false;
+  state.veil = true;
   events.preference();
   assert.equal(effects[1].cancelled, true);
   render('devices');
@@ -184,7 +184,7 @@ test('Mac transitions stop immediately when motion is reduced in macOS or the ap
 });
 
 test('split chart tips retire with their hit target even without a pointer move', () => {
-  const { tip, events, state, render } = workspace();
+  const { tip, events, render } = workspace();
   const target = { closest: () => ({ contains: node => node === target }) };
   const hidden = () => tip.classList.contains('hidden');
   events.pointerout({ target, relatedTarget: target });
@@ -195,13 +195,10 @@ test('split chart tips retire with their hit target even without a pointer move'
     () => events.keydown({ key: 'Escape' }), () => events.scroll({ target }), events.resize,
     events.beforetoggle, events.blur, events.pointerdown, () => render('overview', true)
   ];
-  for (const split of [true, false]) {
-    state.split = split;
-    for (const dismiss of dismissals) {
-      tip.classList.clear();
-      dismiss();
-      assert.equal(hidden(), split);
-    }
+  for (const dismiss of dismissals) {
+    tip.classList.clear();
+    dismiss();
+    assert.equal(hidden(), true);
   }
 });
 

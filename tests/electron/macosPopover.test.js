@@ -23,7 +23,7 @@ test('date and filter anchors follow the scale applied to the split window', () 
 });
 
 test('the calendar toggles a single system popover and honors motion preferences', async () => {
-  for (const mode of ['full', 'reduce', 'system-reduce', 'no-glass', 'split', 'moved', 'resized']) {
+  for (const mode of ['full', 'reduce', 'system-reduce', 'no-glass', 'moved', 'resized']) {
     const win = Object.assign(new EventEmitter(), { webContents: { getZoomFactor: () => 1 } });
     const observers = new Map();
     const queued = [];
@@ -47,13 +47,12 @@ test('the calendar toggles a single system popover and honors motion preferences
         }
       })
     });
-    const split = ['split', 'moved', 'resized'].includes(mode);
+    const animated = !['reduce', 'system-reduce'].includes(mode);
     const toggle = () => host(win, 1, {
-      split,
       x: 830, y: 62, width: 38, height: 38, from: 0, to: 1000, locale: 'en', reduceMotion: mode === 'reduce'
     }, rangeAnchor, { width: 358, height: 168 }, noop);
     const result = toggle();
-    assert.equal(flags['setAnimates:'], split || mode === 'full' || mode === 'no-glass');
+    assert.equal(flags['setAnimates:'], animated);
     if (mode !== 'no-glass') assert.equal(flags['setDateEditor:'], true);
     observers.get('NSPopoverDidShowNotification')(true);
     if (mode === 'moved') {
@@ -65,7 +64,7 @@ test('the calendar toggles a single system popover and honors motion preferences
     } else {
       assert.deepEqual(await toggle(), { action: 'cancel' });
       assert.deepEqual(await toggle(), { action: 'cancel' });
-      if (split) assert.equal(flags['setAnimates:'], true);
+      assert.equal(flags['setAnimates:'], animated);
     }
     assert.deepEqual(queued, ['invoke', 'close']);
     observers.get('NSPopoverDidCloseNotification')(false);
@@ -80,7 +79,7 @@ test('split date fallback keeps keyboard focus visible and distinguishes stale a
   const { anchorMoved } = require('../../src/electron/renderer/platform/macos/macosFilter');
   const source = fs.readFileSync(require.resolve('../../src/electron/renderer/platform/macos/macosPanels'), 'utf8')
     .replace(/^import .*$/gm, '').replaceAll('export function', 'function');
-  let split = true, y = 65, reply, revealDay, scroll, progress, focus;
+  let y = 65, reply, revealDay, scroll, progress, focus;
   const actions = [], offsets = [], attributes = new Set(), observers = new Map();
   const card = { append() {}, offsetWidth: 348, offsetHeight: 360, style: { setProperty() {} }, scrollTop: 70 };
   const trigger = {
@@ -98,7 +97,7 @@ test('split date fallback keeps keyboard focus visible and distinguishes stale a
     removeAttribute: name => attributes.delete(name), matches: () => attributes.has('data-native-loading')
   };
   const document = {
-    body: { hasAttribute: () => split }, documentElement: { dataset: {} },
+    body: {}, documentElement: { dataset: {} },
     getElementById: id => ({ rangePopover: range, customRangeBtn: trigger, content: { addEventListener() {} } })[id],
     createElement: () => ({ setAttribute() {} }), querySelector: () => ({ addEventListener() {} }),
     addEventListener(type, fn) { if (type === 'scroll') scroll = fn; }
@@ -141,10 +140,4 @@ test('split date fallback keeps keyboard focus visible and distinguishes stale a
   scroll();
   assert.deepEqual(actions.splice(0), [['openRange', false]]);
   assert.ok(attributes.has('data-anchor-lost'));
-  split = false;
-  y += 20;
-  revealDay(day);
-  scroll();
-  assert.equal(offsets.length, 1);
-  assert.deepEqual(actions, []);
 });

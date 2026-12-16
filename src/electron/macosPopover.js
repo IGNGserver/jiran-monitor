@@ -130,7 +130,7 @@ function createPopoverHost({
     // or resize there is no longer a valid destination for that animation.
     const invalidate = () => {
       if (finished || closing) return;
-      if (request.split) sendVoidBool(popover, selector('setAnimates:'), false);
+      sendVoidBool(popover, selector('setAnimates:'), false);
       cancel();
     };
     return new Promise(resolve => {

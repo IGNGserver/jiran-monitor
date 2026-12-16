@@ -59,19 +59,9 @@ test('macOS Liquid Glass (macOS 26/27) owns its shell, controls, and native slot
   assert.doesNotMatch(mac, /fluent-switch::part\(checked-indicator\)\s*\{[^}]*radial-gradient/);
   assert.match(html, /id="streamStatusText"\s+data-i18n="status\.offline"/);
 
-  // liquid-glass/theme.css owns complete macOS 26/27 Liquid Glass scale,
-  // brightened system-accent sidebar icons, Apple Notes/Finder source-list
-  // typography/spacing (18px icons, integer 13px Regular/Medium text matched
-  // to CoreText smoothing, 1px intra-group / 18px inter-group rhythm, hidden
-  // desktop brand header on macOS 26),
-  // system accent selection with contrasting icon and text,
-  // achromatic macOS 26 floating glass with 8px margin + 20px gutter mask,
-  // regular-fallback neutral lift, scroll-edge nav mask, reduced-transparency
-  // floating silhouette, edge-to-edge macOS 27 sidebar, capsule dropdowns, and
-  // all 31 native slots.
-  assert.match(liquid, /--mac-control:\s*32px/);
-  assert.match(liquid, /--mac-control-form:\s*28px/);
-  assert.match(liquid, /--mac-card:\s*14px/);
+  assert.match(liquid, /--mac-control:\s*38px/);
+  assert.match(liquid, /--mac-control-form:\s*26px/);
+  assert.match(liquid, /--mac-card:\s*12px/);
   assert.match(liquid, /--mac-seg-radius:\s*999px/);
   assert.match(liquid, /--mac-dropdown-radius:\s*999px/);
   assert.match(liquid, /--mac-navigation-tint:\s*var\(--mac-system-accent\)/);
@@ -115,10 +105,8 @@ test('macOS Liquid Glass (macOS 26/27) owns its shell, controls, and native slot
   assert.match(liquid, /\[data-macos-gen="26"\] \.app \.sidebar\s*\{[^}]*z-index:\s*2;[^}]*margin:\s*8px;[^}]*border-radius:\s*16px;[\s\S]*0 0 0 20px var\(--bg\)/);
   assert.match(liquid, /\[data-macos-gen="26"\]\[data-native-glass-sidebar\] \.app \.sidebar\s*\{[^}]*background:\s*transparent/);
   assert.doesNotMatch(liquid, /\[data-macos-gen="26"\][^}]*--mac-system-accent/, 'macOS 26 floating glass sidebar must stay achromatic without an artificial accent wash');
-  assert.match(liquid, /\[data-macos-gen="26"\]\[data-native-glass-sidebar\]\[data-native-glass-sidebar-mode="regular-fallback"\] \.app \.sidebar\s*\{[^}]*background:\s*light-dark\(/);
-  assert.match(liquid, /\[data-macos-gen="27"\] \.app \.sidebar\s*\{[^}]*margin:\s*0;[^}]*border-radius:\s*0;/);
-  assert.match(liquid, /\[data-macos-gen="27"\]\[data-native-glass-sidebar\] \.app \.sidebar\s*\{[^}]*background:/);
-  assert.match(liquid, /\[data-macos-gen="27"\]\[data-native-glass-sidebar\]:not\(\[data-window-inactive\]\) \.app \.sidebar/);
+  assert.match(liquid, /\[data-native-glass-sidebar\] \.app \.sidebar\s*\{\s*background: transparent/);
+  assert.doesNotMatch(liquid, /\[data-native-glass-sidebar\][^{]*\.sidebar\s*\{[^}]*background:\s*(?!\s*transparent)/);
   assert.match(liquid, /prefers-reduced-transparency: reduce[\s\S]*\[data-macos-gen="26"\] \.app \.sidebar\s*\{[^}]*margin:\s*8px;[^}]*border-radius:\s*16px;/);
   assert.match(readLayer('themes/macos-liquid-glass/sidebar.js'), /nativeGlassSidebarMode/);
   assert.match(readLayer('themes/macos-liquid-glass/sidebar.js'), /data-scrolled-top/);
@@ -128,7 +116,7 @@ test('macOS Liquid Glass (macOS 26/27) owns its shell, controls, and native slot
     'comparebar', 'periods', 'usage', 'activity', 'heatmap', 'columns', 'sync',
     'calendar', 'refresh', 'navigation', 'filter', 'device', 'provider', 'usagesort', 'modelsort',
     'trenddevice', 'trendrange', 'trendmetric', 'trendstack', 'language', 'theme',
-    'currency', 'surface', 'motion', 'channel', 'style27', 'compare', 'login', 'hidden', 'tray', 'insecure'
+    'currency', 'surface', 'motion', 'channel', 'compare', 'login', 'hidden', 'tray', 'insecure'
   ]) {
     assert.match(liquid, new RegExp(`data-native-glass-${slot}`));
   }
@@ -156,7 +144,7 @@ test('Mac toolbar tabs use Large control height while in-card tracks stay in DOM
   assert.match(mac, /\.nav-group-label\s*\{[^}]*display:\s*block/);
 });
 
-test('macOS toolbar mounts all Liquid Glass slots with scroll handoff and animates changed reading regions only', () => {
+test('macOS toolbar mounts all Liquid Glass slots while scrolling and animates changed reading regions only', () => {
   const renderer = path.join(__dirname, '../../src/electron/renderer');
   const toolbar = readLayer('platform/macos/workspace.js') + readLayer('themes/macos-liquid-glass/toolbar.js');
   const panels = fs.readFileSync(path.join(renderer, 'platform/macos/macosPanels.js'), 'utf8');
@@ -173,12 +161,12 @@ test('macOS toolbar mounts all Liquid Glass slots with scroll handoff and animat
   assert.match(toolbar, /requestAnimationFrame\(\(\) => flushReport\(false\)\)/);
   assert.match(toolbar, /setGlassToolbarSync/);
   assert.match(toolbar, /scheduleReport\.syncImmediate/);
-  assert.match(toolbar, /addEventListener\('scrollend'/);
+  assert.match(toolbar, /addEventListener\('scroll'/);
   assert.match(toolbar, /export function installMacSidebarFooter\(/);
   assert.doesNotMatch(toolbar, /:focus-visible\)/, 'keyboard focus must not tear down native floating chrome');
   assert.match(motion, /prefers-reduced-motion: reduce/);
   assert.match(motion, /patchRegions/);
-  assert.match(motion, /!quiet && motionEnabled/);
+  assert.match(motion, /if \(!last \|\| quiet\) return/);
   assert.doesNotMatch(motion, /pseudoElement/);
   assert.doesNotMatch(motion, /windowSurface/);
   assert.match(panels, /nativeOverlays = true/);
@@ -230,19 +218,18 @@ test('Windows Mica uses system controls and a single window backdrop without a r
   assert.match(fs.readFileSync(path.join(native, 'App.xaml'), 'utf8'), /ThemeResource CardBackgroundFillColorDefaultBrush/);
 });
 
-test('macOS 27 uses opaque navigation without losing native controls', () => {
+test('Liquid Glass keeps the sidebar independent of native controls', () => {
   const renderer = file => fs.readFileSync(path.join(__dirname, '../../src/electron/renderer', file), 'utf8');
   const liquid = renderer('themes/macos-liquid-glass/theme.css');
-  const style = liquid.split('body[data-window-surface="liquid-glass"][data-macos27-style] {')[1];
+  const style = liquid.split('body[data-design="macos"][data-window-surface="liquid-glass"] {')[1];
   assert.match(style, /\.main > \.topbar #menuToggle:focus-within\s*\{\s*display: inline-flex/);
   assert.match(style, /\.sidebar:focus-within:has\(\+ \.mac-workspace\)\s*\{\s*visibility: visible/);
   assert.match(style, /@media \(width > 860px\)\s*\{[^{]*& \.app > \.main\s*\{\s*overflow-anchor: none/);
   assert.match(style, /\.mac-workspace:not\(:has\(\.usage-header-bar\)\)::after,[^{]+\.topbar::after\s*\{[^}]*background: none;[^}]*border-top: var\(--mac-hairline\)/);
   assert.match(style, /\.mac-workspace \.usage-header-bar\s*\{[^}]*background: var\(--bg\);/);
-  assert.match(style, /--mac-sidebar: light-dark\(#[\da-f]{6}, #[\da-f]{6}\)/);
-  assert.match(style, /\.app \.sidebar\s*\{[^}]*background: var\(--mac-sidebar\);[^}]*backdrop-filter: none/);
   assert.match(style, /\.mac-toolbar > \.scope-commandbar\s*\{[^}]*flex: 1 0 100%/);
-  assert.match(renderer('themes/macos-liquid-glass/sidebar.js'), /!opaque\.matches && !body\.hasAttribute\('data-macos27-style'\)/);
+  assert.match(renderer('themes/macos-liquid-glass/sidebar.js'), /if \(!compact\.matches && !opaque\.matches\)/);
+  assert.doesNotMatch(liquid, /macos27-style|macos27Style/);
   assert.doesNotMatch(renderer('themes/macos-liquid-glass/toolbar.js'), /!body\.hasAttribute\('data-native-glass-sidebar'\)/);
   assert.match(style, /\.desktop-setting-switch-row > fluent-switch\s*\{[^}]*width: 54px;[^}]*height: 24px;/);
   assert.match(style, /\.mac-workspace \.model-toolbar\s*\{[^}]*position: sticky;/);
@@ -251,12 +238,11 @@ test('macOS 27 uses opaque navigation without losing native controls', () => {
   assert.match(style, /\[data-mac-pinned-trends\][\s\S]*?scroll-padding-top: calc\([^;]+--mac-tools-height/);
   assert.match(style, /\.mac-workspace\[data-scrolled\] \.trends-toolbar::after,[^{]+\.topbar\[data-scrolled\]\) \.trends-toolbar::after\s*\{[^}]*border-bottom-color: var\(--mac-scroll-divider\)/);
   assert.match(style, /\.main fluent-dropdown\s*\{[^}]*background: var\(--mac-track\);[^}]*box-shadow: none/);
-  assert.match(liquid, /data-native-glass-style27\] fluent-switch\[name="macos27Style"\]/);
 });
 
 test('split disclosures restore their full height and indicator before scroll restoration', () => {
   const [other, split] = readLayer('themes/macos-liquid-glass/theme.css')
-    .split('body[data-window-surface="liquid-glass"][data-macos27-style] {');
+    .split('body[data-design="macos"][data-window-surface="liquid-glass"] {');
   assert.doesNotMatch(other, /data-restored-open/);
   const restore = rules(split).find(rule => rule.selector.includes('[data-restored-open]::details-content'));
   assert.ok(restore);
@@ -269,7 +255,7 @@ test('split disclosures restore their full height and indicator before scroll re
 
 test('split macOS reading surfaces stay opaque and fallback controls do not resample the page', () => {
   const style = readLayer('themes/macos-liquid-glass/theme.css')
-    .split('body[data-window-surface="liquid-glass"][data-macos27-style] {')[1];
+    .split('body[data-design="macos"][data-window-surface="liquid-glass"] {')[1];
   assert.match(style, /:is\(\.hero, [^)]*\.panel,[^)]*\)\s*\{[^}]*background: var\(--bg-elevated\);[^}]*box-shadow: none/);
   for (const selector of ['.settings-form .drawer-actions', '.chart-tip', '.row-action-popover', '#analysis-filter-panel[popover]']) {
     const rule = style.slice(style.indexOf(selector)).split('}')[0];
@@ -277,5 +263,4 @@ test('split macOS reading surfaces stay opaque and fallback controls do not resa
     assert.match(rule, /backdrop-filter: none;/);
   }
   assert.match(style, /\.model-workspace-table input\[data-compare-model\]\s*\{[^}]*accent-color: var\(--mac-system-accent\)/);
-  assert.match(readLayer('platform/macos/content.css'), /&:where\(:not\(\[data-macos27-style\]\)\)\s*\{\s*& \.model-compare-bar\s*\{[^}]+\}\s*& \.model-workspace-table input\[data-compare-model\]\s*\{\s*appearance: none/);
 });

@@ -1,4 +1,4 @@
-// Keep both the unified and split macOS toolbars outside the reading scrollport.
+// Keep the macOS toolbar outside the reading scrollport.
 // .main remains the shared renderer's scroll owner, including during quiet refreshes.
 export function installMacWorkspace(onSettingsChange) {
   const main = document.querySelector('.main');
@@ -10,7 +10,6 @@ export function installMacWorkspace(onSettingsChange) {
   const toolbar = document.createElement('div');
   toolbar.className = 'mac-toolbar';
   const wide = matchMedia('(width > 860px)');
-  const splitLayout = () => document.body.hasAttribute('data-macos27-style');
 
   // Hide the redundant device picker in single-device local mode so the unified
   // toolbar stays a calm single 52pt row; reveal automatically in multi-device
@@ -26,7 +25,7 @@ export function installMacWorkspace(onSettingsChange) {
   function arrange(change) {
     // Capture the outgoing focus before moving the title. Only a breakpoint
     // crossing can hand it off; initial mount and reading focus stay untouched.
-    const active = change && splitLayout() ? document.activeElement : null;
+    const active = change ? document.activeElement : null;
     if (wide.matches && !pane.isConnected) {
       main.before(pane);
       pane.append(toolbar);
@@ -72,7 +71,7 @@ export function installMacWorkspace(onSettingsChange) {
   function syncScrollEdge() {
     const scrolled = main.scrollTop > 0;
     pane.toggleAttribute('data-scrolled', scrolled);
-    title.toggleAttribute('data-scrolled', splitLayout() && !wide.matches && scrolled);
+    title.toggleAttribute('data-scrolled', !wide.matches && scrolled);
   }
   main.addEventListener('scroll', syncScrollEdge, { passive: true });
   wide.addEventListener('change', syncScrollEdge);
@@ -82,28 +81,16 @@ export function installMacWorkspace(onSettingsChange) {
   // Sections replace one another without a page render. Reset before the
   // toolbar measures native controls, even when both sections are long.
   content.addEventListener('settings-section-change', () => {
-    if (!splitLayout()) return;
     onSettingsChange?.();
     main.scrollTop = 0;
     syncScrollEdge();
   });
   content.addEventListener('workspace-rendered', ({ detail } = {}) => {
-    if (!splitLayout()) return;
     adaptReadingLabels(content);
     // Navigation restores or resets scrollTop later in the same turn. Clear
     // the previous page's divider before paint, even without a scroll event.
     if (detail && !detail.quiet) queueMicrotask(syncScrollEdge);
   });
-  // A style change can reuse the current page without a shared render.
-  const styleObserver = new MutationObserver(() => {
-    syncScrollEdge();
-    if (splitLayout()) return adaptReadingLabels(content);
-    for (const strip of content.querySelectorAll('.usage-metric-strip[data-long-figure]')) {
-      strip.removeAttribute('data-long-figure');
-    }
-    for (const gap of content.querySelectorAll('wbr.mac-account-break')) gap.remove();
-  });
-  styleObserver.observe(document.body, { attributes: true, attributeFilter: ['data-macos27-style'] });
 }
 
 function adaptReadingLabels(content) {
@@ -171,7 +158,7 @@ export function installMacSidebarFooter() {
   status.addEventListener('keydown', event => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
-      if (event.repeat && document.body.hasAttribute('data-macos27-style')) return;
+      if (event.repeat) return;
       toggle();
     }
   });

@@ -213,11 +213,6 @@ export function renderDesktopSettings(settings = {}, info = {}) {
         ${actionButton('retry-surface', 'actions.retry')}</div>`);
     }
   }
-  if (info.platform === 'darwin' && info.effectiveWindowSurface === 'liquid-glass') {
-    displayRows.push(checkbox('macos27Style', 'desktop.settings.macos27Style', settings.macos27Style === true, {
-      description: tr('desktop.settings.macos27StyleHint')
-    }));
-  }
   displayRows.push(dropdownField('reduceMotion', 'desktop.settings.reduceMotion',
     optionLabels(REDUCE_MOTION), settings.reduceMotion || 'system'));
   groups.push(group('display', 'desktop.settings.groupDisplay', displayRows.join('')));
@@ -337,7 +332,7 @@ function group(id, titleKey, body) {
 }
 
 const CHECKBOX_FIELDS = new Set([
-  'startAtLogin', 'startHidden', 'closeToTray', 'allowInsecureHubHttp', 'macos27Style'
+  'startAtLogin', 'startHidden', 'closeToTray', 'allowInsecureHubHttp'
 ]);
 
 /** Read a form back into a settings patch. */
@@ -346,8 +341,6 @@ export function readDesktopSettingsPatch(form, changedName) {
   if (!form) return patch;
 
   for (const name of CHECKBOX_FIELDS) {
-    // Saving a different field must not turn the OS default into a user override.
-    if (name === 'macos27Style' && changedName !== name) continue;
     const input = form.querySelector(`[name="${name}"]`);
     if (input) patch[name] = input.checked;
   }

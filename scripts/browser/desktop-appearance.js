@@ -46,7 +46,10 @@ function installFixture({ info, stats, theme, language = 'en', monitor }) {
       host.layouts = layouts;
       return host.attached ? Object.keys(layouts) : [];
     },
-    setLiquidGlassSidebar: async bounds => ({ sidebar: Boolean(bounds && host.attached) }),
+    setLiquidGlassSidebar: async bounds => {
+      host.sidebar = bounds;
+      return { sidebar: Boolean(bounds && host.attached) };
+    },
     showFilter: async () => null, showRange: async () => null, showWindowPopup: async () => null,
     request: async (url, options) => {
       if (monitor && url === '/api/model-evidence/monitor') {
@@ -105,6 +108,42 @@ async function exerciseRangeSwitch(page) {
   await click('today');
 }
 
+async function checkGlassSidebar(browser, desktop, stats) {
+  for (const macosGen of ['26', '27']) {
+    const page = await browser.newPage({ viewport: { width: 1180, height: 780 } });
+    const info = { platform: 'darwin', macosGen, macos27Style: true, effectiveWindowSurface: 'liquid-glass',
+      windowSurfaces: ['regular', 'liquid-glass'] };
+    await page.addInitScript(installFixture, { info, stats, theme: 'light' });
+    await page.goto(desktop);
+    await page.waitForSelector('.overview-workspace');
+    const material = () => page.evaluate(() => {
+      const color = selector => window.getComputedStyle(document.querySelector(selector)).backgroundColor;
+      return [color('.app'), color('#navigationPane'), color('.main')];
+    });
+    const clear = 'rgba(0, 0, 0, 0)';
+    assert.notEqual((await material())[1], clear, 'opaque until AppKit confirms attachment');
+    await page.evaluate(() => {
+      window.nativeFixture.attached = true;
+      window.dispatchEvent(new Event('focus'));
+    });
+    await page.waitForFunction(() => document.body.hasAttribute('data-native-glass-sidebar'), null, { timeout: 3000 });
+    const { x, y, radius } = await page.evaluate(() => window.nativeFixture.sidebar);
+    assert.deepEqual([x, y, radius], macosGen === '26' ? [8, 8, 16] : [0, 0, 0]);
+    const [app, sidebar, main] = await material();
+    assert.equal(app, clear);
+    assert.equal(sidebar, clear);
+    assert.notEqual(main, clear);
+    await page.emulateMedia({ contrast: 'more' });
+    await page.waitForFunction(() => window.nativeFixture.sidebar === null);
+    assert.notEqual((await material())[1], clear);
+    await page.emulateMedia({ contrast: 'no-preference' });
+    await page.waitForFunction(() => document.body.hasAttribute('data-native-glass-sidebar'));
+    await page.setViewportSize({ width: 860, height: 780 });
+    await page.waitForFunction(() => window.nativeFixture.sidebar === null);
+    await page.close();
+  }
+}
+
 async function exerciseGlassLayouts(browser, desktop, stats, errors) {
   for (const [i, language] of ['en', 'zh-CN', 'zh-TW', 'ja', 'ko'].entries()) {
     const theme = i % 2 ? 'dark' : 'light';
@@ -117,9 +156,9 @@ async function exerciseGlassLayouts(browser, desktop, stats, errors) {
     await page.waitForSelector('.overview-workspace');
     const colors = await page.evaluate(() => [true, false, true].map(active => {
       window.changeAppearance({ active, accent: '834ad9ff' });
-      return window.getComputedStyle(document.querySelector('.nav-btn.active'), '::before').backgroundColor;
+      return window.getComputedStyle(document.querySelector('.nav-btn.active .nav-ico')).color;
     }));
-    assert.equal(colors[0], 'rgb(131, 74, 217)');
+    assert.ok(colors[0].startsWith('oklch('), 'accent tint is adjusted for contrast');
     assert.notEqual(colors[1], colors[0]);
     assert.equal(colors[2], colors[0]);
     await page.locator('#nav-usage').click();
@@ -354,6 +393,7 @@ async function run() {
     const stats = await (await fetch(base + '/api/stats')).json();
     await exerciseTrace(browser, desktop, stats, errors);
     await exerciseWinUI(browser, desktop, stats, errors);
+    await checkGlassSidebar(browser, desktop, stats);
     await exerciseGlassLayouts(browser, desktop, stats, errors);
     for (const theme of ['light', 'dark']) {
       const options = { colorScheme: theme, reducedMotion: 'reduce', serviceWorkers: 'block',
@@ -402,7 +442,7 @@ async function run() {
             { name: 'prefers-color-scheme', value: theme }
           ] });
           if (design !== 'fluent') {
-            assert.match(await page.locator('.app').evaluate(el => window.getComputedStyle(el).backgroundColor), /^rgb\(/);
+            assert.match(await page.locator('.app').evaluate(el => window.getComputedStyle(el).backgroundColor), /^(?:rgb|color)\([^/]+\)$/);
           }
           await page.setViewportSize({ width: 800, height: 600 });
           await page.waitForSelector('.mac-workspace', { state: 'detached' });
