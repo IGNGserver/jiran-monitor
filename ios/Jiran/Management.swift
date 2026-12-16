@@ -144,7 +144,9 @@ struct Subscriptions: View {
             }
             Button(tr("Edit ledger")) { editing=doc;edit=true }.buttonStyle(.borderedProminent)
         }.navigationTitle(tr("subscriptions"))
-        .sheet(isPresented:$edit) { SubscriptionEditor(doc:doc) { await load() } }
+        .sheet(isPresented:$edit) {
+            SubscriptionEditor(source: doc, done: { await load() })
+        }
         .task(id:String(app.retry)) { await load() }
     }
     func load() async { guard let hub=app.hub else{return}; do{doc=try await hub.call("subscriptions")}catch{self.error=error.localizedDescription} }

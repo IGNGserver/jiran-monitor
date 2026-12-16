@@ -110,12 +110,9 @@ struct Root: View {
             guard url.scheme == "jiran" else { return }
             guard let host = url.host else { return }
             guard app.hub != nil else { return }
-            let nextPage: Page
-            switch host {
-            case "quota": nextPage = .more
-            case "trend", "models": nextPage = .analysis
-            default: nextPage = .overview
-            }
+            let isQuota = host == "quota"
+            let isAnalysis = host == "trend" || host == "models"
+            let nextPage = isQuota ? Page.more : (isAnalysis ? Page.analysis : Page.overview)
             app.page = nextPage
             app.destination = host
         }
