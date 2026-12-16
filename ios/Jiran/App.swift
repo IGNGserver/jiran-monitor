@@ -108,7 +108,11 @@ struct Root: View {
         .task(id:app.detailKey+String(app.retry)+app.generation.uuidString) { await app.loadDetail() }
         .onOpenURL { url in
             guard url.scheme == "jiran",let host = url.host,app.hub != nil else { return }
-            app.page = host == "quota" ? .more : ["trend","models"].contains(host) ? .analysis : .overview
+            switch host {
+            case "quota": app.page = .more
+            case "trend", "models": app.page = .analysis
+            default: app.page = .overview
+            }
             app.destination = host
         }
     }

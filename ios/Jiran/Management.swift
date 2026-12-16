@@ -34,7 +34,8 @@ struct Accounts: View {
                         Spacer()
                         Toggle("",isOn:Binding(get:{ account["enabled"].yes },set:{ _ in Task { await patch(account,enabled:!account["enabled"].yes) }})).labelsHidden()
                     }
-                    if let limits = account["limits"],limits != .null {
+                    let limits = account["limits"]
+                    if limits != .null {
                         QuotaRow(provider:limits,compact:true)
                     }
                     HStack {
@@ -71,7 +72,9 @@ struct AccountForm: View {
     @State var fields:[String:String]=[:]
     @State var oauth: Value = .null
     @State var error=""
-    var providers: [String] { (app.stats["capabilities"]["providers"].rows.map(\.text)+["claude","codex","opencode","cursor","qoder"]).uniqued() }
+    var providers: [String] {
+        Array(Set(app.stats["capabilities"]["providers"].rows.map(\.text) + ["claude","codex","opencode","cursor","qoder"])).sorted()
+    }
     var formFields:[String] {
         switch provider {
         case "claude","codex": ["accessToken","refreshToken"]
@@ -104,7 +107,7 @@ struct AccountForm: View {
     }
     func startOAuth() async {
         guard let hub=app.hub else{return}
-        do { oauth=try await hub.call("accounts/oauth/start","POST",.map(["provider":.string(provider)])) } catch { error=error.localizedDescription }
+        do { oauth=try await hub.call("accounts/oauth/start","POST",.map(["provider":.string(provider)])) } catch { self.error=error.localizedDescription }
     }
     func save() async {
         guard let hub=app.hub else{return}
@@ -114,7 +117,7 @@ struct AccountForm: View {
             if let e=existing { _=try await hub.call("accounts/"+(try Hub.segment(e["id"].text)),"PATCH",.map(body)) }
             else { _=try await hub.call("accounts","POST",.map(body)) }
             await done(); dismiss()
-        } catch { error=error.localizedDescription }
+        } catch { self.error=error.localizedDescription }
     }
 }
 struct Subscriptions: View {
@@ -184,7 +187,8 @@ struct Pricing: View {
         Surface {
             TextField(tr("Search"),text:$search).textFieldStyle(.roundedBorder)
             if !error.isEmpty {Text(error).foregroundStyle(.red)}
-            ForEach(doc["pricing"].rows.filter{$0["model"].text.localizedCaseInsensitiveContains(search)},id:\.model) { p in
+            let pricingRows = doc["pricing"].rows.filter { $0["model"].text.localizedCaseInsensitiveContains(search) }
+            ForEach(pricingRows,id:\.id) { p in
                 Card {
                     Text(p["model"].text).font(.headline)
                     LabeledContent("Input",value:p["inputPricePerMillion"].decimal?.formatted() ?? "—")
