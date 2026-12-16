@@ -46,7 +46,7 @@ struct Settings: View {
     func connect()async{
         if connected { try? await app.replace(nil);return }
         do { let h=try await Hub.login(address,secret:secret,http:allowHTTP); try await app.replace(h); await app.refresh() }
-        catch{error=error.localizedDescription}
+        catch { self.error = error.localizedDescription }
     }
 }
 struct WidgetPreferences: View { var body: some View { Settings() } }

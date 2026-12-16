@@ -141,7 +141,7 @@ struct Subscriptions: View {
         .sheet(isPresented:$edit) { SubscriptionEditor(doc:doc) { await load() } }
         .task(id:String(app.retry)) { await load() }
     }
-    func load() async { guard let hub=app.hub else{return}; do{doc=try await hub.call("subscriptions")}catch{error=error.localizedDescription} }
+    func load() async { guard let hub=app.hub else{return}; do{doc=try await hub.call("subscriptions")}catch{self.error=error.localizedDescription} }
 }
 struct SubscriptionEditor: View {
     let source: Value
@@ -172,7 +172,7 @@ struct SubscriptionEditor: View {
     func save() async {
         guard let hub=app.hub else{return}
         do { _=try await hub.call("subscriptions","PUT",.map(["subscriptions":.list(rows),"baseUpdatedAt":.string(source["updatedAt"].text)])); await done();dismiss() }
-        catch{error=error.localizedDescription}
+        catch{self.error=error.localizedDescription}
     }
 }
 struct Pricing: View {
@@ -196,8 +196,8 @@ struct Pricing: View {
         }.navigationTitle(tr("pricing"))
         .task(id:String(app.retry)){await load()}
     }
-    func load() async{guard let hub=app.hub else{return};do{doc=try await hub.call("pricing")}catch{error=error.localizedDescription}}
+    func load() async{guard let hub=app.hub else{return};do{doc=try await hub.call("pricing")}catch{self.error=error.localizedDescription}}
     func upstream(_ p:Value)async{await post("pricing/"+(try! Hub.segment(p["model"].text))+"/fetch-upstream")}
     func all()async{await post("pricing/fetch-upstream-all")}
-    func post(_ path:String)async{guard let hub=app.hub else{return};do{_=try await hub.call(path,"POST");await load()}catch{error=error.localizedDescription}}
+    func post(_ path:String)async{guard let hub=app.hub else{return};do{_=try await hub.call(path,"POST");await load()}catch{self.error=error.localizedDescription}}
 }
