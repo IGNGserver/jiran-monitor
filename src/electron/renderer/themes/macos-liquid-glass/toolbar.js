@@ -49,6 +49,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
   const body = document.body;
   const content = document.getElementById('content');
   const periods = document.getElementById('periodTabs');
+  const picker = document.getElementById('compactPeriod');
   const device = document.getElementById('deviceFilter');
   const calendar = document.getElementById('customRangeBtn');
   const refresh = document.getElementById('refreshBtn');
@@ -364,8 +365,8 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
       });
     }
 
-    if (controls.periods && !periods.classList.contains('hidden')) {
-      add('periods', periods, { ...controls.periods, interactive });
+    if (controls.periods && (!periods.classList.contains('hidden') || picker?.clientWidth)) {
+      add('periods', picker?.clientWidth ? picker : periods, { ...controls.periods, interactive });
     }
     for (const slot of Object.keys(choices)) {
       if (slot === 'periods') continue;
@@ -636,7 +637,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     if (paintedMenus.size && entries.some(entry => paintedMenus.has(entry.target))) commitBeforePaint();
     else scheduleReport();
   });
-  for (const node of [periods, device, calendar, refresh, scope, document.querySelector('.mac-toolbar'), titleBar].filter(Boolean)) {
+  for (const node of [periods, picker, device, calendar, refresh, scope, document.querySelector('.mac-toolbar'), titleBar].filter(Boolean)) {
     sizes.observe(node);
   }
   const observer = new MutationObserver(() => scheduleReport());

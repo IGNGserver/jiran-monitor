@@ -37,14 +37,14 @@ test('the main window is framed, resizable and present in the taskbar', () => {
   assert.doesNotMatch(body, /resizable:\s*false/, 'a normal window is resizable');
 });
 
-test('the window has a usable minimum size for the sidebar layout', () => {
+test('the window has a matching compact minimum in Electron and WinUI', () => {
   const limits = main.match(/const WINDOW_LIMITS = \{([^}]+)\}/);
   assert.ok(limits, 'WINDOW_LIMITS should exist');
   const minWidth = Number((limits[1].match(/minWidth:\s*(\d+)/) || [])[1]);
   const minHeight = Number((limits[1].match(/minHeight:\s*(\d+)/) || [])[1]);
-  // The shared UI's narrowest breakpoint is 860px; a smaller floor would clip it.
-  assert.ok(minWidth >= 860, `minimum width ${minWidth} is below the UI's narrowest layout`);
-  assert.ok(minHeight >= 500, `minimum height ${minHeight} is too small for the content`);
+  assert.deepEqual([minWidth, minHeight], [520, 480]);
+  const native = fs.readFileSync(path.join(root, 'native/windows/Jiran.Mica/Workspace.xaml.cs'), 'utf8');
+  for (const limit of [minWidth, minHeight]) assert.ok(native.includes('Math.Round(' + limit + ' * scale)'));
 });
 
 test('Windows integrates native controls with the desktop surface', () => {

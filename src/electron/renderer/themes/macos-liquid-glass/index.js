@@ -88,7 +88,8 @@ function decorateSettingsNav(nav) {
 }
 
 export const presentation = {
-  compactDrawer: splitLayout,
+  compactDrawer: () => true,
+  compactLayout: true,
   restoreSettingsHeading: splitLayout,
   readingSnapshot,
   // Refresh restores expansion by row key and focus by control ID.

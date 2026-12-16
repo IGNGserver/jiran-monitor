@@ -838,7 +838,7 @@ function createMacosGlassApi(koffi) {
       }
       return false;
     }
-    if (!layout || !liquidGlassClass || !win || !bridge || (slot === 'navigation' && !split)) {
+    if (!layout || !liquidGlassClass || !win || !bridge) {
       removeToolbarControl(key, slot);
       return false;
     }

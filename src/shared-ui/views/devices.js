@@ -5,6 +5,7 @@
 
 import { sectionHeading } from './sections.js';
 import {
+  formatCompact,
   formatCost,
   formatNumber,
   formatRelative
@@ -105,7 +106,7 @@ export function renderDevices({ renderToolList = defaultToolList, showDeviceMode
     ${deviceFilterNotice}
     ${customRangeNotice}
     ${fleetSummary}
-    <div class="grid-2 devices-layout">
+    <div class="grid-2 devices-layout"${appState().prefs.selectedDeviceId === selected.key ? ' data-detail-selected' : ''}>
       <section class="panel">
         ${sectionHeading(tr('devices.title'), { meta: tr('devices.lastSeen') })}
         <div class="device-list" role="list">
@@ -120,12 +121,13 @@ export function renderDevices({ renderToolList = defaultToolList, showDeviceMode
                 <span class="row-name">${escapeHtml(row.name)}</span>
                 <span class="device-row-description"><span>${escapeHtml(platform)}</span><span class="badge ${row.stale ? 'stale' : 'ok'}">${escapeHtml(row.stale ? tr('devices.stale') : tr('devices.live'))}</span></span>
               </button>
-              <div class="device-row-actions"><span class="device-row-last-seen" aria-label="${escapeHtml(`${tr('devices.updated')} ${lastSeen}`)}" title="${escapeHtml(`${tr('devices.updated')} ${lastSeen}`)}">${escapeHtml(lastSeen)}</span>${actions}</div>
+              <div class="device-row-actions">${appState().presentation?.compactLayout ? `<span class="device-row-usage">${escapeHtml(formatCompact(row.value))} · ${escapeHtml(formatCost(row.cost, appState().prefs.currency))}</span>` : ''}<span class="device-row-last-seen" aria-label="${escapeHtml(`${tr('devices.updated')} ${lastSeen}`)}" title="${escapeHtml(`${tr('devices.updated')} ${lastSeen}`)}">${escapeHtml(lastSeen)}</span>${actions}</div>
             </article>`;
           }).join('')}
         </div>
       </section>
       <section class="panel">
+        ${appState().presentation?.compactLayout ? `<fluent-button appearance="transparent" class="list-back" data-list-back="device">${uiIcon('back')}${escapeHtml(tr('devices.title'))}</fluent-button>` : ''}
         ${sectionHeading(selected.name, { meta: [
             selected.platformDisplay || devicePlatformLabel(selected.platform, selected.osName, selected.osVersion),
             selected.agentRuntimeLabel || agentRuntimeLabel(selected.agentRuntime),

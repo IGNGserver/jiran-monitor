@@ -873,21 +873,21 @@ test('restoring a window does not touch a sidebar removed while minimized', () =
   assert.equal(harness.getBackingStats().superview, 0n);
 });
 
-test('the split navigation button uses a glass circle and detaches when split mode ends', () => {
+test('the compact navigation button uses a glass circle across macOS layouts', () => {
   const harness = createMockObjcHarness({ enableMinimizeBridge: true });
   const api = createMacosGlassApi(harness.koffi);
   const { NATIVE_VIEW, REFRESH_BUTTON } = harness.constants;
   const layout = { x: 96, y: 12, width: 32, height: 32, label: 'Menu' };
   let clicks = 0;
   const sync = split => api.syncToolbarControl(NATIVE_VIEW, 'navigation', layout, 1, () => { clicks++; }, null, split);
-  assert.equal(sync(false), false);
+  assert.equal(sync(false), true);
   assert.equal(sync(true), true);
   assert.ok(harness.calls.some(([name, recv, value]) => name === 'setBorderShape:' && recv === REFRESH_BUTTON && value === 3));
   assert.ok(harness.calls.some(([name, recv, value]) => name === 'setBezelStyle:' && recv === REFRESH_BUTTON && value === 16));
   harness.pressRefresh();
   assert.equal(clicks, 1);
-  assert.equal(sync(false), false);
-  assert.ok(harness.calls.some(([name, recv]) => name === 'removeFromSuperview' && recv === REFRESH_BUTTON));
+  assert.equal(sync(false), true);
+  assert.equal(harness.calls.some(([name, recv]) => name === 'removeFromSuperview' && recv === REFRESH_BUTTON), false);
 });
 
 test('the unified glass toolbar refresh and popup controls use aligned frames and capsule/circle bezels', () => {

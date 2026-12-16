@@ -50,6 +50,24 @@ export function homeDeviceRows(stats) {
   }).sort((a, b) => b.value - a.value).slice(0, 5);
 }
 
+// A stale reading must not promise a reset or present an old percentage as current.
+export function overviewAlert(cards, locale) {
+  const attention = cards.filter(card => quotaAttentionLevel(card) !== 'none');
+  const card = attention.find(item => quotaAttentionLevel(item) === 'critical') || attention[0];
+  if (!card) return null;
+  const hint = formatLimitHint(card);
+  const summary = quotaSummary(card, clientLabel(card.provider), hint);
+  const detail = hint || (card.lowestRemaining == null ? '' :
+    tr('limits.remainingPercent', { percent: Math.round(card.lowestRemaining) }));
+  return {
+    critical: quotaAttentionLevel(card) === 'critical',
+    message: [!summary.duplicate && summary.provider, card.name, detail,
+      summary.reset && tr('limits.reset') + ' ' + formatReset(summary.reset, locale),
+      attention.length > 1 && tr('limits.attentionSummary', { count: attention.length })
+    ].filter(Boolean).join(' · ')
+  };
+}
+
 export function renderHome() {
   const period = activePeriod();
   const stats = viewStats();
@@ -57,6 +75,7 @@ export function renderHome() {
   const models = modelRows(period).slice(0, 5);
   const devices = homeDeviceRows(stats);
   const allLimits = limitCards(stats, appState().locale);
+  const alert = appState().presentation?.compactLayout && overviewAlert(allLimits, appState().locale);
   const attentionLimits = allLimits.filter((card) => quotaAttentionLevel(card) !== 'none');
   const hasCriticalAttention = attentionLimits.some((card) => quotaAttentionLevel(card) === 'critical');
   const limits = allLimits
@@ -260,6 +279,8 @@ export function renderHome() {
     ${renderAnalysisScopeBar({ compact: true, hideWhenIdle: true, showTrigger: false })}
     ${completeness}
     ${renderHistoryScopeNotice()}
+    ${alert ? `<fluent-button appearance="secondary" class="overview-alert${alert.critical ? ' is-critical' : ''}" data-jump-view="limits">
+      ${uiIcon('warning')}<span>${escapeHtml(alert.message)}</span>${uiIcon('arrowUpRight')}</fluent-button>` : ''}
     <div class="overview-workspace">
       <div class="overview-activity${hasHistory ? '' : ' is-empty'}">${panel(tr('home.activity'), sparklineBlock, hasHistory ? tr('trends.range.days', { count: daily.length }) : '')}</div>
       <aside class="overview-health">${panel(tr('home.limits'), limitsBody, '', viewAllAction('limits'))}${panel(tr('home.devices'), period.unresolved ? rangeStatus() : devicesBody, '', viewAllAction('device'))}</aside>
