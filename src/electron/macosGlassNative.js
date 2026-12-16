@@ -680,12 +680,12 @@ function createMacosGlassApi(koffi) {
     sendVoid(entry.view, selRelease);
   }
 
-  function attachGlassControl(content, frame, control, items, label) {
+  function attachGlassControl(content, frame, control, items, label, body = control) {
     const glass = sendPtrRect(sendPtr(liquidGlassClass, selAlloc), selInitWithFrame, frame);
     if (!glass) return null;
     if (responds(control, selector('jiranConfigureGlass:'))) sendVoidPtr(control, selector('jiranConfigureGlass:'), glass);
     else sendVoidInt64(glass, selSetStyle, NS_GLASS_EFFECT_STYLE_REGULAR);
-    sendVoidPtr(glass, selector('setContentView:'), control);
+    sendVoidPtr(glass, selector('setContentView:'), body);
     sendVoidPtrInt64Ptr(content, selAddSubviewPositionedRelativeTo, glass, 1, 0);
     return { view: glass, control, items, label };
   }
@@ -718,7 +718,7 @@ function createMacosGlassApi(koffi) {
     return { view: control, control, items: [], label, controlSize };
   }
 
-  function createSegmentGroup(content, frame, bridge, items, label, slot, controlSize) {
+  function createSegmentGroup(content, frame, bridge, items, label, slot, controlSize, split) {
     const nsSegmentedClass = objcGetClass('NSSegmentedControl');
     const segmentClass = (loadMenuKit() && objcGetClass('JiranSegments')) || nsSegmentedClass;
     const control = sendPtr(sendPtr(segmentClass, selAlloc), selInit);
@@ -731,7 +731,15 @@ function createMacosGlassApi(koffi) {
     if (slot === 'usage' && responds(control, selector('setRole:'))) {
       sendVoidInt64(control, selector('setRole:'), 1);
     }
-    sendVoidInt64(control, selector('setControlSize:'), controlSize);
+    // Measure inside the rim in host-local coordinates. AppKit expands its
+    // contentView to fill the glass, so keep the fitted bezel one level down.
+    const inset = frame.size.height >= 34 ? 3 : 2;
+    const slotFrame = split ? {
+      origin: { x: inset, y: inset },
+      size: { width: frame.size.width - 2 * inset, height: frame.size.height - 2 * inset }
+    } : frame;
+    const size = split && slotFrame.size.height < 36 && controlSize === 4 ? 3 : controlSize;
+    sendVoidInt64(control, selector('setControlSize:'), size);
     sendVoidPtr(control, selector('setAccessibilityLabel:'), sendPtrStr(nsStringClass, selStringWithUTF8String, label));
     items.forEach(({ title }, index) => {
       sendVoidPtrInt64(control, selector('setLabel:forSegment:'), sendPtrStr(nsStringClass, selStringWithUTF8String, title), index);
@@ -740,11 +748,26 @@ function createMacosGlassApi(koffi) {
     sendVoidPtr(control, selector('setAction:'), selector('jiranAction:'));
     const fit = selector('jiranFitSlot:');
     if (responds(control, fit)) {
-      if (!sendBoolRect(control, fit, frame)) {
+      if (!sendBoolRect(control, fit, slotFrame)) {
         sendVoid(control, selRelease);
         return createPopupPicker(content, frame, bridge, items, label, controlSize);
       }
-    } else setAlignedFrame(control, frame);
+    } else setAlignedFrame(control, slotFrame);
+    if (split) {
+      const bounds = { origin: { x: 0, y: 0 }, size: frame.size };
+      const body = sendPtrRect(sendPtr(nsViewClass, selAlloc), selInitWithFrame, bounds);
+      if (!body) {
+        sendVoid(control, selRelease);
+        return null;
+      }
+      sendVoidPtrInt64Ptr(body, selAddSubviewPositionedRelativeTo, control, 1, 0);
+      const entry = attachGlassControl(content, frame, control, items, label, body);
+      sendVoid(body, selRelease);
+      sendVoid(control, selRelease);
+      if (!entry) return null;
+      sendVoidDouble(entry.view, selSetCornerRadius, frame.size.height / 2);
+      return { ...entry, controlSize };
+    }
     sendVoidPtrInt64Ptr(content, selAddSubviewPositionedRelativeTo, control, 1, 0);
     return { view: control, control, items, label, controlSize };
   }
@@ -892,17 +915,18 @@ function createMacosGlassApi(koffi) {
     let createdNow = false;
     if (!entry || entry.payload !== payload || entry.label !== label || entry.active !== active || entry.items.length !== items.length
       || (isSwitch && entry.controlSize !== switchSize)
-      || (segmented && entry.slotSize !== width + '/' + height)
+      || (segmented && (entry.split !== split || entry.slotSize !== width + '/' + height))
       || items.some((item, i) => item.value !== entry.items[i].value || item.title !== entry.items[i].title)) {
       removeToolbarControl(key, slot);
       if (slot === 'comparebar') {
         entry = createCompareBar(content, frame, bridge, payload, label, split);
-      } else if (segmented) entry = createSegmentGroup(content, frame, bridge, items, label, slot, controlSize);
+      } else if (segmented) entry = createSegmentGroup(content, frame, bridge, items, label, slot, controlSize, split);
       else if (isSwitch) entry = createSwitch(content, frame, bridge, label, switchSize);
       else if (popupSlots.includes(slot)) entry = createPopupPicker(content, frame, bridge, items, label, controlSize);
       else entry = createToolbarButton(content, frame, bridge, slot, label, active, controlSize);
       if (!entry) return false;
       createdNow = true;
+      if (segmented) entry.split = split;
       entry.slotSize = width + '/' + height;
       toolbarControls.set(id, entry);
       if (entry.menu && onTracking) {
@@ -978,8 +1002,15 @@ function createMacosGlassApi(koffi) {
       sendVoidInt64(control, selector('setControlSize:'), controlSize);
       entry.controlSize = controlSize;
     }
-    if (segmented && !entry.menu && responds(control, selector('jiranFitSlot:'))) {
-      const position = frame.origin.x + '/' + frame.origin.y;
+    const position = frame.origin.x + '/' + frame.origin.y;
+    if (segmented && split && !entry.menu) {
+      if (!createdNow && entry.position !== position) sendVoidRect(view, selSetFrame, frame);
+      entry.position = position;
+      if (entry.interactive !== interactive && responds(view, selector('setEffectIsInteractive:'))) {
+        sendVoidBool(view, selector('setEffectIsInteractive:'), interactive === true);
+        entry.interactive = interactive;
+      }
+    } else if (segmented && !entry.menu && responds(control, selector('jiranFitSlot:'))) {
       if (!createdNow && entry.position !== position && !sendBoolRect(control, selector('jiranFitSlot:'), frame)) {
         removeToolbarControl(key, slot);
         return false;
