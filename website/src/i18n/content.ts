@@ -248,6 +248,14 @@ const zh = {
         ],
         note: 'Android 客户端为自建 Hub 的配套查看端，需配合已配置 HTTPS 的 Docker Compose Hub 使用。',
       },
+      ios: {
+        label: 'iOS',
+        badge: 'iOS · SwiftUI + 5 款桌面小组件',
+        items: [
+          { asset: 'ios' as const, title: 'iOS 客户端 (.ipa)', sub: '连接自建 HTTPS Hub · 包含今日、额度、趋势、仪表盘与热门模型小组件' },
+        ],
+        note: 'IPA 通过 GitHub Releases 提供。安装到设备前需要使用受信任的签名或侧载工具重签。',
+      },
       server: {
         label: 'Server / Hub',
         badge: 'Docker Compose · Node.js ≥ 22.13',
@@ -532,6 +540,14 @@ const en: typeof zh = {
           { asset: 'android' as const, title: 'Android Client (.apk)', sub: 'Read-only HTTPS Hub companion · Today, Quota, Trend, Dashboard & Top Models widgets' },
         ],
         note: 'Android connects read-only to your self-hosted Docker Compose Hub over HTTPS.',
+      },
+      ios: {
+        label: 'iOS',
+        badge: 'iOS · SwiftUI + 5 Widgets',
+        items: [
+          { asset: 'ios' as const, title: 'iOS Client (.ipa)', sub: 'Self-hosted HTTPS Hub companion · Today, Quota, Trend, Dashboard & Top Models widgets' },
+        ],
+        note: 'GitHub Releases provides the IPA. Re-sign it with a trusted signing or sideloading tool before installing.',
       },
       server: {
         label: 'Server / Hub',

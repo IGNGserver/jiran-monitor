@@ -6,7 +6,7 @@ permissions:
 on:
   push:
     branches: [main]
-    paths: ['src/**', 'native/**', 'scripts/**', 'tests/**', 'android/**', 'migrations/**', 'docs/**', 'README*.md', 'AGENTS.md', 'package*.json', 'Dockerfile', 'docker-compose*.yml', 'docker-entrypoint.sh', '.dockerignore', 'product-scope.json', 'eslint.config.js', '.github/workflows/ci.yml']
+    paths: ['ios/**', 'scripts/prepare-ios.mjs', 'src/**', 'native/**', 'scripts/**', 'tests/**', 'android/**', 'migrations/**', 'docs/**', 'README*.md', 'AGENTS.md', 'package*.json', 'Dockerfile', 'docker-compose*.yml', 'docker-entrypoint.sh', '.dockerignore', 'product-scope.json', 'eslint.config.js', '.github/workflows/ci.yml']
   # `verify` is the required status check for branch protection, so pull requests
   # must never be filtered out here: a workflow that never runs would leave that
   # check waiting forever. The `push` filter stays because post-merge CI is only
@@ -241,9 +241,20 @@ jobs:
   # context means renaming a matrix entry or adding a job cannot silently drop
   # the gate; every job above must succeed (`skipped` is tolerated because an
   # event may legitimately leave a job unrun).
+  ios:
+    name: ios
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Generate iOS resources
+        run: node scripts/prepare-ios.mjs
+      - name: Build iOS simulator target
+        run: xcodebuild -project ios/Jiran.xcodeproj -scheme Jiran -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
+
   verify:
     name: verify
-    needs: [test, hub-integration, compose-smoke, android]
+    needs: [test, hub-integration, compose-smoke, android, ios]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -255,10 +266,11 @@ jobs:
           HUB_RESULT: ${{ needs['hub-integration'].result }}
           COMPOSE_RESULT: ${{ needs['compose-smoke'].result }}
           ANDROID_RESULT: ${{ needs['android'].result }}
+          IOS_RESULT: ${{ needs['ios'].result }}
         run: |
           set -euo pipefail
           failed=0
-          for entry in "test:$TEST_RESULT" "hub-integration:$HUB_RESULT" "compose-smoke:$COMPOSE_RESULT" "android:$ANDROID_RESULT"; do
+          for entry in "test:$TEST_RESULT" "hub-integration:$HUB_RESULT" "compose-smoke:$COMPOSE_RESULT" "android:$ANDROID_RESULT" "ios:$IOS_RESULT"; do
             job="${entry%%:*}"
             result="${entry#*:}"
             case "$result" in

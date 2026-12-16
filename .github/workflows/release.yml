@@ -675,8 +675,33 @@ jobs:
         if: always()
         run: docker compose -f docker-compose.yml -f docker-compose.build.yml down -v
 
+  ios:
+    # Published asset name: Jiran-iOS-${version}.ipa
+    needs: verify
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('v{0}', inputs.version) || github.ref }}
+      - name: Generate iOS resources
+        run: node scripts/prepare-ios.mjs
+      - name: Build unsigned iOS archive
+        run: |
+          set -euo pipefail
+          rm -rf build-ios
+          xcodebuild -project ios/Jiran.xcodeproj -scheme Jiran -sdk iphoneos -configuration Release -derivedDataPath build-ios -archivePath build-ios/Jiran.xcarchive archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+          mkdir -p dist-ios/Payload
+          cp -R build-ios/Jiran.xcarchive/Products/Applications/Jiran.app dist-ios/Payload/
+          (cd dist-ios && ditto -c -k --sequesterRsrc --keepParent Payload Jiran-iOS-${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}.zip)
+          mv dist-ios/Jiran-iOS-*.zip dist-ios/Jiran-iOS-${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}.ipa
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: jiran-ios
+          path: dist-ios/*.ipa
+
   release:
-    needs: [build, android, headless, hub-image, compose-smoke]
+    needs: [build, android, ios, headless, hub-image, compose-smoke]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -699,6 +724,11 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: jiran-android
+          path: artifacts
+      - name: Download iOS artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: jiran-ios
           path: artifacts
       - name: Download headless agent artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -768,6 +798,7 @@ jobs:
             artifacts/*.AppImage
             artifacts/*.deb
             artifacts/Jiran-Android-*.apk
+            artifacts/Jiran-iOS-*.ipa
             artifacts/Jiran-Headless-*.tar.gz
             artifacts/latest.yml
             artifacts/latest-linux.yml

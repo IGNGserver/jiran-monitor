@@ -10,7 +10,7 @@ interface Props {
 const { lang, release } = Astro.props;
 const t = CONTENT[lang].install;
 
-const platformOrder = ['mac', 'win', 'linux', 'android', 'server'] as const;
+const platformOrder = ['mac', 'win', 'linux', 'android', 'ios', 'server'] as const;
 const fmtSize = (bytes?: number) =>
   bytes ? `${(bytes / 1048576).toFixed(bytes > 1048576 * 10 ? 0 : 1)} MB` : '';
 ---

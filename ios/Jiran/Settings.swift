@@ -1,0 +1,52 @@
+import SwiftUI
+
+struct Settings: View {
+    @Environment(Workspace.self) var app
+    @Environment(\.dismiss) var dismiss
+    @AppStorage("appearance") var appearance="system"
+    @AppStorage("accent") var accent="system"
+    @AppStorage("currency") var currency="USD"
+    @AppStorage("motion") var motion="system"
+    @AppStorage("haptics") var haptics="standard"
+    @AppStorage("minutes") var minutes=30
+    @AppStorage("hideCost") var hideCost=false
+    @State var address=""
+    @State var secret=""
+    @State var allowHTTP=false
+    @State var error=""
+    var connected:Bool { app.hub != nil }
+    var body: some View {
+        Form {
+            Section(tr("Hub connection")) {
+                TextField(tr("Hub URL"),text:$address).textInputAutocapitalization(.never).keyboardType(.URL)
+                SecureField(tr("Owner secret"),text:$secret)
+                Toggle(tr("Allow local HTTP"),isOn:$allowHTTP)
+                if !error.isEmpty{Text(error).foregroundStyle(.red)}
+                Button(connected ? tr("Sign out") : tr("Connect")){Task{await connect()}}
+            }
+            if connected {
+                Section(tr("Appearance")) {
+                    Picker(tr("Theme"),selection:$appearance){Text(tr("System")).tag("system");Text(tr("Light")).tag("light");Text(tr("Dark")).tag("dark")}.pickerStyle(.segmented)
+                    Picker(tr("Accent"),selection:$accent){ForEach(Classic.accents,id:\.self){Text(tr($0)).tag($0)}}
+                    Picker(tr("Currency"),selection:$currency){ForEach(["USD","CNY","TWD","HKD"],id:\.self){Text($0).tag($0)}}
+                    Picker(tr("Motion"),selection:$motion){ForEach(["system","reduced","full"],id:\.self){Text(tr($0)).tag($0)}}
+                    Picker(tr("Haptics"),selection:$haptics){ForEach(["off","standard","enhanced"],id:\.self){Text(tr($0)).tag($0)}}
+                }
+                Section(tr("Widgets")) {
+                    Toggle(tr("Hide cost"),isOn:$hideCost)
+                    Stepper(value:$minutes,in:15...180,step:15){Text(tr("Refresh")+" \(minutes) min")}
+                }
+                Section(tr("Updates")) {
+                    UpdateCard()
+                }
+            }
+        }.navigationTitle(tr("Settings"))
+        .task{ if let c=Connection.read(){address=c.base.absoluteString;allowHTTP=c.base.scheme=="http"} }
+    }
+    func connect()async{
+        if connected { try? await app.replace(nil);return }
+        do { let h=try await Hub.login(address,secret:secret,http:allowHTTP); try await app.replace(h); await app.refresh() }
+        catch{error=error.localizedDescription}
+    }
+}
+struct WidgetPreferences: View { var body: some View { Settings() } }

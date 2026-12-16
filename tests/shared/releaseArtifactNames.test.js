@@ -92,6 +92,7 @@ test('download list names match the artifacts the build actually produces', () =
     expand(rootPackage.build.nsis.artifactName, 'exe'),
     expand(rootPackage.build.portable.artifactName, 'exe'),
     `Jiran-Android-${version}.apk`
+    ,`Jiran-iOS-${version}.ipa`
   ]);
 
   const listed = RELEASE_ARTIFACTS.map((artifact) => artifact.file.replaceAll('{version}', version));
@@ -102,6 +103,7 @@ test('download list names match the artifacts the build actually produces', () =
 
   const workflow = fs.readFileSync(path.join(__dirname, '..', '..', '.github', 'workflows', 'release.yml'), 'utf8');
   assert.match(workflow, /Jiran-Android-\$\{version\}\.apk/);
+  assert.match(workflow, /Jiran-iOS-\$\{version\}\.ipa/);
 });
 
 test('mac release scripts build native Apple Silicon and Intel artifacts', () => {

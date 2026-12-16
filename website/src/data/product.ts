@@ -101,7 +101,7 @@ export const COUNTS = {
 } as const;
 
 export type AssetKey =
-  | 'macArm' | 'macIntel' | 'winSetup' | 'winPortable' | 'appImage' | 'deb' | 'android' | 'headless' | 'hubCompose';
+  | 'macArm' | 'macIntel' | 'winSetup' | 'winPortable' | 'appImage' | 'deb' | 'android' | 'ios' | 'headless' | 'hubCompose';
 
 /** Release 资产命名规则（README「Install」与 v1.x 的实际资产名一致）。 */
 export const ASSET_PATTERNS: Record<AssetKey, RegExp> = {
@@ -112,6 +112,7 @@ export const ASSET_PATTERNS: Record<AssetKey, RegExp> = {
   appImage: /^Jiran-[\w.-]+\.AppImage$/,
   deb: /^Jiran-[\w.-]+\.deb$/,
   android: /^Jiran-Android-[\w.-]+\.apk$/,
+  ios: /^Jiran-iOS-[\w.-]+\.ipa$/,
   headless: /^Jiran-Headless-[\w.-]+\.tar\.gz$/,
   hubCompose: /^Jiran-Hub-Compose-[\w.-]+\.zip$/,
 };

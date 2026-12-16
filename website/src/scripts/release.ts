@@ -18,21 +18,22 @@ function setReleaseHref(anchor: HTMLAnchorElement, tag: string) {
   anchor.href = `${REPO_URL}/releases/tag/${encodeURIComponent(tag)}`;
 }
 
-type Platform = 'mac' | 'win' | 'linux' | 'android' | 'server';
+type Platform = 'mac' | 'win' | 'linux' | 'android' | 'ios' | 'server';
 const PRIMARY: Record<Platform, AssetKey> = {
   mac: 'macArm',
   win: 'winSetup',
   linux: 'appImage',
   android: 'android',
+  ios: 'ios',
   server: 'headless',
 };
-const LABEL: Record<Platform, string> = { mac: 'macOS', win: 'Windows', linux: 'Linux', android: 'Android', server: 'Server' };
+const LABEL: Record<Platform, string> = { mac: 'macOS', win: 'Windows', linux: 'Linux', android: 'Android', ios: 'iOS', server: 'Server' };
 
 export function detectPlatform(): Platform | null {
   const ua = navigator.userAgent;
   const uaPlatform = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform ?? '';
   if (/android/i.test(ua)) return 'android';
-  if (/iphone|ipad|ipod/i.test(ua)) return null; // 没有 iOS 客户端
+  if (/iphone|ipad|ipod/i.test(ua)) return 'ios';
   if (/mac/i.test(uaPlatform) || /Macintosh|Mac OS X/.test(ua)) return 'mac';
   if (/win/i.test(uaPlatform) || /Windows/.test(ua)) return 'win';
   if (/linux|cros/i.test(uaPlatform) || /Linux|X11/.test(ua)) return 'linux';

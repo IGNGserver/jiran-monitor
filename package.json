@@ -25,6 +25,8 @@
     "verify:deb": "node scripts/verify-deb-package.js",
     "verify:release-artifact-names": "node scripts/verify-updater-artifact-names.js dist",
     "verify:release-version": "node scripts/verify-release-version.js",
+    "prepare:ios": "node scripts/prepare-ios.mjs",
+    "verify:ios": "node scripts/verify-ios.mjs",
     "package:headless": "node scripts/package-headless.js",
     "package:hub-compose": "node scripts/package-hub-compose.js",
     "lint": "node node_modules/eslint/bin/eslint.js .",
