@@ -740,6 +740,33 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
     }
   }
   & .overview-activity .panel { min-height: 0; }
+  /* Keep the same information and tab order when the rail collapses.
+     Base the chart on its own panel, not on the entire reading column. */
+  & .overview-activity { min-width: 0; container-type: inline-size; }
+  & .overview-activity .chart-svg:not(.chart-svg-heat) {
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    max-height: 260px;
+  }
+  & .home-sparkline-controls { margin-inline-start: auto; }
+  @container mac-content (width < 900px) {
+    & .overview-workspace { grid-template-columns: minmax(0, 1fr); }
+    & :is(.overview-health, .overview-breakdowns) {
+      grid-area: auto / 1;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 276px), 1fr));
+    }
+  }
+  @container mac-content (width < 730px) {
+    & .settings-layout { grid-template-columns: minmax(0, 1fr); }
+    & .settings-section-nav { position: static; flex-flow: row wrap; }
+  }
+  @media (640px < width <= 860px) {
+    & .main > .hero { grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr)); }
+  }
+  @container metrics (width < 420px) {
+    & :is(.usage-metric-strip, .model-detail-metrics) > .usage-metric-card { grid-column: 1 / -1; }
+  }
   & .home-limit-name { font-weight: 500; line-height: 18px; }
   & :is(.home-limit-name, .limit-head .row-name, .model-identity strong, .device-row-select .row-name) {
     text-wrap: balance;
@@ -1089,6 +1116,10 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
     & .overview-workspace { grid-template-columns: minmax(0, 1fr) clamp(316px, 30cqi, 360px); }
   }
   /* Leave room for the range menu between the two-row and wide layouts. */
+  @container trends-page (400px <= width < 500px) {
+    & .trends-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    & .trends-toolbar .filter-trigger-btn { grid-column: 1 / -1; }
+  }
   @container trends-page (790px <= width < 900px) {
     & .trends-toolbar {
       grid-template-columns: minmax(0, 1.1fr) minmax(160px, 1fr) repeat(2, minmax(0, 1fr)) auto;
@@ -1145,18 +1176,11 @@ body[data-window-surface="liquid-glass"][data-macos27-style] {
     & .scope-commandbar .device-filter { min-width: 0; justify-content: start; gap: 8px; }
     & #deviceFilter { min-width: 0; max-width: 220px; height: var(--mac-control); }
     & .scope-commandbar .period-tabs { grid-column: 2; }
-    @media (width < 660px) {
-      & .main > .scope-commandbar { grid-template-columns: minmax(0, 1fr) auto; }
-      & .scope-commandbar .device-filter { grid-column: 1 / -1; }
-      & #deviceFilter { max-width: none; }
-      & .scope-commandbar .period-tabs {
-        grid-column: 1;
-        width: 100%;
-        flex-wrap: nowrap;
-        overflow-x: auto;
-        scrollbar-width: none;
+    @media (width < 780px) {
+      & #app .main > .scope-commandbar:not(.hidden) {
+        grid-template-columns: minmax(0, 1fr) minmax(104px, 34%) auto;
       }
-      & .period-tabs .choice-option { flex: 1 0 auto; padding-inline: 8px; }
+      & #app :is(#deviceFilter, #compactPeriod) { height: 32px; min-height: 32px; }
     }
   }
 }

@@ -87,6 +87,53 @@ async function checkSplitNavigationFocus(win) {
   await waitFor(win, "innerWidth === 1180 && document.activeElement.id === 'nav-overview'");
 }
 
+async function checkSplitLayout(win) {
+  const read = expression => win.webContents.executeJavaScript(expression);
+  // A short window used to remove entire destinations from Overview.
+  for (const [width, height] of [[1180, 620], [520, 670]]) {
+    win.setContentSize(width, height);
+    await waitFor(win, 'innerWidth === ' + width + ' && innerHeight === ' + height);
+    await waitFor(win, "!!document.querySelector('.chart-svg-heat')");
+    const sections = await read(`[...document.querySelectorAll('.overview-workspace .panel, .overview-workspace + .panel')]
+      .filter(panel => panel.offsetHeight && panel.offsetWidth).length`);
+    assert.equal(sections, 6, 'all Overview sections remain reachable at ' + width);
+  }
+  await waitFor(win, "document.getElementById('compactPeriod').inert");
+  for (const [page, selector, columns] of [
+    ['usage', '.usage-metric-strip', 2], ['trends', '.trend-summary', 2],
+    ['devices', '.device-summary-strip', 3], ['limits', '.limit-health-strip', 3],
+    ['settings', '.settings-section-nav', 0], ['overview', '.overview-workspace', 0]
+  ]) {
+    // A focused renderer button deliberately retains keyboard ownership.
+    if (await read("document.getElementById('menuToggle').inert")) {
+      win.webContents.send('smoke:action', 'navigation', true);
+    } else {
+      await read("document.getElementById('menuToggle').click()");
+    }
+    await waitFor(win, "document.getElementById('navigationPane').hasAttribute('aria-modal')");
+    await read("document.getElementById('nav-" + page + "').click()");
+    await waitFor(win, "!!document.querySelector('" + selector + "')?.offsetWidth");
+    const layout = await read(`(() => {
+      const main = document.querySelector('.main');
+      const row = document.querySelector('${selector}');
+      return {
+        overflow: main.scrollWidth - main.clientWidth,
+        columns: [...row.children].filter(el => el.offsetTop === row.firstElementChild.offsetTop).length,
+        stale: document.body.matches('[data-native-glass-compare], [data-native-glass-columns]')
+      };
+    })()`);
+    assert.equal(layout.overflow, 0, page);
+    assert.equal(layout.stale, false, page);
+    if (columns) assert.equal(layout.columns, columns, page);
+    if (page === 'devices') {
+      assert.equal(await read("document.querySelectorAll('.device-detail-section').length"), 1);
+      assert.equal(await read("!!document.querySelector('.mac-tool-heading .mac-tool-model')"), true);
+    }
+  }
+  win.setContentSize(1180, 780);
+  await waitFor(win, "innerWidth === 1180 && document.getElementById('periodTabs').inert");
+}
+
 async function checkWinUI() {
   const { workspacePath, startWinUI } = require('../../src/electron/winuiHost');
   const win = new BrowserWindow({
@@ -318,7 +365,10 @@ async function run() {
       width: 1180, height: 780, show: false,
       ...(profile.design === 'macos' ? { transparent: true, titleBarStyle: 'hiddenInset', visualEffectState: 'followWindow' } : {}),
       ...(profile.backgroundMaterial ? { backgroundMaterial: profile.backgroundMaterial } : {}),
-      webPreferences: { preload: path.join(__dirname, 'theme-smoke-preload.js'), backgroundThrottling: false }
+      webPreferences: {
+        preload: path.join(__dirname, 'theme-smoke-preload.js'), backgroundThrottling: false,
+        additionalArguments: split ? ['--split-workspace-sample'] : []
+      }
     });
     let toolbarState;
     const check = event => assert.equal(event.sender, win.webContents);
@@ -354,6 +404,7 @@ async function run() {
         if (split) {
           await checkSplitSyncDisclosure(win);
           await checkSplitNavigationFocus(win);
+          await checkSplitLayout(win);
         }
         win.webContents.send('smoke:action', 'periods', 'month');
         await waitFor(win, "document.querySelector('#periodTabs').value === 'month'");
