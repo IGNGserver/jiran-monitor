@@ -35,7 +35,7 @@ const RETAINED_KEYS = [
 function retiredKeysFromMain() {
   const declared = /const RETIRED_SETTING_KEYS = Object\.freeze\(\[([\s\S]*?)\]\)/.exec(main);
   assert.ok(declared, 'main.js must keep one RETIRED_SETTING_KEYS list');
-  return [...declared[1].matchAll(/'([A-Za-z]+)'/g)].map((match) => match[1]);
+  return [...declared[1].matchAll(/'([A-Za-z][A-Za-z0-9]*)'/g)].map((match) => match[1]);
 }
 
 const DROPPED_KEYS = [
@@ -115,7 +115,7 @@ test('no settings key survives without a writer', () => {
     'currencyRates', 'windowBounds', 'lastViewState', 'lastPostedDeviceId', 'appUpdate'
   ]);
   const block = defaultSettingsBlock();
-  const declared = [...block.matchAll(/^\s{4}([A-Za-z]+):/gm)].map((match) => match[1]);
+  const declared = [...block.matchAll(/^\s{4}([A-Za-z][A-Za-z0-9]*):/gm)].map((match) => match[1]);
   const ownerless = declared.filter((key) => !writers.has(key));
   assert.deepEqual(ownerless, [], `settings with no writer: ${ownerless.join(', ')}`);
 });
@@ -236,7 +236,7 @@ test('every user-facing setting of the redesigned surface has a control', () => 
 test('main-process runtime state stays out of the renderer surface', () => {
   const declared = /const INTERNAL_ONLY_SETTING_KEYS = Object\.freeze\(\[([\s\S]*?)\]\)/.exec(main);
   assert.ok(declared, 'the internal-state key list must exist');
-  const keys = [...declared[1].matchAll(/'([A-Za-z]+)'/g)].map((match) => match[1]);
+  const keys = [...declared[1].matchAll(/'([A-Za-z][A-Za-z0-9]*)'/g)].map((match) => match[1]);
   assert.deepEqual(keys, ['windowBounds', 'lastViewState',
     'lastPostedDeviceId', 'appUpdate']);
 

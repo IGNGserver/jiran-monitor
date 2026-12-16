@@ -116,7 +116,7 @@ test('macOS Liquid Glass (macOS 26/27) owns its shell, controls, and native slot
     'comparebar', 'periods', 'usage', 'activity', 'heatmap', 'columns', 'sync',
     'calendar', 'refresh', 'navigation', 'filter', 'device', 'provider', 'usagesort', 'modelsort',
     'trenddevice', 'trendrange', 'trendmetric', 'trendstack', 'language', 'theme',
-    'currency', 'surface', 'motion', 'channel', 'compare', 'login', 'hidden', 'tray', 'insecure'
+    'currency', 'surface', 'motion', 'channel', 'retention', 'probes', 'baseline', 'monitor', 'compare', 'login', 'hidden', 'tray', 'insecure'
   ]) {
     assert.match(liquid, new RegExp(`data-native-glass-${slot}`));
   }
