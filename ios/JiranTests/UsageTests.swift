@@ -2,6 +2,19 @@ import XCTest
 @testable import Jiran
 
 final class UsageTests: XCTestCase {
+    func testFleetStatusMatchesWidgetAndAndroid() {
+        let missing = Value.map(["clientStatus":.map(["codex":.string(" Missing ")])])
+        let waiting = Value.map(["clientStatus":.map(["codex":.string("waiting"),"claude":.string("missing")])])
+        let active = Value.map(["clientStatus":.map(["codex":.string("waiting"),"claude":.string("active")])])
+        var stale = active
+        stale["stale"] = .flag(true)
+        let fleet = Value.map(["devices":.list([missing,waiting,active,stale,.map([:])])])
+        XCTAssertEqual(fleet.devices.map(\.connectionLabel),
+                       ["No clients found","Waiting for activity","Online","Offline","Online"])
+        XCTAssertEqual(fleet.onlineCount,2)
+        XCTAssertEqual(Snapshot(fleet,money:Money(),hide:false).online,2)
+    }
+
     func testMondayWeekBounds() {
         let zone = FleetClock("UTC")
         let c = zone.calendar

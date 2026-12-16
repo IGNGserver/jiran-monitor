@@ -84,7 +84,7 @@ struct Overview: View {
             }
             if app.filter.isEmpty { Trend(days:app.stats["historyPreview"]["daily"].rows,compact:true) }
             NavigationLink { Devices() } label: {
-                Label("\(app.stats.devices.filter { !$0["stale"].yes }.count) / \(app.stats.devices.count) "+tr("Online"),systemImage:"desktopcomputer")
+                Label("\(app.stats.onlineCount) / \(app.stats.devices.count) "+tr("Online"),systemImage:"desktopcomputer")
             }
             if !app.stats.quotas.isEmpty {
                 Card(tr("Quota")) {

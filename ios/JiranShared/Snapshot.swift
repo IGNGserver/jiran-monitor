@@ -42,7 +42,7 @@ struct Snapshot: Codable, Sendable {
             return Quota(title:[p["provider"].text,p["accountLabel"].text].filter { !$0.isEmpty }.joined(separator:" "),usage:window.percent,
                          status:p["status"].text)
         }
-        online = stats.devices.filter { !$0["stale"].yes }.count
+        online = stats.onlineCount
         total = stats.devices.count
         self.money = money
         self.minutes = minutes

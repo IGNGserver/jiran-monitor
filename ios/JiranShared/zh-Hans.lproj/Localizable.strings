@@ -21,6 +21,9 @@
 "pricing" = "定价";
 "Widgets" = "小组件";
 "All devices" = "全部设备";
+"No clients found" = "未发现客户端";
+"Waiting for activity" = "等待活动";
+"Next retry" = "下次重试";
 "Online" = "在线";
 "Offline" = "离线";
 "No data" = "暂无数据";

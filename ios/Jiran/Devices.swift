@@ -51,7 +51,8 @@ struct Devices: View {
                             HStack {
                                 Text(d.name).font(.headline)
                                 Spacer()
-                                Text(tr(d["stale"].yes ? "Offline" : "Online")).foregroundStyle(d["stale"].yes ? Color.secondary : .green)
+                                Text(tr(d.connectionLabel))
+                                    .foregroundStyle(d.connectionLabel == "Online" ? Color.green : .secondary)
                             }
                             Text(d.first("osName","platform")+" "+d["osVersion"].text).foregroundStyle(.secondary)
                             let p = d["periods"][scope.rawValue]
@@ -201,6 +202,10 @@ struct QuotaRow: View {
                     Text(["availableCount","totalCount","available","total","remaining","limit"].compactMap { credits[$0].decimal?.formatted() }.joined(separator:" / ")+" Credits")
                 }
                 Text(provider["updatedAt"].text).font(.caption)
+                if !provider["nextRefreshAt"].text.isEmpty,
+                   provider["stale"].yes || !["ok","disabled"].contains(provider["status"].text.lowercased()) {
+                    LabeledContent(tr("Next retry"),value:provider["nextRefreshAt"].text).font(.caption)
+                }
             }
         }.padding(.vertical,4)
     }

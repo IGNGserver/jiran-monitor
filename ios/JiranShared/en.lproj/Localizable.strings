@@ -21,6 +21,9 @@
 "pricing" = "Pricing";
 "Widgets" = "Widgets";
 "All devices" = "All devices";
+"No clients found" = "No clients found";
+"Waiting for activity" = "Waiting for activity";
+"Next retry" = "Next retry";
 "Online" = "Online";
 "Offline" = "Offline";
 "No data" = "No data";

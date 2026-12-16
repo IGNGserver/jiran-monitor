@@ -65,6 +65,17 @@ indirect enum Value: Codable, Sendable, Equatable {
         self["limits"]["providers"].rows.sorted { $0.severity > $1.severity }
     }
     var devices: [Value] { self["devices"].rows }
+    // A reporting device can still be waiting for activity or missing every client.
+    var connectionLabel: String {
+        if self["stale"].yes { return "Offline" }
+        let states = self["clientStatus"].dict.values.map {
+            $0.text.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
+        }.filter { !$0.isEmpty }
+        if !states.isEmpty && states.allSatisfy({ $0 == "missing" }) { return "No clients found" }
+        if !states.contains("active") && states.contains("waiting") { return "Waiting for activity" }
+        return "Online"
+    }
+    var onlineCount: Int { devices.filter { $0.connectionLabel == "Online" }.count }
     var deviceID: String { self["deviceId"].text }
     var name: String { first("hostname","deviceName","deviceId") }
     var validStats: Bool { self["periods"]["today"]["totalTokens"].count != nil }
