@@ -872,8 +872,8 @@ private fun SubscriptionEditorDialog(
   var startDate by rememberSaveable(existing?.id) { mutableStateOf(existing?.startDate.orEmpty()) }
   var note by rememberSaveable(existing?.id) { mutableStateOf(existing?.note.orEmpty()) }
   var autoRenew by rememberSaveable(existing?.id) { mutableStateOf(existing?.autoRenew ?: true) }
-  val parsed = amount.toDoubleOrNull()
-  val valid = parsed != null && parsed >= 0 && plan.isNotBlank()
+  val parsed = amount.nonNegativeAmount()
+  val valid = parsed != null && plan.isNotBlank()
 
   FormDialog(
     onDismissRequest = onDismiss,
@@ -919,7 +919,7 @@ private fun SubscriptionEditorDialog(
         onValueChange = { amount = it },
         label = "金额",
         keyboardType = KeyboardType.Decimal,
-        errorText = if (amount.isNotEmpty() && (parsed == null || parsed < 0.0)) "请输入非负数字。" else null
+        errorText = if (amount.isNotEmpty() && parsed == null) "请输入非负数字。" else null
       )
       val currencyOptions = listOf("USD", "CNY", "TWD", "HKD")
       Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {

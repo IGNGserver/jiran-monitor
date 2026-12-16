@@ -5,7 +5,7 @@ import android.widget.FrameLayout
 import android.widget.RemoteViews
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
+import com.igng.tokenmonitor.android.ui.more.PricingEditorDialog
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -31,15 +31,13 @@ class ReadingContinuityTest {
       JiranTheme(ThemeSeedId.Indigo, ThemeMode.Dark, ReduceMotionMode.Reduced) {
         AdaptiveNavigation("pricing", {}) {
           AdaptivePanes("pricing", companion = {}, extra = {}) {
-            var name by rememberSaveable { mutableStateOf("") }
-            FormDialog(onDismissRequest = {}, title = "Price") {
-              FormField(name, { name = it }, "Model")
-            }
+            PricingEditorDialog(existing = null, onDismiss = {}, onSave = { _, _ -> })
           }
         }
       }
     }
-    compose.onNode(hasSetTextAction()).performTextInput("studio-2")
+    compose.onNodeWithText("保存").assertIsNotEnabled()
+    compose.onAllNodes(hasSetTextAction())[0].performTextInput("studio-2")
     val feature = compose.runOnIdle {
       FoldingFeature(compose.activity, size = 20, orientation = Orientation.HORIZONTAL)
     }
@@ -49,6 +47,10 @@ class ReadingContinuityTest {
     posture.overrideWindowLayoutInfo(TestWindowLayoutInfo())
     compose.waitForIdle()
     compose.onNodeWithText("studio-2").assertIsDisplayed()
+    for (field in 1..4) {
+      compose.onAllNodes(hasSetTextAction())[field].performScrollTo().performTextInput("0")
+    }
+    compose.onNodeWithText("保存").assertIsEnabled()
   }
 
   @Test fun pinnedDaySurvivesRollingHistoryAndNewValues() {

@@ -865,7 +865,7 @@ private fun PricingRow(
 }
 
 @Composable
-private fun PricingEditorDialog(
+internal fun PricingEditorDialog(
   existing: PricingDto?,
   onDismiss: () -> Unit,
   onSave: (String, PricingRequestDto) -> Unit
@@ -876,16 +876,15 @@ private fun PricingEditorDialog(
   var output by rememberSaveable(existing?.model) { mutableStateOf(existing?.outputPricePerMillion?.toString().orEmpty()) }
   var cacheRead by rememberSaveable(existing?.model) { mutableStateOf(existing?.cacheReadPricePerMillion?.toString().orEmpty()) }
   var cacheWrite by rememberSaveable(existing?.model) { mutableStateOf(existing?.cacheWritePricePerMillion?.toString().orEmpty()) }
-  val values = listOf(input, output, cacheRead, cacheWrite).map { it.toDoubleOrNull() }
-  val valid = model.isNotBlank() && values.all { it != null && it >= 0.0 }
-  val error = if (valid) null else "模型不能为空，四项价格必须是非负数字。"
+  val values = listOf(input, output, cacheRead, cacheWrite).map { it.nonNegativeAmount() }
+  val valid = model.isNotBlank() && values.all { it != null }
   FormDialog(
     onDismissRequest = {
       haptics.perform(HapticEvent.Tap)
       onDismiss()
     },
     title = if (existing == null) "新增模型定价" else "编辑模型定价",
-    subtitle = "价格单位：美元 / 百万 token。",
+    subtitle = "请填写模型名和全部四项单价。每项以美元计，免费项目填 0。",
     confirmText = "保存",
     onConfirm = if (valid) {
       {
@@ -910,8 +909,7 @@ private fun PricingEditorDialog(
         value = model,
         onValueChange = { model = it },
         label = "模型",
-        enabled = existing == null,
-        errorText = error
+        enabled = existing == null
       )
       PriceField("输入 / 百万", input, { input = it })
       PriceField("输出 / 百万", output, { output = it })
@@ -928,6 +926,7 @@ private fun PriceField(label: String, value: String, onChange: (String) -> Unit)
     onValueChange = onChange,
     label = label,
     keyboardType = KeyboardType.Decimal,
+    errorText = if (value.isNotEmpty() && value.nonNegativeAmount() == null) "请输入非负数字。" else null,
     placeholder = "0.00"
   )
 }
