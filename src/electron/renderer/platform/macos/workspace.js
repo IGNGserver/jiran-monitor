@@ -34,6 +34,9 @@ export function installMacWorkspace(onSettingsChange) {
       toolbar.moveBefore(scope, null);
       pane.moveBefore(main, null);
       if (active?.id === 'menuToggle') {
+        // The shared drawer's media query may run after this one. Release
+        // its compact-only lock before handing focus to the visible rail.
+        document.getElementById('navigationPane').inert = false;
         const nav = document.getElementById('primaryNav');
         const link = nav.querySelector('[aria-current="page"]') || nav.querySelector('a');
         link?.focus();
@@ -168,6 +171,7 @@ export function installMacSidebarFooter() {
   status.addEventListener('keydown', event => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
+      if (event.repeat && document.body.hasAttribute('data-macos27-style')) return;
       toggle();
     }
   });

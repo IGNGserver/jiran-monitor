@@ -27,10 +27,13 @@ test('Mac palette requires pairs of AppKit colors and clears stale values when s
   const properties = new Map();
   const style = { setProperty: properties.set.bind(properties), removeProperty: properties.delete.bind(properties) };
   apply(style, {
-    light: { label: '#000000D8', accent: '#00AAFFFF', blue: '#112233FF', unknown: '#AABBCCFF' },
-    dark: { label: '#ffffffd8', accent: 'red', unknown: '#AABBCCFF' }
+    light: { label: '#000000D8', focus: '#0066CCFF', accent: '#00AAFFFF', blue: '#112233FF', unknown: '#AABBCCFF' },
+    dark: { label: '#ffffffd8', focus: '#3399FFDD', accent: 'red', unknown: '#AABBCCFF' }
   });
-  assert.deepEqual([...properties], [['--mac-native-label', 'light-dark(#000000D8, #ffffffd8)']]);
+  assert.deepEqual([...properties], [
+    ['--mac-native-label', 'light-dark(#000000D8, #ffffffd8)'],
+    ['--mac-native-focus', 'light-dark(#0066CCFF, #3399FFDD)']
+  ]);
   apply(style, undefined);
   assert.equal(properties.size, 0);
 });

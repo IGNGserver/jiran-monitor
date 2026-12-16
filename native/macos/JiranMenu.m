@@ -10,6 +10,7 @@ static NSDictionary *JiranColors(NSAppearanceName name) {
     [[NSAppearance appearanceNamed:name] performAsCurrentDrawingAppearance:^{
         NSDictionary<NSString *, NSColor *> *roles = @{
             @"accent": NSColor.controlAccentColor, @"label": NSColor.labelColor,
+            @"focus": NSColor.keyboardFocusIndicatorColor,
             @"separator": NSColor.separatorColor, @"window": NSColor.windowBackgroundColor,
             @"blue": NSColor.systemBlueColor, @"purple": NSColor.systemPurpleColor,
             @"teal": NSColor.systemTealColor, @"orange": NSColor.systemOrangeColor,

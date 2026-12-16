@@ -113,6 +113,32 @@ test('split Usage restores the exact disclosure or session button after reorderi
   assert.equal(render('session'), unified);
 });
 
+test('split Usage disclosure and focus stay within the same device, filter and reporting window', tcase => {
+  const { state, disable } = setup(tcase);
+  const row = { key: 'same', name: 'Same', value: 5, metrics: { totalTokens: 5 } };
+  const render = kind => renderUsageMetricRows([row], { kind });
+  const key = kind => render(kind).match(/data-row-key="([^"]+)"/)[1];
+  const session = key('session');
+  const project = key('project');
+  state.prefs.deviceFilter = 'another';
+  assert.notEqual(key('project'), project);
+  assert.ok(!render('session').includes(`id="${session}-open"`));
+  state.prefs.deviceFilter = '';
+  state.prefs.analysisClient = 'codex';
+  assert.notEqual(key('session'), session);
+  state.prefs.analysisClient = '';
+  assert.equal(key('session'), session, 'empty filters are equivalent to absent ones');
+  state.customRange = { kind: 'custom', from: '2026-12-11T00:00:00Z', to: '2026-12-12T00:00:00Z' };
+  const custom = key('session');
+  assert.notEqual(custom, session);
+  state.customRange = { ...state.customRange };
+  assert.equal(key('session'), custom);
+  state.customRange.to = '2026-12-12T01:00:00Z';
+  assert.notEqual(key('session'), custom);
+  disable();
+  assert.equal(key('session'), row.key);
+});
+
 test('split Devices omits the device-wide ranking but keeps per-tool model details', tcase => {
   const { render, period, disable } = setup(tcase);
   period.models = { 'fleet-model': 120 };

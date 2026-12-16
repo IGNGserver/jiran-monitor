@@ -89,7 +89,12 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
   function rememberPendingPopup(slot, value) {
     clearPendingPopup(slot);
     pendingPopupValues.set(slot, value);
-    pendingPopupTimers.set(slot, setTimeout(() => clearPendingPopup(slot), 1800));
+    pendingPopupTimers.set(slot, setTimeout(() => {
+      clearPendingPopup(slot);
+      // A failed save can leave the DOM unchanged. Reconcile the optimistic
+      // AppKit selection even if no mutation or scroll follows the timeout.
+      if (splitLayout()) scheduleReport();
+    }, 1800));
   }
 
   function deviceSlotVisible() {
@@ -113,11 +118,18 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     });
   }));
 
+  // Settings can hide a section without removing its controls. Check the
+  // same eligibility at measurement, asynchronous handoff and activation.
+  function canMount(element, split) {
+    return element && (!split || element.isConnected) && !element.matches(':focus-within')
+      && !element.closest(split ? '[hidden], .hidden, [inert]:not([data-native-owner])' : '[inert]:not([data-native-owner])');
+  }
+
   own(bridge.onToolbarAction((slot, value) => {
     if (!controlsAvailable() || !body.hasAttribute('data-native-glass-' + slot)) return;
     // A late AppKit action must not address a replacement page that happens
     // to use the same slot (for example, the Usage and Trends filters).
-    if (splitLayout() && !owners.get(slot)?.isConnected) return;
+    if (splitLayout() && !canMount(owners.get(slot), true)) return;
     if (slot !== 'filter') content.querySelector('#analysis-filter-panel:popover-open')?.hidePopover();
     if (slot === 'comparebar') {
       const bar = content.querySelector('.model-compare-bar');
@@ -174,6 +186,9 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
       if (refresh && !refresh.disabled) dispatchAction('refresh');
     } else if (slot === 'navigation' && splitLayout() && !main.closest('.mac-workspace')) {
       dispatchAction('toggleNavigation');
+      // The drawer can close before the next frame. Release the native
+      // toolbar now so Escape can focus the renderer's menu button.
+      if (main.inert) return flushReport(false, { sync: true });
     } else if (slot === 'filter') {
       void showFilter();
     }
@@ -256,7 +271,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     const interactive = preference !== 'reduce' && !motion.matches;
 
     function add(slot, element, details) {
-      if (!element || !details.label || element.matches(':focus-within') || element.closest('[inert]:not([data-native-owner])')) return;
+      if (!details.label || !canMount(element, split)) return;
       const { x, y, width, height } = element.getBoundingClientRect();
       // In compact windows the entire toolbar scrolls, and a wide,
       // horizontally scrollable group must stay in the renderer.
@@ -530,10 +545,10 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     }).then(attached => {
       if (disposed || request !== revision) return;
       inFlight = null;
-      // A quiet replacement or a Tab press can beat the next observation
-      // frame. Making a focused fallback inert would send focus to the body.
-      if (split && splitLayout() && [...measured.values()].some(element =>
-        !element.isConnected || element.matches(':focus-within'))) {
+      // A modal, section change or Tab press may precede the next frame.
+      // An empty acknowledgement still needs to release the old owners.
+      if (split && splitLayout() && measured.size && (!controlsAvailable()
+        || [...measured.values()].some(element => !canMount(element, true)))) {
         lastRequest = null;
         return commitBeforePaint();
       }

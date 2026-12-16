@@ -1,3 +1,5 @@
+import { isRangeScopeSelection } from '../../../../shared-ui/core/dateRanges.js';
+import { appState } from '../../../../shared-ui/core/viewContext.js';
 import { installListNavigation } from '../../platform/listNavigation.js';
 import { installMacWorkspace, installMacSidebarFooter } from '../../platform/macos/workspace.js';
 import { installMacPanels } from '../../platform/macos/macosPanels.js';
@@ -12,6 +14,15 @@ const splitLayout = () => document.body.hasAttribute('data-macos27-style');
 let readingPage;
 let usageLocation;
 
+// The calendar leaves prefs.period unchanged. Match the same reporting
+// window for both a detail's return target and an expanded list row.
+function usageScope(prefs) {
+  const { customRange } = appState();
+  const period = isRangeScopeSelection({ period: prefs.period, customRange })
+    ? [customRange.kind, customRange.from, customRange.to] : prefs.period;
+  return [period, prefs.deviceFilter || '', prefs.analysisClient || '', prefs.analysisProject || '', prefs.analysisModel || ''];
+}
+
 // Detail pages replace the list within a tab. Save only its reading state,
 // never the discarded DOM, open popovers or the contents of an editor.
 function readingSnapshot(root, prefs, snapshot) {
@@ -22,7 +33,7 @@ function readingSnapshot(root, prefs, snapshot) {
   if (!kind || !root.querySelector('.usage-tabpanel')) return;
   const key = (kind === 'model' ? prefs.selectedModelId : prefs.selectedSessionId) || '';
   const back = key && root.querySelector(`[data-close-${kind}]`);
-  const scope = JSON.stringify([kind, prefs.period, prefs.deviceFilter, prefs.analysisClient, prefs.analysisProject, prefs.analysisModel]);
+  const scope = JSON.stringify(usageScope(prefs));
   const here = { kind, key, scope };
   usageLocation = here;
   if (back) back.id = 'usage-back-' + kind;
@@ -93,10 +104,12 @@ export const presentation = {
   restoreSettingsHeading: splitLayout,
   readingSnapshot,
   // Refresh restores expansion by row key and focus by control ID.
-  // Scope both to the kind so a session can't inherit an open project.
+  // Device health is live and independent of the usage filters.
   disclosureKey(kind, key) {
     if (!splitLayout() || !key) return '';
-    return 'disclosure-' + encodeURIComponent(JSON.stringify([kind, key]));
+    const identity = [kind, key];
+    if (kind !== 'device-status') identity.push(usageScope(appState().prefs));
+    return 'disclosure-' + encodeURIComponent(JSON.stringify(identity));
   },
   readingScroll(view, usageTab, quiet) {
     if (!splitLayout()) {
@@ -131,7 +144,9 @@ export const presentation = {
 export function mount({ bridge, transport, info, own }) {
   const syncStyle = enabled => document.body.toggleAttribute('data-macos27-style', enabled);
   syncStyle(info?.macos27Style ?? (new URLSearchParams(location.search).get('macos27Style') === 'true'));
-  own(bridge.onSettingsPush?.(settings => syncStyle(settings.macos27Style === true)));
+  own(bridge.onSettingsPush?.(settings => {
+    if (typeof settings.macos27Style === 'boolean') syncStyle(settings.macos27Style);
+  }));
   own(installListNavigation());
   // A rail click can occur between a clamped refresh and its next-frame
   // retry. Retire that scroll request even for a quick A → B → A switch.

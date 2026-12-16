@@ -6,10 +6,13 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 const { presentation } = require('../../src/electron/renderer/themes/macos-liquid-glass/index.js');
+const { configureViewContext } = require('../../src/shared-ui/core/viewContext.js');
 
 function workspace(t, kind) {
   let split = true;
   const prefs = { view: 'usage', usageTab: kind + 's', period: 'today' };
+  const state = { prefs };
+  configureViewContext({ state, tr: key => key });
   const selected = kind === 'model' ? 'selectedModelId' : 'selectedSessionId';
   const back = {};
   let reveals = 0;
@@ -41,10 +44,35 @@ function workspace(t, kind) {
     }
   });
   render('');
-  return { render, prefs, back, reveals: () => reveals, disable: () => { split = false; } };
+  return { render, prefs, state, back, reveals: () => reveals, disable: () => { split = false; } };
 }
 
 for (const kind of ['model', 'session']) {
+  test('split ' + kind + ' return stays within the selected calendar window', async t => {
+    const { render, state, reveals } = workspace(t, kind);
+    const range = { kind: 'custom', from: '2026-12-10T00:00:00Z', to: '2026-12-11T00:00:00Z' };
+    state.customRange = range;
+    render('');
+    const list = { mainScrollTop: 820, openDetails: ['old row'], scrollRegions: [{ scrollLeft: 90 }] };
+    render('selected', list);
+    state.customRange = { ...range, to: '2026-12-11T01:00:00Z' };
+    render('selected', { quiet: true });
+    const returned = render('');
+    assert.equal(returned.mainScrollTop, 0);
+    assert.deepEqual(returned.openDetails, []);
+    assert.deepEqual(returned.scrollRegions, []);
+    assert.equal(returned.active.id, kind === 'model' ? 'modelSearch' : 'sessionsSearch');
+    await Promise.resolve();
+    assert.equal(reveals(), 0);
+
+    render('selected', list);
+    state.customRange = { ...state.customRange };
+    render('selected', { quiet: true });
+    assert.equal(render('').mainScrollTop, 820);
+    await Promise.resolve();
+    assert.equal(reveals(), 1);
+  });
+
   test('split ' + kind + ' detail starts at its back button and returns to the list after quiet updates', async t => {
     const { render, back, reveals } = workspace(t, kind);
     const list = {
@@ -67,6 +95,23 @@ for (const kind of ['model', 'session']) {
     assert.equal(render('', { quiet: true }), undefined);
   });
 }
+
+test('split return follows a preset rollover and ignores answers for inactive presets', t => {
+  const { render, state, prefs } = workspace(t, 'model');
+  const yesterday = { kind: 'yesterday', from: '2026-12-10T00:00:00Z', to: '2026-12-11T00:00:00Z' };
+  prefs.period = 'yesterday';
+  state.customRange = yesterday;
+  render('');
+  render('selected', { mainScrollTop: 560 });
+  state.customRange = { ...yesterday, from: yesterday.to, to: '2026-12-12T00:00:00Z' };
+  assert.equal(render('').mainScrollTop, 0);
+
+  prefs.period = 'today';
+  render('');
+  render('selected', { mainScrollTop: 340 });
+  state.customRange = null;
+  assert.equal(render('').mainScrollTop, 340);
+});
 
 test('split Settings restores only the active heading, not another field in the draft', t => {
   const { disable } = workspace(t, 'model');
