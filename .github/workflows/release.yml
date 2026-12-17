@@ -37,6 +37,8 @@ jobs:
           persist-credentials: false
       - id: tag
         run: |
+          # Only execute code from a reviewed commit on the protected main branch.
+          git merge-base --is-ancestor HEAD origin/main
           test "$RELEASE_TAG" = "v$(cat VERSION)"
           node scripts/verify-release-version.js --version "$RELEASE_TAG"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -45,13 +47,20 @@ jobs:
     needs: version
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - &tag_checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ needs.version.outputs.sha }}
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          persist-credentials: false
+      - &check_revision
+        name: Check that the release tag has not moved
+        shell: bash
+        env:
+          EXPECTED_REVISION: ${{ needs.version.outputs.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_REVISION"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
-          cache: npm
       - run: npm ci
       - name: Verify product scope and Node code
         run: npm run verify
@@ -70,9 +79,8 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ needs.version.outputs.sha }}
+      - *tag_checkout
+      - *check_revision
       - name: Generate iOS resources
         run: node scripts/prepare-ios.mjs
       - name: Build unsigned iOS archive
@@ -87,13 +95,11 @@ jobs:
     needs: [version, verify]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ needs.version.outputs.sha }}
+      - *tag_checkout
+      - *check_revision
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
-          cache: npm
       - name: Install production dependencies only
         run: npm ci --omit=dev
       - name: Package headless agent
@@ -139,13 +145,11 @@ jobs:
       actions: read
       contents: read
     steps: &desktop_steps
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ needs.version.outputs.sha }}
+      - *tag_checkout
+      - *check_revision
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
-          cache: npm
       - run: npm ci
       - name: Platform evidence
         run: node -p "process.platform + '-' + process.arch"
@@ -543,9 +547,8 @@ jobs:
     needs: [version, verify]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ needs.version.outputs.sha }}
+      - *tag_checkout
+      - *check_revision
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
@@ -602,9 +605,8 @@ jobs:
       image: ${{ steps.meta.outputs.image }}
       digest: ${{ steps.image.outputs.digest }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ needs.version.outputs.sha }}
+      - *tag_checkout
+      - *check_revision
 
       - name: Resolve version and image name
         id: meta
@@ -681,9 +683,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ needs.version.outputs.sha }}
+      - *tag_checkout
+      - *check_revision
       - name: Generate ephemeral stack secrets
         shell: bash
         run: |
@@ -751,10 +752,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ needs.version.outputs.sha }}
-          persist-credentials: false
+      - *tag_checkout
+      - *check_revision
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: jiran-${{ env.PLATFORM }}
@@ -837,14 +836,11 @@ jobs:
       contents: write
       packages: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ needs.version.outputs.sha }}
-          persist-credentials: false
+      - *tag_checkout
+      - *check_revision
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
-          cache: npm
       - run: npm ci --ignore-scripts
       - name: Download Windows artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4

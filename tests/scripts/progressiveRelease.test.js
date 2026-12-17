@@ -24,6 +24,15 @@ test('each platform publishes independently under a shared non-evicting lock and
   assert.match(JSON.stringify(jobs.android), /apksigner/);
   assert.match(JSON.stringify(jobs.ios), /build-ios\.sh/);
   assert.match(JSON.stringify(jobs.version), /refs\/tags\//);
+  assert.match(jobs.version.steps.at(-1).run, /git merge-base --is-ancestor HEAD origin\/main/);
+  for (const [name, job] of Object.entries(jobs)) {
+    if (name === 'version') continue;
+    const checkout = job.steps.findIndex(step => step.uses?.startsWith('actions/checkout@'));
+    assert.equal(job.steps[checkout].with.ref, 'refs/tags/${{ env.RELEASE_TAG }}');
+    assert.equal(job.steps[checkout].with['persist-credentials'], false);
+    assert.equal(job.steps[checkout + 1].env.EXPECTED_REVISION, '${{ needs.version.outputs.sha }}');
+    assert.match(job.steps[checkout + 1].run, /git rev-parse HEAD/);
+  }
   const lock = jobs.release.concurrency;
   assert.equal(lock.queue, 'max');
   assert.ok(!lock['cancel-in-progress']);

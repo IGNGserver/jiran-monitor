@@ -22,6 +22,9 @@
 
 ## Progressive downloads and recovery
 
+Tag a commit that has reached the protected `main` branch. Every job checks
+that the tag still points to the same commit.
+
 The first verified platform opens a public prerelease for the tag. Each successful
 platform adds its manual downloads to that page. Android uses the long-lived
 signing key. The iOS IPA is unsigned and needs signing before installation.
