@@ -105,38 +105,28 @@ struct SubscriptionEditor: View {
     init(source: Value, done: @escaping () async -> Void) {
         self.source = source
         self.done = done
-        _rows = State(initialValue: source["subscriptions"].rows.map(LedgerDraft.init))
+        self.rows = source["subscriptions"].rows.map(LedgerDraft.init)
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                ForEach($rows) { $row in
-                    Section(row.provider.isEmpty ? tr("Add") : row.provider) {
-                        LedgerFields(row:$row, today:app.clock.day(app.now))
-                        Button(tr("Remove"),role:.destructive) {
-                            let id = row.id
-                            rows.removeAll { $0.id == id }
-                        }
+        EditorForm(title: tr("subscriptions"), busy: busy, error: error, save: save) {
+            ForEach($rows) { $row in
+                Section(row.provider.isEmpty ? tr("Add") : row.provider) {
+                    LedgerFields(row:$row, today:app.clock.day(app.now))
+                    Button(tr("Remove"),role:.destructive) {
+                        let id = row.id
+                        rows.removeAll { $0.id == id }
                     }
                 }
-                Button(tr("Add subscription")) {
-                    rows.append(LedgerDraft(.map(["startDate":.string(app.clock.day(app.now))])))
-                }
-                Button(tr("Add prepaid account")) {
-                    let payment = Value.map(["date":.string(app.clock.day(app.now))])
-                    rows.append(LedgerDraft(.map(["kind":.string("topup"),"topUps":.list([payment])])))
-                }
             }
-            .navigationTitle(tr("subscriptions"))
-            .safeAreaInset(edge:.bottom) {
-                if !error.isEmpty { Text(error).foregroundStyle(.red).padding().background(.background) }
+            Button(tr("Add subscription")) {
+                rows.append(LedgerDraft(.map(["startDate":.string(app.clock.day(app.now))])))
             }
-            .toolbar {
-                ToolbarItem(placement:.cancellationAction) { Button(tr("Cancel")) { dismiss() } }
-                ToolbarItem(placement:.confirmationAction) { Button(tr("Save")) { Task { await save() } } }
+            Button(tr("Add prepaid account")) {
+                let payment = Value.map(["date":.string(app.clock.day(app.now))])
+                rows.append(LedgerDraft(.map(["kind":.string("topup"),"topUps":.list([payment])])))
             }
-        }.disabled(busy).interactiveDismissDisabled(busy)
+        }
     }
 
     func save() async {

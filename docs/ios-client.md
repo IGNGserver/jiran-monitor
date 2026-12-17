@@ -1,8 +1,7 @@
 # Jiran for iPhone and iPad
 
-The native SwiftUI client requires iOS or iPadOS 17 and a Jiran Hub. It uses
-the Classic theme in light or dark mode. It displays fleet usage, trends,
-sessions, projects and quotas. Management actions write to the connected Hub.
+The native SwiftUI client requires iOS or iPadOS 17 and a Jiran Hub. It displays
+fleet usage, trends, sessions, projects and quotas. Management actions write to the connected Hub.
 Usage collection stays on the computers running the desktop app or agent.
 
 ## Install and connect
@@ -29,12 +28,25 @@ Signing out clears the connection and widget data and requests revocation
 of the previous session. If the Hub was unreachable, revoke that session from
 the Hub dashboard. Widgets never receive the Hub URL, credentials or session archive.
 
+## Navigation and appearance
+
+Overview, Analysis, Devices and More each keep their own navigation stack.
+On iPadOS 18 and later the system can present the tabs as a sidebar. Resize
+the window to read the summary and trend side by side or in a single column.
+Accessibility text sizes use one column. Open Settings from the gear or More
+to choose the system, light or dark appearance and a system accent.
+
+The app uses native Liquid Glass navigation and controls on iOS and iPadOS 26
+and later when built with the corresponding SDK. Earlier systems use their
+native controls. Data stays on opaque grouped backgrounds. Build with Xcode 27
+for the Analysis tab picker on iOS 27. Large text uses a menu instead.
+
 ## Development and verification
 
 Run `npm run prepare:ios` to generate version settings, branding and the icon
 catalog. Run `npm run verify:ios` to check the project structure, then open
 `ios/Jiran.xcodeproj` and use the shared Jiran scheme. The CI job runs XCTest
-and a first-launch UI test on an iPhone simulator. For the integration test,
+and first-launch UI tests on an iPhone simulator. For the integration test,
 start `node scripts/ios-test-hub.cjs ios/JiranTests/Loopback.json` before
 building the tests and stop it and remove the temporary JSON afterwards.
 It binds only to loopback and uses an in-memory repository. The test target
@@ -45,3 +57,20 @@ executables and the injected version, and checks ZIP integrity. Check a
 re-signed installation on hardware before distributing to users. Verify
 Keychain persistence through relaunch, widget sharing and deep links,
 background refresh, local network permission and provider authorization.
+
+### Simulator checks
+
+On a fresh simulator, run the Jiran scheme on both iPhone and iPad. Run the
+optional connected UI test with a separate instance of the disposable Hub.
+Start `node scripts/ios-test-hub.cjs ios/JiranUITests/Loopback.json` before
+building the UI test target. Stop it and remove that file afterwards. Only
+the UI test bundle receives this fixture. The test signs in through the form,
+opens a device, follows widget links and signs out. Use an isolated simulator
+because the app stores the session in its normal Keychain.
+
+Check the custom date sheet and a partially edited account while rotating
+the iPad and resizing its window with the sidebar expanded and collapsed.
+Verify the selection, unsaved fields and back path. Repeat in light and dark
+appearance, with accessibility text sizes, Reduce Transparency, Increase
+Contrast and Reduce Motion. Stop the test Hub during a refresh to check that
+the retry action appears without clearing the previous data.

@@ -2,27 +2,31 @@ import SwiftUI
 import Charts
 
 struct Analysis: View {
-    @Environment(Workspace.self) var app
-    @State var tab = "Tools"
-    @State var search = ""
+    @Binding var tab: String
+    @Binding var search: String
     var body: some View {
-        Surface {
+        Surface(wide: true) {
             PeriodControls()
-            Picker(tr("analysis"),selection:$tab) {
+            ChoicePicker(title: tr("analysis"), selection: $tab, navigation: true) {
                 ForEach(["Tools","Models","Trend"],id:\.self) { Text(tr($0)).tag($0) }
-            }.pickerStyle(.segmented)
+            }
+            .accessibilityIdentifier("analysis.mode")
             if tab == "Trend" {
                 History()
             } else {
-                TextField(tr("Search"),text:$search).textFieldStyle(.roundedBorder)
                 Ranking(models:tab == "Models",search:search)
             }
         }
-        .onChange(of:app.destination,initial:true) {
-            if ["trend","models"].contains(app.destination) {
-                tab = app.destination == "trend" ? "Trend" : "Models"; app.destination = ""
-            }
-        }
+        .modifier(AnalysisSearch(enabled: tab != "Trend", search: $search))
+    }
+}
+
+private struct AnalysisSearch: ViewModifier {
+    let enabled: Bool
+    @Binding var search: String
+    func body(content: Content) -> some View {
+        if enabled { content.searchable(text: $search, prompt: Text(tr("Search"))) }
+        else { content }
     }
 }
 
@@ -41,19 +45,25 @@ struct History: View {
         Group {
             if saved == .null || !error.isEmpty { LoadError(message:error) { app.retry += 1 } }
             if saved != .null {
-                Card(tr("History")) {
-                    LabeledContent("Tokens",value:summary["totalTokens"].formatted)
-                    LabeledContent(tr("Cost"),value:money(summary["totalCost"]))
-                    LabeledContent(tr("Active days"),value:summary["activeDays"].formatted)
-                    LabeledContent(tr("Streak"),value:summary["currentStreak"].formatted)
-                    LabeledContent(tr("Peak"),value:summary["peakDayTokens"].formatted)
-                }
-                Trend(days:days)
-                if !days.isEmpty { heatmap(days) }
-                Card(tr("Monthly")) {
-                    ForEach(saved["monthly"].rows.reversed(),id:\.monthKey) { d in
-                        LabeledContent(d.monthKey,value:d["tokens"].formatted+" · "+money(d["cost"]))
+                ReadingGrid {
+                    Card(tr("History")) {
+                        LabeledContent(tr("Tokens"),value:summary["totalTokens"].formatted)
+                        LabeledContent(tr("Cost"),value:money(summary["totalCost"]))
+                        LabeledContent(tr("Active days"),value:summary["activeDays"].formatted)
+                        LabeledContent(tr("Streak"),value:summary["currentStreak"].formatted)
+                        LabeledContent(tr("Peak"),value:summary["peakDayTokens"].formatted)
                     }
+                    Trend(days:days)
+                }
+                if !days.isEmpty { heatmap(days) }
+                if !saved["monthly"].rows.isEmpty {
+                    Card(tr("Monthly")) {
+                        ForEach(saved["monthly"].rows.reversed(),id:\.monthKey) { d in
+                            LabeledContent(d.monthKey,value:d["tokens"].formatted+" · "+money(d["cost"]))
+                        }
+                    }
+                } else if days.isEmpty {
+                    EmptyState(symbol: "calendar", message: "No history")
                 }
             }
         }.task(id:app.historyKey+String(app.retry)) {
@@ -77,14 +87,18 @@ struct History: View {
         let offset = (clock.calendar.component(.weekday,from:date)+5)%7
         return Card(tr("Activity")) {
             ScrollView(.horizontal) {
-                LazyHGrid(rows:Array(repeating:GridItem(.fixed(16),spacing:3),count:7),spacing:3) {
+                LazyHGrid(rows:Array(repeating:GridItem(.fixed(28),spacing:2),count:7),spacing:3) {
                     ForEach((-(52*7+offset))...0,id:\.self) { delta in
                         let key = clock.day(clock.calendar.date(byAdding:.day,value:delta,to:date)!)
                         let n = index[key]?["tokens"] ?? .null
                         Button { selected = key } label: {
                             RoundedRectangle(cornerRadius:3)
                                 .fill(n == .null ? Color.secondary.opacity(0.12) : Color.accentColor.opacity(0.15+0.85*sqrt(max(0,n.double ?? 0)/peak)))
-                                .frame(width:16,height:16)
+                                .frame(width: 26, height: 26)
+                                .overlay {
+                                    if selected == key { RoundedRectangle(cornerRadius: 3).strokeBorder(.primary, lineWidth: 2) }
+                                }
+                                .padding(2).contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityLabel(key+" "+n.formatted)
                     }
                 }
@@ -122,7 +136,7 @@ struct Ranking: View {
         if p != .null {
             Card(tr(models ? "Models" : "Tools")) {
                 if limit == nil {
-                    HStack {
+                    AdaptiveRow {
                         Picker(tr("Sort"),selection:$sort) {
                             ForEach(models && !scoped ? ["Tokens","Cost","Input","Output","Name"] : ["Tokens","Cost","Name"],id:\.self) { Text(tr($0)).tag($0) }
                         }
@@ -138,34 +152,44 @@ struct Ranking: View {
                         }
                     }
                     if models && !app.comparison.isEmpty {
-                        NavigationLink(tr("Compare")+" (\(app.comparison.count)/4)") { ModelComparison() }
+                        NavigationLink(tr("Compare")+" (\(app.comparison.count)/4)", value: Route.comparison)
                     }
                 }
-                if names.isEmpty { Text(tr("No data")).foregroundStyle(.secondary) }
+                if names.isEmpty {
+                    if limit == nil {
+                        EmptyState(symbol: search.isEmpty ? "chart.bar" : "magnifyingglass",
+                                   message: search.isEmpty ? "No data" : "No matches")
+                    } else { Text(tr("No data")).foregroundStyle(.secondary) }
+                }
                 else {
-                    Chart(Array(shown.prefix(8)),id:\.self) { name in
-                        SectorMark(angle:.value("Tokens",values[name].double ?? 0),innerRadius:.ratio(0.68),angularInset:1)
-                            .foregroundStyle(by:.value("ID",name))
-                    }.chartLegend(.hidden).frame(height:130)
+                    if limit == nil {
+                        let top = Array(shown.prefix(8))
+                        Chart(top, id: \.self) { name in
+                            BarMark(x: .value(tr("Tokens"), values[name].double ?? 0),
+                                    y: .value(tr(models ? "Models" : "Tools"), models ? name : Tool.name(name)))
+                                .cornerRadius(4)
+                        }
+                        .frame(height: CGFloat(top.count) * 44)
+                        Divider()
+                    }
                 }
                 LazyVStack(spacing:16) {
                     ForEach(shown,id:\.self) { id in
                         HStack {
-                            NavigationLink { Breakdown(id:id,model:models) } label: {
+                            NavigationLink(value: Route.breakdown(id, model: models)) {
                                 VStack(alignment:.leading,spacing:6) {
                                     if models { Text(id) } else { Tool(id) }
-                                    HStack {
-                                        Text(values[id].formatted)
-                                        Spacer()
-                                        Text(money(costs[id]))
-                                    }.font(.caption).foregroundStyle(.secondary)
+                                    LabeledContent(values[id].formatted, value: money(costs[id]))
+                                        .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
                                     if let total = denominator.double,total > 0,let part = values[id].double {
                                         ProgressView(value:min(1,max(0,part/total))) {
                                             Text((part/total).formatted(.percent.precision(.fractionLength(1)))).font(.caption2)
                                         }
                                     }
                                 }
-                            }.buttonStyle(.plain)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("ranking." + id)
                             if models && limit == nil { CompareButton(id:id) }
                         }
                     }
@@ -193,6 +217,8 @@ struct CompareButton: View {
             if active { app.comparison.removeAll { $0 == id } }
             else if app.comparison.count < 4 { app.comparison.append(id) }
         } label: { Label(tr("Compare"),systemImage:active ? "checkmark.circle.fill" : "plus.circle").labelStyle(.iconOnly).frame(width:44,height:44) }
+            .accessibilityLabel(tr("Compare") + " " + id)
+            .accessibilityValue(tr(active ? "Selected" : "Not selected"))
             .disabled(!active && app.comparison.count >= 4)
     }
 }
@@ -200,17 +226,21 @@ struct CompareButton: View {
 struct ModelComparison: View {
     @Environment(Workspace.self) var app
     var body: some View {
-        Surface {
+        Surface(wide: true) {
             PeriodControls()
-            Card(tr("Compare")) {
-                Chart(app.comparison,id:\.self) { id in
-                    if let n = app.period["models"][id].double {
-                        BarMark(x:.value("Tokens",n),y:.value(tr("Models"),id))
-                    }
-                }.frame(height:160)
-                Button(tr("Clear")) { app.comparison = [] }
+            if app.comparison.isEmpty {
+                EmptyState(symbol: "chart.bar", message: "No data")
+            } else {
+                Card(tr("Compare")) {
+                    Chart(app.comparison,id:\.self) { id in
+                        if let n = app.period["models"][id].double {
+                            BarMark(x:.value("Tokens",n),y:.value(tr("Models"),id))
+                        }
+                    }.frame(height:160)
+                    Button(tr("Clear")) { app.comparison = [] }
+                }
             }
-            LazyVGrid(columns:[GridItem(.adaptive(minimum:260))]) {
+            ReadingGrid {
                 ForEach(app.comparison,id:\.self) { id in ModelCard(id:id) }
             }
         }.navigationTitle(tr("Compare"))
@@ -224,7 +254,7 @@ struct ModelCard: View {
         let p = app.period
         Card {
             HStack { Text(id).font(.headline); Spacer(); CompareButton(id:id) }
-            LabeledContent("Tokens",value:p["models"][id].formatted)
+            LabeledContent(tr("Tokens"),value:p["models"][id].formatted)
             LabeledContent(tr("Cost"),value:money(p["modelCosts"][id]))
             ForEach(Array(p.mix(id).enumerated()),id:\.offset) { i,n in
                 LabeledContent(tr(["Input","Output","Cache read","Cache write"][i]),value:n.formatted)
@@ -242,11 +272,11 @@ struct Breakdown: View {
         Surface {
             if model {
                 ModelCard(id:id)
-                NavigationLink(tr("Compare")) { ModelComparison() }
+                NavigationLink(tr("Compare"), value: Route.comparison)
             } else {
                 Card {
                     Tool(id)
-                    LabeledContent("Tokens",value:p["clients"][id].formatted)
+                    LabeledContent(tr("Tokens"),value:p["clients"][id].formatted)
                     LabeledContent(tr("Cost"),value:money(p["clientCosts"][id]))
                     if let credits = p["clientCredits"][id].decimal { LabeledContent("Credits",value:credits.formatted()) }
                     if p["clientEstimated"][id].yes || p["clientMeasurements"][id]["tokens"].text == "estimated" { Text(tr("Estimated")) }
@@ -262,7 +292,7 @@ struct Breakdown: View {
                 ForEach(names,id:\.self) { name in
                     let tool = model ? name : id
                     let m = model ? id : name
-                    NavigationLink { AnyView(Breakdown(id:name,model:!model)) } label: {
+                    NavigationLink(value: Route.breakdown(name, model: !model)) {
                         VStack(alignment:.leading) {
                             Text(model ? Tool.name(name) : name)
                             let tokens = pairs[tool][m]
@@ -274,7 +304,7 @@ struct Breakdown: View {
                     }
                 }
             }
-            NavigationLink(tr("Sessions")) { Sessions(model:model ? id : "",client:model ? "" : id) }
+            NavigationLink(tr("Sessions"), value: Route.sessions(model: model ? id : "", client: model ? "" : id))
         }.navigationTitle(model ? id : Tool.name(id))
     }
 }

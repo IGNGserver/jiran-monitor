@@ -7,10 +7,9 @@ struct PeriodControls: View {
     @State var start = Date.now
     @State var end = Date.now
     var body: some View {
-        ViewThatFits(in:.horizontal) {
-            HStack { scope; Spacer(); device }
-            VStack(alignment:.leading) { scope; device }
-        }
+        AdaptiveRow { scope; device }
+            .controlSize(.large)
+            .filterActions()
         .sheet(isPresented:$picking) {
             NavigationStack {
                 Form {
@@ -20,6 +19,7 @@ struct PeriodControls: View {
                 }
                 .environment(\.timeZone,app.clock.calendar.timeZone)
                 .navigationTitle(tr("custom"))
+                .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement:.cancellationAction) { Button(tr("Cancel")) { picking = false } }
                     ToolbarItem(placement:.confirmationAction) {
@@ -30,7 +30,9 @@ struct PeriodControls: View {
                 }
             }.presentationDetents([.medium,.large])
         }
-        if app.period == .null { LoadError(message:app.rangeError) { app.retry += 1 } }
+        if (app.period == .null && app.banner.isEmpty) || (app.scope.range && !app.rangeError.isEmpty) {
+            LoadError(message: app.scope.range ? app.rangeError : "") { app.retry += 1 }
+        }
         if app.scope.range && app.period["coverage"]["head"].text == "missing" {
             Label(tr("Partial data"),systemImage:"exclamationmark.triangle")
                 .font(.footnote).foregroundStyle(.orange)
@@ -46,7 +48,7 @@ struct PeriodControls: View {
             }
         } label: {
             Label(app.scope == .custom ? app.clock.day(app.start)+" – "+app.clock.day(app.end) : tr(app.scope.rawValue),systemImage:"calendar")
-        }.buttonStyle(.borderedProminent)
+        }.accessibilityIdentifier("period.scope")
     }
     var device: some View {
         @Bindable var vm = app
@@ -57,7 +59,7 @@ struct PeriodControls: View {
             }
         } label: {
             Label(app.filter.isEmpty ? tr("All devices") : app.device.name,systemImage:"desktopcomputer")
-        }.disabled(app.scope.range)
+        }.disabled(app.scope.range).accessibilityIdentifier("period.device")
     }
 }
 
@@ -66,34 +68,63 @@ struct Overview: View {
     @Environment(\.money) var money
     @AppStorage("limitCount") var limitCount = 3
     var body: some View {
-        Surface {
-            HStack {
-                Label(tr(app.live ? "Live" : "Reconnecting"),systemImage:"circle.fill")
-                    .foregroundStyle(app.live ? Color.green : .secondary)
-                Spacer()
-                if let date = app.updated { Text(date,style:.relative) }
-            }.font(.caption)
+        let days = app.stats["historyPreview"]["daily"].rows
+        Surface(wide: true) {
             PeriodControls()
+            if app.stats.validStats {
+                if app.filter.isEmpty && !days.isEmpty {
+                    ReadingGrid {
+                        summary
+                        Trend(days: days, compact: true)
+                    }
+                } else {
+                    summary
+                }
+                if !app.stats.quotas.isEmpty {
+                    Card(tr("Quota")) {
+                        ForEach(Array(app.stats.quotas.prefix(limitCount).enumerated()), id: \.offset) { index, provider in
+                            if index > 0 { Divider() }
+                            QuotaRow(provider: provider, compact: true)
+                        }
+                        NavigationLink(tr("View all"), value: Route.limits)
+                    }
+                }
+                if app.period["totalTokens"].count == 0 && app.period["clients"].dict.isEmpty && app.period["models"].dict.isEmpty {
+                    EmptyState(message: "No usage")
+                } else {
+                    ReadingGrid {
+                        Ranking(models: false, limit: 5)
+                        Ranking(models: true, limit: 5)
+                    }
+                }
+            }
+        }
+    }
+
+    private var summary: some View {
+        Card {
             if app.period != .null {
-                Card {
-                    Text("Tokens").foregroundStyle(.secondary)
-                    Text(app.period["totalTokens"].formatted).font(.largeTitle.bold()).monospacedDigit().minimumScaleFactor(0.55).lineLimit(1)
-                    LabeledContent(tr("Cost"),value:money(app.period["costUsd"]))
-                    if app.period["estimated"].yes { Text(tr("Estimated")).font(.caption) }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(tr("Tokens")).font(.headline).foregroundStyle(.secondary)
+                    Text(app.period["totalTokens"].formatted)
+                        .font(.largeTitle.bold()).monospacedDigit()
+                        .minimumScaleFactor(0.65).lineLimit(1)
                 }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("overview.tokens")
+                LabeledContent(tr("Cost"), value: money(app.period["costUsd"]))
+                    .monospacedDigit()
+                if app.period["estimated"].yes { Text(tr("Estimated")).font(.caption) }
+                Divider()
             }
-            if app.filter.isEmpty { Trend(days:app.stats["historyPreview"]["daily"].rows,compact:true) }
-            NavigationLink { Devices() } label: {
-                Label("\(app.stats.onlineCount) / \(app.stats.devices.count) "+tr("Online"),systemImage:"desktopcomputer")
+            NavigationLink(value: Route.devices) {
+                Label("\(app.stats.onlineCount) / \(app.stats.devices.count) " + tr("Online"), systemImage: "desktopcomputer")
+            }.accessibilityIdentifier("overview.devices")
+            AdaptiveRow {
+                Label(tr(app.live ? "Live" : "Reconnecting"), systemImage: app.live ? "dot.radiowaves.left.and.right" : "arrow.triangle.2.circlepath")
+                if let date = app.updated { Text(date, style: .relative) }
             }
-            if !app.stats.quotas.isEmpty {
-                Card(tr("Quota")) {
-                    ForEach(Array(app.stats.quotas.prefix(limitCount).enumerated()),id:\.offset) { _,p in QuotaRow(provider:p,compact:true) }
-                    NavigationLink(tr("View all")) { Limits() }
-                }
-            }
-            Ranking(models:false,limit:5)
-            Ranking(models:true,limit:5)
+            .font(.caption).foregroundStyle(.secondary)
         }
     }
 }
@@ -109,16 +140,19 @@ struct Trend: View {
         let metric = cost ? "cost" : "tokens"
         if !shown.isEmpty {
             Card(tr("Trend")) {
-                Picker(tr("Trend"),selection:$cost) { Text("Tokens").tag(false); Text(tr("Cost")).tag(true) }.pickerStyle(.segmented)
+                ChoicePicker(title: tr("Trend"), selection: $cost) { Text(tr("Tokens")).tag(false); Text(tr("Cost")).tag(true) }
                 Chart(shown,id:\.dateKey) { d in
                     if let n = d[metric].double {
-                        BarMark(x:.value(tr("Date"),d.dateKey),y:.value(metric,n))
+                        BarMark(x:.value(tr("Date"),d.dateKey),y:.value(tr(cost ? "Cost" : "Tokens"),n))
                             .foregroundStyle(Color.accentColor.opacity(selected == nil || selected == d.dateKey ? 1 : 0.35))
                             .cornerRadius(3)
                     }
                 }
                 .chartXAxis(.hidden).chartXSelection(value:$selected).frame(height:compact ? 112 : 196)
-                HStack { Text(shown.first?.dateKey ?? ""); Spacer(); Text(shown.last?.dateKey ?? "") }.font(.caption).foregroundStyle(.secondary)
+                ViewThatFits {
+                    HStack { Text(shown.first?.dateKey ?? ""); Spacer(); Text(shown.last?.dateKey ?? "") }
+                    VStack { Text(shown.first?.dateKey ?? ""); Text(shown.last?.dateKey ?? "") }
+                }.font(.caption).foregroundStyle(.secondary)
                 if let d = shown.first(where:{ $0.dateKey == selected }) {
                     LabeledContent(d.dateKey,value:cost ? money(d["cost"]) : d["tokens"].formatted)
                 }

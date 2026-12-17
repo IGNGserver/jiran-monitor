@@ -1,18 +1,5 @@
 import SwiftUI
 
-
-enum ManagementKind { case accounts, subscriptions, pricing }
-
-struct Management: View {
-    let kind: ManagementKind
-    var body: some View {
-        switch kind {
-        case .accounts: Accounts()
-        case .subscriptions: Subscriptions()
-        case .pricing: Pricing()
-        }
-    }
-}
 struct Accounts: View {
     @Environment(Workspace.self) var app
     @State var doc = Value.null
@@ -24,8 +11,8 @@ struct Accounts: View {
     @State var showForm = false
     var body: some View {
         Surface {
-            if !error.isEmpty { LoadError(message:error) { app.retry += 1 } }
-            if doc == .null { ProgressView() }
+            if doc == .null || !error.isEmpty { LoadError(message:error) { app.retry += 1 } }
+            else if doc["accounts"].rows.isEmpty { EmptyState(symbol: "person.2", message: "No accounts") }
             ForEach(doc["accounts"].rows,id:\.id) { account in
                 Card {
                     HStack {
@@ -34,13 +21,13 @@ struct Accounts: View {
                             Text(Tool.name(account["provider"].text)+" · "+account["status"].text).font(.caption)
                         }
                         Spacer()
-                        Toggle("",isOn:Binding(get:{ account["enabled"].yes },set:{ value in Task { await mutate(account, "PATCH", body: .map(["enabled":.flag(value)])) }})).labelsHidden()
+                        Toggle(tr("Enabled") + " " + account.first("label","name","provider"),isOn:Binding(get:{ account["enabled"].yes },set:{ value in Task { await mutate(account, "PATCH", body: .map(["enabled":.flag(value)])) }})).labelsHidden()
                     }
                     let limits = account["limits"]
                     if limits != .null {
                         QuotaRow(provider:limits,compact:true)
                     }
-                    HStack {
+                    AdaptiveRow {
                         Button(tr("Edit")) { editing = account; showForm = true }
                         Button(tr("Refresh")) { Task { await mutate(account, "POST", suffix: "/refresh") } }
                         Menu {
@@ -50,10 +37,15 @@ struct Accounts: View {
                     }.buttonStyle(.bordered)
                 }
             }
-            Button(tr("Add account")) { editing = nil; showForm = true }.buttonStyle(.borderedProminent)
         }
         .disabled(busy)
         .navigationTitle(tr("accounts"))
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { editing = nil; showForm = true } label: { Label(tr("Add account"), systemImage: "plus") }
+                    .disabled(busy)
+            }
+        }
         .confirmationDialog(clearOnly ? tr("Clear credential") : tr("Delete"),
             isPresented:Binding(get:{ removing != nil },set:{ if !$0 { removing = nil } }),
             titleVisibility:.visible, presenting:removing) { account in
@@ -118,34 +110,55 @@ struct AccountForm: View {
         default: ["apiKey"]
         }
     }
+    @State private var initialized = false
     var body: some View {
-        NavigationStack {
-            Form {
-                Picker(tr("Provider"),selection:$provider) { ForEach(providers,id:\.self){Text(Tool.name($0)).tag($0)} }
-                    .disabled(existing != nil)
-                    .onChange(of:provider) { fields = [:]; oauth = .null; callback = ""; error = "" }
-                TextField(tr("Name"),text:$name); TextField(tr("Label"),text:$label)
-                if existing != nil && oauth == .null { Toggle(tr("Enabled"),isOn:$enabled) }
-                if oauth == .null { ForEach(formFields,id:\.self) { k in SecureField(tr(k),text:Binding(get:{fields[k] ?? ""},set:{fields[k]=$0})).textInputAutocapitalization(.never).autocorrectionDisabled() } }
-                if ["codex","antigravity"].contains(provider) {
+        EditorForm(title: existing == nil ? tr("Add account") : tr("Edit"),
+                   busy: busy, error: error,
+                   canSave: !provider.isEmpty && (oauth == .null || !callback.isEmpty), save: save) {
+            Section {
+                Picker(tr("Provider"), selection: $provider) {
+                    ForEach(providers, id: \.self) { Text(Tool.name($0)).tag($0) }
+                }
+                .disabled(existing != nil)
+                .onChange(of: provider) { fields = [:]; oauth = .null; callback = ""; error = "" }
+                TextField(tr("Name"), text: $name)
+                TextField(tr("Label"), text: $label)
+                if existing != nil && oauth == .null { Toggle(tr("Enabled"), isOn: $enabled) }
+            }
+            if oauth == .null {
+                Section {
+                    ForEach(formFields, id: \.self) { key in
+                        SecureField(tr(key), text: Binding(get: { fields[key] ?? "" }, set: { fields[key] = $0 }))
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    }
+                }
+            }
+            if ["codex","antigravity"].contains(provider) {
+                Section {
                     Button(oauth == .null ? tr("Start OAuth") : tr("Restart OAuth")) { Task { await startOAuth() } }
-                    if let url = URL(string:oauth["authUrl"].text), url.scheme == "https" {
-                        Link(tr("Open authorization"),destination:url)
-                        SecureField(tr("Callback URL"),text:$callback).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    if let url = URL(string: oauth["authUrl"].text), url.scheme == "https" {
+                        Link(tr("Open authorization"), destination: url)
+                        SecureField(tr("Callback URL"), text: $callback)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
                         Button(tr("Cancel OAuth")) { oauth = .null; callback = "" }
                     }
                 }
-                if !error.isEmpty { Text(error).foregroundStyle(.red) }
-            }.navigationTitle(existing == nil ? tr("Add account") : tr("Edit"))
-            .toolbar {
-                ToolbarItem(placement:.cancellationAction){Button(tr("Cancel")){dismiss()}}
-                ToolbarItem(placement:.confirmationAction){Button(tr("Save")){Task{await save()}}.disabled(provider.isEmpty || (oauth != .null && callback.isEmpty))}
             }
-        }.disabled(busy).interactiveDismissDisabled(busy).onAppear {
-            if let e=existing { provider=e["provider"].text;name=e["name"].text;label=e["label"].text;enabled=e["enabled"].yes }
-            else { provider=providers.first ?? "" }
+        }
+        .onAppear {
+            guard !initialized else { return }
+            initialized = true
+            if let existing {
+                provider = existing["provider"].text
+                name = existing["name"].text
+                label = existing["label"].text
+                enabled = existing["enabled"].yes
+            } else {
+                provider = providers.first ?? ""
+            }
         }
     }
+
     func startOAuth() async {
         guard let hub = app.hub, !busy else { return }
         busy = true
@@ -196,9 +209,9 @@ struct Subscriptions: View {
     @State var edit=false
     var body: some View {
         Surface {
-            if !error.isEmpty { Text(error).foregroundStyle(.red) }
-            let rows=doc["subscriptions"].rows
-            if rows.isEmpty { Text(tr("No data")) }
+            let rows = doc["subscriptions"].rows
+            if doc == .null || !error.isEmpty { LoadError(message:error) { app.retry += 1 } }
+            else if rows.isEmpty { EmptyState(symbol: "creditcard", message: "No subscriptions") }
             ForEach(rows,id:\.id) { s in
                 Card {
                     Text(s.first("planName","provider")).font(.headline)
@@ -210,8 +223,13 @@ struct Subscriptions: View {
                     Text(s.first("startDate","nextRenewalOverride","endDate")).font(.caption)
                 }
             }
-            Button(tr("Edit ledger")) { edit=true }.buttonStyle(.borderedProminent).disabled(doc == .null)
-        }.navigationTitle(tr("subscriptions"))
+        }
+        .navigationTitle(tr("subscriptions"))
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button(tr("Edit ledger")) { edit = true }.disabled(doc == .null)
+            }
+        }
         .sheet(isPresented:$edit) {
             SubscriptionEditor(source: doc, done: { await load() })
         }
