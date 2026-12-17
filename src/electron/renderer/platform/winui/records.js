@@ -9,7 +9,8 @@ import {
 import {
   analysisFilters, modelAnalyticsRows, modelClientRows, modelDeviceRows, modelHistoryComparison, relatedSessions
 } from '../../../../shared-ui/core/analysis.js';
-import { formatCost, formatCredits, formatNumber, formatRelative } from '../../../../shared-ui/core/format.js';
+import { formatCost, formatCredits, formatNumber, formatRelative, formatSharePercent } from '../../../../shared-ui/core/format.js';
+import { reportedModelCosts } from '../modelCosts.js';
 import { historySource } from '../../../../shared-ui/views/trends.js';
 
 export const money = amount => amount == null ? '—' : formatCost(amount, appState().prefs.currency);
@@ -27,7 +28,9 @@ export function quantity(row) {
 }
 
 function breakdown(metrics) {
+  if (!metrics || metrics.available === false) return [{ title: tr('usage.breakdown'), note: tr('data.unavailable') }];
   return [
+    ...(metrics.inputTokens == null ? [] : [{ title: tr('usage.input'), value: num(metrics.inputTokens) }]),
     { title: tr('usage.output'), value: num(metrics.outputTokens) },
     { title: tr('usage.cacheRead'), value: num(metrics.cacheReadTokens) },
     { title: tr('usage.cacheWrite'), value: num(metrics.cacheWriteTokens) },
@@ -102,16 +105,19 @@ export function usage(state, page, stats, period, bind) {
       ...quantity(row), selected: selected === row, key: bind('selectListRow', [{ selectTool: row.key }])
     }));
     if (selected) {
+      const models = reportedModelCosts(modelsForTool(period, selected), period.clientModelCosts?.[selected.key]);
       page.backKey = bind('selectListRow', [{ selectTool: '' }]);
       page.detail = { title: selected.name, rows: [
         ...(selected.metrics ? breakdown(selected.metrics) : []),
-        ...modelsForTool(period, selected).map(quantity)
+        ...(models.length ? models.map(quantity) : [{ title: tr('tools.models'), note: tr('tools.modelsUnavailable') }])
       ] };
     }
   } else if (tab === 'models') {
     const rows = filteredTraceModels(state, modelAnalyticsRows(period, { query: prefs.modelQuery, sort: prefs.modelSort }));
     const compared = prefs.modelCompare || [];
-    const detail = rows.find(row => row.key === prefs.selectedModelId);
+    // A direct link from Overview may be outside the saved list search.
+    const detail = prefs.selectedModelId && (rows.find(row => row.key === prefs.selectedModelId)
+      || modelAnalyticsRows(period).find(row => row.key === prefs.selectedModelId));
     card.rows = rows.map(row => ({
       ...quantity({ ...row, sub: traceStatus(state.trace?.models.get(row.key)) }), selected: detail === row, key: bind('selectRecord', [tab, row.key]), more: tr('actions.more'),
       menu: [{ title: tr(compared.includes(row.key) ? 'analysis.removeCompare' : 'analysis.addCompare'),
@@ -166,7 +172,7 @@ export function usage(state, page, stats, period, bind) {
           { title: tr('stats.cost'), value: money(selected.cost) },
           { title: tr('analysis.client'), value: clientLabel(selected.client) },
           { title: tr('analysis.project'), value: selected.raw?.projectLabel || selected.raw?.project || '—' },
-          ...breakdown(selected.metrics || {}),
+          ...breakdown(selected.metrics),
           ...mapRows(selected.raw?.models || {}, selected.raw?.modelCosts || {}, { kind: 'model' }).map(quantity)
         ] };
     }
@@ -193,12 +199,40 @@ export function devices(state, page, stats, bind) {
     })) : null
   })) });
   if (!selected) return;
-  const data = deviceBreakdownRows(selected.raw, period);
+  const source = selected.periods[period] || {};
+  const data = deviceBreakdownRows(selected.raw, period, { includeModels: false });
   const status = clientStatusEntries(selected.clientStatus);
   const wsl = wslStatusSummary(selected.wslStatus);
   page.backKey = bind('selectListRow', [{ selectDevice: '' }]);
-  page.detail = { title: selected.name, note: [selected.deviceId, selected.agentRuntimeLabel].filter(Boolean).join(' · '),
-    rows: [...data.tools.map(row => ({ ...quantity(row), meters: row.models.map(quantity) })),
-      ...status.map(entry => ({ title: clientLabel(entry.client), value: tr('devices.status.' + entry.state) })),
-      ...(wsl ? [{ title: tr('devices.wslStatus'), value: tr("devices.wsl." + wsl.state) }] : [])] };
+  const health = status.map(entry => ({ title: clientLabel(entry.client), value: tr('devices.status.' + entry.state) }));
+  if (wsl) health.push({ title: tr('devices.wslStatus'), value: tr('devices.wsl.' + wsl.state) });
+  const tools = data.tools.map(tool => {
+    const models = reportedModelCosts(tool.models, source.clientModelCosts?.[tool.key]);
+    const row = quantity(tool);
+    const count = models.length ? tr('usage.modelCount', { count: models.length }) : tr('tools.modelsUnavailable');
+    return {
+      ...row, note: [formatSharePercent(tool.percent), row.note, count].join(' · '),
+      meters: models.map(model => quantity({ ...model, sub: formatSharePercent(model.percent) })),
+      ...(models.length > 1 ? {
+        disclosure: JSON.stringify([selected.key, period, tool.key]),
+        moreModels: tr('actions.more') + ' · ' + tr('usage.modelCount', { count: models.length - 1 })
+      } : {})
+    };
+  });
+  const metrics = periodTokenMetrics(source);
+  page.detail = {
+    title: selected.name,
+    note: [selected.deviceId, selected.platformDisplay, selected.agentRuntimeLabel,
+      tr(selected.stale ? 'devices.stale' : 'devices.live'), formatRelative(selected.updatedAt, state.locale),
+      selected.projectsEnabled ? '' : tr('projects.incomplete')].filter(Boolean).join(' · '),
+    rows: [
+      { title: tr('stats.tokens'), value: num(data.totalTokens) },
+      { title: tr('stats.cost'), value: money(source.costUsd) },
+      { title: tr('usage.breakdown'), note: metrics.available === false ? tr('data.unavailable') :
+        breakdown(metrics).map(item => item.title + ' ' + item.value).join(' · ') },
+      { title: tr('devices.tools'), note: tools.length ? '' : tr('empty.usage') },
+      ...tools,
+      ...(health.length ? [{ title: tr('devices.clientStatus'), meters: health }] : [])
+    ]
+  };
 }

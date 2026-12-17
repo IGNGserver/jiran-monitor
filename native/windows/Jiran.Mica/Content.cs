@@ -14,6 +14,10 @@ public sealed partial class Workspace
         Style = (Style)Application.Current.Resources["Card"], Child = child
     };
 
+    // Virtualized list items can be unloaded or reordered between frames.
+    // Remember expansion by device, period and tool, never by list position.
+    private readonly HashSet<string> expandedTools = new();
+
     private FrameworkElement Row(JsonObject row)
     {
         var copy = Stack(3);
@@ -42,7 +46,29 @@ public sealed partial class Workspace
         result.Children.Add(Pair(copy, end));
         if (row["percent"] is JsonNode percent)
             result.Children.Add(new ProgressBar { Value = Math.Clamp(percent.GetValue<double>(), 0, 100) });
-        foreach (var meter in row.Rows("meters")) result.Children.Add(Row(meter));
+        if (row.Text("disclosure") is { Length: > 0 } key)
+        {
+            // A surviving disclosure must not keep an old page alive.
+            var models = row.Rows("meters").Select(model => model.DeepClone().AsObject()).ToArray();
+            result.Children.Add(Row(models[0]));
+            var more = new Expander {
+                Header = row.Text("moreModels"), HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch
+            };
+            AutomationProperties.SetAutomationId(more, "device-models");
+            AutomationProperties.SetName(more, row.Text("title") + " · " + row.Text("moreModels"));
+            more.Expanding += (_, _) => {
+                expandedTools.Add(key);
+                if (more.Content != null) return;
+                var rest = Stack(6);
+                foreach (var model in models.Skip(1)) rest.Children.Add(Row(model));
+                more.Content = rest;
+            };
+            more.Collapsed += (_, _) => expandedTools.Remove(key);
+            more.IsExpanded = expandedTools.Contains(key);
+            result.Children.Add(more);
+        }
+        else foreach (var meter in row.Rows("meters")) result.Children.Add(Row(meter));
         if (row.Flag("warning")) result.Children.Add(new InfoBar {
             Severity = InfoBarSeverity.Warning, IsOpen = true, IsClosable = false, Message = row.Text("warningText") });
         return result;
@@ -469,6 +495,8 @@ public sealed partial class Workspace
         var pendingSlots = new List<PendingSlot>();
         var old = previous.Rows("cards").ToArray();
         var cards = page.Rows("cards").ToArray();
+        if (expandedTools.Count > 0)
+            expandedTools.IntersectWith(page["detail"].Rows("rows").Select(row => row.Text("disclosure")));
         var addedRegions = animateLayout && old.Length > 0 ? new List<FrameworkElement>() : null;
         bool layoutChanged = false;
 

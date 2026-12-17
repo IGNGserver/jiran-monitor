@@ -62,7 +62,7 @@ function homeMeter(remaining, tone, stale) {
 
 // The account minimum determines priority, but each independent pool has
 // its own limiting window. Keep that window's cadence beside its reading.
-function antigravityReadings(card) {
+export function antigravityReadings(card) {
   if (card.provider !== 'antigravity') return [];
   const windows = card.windows.filter(w => w.showMeter && w.remaining != null);
   if (!windows.length) return [];

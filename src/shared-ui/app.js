@@ -4014,12 +4014,19 @@ function selectRecord(tab, id) {
   }
 }
 
-function selectListRow({ selectDevice, selectTool }) {
+function selectListRow({ selectDevice, selectTool }, navigate = false) {
   const name = selectTool !== undefined ? 'selectedToolId' : 'selectedDeviceId';
   state.prefs[name] = selectTool ?? selectDevice ?? '';
   savePrefs({ [name]: state.prefs[name] });
+  if (navigate) return switchView(selectTool !== undefined ? 'tool' : 'devices');
   animateDataUpdate();
   render();
+}
+
+function retryHistory() {
+  const request = ensureHistory({ force: true });
+  render();
+  void request.then(() => render({ quiet: true }));
 }
 
 function handleRowAction({ name, value, focus }) {
@@ -4172,6 +4179,8 @@ const workspace = createWorkspaceActions({
 bindWorkspaceActions({
   trace: monitor.command,
   navigate: switchView,
+  openListRow: row => selectListRow(row, true),
+  retryHistory,
   retryDetail() { statsDetails.clear(); render(); },
   searchUsage(key, value) {
     if (!['modelQuery', 'projectQuery', 'sessionQuery'].includes(key)) return;
@@ -4530,13 +4539,7 @@ function bindEvents() {
       });
       return;
     }
-    const retryHistory = event.target.closest('[data-retry-history]');
-    if (retryHistory) {
-      const request = ensureHistory({ force: true });
-      render();
-      void request.then(() => render({ quiet: true }));
-      return;
-    }
+    if (event.target.closest('[data-retry-history]')) return retryHistory();
     const managementRetry = event.target.closest('[data-management-retry]');
     if (managementRetry) {
       if (managementRetry.dataset.managementRetry === 'retry-dashboard') {
