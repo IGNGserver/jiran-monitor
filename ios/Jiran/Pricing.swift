@@ -33,29 +33,40 @@ struct Pricing: View {
     @State private var editing: PriceDraft?
     @State private var busy = false
     var body: some View {
-        Surface {
-            TextField(tr("Search"),text:$search).textFieldStyle(.roundedBorder)
-            if !error.isEmpty { LoadError(message:error) { app.retry += 1 } }
-            HStack {
-                Button(tr("Add")) { editing = PriceDraft(.null) }
-                Button(tr("Refresh all")) { Task { await refresh(nil) } }
-            }.buttonStyle(.bordered)
+        Surface(wide: true) {
+            if doc == .null || !error.isEmpty { LoadError(message:error) { app.retry += 1 } }
             let rows = doc["pricing"].rows.filter { search.isEmpty || $0["model"].text.localizedCaseInsensitiveContains(search) }
-            ForEach(rows,id:\.id) { row in
-                Card(row["model"].text) {
-                    Text(tr("USD per million tokens")).font(.caption)
-                    ForEach(PriceDraft.fields.indices,id:\.self) { i in
-                        LabeledContent(tr(PriceDraft.labels[i]),value:row[PriceDraft.fields[i]].decimal?.description ?? "—")
-                    }
-                    HStack {
-                        Button(tr("Edit")) { editing = PriceDraft(row) }
-                        Button(tr("Refresh")) { Task { await refresh(row["model"].text) } }
+            if doc != .null && rows.isEmpty && error.isEmpty {
+                EmptyState(symbol: "tag", message: search.isEmpty ? "No data" : "No matches")
+            }
+            ReadingGrid {
+                ForEach(rows,id:\.id) { row in
+                    Card(row["model"].text) {
+                        Text(tr("USD per million tokens")).font(.caption)
+                        ForEach(PriceDraft.fields.indices,id:\.self) { i in
+                            LabeledContent(tr(PriceDraft.labels[i]),value:row[PriceDraft.fields[i]].decimal?.description ?? "—")
+                        }
+                        AdaptiveRow {
+                            Button(tr("Edit")) { editing = PriceDraft(row) }
+                            Button(tr("Refresh")) { Task { await refresh(row["model"].text) } }
+                        }
                     }
                 }
             }
         }
         .disabled(busy)
         .navigationTitle(tr("pricing"))
+        .searchable(text: $search, prompt: Text(tr("Search")))
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button { Task { await refresh(nil) } } label: {
+                    Label(tr("Refresh all"), systemImage: "arrow.clockwise")
+                }.disabled(busy)
+                Button { editing = PriceDraft(.null) } label: {
+                    Label(tr("Add"), systemImage: "plus")
+                }.disabled(busy)
+            }
+        }
         .sheet(item:$editing) { draft in PriceEditor(draft:draft) { await load() } }
         .task(id:app.retry) { await load() }
     }
@@ -85,24 +96,22 @@ private struct PriceEditor: View {
     @Environment(\.dismiss) var dismiss
     @State var error = ""
     @State var busy = false
+    init(draft: PriceDraft, done: @escaping () async -> Void) {
+        self.draft = draft
+        self.done = done
+    }
+
     var body: some View {
-        NavigationStack {
-            Form {
-                TextField(tr("Model"),text:$draft.model).disabled(!draft.creating).textInputAutocapitalization(.never).autocorrectionDisabled()
-                Section(tr("USD per million tokens")) {
-                    ForEach(PriceDraft.fields.indices,id:\.self) { i in
-                        LabeledContent(tr(PriceDraft.labels[i])) {
-                            TextField("0",text:$draft.values[i]).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
-                        }
+        EditorForm(title: tr("pricing"), busy: busy, error: error, save: save) {
+            TextField(tr("Model"),text:$draft.model).disabled(!draft.creating).textInputAutocapitalization(.never).autocorrectionDisabled()
+            Section(tr("USD per million tokens")) {
+                ForEach(PriceDraft.fields.indices,id:\.self) { i in
+                    LabeledContent(tr(PriceDraft.labels[i])) {
+                        TextField("0",text:$draft.values[i]).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
                     }
                 }
-                if !error.isEmpty { Text(error).foregroundStyle(.red) }
-            }.navigationTitle(tr("pricing"))
-            .toolbar {
-                ToolbarItem(placement:.cancellationAction) { Button(tr("Cancel")) { dismiss() } }
-                ToolbarItem(placement:.confirmationAction) { Button(tr("Save")) { Task { await save() } } }
             }
-        }.disabled(busy).interactiveDismissDisabled(busy)
+        }
     }
 
     func save() async {

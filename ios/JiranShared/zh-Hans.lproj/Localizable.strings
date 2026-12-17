@@ -59,7 +59,6 @@
 "Connect" = "连接";
 "Sign out" = "退出登录";
 "Appearance" = "外观";
-"Theme" = "主题";
 "System" = "跟随系统";
 "Light" = "浅色";
 "Dark" = "深色";
@@ -169,3 +168,19 @@
 "lastUsedAt" = "最近使用";
 "costUsd" = "费用";
 "client" = "工具";
+"Connect description" = "连接 Hub，查看各台设备的用量、费用和额度。";
+"HTTP warning" = "HTTP 会明文传输凭据，请仅在可信的局域网中使用。";
+"Connecting" = "正在连接…";
+"Loading" = "正在加载…";
+"Unable to load" = "无法加载数据";
+"No matches" = "没有匹配的结果";
+"No devices" = "暂无设备";
+"No accounts" = "暂无账号";
+"No sessions" = "暂无会话";
+"No projects" = "暂无项目";
+"No quotas" = "暂无额度数据";
+"No subscriptions" = "暂无订阅";
+"No history" = "暂无历史用量";
+"No usage" = "此时段暂无用量";
+"Selected" = "已选中";
+"Not selected" = "未选中";

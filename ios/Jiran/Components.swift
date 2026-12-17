@@ -1,0 +1,227 @@
+import SwiftUI
+
+// Only controls opt into glass. Leave bars, sheets, scroll edges and their
+// accessibility adaptations to SwiftUI.
+extension View {
+    @ViewBuilder func primaryAction() -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26, *) {
+            buttonStyle(.glassProminent)
+        } else {
+            buttonStyle(.borderedProminent)
+        }
+        #else
+        buttonStyle(.borderedProminent)
+        #endif
+    }
+
+    @ViewBuilder func filterActions() -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26, *) {
+            GlassEffectContainer { self.buttonStyle(.glass) }
+        } else {
+            buttonStyle(.bordered)
+        }
+        #else
+        buttonStyle(.bordered)
+        #endif
+    }
+
+    @ViewBuilder func deviceFieldStyle() -> some View {
+        #if compiler(>=6.4)
+        if #available(iOS 27, *) {
+            textFieldStyle(.bordered)
+        } else {
+            textFieldStyle(.roundedBorder)
+        }
+        #else
+        textFieldStyle(.roundedBorder)
+        #endif
+    }
+
+    @ViewBuilder func sectionPicker() -> some View {
+        #if compiler(>=6.4)
+        if #available(iOS 27, *) {
+            pickerStyle(.tabs)
+        } else {
+            pickerStyle(.segmented)
+        }
+        #else
+        pickerStyle(.segmented)
+        #endif
+    }
+}
+
+struct ChoicePicker<Selection: Hashable, Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var type
+    let title: String
+    @Binding var selection: Selection
+    var navigation = false
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        let picker = Picker(title, selection: $selection, content: content)
+        if type >= .xxLarge {
+            LabeledContent(title) { picker.labelsHidden().pickerStyle(.menu) }
+        } else if navigation {
+            picker.sectionPicker()
+        } else {
+            picker.pickerStyle(.segmented)
+        }
+    }
+}
+
+struct Surface<Content: View>: View {
+    @Environment(Workspace.self) private var app
+    var wide = false
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 20, content: content)
+                .frame(maxWidth: wide ? 1024 : 720)
+                .padding()
+                .frame(maxWidth: .infinity)
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .scrollDismissesKeyboard(.interactively)
+        .refreshable { app.retry += 1; await app.refresh() }
+    }
+}
+
+// Use the available content width, including when a sidebar is open. An
+// adaptive column is still allowed to shrink in a very narrow window.
+struct ReadingGrid<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var type
+    @ScaledMetric(relativeTo: .body) private var minimum: CGFloat = 340
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        let column: GridItem.Size = type.isAccessibilitySize ? .flexible() : .adaptive(minimum: max(340, minimum))
+        LazyVGrid(columns: [GridItem(column, spacing: 16, alignment: .top)],
+                  alignment: .leading, spacing: 16, content: content)
+    }
+}
+
+struct Card<Content: View>: View {
+    @Environment(\.colorSchemeContrast) private var contrast
+    let title: String
+    let content: () -> Content
+    init(_ title: String = "", @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.content = content
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        VStack(alignment: .leading, spacing: 14) {
+            if !title.isEmpty {
+                Text(title).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            }
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding()
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: shape)
+        .overlay {
+            if contrast == .increased { shape.strokeBorder(.secondary) }
+        }
+    }
+}
+
+struct AdaptiveRow<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(content: content).fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, content: content)
+        }
+    }
+}
+
+struct EmptyState: View {
+    var symbol = "chart.bar"
+    var message = "No data"
+    var body: some View {
+        ContentUnavailableView(tr(message), systemImage: symbol)
+    }
+}
+
+struct LoadError: View {
+    let message: String
+    let retry: () -> Void
+    var body: some View {
+        if message.isEmpty {
+            ProgressView(tr("Loading")).frame(maxWidth: .infinity).padding()
+        } else {
+            ContentUnavailableView {
+                Label(tr("Unable to load"), systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(message)
+            } actions: {
+                Button(tr("Retry"), action: retry).buttonStyle(.bordered)
+            }
+        }
+    }
+}
+
+struct ConnectionNotice: View {
+    @Environment(Workspace.self) private var app
+
+    var body: some View {
+        if !app.banner.isEmpty {
+            HStack {
+                Label(app.banner, systemImage: "exclamationmark.triangle")
+                Spacer()
+                Button(tr("Retry")) {
+                    app.retry += 1
+                    Task { await app.refresh() }
+                }.buttonStyle(.bordered)
+            }
+            .font(.subheadline)
+            .padding(.horizontal)
+            .padding(.vertical, 6)
+            .background(.background)
+        }
+    }
+}
+
+struct EditorForm<Content: View>: View {
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+    let busy: Bool
+    let error: String
+    var canSave = true
+    let save: () async -> Void
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        NavigationStack {
+            Form(content: content)
+                .formStyle(.grouped)
+                .scrollDismissesKeyboard(.interactively)
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if !error.isEmpty {
+                        Label(error, systemImage: "exclamationmark.triangle")
+                            .font(.subheadline)
+                            .padding().frame(maxWidth: .infinity)
+                            .background(.background)
+                    }
+                }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(tr("Cancel")) { dismiss() }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        if busy { ProgressView(tr("Loading")) }
+                        else { Button(tr("Save")) { Task { await save() } }.disabled(!canSave) }
+                    }
+                }
+        }
+        .disabled(busy)
+        .interactiveDismissDisabled(busy)
+    }
+}

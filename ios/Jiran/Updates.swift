@@ -161,14 +161,13 @@ struct UpdateCard: View {
     var body: some View {
         @Bindable var model = updater
         VStack(alignment:.leading,spacing:12) {
-            Picker(tr("Channel"),selection:$model.channel) {
+            ChoicePicker(title: tr("Channel"), selection: $model.channel) {
                 Text(tr("Stable")).tag("stable")
                 Text(tr("Preview")).tag("preview")
-            }.pickerStyle(.segmented)
+            }
             Text(updater.current).font(.caption)
-            HStack {
+            AdaptiveRow {
                 Text(updater.state.isEmpty ? tr("Not checked") : updater.state)
-                Spacer()
                 if updater.loading { ProgressView() }
                 Button(tr("Check")) { Task { await updater.check(manual:true) } }
             }
