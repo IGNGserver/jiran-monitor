@@ -47,6 +47,7 @@ fun JiranTheme(
   themeSeed: ThemeSeedId,
   themeMode: ThemeMode,
   motion: ReduceMotionMode = ReduceMotionMode.System,
+  componentStyleId: String = MATERIAL_STYLE_ID,
   content: @Composable () -> Unit
 ) {
   val dark = when (themeMode) {
@@ -58,7 +59,11 @@ fun JiranTheme(
   val config = LocalConfiguration.current
   val scheme = remember(themeSeed, dark, config, context) { appScheme(context, themeSeed, dark) }
   val enabled = rememberMotionEnabled(motion)
-  CompositionLocalProvider(LocalDarkTheme provides dark, LocalMotionEnabled provides enabled) {
+  CompositionLocalProvider(
+    LocalComponentStyle provides componentStyles.resolve(componentStyleId),
+    LocalDarkTheme provides dark,
+    LocalMotionEnabled provides enabled
+  ) {
     MaterialExpressiveTheme(
       colorScheme = scheme,
       motionScheme = if (enabled) MotionScheme.expressive() else MotionScheme.standard()

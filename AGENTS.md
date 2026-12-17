@@ -207,6 +207,10 @@ The [iOS and iPadOS client](docs/ios-client.md) uses SwiftUI with Classic stylin
 
 Run `npm run prepare:ios` before opening the Xcode project and `npm run verify:ios` for the structural checks. The `ios` CI job runs the simulator suite against a temporary in-memory Hub, then checks the unsigned archive including its embedded extension. CI and tagged releases use `scripts/build-ios.sh` and the root `VERSION` to produce `Jiran-iOS-<version>.ipa`. Only the tagged release workflow publishes it to Releases.
 
+### Android component styles
+
+Keep the component style independent of colour mode and seed. `JiranTheme` resolves the device-local ID against the installed component catalog, with Material 3 Expressive as the default. Keep navigation, adaptive panes and business state in shared screens. Add styles through the [Android component contract](docs/design/android-material.md#component-styles) and keep debug implementations out of release builds.
+
 ### Android widgets
 
 The five Android home-screen widgets (今日 / 额度 / 趋势 / 仪表盘 / 热门模型) are a separate read surface, not a second app: they render **only** from an app-private `WidgetSnapshot` written by the refresh worker or the foreground `HubViewModel`, never from a ViewModel or the SSE stream. `/api/stats/summary` (falling back to `/api/stats` on an old Hub) is the single fetch; it already carries `periods`, `limits` and `historyPreview`. WorkManager owns the cadence (`updatePeriodMillis` is 0 in all five provider XMLs), and a card whose snapshot is old or from a previous local day says so instead of pretending to be live. RemoteViews and Canvas bitmaps resolve the same `appScheme` as Compose. The full contract, including the 00:05 rollover and the non-exported action receiver, is in `docs/design/android-widgets.md`.
