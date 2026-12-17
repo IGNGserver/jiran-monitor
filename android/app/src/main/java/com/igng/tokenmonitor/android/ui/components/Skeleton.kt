@@ -42,9 +42,13 @@ fun SkeletonBox(
   height: Dp = 16.dp,
   shape: RoundedCornerShape = GroupShapes.cardCorner
 ) {
+  val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
   val colors = MaterialTheme.colorScheme
-  val base = colors.onSurfaceVariant.copy(alpha = 0.12f)
-  val highlight = colors.onSurfaceVariant.copy(alpha = 0.22f)
+  val base = coui?.container8 ?: colors.onSurfaceVariant.copy(alpha = 0.12f)
+  val highlight = coui?.container12 ?: colors.onSurfaceVariant.copy(alpha = 0.22f)
+  val resolvedShape = if (coui != null && shape == GroupShapes.cardCorner) {
+    com.igng.tokenmonitor.android.ui.theme.coui.CouiShapes.InnerTile
+  } else shape
   // The shimmer is the loading *affordance*; with motion suppressed the bones still
   // read as loading, they just stop sweeping.  An `infiniteRepeatable` with a zero
   // duration still recomposes forever, so the branch has to skip the transition
@@ -78,9 +82,9 @@ fun SkeletonBox(
   Box(
     modifier
       .height(height)
-      .clip(shape)
+      .clip(resolvedShape)
       .background(brush)
-      .border(0.5.dp, colors.outlineVariant, shape)
+      .then(if (coui == null) Modifier.border(0.5.dp, colors.outlineVariant, resolvedShape) else Modifier)
   )
 }
 

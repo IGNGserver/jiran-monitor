@@ -8,6 +8,7 @@ import com.igng.tokenmonitor.android.ui.theme.*
 import com.igng.tokenmonitor.android.ui.components.Symbols
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.HoverInteraction
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -30,7 +31,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,6 +49,8 @@ import com.igng.tokenmonitor.android.ui.components.ActionButton
 import com.igng.tokenmonitor.android.ui.components.ActionStyle
 import com.igng.tokenmonitor.android.ui.theme.GroupShapes
 import com.igng.tokenmonitor.android.ui.theme.Space
+import com.igng.tokenmonitor.android.ui.theme.coui.couiSoftCapsuleShadow
+import com.igng.tokenmonitor.android.ui.theme.coui.rememberCouiIndication
 
 @Composable
 fun AppCard(
@@ -102,10 +110,107 @@ fun MetricHeroCard(
   subtitle: String? = null,
   trailing: @Composable (() -> Unit)? = null
 ) {
+  val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
   val colors = MaterialTheme.colorScheme
   val cost = rememberCostFormatter()
   var precise by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
   val total = period?.totalTokens
+  if (coui != null) {
+    val interaction = androidx.compose.runtime.remember { MutableInteractionSource() }
+    val heroShape: Shape = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+      com.igng.tokenmonitor.android.ui.theme.coui.couiKitCardShape()
+    } else {
+      com.igng.tokenmonitor.android.ui.theme.coui.CouiShapes.HeroCard
+    }
+    val washColor = coui.primary.copy(alpha = if (coui.isDark) 0.14f else 0.07f)
+    val emblemTop = lerp(coui.primary, Color.White, if (coui.isDark) 0.12f else 0.22f)
+    val emblemBrush = Brush.verticalGradient(colors = listOf(emblemTop, coui.primary))
+    Box(
+      modifier = modifier
+        .fillMaxWidth()
+        .clip(heroShape)
+        .background(coui.cardBackground, heroShape)
+        .drawBehind {
+          drawRect(
+            brush = Brush.radialGradient(
+              colors = listOf(washColor, Color.Transparent),
+              center = Offset(size.width * 0.88f, size.height * 0.22f),
+              radius = (size.width * 0.62f).coerceAtLeast(1f)
+            )
+          )
+        }
+        .then(
+          if (total != null) {
+            Modifier
+              .focusOutline(interaction, heroShape)
+              .clickable(
+                interactionSource = interaction,
+                indication = rememberCouiIndication(coui),
+                role = Role.Button,
+                onClick = { precise = !precise }
+              )
+          } else Modifier
+        )
+    ) {
+      androidx.compose.foundation.layout.BoxWithConstraints(Modifier.padding(horizontal = 20.dp, vertical = 20.dp)) {
+        val wide = maxWidth >= 340.dp && androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.15f
+        Column {
+          Text(
+            listOfNotNull(title, "Token", subtitle).joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+            color = coui.labelSecondary
+          )
+          Spacer(Modifier.height(6.dp))
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+              Text(
+                total?.let { if (precise) java.text.NumberFormat.getIntegerInstance().format(it) else formatTokensShort(it) } ?: "—",
+                style = (if (precise) MaterialTheme.typography.headlineMedium
+                  else if (wide) MaterialTheme.typography.displayLarge
+                  else MaterialTheme.typography.displayMedium).copy(
+                  fontWeight = FontWeight.SemiBold,
+                  fontFeatureSettings = "tnum"
+                ),
+                color = coui.labelPrimary
+              )
+              Spacer(Modifier.height(4.dp))
+              Text(
+                "估算费用  " + (period?.costUsd?.let { cost.format(it) } ?: "—"),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                color = coui.primaryText
+              )
+            }
+            if (wide && trailing != null) trailing()
+            if (trailing == null && !precise && this@BoxWithConstraints.maxWidth >= 268.dp &&
+                androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.15f) {
+              Box(
+                modifier = Modifier
+                  .size(52.dp)
+                  .couiSoftCapsuleShadow(
+                    color = coui.primary.copy(alpha = if (coui.isDark) 0.42f else 0.30f),
+                    blurRadius = 14.dp,
+                    offsetY = 6.dp
+                  )
+                  .clip(CircleShape)
+                  .background(emblemBrush, CircleShape)
+                  .border(1.dp, Color.White.copy(alpha = 0.38f), CircleShape),
+                contentAlignment = Alignment.Center
+              ) {
+                Icon(
+                  painterResource(Symbols.Poll),
+                  null,
+                  Modifier.size(24.dp),
+                  tint = coui.onPrimary
+                )
+              }
+            }
+          }
+          if (!wide && trailing != null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { trailing() }
+        }
+      }
+    }
+    return
+  }
   androidx.compose.material3.Surface(
     onClick = { precise = !precise }, enabled = total != null,
     modifier = modifier.fillMaxWidth(), shape = GroupShapes.largeCorner,
@@ -150,14 +255,17 @@ fun CompactMetricCard(
   period: PeriodDto?,
   modifier: Modifier = Modifier
 ) {
+  val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
   val colors = MaterialTheme.colorScheme
   val cost = rememberCostFormatter()
+  val tileShape = if (coui != null) com.igng.tokenmonitor.android.ui.theme.coui.CouiShapes.InnerTile else GroupShapes.cardCorner
+  val tileBg = coui?.container4 ?: colors.surfaceContainerHighest
   Column(
     modifier
       .fillMaxWidth()
-      .clip(GroupShapes.cardCorner)
-      .background(colors.surfaceContainerHighest)
-      .border(0.5.dp, colors.outlineVariant, GroupShapes.cardCorner)
+      .clip(tileShape)
+      .background(tileBg)
+      .then(if (coui == null) Modifier.border(0.5.dp, colors.outlineVariant, tileShape) else Modifier)
       .padding(Space.m)
   ) {
     Text(
@@ -165,20 +273,20 @@ fun CompactMetricCard(
       style = MaterialTheme.typography.labelSmall,
       fontWeight = FontWeight.SemiBold,
       letterSpacing = 0.5.sp,
-      color = colors.onSurfaceVariant
+      color = coui?.labelSecondary ?: colors.onSurfaceVariant
     )
     Spacer(Modifier.height(Space.xs))
     Text(
       period?.totalTokens?.let { formatTokensShort(it) } ?: "—",
-      style = MaterialTheme.typography.titleLargeEmphasized,
-      color = colors.onSurface,
+      style = MaterialTheme.typography.titleLargeEmphasized.copy(fontFeatureSettings = "tnum"),
+      color = coui?.labelPrimary ?: colors.onSurface,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis
     )
     Text(
       cost.format(period?.costUsd ?: 0.0, compact = true),
       style = MaterialTheme.typography.bodySmall,
-      color = colors.onSurfaceVariant,
+      color = coui?.labelSecondary ?: colors.onSurfaceVariant,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis
     )
@@ -187,23 +295,25 @@ fun CompactMetricCard(
 
 @Composable
 fun RealtimeStatusChip(status: RealtimeStatus, modifier: Modifier = Modifier) {
+  val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
   val colors = MaterialTheme.colorScheme
   // The *_ON_SUBTLE foregrounds exist because the base hues fall below 4.5:1 on
   // their own tint — warning measures 2.83:1 in light mode.  Caption-sized text
   // cannot ride that pairing.
   val (label, tint, fg) = when (status) {
     RealtimeStatus.Live ->
-      Triple("实时连接", colors.successContainer, colors.onSuccessContainer)
+      Triple("实时连接", coui?.successContainer ?: colors.successContainer, coui?.onSuccessContainer ?: colors.onSuccessContainer)
     RealtimeStatus.Reconnecting ->
-      Triple("重连中", colors.warningContainer, colors.onWarningContainer)
+      Triple("重连中", coui?.warningContainer ?: colors.warningContainer, coui?.onWarningContainer ?: colors.onWarningContainer)
     RealtimeStatus.Disconnected ->
-      Triple("已断开", colors.errorContainer, colors.onErrorContainer)
+      Triple("已断开", coui?.errorContainer ?: colors.errorContainer, coui?.onErrorContainer ?: colors.onErrorContainer)
   }
+  val chipShape = if (coui != null) CircleShape else GroupShapes.controlCorner
   Row(
     modifier
-      .clip(GroupShapes.controlCorner)
+      .clip(chipShape)
       .background(tint)
-      .padding(horizontal = Space.s, vertical = Space.xs),
+      .padding(horizontal = if (coui != null) 10.dp else Space.s, vertical = if (coui != null) 5.dp else Space.xs),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(Space.xs)
   ) {

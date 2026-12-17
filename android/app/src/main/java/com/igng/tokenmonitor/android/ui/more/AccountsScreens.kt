@@ -4,6 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import com.igng.tokenmonitor.android.ui.theme.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -60,6 +61,12 @@ import com.igng.tokenmonitor.android.ui.haptics.HapticEvent
 import com.igng.tokenmonitor.android.ui.haptics.rememberAppHaptics
 import com.igng.tokenmonitor.android.ui.theme.GroupShapes
 import com.igng.tokenmonitor.android.ui.theme.Space
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiPageScaffold
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiPageSubtitle
+import com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors
+import com.igng.tokenmonitor.android.ui.theme.coui.couiScroll
+import com.igng.tokenmonitor.android.ui.theme.coui.rememberCouiContentPadding
+import com.igng.tokenmonitor.android.ui.theme.coui.rememberCouiListOverscroll
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -155,16 +162,181 @@ fun AccountsScreen(
   val editing = state.accounts.firstOrNull { it.id == editingId }
   var creating by rememberSaveable { mutableStateOf(false) }
 
-  Column(Modifier.fillMaxSize()) {
-    DetailBar(
+  val coui = LocalCouiColors.current
+  val subtitle = if (owner) "Hub 托管凭据与额度刷新" else "连接 Hub 后管理托管凭据"
+  val accounts = state.accounts
+  val addButtonRow: @Composable (Modifier) -> Unit = { mod ->
+    Row(
+      mod.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(Space.s)
+    ) {
+      ActionButton(
+        label = "添加账号",
+        onClick = {
+          haptics.perform(HapticEvent.Tap)
+          creating = true
+        },
+        leadingIcon = Symbols.Add
+      )
+    }
+  }
+  val renderAccountsBody: @Composable (PaddingValues?) -> Unit = { innerPadding ->
+    val isCouiBleed = innerPadding != null
+    Column(Modifier.fillMaxSize()) {
+      if (!isCouiBleed) {
+        if (owner) {
+          addButtonRow(
+            Modifier.padding(start = Space.l, end = Space.l, top = Space.m, bottom = Space.s)
+          )
+        }
+        state.accountsError?.let { message ->
+          AppCard(modifier = Modifier.padding(horizontal = Space.l, vertical = Space.xs)) {
+            Text(message, style = MaterialTheme.typography.bodyMedium, color = colors.error)
+          }
+        }
+      }
+      when {
+        state.accountsLoading && accounts.isEmpty() -> {
+          if (innerPadding != null) {
+            Column(Modifier.fillMaxSize().couiScroll(rememberScrollState()).padding(innerPadding)) {
+              CouiPageSubtitle(subtitle)
+              if (owner) addButtonRow(Modifier.padding(horizontal = Space.l, vertical = Space.xs))
+              state.accountsError?.let { message ->
+                AppCard(modifier = Modifier.padding(horizontal = Space.l, vertical = Space.xs)) {
+                  Text(message, style = MaterialTheme.typography.bodyMedium, color = colors.error)
+                }
+              }
+              Row(
+                Modifier.padding(Space.l),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.s)
+              ) {
+                Busy(size = 18.dp, strokeWidth = 2.dp)
+                Text("正在读取账号…", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+              }
+            }
+          } else {
+            Row(
+              Modifier.padding(Space.l),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(Space.s)
+            ) {
+              Busy(size = 18.dp, strokeWidth = 2.dp)
+              Text("正在读取账号…", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            }
+          }
+        }
+        accounts.isEmpty() -> {
+          if (innerPadding != null) {
+            Column(Modifier.fillMaxSize().couiScroll(rememberScrollState()).padding(innerPadding)) {
+              CouiPageSubtitle(subtitle)
+              if (owner) addButtonRow(Modifier.padding(horizontal = Space.l, vertical = Space.xs))
+              state.accountsError?.let { message ->
+                AppCard(modifier = Modifier.padding(horizontal = Space.l, vertical = Space.xs)) {
+                  Text(message, style = MaterialTheme.typography.bodyMedium, color = colors.error)
+                }
+              }
+              EmptyState(
+                title = "还没有配额账号",
+                text = if (owner) {
+                  "添加一个账号后，Hub 会按它自己的节奏抓取额度，这个页面和「服务状态」都会显示结果。"
+                } else {
+                  "请先连接 Hub 并登录。"
+                },
+                icon = Symbols.Wallet
+              )
+            }
+          } else {
+            EmptyState(
+              title = "还没有配额账号",
+              text = if (owner) {
+                "添加一个账号后，Hub 会按它自己的节奏抓取额度，这个页面和「服务状态」都会显示结果。"
+              } else {
+                "请先连接 Hub 并登录。"
+              },
+              icon = Symbols.Wallet
+            )
+          }
+        }
+        else -> {
+          val listPadding = if (innerPadding != null) {
+            rememberCouiContentPadding(innerPadding, start = Space.l, end = Space.l, top = 2.dp, bottom = Space.xxxl)
+          } else {
+            PaddingValues(
+              start = Space.l,
+              end = Space.l,
+              top = Space.xs,
+              bottom = Space.xxxl
+            )
+          }
+          LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            overscrollEffect = rememberCouiListOverscroll(),
+            contentPadding = listPadding,
+            verticalArrangement = Arrangement.spacedBy(Space.m)
+          ) {
+            if (isCouiBleed) {
+              item(key = "accounts-subtitle") {
+                CouiPageSubtitle(subtitle, horizontalPadding = 8.dp)
+              }
+              if (owner) {
+                item(key = "accounts-add") {
+                  addButtonRow(Modifier)
+                }
+              }
+              state.accountsError?.let { message ->
+                item(key = "accounts-error") {
+                  AppCard {
+                    Text(message, style = MaterialTheme.typography.bodyMedium, color = colors.error)
+                  }
+                }
+              }
+            }
+            itemsIndexed(accounts, key = { _, account -> account.id }) { _, account ->
+              AccountCard(
+                account = account,
+                isOwner = owner,
+                onRefresh = {
+                  haptics.perform(HapticEvent.Refresh)
+                  viewModel.refreshAccountQuota(account.id)
+                },
+                onToggleEnabled = { enabled ->
+                  haptics.perform(HapticEvent.Selection)
+                  viewModel.saveAccount(
+                    accountId = account.id,
+                    provider = account.provider,
+                    name = account.name,
+                    label = account.label,
+                    enabled = enabled,
+                    credential = null
+                  )
+                },
+                onEdit = {
+                  haptics.perform(HapticEvent.Tap)
+                  editingId = account.id
+                },
+                onDelete = {
+                  haptics.perform(HapticEvent.Error)
+                  viewModel.deleteAccount(account.id)
+                }
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (coui != null) {
+    CouiPageScaffold(
       title = "配额账号",
-      subtitle = if (owner) "Hub 托管凭据与额度刷新" else "连接 Hub 后管理托管凭据",
+      scrollState = listState,
       onBack = {
         haptics.perform(HapticEvent.Tap)
         onBack()
       },
       onHome = onHome,
-      scrolled = scrolled,
       actions = {
         IconAction(
           icon = Symbols.ArrowSync,
@@ -175,104 +347,33 @@ fun AccountsScreen(
           },
           tint = colors.onSurface
         )
-      }
+      },
+      content = renderAccountsBody
     )
-    if (owner) {
-      Row(
-        Modifier
-          .fillMaxWidth()
-          .padding(
-            start = Space.l,
-            end = Space.l,
-            top = Space.m,
-            bottom = Space.s
-          ),
-        horizontalArrangement = Arrangement.spacedBy(Space.s)
-      ) {
-        ActionButton(
-          label = "添加账号",
-          onClick = {
-            haptics.perform(HapticEvent.Tap)
-            creating = true
-          },
-          leadingIcon = Symbols.Add
-        )
-      }
-    }
-    state.accountsError?.let { message ->
-      AppCard(
-        modifier = Modifier.padding(
-          horizontal = Space.l,
-          vertical = Space.xs
-        )
-      ) {
-        Text(
-          message,
-          style = MaterialTheme.typography.bodyMedium,
-          color = colors.error
-        )
-      }
-    }
-    val accounts = state.accounts
-    when {
-      state.accountsLoading && accounts.isEmpty() -> Row(
-        Modifier.padding(Space.l),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.s)
-      ) {
-        Busy(size = 18.dp, strokeWidth = 2.dp)
-        Text("正在读取账号…", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-      }
-      accounts.isEmpty() -> EmptyState(
-        title = "还没有配额账号",
-        text = if (owner) {
-          "添加一个账号后，Hub 会按它自己的节奏抓取额度，这个页面和「服务状态」都会显示结果。"
-        } else {
-          "请先连接 Hub 并登录。"
+  } else {
+    Column(Modifier.fillMaxSize()) {
+      DetailBar(
+        title = "配额账号",
+        subtitle = subtitle,
+        onBack = {
+          haptics.perform(HapticEvent.Tap)
+          onBack()
         },
-        icon = Symbols.Wallet
-      )
-      else -> LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-          start = Space.l,
-          end = Space.l,
-          top = Space.xs,
-          bottom = Space.xxxl
-        ),
-        verticalArrangement = Arrangement.spacedBy(Space.m)
-      ) {
-        itemsIndexed(accounts, key = { _, account -> account.id }) { _, account ->
-          AccountCard(
-            account = account,
-            isOwner = owner,
-            onRefresh = {
+        onHome = onHome,
+        scrolled = scrolled,
+        actions = {
+          IconAction(
+            icon = Symbols.ArrowSync,
+            contentDescription = "刷新账号列表",
+            onClick = {
               haptics.perform(HapticEvent.Refresh)
-              viewModel.refreshAccountQuota(account.id)
+              viewModel.refreshAccounts()
             },
-            onToggleEnabled = { enabled ->
-              haptics.perform(HapticEvent.Selection)
-              viewModel.saveAccount(
-                accountId = account.id,
-                provider = account.provider,
-                name = account.name,
-                label = account.label,
-                enabled = enabled,
-                credential = null
-              )
-            },
-            onEdit = {
-              haptics.perform(HapticEvent.Tap)
-              editingId = account.id
-            },
-            onDelete = {
-              haptics.perform(HapticEvent.Error)
-              viewModel.deleteAccount(account.id)
-            }
+            tint = colors.onSurface
           )
         }
-      }
+      )
+      renderAccountsBody(null)
     }
   }
 
@@ -675,39 +776,31 @@ fun SubscriptionsScreen(
   var creating by rememberSaveable { mutableStateOf(false) }
   val monthly = remember(state.subscriptions) { monthlyEquivalent(state.subscriptions) }
 
-  Column(Modifier.fillMaxSize()) {
-    DetailBar(
-      title = "订阅",
-      subtitle = "手工记账的计划价与月度折算",
-      onBack = {
-        haptics.perform(HapticEvent.Tap)
-        onBack()
-      },
-      onHome = onHome,
-      scrolled = scrolled,
-      actions = {
-        IconAction(
-          icon = Symbols.ArrowSync,
-          contentDescription = "刷新订阅台账",
-          onClick = {
-            haptics.perform(HapticEvent.Refresh)
-            viewModel.refreshSubscriptions()
-          },
-          tint = colors.onSurface
-        )
-      }
-    )
-    LazyColumn(
-      state = listState,
-      modifier = Modifier.fillMaxSize(),
-      contentPadding = PaddingValues(
+  val coui = LocalCouiColors.current
+  val subtitle = "手工记账的计划价与月度折算"
+  val renderSubsList: @Composable (PaddingValues?) -> Unit = { innerPadding ->
+    val listPadding = if (innerPadding != null) {
+      rememberCouiContentPadding(innerPadding, start = Space.l, end = Space.l, top = 2.dp, bottom = Space.xxxl)
+    } else {
+      PaddingValues(
         start = Space.l,
         end = Space.l,
         top = Space.m,
         bottom = Space.xxxl
-      ),
+      )
+    }
+    LazyColumn(
+      state = listState,
+      modifier = Modifier.fillMaxSize(),
+      overscrollEffect = rememberCouiListOverscroll(),
+      contentPadding = listPadding,
       verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
+      if (innerPadding != null) {
+        item(key = "sub-subtitle") {
+          CouiPageSubtitle(subtitle, horizontalPadding = 8.dp)
+        }
+      }
       item(key = "sub-summary") {
         AppCard(modifier = Modifier.padding(bottom = Space.m)) {
           Text(
@@ -797,6 +890,55 @@ fun SubscriptionsScreen(
           )
         }
       }
+    }
+  }
+
+  if (coui != null) {
+    CouiPageScaffold(
+      title = "订阅",
+      scrollState = listState,
+      onBack = {
+        haptics.perform(HapticEvent.Tap)
+        onBack()
+      },
+      onHome = onHome,
+      actions = {
+        IconAction(
+          icon = Symbols.ArrowSync,
+          contentDescription = "刷新订阅台账",
+          onClick = {
+            haptics.perform(HapticEvent.Refresh)
+            viewModel.refreshSubscriptions()
+          },
+          tint = colors.onSurface
+        )
+      },
+      content = renderSubsList
+    )
+  } else {
+    Column(Modifier.fillMaxSize()) {
+      DetailBar(
+        title = "订阅",
+        subtitle = subtitle,
+        onBack = {
+          haptics.perform(HapticEvent.Tap)
+          onBack()
+        },
+        onHome = onHome,
+        scrolled = scrolled,
+        actions = {
+          IconAction(
+            icon = Symbols.ArrowSync,
+            contentDescription = "刷新订阅台账",
+            onClick = {
+              haptics.perform(HapticEvent.Refresh)
+              viewModel.refreshSubscriptions()
+            },
+            tint = colors.onSurface
+          )
+        }
+      )
+      renderSubsList(null)
     }
   }
 

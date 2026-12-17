@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,6 +45,10 @@ import com.igng.tokenmonitor.android.ui.components.rememberScrolledFlag
 import com.igng.tokenmonitor.android.ui.haptics.HapticEvent
 import com.igng.tokenmonitor.android.ui.haptics.rememberAppHaptics
 import com.igng.tokenmonitor.android.ui.theme.Space
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiPageScaffold
+import com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors
+import com.igng.tokenmonitor.android.ui.theme.coui.rememberCouiContentPadding
+import com.igng.tokenmonitor.android.ui.theme.coui.rememberCouiListOverscroll
 import com.igng.tokenmonitor.android.widget.WidgetKind
 import com.igng.tokenmonitor.android.widget.WidgetRegistry
 
@@ -107,25 +112,23 @@ fun WidgetsScreen(
   val scrolled = rememberScrolledFlag(listState)
   var message by remember { mutableStateOf<String?>(null) }
 
-  Column(Modifier.fillMaxSize()) {
-    DetailBar(
-      title = "小组件",
-      onBack = {
-        haptics.perform(HapticEvent.Tap)
-        onBack()
-      },
-      onHome = onHome,
-      scrolled = scrolled
-    )
-    LazyColumn(
-      state = listState,
-      modifier = Modifier.fillMaxSize(),
-      contentPadding = androidx.compose.foundation.layout.PaddingValues(
+  val coui = LocalCouiColors.current
+  val renderWidgetsList: @Composable (PaddingValues?) -> Unit = { innerPadding ->
+    val listPadding = if (innerPadding != null) {
+      rememberCouiContentPadding(innerPadding, start = Space.l, end = Space.l, top = Space.s, bottom = Space.xxxl)
+    } else {
+      PaddingValues(
         start = Space.l,
         end = Space.l,
         top = Space.s,
         bottom = Space.xxxl
-      ),
+      )
+    }
+    LazyColumn(
+      state = listState,
+      modifier = Modifier.fillMaxSize(),
+      overscrollEffect = rememberCouiListOverscroll(),
+      contentPadding = listPadding,
       verticalArrangement = Arrangement.spacedBy(Space.m)
     ) {
       item {
@@ -196,7 +199,8 @@ fun WidgetsScreen(
         Spacer(Modifier.height(Space.s))
         SettingsGroup(
           title = "刷新与隐私",
-          subtitle = "对所有计然小组件生效"
+          subtitle = "对所有计然小组件生效",
+          insetParent = true
         ) {
           AppCard {
             Text(
@@ -247,6 +251,32 @@ fun WidgetsScreen(
           }
         }
       }
+    }
+  }
+
+  if (coui != null) {
+    CouiPageScaffold(
+      title = "小组件",
+      scrollState = listState,
+      onBack = {
+        haptics.perform(HapticEvent.Tap)
+        onBack()
+      },
+      onHome = onHome,
+      content = renderWidgetsList
+    )
+  } else {
+    Column(Modifier.fillMaxSize()) {
+      DetailBar(
+        title = "小组件",
+        onBack = {
+          haptics.perform(HapticEvent.Tap)
+          onBack()
+        },
+        onHome = onHome,
+        scrolled = scrolled
+      )
+      renderWidgetsList(null)
     }
   }
 }

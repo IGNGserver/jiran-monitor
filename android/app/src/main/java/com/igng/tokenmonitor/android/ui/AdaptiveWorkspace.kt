@@ -60,25 +60,35 @@ internal fun AdaptiveNavigation(route: String?, select: (Destination) -> Unit, c
     else -> NavigationSuiteType.WideNavigationRailCollapsed
   }
   val feedback = rememberAppHaptics()
+  val isCoui = com.igng.tokenmonitor.android.ui.theme.coui.LocalIsCouiStyle.current
   CompositionLocalProvider(LocalPolicy provides policy) {
-    NavigationSuiteScaffold(
-      navigationSuiteType = nav,
-      navigationItems = {
-        Destinations.all.forEach { item ->
-          NavigationSuiteItem(
-            selected = topDestination(route) == item.route, navigationSuiteType = nav,
-            onClick = {
-              if (item.route != route) {
-                feedback.perform(HapticEvent.Selection)
-                select(item)
-              }
-            },
-            icon = { Icon(painterResource(item.icon), null) }, label = { Text(item.label) }
-          )
+    if (isCoui && (nav == NavigationSuiteType.ShortNavigationBarCompact || nav == NavigationSuiteType.None)) {
+      com.igng.tokenmonitor.android.ui.theme.coui.CouiFloatingNavigationScaffold(
+        currentRoute = route,
+        showBottomBar = nav == NavigationSuiteType.ShortNavigationBarCompact,
+        onSelect = select,
+        content = content
+      )
+    } else {
+      NavigationSuiteScaffold(
+        navigationSuiteType = nav,
+        navigationItems = {
+          Destinations.all.forEach { item ->
+            NavigationSuiteItem(
+              selected = topDestination(route) == item.route, navigationSuiteType = nav,
+              onClick = {
+                if (item.route != route) {
+                  feedback.perform(HapticEvent.Selection)
+                  select(item)
+                }
+              },
+              icon = { Icon(painterResource(item.icon), null) }, label = { Text(item.label) }
+            )
+          }
         }
+      ) {
+        Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) { content() }
       }
-    ) {
-      Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) { content() }
     }
   }
 }
@@ -162,7 +172,11 @@ private fun SessionLinks(state: HubUiState, nav: NavHostController) {
   val entry = nav.currentBackStackEntry
   val model = entry?.arguments?.getString("id")?.takeIf { entry.destination.route?.startsWith("model/") == true }
   val rows = state.normalizedSessionRows().filter { model == null || model in it.session.models }
-  LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)) {
+  LazyColumn(
+    Modifier.fillMaxSize(),
+    overscrollEffect = com.igng.tokenmonitor.android.ui.theme.coui.rememberCouiListOverscroll(),
+    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+  ) {
     item { PageHeading("会话", subtitle = "已加载 ${rows.size} 条") }
     if (rows.isEmpty()) item {
       Text("当前范围暂无可显示的会话", style = MaterialTheme.typography.bodyMedium,
@@ -197,8 +211,12 @@ private fun ContextPanel(kind: String, state: HubUiState, nav: NavHostController
   val days = history?.daily.orEmpty().takeRange(TrendRange.Days7)
   val model = kind == "model" || kind == "models"
   val entries = if (model) period?.models.orEmpty() else period?.clients.orEmpty()
-  LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+  LazyColumn(
+    Modifier.fillMaxSize(),
+    overscrollEffect = com.igng.tokenmonitor.android.ui.theme.coui.rememberCouiListOverscroll(),
+    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp)
+  ) {
     when (kind) {
       "status", "quota" -> {
         item { PageHeading("账号详情") }
