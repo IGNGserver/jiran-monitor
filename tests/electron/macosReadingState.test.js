@@ -45,6 +45,29 @@ function workspace(t, kind) {
   return { render, prefs, state, back, reveals: () => reveals };
 }
 
+test('changing a split picker reveals the heading without resetting a quiet refresh or a tall list', t => {
+  const { prefs } = workspace(t, 'tool');
+  const main = { clientHeight: 600, scrollTop: 500, getBoundingClientRect: () => ({ top: 100 }) };
+  const list = {
+    firstElementChild: { offsetHeight: 300 }, closest: () => main,
+    getBoundingClientRect: () => ({ top: -220 })
+  };
+  const root = { querySelector: selector => selector === '.usage-header-bar' ? { offsetHeight: 54 } : list };
+  const select = (key, quiet = false) => {
+    prefs.selectedToolId = key;
+    return presentation.readingSnapshot(root, prefs, { mainScrollTop: 500, quiet });
+  };
+  assert.equal(select('a').mainScrollTop, 116);
+  assert.equal(select('a'), undefined);
+  assert.equal(select('b', true), undefined);
+  list.firstElementChild.offsetHeight = 560;
+  assert.equal(select('c'), undefined);
+  list.firstElementChild.offsetHeight = 300;
+  assert.equal(select('a').mainScrollTop, 116);
+  assert.deepEqual(presentation.views.overview({}, options => options), { groupActivity: true });
+  assert.deepEqual(presentation.views.limits({}, options => options), { filterFirst: true });
+});
+
 for (const kind of ['model', 'session']) {
   test('split ' + kind + ' return stays within the selected calendar window', async t => {
     const { render, state, reveals } = workspace(t, kind);

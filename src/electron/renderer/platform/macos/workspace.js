@@ -32,7 +32,7 @@ export function installMacWorkspace(onSettingsChange) {
       toolbar.moveBefore(title, null);
       toolbar.moveBefore(scope, null);
       pane.moveBefore(main, null);
-      if (active?.id === 'menuToggle') {
+      if (active?.id === 'menuToggle' && !document.body.hasAttribute('data-sidebar-collapsed')) {
         // The shared drawer's media query may run after this one. Release
         // its compact-only lock before handing focus to the visible rail.
         document.getElementById('navigationPane').inert = false;
@@ -46,13 +46,20 @@ export function installMacWorkspace(onSettingsChange) {
       pane.parentNode.moveBefore(main, pane);
       pane.remove();
       if (active && document.getElementById('navigationPane').contains(active)) {
-        document.getElementById('menuToggle').focus({ preventScroll: true });
+        const toggle = document.getElementById('menuToggle');
+        toggle.inert = false;
+        toggle.focus({ preventScroll: true });
       }
     }
     syncSingleDeviceScope();
   }
   arrange();
   wide.addEventListener('change', arrange);
+  // Electron can deliver resize before the media query's change event.
+  // Move the header before any native slot is measured in the new viewport.
+  window.addEventListener('resize', () => {
+    if (wide.matches !== pane.isConnected) arrange(true);
+  });
 
   if (device) {
     const deviceObserver = new MutationObserver(syncSingleDeviceScope);

@@ -77,6 +77,16 @@ int main(int argc, const char *argv[]) {
         ((void (*)(id, SEL, double))objc_msgSend)(surface, fadeSel, 0.16);
 
         if (NSClassFromString(@"NSGlassEffectView") != nil) {
+            NSImage *sidebar = [NSImage imageWithSystemSymbolName:@"sidebar.left" accessibilityDescription:nil];
+            NSButton *toggle = [NSButton buttonWithImage:sidebar target:nil action:NULL];
+            if (@available(macOS 26.0, *)) {
+                toggle.bezelStyle = NSBezelStyleGlass;
+                toggle.borderShape = NSControlBorderShapeCircle;
+            }
+            NSRect slot = NSMakeRect(98, 11, 32, 32);
+            ((void (*)(id, SEL, NSRect))objc_msgSend)(toggle, alignedFrameSel, slot);
+            assert(NSEqualRects([toggle alignmentRectForFrame:toggle.frame], slot));
+            assert(toggle.symbolConfiguration);
             NSView *comparison = [[NSClassFromString(@"JiranCompareBar") alloc] initWithFrame:NSMakeRect(0, 0, 620, 56)];
             BOOL (*configure)(id, SEL, id) = (void *)objc_msgSend;
             SEL update = NSSelectorFromString(@"configure:");
@@ -117,7 +127,7 @@ int main(int argc, const char *argv[]) {
                 glass.style = NSGlassEffectViewStyleClear;
                 ((void (*)(id, SEL, id))objc_msgSend)(comparison, NSSelectorFromString(@"jiranConfigureGlass:"), glass);
                 assert(glass.style == NSGlassEffectViewStyleRegular);
-                assert(glass.layer.shadowOpacity > 0);
+                assert(glass.layer.shadowOpacity == 0);
             }
 
             SEL fit = NSSelectorFromString(@"jiranFitSlot:");
@@ -131,6 +141,34 @@ int main(int argc, const char *argv[]) {
                 assert(NSContainsRect(slot, tabs.frame));
                 assert(NSWidth(tabs.frame) >= tabs.intrinsicContentSize.width);
                 assert(!((BOOL (*)(id, SEL, NSRect))objc_msgSend)(tabs, fit, NSMakeRect(0, 0, 20, 16)));
+            }
+
+            if (@available(macOS 27.0, *)) {
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 270000
+                tabs.role = NSSegmentedControlRoleTabs;
+#endif
+                SEL fitGlass = NSSelectorFromString(@"jiranFitGlassSlot:");
+                tabs.borderShape = NSControlBorderShapeCapsule;
+                NSArray *periods = @[@"今日", @"昨天", @"本周", @"本月", @"累计"];
+                tabs.segmentCount = periods.count;
+                tabs.controlSize = NSControlSizeExtraLarge;
+                for (NSInteger i = 0; i < tabs.segmentCount; i++) [tabs setLabel:periods[i] forSegment:i];
+                NSRect toolbar = NSMakeRect(0, 0, 262, 38);
+                assert(((BOOL (*)(id, SEL, NSRect))objc_msgSend)(tabs, fitGlass, toolbar));
+                assert(tabs.controlSize == NSControlSizeExtraLarge && NSContainsRect(toolbar, tabs.frame));
+                assert(!((BOOL (*)(id, SEL, NSRect))objc_msgSend)(tabs, fitGlass, NSMakeRect(0, 0, 60, 38)));
+                tabs.segmentCount = 2;
+                tabs.controlSize = NSControlSizeLarge;
+                [tabs setLabel:@"全部" forSegment:0];
+                [tabs setLabel:@"近一年" forSegment:1];
+                NSRect slot = NSMakeRect(0, 0, 116, 28);
+                assert(((BOOL (*)(id, SEL, NSRect))objc_msgSend)(tabs, fitGlass, slot));
+                assert(tabs.controlSize == NSControlSizeLarge);
+                NSGlassEffectView *glass = [[NSGlassEffectView alloc] initWithFrame:tabs.frame];
+                glass.contentView = tabs;
+                [glass layoutSubtreeIfNeeded];
+                assert(NSEqualRects([tabs convertRect:tabs.bounds toView:glass], glass.bounds));
+                assert(NSMidY(glass.frame) == NSMidY(slot));
             }
 
             Class backdropClass = NSClassFromString(@"JiranSidebarBackdrop");

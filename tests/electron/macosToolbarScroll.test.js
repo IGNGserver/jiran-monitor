@@ -44,7 +44,7 @@ test('compact reading adjustments follow the figures on every workspace render',
     createElement: tag => ({ tag, toggleAttribute: strip.toggleAttribute }), addEventListener() {}
   };
   vm.runInNewContext(source.replaceAll('export function', 'function') + '\ninstallMacWorkspace()', {
-    document, queueMicrotask, matchMedia: () => ({ matches: false, addEventListener() {} }),
+    document, window: { addEventListener() {} }, queueMicrotask, matchMedia: () => ({ matches: false, addEventListener() {} }),
     MutationObserver: class { constructor(fn) { handlers.style = fn; } observe() {} }
   });
   handlers['workspace-rendered']();
@@ -73,7 +73,7 @@ test('split Settings cancels pending scroll restoration and clears the divider b
     getElementById: id => id === 'content' ? content : null
   };
   vm.runInNewContext(workspace.replaceAll('export function', 'function') + '\ninstallMacWorkspace(retire)', {
-    document, retire: () => { retired++; }, matchMedia: () => ({ matches: false, addEventListener() {} }),
+    document, window: { addEventListener() {} }, retire: () => { retired++; }, matchMedia: () => ({ matches: false, addEventListener() {} }),
     MutationObserver: class { observe() {} }
   });
   events.scroll();
@@ -116,22 +116,27 @@ test('split navigation hands off focus at the breakpoint and reveals links clipp
   const navigationPane = { ...stub, contains: node => node === status || node === current };
   const document = {
     activeElement: menuToggle,
-    body: { dataset: {} },
+    body: { dataset: {}, hasAttribute: () => false },
     documentElement: {}, addEventListener() {}, querySelector: () => main,
     getElementById: id => ({ menuToggle, navigationPane, primaryNav, content: stub })[id],
     createElement: () => ({ ...stub, parentNode: stub })
   };
-  let resized;
+  let resized, beforeMediaChange;
   const sidebar = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/themes/macos-liquid-glass/sidebar.js'), 'utf8');
-  vm.runInNewContext((workspace + '\n' + sidebar.replace(/^import .*$/m, '')).replaceAll('export function', 'function')
+  vm.runInNewContext((workspace + '\n' + sidebar.replace(/^import .*$/gm, '')).replaceAll('export function', 'function')
     + '\ninstallMacWorkspace(); observeLiquidGlassSidebar({}, () => {})', {
-    document, matchMedia: () => wide, window: { matchMedia: () => stub, addEventListener() {} },
+    document, matchMedia: () => wide, window: {
+      matchMedia: () => stub, addEventListener(type, fn) { if (type === 'resize') beforeMediaChange ??= fn; }
+    },
     installGlassToolbar: () => () => {},
     MutationObserver: class { observe() {} },
     ResizeObserver: class { constructor(fn) { resized = fn; } observe() {} }
   });
   assert.equal(document.activeElement, menuToggle, 'initial layout does not take focus');
   status.focus();
+  wide.matches = false;
+  beforeMediaChange();
+  assert.equal(document.activeElement, menuToggle, 'resize transfers focus before the media query callback');
   resize(false);
   assert.equal(document.activeElement, menuToggle);
   navigationPane.inert = true;
@@ -292,6 +297,19 @@ test('split settings keep the latest rapid selection and cancel its timeout on c
   assert.equal(sent.length, 2);
 });
 
+test('AppKit fits overflowing segment labels with or without a native sidebar', async () => {
+  for (const sidebar of [true, false]) {
+    const toolbar = mountToolbar(sidebar);
+    const group = {
+      ...toolbar.nodes['fluent-switch[name="modelCompare"]'], value: 'year', scrollWidth: 200,
+      querySelectorAll: () => ['all', 'year'].map(value => ({ value, closest: () => ({ textContent: value }) }))
+    };
+    toolbar.nodes['fluent-radio-group[name="activeDaysWindow"]'] = group;
+    assert.equal((await toolbar.flush()).includes('activity'), true);
+    assert.equal(Boolean(group.inert), true);
+  }
+});
+
 test('stationary Trends menus skip scroll reports until the layout stops pinning the row', async () => {
   const trends = { offsetHeight: 131, position: 'sticky', isConnected: true };
   const toolbar = mountToolbar(true, { trends });
@@ -354,7 +372,7 @@ test('compact split title clips scrolling controls and forwards the navigation a
   action('navigation');
   assert.equal(clicks, 1);
   focused = false;
-  assert.deepEqual(await mountToolbar(true, { menu }).flush(), ['compare', 'comparebar']);
+  assert.deepEqual(await mountToolbar(true, { menu }).flush(), ['compare', 'comparebar', 'navigation']);
 });
 
 test('split drawer releases native ownership before an immediate Escape or duplicate menu action', async () => {

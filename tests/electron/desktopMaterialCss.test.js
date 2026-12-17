@@ -116,7 +116,7 @@ test('macOS Liquid Glass (macOS 26/27) owns its shell, controls, and native slot
     'comparebar', 'periods', 'usage', 'activity', 'heatmap', 'columns', 'sync',
     'calendar', 'refresh', 'navigation', 'filter', 'device', 'provider', 'usagesort', 'modelsort',
     'trenddevice', 'trendrange', 'trendmetric', 'trendstack', 'language', 'theme',
-    'currency', 'surface', 'motion', 'channel', 'retention', 'probes', 'baseline', 'monitor', 'compare', 'login', 'hidden', 'tray', 'insecure'
+    'currency', 'surface', 'motion', 'channel', 'compare', 'login', 'hidden', 'tray', 'insecure'
   ]) {
     assert.match(liquid, new RegExp(`data-native-glass-${slot}`));
   }
@@ -228,7 +228,7 @@ test('Liquid Glass keeps the sidebar independent of native controls', () => {
   assert.match(style, /\.mac-workspace:not\(:has\(\.usage-header-bar\)\)::after,[^{]+\.topbar::after\s*\{[^}]*background: none;[^}]*border-top: var\(--mac-hairline\)/);
   assert.match(style, /\.mac-workspace \.usage-header-bar\s*\{[^}]*background: var\(--bg\);/);
   assert.match(style, /\.mac-toolbar > \.scope-commandbar\s*\{[^}]*flex: 1 0 100%/);
-  assert.match(renderer('themes/macos-liquid-glass/sidebar.js'), /if \(!compact\.matches && !opaque\.matches\)/);
+  assert.match(renderer('themes/macos-liquid-glass/sidebar.js'), /if \(!collapsed && !compact\.matches && !opaque\.matches\)/);
   assert.doesNotMatch(liquid, /macos27-style|macos27Style/);
   assert.doesNotMatch(renderer('themes/macos-liquid-glass/toolbar.js'), /!body\.hasAttribute\('data-native-glass-sidebar'\)/);
   assert.match(style, /\.desktop-setting-switch-row > fluent-switch\s*\{[^}]*width: 54px;[^}]*height: 24px;/);

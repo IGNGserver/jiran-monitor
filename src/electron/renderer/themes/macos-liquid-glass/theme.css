@@ -497,6 +497,35 @@ body[data-design="macos"][data-window-surface="liquid-glass"] {
       box-shadow: none;
     }
   }
+  /* AppKit reuses a segmented control only while its measured slot fits.
+     A weight change on Latin labels (Token / 费用) can round to a new
+     width mid-slide. Keep the measuring labels independent of selection. */
+  & :is(.seg .choice-option, .period-tabs .choice-option,
+    .mode-toggle-group .mode-toggle, .page-tabs fluent-tab) {
+    font-weight: 500;
+  }
+  /* Keep the compact renderer fallback flat during native handoff. A
+     keyboard focus outline remains independent of the selected segment. */
+  & fluent-radio-group:is(.seg, .mode-toggle-group):not(.period-tabs) {
+    background: var(--mac-inset-fill);
+    border-color: transparent;
+    box-shadow: none;
+    @media (prefers-contrast: more), (forced-colors: active) {
+      & :is(.choice-option, .mode-toggle) { font-weight: 600; }
+    }
+    & :is(.choice-option, .mode-toggle).selected {
+      background: color-mix(in srgb, var(--mac-tone-ink) 14%, var(--bg-elevated));
+      &::before { content: none; box-shadow: none; }
+      @media (prefers-contrast: more) {
+        color: var(--bg-elevated);
+        background: var(--text);
+      }
+      @media (forced-colors: active) {
+        color: HighlightText;
+        background: Highlight;
+      }
+    }
+  }
   /* Reading panels share one opaque plane. Keep the pinned Trends
      surround separate so it can still cover scrolling content. */
   --mac-inset-fill: color-mix(in srgb, var(--mac-tone-ink) 4%, var(--bg-elevated));
@@ -658,20 +687,140 @@ body[data-design="macos"][data-window-surface="liquid-glass"] {
       }
     }
   }
-  & .overview-activity .panel { min-height: 0; }
-  /* Keep the same information and tab order when the rail collapses.
-     Base the chart on its own panel, not on the entire reading column. */
-  & .overview-activity { min-width: 0; container-type: inline-size; }
-  & .overview-activity .chart-svg:not(.chart-svg-heat) {
+  /* Independent stacks keep a tall quota list from inflating the space
+     between the chart and the rankings. Both share the main scrollport. */
+  & .overview-primary, & .overview-health {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-row: auto;
+    min-width: 0;
+    gap: var(--mac-gap);
+    align-content: start;
+    align-items: start;
+  }
+  & .overview-primary { container: overview-primary / inline-size; }
+  @container mac-content (width >= 900px) {
+    & .overview-health[data-mac-pin-list] { position: sticky; top: 10px; }
+  }
+  & .overview-workspace .panel { height: auto; min-height: 0; }
+  & fluent-button:is(.home-interactive-row, .home-limit-card) {
+    /* Keep row geometry fixed under the pointer and release immediately. */
+    transform: none;
+    transition: none;
+    &:active { background: var(--accent-soft); transition: none; }
+  }
+  & .overview-workspace .panel-head { flex-wrap: wrap; gap: 4px 10px; margin-bottom: 10px; }
+  & .overview-workspace .panel-head-action { margin-inline-start: auto; }
+  & .overview-activity .panel-head { justify-content: flex-start; }
+  & .overview-activity .panel-meta { margin-inline-start: 0; }
+  & .overview-activity .chart-svg {
     width: 100%;
     min-width: 0;
     height: auto;
     max-height: 260px;
   }
-  & .home-sparkline-controls { margin-inline-start: auto; }
+  /* A 720-unit plot must retain legible ticks in a narrow window.
+     Reserve the extra label width inside the plot's own container. */
+  @container (width < 490px) {
+    & .overview-activity .chart-svg {
+      padding: 0 14px 6px 32px;
+      overflow: visible;
+      & .axis-label { font-size: 20px; }
+    }
+  }
+  @container (width < 380px) {
+    & .overview-activity .chart-svg {
+      padding: 0 18px 8px 40px;
+      & .axis-label { font-size: 26px; }
+    }
+  }
+  & .overview-breakdowns {
+    grid-area: auto / 1;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 258px), 1fr));
+    align-items: start;
+  }
+  & .overview-breakdowns .row-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  /* Show uneven rankings as full-width lists instead of reserving empty
+     cells below the shorter list. Keep their original keyboard order. */
+  & .overview-breakdowns.is-stacked { grid-template-columns: minmax(0, 1fr); }
+  @container overview-primary (width >= 500px) {
+    & .overview-breakdowns.is-stacked .home-interactive-row {
+      padding-block: 6px;
+      &::part(content) {
+        display: grid;
+        grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 10ch;
+        gap: 12px;
+        align-items: center;
+      }
+      & .row { display: contents; }
+      & .share-meter { grid-area: 1 / 2; }
+      & .row-metrics { grid-area: 1 / 3; }
+    }
+  }
+  & .overview-history {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px var(--mac-gap);
+  }
+  & .overview-days, & .overview-calendar > .toolbar-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin: 0;
+  }
+  & .overview-history .home-sparkline-head, & .overview-history .home-sparkline-pills {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    margin: 0;
+    gap: 10px;
+  }
+  & .overview-history .home-pill {
+    display: flex;
+    justify-content: space-between;
+    padding: 0;
+    gap: 8px;
+  }
+
+  & .overview-calendar { min-width: 0; }
+  & .overview-calendar .toolbar-row { justify-content: center; gap: 8px 12px; }
+  & .overview-calendar .panel-meta { margin: 0; }
+  & .overview-history .home-pill-val { font-size: 13px; font-variant-numeric: tabular-nums; }
+  & .overview-days .home-pill-val { font-size: 16px; }
+  & .overview-calendar .chart-wrap { margin-top: 4px; }
+  & .overview-calendar .chart-svg-heat { min-width: 0 !important; }
+  @container overview-primary (width >= 572px) {
+    & .panel:has(> .overview-history) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+      grid-template-rows: auto 1fr;
+      gap: 12px var(--mac-gap);
+      & > .panel-head { margin: 0; }
+    }
+    & .overview-history { display: contents; }
+    & .overview-history .home-sparkline-head { align-self: start; }
+    & .overview-calendar {
+      grid-area: 1 / 2 / span 2;
+      border-inline-start: var(--mac-hairline) solid var(--mac-separator);
+      padding-inline-start: var(--mac-gap);
+    }
+  }
+  @container overview-primary (width < 572px) {
+    & .overview-calendar { border-block-start: var(--mac-hairline) solid var(--mac-separator); padding-top: 12px; }
+  }
+  & .view-toolbar:has([data-limit-provider]) {
+    margin: 0;
+    justify-content: flex-start;
+    gap: 8px 16px;
+    & [data-limits-refresh-all] { margin-inline-start: auto; }
+  }
   @container mac-content (width < 900px) {
     & .overview-workspace { grid-template-columns: minmax(0, 1fr); }
-    & :is(.overview-health, .overview-breakdowns) {
+    & .overview-health {
       grid-area: auto / 1;
       grid-template-columns: repeat(auto-fit, minmax(min(100%, 276px), 1fr));
     }
@@ -727,7 +876,7 @@ body[data-design="macos"][data-window-surface="liquid-glass"] {
   @media (width > 860px) {
     & .main:has(.model-compare-bar) { scroll-padding-bottom: 100px; }
   }
-  & .model-compare-bar-items { min-width: 0; }
+  & .model-compare-bar-items { min-width: 0; scrollbar-width: auto; }
 
   /* Let frozen cells inherit the row's animated, opaque color. An independent
      gradient used to jump to the final tint before the rest of the row. */
@@ -754,6 +903,80 @@ body[data-design="macos"][data-window-surface="liquid-glass"] {
     }
   }
   & .desktop-setting-switch-row { padding-inline: 0; }
+  /* The header owns Back even when a record extends below the viewport. */
+  & .usage-header-bar:has(.model-detail-back) {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 8px;
+    & .page-tabs { min-width: 0; }
+    & .filter-trigger-btn { margin-inline-start: auto; flex-shrink: 0; }
+    & .model-detail-back {
+      margin: 0;
+      flex: none;
+      width: 32px;
+      min-width: 32px;
+      height: 32px;
+      padding: 0;
+      border-radius: 50%;
+      & span { display: none; }
+    }
+  }
+  & .model-detail-header h2, & .session-detail-heading h2 { margin-top: 6px; }
+  & :is(.model-detail-view, .session-detail-view) { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+  & #usage-detail-title {
+    width: fit-content;
+    max-width: 100%;
+    &:focus-visible { outline: 2px solid var(--mac-focus); outline-offset: 2px; border-radius: 4px; }
+  }
+  & .session-detail-heading .muted { font-size: 12px; user-select: text; }
+  @container mac-content (width >= 740px) {
+    & .session-detail-view:has(> .panel:not(.model-evidence-panel) + .panel:not(.model-evidence-panel)) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: start;
+      & > :not(.panel), & > .model-evidence-panel { grid-column: 1 / -1; }
+    }
+  }
+  @container metrics (350px <= width < 420px) {
+    & :is(.model-detail-view, .session-detail-view) .usage-metric-strip:not([data-long-figure]) > .usage-metric-card {
+      grid-column: span 6;
+    }
+  }
+  & .model-evidence-panel {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    & > .panel-head { margin: 0; }
+    & > .model-evidence-actions { margin: 0 0 0 auto; }
+    & > [aria-live] { flex: 1 0 100%; min-width: 0; }
+    & > [aria-live]:empty { display: none; }
+  }
+  @media (width <= 860px) {
+    & .usage-header-bar:has(.model-detail-back) {
+      position: sticky;
+      top: var(--mac-compact-title);
+      container: detail-tabs / inline-size scroll-state;
+      @container detail-tabs scroll-state(stuck: top) {
+        &::after {
+          content: "";
+          position: absolute;
+          inset: 100% 0 auto;
+          border-bottom: var(--mac-hairline) solid var(--mac-scroll-divider);
+          pointer-events: none;
+        }
+      }
+      /* Cover the title hairline only when the two pinned rows meet. */
+      z-index: 24;
+      padding-block: 6px;
+      background: var(--bg);
+    }
+    & .main:has(.usage-header-bar .model-detail-back) {
+      scroll-padding-top: calc(var(--mac-compact-title) + var(--mac-tabs-height, 48px) + 8px);
+    }
+  }
+  &:is([data-native-glass-modelback], [data-mac-pending-controls~="modelback"]) [data-close-model],
+  &:is([data-native-glass-sessionback], [data-mac-pending-controls~="sessionback"]) [data-close-session],
   &[data-native-glass-navigation] #menuToggle,
   &[data-mac-pending-controls~="navigation"] #menuToggle,
   &[data-mac-pending-controls~="filter"] .usage-header-bar .filter-trigger-btn,
@@ -858,7 +1081,7 @@ body[data-design="macos"][data-window-surface="liquid-glass"] {
        clear its previous fill before the next row is painted. */
     html:not([data-motion="reduce"]) & :is(summary.mac-tool-heading, .settings-section-link:not([aria-current]), .sidebar .nav-btn:not(.active),
         .trends-breakdown-table tbody tr, .model-workspace-table tbody tr, .model-compare-table tbody tr,
-        .model-suggestions button, .home-limit-card, .model-source-row, .usage-table-row):hover {
+        .model-suggestions button, .home-interactive-row, .home-limit-card, .model-source-row, .usage-table-row):hover {
       transition: background-color 110ms ease-out;
     }
     html:not([data-motion="reduce"]) & :is(.panel-head-action, .table-sort) {
@@ -984,8 +1207,32 @@ body[data-design="macos"][data-window-surface="liquid-glass"] {
   }
   @media (width > 860px) {
     --sidebar-width: clamp(196px, 15.5vw, 224px);
+    /* The window buttons stay in points when the user zooms out. */
+    --mac-sidebar-action-x: max(98px, 98px / var(--mac-applied-zoom, 1));
+    --mac-sidebar-action-size: max(32px, 28px / var(--mac-applied-zoom, 1));
     &[data-macos-gen="26"] { --sidebar-width: calc(clamp(196px, 15.5vw, 224px) + 16px); }
 
+    /* One leading control stays beside the window buttons in both states.
+       Only the reading area reflows. AppKit owns the bezel and tracking. */
+    & .mac-toolbar #menuToggle {
+      position: fixed;
+      z-index: 3;
+      left: var(--mac-sidebar-action-x);
+      top: calc(11px + var(--safe-top));
+      display: inline-flex;
+      width: var(--mac-sidebar-action-size);
+      height: var(--mac-sidebar-action-size);
+      min-height: 32px;
+      border-radius: 50%;
+      -webkit-app-region: no-drag;
+    }
+    &[data-sidebar-collapsed] {
+      & .app { grid-template-columns: minmax(0, 1fr); }
+      & .app .sidebar { display: none; }
+      & .mac-toolbar .topbar-left {
+        padding-inline-start: max(0px, var(--mac-sidebar-action-x) + var(--mac-sidebar-action-size) + 16px - var(--mac-gutter));
+      }
+    }
     & .mac-workspace > .mac-toolbar { row-gap: 10px; }
     & .mac-toolbar .page-commands { order: 2; }
     & .mac-toolbar > .scope-commandbar {
@@ -1001,6 +1248,10 @@ body[data-design="macos"][data-window-surface="liquid-glass"] {
       padding-top: 0;
       scroll-padding-top: calc(var(--mac-tabs-height, 54px) + var(--mac-tools-height, 0px) + 10px);
     }
+    & .mac-workspace .main:has([data-limit-provider]) {
+      padding-top: 0;
+      scroll-padding-top: calc(var(--mac-tools-height, 0px) + 10px);
+    }
     & .mac-workspace .usage-header-bar {
       padding-top: 4px;
       background: var(--bg);
@@ -1009,13 +1260,36 @@ body[data-design="macos"][data-window-surface="liquid-glass"] {
       box-shadow: 0 var(--mac-hairline) 0 var(--mac-scroll-divider);
     }
     @media (height >= 640px) {
+      & .mac-workspace:has([data-limit-provider])::after { content: none; }
+      & .mac-workspace .view-toolbar:has([data-limit-provider]) {
+        position: sticky;
+        top: 0;
+        z-index: 8;
+        background: var(--bg);
+        padding-block: 6px 10px;
+      }
+      & .mac-workspace[data-scrolled] .view-toolbar:has([data-limit-provider]) {
+        box-shadow: 0 var(--mac-hairline) 0 var(--mac-scroll-divider);
+      }
       @container mac-content (width >= 720px) {
+        /* A short picker stays beside the detail. A long one scrolls
+           normally so every item remains reachable without a nested list. */
+        & :is(.tools-layout, .devices-layout) {
+          grid-template-columns: clamp(272px, 34cqi, 390px) minmax(0, 1fr);
+          & > [data-mac-pin-list] {
+            position: sticky;
+            top: calc(var(--mac-tabs-height, 0px) + 10px);
+            align-self: start;
+          }
+        }
+        & .mac-workspace .view-toolbar:has([data-usage-list-sort]),
         & .mac-workspace .model-toolbar {
           position: sticky;
-          top: var(--mac-tabs-height, 54px);
+          top: var(--mac-tabs-height, 0px);
           /* Cover the tabs' separator when both sticky rows meet. */
           z-index: 9;
           container: model-tools / inline-size scroll-state;
+          &.view-toolbar { padding-top: 8px; }
           padding-bottom: 8px;
           margin-bottom: 10px;
           background: var(--bg);
@@ -1060,7 +1334,7 @@ body[data-design="macos"][data-window-surface="liquid-glass"] {
       top: 0;
       z-index: 24;
       height: var(--mac-compact-title);
-      padding: var(--safe-top) 0 0 78px;
+      padding: var(--safe-top) 0 0 max(78px, 94px / var(--mac-applied-zoom, 1) - var(--mac-gutter));
       align-items: center;
       background: var(--bg);
       &::after {
@@ -1156,32 +1430,4 @@ body[data-design="macos"][data-window-surface="liquid-glass"] {
     background: Highlight;
     color: HighlightText;
   }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  html:not([data-motion="reduce"]) body[data-window-surface="liquid-glass"] {
-    & details.usage-table-row::details-content {
-      interpolate-size: allow-keywords;
-      overflow: clip;
-      height: 0;
-      opacity: 0;
-      transition: height 180ms ease-out, opacity 140ms ease-out, content-visibility 180ms allow-discrete;
-    }
-    & details.usage-table-row[open]::details-content {
-      height: auto;
-      opacity: 1;
-    }
-    & details.usage-table-row[data-restored-open]::details-content { transition: none; }
-  }
-}
-
-body[data-window-surface="liquid-glass"] {
-  & .trace-status { border-radius: 10px; font-weight: 500; }
-  & .trace-source { justify-content: space-between; }
-  & .trace-record { padding: 5px 8px; }
-  & .trace-record summary { cursor: default; }
-  & .trace-detail { padding-inline: 8px; }
-  & .trace-settings { gap: 12px; }
-  & .trace-controls .page-commands { justify-content: flex-start; }
-  & .trace-controls .model-evidence-fields { grid-template-columns: repeat(auto-fit, minmax(min(196px, 100%), 1fr)); }
 }
