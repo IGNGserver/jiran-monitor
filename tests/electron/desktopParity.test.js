@@ -48,6 +48,25 @@ test('Classic keeps two share denominators and separate model prices without cha
   assert.match(html(classic), /设备模型.*unknown/s);
 });
 
+test('Device totals and tools keep unreported costs distinct from explicitly free usage', () => {
+  const { period, mica, html } = sample();
+  delete period.costUsd;
+  period.clientCosts = { codex: 0 };
+  const result = html(classic);
+  assert.match(result, /summary-chip[^]*费用<\/span><strong>—<\/strong>/);
+  assert.match(renderDevices(), /费用<\/span><strong>\$0\.0000<\/strong>/);
+  assert.match(result, /Antigravity[^]*?700<\/div>\s*<div class="row-cost">—<\/div>/);
+  assert.match(result, /Codex[^]*?300<\/div>\s*<div class="row-cost">\$0\.0000<\/div>/);
+  const rows = mica().rows;
+  assert.equal(rows[1].value, '—');
+  assert.match(rows.find(row => row.title === 'Antigravity').note, /70% · —/);
+  assert.match(rows.find(row => row.title === 'Codex').note, /30% · \$0\.0000/);
+  assert.match(html(glass), /费用<\/span><strong>\$0\.0000<\/strong>/);
+  period.costUsd = 0;
+  assert.equal(mica().rows[1].value, '$0.0000');
+  assert.match(html(classic), /费用<\/span><strong>\$0\.0000<\/strong>/);
+});
+
 test('Classic and Mica retain long tails, leading models and stable device/period/tool identities', () => {
   const { device, period, state, mica, html } = sample();
   const models = Object.fromEntries(Array.from({ length: 10 }, (_, i) => ['m' + i, 10 + i]));

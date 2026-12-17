@@ -1928,7 +1928,8 @@ function renderHero() {
   // fits the compact form.
   els.totalTokens.textContent = period.unresolved ? '—' : formatCompact(tokens);
   els.totalTokens.title = period.unresolved ? '' : formatNumber(tokens);
-  els.totalCost.textContent = period.unresolved ? '—' : formatCost(period.costUsd || 0, state.prefs.currency);
+  const missingCost = state.presentation?.reportedCosts && period.costUsd == null;
+  els.totalCost.textContent = period.unresolved || missingCost ? '—' : formatCost(period.costUsd || 0, state.prefs.currency);
   els.deviceCount.textContent = formatNumber(stats?.devices?.length || 0);
 }
 

@@ -35,16 +35,20 @@ const renderHistoryScopeNotice = (...args) => viewHelper('renderHistoryScopeNoti
 
 export function renderTools() {
   const period = activePeriod();
-  const tools = toolRows(period).map((row) => ({ ...row, client: row.key }));
+  const costs = appState().presentation?.reportedCosts;
+  const rows = toolRows(period);
+  const tools = (costs ? costs(rows, period.clientCosts) : rows).map((row) => ({ ...row, client: row.key }));
   if (!tools.length) return emptyHtml('empty.usage');
   const selectedId = appState().prefs.selectedToolId || tools[0].key;
   const selected = tools.find((row) => row.key === selectedId) || tools[0];
-  const models = modelsForTool(period, selected);
+  const readings = modelsForTool(period, selected);
+  const models = costs ? costs(readings, period.clientModelCosts?.[selected.key]) : readings;
   const toolList = tools.map((row) => {
     const active = row.key === selected.key;
     const credits = formatCredits(row.credits);
+    const cost = row.cost === null && costs ? '—' : formatCost(row.cost, appState().prefs.currency);
     const ariaParts = [row.name];
-    ariaParts.push(`${formatNumber(row.value)} tokens`, formatCost(row.cost, appState().prefs.currency));
+    ariaParts.push(`${formatNumber(row.value)} tokens`, cost);
     if (credits) ariaParts.push(`${credits} ${tr('stats.credits')}`);
     return `
       <button type="button" class="tool-select-row${active ? ' selected' : ''}" aria-pressed="${active}" aria-label="${escapeHtml(ariaParts.join(', '))}" data-select-tool="${escapeHtml(row.key)}">
@@ -57,7 +61,7 @@ export function renderTools() {
         </div>
         <div class="row-side">
           <div class="row-value">${row.value > 0 ? escapeHtml(formatNumber(row.value)) : escapeHtml(`${credits} ${tr('stats.credits')}`)}</div>
-          <div class="row-cost">${row.value > 0 ? escapeHtml(formatCost(row.cost, appState().prefs.currency)) : ''}</div>
+          <div class="row-cost">${row.value > 0 ? escapeHtml(cost) : ''}</div>
         </div>
       </button>`;
   }).join('');
@@ -89,7 +93,8 @@ export function renderUsageMetricStrip(period) {
   const cacheRate = !componentsAvailable || metrics.cacheHitPercent == null ? '—' : `${Math.round(metrics.cacheHitPercent)}%`;
   return `<div class="usage-metric-strip">
     ${usageMetricCard(tr('stats.tokens'), formatNumber(metrics.totalTokens), `${tr('usage.toolCount', { count: counts.tools })} · ${tr('usage.modelCount', { count: counts.models })}`)}
-    ${usageMetricCard(tr('stats.cost'), formatCost(period.costUsd || 0, appState().prefs.currency))}
+    ${usageMetricCard(tr('stats.cost'), appState().presentation?.reportedCosts && period.costUsd == null
+      ? '—' : formatCost(period.costUsd || 0, appState().prefs.currency))}
     ${usageMetricCard(tr('usage.output'), componentsAvailable ? formatNumber(metrics.outputTokens) : '—', componentsAvailable ? `${formatNumber(metrics.inputTokens)} ${tr('usage.input').toLowerCase()}` : tr('data.unavailable'))}
     ${usageMetricCard(tr('usage.cacheRate'), cacheRate, componentsAvailable ? `${formatNumber(metrics.cacheReadTokens)} ${tr('usage.cacheRead').toLowerCase()}` : tr('data.unavailable'))}
   </div>`;

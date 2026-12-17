@@ -12,6 +12,7 @@ import { antigravityReadings, homeDeviceRows, overviewAlert } from '../../../../
 import { optionsFor } from '../../../../shared-ui/views/analysis.js';
 import { historySource, rangeScopeNotice } from '../../../../shared-ui/views/trends.js';
 import { groupAntigravityWindows, groupLimitCards, limitStatusRank, formatLimitHint, formatLimitNextRetry, localizeWindowLabel } from '../../../../shared-ui/views/limits.js';
+import { reportedCosts } from '../modelCosts.js';
 import { usage, devices, quantity, money } from './records.js';
 import { buildTrace } from '../../../../shared-ui/core/modelTrace.js';
 import { traceStatus } from '../../../../shared-ui/views/trace.js';
@@ -211,7 +212,7 @@ function overview(state, page, stats, period, bind) {
     { title: scope + ' · ' + tr('stats.tokens'), value: formatCompact(tokens), tip: formatNumber(tokens),
       note: [tokens && period.cacheReadTokens && tr('stats.cacheReadShare', { percent: Math.round(period.cacheReadTokens / tokens * 1000) / 10 }),
         period.archivedTokens && tr('stats.archived', { value: formatCompact(period.archivedTokens) })].filter(Boolean).join(' · ') },
-    { title: scope + ' · ' + tr('stats.cost'), value: money(period.costUsd || 0) },
+    { title: scope + ' · ' + tr('stats.cost'), value: money(period.costUsd) },
     { title: tr('stats.devices'), value: stats.devices?.length || 0 },
     { title: tr('stats.live'), value: page.live }
   ];
@@ -243,15 +244,15 @@ function overview(state, page, stats, period, bind) {
           !meters.length && summary.reset && tr('limits.reset') + ' ' + formatReset(summary.reset, locale)].filter(Boolean).join(' · ');
         return { ...quota(card, locale), note, meters, percent: meters.length ? null : card.lowestRemaining };
       }) },
-    { title: tr('home.tools'), key: jump('tool'), rows: toolRows(period).slice(0, 5).map(row => ({
+    { title: tr('home.tools'), key: jump('tool'), rows: reportedCosts(toolRows(period).slice(0, 5), period.clientCosts).map(row => ({
       ...quantity(row), key: bind('openListRow', [{ selectTool: row.key }])
     })) },
     { title: tr('home.devices') + (state.customPeriod ? ' · ' + tr('period.today') : ''), key: jump('devices'),
-      rows: homeDeviceRows(stats).map(row => ({
+      rows: homeDeviceRows(stats, { preserveMissingCosts: true }).map(row => ({
         ...quantity(row), note: [row.platformDisplay, row.stale && tr('devices.stale'), money(row.cost)].filter(Boolean).join(' · '),
         key: bind('openListRow', [{ selectDevice: row.key }])
       })) },
-    { title: tr('home.models'), key: jump('model'), rows: modelRows(period).slice(0, 5).map(row => ({
+    { title: tr('home.models'), key: jump('model'), rows: reportedCosts(modelRows(period).slice(0, 5), period.modelCosts).map(row => ({
       ...quantity({ ...row, sub: traceStatus(state.trace?.models.get(row.key), true) }),
       key: bind('selectRecord', ['models', row.key])
     })) },

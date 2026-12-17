@@ -10,7 +10,7 @@ import {
   analysisFilters, modelAnalyticsRows, modelClientRows, modelDeviceRows, modelHistoryComparison, relatedSessions
 } from '../../../../shared-ui/core/analysis.js';
 import { formatCost, formatCredits, formatNumber, formatRelative, formatSharePercent } from '../../../../shared-ui/core/format.js';
-import { reportedModelCosts } from '../modelCosts.js';
+import { reportedCosts } from '../modelCosts.js';
 import { historySource } from '../../../../shared-ui/views/trends.js';
 
 export const money = amount => amount == null ? '—' : formatCost(amount, appState().prefs.currency);
@@ -99,13 +99,13 @@ export function usage(state, page, stats, period, bind) {
   page.cards.push(card);
   if (tab !== 'tools') controls(state, page, tab, bind);
   if (tab === 'tools') {
-    const tools = toolRows(period);
+    const tools = reportedCosts(toolRows(period), period.clientCosts);
     const selected = tools.find(row => row.key === prefs.selectedToolId);
     card.rows = tools.map(row => ({
       ...quantity(row), selected: selected === row, key: bind('selectListRow', [{ selectTool: row.key }])
     }));
     if (selected) {
-      const models = reportedModelCosts(modelsForTool(period, selected), period.clientModelCosts?.[selected.key]);
+      const models = reportedCosts(modelsForTool(period, selected), period.clientModelCosts?.[selected.key]);
       page.backKey = bind('selectListRow', [{ selectTool: '' }]);
       page.detail = { title: selected.name, rows: [
         ...(selected.metrics ? breakdown(selected.metrics) : []),
@@ -191,7 +191,7 @@ export function devices(state, page, stats, bind) {
   ];
   page.cards.push({ title: page.title, rows: rows.map(row => ({
     ...quantity(row), note: [row.platformDisplay, tr(row.stale ? 'devices.stale' : 'devices.live'),
-      formatRelative(row.updatedAt, state.locale), money(row.cost)].filter(Boolean).join(' · '),
+      formatRelative(row.updatedAt, state.locale), money(row.periods[period]?.costUsd)].filter(Boolean).join(' · '),
     selected: row === selected, key: bind('selectListRow', [{ selectDevice: row.key }]),
     more: tr('actions.more'),
     menu: state.authorization?.authenticated ? ['rename', 'delete'].map(name => ({
@@ -206,8 +206,8 @@ export function devices(state, page, stats, bind) {
   page.backKey = bind('selectListRow', [{ selectDevice: '' }]);
   const health = status.map(entry => ({ title: clientLabel(entry.client), value: tr('devices.status.' + entry.state) }));
   if (wsl) health.push({ title: tr('devices.wslStatus'), value: tr('devices.wsl.' + wsl.state) });
-  const tools = data.tools.map(tool => {
-    const models = reportedModelCosts(tool.models, source.clientModelCosts?.[tool.key]);
+  const tools = reportedCosts(data.tools, source.clientCosts).map(tool => {
+    const models = reportedCosts(tool.models, source.clientModelCosts?.[tool.key]);
     const row = quantity(tool);
     const count = models.length ? tr('usage.modelCount', { count: models.length }) : tr('tools.modelsUnavailable');
     return {
@@ -215,7 +215,7 @@ export function devices(state, page, stats, bind) {
       meters: models.map(model => quantity({ ...model, sub: formatSharePercent(model.percent) })),
       ...(models.length > 1 ? {
         disclosure: JSON.stringify([selected.key, period, tool.key]),
-        moreModels: tr('actions.more') + ' · ' + tr('usage.modelCount', { count: models.length - 1 })
+        moreModels: tr('analysis.other') + ' · ' + tr('usage.modelCount', { count: models.length - 1 })
       } : {})
     };
   });

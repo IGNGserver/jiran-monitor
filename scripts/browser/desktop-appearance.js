@@ -330,7 +330,7 @@ async function exerciseDesktopDetails(browser, desktop, errors) {
         result.push(host.frame.cards[0].points[0].value, host.frame.cards[0].rows.length);
         host.nav('overview');
         host.run(host.frame.cards[3].rows.find(r => r.title === 'Laptop').key);
-        result.push(host.frame.detail.title);
+        result.push(host.frame.detail.title, host.frame.detail.rows[1].value);
         host.nav('overview');
         host.run(host.frame.cards[2].rows.find(r => r.title === 'Codex').key);
         result.push(host.frame.detail.title);
@@ -343,7 +343,7 @@ async function exerciseDesktopDetails(browser, desktop, errors) {
         result.push(host.frame.fields[0].selected, host.frame.cards[0].rows.length);
         return result;
       });
-      assert.deepEqual(visits, [3600000, 0, 'Laptop', 'Codex', 'gpt-6.3-astra', 'gemini', 2]);
+      assert.deepEqual(visits, [3600000, 0, 'Laptop', '—', 'Codex', 'gpt-6.3-astra', 'gemini', 2]);
     } else {
       await page.goto(desktop + '?platform=win32&windowSurface=regular#/devices');
       await page.click('[data-select-device="a"]');
@@ -377,12 +377,16 @@ async function exerciseDesktopDetails(browser, desktop, errors) {
       await page.waitForSelector('.device-status-details[open] summary:focus');
       assert.match(await page.locator('.device-status-details summary').innerText(), /3/);
       await page.click('[data-select-device="b"]');
+      assert.equal(await page.locator('.devices-layout .summary-chip strong').last().innerText(), '—');
       assert.equal(await page.locator('.device-status-details').evaluate(el => el.open), false);
       await page.setViewportSize({ width: 520, height: 680 });
       await page.click('[data-list-back]');
       await page.waitForSelector('[data-select-device="b"]:focus');
       await page.setViewportSize({ width: 1280, height: 900 });
       await page.click('#nav-usage');
+      await page.click('#usage-tab-tools');
+      await page.click('[data-select-tool="codex"]');
+      assert.equal(await page.locator('.tools-layout .share-row .row-cost').innerText(), '—');
       for (const kind of ['session', 'model']) {
         await page.click('#usage-tab-' + kind + 's');
         if (kind === 'session') await page.click('.usage-table-row summary');

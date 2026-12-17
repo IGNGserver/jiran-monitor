@@ -79,7 +79,9 @@ function defaultDeviceModels(models) {
   return shareBarHtml(models.slice(0, 12), { clientIcons: false });
 }
 
-export function renderDevices({ renderToolList = defaultToolList, showDeviceModels = true, renderDeviceModels = defaultDeviceModels } = {}) {
+export function renderDevices({
+  renderToolList = defaultToolList, showDeviceModels = true, renderDeviceModels = defaultDeviceModels, reportedCosts
+} = {}) {
   const periodKey = appState().customPeriod ? 'today' : (appState().prefs.period || 'today');
   const stats = viewStats();
   const rows = deviceRows(stats, periodKey);
@@ -87,6 +89,10 @@ export function renderDevices({ renderToolList = defaultToolList, showDeviceMode
   const selectedId = appState().prefs.selectedDeviceId || rows[0].key;
   const selected = rows.find((row) => row.key === selectedId) || rows[0];
   const breakdown = deviceBreakdownRows(selected.raw || selected, periodKey, { includeModels: showDeviceModels });
+  const source = selected.periods[periodKey];
+  const tools = reportedCosts ? reportedCosts(breakdown.tools, source?.clientCosts) : breakdown.tools;
+  const deviceCost = (row, value) => reportedCosts && row.periods[periodKey]?.costUsd == null
+    ? '—' : formatCost(value, appState().prefs.currency);
   const activeDevices = rows.filter((row) => !row.stale).length;
   const fleetSummary = `<div class="usage-metric-strip device-summary-strip">
     ${usageMetricCard(tr('devices.summary'), rows.length)}
@@ -125,7 +131,7 @@ export function renderDevices({ renderToolList = defaultToolList, showDeviceMode
                 <span class="row-name">${escapeHtml(row.name)}</span>
                 <span class="device-row-description"><span>${escapeHtml(platform)}</span><span class="badge ${row.stale ? 'stale' : 'ok'}">${escapeHtml(row.stale ? tr('devices.stale') : tr('devices.live'))}</span></span>
               </button>
-              <div class="device-row-actions">${appState().presentation?.compactLayout ? `<span class="device-row-usage">${escapeHtml(formatCompact(row.value))} · ${escapeHtml(formatCost(row.cost, appState().prefs.currency))}</span>` : ''}<span class="device-row-last-seen" aria-label="${escapeHtml(`${tr('devices.updated')} ${lastSeen}`)}" title="${escapeHtml(`${tr('devices.updated')} ${lastSeen}`)}">${escapeHtml(lastSeen)}</span>${actions}</div>
+              <div class="device-row-actions">${appState().presentation?.compactLayout ? `<span class="device-row-usage">${escapeHtml(formatCompact(row.value))} · ${escapeHtml(deviceCost(row, row.cost))}</span>` : ''}<span class="device-row-last-seen" aria-label="${escapeHtml(`${tr('devices.updated')} ${lastSeen}`)}" title="${escapeHtml(`${tr('devices.updated')} ${lastSeen}`)}">${escapeHtml(lastSeen)}</span>${actions}</div>
             </article>`;
           }).join('')}
         </div>
@@ -141,14 +147,14 @@ export function renderDevices({ renderToolList = defaultToolList, showDeviceMode
         ${selected.stale ? `<div class="notice warn device-stale-notice" role="status">${escapeHtml(`${tr('devices.stale')} · ${tr('devices.lastSeen')} ${formatRelative(selected.updatedAt, appState().locale)}`)}</div>` : ''}
         <div class="summary-grid" style="margin:12px 0 16px">
           <div class="summary-chip"><span class="summary-label">${tr('stats.tokens')}</span><strong>${formatNumber(breakdown.totalTokens)}</strong></div>
-          <div class="summary-chip"><span class="summary-label">${tr('stats.cost')}</span><strong>${formatCost(breakdown.totalCost, appState().prefs.currency)}</strong></div>
+          <div class="summary-chip"><span class="summary-label">${tr('stats.cost')}</span><strong>${deviceCost(selected, breakdown.totalCost)}</strong></div>
         </div>
         <div class="usage-detail-label">${escapeHtml(tr('usage.breakdown'))}</div>
         ${renderTokenMix(periodTokenMetrics(selected.raw?.periods?.[periodKey] || {}))}
         ${renderDeviceStatusBlocks(selected)}
         <div class="device-detail-breakdowns">
-          <section class="device-detail-section"><h3>${tr('devices.tools')}</h3>${renderToolList(breakdown.tools, selected.key, periodKey, selected.raw?.periods?.[periodKey]?.clientModelCosts)}</section>
-          ${showDeviceModels ? `<section class="device-detail-section"><h3>${tr('devices.models')}</h3>${renderDeviceModels(breakdown.models, selected.raw?.periods?.[periodKey]?.modelCosts)}</section>` : ''}
+          <section class="device-detail-section"><h3>${tr('devices.tools')}</h3>${renderToolList(tools, selected.key, periodKey, source?.clientModelCosts)}</section>
+          ${showDeviceModels ? `<section class="device-detail-section"><h3>${tr('devices.models')}</h3>${renderDeviceModels(breakdown.models, source?.modelCosts)}</section>` : ''}
         </div>
       </section>
     </div>
