@@ -75,7 +75,11 @@ function defaultToolList(tools) {
   ).join('')}</div>`;
 }
 
-export function renderDevices({ renderToolList = defaultToolList, showDeviceModels = true } = {}) {
+function defaultDeviceModels(models) {
+  return shareBarHtml(models.slice(0, 12), { clientIcons: false });
+}
+
+export function renderDevices({ renderToolList = defaultToolList, showDeviceModels = true, renderDeviceModels = defaultDeviceModels } = {}) {
   const periodKey = appState().customPeriod ? 'today' : (appState().prefs.period || 'today');
   const stats = viewStats();
   const rows = deviceRows(stats, periodKey);
@@ -144,7 +148,7 @@ export function renderDevices({ renderToolList = defaultToolList, showDeviceMode
         ${renderDeviceStatusBlocks(selected)}
         <div class="device-detail-breakdowns">
           <section class="device-detail-section"><h3>${tr('devices.tools')}</h3>${renderToolList(breakdown.tools, selected.key, periodKey, selected.raw?.periods?.[periodKey]?.clientModelCosts)}</section>
-          ${showDeviceModels ? `<section class="device-detail-section"><h3>${tr('devices.models')}</h3>${shareBarHtml(breakdown.models.slice(0, 12), { clientIcons: false })}</section>` : ''}
+          ${showDeviceModels ? `<section class="device-detail-section"><h3>${tr('devices.models')}</h3>${renderDeviceModels(breakdown.models, selected.raw?.periods?.[periodKey]?.modelCosts)}</section>` : ''}
         </div>
       </section>
     </div>
