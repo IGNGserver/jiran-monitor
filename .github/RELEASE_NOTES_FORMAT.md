@@ -1,10 +1,12 @@
 # 发布正文格式
 
 `.github/RELEASE_TEMPLATE.md` 是每次 GitHub Release 正文的**结构**模板；`.github/release-notes/<version>.md`
-是每一次发布**本次更新**的唯一来源。`.github/workflows/release.yml` 的 release job 调用
-`scripts/generate-release-notes.js --version <tag 版本>` 渲染：脚本按版本读取
-`.github/release-notes/<version>.md`，注入模板的 `{{release_notes}}` 占位符，产出 `release-body.md`
-后交给 `softprops/action-gh-release` 的 `body_path`。
+是每一次发布**本次更新**的唯一来源。
+
+`scripts/publish-release.js` calls the renderer in `scripts/generate-release-notes.js`
+for both the partial and complete body. During publication, the body starts with
+`<!-- jiran-release:partial -->` and lists only uploaded manual downloads.
+Installation details and the Hub image section appear after final verification.
 
 **为什么按版本分文件：** 早先模板里只有一个 `app-update-notes:zh` 标记区，每次发版都往区顶追加小节、
 从不删除旧内容，于是每一条 Release 的「本次更新」都是全部历史，`latest*.yml` 的 `releaseNotes`
@@ -58,8 +60,7 @@ changelog 是英文 PR 列表，且没有任何 workflow 步骤去填充它，�
 - **快捷下载**：整段由 `RELEASE_ARTIFACTS` 表生成，模板与说明里都**不要**手写任何
   `releases/download/` 链接。产物名的单一来源就是这张表，
   `tests/shared/releaseArtifactNames.test.js` 把它与 `package.json` 里的
-  `build.mac/linux/nsis/portable.artifactName`、Android job 的 APK 文件名以及 release job 的上传
-  glob 逐条对齐；`tests/shared/releaseNotesGenerator.test.js` 再断言安卓 APK 与 `.deb` 必须在列表里。
+  `build.mac/linux/nsis/portable.artifactName`、Android job 的 APK 文件名及其他平台产物逐条对齐；`tests/shared/releaseNotesGenerator.test.js` 再断言安卓 APK 与 `.deb` 必须在列表里。
 - **Hub 镜像与 Compose**：由 `hubDeploymentSection()` 生成，按 `release_type` 决定是否提到 `latest`
   （prerelease 不移动 `latest`，见 AGENTS.md 的版本与发布策略）。
 - **占位符**：`{{version}}`、`{{tag}}`、`{{repository}}`、`{{repositoryUrl}}`、`{{release_notes}}`。

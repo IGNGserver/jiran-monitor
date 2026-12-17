@@ -74,6 +74,7 @@ function normalizeAsset(payload) {
 
 function normalizeRelease(payload) {
   if (!payload || typeof payload !== 'object' || payload.draft === true) return null;
+  if (String(payload.body || '').includes('<!-- jiran-release:partial -->')) return null;
   const tag = typeof payload.tag_name === 'string' ? payload.tag_name.trim() : '';
   const version = parseProjectTag(tag);
   const htmlUrl = typeof payload.html_url === 'string' ? payload.html_url : '';

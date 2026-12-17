@@ -1,0 +1,233 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const crypto = require('node:crypto');
+const yaml = require('js-yaml');
+const { buildBlockMap } = require('app-builder-lib/out/targets/blockmap/blockmap');
+const { github, platformFiles, publish } = require('../../scripts/publish-release');
+const { DEFAULT_TEMPLATE, PARTIAL_MARKER, RELEASE_ARTIFACTS } = require('../../scripts/generate-release-notes');
+
+const version = '3.2.1';
+const revision = 'a'.repeat(40);
+const repository = 'example/jiran';
+const platforms = [...new Set(RELEASE_ARTIFACTS.map(row => row.platform))];
+const files = platform => platformFiles(platform, version);
+const sha512 = bytes => crypto.createHash('sha512').update(bytes).digest('base64');
+
+test('each platform publishes independently under a shared non-evicting lock and gates completion', () => {
+  const { jobs, on } = yaml.load(fs.readFileSync('.github/workflows/release.yml', 'utf8'));
+  assert.equal(on.workflow_dispatch.inputs.release_type.default, 'prerelease');
+  assert.match(JSON.stringify(jobs.android), /apksigner/);
+  assert.match(JSON.stringify(jobs.ios), /build-ios\.sh/);
+  assert.match(JSON.stringify(jobs.version), /refs\/tags\//);
+  const lock = jobs.release.concurrency;
+  assert.equal(lock.queue, 'max');
+  assert.ok(!lock['cancel-in-progress']);
+  for (const platform of platforms) {
+    const key = 'publish-' + platform;
+    const job = jobs[key];
+    assert.deepEqual(job.concurrency, lock);
+    assert.deepEqual(job.needs, ['version', 'verify', ...(platform === 'hub-compose' ? ['hub-image', 'compose-smoke'] : [platform])]);
+    assert.ok(jobs.release.needs.includes(key));
+    assert.equal(job.env.PLATFORM, platform);
+    assert.equal(job.steps.at(-1).run, 'node scripts/publish-release.js "$PLATFORM"');
+    const build = jobs[job.needs[2]];
+    const artifact = build.strategy?.matrix.include[0].artifact_name || build.steps.at(-1).with.name;
+    assert.equal(artifact, 'jiran-' + platform);
+    assert.notEqual(build.permissions?.contents, 'write');
+  }
+  assert.equal(jobs.ios.needs, 'version');
+  assert.doesNotMatch(JSON.stringify(jobs['hub-image']), /:latest/);
+  const steps = jobs.release.steps;
+  const final = steps.findIndex(step => step.run?.includes('publish-release.js finalize'));
+  const docker = steps.findIndex(step => step.run?.includes('imagetools create'));
+  assert.ok(final > 0 && docker > final);
+  assert.equal(steps[docker].if, "steps.complete.outputs.latest == 'true'");
+  assert.match(steps[docker].run, /token-monitor-hub:latest.*IMAGE@\$DIGEST/);
+  assert.match(steps.at(-1).run, /release-published/);
+});
+
+// Fake HTTP only. Exercise the real GitHub request bodies, downloads and retries.
+function fixture(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jiran-progress-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = name => path.join(dir, name);
+  for (const name of platforms.flatMap(files)) fs.writeFileSync(file(name), name);
+  const bytes = new Map();
+  const state = { release: null, latest: null, fail: null, revision };
+  let id = 100;
+  const missing = () => new Response(null, { status: 404 });
+  t.mock.method(global, 'fetch', async (input, { method, body, headers }) => {
+    const url = new URL(input);
+    assert.equal(headers.Authorization, 'Bearer offline');
+    assert.ok(url.pathname.startsWith('/repos/' + repository + '/'));
+    const endpoint = url.pathname.slice(('/repos/' + repository).length);
+    if (endpoint.startsWith('/commits/')) return Response.json({ sha: state.revision });
+    if (endpoint === '/releases/latest') return state.latest ? Response.json(state.latest) : missing();
+    if (endpoint === '/releases/tags/v' + version) {
+      if (state.stale) {
+        state.stale = false;
+        return missing();
+      }
+      return state.release ? Response.json(state.release) : missing();
+    }
+    if (endpoint === '/releases' && method === 'POST') {
+      if (state.release) return new Response(null, { status: 422 });
+      state.release = { ...JSON.parse(body), id: 42, assets: [] };
+      assert.equal(state.release.prerelease, true);
+      assert.equal(state.release.make_latest, 'false');
+      assert.ok(state.release.body.includes(PARTIAL_MARKER));
+      return Response.json(state.release);
+    }
+    const release = state.release;
+    if (endpoint === '/releases/42' && method === 'PATCH') {
+      Object.assign(release, JSON.parse(body));
+      for (const [, name] of release.body.matchAll(/releases\/download\/v3\.2\.1\/([^)]+)/g)) {
+        assert.ok(bytes.has(name), 'dead link: ' + name);
+      }
+      return Response.json(release);
+    }
+    if (endpoint === '/releases/42/assets' && method === 'POST') {
+      assert.equal(url.host, 'uploads.github.com');
+      const name = url.searchParams.get('name');
+      assert.ok(!release.assets.some(item => item.name === name), 'duplicate upload: ' + name);
+      const asset = { id: ++id, name, size: 0, state: 'starter' };
+      release.assets.push(asset);
+      if (state.fail === name) return new Response(null, { status: 502 });
+      const data = Buffer.from(await body.arrayBuffer());
+      bytes.set(name, data);
+      Object.assign(asset, {
+        state: 'uploaded', size: data.length, digest: 'sha256:' + crypto.createHash('sha256').update(data).digest('hex')
+      });
+      return Response.json(asset);
+    }
+    const asset = release.assets.find(item => endpoint === '/releases/assets/' + item.id);
+    assert.ok(asset);
+    if (method === 'DELETE') {
+      assert.equal(asset.state, 'starter');
+      release.assets.splice(release.assets.indexOf(asset), 1);
+      return new Response(null, { status: 204 });
+    }
+    return new Response(bytes.get(asset.name));
+  });
+
+  async function metadata() {
+    for (const [feed, names] of [
+      ['latest.yml', files('windows').slice(0, 1)],
+      ['latest-linux.yml', files('linux')],
+      ['latest-mac.yml', [...files('mac-arm64').reverse(), ...files('mac-x64').reverse()]]
+    ]) {
+      const rows = [];
+      for (const url of names) {
+        const data = fs.readFileSync(file(url));
+        if (feed !== 'latest-linux.yml') await buildBlockMap(file(url), 'gzip', file(url + '.blockmap'));
+        rows.push({ url, sha512: sha512(data), size: data.length });
+      }
+      fs.writeFileSync(file(feed), yaml.dump({ version, files: rows, path: rows[0].url, sha512: rows[0].sha512 }));
+    }
+  }
+  const run = (platform, releaseType) => publish({
+    platform, version, revision, repository, releaseType, dir, api: github(repository, 'offline'),
+    notes: '<!-- app-update-notes:zh:start -->\n### 修复\n- 测试。\n<!-- app-update-notes:zh:end -->',
+    template: fs.readFileSync(DEFAULT_TEMPLATE, 'utf8')
+  });
+  return { file, state, bytes, run, metadata };
+}
+
+test('iOS can publish first and a stale create conflict recovers the same page', async t => {
+  const { state, run } = fixture(t);
+  await run('ios');
+  const first = state.release;
+  assert.match(first.body, /未签名 IPA/);
+  assert.doesNotMatch(first.body, /\.apk|\.dmg|\.zip|\.tar\.gz/);
+  state.stale = true;
+  await run('android');
+  assert.equal(state.release, first);
+  assert.match(first.body, /\.apk.*\n.*\.ipa/);
+});
+
+test('mobile first, failed desktop upload, retry, completion and late writers preserve one release', async t => {
+  const { file, state, bytes, run, metadata } = fixture(t);
+  await run('android', 'release');
+  const page = state.release;
+  assert.match(page.body, /已用长期签名密钥签名/);
+  assert.doesNotMatch(page.body, /\.ipa|\.dmg|\.deb|\.exe|\.tar\.gz|docker pull/);
+  await run('ios');
+  assert.match(page.body, /未签名 IPA/);
+  const apk = files('android')[0];
+  fs.writeFileSync(file(apk), 'different rebuild');
+  await run('android');
+  assert.equal(bytes.get(apk).toString(), apk);
+
+  state.fail = files('linux')[1];
+  await assert.rejects(run('linux'), /502/);
+  await run('headless');
+  assert.match(page.body, /\.apk.*\n.*\.ipa.*\n.*\.tar\.gz/);
+  assert.doesNotMatch(page.body, /\.deb/);
+  await assert.rejects(run('finalize', 'release'), /Missing uploaded asset/);
+  state.fail = null;
+  await run('linux');
+  await run('mac-x64');
+  assert.match(page.body, /x64\.dmg/);
+  assert.doesNotMatch(page.body, /arm64\.dmg/);
+  for (const key of ['mac-arm64', 'hub-compose', 'windows']) await run(key);
+  assert.ok(page.body.includes(PARTIAL_MARKER));
+  assert.equal(bytes.size, 12);
+  for (const name of bytes.keys()) assert.doesNotMatch(name, /latest|blockmap/);
+
+  // A full rerun may have newly signed bytes in Actions. Keep the original setup.
+  const setup = files('windows')[0];
+  fs.writeFileSync(file(setup), 'signed again');
+  await metadata();
+  state.fail = 'latest-mac.yml';
+  await assert.rejects(run('finalize'), /502/);
+  assert.ok(page.body.includes(PARTIAL_MARKER));
+  state.fail = null;
+  assert.equal(await run('finalize'), false);
+  assert.equal(yaml.load(bytes.get('latest.yml').toString()).sha512, sha512(bytes.get(setup)));
+  assert.equal(yaml.load(bytes.get('latest-mac.yml').toString()).files.length, 4);
+  assert.ok(!page.body.includes(PARTIAL_MARKER));
+  assert.equal(page.prerelease, true);
+  assert.equal(page.make_latest, 'false');
+  assert.doesNotMatch(page.body, /:latest/);
+  assert.equal(page.body.match(/releases\/download\//g).length, RELEASE_ARTIFACTS.length);
+  const preview = structuredClone(page);
+  await run('ios');
+  assert.deepEqual(page, preview);
+  assert.equal(await run('finalize', 'release'), true);
+  assert.equal(page.prerelease, false);
+  assert.equal(page.make_latest, 'true');
+  assert.match(page.body, /:latest/);
+  const stable = structuredClone(page);
+  await run('android');
+  assert.equal(await run('finalize'), false);
+  assert.deepEqual(page, stable);
+});
+
+test('wrong tag, missing local output, incomplete updater matrix and old promotion fail closed', async t => {
+  const { state, file, run, metadata } = fixture(t);
+  state.revision = 'b'.repeat(40);
+  await assert.rejects(run('ios'), /Tag moved/);
+  state.revision = revision;
+  const ipa = files('ios')[0];
+  fs.writeFileSync(file(ipa), '');
+  await assert.rejects(run('ios'), /Invalid release file/);
+  assert.equal(state.release, null);
+  fs.writeFileSync(file(ipa), ipa);
+  for (const key of platforms) await run(key);
+  await metadata();
+  const mac = file('latest-mac.yml');
+  const doc = yaml.load(fs.readFileSync(mac, 'utf8'));
+  doc.files.pop();
+  fs.writeFileSync(mac, yaml.dump(doc));
+  await assert.rejects(run('finalize', 'release'), /Invalid updater matrix/);
+  await metadata();
+  state.latest = { tag_name: 'v4.0.0' };
+  await assert.rejects(run('finalize', 'release'), /backwards/);
+  assert.ok(state.release.body.includes(PARTIAL_MARKER));
+  assert.equal(state.release.prerelease, true);
+});
