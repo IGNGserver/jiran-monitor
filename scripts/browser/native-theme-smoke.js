@@ -176,6 +176,43 @@ async function checkGlassLayout(win) {
   await waitFor(win, "innerWidth === 1180 && document.getElementById('periodTabs').inert");
 }
 
+async function checkClassicDevices() {
+  const win = new BrowserWindow({
+    show: false, width: 1180, height: 900,
+    webPreferences: { preload: path.join(__dirname, 'theme-smoke-preload.js'),
+      backgroundThrottling: false, additionalArguments: ['--device-workspace-sample'] }
+  });
+  ipcMain.handle('smoke:info', () => ({ platform: process.platform, effectiveWindowSurface: 'regular' }));
+  try {
+    const read = expression => win.webContents.executeJavaScript(expression);
+    await win.loadFile(path.resolve(__dirname, '../../src/electron/renderer/index.html'), { hash: '/devices' });
+    const dir = process.env.WINUI_SCREENSHOTS;
+    if (dir) {
+      win.showInactive();
+      win.setContentSize(1180, 900);
+    }
+    await waitFor(win, "document.querySelectorAll('.classic-tool').length === 2");
+    await read("document.querySelector('[data-select-device]').click()");
+    const group = "document.querySelector('details.classic-tool')";
+    await waitFor(win, group + ".offsetWidth > 0");
+    assert.equal(await read(group + ".querySelector('summary .share-list:last-of-type .row-name').textContent"), 'gemini-4-neon-r');
+    await read(group + ".querySelector('summary').click()");
+    await waitFor(win, group + ".open && document.querySelectorAll('.device-detail-section').length === 2");
+    if (dir) {
+      fs.mkdirSync(dir, { recursive: true });
+      await read("document.querySelector('.device-detail-breakdowns').scrollIntoView({ block: 'center', behavior: 'instant' })");
+      await delay(350);
+      const image = await win.webContents.capturePage();
+      assert.ok(!image.isEmpty());
+      fs.writeFileSync(path.join(dir, 'classic-devices.png'), image.toPNG());
+    }
+    console.log('PASS Classic device tools and model ranking');
+  } finally {
+    win.destroy();
+    ipcMain.removeHandler('smoke:info');
+  }
+}
+
 async function checkWinUI() {
   const { workspacePath, startWinUI } = require('../../src/electron/winuiHost');
   const win = new BrowserWindow({
@@ -388,6 +425,7 @@ async function checkGlassSettings(win) {
 
 async function run() {
   if (process.env.JIRAN_GLASS_RENDERER_SMOKE === '1') return checkGlassRenderer();
+  if (process.platform !== 'darwin') await checkClassicDevices();
   if (process.platform === 'win32' && process.env.WINUI_SMOKE_ONLY === '1') return checkWinUI();
   const platform = process.platform;
   const osRelease = os.release();

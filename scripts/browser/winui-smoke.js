@@ -9,7 +9,15 @@ const assert = require('node:assert/strict');
 const { fixture } = require('../../tests/helpers/winuiFixture');
 
 async function smoke(exe) {
-  const { page } = fixture('zh-CN');
+  const { page, state } = fixture('zh-CN');
+  const device = state.stats.devices[0];
+  const period = device.periods.today = {
+    totalTokens: 660000, costUsd: 5, outputTokens: 200000, cacheReadTokens: 260000,
+    clients: { antigravity: 420000, codex: 240000 }, clientCosts: { antigravity: 4, codex: 1 },
+    clientModels: { antigravity: { 'gemini-4-neon-r': 320000, 'gemini-4-neon': 100000 }, codex: { 'gpt-6.3-astra': 240000 } },
+    clientModelCosts: { antigravity: { 'gemini-4-neon-r': 4, 'gemini-4-neon': 0 } }
+  };
+  device.clientStatus = { antigravity: 'active', codex: 'active' };
   const child = spawn(exe);
   const timer = setTimeout(() => child.kill(), 60000);
   const exit = new Promise((resolve, reject) => {
@@ -54,6 +62,11 @@ async function smoke(exe) {
         const frame = page(view, prefs);
         send(frame);
         await capture(view, frame.title, frame.cards[0].rows?.[0].title);
+        if (view === 'devices' && process.env.WINUI_SCREENSHOTS) {
+          period.clientModels.antigravity = { 'gemini-4-neon-r': 100000, 'gemini-4-neon': 320000 };
+          send({ ...page('devices'), quiet: true });
+          await capture('devices-refreshed', frame.title);
+        }
       }
       send({ type: 'hide' });
       send({ type: 'show' });

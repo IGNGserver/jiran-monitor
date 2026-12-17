@@ -4,6 +4,16 @@
 const { contextBridge, ipcRenderer } = require('electron');
 const period = { totalTokens: 120000, costUsd: 4, clients: { codex: 120000 }, models: { example: 120000 } };
 const stats = { periods: { today: period, month: period, allTime: period }, devices: [], updatedAt: new Date().toISOString() };
+if (process.argv.includes('--device-workspace-sample')) {
+  Object.assign(period, {
+    clients: { antigravity: 80000, codex: 40000 }, clientCosts: { antigravity: 4, codex: 0 },
+    models: { 'gemini-4-neon-r': 60000, 'gemini-4-neon': 20000, 'gpt-6.3-astra': 40000 },
+    clientModels: { antigravity: { 'gemini-4-neon-r': 60000, 'gemini-4-neon': 20000 }, codex: { 'gpt-6.3-astra': 40000 } },
+    clientModelCosts: { antigravity: { 'gemini-4-neon-r': 4, 'gemini-4-neon': 0 } },
+    modelCosts: { 'gemini-4-neon-r': 4, 'gemini-4-neon': 0 }
+  });
+  stats.devices = [{ deviceId: 'demo', hostname: 'Workstation', periods: stats.periods, updatedAt: stats.updatedAt }];
+}
 if (process.argv.includes('--glass-workspace-sample')) {
   period.clientModels = { codex: period.models };
   stats.devices = [{ deviceId: 'sample-mac', hostname: 'Sample Mac', periods: stats.periods, updatedAt: stats.updatedAt }];

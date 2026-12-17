@@ -43,12 +43,16 @@ const uiIcon = (...args) => viewHelper('uiIcon')(...args);
 const segButtons = (...args) => viewHelper('segButtons')(...args);
 const renderCompletenessNotice = (...args) => viewHelper('renderCompletenessNotice')(...args);
 
-export function homeDeviceRows(stats) {
+export function homeDeviceRows(stats, { preserveMissingCosts = false } = {}) {
   const devicePeriod = appState().customPeriod ? 'today' : appState().prefs.period;
   return deviceRows(stats, devicePeriod).map((row) => {
-    if (!hasAnalysisFilters(appState().prefs) || appState().customPeriod) return row;
-    const scoped = filterPeriodByAnalysis(row.raw?.periods?.[devicePeriod] || {}, appState().prefs);
-    return { ...row, value: Number(scoped.totalTokens || 0), cost: Number(scoped.costUsd || 0) };
+    const period = row.periods[devicePeriod];
+    if (!hasAnalysisFilters(appState().prefs) || appState().customPeriod) {
+      return preserveMissingCosts && period?.costUsd == null ? { ...row, cost: null } : row;
+    }
+    const scoped = filterPeriodByAnalysis(period || {}, appState().prefs);
+    return { ...row, value: Number(scoped.totalTokens || 0),
+      cost: preserveMissingCosts && scoped.costUsd == null ? null : Number(scoped.costUsd || 0) };
   }).sort((a, b) => b.value - a.value).slice(0, 5);
 }
 
@@ -62,7 +66,7 @@ function homeMeter(remaining, tone, stale) {
 
 // The account minimum determines priority, but each independent pool has
 // its own limiting window. Keep that window's cadence beside its reading.
-function antigravityReadings(card) {
+export function antigravityReadings(card) {
   if (card.provider !== 'antigravity') return [];
   const windows = card.windows.filter(w => w.showMeter && w.remaining != null);
   if (!windows.length) return [];
@@ -112,9 +116,12 @@ export function overviewAlert(cards, locale) {
 export function renderHome() {
   const period = activePeriod();
   const stats = viewStats();
-  const tools = toolRows(period).slice(0, 5);
-  const models = modelRows(period).slice(0, 5);
-  const devices = homeDeviceRows(stats);
+  const costs = appState().presentation?.reportedCosts;
+  const top = (rows, prices) => costs ? costs(rows.slice(0, 5), prices) : rows.slice(0, 5);
+  const rowCost = row => costs && row.cost === null ? '—' : formatCost(row.cost, appState().prefs.currency);
+  const tools = top(toolRows(period), period.clientCosts);
+  const models = top(modelRows(period), period.modelCosts);
+  const devices = homeDeviceRows(stats, { preserveMissingCosts: Boolean(costs) });
   const allLimits = limitCards(stats, appState().locale);
   const alert = appState().presentation?.compactLayout && overviewAlert(allLimits, appState().locale);
   const attentionLimits = allLimits.filter((card) => quotaAttentionLevel(card) !== 'none');
@@ -171,7 +178,7 @@ export function renderHome() {
                 ${toolIconHtml(row.key)}
                 <div class="row-copy">
                   <div class="row-name">${escapeHtml(row.name)}</div>
-                  <div class="row-sub">${row.value > 0 ? `${escapeHtml(formatSharePercent(pct))} · ${escapeHtml(formatCost(row.cost, appState().prefs.currency))}` : ''}${creditsText ? escapeHtml(creditsText) : ''}</div>
+                  <div class="row-sub">${row.value > 0 ? `${escapeHtml(formatSharePercent(pct))} · ${escapeHtml(rowCost(row))}` : ''}${creditsText ? escapeHtml(creditsText) : ''}</div>
                 </div>
               </div>
               <div class="row-metrics">
@@ -195,7 +202,7 @@ export function renderHome() {
                 <span class="swatch" style="background:${row.color}"></span>
                 <div class="row-copy">
                   <div class="row-name">${escapeHtml(row.name)}</div>
-                  <div class="row-sub">${escapeHtml(formatSharePercent(pct))} · ${formatCost(row.cost, appState().prefs.currency)}</div>${traceBadge(appState().trace?.models.get(row.key), true)}
+                  <div class="row-sub">${escapeHtml(formatSharePercent(pct))} · ${rowCost(row)}</div>${traceBadge(appState().trace?.models.get(row.key), true)}
                 </div>
               </div>
               <div class="row-metrics">
@@ -222,7 +229,7 @@ export function renderHome() {
             </div>
             <div class="row-metrics">
               <div class="row-value">${formatCompact(row.value)}</div>
-              <div class="row-cost">${formatCost(row.cost, appState().prefs.currency)}</div>
+              <div class="row-cost">${rowCost(row)}</div>
             </div>
           </div>
         </fluent-button>
