@@ -72,16 +72,20 @@ async function checkGlassSidebar(win, macosGen) {
       assert.ok(!mac.macosGlassBackdropMode(win));
       assert.notEqual(await win.webContents.executeJavaScript(
         "getComputedStyle(document.querySelector('#navigationPane')).backgroundColor"), 'rgba(0, 0, 0, 0)');
+      await checkSidebarToggle(win, { glass: false });
       await normal();
       await waitFor(win, attached);
       assert.ok(mac.macosGlassBackdropMode(win));
     }
+    // Detaching restores the host's settings. A runner with reduced
+    // transparency correctly removes the backdrop while keeping the button.
+    await checkSidebarToggle(win, { glass: true });
   } finally {
     inspector.detach();
   }
 }
 
-async function checkSidebarToggle(win) {
+async function checkSidebarToggle(win, { glass }) {
   const read = expression => win.webContents.executeJavaScript(expression);
   const ready = "document.querySelector('#menuToggle[data-native-owner=navigation]')?.inert";
   const geometry = () => read(`(() => {
@@ -96,7 +100,7 @@ async function checkSidebarToggle(win) {
   const initial = await geometry();
   assert.ok(initial[0] >= 90 && initial[2] >= 28 && initial[4]);
   assert.deepEqual(initial.slice(5, 7), ['true', 'Hide Sidebar']);
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < (glass ? 3 : 1); i++) {
     win.webContents.send('smoke:action', 'navigation', true);
     await waitFor(win, ready + " && !document.querySelector('#navigationPane').offsetWidth && !document.body.hasAttribute('data-native-glass-sidebar')");
     const collapsed = await geometry();
@@ -106,14 +110,16 @@ async function checkSidebarToggle(win) {
     assert.ok(await read("!document.querySelector('.main').inert && document.querySelector('#periodTabs').inert"));
     if (i === 0) {
       win.setContentSize(780, 700);
-      await waitFor(win, "innerWidth === 780 && document.querySelector('#navigationPane').inert");
+      await waitFor(win, "innerWidth === 780 && document.querySelector('.main > .topbar') && document.querySelector('#navigationPane').inert");
       win.setContentSize(1180, 780);
-      await waitFor(win, ready + " && innerWidth === 1180 && !document.querySelector('#navigationPane').offsetWidth");
+      await waitFor(win, ready + " && innerWidth === 1180 && document.querySelector('.mac-toolbar > .topbar') && !document.querySelector('#navigationPane').offsetWidth");
     }
     if (i === 1) {
       await read(`window.dispatchEvent(new KeyboardEvent('keydown', { ctrlKey: true, metaKey: true, code: 'KeyS', cancelable: true }))`);
     } else win.webContents.send('smoke:action', 'navigation', true);
-    await waitFor(win, ready + " && document.body.hasAttribute('data-native-glass-sidebar')");
+    await waitFor(win, ready + " && document.querySelector('#navigationPane').offsetWidth > 0"
+      + " && document.body.hasAttribute('data-native-glass-sidebar') === " + glass);
+    assert.equal(Boolean(mac.macosGlassBackdropMode(win)), glass);
     assert.deepEqual(await geometry(), initial);
   }
 }
@@ -664,7 +670,6 @@ async function run() {
       if (profile.nativeToolbar) {
         await waitFor(win, "document.querySelector('#periodTabs').inert");
         await checkGlassSidebar(win, macosGen);
-        await checkSidebarToggle(win);
         await checkGlassSyncDisclosure(win);
         await checkGlassNavigationFocus(win);
         await checkGlassLayout(win);
