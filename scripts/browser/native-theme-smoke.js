@@ -81,6 +81,43 @@ async function checkGlassSidebar(win, macosGen) {
   }
 }
 
+async function checkSidebarToggle(win) {
+  const read = expression => win.webContents.executeJavaScript(expression);
+  const ready = "document.querySelector('#menuToggle[data-native-owner=navigation]')?.inert";
+  const geometry = () => read(`(() => {
+    const toggle = document.getElementById('menuToggle');
+    const rect = toggle.getBoundingClientRect();
+    const title = document.getElementById('pageTitle').getBoundingClientRect();
+    return [rect.x, rect.y, rect.width, rect.height, rect.right < title.left,
+      toggle.getAttribute('aria-expanded'), toggle.getAttribute('aria-label'),
+      document.querySelector('.main').clientWidth];
+  })()`);
+  await waitFor(win, ready);
+  const initial = await geometry();
+  assert.ok(initial[0] >= 90 && initial[2] >= 28 && initial[4]);
+  assert.deepEqual(initial.slice(5, 7), ['true', 'Hide Sidebar']);
+  for (let i = 0; i < 3; i++) {
+    win.webContents.send('smoke:action', 'navigation', true);
+    await waitFor(win, ready + " && !document.querySelector('#navigationPane').offsetWidth && !document.body.hasAttribute('data-native-glass-sidebar')");
+    const collapsed = await geometry();
+    assert.deepEqual(collapsed.slice(0, 5), initial.slice(0, 5));
+    assert.deepEqual(collapsed.slice(5, 7), ['false', 'Show Sidebar']);
+    assert.ok(collapsed[7] > initial[7]);
+    assert.ok(await read("!document.querySelector('.main').inert && document.querySelector('#periodTabs').inert"));
+    if (i === 0) {
+      win.setContentSize(780, 700);
+      await waitFor(win, "innerWidth === 780 && document.querySelector('#navigationPane').inert");
+      win.setContentSize(1180, 780);
+      await waitFor(win, ready + " && innerWidth === 1180 && !document.querySelector('#navigationPane').offsetWidth");
+    }
+    if (i === 1) {
+      await read(`window.dispatchEvent(new KeyboardEvent('keydown', { ctrlKey: true, metaKey: true, code: 'KeyS', cancelable: true }))`);
+    } else win.webContents.send('smoke:action', 'navigation', true);
+    await waitFor(win, ready + " && document.body.hasAttribute('data-native-glass-sidebar')");
+    assert.deepEqual(await geometry(), initial);
+  }
+}
+
 async function checkGlassSyncDisclosure(win) {
   await waitFor(win, "document.querySelector('#streamStatus[aria-expanded]') !== null");
   const states = await win.webContents.executeJavaScript(`(() => {
@@ -129,16 +166,72 @@ async function checkGlassNavigationFocus(win) {
   await waitFor(win, "innerWidth === 1180 && document.activeElement.id === 'nav-overview'");
 }
 
+async function checkOverviewSegments(win, read, width) {
+  // The native host's identity includes the measured slot size. Even
+  // fractional changes can round to a different point at another zoom.
+  const frames = () => read(`['activeDaysWindow', 'heatmapMetric'].map(name => {
+    const group = document.querySelector('[name=' + name + ']');
+    const { x, y, width, height } = group.getBoundingClientRect();
+    return [group.dataset.nativeOwner, group.inert, x, y, width, height];
+  })`);
+  const initial = await frames();
+  const anchor = await read(`(() => {
+    const plot = document.querySelector('.overview-activity .chart-svg');
+    plot.dataset.smokeRetained = 'yes';
+    return document.querySelector('.main').scrollTop;
+  })()`);
+  for (const [slot, value] of [['activity', 'year'], ['heatmap', 'tokens'], ['heatmap', 'cost'],
+    ['activity', 'all'], ['heatmap', 'tokens'], ['heatmap', 'cost']]) {
+    win.webContents.send('smoke:action', slot, value);
+    await waitFor(win, `document.querySelector('[data-native-owner=${slot}]')?.value === '${value}'`);
+    assert.deepEqual(await frames(), initial, slot + ' must keep its AppKit frame at ' + width);
+    if (slot === 'heatmap') {
+      assert.ok(await read(`!!document.querySelector('.chart-svg-heat .heat-${value}')`));
+    }
+  }
+  assert.ok(await read("!!document.querySelector('.overview-activity [data-smoke-retained]')"));
+  assert.equal(await read("document.querySelector('.main').scrollTop"), anchor);
+}
+
 async function checkGlassLayout(win) {
   const read = expression => win.webContents.executeJavaScript(expression);
   // A short window used to remove entire destinations from Overview.
   for (const [width, height] of [[1180, 620], [520, 670]]) {
     win.setContentSize(width, height);
     await waitFor(win, 'innerWidth === ' + width + ' && innerHeight === ' + height);
+    // A new viewport size can be visible to script before resize is dispatched.
+    // Wait for the title to move before scrolling or sampling native frames.
+    await waitFor(win, width > 860 ? "!!document.querySelector('.mac-toolbar > .topbar')"
+      : "!!document.querySelector('.main > .topbar')");
     await waitFor(win, "!!document.querySelector('.chart-svg-heat')");
     const sections = await read(`[...document.querySelectorAll('.overview-workspace .panel, .overview-workspace + .panel')]
       .filter(panel => panel.offsetHeight && panel.offsetWidth).length`);
     assert.equal(sections, 6, 'all Overview sections remain reachable at ' + width);
+    assert.equal(await read("document.querySelectorAll('.overview-primary .chart-svg-heat').length"), 1);
+    assert.ok(await read(`(() => {
+      const workspace = document.querySelector('.overview-workspace');
+      const rail = workspace.querySelector('.overview-health');
+      const chart = workspace.querySelector('.overview-activity .panel');
+      const lists = workspace.querySelector('.overview-breakdowns');
+      const gap = () => lists.getBoundingClientRect().top - chart.getBoundingClientRect().bottom;
+      const expected = parseFloat(getComputedStyle(lists.parentElement).rowGap);
+      const before = gap();
+      rail.style.minHeight = '1600px';
+      const after = gap();
+      rail.style.removeProperty('min-height');
+      return Math.abs(before - expected) < 1 && before === after
+        && workspace.scrollWidth <= workspace.clientWidth;
+    })()`), 'quota height cannot push the rankings away from the chart at ' + width);
+    await read("document.querySelector('.overview-days').scrollIntoView({ block: 'center', behavior: 'instant' })");
+    await waitFor(win, "document.querySelector('[name=activeDaysWindow]').inert && document.querySelector('[name=heatmapMetric]').inert");
+    assert.ok(await read(`['.overview-days', '.overview-calendar .toolbar-row'].every(selector => {
+      const row = document.querySelector(selector);
+      const label = row.firstElementChild.getBoundingClientRect();
+      const group = row.querySelector('fluent-radio-group').getBoundingClientRect();
+      return label.right <= group.left || label.bottom <= group.top;
+    })`), 'each period or metric stays with its own label');
+    await checkOverviewSegments(win, read, width);
+    await read("document.querySelector('.main').scrollTop = 0");
   }
   await waitFor(win, "document.getElementById('compactPeriod').inert");
   for (const [page, selector, columns] of [
@@ -159,11 +252,16 @@ async function checkGlassLayout(win) {
       const main = document.querySelector('.main');
       const row = document.querySelector('${selector}');
       return {
+        scrollbar: [getComputedStyle(main).scrollbarWidth, getComputedStyle(main).scrollbarColor],
+        blurred: [...main.querySelectorAll('.panel, .trends-toolbar, .usage-metric-strip, .drawer-actions')]
+          .filter(el => el.offsetWidth && getComputedStyle(el).backdropFilter !== 'none').map(el => el.className),
         overflow: main.scrollWidth - main.clientWidth,
         columns: [...row.children].filter(el => el.offsetTop === row.firstElementChild.offsetTop).length,
         stale: document.body.matches('[data-native-glass-compare], [data-native-glass-columns]')
       };
     })()`);
+    assert.deepEqual(layout.scrollbar, ['auto', 'auto'], page);
+    assert.deepEqual(layout.blurred, [], page);
     assert.equal(layout.overflow, 0, page);
     assert.equal(layout.stale, false, page);
     if (columns) assert.equal(layout.columns, columns, page);
@@ -211,6 +309,87 @@ async function checkClassicDevices() {
     win.destroy();
     ipcMain.removeHandler('smoke:info');
   }
+}
+
+async function checkGlassDetails(win) {
+  const read = expression => win.webContents.executeJavaScript(expression);
+  const action = (slot, value) => win.webContents.send('smoke:action', slot, value);
+  for (const query of ['missing', '']) {
+    await read(`(() => {
+      const search = document.querySelector('#modelSearch');
+      search.value = ${JSON.stringify(query)};
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await waitFor(win, `!!document.querySelector('fluent-radio-group[name=modelColumns][data-native-owner=columns]${query ? '[disabled]' : ':not([disabled])'}')`);
+  }
+  for (const kind of ['model', 'session']) {
+    if (kind === 'session') action('usage', 'sessions');
+    await waitFor(win, `!!document.querySelector('[data-select-${kind}]')`);
+    if (kind === 'session') {
+      await read("document.querySelector('[data-select-session]').closest('details').querySelector('summary').click()");
+      await waitFor(win, "!!document.querySelector('details[open] [data-select-session]')");
+    }
+    await read(`document.querySelector('[data-select-${kind}]').click()`);
+    const back = `.usage-header-bar [data-native-owner=${kind}back]`;
+    await waitFor(win, `!!document.querySelector('${back}')`);
+    assert.equal(await read("document.activeElement.id"), 'usage-detail-title');
+    assert.equal(await read("document.querySelectorAll('.model-detail-back').length"), 1);
+    assert.equal(await read("!!document.querySelector('.usage-tabpanel > .usage-metric-strip')"), false);
+    await read("document.querySelector('.main').scrollTop = 500");
+    await delay(60);
+    assert.ok(await read(`document.querySelector('${back}')?.getBoundingClientRect().top >= 0`));
+    if (kind === 'model') {
+      action('modelback');
+    } else {
+      action('modelback');
+      await delay(60);
+      assert.ok(await read(`!!document.querySelector('${back}')`));
+      await read("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: '[', metaKey: true, bubbles: true, cancelable: true }))");
+    }
+    await waitFor(win, `document.activeElement.matches('[data-select-${kind}]')`);
+    assert.equal(await read("!!document.querySelector('.model-detail-back')"), false);
+  }
+  action('usage', 'models');
+  await waitFor(win, "document.body.matches('[data-native-glass-compare][data-native-glass-columns]')");
+}
+
+async function checkGlassLists(win) {
+  const read = expression => win.webContents.executeJavaScript(expression);
+  for (const [page, selector] of [['usage', '.tools-layout'], ['devices', '.devices-layout']]) {
+    await read("document.querySelector('#nav-" + page + "').click()");
+    await waitFor(win, "!!document.querySelector('" + selector + " > [data-mac-pin-list]')");
+    await read(`document.querySelector('${selector} > :last-child').style.minHeight = '1600px';
+      document.querySelector('.main').scrollTop = 500`);
+    assert.ok(await read(`(() => {
+      const panel = document.querySelector('${selector} > :first-child');
+      const top = document.querySelector('.usage-header-bar')?.getBoundingClientRect().bottom
+        ?? document.querySelector('.main').getBoundingClientRect().top;
+      return getComputedStyle(panel).position === 'sticky' && panel.getBoundingClientRect().top >= top;
+    })()`), page + ' picker stays clear of the header');
+    await read("document.querySelector('" + selector + " > :first-child').style.minHeight = '1200px'");
+    await waitFor(win, "!document.querySelector('[data-mac-pin-list]')");
+    if (page === 'usage') {
+      for (const tab of ['sessions', 'projects']) {
+        win.webContents.send('smoke:action', 'usage', tab);
+        await waitFor(win, "!!document.querySelector('[data-usage-list-sort=" + tab + "][data-native-owner=usagesort]')");
+        await read("document.querySelector('.view-toolbar').nextElementSibling.style.minHeight = '1600px'; document.querySelector('.main').scrollTop = 500");
+        await waitFor(win, "Math.abs(document.querySelector('.view-toolbar').getBoundingClientRect().top - document.querySelector('.usage-header-bar').getBoundingClientRect().bottom) <= 1");
+        assert.ok(await read("document.querySelector('[data-usage-list-sort]').inert"));
+      }
+      win.webContents.send('smoke:action', 'usage', 'tools');
+      await waitFor(win, "!!document.querySelector('.tools-layout') && !document.body.hasAttribute('data-native-glass-usagesort')");
+    }
+  }
+  await read("document.querySelector('#nav-limits').click()");
+  await waitFor(win, "!!document.querySelector('[data-native-owner=provider]')");
+  await read("document.querySelector('.provider-limit-groups').style.minHeight = '1800px'; document.querySelector('.main').scrollTop = 600");
+  await waitFor(win, "document.querySelector('.view-toolbar').getBoundingClientRect().top === document.querySelector('.main').getBoundingClientRect().top");
+  assert.ok(await read("document.querySelector('[data-limit-provider]').inert"));
+  await read("document.querySelector('#nav-overview').click()");
+  await waitFor(win, "!!document.querySelector('.overview-days') && !document.body.hasAttribute('data-native-glass-provider')");
+  await read("document.querySelector('.overview-days').scrollIntoView({ block: 'center', behavior: 'instant' })");
+  await waitFor(win, "!!document.querySelector('[data-native-owner=activity]')");
+  await read("document.querySelector('.main').scrollTop = 0");
 }
 
 async function checkWinUI() {
@@ -478,12 +657,18 @@ async function run() {
       win.setContentSize(1180, 780);
       await waitFor(win, "document.querySelector('#nav-usage') !== null && document.querySelector('#content .panel') !== null");
       assert.equal(await win.webContents.executeJavaScript('document.body.dataset.windowSurface'), id);
+      if (liquidSupported) {
+        const width = await win.webContents.executeJavaScript("getComputedStyle(document.querySelector('.main')).scrollbarWidth");
+        assert.equal(width, profile.nativeToolbar ? 'auto' : 'thin', id);
+      }
       if (profile.nativeToolbar) {
         await waitFor(win, "document.querySelector('#periodTabs').inert");
         await checkGlassSidebar(win, macosGen);
+        await checkSidebarToggle(win);
         await checkGlassSyncDisclosure(win);
         await checkGlassNavigationFocus(win);
         await checkGlassLayout(win);
+        await checkGlassLists(win);
         win.webContents.send('smoke:action', 'periods', 'month');
         await waitFor(win, "document.querySelector('#periodTabs').value === 'month'");
         await win.webContents.executeJavaScript("document.querySelector('#nav-usage').click()");
@@ -491,7 +676,13 @@ async function run() {
         win.webContents.send('smoke:action', 'usage', 'models');
         await waitFor(win, "!!document.querySelector('#modelSearch')");
         const read = expression => win.webContents.executeJavaScript(expression);
-        await waitFor(win, "document.body.hasAttribute('data-native-glass-compare')");
+        await waitFor(win, "document.body.matches('[data-native-glass-compare][data-native-glass-columns]')");
+        assert.deepEqual(await read(`(() => {
+          const group = document.querySelector('fluent-radio-group[name="modelColumns"]');
+          return [group.inert, getComputedStyle(group).opacity, getComputedStyle(group).boxShadow,
+            getComputedStyle(group.querySelector('.selected'), '::before').content];
+        })()`), [true, '0', 'none', 'none']);
+        await checkGlassDetails(win);
         for (const tab of ['tools', 'models', 'tools']) win.webContents.send('smoke:action', 'usage', tab);
         await waitFor(win, "!!document.querySelector('.tools-layout') && !document.querySelector('#modelSearch')");
         assert.equal(await read("document.body.matches('[data-native-glass-compare], [data-native-glass-columns]')"), false);

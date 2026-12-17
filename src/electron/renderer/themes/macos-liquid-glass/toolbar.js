@@ -43,11 +43,11 @@ const navigationKeys = [
   'modelSort', 'sessionSort', 'projectSort', 'activeDaysWindow', 'heatmapMetric'
 ];
 const slots = [
-  'comparebar', 'usage', 'device', 'calendar', 'filter', 'refresh', 'navigation',
+  'comparebar', 'usage', 'modelback', 'sessionback', 'device', 'calendar', 'filter', 'refresh', 'navigation',
   ...Object.keys(switches), ...Object.keys(choices), ...Object.keys(popups)
 ];
 
-export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, controls, prefs) {
+export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, controls, prefs, toggleSidebar) {
   const body = document.body;
   const content = document.getElementById('content');
   const periods = document.getElementById('periodTabs');
@@ -60,6 +60,22 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
   const scope = document.querySelector('.scope-commandbar');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const usageBar = () => content.querySelector('.usage-header-bar');
+  const detailBack = () => content.querySelector('.usage-header-bar .model-detail-back');
+  const backSlot = button => button.hasAttribute('data-close-model') ? 'modelback' : 'sessionback';
+  function goBack(button) {
+    dispatchAction('selectRecord', backSlot(button) === 'modelback' ? 'models' : 'sessions', '');
+  }
+  function backShortcut(event) {
+    if (event.defaultPrevented || event.isComposing || !event.metaKey || event.altKey || event.shiftKey || event.ctrlKey
+      || event.key !== '[' || !controlsAvailable()) return;
+    const button = detailBack();
+    if (!button || event.target.closest?.('input, textarea, [contenteditable], [role="dialog"]')
+      || document.querySelector(':popover-open, .row-action-menu[open], #rangePopover:not(.hidden)')) return;
+    event.preventDefault();
+    if (!event.repeat) goBack(button);
+  }
+  window.addEventListener('keydown', backShortcut);
+  own(() => window.removeEventListener('keydown', backShortcut));
   const main = document.querySelector('.main');
   const toggle = slot => content.querySelector('fluent-switch[name="' + switches[slot] + '"]');
   const groupFor = slot => document.querySelector(choices[slot]);
@@ -71,6 +87,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
   const rejected = new Set();
   let observedHeader;
   let observedTools;
+  let observedList;
   let pendingFrame = 0;
   let lastScrollTop = main.scrollTop;
   // Track the latest dispatched value for async settings popups so rapid
@@ -163,6 +180,9 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
         else if (slot === 'sync') dispatchAction('saveSetting', 'hubMode', value);
         else dispatchAction('setChoice', group.dataset.selection, value);
       }
+    } else if (slot === 'modelback' || slot === 'sessionback') {
+      const button = detailBack();
+      if (button && button === owners.get(slot) && slot === backSlot(button)) goBack(button);
     } else if (slot === 'usage') {
       const tabs = usageBar()?.querySelectorAll('[data-usage-tab]') || [];
       if (Array.from(tabs).some(tab => tab.dataset.usageTab === value)) dispatchAction('selectUsageTab', value);
@@ -189,7 +209,8 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
       dispatchAction('toggleRange');
     } else if (slot === 'refresh') {
       if (refresh && !refresh.disabled) dispatchAction('refresh');
-    } else if (slot === 'navigation' && !main.closest('.mac-workspace')) {
+    } else if (slot === 'navigation') {
+      if (main.closest('.mac-workspace')) return toggleSidebar();
       dispatchAction('toggleNavigation');
       // The drawer can close before the next frame. Release the native
       // toolbar now so Escape can focus the renderer's menu button.
@@ -279,8 +300,10 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
         || x < viewport.left || x + width > viewport.right)) return;
       const overlaps = r => r.left < x + width && r.right > x && r.top < y + height && r.bottom > y;
       if (covers.some(overlaps) || (floatingBar && slot !== 'comparebar' && overlaps(floatingBar))) return;
-      // A native pop-up truncates its selection even if the listbox is wider.
-      const fits = element.matches('fluent-dropdown') || element.scrollWidth <= element.clientWidth + 1;
+      // AppKit measures segment labels and uses a native pop-up if they
+      // don't fit. The fallback's intrinsic text width must not veto that.
+      const fits = (element.matches('fluent-dropdown') || Array.isArray(details.items))
+        || element.scrollWidth <= element.clientWidth + 1;
       if (height > 0 && height <= (slot === 'comparebar' ? 64 : 46) && width > 0 && fits) {
         elements.set(slot, element);
         next[slot] = { x, y, width, height, ...details };
@@ -317,7 +340,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
       });
     }
 
-    if (compactTitle && navigation && !navigation.matches(':focus-visible')) {
+    if (navigation && !navigation.matches(':focus-visible')) {
       add('navigation', navigation, { label: navigation.getAttribute('aria-label'), interactive });
     }
     if (refresh && !refresh.classList.contains('hidden')) {
@@ -384,7 +407,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     for (const slot of Object.keys(choices)) {
       if (slot === 'periods') continue;
       const control = groupFor(slot);
-      if (!visible(control)) continue;
+      if (!visible(control, slot === 'columns')) continue;
       // A just-rendered Fluent group already has its value attribute before
       // the element upgrades. Don't drop the native tab during that interval.
       const items = [...control.querySelectorAll('fluent-radio')].map(item => ({
@@ -393,10 +416,15 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
       }));
       const selected = control.value || control.getAttribute('value');
       if (items.length && selected) {
-        add(slot, control, { label: control.getAttribute('aria-label'), items, selected, interactive });
+        add(slot, control, {
+          label: control.getAttribute('aria-label'), items, selected, interactive,
+          ...(slot === 'columns' ? { disabled: Boolean(control.disabled || control.hasAttribute('disabled')) } : {})
+        });
       }
     }
 
+    const back = bar && detailBack();
+    if (back) add(backSlot(back), back, { label: back.getAttribute('aria-label'), interactive });
     const group = bar?.querySelector('.page-tabs');
     if (group) {
       const tabs = [...group.querySelectorAll('[data-usage-tab]')];
@@ -468,7 +496,22 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
       if (header) sizes.observe(header);
       observedHeader = header;
     }
-    const tools = content.querySelector(header ? '.model-toolbar' : '.trends-toolbar');
+    const list = content.querySelector('.overview-health, .tools-layout > .tool-picker, .devices-layout > .panel:first-child');
+    if (list !== observedList) {
+      if (observedList) {
+        sizes.unobserve(observedList);
+        observedList.removeAttribute('data-mac-pin-list');
+      }
+      if (list) sizes.observe(list, { box: 'border-box' });
+      observedList = list;
+    }
+    if (list) {
+      list.toggleAttribute('data-mac-pin-list', list.offsetHeight + (header?.offsetHeight || 0) + 24 <= main.clientHeight);
+    }
+    const trends = !header ? content.querySelector('.trends-toolbar') : null;
+    const tools = trends || content.querySelector(header
+      ? '.model-toolbar, .view-toolbar:has([data-usage-list-sort])'
+      : '.view-toolbar:has([data-limit-provider])');
     if (tools !== observedTools) {
       if (observedTools) sizes.unobserve(observedTools);
       if (tools) sizes.observe(tools);
@@ -477,7 +520,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     // Account for wrapping, localization and zoom when keeping keyboard
     // focus clear of the pinned search row. These do not change on scroll.
     const pinned = tools && getComputedStyle(tools).position === 'sticky';
-    body.toggleAttribute('data-mac-pinned-trends', Boolean(pinned && !header));
+    body.toggleAttribute('data-mac-pinned-trends', Boolean(pinned && trends));
     if (tools || header) {
       const tabsHeight = (header?.offsetHeight || 0) + 'px';
       const toolsHeight = pinned ? tools.offsetHeight + 'px' : '0px';
@@ -583,6 +626,8 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
       if (slot === 'periods') continue;
       if (hasNewCandidate(slot, groupFor(slot))) return true;
     }
+    const back = detailBack();
+    if (back && hasNewCandidate(backSlot(back), back)) return true;
     if (hasNewCandidate('usage', usageBar()?.querySelector('.page-tabs'))) return true;
     if (hasNewCandidate('filter', filterButton())) return true;
     if (hasNewCandidate('comparebar', content.querySelector('.model-compare-bar'))) return true;
@@ -649,7 +694,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     if (paintedMenus.size && entries.some(entry => paintedMenus.has(entry.target))) commitBeforePaint();
     else scheduleReport();
   });
-  for (const node of [periods, picker, device, calendar, refresh, scope, document.querySelector('.mac-toolbar'), titleBar].filter(Boolean)) {
+  for (const node of [periods, picker, device, calendar, refresh, navigation, scope, document.querySelector('.mac-toolbar'), titleBar].filter(Boolean)) {
     sizes.observe(node);
   }
   const observer = new MutationObserver(() => scheduleReport());
@@ -701,7 +746,8 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
   document.addEventListener('transitioncancel', finishOverlay, true);
   for (const type of ['focusin', 'focusout']) {
     document.addEventListener(type, event => {
-      if (event.target === navigation || event.target.closest?.('.model-compare-bar, [data-analysis-toggle], fluent-switch, fluent-radio-group, fluent-dropdown, .page-tabs, #customRangeBtn, #refreshBtn')) {
+      if (event.target === navigation || event.target.closest?.('.model-detail-back')
+        || event.target.closest?.('.model-compare-bar, [data-analysis-toggle], fluent-switch, fluent-radio-group, fluent-dropdown, .page-tabs, #customRangeBtn, #refreshBtn')) {
         if (type === 'focusin' && inFlight) commitBeforePaint();
         else scheduleReport();
       }

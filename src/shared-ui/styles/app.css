@@ -2226,39 +2226,39 @@ html:not([data-motion="full"]) fluent-spinner { --duration: 0s; opacity: 0.72; }
 .field > span, .field > label { color: var(--text); font-size: 12px; line-height: 16px; font-weight: 600; }
 .field input, .field textarea { border-radius: var(--borderRadiusMedium); }
 .notice, fluent-message-bar.notice { border-radius: var(--borderRadiusMedium); }
-/* Fluent 2 Scrollbars */
-* {
+/* Leave both viewport and nested scrollbars to the system when requested. */
+:where(:root:not([data-system-scrollbars]), :root:not([data-system-scrollbars]) *) {
   scrollbar-width: thin;
   scrollbar-color: var(--colorScrollbarOverlay) transparent;
-}
 
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-  background-color: transparent;
-}
+  &::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+    background-color: transparent;
+  }
 
-::-webkit-scrollbar-track {
-  background-color: transparent;
-}
+  &::-webkit-scrollbar-track {
+    background-color: transparent;
+  }
 
-::-webkit-scrollbar-thumb {
-  background-color: var(--colorScrollbarOverlay);
-  border-radius: var(--borderRadiusCircular);
-  border: 2px solid transparent;
-  background-clip: padding-box;
-  transition: background-color var(--durationFaster) var(--curveEasyEase);
-}
+  &::-webkit-scrollbar-thumb {
+    background-color: var(--colorScrollbarOverlay);
+    border-radius: var(--borderRadiusCircular);
+    border: 2px solid transparent;
+    background-clip: padding-box;
+    transition: background-color var(--durationFaster) var(--curveEasyEase);
+  }
 
-::-webkit-scrollbar-thumb:hover {
-  background-color: var(--colorNeutralForeground3Hover);
-}
+  &::-webkit-scrollbar-thumb:hover {
+    background-color: var(--colorNeutralForeground3Hover);
+  }
 
-::-webkit-scrollbar-corner {
-  background-color: transparent;
-}
+  &::-webkit-scrollbar-corner {
+    background-color: transparent;
+  }
 
-.chart-wrap { scrollbar-color: var(--colorScrollbarOverlay) transparent; }
+  &.chart-wrap { scrollbar-color: var(--colorScrollbarOverlay) transparent; }
+}
 .chart-svg { height: 270px; }
 .axis-base { stroke: var(--line-strong); }
 .chart-hit:focus { outline: 2px solid var(--colorStrokeFocus2); }

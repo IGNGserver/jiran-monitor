@@ -1,5 +1,5 @@
 import { isRangeScopeSelection } from '../../../../shared-ui/core/dateRanges.js';
-import { appState } from '../../../../shared-ui/core/viewContext.js';
+import { appState, tr } from '../../../../shared-ui/core/viewContext.js';
 import { installListNavigation } from '../../platform/listNavigation.js';
 import { installMacWorkspace, installMacSidebarFooter } from '../../platform/macos/workspace.js';
 import { installMacPanels } from '../../platform/macos/macosPanels.js';
@@ -22,11 +22,49 @@ function usageScope(prefs) {
   return [period, prefs.deviceFilter || '', prefs.analysisClient || '', prefs.analysisProject || '', prefs.analysisModel || ''];
 }
 
+// Prepare the detached template so there is just one Back action throughout
+// reconciliation. The selected record has its own metrics below its title.
+function prepareDetail(fragment) {
+  const back = fragment.querySelector('.usage-tabpanel .model-detail-back');
+  const header = back && fragment.querySelector('.usage-header-bar');
+  if (!header) return;
+  const label = tr('usage.backToList', { list: back.textContent.trim() });
+  back.setAttribute('aria-label', label);
+  back.title = label;
+  back.setAttribute('aria-keyshortcuts', 'Meta+[');
+  header.prepend(back);
+  const heading = fragment.querySelector('.model-detail-header h2, .session-detail-heading h2');
+  if (heading) {
+    heading.tabIndex = -1;
+    heading.id = 'usage-detail-title';
+    fragment.querySelector('.usage-tabpanel > .usage-metric-strip')?.remove();
+    // Keep model and session diagnostics after the usage breakdown in
+    // both visual and keyboard order. Move the panel, preserving its form.
+    const evidence = fragment.querySelector('.model-evidence-panel');
+    if (evidence) evidence.parentElement.append(evidence);
+  }
+}
+
 // Detail pages replace the list within a tab. Save only its reading state,
 // never the discarded DOM, open popovers or the contents of an editor.
 function readingSnapshot(root, prefs, snapshot) {
   const previous = usageLocation;
   usageLocation = undefined;
+  // When the picker stays in view, expose the new detail heading without
+  // scrolling the user past it to the metrics. Compact navigation owns Back.
+  if (prefs.view === 'devices' || (prefs.view === 'usage' && prefs.usageTab === 'tools')) {
+    const kind = prefs.view === 'devices' ? 'device' : 'tool';
+    const key = kind === 'device' ? prefs.selectedDeviceId : prefs.selectedToolId;
+    usageLocation = { kind, key };
+    if (snapshot.quiet || previous?.kind !== kind || previous.key === key || !key || !snapshot.mainScrollTop) return;
+    const list = root.querySelector('.tools-layout, .devices-layout');
+    const main = list?.closest('.mac-workspace .main');
+    const header = root.querySelector('.usage-header-bar');
+    if (!main || list.firstElementChild.offsetHeight + (header?.offsetHeight || 0) + 24 > main.clientHeight) return;
+    const top = main.getBoundingClientRect().top + (header?.offsetHeight || 0) + 10;
+    const offset = main.scrollTop + list.getBoundingClientRect().top - top;
+    return { ...snapshot, mainScrollTop: Math.min(snapshot.mainScrollTop, Math.max(0, offset)) };
+  }
   if (prefs.view !== 'usage') return;
   const kind = prefs.usageTab === 'models' ? 'model' : prefs.usageTab === 'sessions' ? 'session' : null;
   if (!kind || !root.querySelector('.usage-tabpanel')) return;
@@ -47,7 +85,9 @@ function readingSnapshot(root, prefs, snapshot) {
       const { mainScrollTop, openDetails, scrollRegions } = snapshot;
       here.list = { mainScrollTop, openDetails, scrollRegions };
     }
-    return { ...top, active: { kind: 'id', id: back.id } };
+    // Focus the record title so keyboard ownership of Back can pass to AppKit.
+    const heading = root.querySelector('#usage-detail-title');
+    return { ...top, active: { kind: 'id', id: heading?.id || back.id } };
   }
   if (key) return;
   const attribute = 'data-select-' + kind;
@@ -120,6 +160,12 @@ export const presentation = {
     return { reset, isCurrent: () => page === readingPage };
   },
   views: {
+    overview(_model, renderDefault) {
+      return renderDefault({ groupActivity: true });
+    },
+    limits(_model, renderDefault) {
+      return renderDefault({ filterFirst: true });
+    },
     devices(_model, renderDefault) {
       return renderDefault({ renderToolList: renderDeviceTools, showDeviceModels: false });
     }
@@ -131,11 +177,17 @@ export const presentation = {
   },
   afterRender: meta => syncImmediate?.(meta),
   decorateSettingsNav,
-  commitContent, revealSection, filters: 'popover', rangeFocus: 'invoker', enterView: false, animateDisclosure: false,
+  commitContent(root, html, meta) {
+    const detail = meta.view === 'usage' && (meta.tab === 'models' || meta.tab === 'sessions');
+    commitContent(root, html, meta, detail ? prepareDetail : undefined);
+  },
+  revealSection, filters: 'popover', rangeFocus: 'invoker', enterView: false, animateDisclosure: false,
   modelControls, searchIcon: true, suggestions: true, containCompareBar: true
 };
 
 export function mount({ bridge, transport, own }) {
+  document.documentElement.setAttribute('data-system-scrollbars', '');
+  own(() => document.documentElement.removeAttribute('data-system-scrollbars'));
   own(installListNavigation());
   // A rail click can occur between a clamped refresh and its next-frame
   // retry. Retire that scroll request even for a quick A → B → A switch.

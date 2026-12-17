@@ -69,20 +69,6 @@ body[data-window-surface="liquid-glass"] {
   -webkit-font-smoothing: auto;
   text-rendering: auto;
 
-  /* Native macOS desktop ergonomics: subtle overlay-like scrollbars, arrow cursor
-     on controls, selective text selection on data values only. */
-  & * {
-    scrollbar-width: thin;
-    scrollbar-color: var(--colorScrollbarOverlay) transparent;
-  }
-  & ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
-  & ::-webkit-scrollbar-thumb {
-    border: 1px solid transparent;
-    background-color: var(--colorScrollbarOverlay);
-  }
   & :is(button, a.nav-btn, a.settings-section-link, fluent-button, fluent-dropdown, fluent-switch, fluent-tab, fluent-radio, .choice-option, .mode-toggle, summary) {
     cursor: default;
   }
