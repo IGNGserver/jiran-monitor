@@ -217,3 +217,43 @@ body[data-design] {
     & .home-interactive-row .row-sub { font-size: 12px; }
   }
 }
+
+/* Group each device tool with its leading model in the Classic reading pane. */
+body[data-window-surface="regular"] {
+  & .classic-device-tools {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+  }
+  & .classic-tool {
+    min-width: 0;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  & .classic-tool > summary {
+    list-style: none;
+    cursor: pointer;
+    border-radius: 4px;
+  }
+  & .classic-tool > summary:hover { background: var(--bg-soft); }
+  & .classic-tool .share-list + .share-list,
+  & .classic-tool > summary + .share-list {
+    margin: 6px 0 6px 16px;
+    padding-inline-start: 6px;
+    border-inline-start: 2px solid var(--line);
+  }
+  & .classic-tool .row-name { white-space: normal; overflow-wrap: anywhere; }
+  & .classic-tool .row { padding: 6px 8px; }
+  & .classic-tool .share-meter { height: 4px; }
+  & .classic-model-count {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    padding: 4px 8px;
+    color: var(--accent);
+    font-size: 12px;
+  }
+  & .classic-tool[open] .classic-model-count svg { transform: rotate(180deg); }
+}

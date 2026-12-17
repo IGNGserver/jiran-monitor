@@ -26,6 +26,20 @@ if ($Reading) {
         throw "Missing visible list item $Reading"
     }
 }
+$screen = [System.IO.Path]::GetFileNameWithoutExtension($Destination)
+if ($screen -in @('devices', 'devices-refreshed')) {
+    $models = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'device-models')
+    $group = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $models)
+    if (!$group) { throw 'Missing tool model disclosure' }
+    $pattern = $group.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+    if ($screen -eq 'devices') {
+        if ($pattern.Current.ExpandCollapseState -ne 'Collapsed') { throw 'Expected a collapsed model list' }
+        $pattern.Expand()
+        Start-Sleep -Milliseconds 400
+    }
+    if ($pattern.Current.ExpandCollapseState -ne 'Expanded') { throw 'Lost expanded tool models' }
+}
 $rect = $root.Current.BoundingRectangle
 $bitmap = [System.Drawing.Bitmap]::new([int]$rect.Width, [int]$rect.Height)
 $graphics = [System.Drawing.Graphics]::FromImage($bitmap)

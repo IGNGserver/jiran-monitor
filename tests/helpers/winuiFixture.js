@@ -37,7 +37,7 @@ function fixture(locale = 'en') {
   const tr = (key, params) => t(locale, key, params);
   const registry = commands();
   const model = { activePeriod: () => period, viewStats: () => stats, prefs: state.prefs };
-  configureViewContext({ state, tr, ...model, trendValue: (day, key) => day[key] || 0,
+  configureViewContext({ state, tr, ...model, trendValue: (day, key) => day[key === 'activeTime' ? 'activeTimeMs' : key] || 0,
     formatTrendValue: n => n.toLocaleString(locale) });
   const chrome = {};
   function page(view, prefs = {}, detailStatus) {

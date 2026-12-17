@@ -1928,7 +1928,8 @@ function renderHero() {
   // fits the compact form.
   els.totalTokens.textContent = period.unresolved ? '—' : formatCompact(tokens);
   els.totalTokens.title = period.unresolved ? '' : formatNumber(tokens);
-  els.totalCost.textContent = period.unresolved ? '—' : formatCost(period.costUsd || 0, state.prefs.currency);
+  const missingCost = state.presentation?.reportedCosts && period.costUsd == null;
+  els.totalCost.textContent = period.unresolved || missingCost ? '—' : formatCost(period.costUsd || 0, state.prefs.currency);
   els.deviceCount.textContent = formatNumber(stats?.devices?.length || 0);
 }
 
@@ -4014,12 +4015,19 @@ function selectRecord(tab, id) {
   }
 }
 
-function selectListRow({ selectDevice, selectTool }) {
+function selectListRow({ selectDevice, selectTool }, navigate = false) {
   const name = selectTool !== undefined ? 'selectedToolId' : 'selectedDeviceId';
   state.prefs[name] = selectTool ?? selectDevice ?? '';
   savePrefs({ [name]: state.prefs[name] });
+  if (navigate) return switchView(selectTool !== undefined ? 'tool' : 'devices');
   animateDataUpdate();
   render();
+}
+
+function retryHistory() {
+  const request = ensureHistory({ force: true });
+  render();
+  void request.then(() => render({ quiet: true }));
 }
 
 function handleRowAction({ name, value, focus }) {
@@ -4172,6 +4180,8 @@ const workspace = createWorkspaceActions({
 bindWorkspaceActions({
   trace: monitor.command,
   navigate: switchView,
+  openListRow: row => selectListRow(row, true),
+  retryHistory,
   retryDetail() { statsDetails.clear(); render(); },
   searchUsage(key, value) {
     if (!['modelQuery', 'projectQuery', 'sessionQuery'].includes(key)) return;
@@ -4530,13 +4540,7 @@ function bindEvents() {
       });
       return;
     }
-    const retryHistory = event.target.closest('[data-retry-history]');
-    if (retryHistory) {
-      const request = ensureHistory({ force: true });
-      render();
-      void request.then(() => render({ quiet: true }));
-      return;
-    }
+    if (event.target.closest('[data-retry-history]')) return retryHistory();
     const managementRetry = event.target.closest('[data-management-retry]');
     if (managementRetry) {
       if (managementRetry.dataset.managementRetry === 'retry-dashboard') {
