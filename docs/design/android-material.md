@@ -30,6 +30,40 @@ details in a second pane or expand the row on a phone. Devices retain their diag
 management actions. Management groups accounts, subscriptions, pricing, widgets and settings. The settings tabs
 separate appearance, interaction and connection, and application updates. Actions continue to use Hub capabilities.
 
+## Component styles
+
+Open Management → Settings → Appearance (管理 → 设置 → 外观). The component style (组件风格)
+controls which components render the page. The appearance mode (外观模式) still selects system,
+light or dark. Accent colour (主题色), motion and haptics also remain independent.
+With one installed style the page shows its name. With several, it shows a single-choice list.
+
+`UserPreferencesStore` stores the requested ID under `component_style` in the existing local
+preferences. Old installations start with `m3e`. `JiranTheme` resolves that ID on both activities
+and provides the effective style through `LocalComponentStyle`. Missing or unrecognized styles
+display Material 3 Expressive in the picker and throughout the app. A build that lacks a style
+leaves its saved ID intact so installing a compatible build can restore it. Launcher RemoteViews
+continue to use the shared colour palette.
+
+To add a style, follow these steps.
+
+1. Implement a stateless subclass of `MaterialComponents` in `ui/components`. Override the controls
+   that differ. The inherited controls keep their Material behaviour. Preserve selection semantics,
+   enabled states, accessible labels, keyboard interaction, focus, touch targets and font scaling.
+2. Register a `ComponentStyle` with a stable unique ID, display label and implementation in
+   `ui/theme/ComponentStyles.kt` alongside the build-specific entries. Include only implementations
+   supported by the device. Source-set-specific entries live in `src/debug` or `src/release` under
+   `ui/theme/BuildStyles.kt`. The catalog supplies the picker and the active renderer.
+3. Use the existing functions in `Components.kt`, `Scaffold.kt` and `UiCards.kt` from screens.
+   When adding a shared control, put its default arguments on that public function and its
+   rendering in `MaterialComponents`. Keep drafts, callbacks, routes, window policy and Hub data
+   in the shared callers. Avoid keying the app or navigation host by style ID.
+
+The debug style 调试 · 标签与列表 replaces connected buttons with filter chips and radio rows
+with Material list items. Run `ComponentStyleCatalogTest` for ID resolution and
+`ComponentStyleTest` on a debug emulator for selection, state continuity and preference reload.
+For a cold-start check, select the debug style, force-stop the app and reopen it. Verify the chips,
+then select Material 3 Expressive again. Check both choices with a dark palette and a folded window.
+
 ## Colour, type and motion
 
 Use `JiranTheme`, `MaterialExpressiveTheme` and Material colour, shape and typography roles.

@@ -1025,6 +1025,11 @@ fun SettingsScreen(
               subtitle = "「系统」在 Android 12+ 下会跟随壁纸取色。"
             )
             Spacer(Modifier.height(Space.m))
+            ComponentStylePicker { id ->
+              preferencesViewModel.setComponentStyle(id)
+              haptics.perform(HapticEvent.Selection)
+            }
+            Spacer(Modifier.height(Space.l))
             Text(
               "外观模式",
               style = MaterialTheme.typography.bodySmall,

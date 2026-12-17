@@ -52,18 +52,7 @@ fun AppCard(
   contentPadding: Dp = Space.l,
   filled: Boolean = true,
   content: @Composable ColumnScope.() -> Unit
-) {
-  val colors = MaterialTheme.colorScheme
-  val surface = if (filled) colors.surfaceContainerLow else Color.Transparent
-  val body: @Composable () -> Unit = {
-    Column(Modifier.fillMaxWidth().padding(contentPadding), content = content)
-  }
-  if (onClick == null) {
-    androidx.compose.material3.Surface(modifier, shape, surface, content = body)
-  } else {
-    androidx.compose.material3.Surface(onClick, modifier, shape = shape, color = surface, content = body)
-  }
-}
+) = LocalComponentStyle.current.components.AppCard(modifier, onClick, shape, contentPadding, filled, content)
 
 @Composable
 fun SectionHeader(
