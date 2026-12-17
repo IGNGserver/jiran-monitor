@@ -1,6 +1,7 @@
 // Only patch explicit layout boundaries. Controls, forms and tables are atomic:
 // a custom element can change its own light DOM after upgrade.
 const regions = [
+  '.overview-primary', '.overview-history', '.overview-days', '.overview-calendar',
   '.overview-workspace', '.overview-activity', '.overview-health', '.overview-breakdowns',
   '.panel', '.usage-header-bar', '.usage-tabpanel', '.usage-metric-strip',
   '.model-toolbar', '.model-toolbar-actions', '.usage-table', '.home-sparkline-head', '.home-sparkline-pills', '.trends-toolbar'
@@ -13,7 +14,7 @@ export function revealSection() {}
 
 // The shared chart tooltip lives on body, outside the scrolling page.
 // A stationary pointer need not send a move when its chart scrolls away.
-function installChartTipDismissal(content, onScroll) {
+function installChartTipDismissal(content, interruptReading) {
   function dismiss() {
     const tip = document.getElementById('chartTip');
     if (tip && !tip.classList.contains('hidden')) tip.classList.add('hidden');
@@ -24,15 +25,21 @@ function installChartTipDismissal(content, onScroll) {
   });
   document.addEventListener('scroll', event => {
     dismiss();
-    if (event.target?.matches?.('.main') || content.contains(event.target)) onScroll();
+    if (event.target?.matches?.('.main') || content.contains(event.target)) interruptReading();
   }, { capture: true, passive: true });
   document.addEventListener('pointerdown', dismiss, true);
   document.addEventListener('beforetoggle', dismiss, true);
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') dismiss();
   }, true);
-  window.addEventListener('blur', dismiss);
-  window.addEventListener('resize', dismiss);
+  // A resize can move the pointer over an entirely different card.
+  // End pending reveals before changing layouts or leaving the window.
+  function interrupt() {
+    dismiss();
+    interruptReading();
+  }
+  window.addEventListener('blur', interrupt);
+  window.addEventListener('resize', interrupt);
   return dismiss;
 }
 
@@ -62,13 +69,15 @@ export function installMacMotion() {
     active.clear();
   }
 
-  function reveal(element, duration) {
+  function reveal(element, duration, keepSummary = false) {
     const interrupted = active.size > 0;
     stopReadingMotion();
     if (!element || !motionEnabled()) return;
     const now = performance.now();
+    // A short transition can already be finished (or have no visible
+    // targets) when the next key repeat arrives. Don't restart a fade.
     const settling = now < settleUntil;
-    if (interrupted || settling) settleUntil = now + settleMs;
+    settleUntil = now + settleMs;
     if (settling) return;
     // Only fade reading content. Even a control-free page can have opaque
     // cards, pinned cells and focus rings that must never fade with the data.
@@ -77,6 +86,7 @@ export function installMacMotion() {
       + '.panel > .token-mix, .panel > .share-list, .limit-windows'
     );
     for (const region of regions) {
+      if (keepSummary && region.closest('.usage-tabpanel > .usage-metric-strip')) continue;
       if (region.closest('[hidden], .hidden, .trends-toolbar, .model-toolbar, .model-compare-bar, :focus')
         || region.querySelector('button, input, a, summary, fluent-button, fluent-dropdown, fluent-switch, fluent-radio-group')) continue;
       const animation = region.animate([{ opacity: interrupted ? 0.92 : 0.8 }, { opacity: 1 }], {
@@ -113,7 +123,7 @@ export function installMacMotion() {
     if (last.view !== view) {
       reveal(panel || content, 130);
     } else if (tab && last.tab && (last.tab !== tab || last.detail !== detail)) {
-      reveal(panel, 115);
+      reveal(panel, 115, !detail && !last.detail);
     } else if (selection && last.selection && selection !== last.selection) {
       reveal(content.querySelector(':is(.tools-layout, .devices-layout) > .panel:last-child'), 125);
     }
@@ -194,7 +204,7 @@ function patchRegions(parent, source) {
 
 // The shared renderer calls this synchronously before restoring focus and scroll.
 // Reading fades run separately after the workspace has been reconciled.
-export function commitContent(root, html, { view }) {
+export function commitContent(root, html, { view }, prepare) {
   const navigation = view !== previousView;
   previousView = view;
   if (view === 'settings') {
@@ -202,6 +212,7 @@ export function commitContent(root, html, { view }) {
   } else {
     const template = document.createElement('template');
     template.innerHTML = html;
+    prepare?.(template.content);
     if (navigation) {
       const fragment = document.createDocumentFragment();
       patchRegions(fragment, template.content);

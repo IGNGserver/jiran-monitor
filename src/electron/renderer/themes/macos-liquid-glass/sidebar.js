@@ -1,3 +1,4 @@
+import { t } from '../../../../shared-ui/core/i18n.js';
 import { installGlassToolbar } from './toolbar.js';
 
 export function observeLiquidGlassSidebar(bridge, own, showFilter, controls, prefs) {
@@ -22,7 +23,57 @@ export function observeLiquidGlassSidebar(bridge, own, showFilter, controls, pre
       return !dialog.getClientRects().length;
     });
   }
-  const reportToolbar = installGlassToolbar(bridge, controlsAvailable, own, showFilter, controls, prefs);
+  // A compact drawer is modal. A wide sidebar is a window-local preference
+  // and must never set nav-open or make the reading pane inert.
+  const toggle = document.getElementById('menuToggle');
+  let collapsed = false;
+  function syncToggle() {
+    const hidden = !compact.matches && collapsed;
+    body.toggleAttribute('data-sidebar-collapsed', hidden);
+    const expanded = compact.matches ? body.classList.contains('nav-open') : !hidden;
+    const key = expanded ? 'nav.hideSidebar' : 'nav.showSidebar';
+    const label = t(document.documentElement.lang, key);
+    if (toggle.getAttribute('aria-expanded') !== String(expanded)) toggle.setAttribute('aria-expanded', String(expanded));
+    if (toggle.getAttribute('aria-label') !== label) toggle.setAttribute('aria-label', label);
+    if (toggle.title !== label) toggle.title = label;
+    if (toggle.dataset.i18nAria !== key) toggle.dataset.i18nAria = key;
+  }
+
+  function toggleSidebar() {
+    if (compact.matches || !controlsAvailable()) return;
+    if (sidebar.contains(document.activeElement)) {
+      // Return keyboard focus before the source list leaves the layout.
+      toggle.inert = false;
+      toggle.focus({ preventScroll: true });
+    }
+    collapsed = !collapsed;
+    syncToggle();
+    reportToolbar.syncImmediate();
+    void reportLayout();
+  }
+  function onClick(event) {
+    if (compact.matches) return;
+    event.stopImmediatePropagation();
+    toggleSidebar();
+  }
+  function onShortcut(event) {
+    if (event.defaultPrevented || event.isComposing || !event.metaKey || !event.ctrlKey
+      || event.altKey || event.shiftKey || event.code !== 'KeyS' || compact.matches
+      || !controlsAvailable() || document.querySelector(':popover-open, .row-action-menu[open]')) return;
+    event.preventDefault();
+    if (!event.repeat) toggleSidebar();
+  }
+  toggle.addEventListener('click', onClick, true);
+  window.addEventListener('keydown', onShortcut);
+  const toggleObserver = new MutationObserver(syncToggle);
+  toggleObserver.observe(toggle, { attributes: true, attributeFilter: ['aria-expanded'] });
+  own(() => {
+    toggleObserver.disconnect();
+    toggle.removeEventListener('click', onClick, true);
+    window.removeEventListener('keydown', onShortcut);
+    body.removeAttribute('data-sidebar-collapsed');
+  });
+  const reportToolbar = installGlassToolbar(bridge, controlsAvailable, own, showFilter, controls, prefs, toggleSidebar);
 
   function syncNavScrollEdges() {
     if (!nav) return;
@@ -36,9 +87,10 @@ export function observeLiquidGlassSidebar(bridge, own, showFilter, controls, pre
   function reportLayout(force = false) {
     if (body.dataset.windowSurface !== 'liquid-glass') return Promise.resolve(false);
     if (document.documentElement.dataset.surfaceTransition === 'leaving') return Promise.resolve(false);
+    syncToggle();
     syncNavScrollEdges();
     let bounds = null;
-    if (!compact.matches && !opaque.matches) {
+    if (!collapsed && !compact.matches && !opaque.matches) {
       const { x, y, width, height } = sidebar.getBoundingClientRect();
       const radius = Number.parseFloat(getComputedStyle(sidebar).borderTopLeftRadius);
       bounds = { x, y, width, height, radius };
