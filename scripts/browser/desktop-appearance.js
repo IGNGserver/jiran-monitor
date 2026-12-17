@@ -16,6 +16,7 @@ function installFixture({ info, stats, theme, language = 'en', monitor }) {
   const noop = () => () => {};
   window.nativeFixture = { settings, updates: [], layouts: {}, attached: false, clicks: 0 };
   const host = window.nativeFixture;
+  host.stats = stats;
   document.addEventListener('click', event => {
     if (event.target.closest?.('[data-native-owner]')) host.clicks++;
   }, true);
@@ -52,6 +53,7 @@ function installFixture({ info, stats, theme, language = 'en', monitor }) {
     },
     showFilter: async () => null, showRange: async () => null, showWindowPopup: async () => null,
     request: async (url, options) => {
+      if (url.startsWith('/api/history') && host.historyResponse) return host.historyResponse;
       if (monitor && url === '/api/model-evidence/monitor') {
         if (options.method === 'POST') {
           host.actionTaken = options.body.action;
@@ -283,6 +285,127 @@ async function exerciseNativeBridge(page) {
   await page.locator('#nav-overview').click();
 }
 
+async function exerciseDesktopDetails(browser, desktop, errors) {
+  const period = {
+    totalTokens: 1000, costUsd: 5, outputTokens: 320, cacheReadTokens: 200, cacheWriteTokens: 10,
+    clients: { antigravity: 700, codex: 300 }, clientCosts: { antigravity: 4, codex: 1 },
+    models: { 'gemini-4-neon-r': 490, 'gemini-4-neon': 210, 'gpt-6.3-astra': 300 },
+    clientModels: { antigravity: { 'gemini-4-neon-r': 490, 'gemini-4-neon': 210 }, codex: { 'gpt-6.3-astra': 300 } },
+    clientModelCosts: { antigravity: { 'gemini-4-neon-r': 4, 'gemini-4-neon': 0 } },
+    sessions: { example: { sessionId: 'example', client: 'codex', totalTokens: 300, models: { 'gpt-6.3-astra': 300 } } }
+  };
+  const periods = { today: period, month: period, allTime: period };
+  const stats = { periods, updatedAt: new Date().toISOString(), devices: [
+    { deviceId: 'a', hostname: 'Desktop', platform: 'win32', periods, clientStatus: { codex: 'active' } },
+    { deviceId: 'b', hostname: 'Laptop', platform: 'linux', periods: { today: { totalTokens: 0 } }, clientStatus: { cursor: 'waiting' } }
+  ] };
+  for (const surface of ['regular', 'mica']) {
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 1280, height: 900 } });
+    page.setDefaultTimeout(6000);
+    page.on('pageerror', e => errors.push(e.message));
+    const info = { platform: 'win32', effectiveWindowSurface: surface, windowSurfaces: ['regular', 'mica'] };
+    await page.addInitScript(installFixture, { info, stats, theme: 'light', language: 'zh-CN' });
+    if (surface === 'mica') {
+      await page.goto(desktop + '?platform=win32&winUI=1&windowSurface=mica#/devices');
+      await page.waitForFunction(() => window.nativeFixture.frame?.cards?.[0]?.rows?.length === 2);
+      await page.evaluate(() => {
+        const host = window.nativeFixture;
+        host.run = (key, value) => host.command({ type: 'command', key, view: host.frame.view, value });
+        host.nav = value => host.run(host.frame.nav.find(n => n.value === value).key);
+        host.historyResponse = { ok: false, error: { status: 503 } };
+        host.nav('trends');
+      });
+      await page.waitForFunction(() => window.nativeFixture.frame.buttons?.[0]?.key === '["retryHistory"]');
+      await page.evaluate(() => {
+        const host = window.nativeFixture;
+        host.historyResponse = { ok: true, data: { daily: [{ date: '2026-12-01', tokens: 1000, activeTimeMs: 3600000,
+          perClient: { codex: { tokens: 300 }, antigravity: { tokens: 700 } } }] } };
+        host.run(host.frame.buttons[0].key);
+      });
+      await page.waitForFunction(() => window.nativeFixture.frame.cards[0]?.points?.length === 1);
+      const visits = await page.evaluate(() => {
+        const host = window.nativeFixture;
+        const result = [];
+        host.run(host.frame.fields.find(f => f.id === 'trendsMetric').key, 'activeTime');
+        result.push(host.frame.cards[0].points[0].value, host.frame.cards[0].rows.length);
+        host.nav('overview');
+        host.run(host.frame.cards[3].rows.find(r => r.title === 'Laptop').key);
+        result.push(host.frame.detail.title);
+        host.nav('overview');
+        host.run(host.frame.cards[2].rows.find(r => r.title === 'Codex').key);
+        result.push(host.frame.detail.title);
+        host.run(host.frame.tabs.key, 'models');
+        host.run(host.frame.fields[0].key, 'gemini');
+        host.nav('overview');
+        host.run(host.frame.cards[4].rows.find(r => r.title === 'gpt-6.3-astra').key);
+        result.push(host.frame.detail.title);
+        host.run(host.frame.backKey);
+        result.push(host.frame.fields[0].selected, host.frame.cards[0].rows.length);
+        return result;
+      });
+      assert.deepEqual(visits, [3600000, 0, 'Laptop', 'Codex', 'gpt-6.3-astra', 'gemini', 2]);
+    } else {
+      await page.goto(desktop + '?platform=win32&windowSurface=regular#/devices');
+      await page.click('[data-select-device="a"]');
+      const group = page.locator('details.classic-tool');
+      assert.match(await group.innerText(), /Antigravity.*gemini-4-neon-r/s);
+      assert.equal(await group.locator('.share-row:visible').count(), 2);
+      await group.locator('summary').focus();
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('details.classic-tool[open]');
+      assert.equal(await group.locator('.share-row:visible').count(), 3);
+      if (process.env.CLASSIC_SCREENSHOT) {
+        await page.locator('.device-detail-breakdowns').screenshot({ path: process.env.CLASSIC_SCREENSHOT });
+      }
+      const update = () => page.evaluate(() => {
+        const { stats, push } = window.nativeFixture;
+        const period = stats.devices[0].periods.today;
+        period.clientModels.antigravity = { 'gemini-4-neon': 490, 'gemini-4-neon-r': 210 };
+        stats.devices[0].clientStatus.cursor = 'waiting';
+        stats.updatedAt = new Date().toISOString();
+        push({ event: 'stats', data: { stats: structuredClone(stats) } });
+      });
+      await update();
+      await page.waitForSelector('details.classic-tool[open] > summary:focus');
+      assert.equal(await group.locator('summary .row-name').last().innerText(), 'gemini-4-neon');
+      await page.click('.device-status-details summary');
+      await page.evaluate(() => {
+        const { stats, push } = window.nativeFixture;
+        stats.devices[0].clientStatus.claude = 'active';
+        push({ event: 'stats', data: { stats: structuredClone(stats) } });
+      });
+      await page.waitForSelector('.device-status-details[open] summary:focus');
+      assert.match(await page.locator('.device-status-details summary').innerText(), /3/);
+      await page.click('[data-select-device="b"]');
+      assert.equal(await page.locator('.device-status-details').evaluate(el => el.open), false);
+      await page.setViewportSize({ width: 520, height: 680 });
+      await page.click('[data-list-back]');
+      await page.waitForSelector('[data-select-device="b"]:focus');
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.click('#nav-usage');
+      for (const kind of ['session', 'model']) {
+        await page.click('#usage-tab-' + kind + 's');
+        if (kind === 'session') await page.click('.usage-table-row summary');
+        const opener = kind === 'session' ? '[data-select-session="example"]' : '[data-select-model="gpt-6.3-astra"]';
+        await page.click(opener);
+        await page.waitForSelector('[data-close-' + kind + ']:focus');
+        await page.click('[data-close-' + kind + ']');
+        await page.waitForSelector(opener + ':focus');
+        await page.evaluate(kind => {
+          const { stats, push } = window.nativeFixture;
+          const period = stats.periods.today;
+          if (kind === 'session') period.sessions.example.totalTokens++;
+          else period.models['gpt-6.3-astra']++;
+          push({ event: 'stats', data: { stats: structuredClone(stats) } });
+        }, kind);
+        await page.waitForSelector(opener + ':focus');
+      }
+    }
+    await page.close();
+    console.log('PASS desktop detail navigation and reporting', surface);
+  }
+}
+
 async function exerciseWinUI(browser, desktop, stats, errors) {
   const page = await browser.newPage();
   const info = { platform: 'win32', effectiveWindowSurface: 'mica', windowSurfaces: ['regular', 'mica'], loginItemSupported: true };
@@ -391,6 +514,7 @@ async function run() {
     await hub.start();
     const base = 'http://127.0.0.1:' + hub.server.address().port;
     const stats = await (await fetch(base + '/api/stats')).json();
+    await exerciseDesktopDetails(browser, desktop, errors);
     await exerciseTrace(browser, desktop, stats, errors);
     await exerciseWinUI(browser, desktop, stats, errors);
     await checkGlassSidebar(browser, desktop, stats);
