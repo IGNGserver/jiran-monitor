@@ -4,12 +4,17 @@ package com.igng.tokenmonitor.android.ui
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.animation.*
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import com.igng.tokenmonitor.android.ui.theme.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -21,7 +26,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -113,7 +120,8 @@ fun TokenMonitorApp(
     prefs.widgetHideCost,
     prefs.themeSeed,
     prefs.themeMode,
-    prefs.currency
+    prefs.currency,
+    prefs.componentStyleId
   ) {
     withContext(Dispatchers.IO) {
       runCatching {
@@ -166,19 +174,45 @@ fun TokenMonitorApp(
     }
   }
 
+  val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
   val displayFx = remember(prefs.currency, hubState.rates) {
     DisplayFx(currency = prefs.currency.code, rates = hubState.rates)
   }
   CompositionLocalProvider(LocalDisplayFx provides displayFx) {
     val screen: @Composable (@Composable () -> Unit) -> Unit = { body ->
       Scaffold(
-        containerColor = colors.surface,
+        containerColor = coui?.pageBackground ?: colors.surface,
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
-        snackbarHost = { SnackbarHost(snackbarHost) }
+        snackbarHost = {
+          if (coui != null) {
+            val bottomClearance = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiBottomClearance.current
+            val navInset = if (bottomClearance <= 0.dp) Modifier.navigationBarsPadding() else Modifier
+            SnackbarHost(
+              hostState = snackbarHost,
+              modifier = Modifier
+                .then(navInset)
+                .padding(start = 16.dp, end = 16.dp, bottom = bottomClearance + 12.dp)
+            ) { data ->
+              Snackbar(
+                snackbarData = data,
+                shape = CircleShape,
+                containerColor = if (coui.isDark) Color(0xFF2C2C2E) else Color(0xFF242426),
+                contentColor = Color.White,
+                actionColor = coui.primaryText,
+                dismissActionContentColor = Color.White.copy(alpha = 0.72f)
+              )
+            }
+          } else {
+            SnackbarHost(snackbarHost)
+          }
+        }
       ) { padding -> Box(Modifier.fillMaxSize().padding(padding)) { body() } }
     }
     when {
-      connectionState.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+      connectionState.loading -> Box(
+        Modifier.fillMaxSize().background(coui?.pageBackground ?: colors.background),
+        contentAlignment = Alignment.Center
+      ) {
         com.igng.tokenmonitor.android.ui.components.Busy()
       }
       !connectionState.configured -> screen {
@@ -212,6 +246,8 @@ private fun AppNavHost(
   // Read the flag here: the transition lambdas below are not composable scope,
   // so a CompositionLocal cannot be read from inside them.
   val motion = motionEnabled()
+  val isCoui = com.igng.tokenmonitor.android.ui.theme.coui.LocalIsCouiStyle.current
+  val couiEase = remember { CubicBezierEasing(0.2f, 0f, 0f, 1f) }
   val scheme = MaterialTheme.motionScheme
   val effect = scheme.fastEffectsSpec<Float>()
   val move = scheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
@@ -226,32 +262,47 @@ private fun AppNavHost(
     enterTransition = {
       val from = initialState.destination.route
       val to = targetState.destination.route
-      if (!motion) EnterTransition.None
-      else if (NavMotion.isTabSwitch(from, to, tabRoutes)) {
-        slideIntoContainer(NavMotion.tabArrival(from, to, tabRoutes).toSlideDirection(), move, initialOffset = { it / 10 }) + fadeIn(effect)
-      } else {
-        fadeIn(effect) + slideInVertically(move) { it / 14 }
+      when {
+        !motion -> EnterTransition.None
+        isCoui && NavMotion.isTabSwitch(from, to, tabRoutes) -> fadeIn(tween(180))
+        isCoui -> slideInHorizontally(tween(340, easing = couiEase)) { it }
+        NavMotion.isTabSwitch(from, to, tabRoutes) ->
+          slideIntoContainer(NavMotion.tabArrival(from, to, tabRoutes).toSlideDirection(), move, initialOffset = { it / 10 }) + fadeIn(effect)
+        else -> fadeIn(effect) + slideInVertically(move) { it / 14 }
       }
     },
-    exitTransition = { if (motion) fadeOut(effect) else ExitTransition.None },
+    exitTransition = {
+      val from = initialState.destination.route
+      val to = targetState.destination.route
+      when {
+        !motion -> ExitTransition.None
+        isCoui && NavMotion.isTabSwitch(from, to, tabRoutes) -> fadeOut(tween(140))
+        isCoui -> slideOutHorizontally(tween(340, easing = couiEase)) { -it / 4 } +
+          fadeOut(tween(260, easing = couiEase), targetAlpha = 0.85f)
+        else -> fadeOut(effect)
+      }
+    },
     popEnterTransition = {
       val from = initialState.destination.route
       val to = targetState.destination.route
-      if (!motion) EnterTransition.None
-      else if (NavMotion.isTabSwitch(from, to, tabRoutes)) {
-        slideIntoContainer(NavMotion.tabArrival(from, to, tabRoutes).toSlideDirection(), move, initialOffset = { it / 10 }) + fadeIn(effect)
-      } else {
-        fadeIn(effect)
+      when {
+        !motion -> EnterTransition.None
+        isCoui && NavMotion.isTabSwitch(from, to, tabRoutes) -> fadeIn(tween(180))
+        isCoui -> slideInHorizontally(tween(320, easing = couiEase)) { -it / 4 } +
+          fadeIn(tween(240, easing = couiEase), initialAlpha = 0.85f)
+        NavMotion.isTabSwitch(from, to, tabRoutes) ->
+          slideIntoContainer(NavMotion.tabArrival(from, to, tabRoutes).toSlideDirection(), move, initialOffset = { it / 10 }) + fadeIn(effect)
+        else -> fadeIn(effect)
       }
     },
     popExitTransition = {
       val from = initialState.destination.route
       val to = targetState.destination.route
-      if (!motion) ExitTransition.None
-      else if (NavMotion.isTabSwitch(from, to, tabRoutes)) {
-        fadeOut(effect)
-      } else {
-        fadeOut(effect)
+      when {
+        !motion -> ExitTransition.None
+        isCoui && NavMotion.isTabSwitch(from, to, tabRoutes) -> fadeOut(tween(140))
+        isCoui -> slideOutHorizontally(tween(320, easing = couiEase)) { it }
+        else -> fadeOut(effect)
       }
     }
   ) {

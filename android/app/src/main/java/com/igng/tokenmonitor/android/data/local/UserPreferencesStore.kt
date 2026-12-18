@@ -78,6 +78,7 @@ enum class DisplayCurrency(val storageKey: String, val code: String) {
 }
 
 const val MATERIAL_STYLE_ID = "m3e"
+const val COUI_STYLE_ID = "coui17"
 
 data class UserPreferences(
   val themeSeed: ThemeSeedId = ThemeSeedId.System,

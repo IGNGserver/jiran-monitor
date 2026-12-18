@@ -12,6 +12,7 @@ import com.igng.tokenmonitor.android.ui.queryProjects
 import com.igng.tokenmonitor.android.ui.components.Symbols
 import com.igng.tokenmonitor.android.ui.components.SettingsGroup
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
@@ -49,8 +50,10 @@ import com.igng.tokenmonitor.android.ui.components.devicePlatformLabel
 import com.igng.tokenmonitor.android.ui.components.agentRuntimeLabel
 import com.igng.tokenmonitor.android.ui.components.keyedDevices
 import android.net.Uri
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
@@ -64,6 +67,17 @@ import com.igng.tokenmonitor.android.ui.PreferencesViewModel
 import com.igng.tokenmonitor.android.ui.haptics.HapticEvent
 import com.igng.tokenmonitor.android.ui.haptics.rememberAppHaptics
 import com.igng.tokenmonitor.android.ui.theme.themeSeedSwatch
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiGlassCapsuleButton
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiKitCircleGlyphButton
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiKitSearchBar
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiPageScaffold
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiPageSubtitle
+import com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors
+import com.igng.tokenmonitor.android.ui.theme.coui.couiPressScale
+import com.igng.tokenmonitor.android.ui.theme.coui.couiScroll
+import com.igng.tokenmonitor.android.ui.theme.coui.rememberCouiContentPadding
+import com.igng.tokenmonitor.android.ui.theme.coui.rememberCouiIndication
+import com.igng.tokenmonitor.android.ui.theme.coui.rememberCouiListOverscroll
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
@@ -133,16 +147,11 @@ fun MoreHubScreen(
   state: HubUiState,
   viewModel: HubViewModel = hiltViewModel()
 ) {
+  val coui = LocalCouiColors.current
   val haptics = rememberAppHaptics()
   val scrollState = rememberScrollState()
 
-  Column(
-    Modifier
-      .fillMaxSize()
-      .verticalScroll(scrollState)
-      .padding(bottom = Space.xxxl)
-  ) {
-    PageHeading(title = "管理")
+  val groupsContent: @Composable () -> Unit = {
     // Group 2: 资产与订购 (Assets & Subscriptions)
     SettingsGroup(
       title = "资产与订购",
@@ -161,7 +170,7 @@ fun MoreHubScreen(
         )
         if (state.authorization?.capabilities?.subscriptions != false) {
           MoreNavRow(
-              title = "订阅",
+            title = "订阅",
             subtitle = "手工记账的计划价与月度折算",
             icon = Symbols.Timeline,
             dividerAbove = true,
@@ -224,6 +233,34 @@ fun MoreHubScreen(
       }
     }
   }
+
+  if (coui != null) {
+    CouiPageScaffold(
+      title = "管理",
+      scrollState = scrollState,
+      isTopLevel = true
+    ) { innerPadding ->
+      Column(
+        Modifier
+          .fillMaxSize()
+          .couiScroll(scrollState)
+          .padding(innerPadding)
+          .padding(top = 4.dp, bottom = Space.xxxl)
+      ) {
+        groupsContent()
+      }
+    }
+  } else {
+    Column(
+      Modifier
+        .fillMaxSize()
+        .verticalScroll(scrollState)
+        .padding(bottom = Space.xxxl)
+    ) {
+      PageHeading(title = "管理")
+      groupsContent()
+    }
+  }
 }
 
 @Composable
@@ -234,25 +271,43 @@ private fun MoreNavRow(
   dividerAbove: Boolean = false,
   onClick: () -> Unit
 ) {
+  val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
   val colors = MaterialTheme.colorScheme
   DataRow(
     primary = title,
     secondary = subtitle,
     dividerAbove = dividerAbove,
     leading = {
-      Box(
-        Modifier
-          .size(32.dp)
-          .clip(GroupShapes.controlCorner)
-          .background(colors.surfaceContainerHighest),
-        contentAlignment = Alignment.Center
-      ) {
+      if (coui != null) {
+        val iconHue = when (icon) {
+          Symbols.Wallet -> com.igng.tokenmonitor.android.ui.theme.coui.CouiIconHues.blue(coui.isDark)
+          Symbols.Timeline -> com.igng.tokenmonitor.android.ui.theme.coui.CouiIconHues.green(coui.isDark)
+          Symbols.ArrowExport -> com.igng.tokenmonitor.android.ui.theme.coui.CouiIconHues.orange(coui.isDark)
+          Symbols.BoardSplit -> com.igng.tokenmonitor.android.ui.theme.coui.CouiIconHues.cyan(coui.isDark)
+          Symbols.Settings -> com.igng.tokenmonitor.android.ui.theme.coui.CouiIconHues.violet(coui.isDark)
+          else -> coui.primary
+        }
         Icon(
           painter = painterResource(icon),
           contentDescription = null,
-          modifier = Modifier.size(18.dp),
-          tint = colors.primary
+          modifier = Modifier.size(24.dp),
+          tint = iconHue
         )
+      } else {
+        Box(
+          Modifier
+            .size(32.dp)
+            .clip(GroupShapes.controlCorner)
+            .background(colors.surfaceContainerHighest),
+          contentAlignment = Alignment.Center
+        ) {
+          Icon(
+            painter = painterResource(icon),
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = colors.primary
+          )
+        }
       }
     },
     disclosure = true,
@@ -302,51 +357,67 @@ fun SessionsScreen(
     state.sessionsShown
   )
 
-  Column(Modifier.fillMaxSize()) {
-    DetailBar(
-      title = stringResource(R.string.sessions_title),
-      subtitle = subtitle,
-      onBack = {
-        haptics.perform(HapticEvent.Tap)
-        onBack()
-      },
-      onHome = onHome,
-      scrolled = scrolled
-    )
-    LazyColumn(
-      state = listState,
-      modifier = Modifier.fillMaxSize(),
-      contentPadding = PaddingValues(
+  val coui = LocalCouiColors.current
+  val useKitSearch = coui != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+  val renderList: @Composable (PaddingValues?) -> Unit = { innerPadding ->
+    val listPadding = if (innerPadding != null) {
+      rememberCouiContentPadding(innerPadding, start = Space.l, end = Space.l, top = 2.dp, bottom = Space.xxxl)
+    } else {
+      PaddingValues(
         start = Space.l,
         end = Space.l,
         top = Space.m,
         bottom = Space.xxxl
-      ),
+      )
+    }
+    LazyColumn(
+      state = listState,
+      modifier = Modifier.fillMaxSize(),
+      overscrollEffect = rememberCouiListOverscroll(),
+      contentPadding = listPadding,
       verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
+      if (innerPadding != null) {
+        item(key = "sessions-subtitle") {
+          CouiPageSubtitle(subtitle, horizontalPadding = 8.dp)
+        }
+      }
       item(key = "sessions-controls") {
-        AppCard(modifier = Modifier.padding(bottom = Space.m)) {
-          FormField(
-            value = query,
-            onValueChange = { query = it },
-            label = "",
-            placeholder = stringResource(R.string.search_loaded_sessions),
-            clearable = true
-          )
-          Spacer(Modifier.height(Space.s))
+        val sortOptions = listOf(
+          stringResource(R.string.sort_recent),
+          stringResource(R.string.sort_tokens),
+          stringResource(R.string.sort_cost),
+          stringResource(R.string.sort_name)
+        )
+        if (useKitSearch) {
           OptionGroup(
-            options = listOf(
-              stringResource(R.string.sort_recent),
-              stringResource(R.string.sort_tokens),
-              stringResource(R.string.sort_cost),
-              stringResource(R.string.sort_name)
-            ),
+            options = sortOptions,
             selectedIndex = sort.ordinal,
             onSelect = {
               haptics.perform(HapticEvent.Selection)
               sort = SessionSort.entries[it]
-            }
+            },
+            modifier = Modifier.padding(bottom = Space.m)
           )
+        } else {
+          AppCard(modifier = Modifier.padding(bottom = Space.m)) {
+            FormField(
+              value = query,
+              onValueChange = { query = it },
+              label = "",
+              placeholder = stringResource(R.string.search_loaded_sessions),
+              clearable = true
+            )
+            Spacer(Modifier.height(Space.s))
+            OptionGroup(
+              options = sortOptions,
+              selectedIndex = sort.ordinal,
+              onSelect = {
+                haptics.perform(HapticEvent.Selection)
+                sort = SessionSort.entries[it]
+              }
+            )
+          }
         }
       }
       if (state.deviceFilter != null && !staged) {
@@ -430,6 +501,45 @@ fun SessionsScreen(
       }
     }
   }
+
+  if (coui != null) {
+    val searchPlaceholder = stringResource(R.string.search_loaded_sessions)
+    CouiPageScaffold(
+      title = stringResource(R.string.sessions_title),
+      scrollState = listState,
+      onBack = {
+        haptics.perform(HapticEvent.Tap)
+        onBack()
+      },
+      onHome = onHome,
+      pinnedSubHeader = if (useKitSearch) {
+        { collapsed ->
+          CouiKitSearchBar(
+            query = query,
+            onQueryChange = { query = it },
+            placeholder = searchPlaceholder,
+            coui = coui,
+            shadowProgress = collapsed
+          )
+        }
+      } else null,
+      content = renderList
+    )
+  } else {
+    Column(Modifier.fillMaxSize()) {
+      DetailBar(
+        title = stringResource(R.string.sessions_title),
+        subtitle = subtitle,
+        onBack = {
+          haptics.perform(HapticEvent.Tap)
+          onBack()
+        },
+        onHome = onHome,
+        scrolled = scrolled
+      )
+      renderList(null)
+    }
+  }
 }
 
 @Composable
@@ -445,30 +555,37 @@ fun SessionDetailScreen(
   val haptics = rememberAppHaptics()
   val scrollState = rememberScrollState()
   val scrolled = rememberScrolledFlag(scrollState)
+  val coui = LocalCouiColors.current
   val session = normalized?.session
-  Column(Modifier.fillMaxSize()) {
-    DetailBar(
-      title = "对话详情",
-      onBack = { haptics.perform(HapticEvent.Tap); onBack() },
-      onHome = onHome,
-      scrolled = scrolled
-    )
+  val renderDetail: @Composable (PaddingValues?) -> Unit = { innerPadding ->
     if (session == null) {
-      EmptyState(text = "会话不在当前 Hub 快照中。")
-      return
-    }
-    Column(
-      Modifier
-        .fillMaxSize()
-        .verticalScroll(scrollState)
-        .padding(
-          start = Space.l,
-          end = Space.l,
-          top = Space.m,
-          bottom = Space.xxxl
-        ),
-      verticalArrangement = Arrangement.spacedBy(Space.m)
-    ) {
+      Box(
+        if (innerPadding != null) Modifier.fillMaxSize().padding(innerPadding) else Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+      ) {
+        EmptyState(text = "会话不在当前 Hub 快照中。")
+      }
+    } else {
+      Column(
+        if (innerPadding != null) {
+          Modifier
+            .fillMaxSize()
+            .couiScroll(scrollState)
+            .padding(innerPadding)
+            .padding(start = Space.l, end = Space.l, top = 4.dp, bottom = Space.xxxl)
+        } else {
+          Modifier
+            .fillMaxSize()
+            .verticalScroll(scrollState)
+            .padding(
+              start = Space.l,
+              end = Space.l,
+              top = Space.m,
+              bottom = Space.xxxl
+            )
+        },
+        verticalArrangement = Arrangement.spacedBy(Space.m)
+      ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         val clientId = session.client.orEmpty()
         if (clientId.isNotBlank()) {
@@ -580,6 +697,27 @@ fun SessionDetailScreen(
         style = MaterialTheme.typography.bodySmall,
         color = colors.onSurfaceVariant
       )
+      }
+    }
+  }
+
+  if (coui != null) {
+    CouiPageScaffold(
+      title = "对话详情",
+      scrollState = scrollState,
+      onBack = { haptics.perform(HapticEvent.Tap); onBack() },
+      onHome = onHome,
+      content = renderDetail
+    )
+  } else {
+    Column(Modifier.fillMaxSize()) {
+      DetailBar(
+        title = "对话详情",
+        onBack = { haptics.perform(HapticEvent.Tap); onBack() },
+        onHome = onHome,
+        scrolled = scrolled
+      )
+      renderDetail(null)
     }
   }
 }
@@ -614,50 +752,68 @@ fun ProjectsScreen(
   val projects = queryProjects(period?.projects.orEmpty(), query, sort)
   val cost = rememberCostFormatter()
 
-  Column(Modifier.fillMaxSize()) {
-    DetailBar(
-      title = stringResource(R.string.projects_title),
-      subtitle = stringResource(R.string.loaded_projects_cap, period?.projects.orEmpty().size),
-      onBack = {
-        haptics.perform(HapticEvent.Tap)
-        onBack()
-      },
-      onHome = onHome,
-      scrolled = scrolled
-    )
-    LazyColumn(
-      state = listState,
-      modifier = Modifier.fillMaxSize(),
-      contentPadding = PaddingValues(
+  val coui = LocalCouiColors.current
+  val useKitSearch = coui != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+  val subtitle = stringResource(R.string.loaded_projects_cap, period?.projects.orEmpty().size)
+
+  val renderList: @Composable (PaddingValues?) -> Unit = { innerPadding ->
+    val listPadding = if (innerPadding != null) {
+      rememberCouiContentPadding(innerPadding, start = Space.l, end = Space.l, top = 2.dp, bottom = Space.xxxl)
+    } else {
+      PaddingValues(
         start = Space.l,
         end = Space.l,
         top = Space.m,
         bottom = Space.xxxl
-      ),
+      )
+    }
+    LazyColumn(
+      state = listState,
+      modifier = Modifier.fillMaxSize(),
+      overscrollEffect = rememberCouiListOverscroll(),
+      contentPadding = listPadding,
       verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
+      if (innerPadding != null) {
+        item(key = "projects-subtitle") {
+          CouiPageSubtitle(subtitle, horizontalPadding = 8.dp)
+        }
+      }
       item(key = "projects-controls") {
-        AppCard(modifier = Modifier.padding(bottom = Space.m)) {
-          FormField(
-            value = query,
-            onValueChange = { query = it },
-            label = "",
-            placeholder = stringResource(R.string.search_loaded_projects),
-            clearable = true
-          )
-          Spacer(Modifier.height(Space.s))
+        val sortOptions = listOf(
+          stringResource(R.string.sort_tokens),
+          stringResource(R.string.sort_cost),
+          stringResource(R.string.sort_name)
+        )
+        if (useKitSearch) {
           OptionGroup(
-            options = listOf(
-              stringResource(R.string.sort_tokens),
-              stringResource(R.string.sort_cost),
-              stringResource(R.string.sort_name)
-            ),
+            options = sortOptions,
             selectedIndex = sort.ordinal,
             onSelect = {
               haptics.perform(HapticEvent.Selection)
               sort = ProjectSort.entries[it]
-            }
+            },
+            modifier = Modifier.padding(bottom = Space.m)
           )
+        } else {
+          AppCard(modifier = Modifier.padding(bottom = Space.m)) {
+            FormField(
+              value = query,
+              onValueChange = { query = it },
+              label = "",
+              placeholder = stringResource(R.string.search_loaded_projects),
+              clearable = true
+            )
+            Spacer(Modifier.height(Space.s))
+            OptionGroup(
+              options = sortOptions,
+              selectedIndex = sort.ordinal,
+              onSelect = {
+                haptics.perform(HapticEvent.Selection)
+                sort = ProjectSort.entries[it]
+              }
+            )
+          }
         }
       }
       if (projects.isEmpty()) {
@@ -706,6 +862,45 @@ fun ProjectsScreen(
       }
     }
   }
+
+  if (coui != null) {
+    val searchPlaceholder = stringResource(R.string.search_loaded_projects)
+    CouiPageScaffold(
+      title = stringResource(R.string.projects_title),
+      scrollState = listState,
+      onBack = {
+        haptics.perform(HapticEvent.Tap)
+        onBack()
+      },
+      onHome = onHome,
+      pinnedSubHeader = if (useKitSearch) {
+        { collapsed ->
+          CouiKitSearchBar(
+            query = query,
+            onQueryChange = { query = it },
+            placeholder = searchPlaceholder,
+            coui = coui,
+            shadowProgress = collapsed
+          )
+        }
+      } else null,
+      content = renderList
+    )
+  } else {
+    Column(Modifier.fillMaxSize()) {
+      DetailBar(
+        title = stringResource(R.string.projects_title),
+        subtitle = subtitle,
+        onBack = {
+          haptics.perform(HapticEvent.Tap)
+          onBack()
+        },
+        onHome = onHome,
+        scrolled = scrolled
+      )
+      renderList(null)
+    }
+  }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -722,39 +917,25 @@ fun PricingScreen(state: HubUiState, viewModel: HubViewModel, onBack: () -> Unit
   val editing = state.pricing.firstOrNull { it.model == editingId }
   var showNew by rememberSaveable { mutableStateOf(false) }
 
-  Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize()) {
-      DetailBar(
-        title = "定价",
-        onBack = {
-          haptics.perform(HapticEvent.Tap)
-          onBack()
-        },
-        onHome = onHome,
-        scrolled = scrolled,
-        actions = {
-          IconAction(
-            icon = Symbols.ArrowSync,
-            contentDescription = "刷新定价",
-            onClick = {
-              haptics.perform(HapticEvent.Refresh)
-              viewModel.refreshPricing()
-            },
-            tint = colors.onSurface
-          )
-        }
+  val coui = LocalCouiColors.current
+  val renderPricingList: @Composable (PaddingValues?) -> Unit = { innerPadding ->
+    val listPadding = if (innerPadding != null) {
+      rememberCouiContentPadding(innerPadding, start = Space.l, end = Space.l, top = 4.dp, bottom = Space.xxxl)
+    } else {
+      PaddingValues(
+        start = Space.l,
+        end = Space.l,
+        top = Space.m,
+        bottom = Space.xxxl
       )
-      LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-          start = Space.l,
-          end = Space.l,
-          top = Space.m,
-          bottom = Space.xxxl
-        ),
-        verticalArrangement = Arrangement.spacedBy(0.dp)
-      ) {
+    }
+    LazyColumn(
+      state = listState,
+      modifier = Modifier.fillMaxSize(),
+      overscrollEffect = rememberCouiListOverscroll(),
+      contentPadding = listPadding,
+      verticalArrangement = Arrangement.spacedBy(0.dp)
+    ) {
         item(key = "pricing-note") {
           Text(
             "修改价格只影响未来产生的用量记录；已写入历史事件的费用快照不会重算。",
@@ -813,6 +994,55 @@ fun PricingScreen(state: HubUiState, viewModel: HubViewModel, onBack: () -> Unit
             )
           }
         }
+      }
+  }
+
+  Box(Modifier.fillMaxSize()) {
+    if (coui != null) {
+      CouiPageScaffold(
+        title = "定价",
+        scrollState = listState,
+        onBack = {
+          haptics.perform(HapticEvent.Tap)
+          onBack()
+        },
+        onHome = onHome,
+        actions = {
+          IconAction(
+            icon = Symbols.ArrowSync,
+            contentDescription = "刷新定价",
+            onClick = {
+              haptics.perform(HapticEvent.Refresh)
+              viewModel.refreshPricing()
+            },
+            tint = colors.onSurface
+          )
+        },
+        content = renderPricingList
+      )
+    } else {
+      Column(Modifier.fillMaxSize()) {
+        DetailBar(
+          title = "定价",
+          onBack = {
+            haptics.perform(HapticEvent.Tap)
+            onBack()
+          },
+          onHome = onHome,
+          scrolled = scrolled,
+          actions = {
+            IconAction(
+              icon = Symbols.ArrowSync,
+              contentDescription = "刷新定价",
+              onClick = {
+                haptics.perform(HapticEvent.Refresh)
+                viewModel.refreshPricing()
+              },
+              tint = colors.onSurface
+            )
+          }
+        )
+        renderPricingList(null)
       }
     }
   }
@@ -972,8 +1202,14 @@ fun SettingsScreen(
   updateViewModel: UpdateViewModel,
   preferencesViewModel: PreferencesViewModel = hiltViewModel()
 ) {
+  val coui = LocalCouiColors.current
   if (state.loading) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    Box(
+      Modifier
+        .fillMaxSize()
+        .background(coui?.pageBackground ?: MaterialTheme.colorScheme.background),
+      contentAlignment = Alignment.Center
+    ) {
       Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s)
@@ -996,21 +1232,21 @@ fun SettingsScreen(
   val scrolled = rememberScrolledFlag(scrollState)
   var confirmingClearConnection by rememberSaveable { mutableStateOf(false) }
 
-  Column(Modifier.fillMaxSize()) {
-    DetailBar(
-      title = "设置",
-      onBack = { haptics.perform(HapticEvent.Tap); onBack() },
-      onHome = onHome,
-      scrolled = scrolled
-    )
-    SectionTabs(listOf("外观", "交互与连接", "版本与更新"), settingsTab,
-      onSelect = { settingsTab = it }, showTrack = true)
-
+  val settingsTabs = listOf("外观", "交互与连接", "版本与更新")
+  val renderSettingsBody: @Composable (PaddingValues?) -> Unit = { innerPadding ->
     Column(
-      Modifier
-        .fillMaxSize()
-        .verticalScroll(scrollState)
-        .padding(top = Space.m, bottom = Space.xxxl),
+      if (innerPadding != null) {
+        Modifier
+          .fillMaxSize()
+          .couiScroll(scrollState)
+          .padding(innerPadding)
+          .padding(top = Space.s, bottom = Space.xxxl)
+      } else {
+        Modifier
+          .fillMaxSize()
+          .verticalScroll(scrollState)
+          .padding(top = Space.m, bottom = Space.xxxl)
+      },
       verticalArrangement = Arrangement.spacedBy(Space.l)
     ) {
       // Group 1: 外观与显示
@@ -1090,25 +1326,49 @@ fun SettingsScreen(
                         )
                         .padding(vertical = Space.xs)
                     ) {
-                      Box(
-                        Modifier
-                          .size(44.dp)
-                          .clip(CircleShape)
-                          .background(swatch)
-                          .border(
-                            width = if (selected) 2.5.dp else 1.dp,
-                            color = if (selected) colors.primary else colors.outline,
-                            shape = CircleShape
-                          ),
-                        contentAlignment = Alignment.Center
-                      ) {
-                        if (selected) {
-                          Icon(
-                            painter = painterResource(Symbols.Checkmark),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                            tint = Color.White
-                          )
+                      val couiSwatch = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
+                      if (couiSwatch != null) {
+                        Box(
+                          modifier = Modifier
+                            .size(46.dp)
+                            .then(
+                              if (selected) Modifier.border(2.dp, swatch, CircleShape) else Modifier
+                            )
+                            .padding(3.5.dp)
+                            .clip(CircleShape)
+                            .background(swatch, CircleShape),
+                          contentAlignment = Alignment.Center
+                        ) {
+                          if (selected) {
+                            Icon(
+                              painter = painterResource(Symbols.Checkmark),
+                              contentDescription = null,
+                              modifier = Modifier.size(18.dp),
+                              tint = Color.White
+                            )
+                          }
+                        }
+                      } else {
+                        Box(
+                          Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(swatch)
+                            .border(
+                              width = if (selected) 2.5.dp else 1.dp,
+                              color = if (selected) colors.primary else colors.outline,
+                              shape = CircleShape
+                            ),
+                          contentAlignment = Alignment.Center
+                        ) {
+                          if (selected) {
+                            Icon(
+                              painter = painterResource(Symbols.Checkmark),
+                              contentDescription = null,
+                              modifier = Modifier.size(20.dp),
+                              tint = Color.White
+                            )
+                          }
                         }
                       }
                       Spacer(Modifier.height(Space.xs))
@@ -1158,37 +1418,64 @@ fun SettingsScreen(
               dividerAbove = true,
               contentPadding = 0.dp,
               trailing = {
+                val couiStepper = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
                 Row(
                   verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(Space.xs)
+                  horizontalArrangement = Arrangement.spacedBy(if (couiStepper != null) 4.dp else Space.xs)
                 ) {
-                  ActionButton(
-                    label = "−",
-                    onClick = {
-                      preferencesViewModel.setHomeLimitAccountCount(prefs.homeLimitAccountCount - 1)
-                      haptics.perform(HapticEvent.Selection)
-                    },
-                    variant = ActionStyle.Outline,
-                    enabled = prefs.homeLimitAccountCount > 1,
-                    contentDescription = "减少首页额度账号数"
-                  )
+                  if (couiStepper != null) {
+                    CouiStepperCircle(
+                      glyph = "−",
+                      enabled = prefs.homeLimitAccountCount > 1,
+                      description = "减少首页额度账号数",
+                      coui = couiStepper,
+                      onClick = {
+                        preferencesViewModel.setHomeLimitAccountCount(prefs.homeLimitAccountCount - 1)
+                        haptics.perform(HapticEvent.Selection)
+                      }
+                    )
+                  } else {
+                    ActionButton(
+                      label = "−",
+                      onClick = {
+                        preferencesViewModel.setHomeLimitAccountCount(prefs.homeLimitAccountCount - 1)
+                        haptics.perform(HapticEvent.Selection)
+                      },
+                      variant = ActionStyle.Outline,
+                      enabled = prefs.homeLimitAccountCount > 1,
+                      contentDescription = "减少首页额度账号数"
+                    )
+                  }
                   Text(
                     prefs.homeLimitAccountCount.toString(),
-                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    style = MaterialTheme.typography.titleMediumEmphasized.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.SemiBold,
                     color = colors.onSurface,
                     modifier = Modifier.padding(horizontal = Space.xs)
                   )
-                  ActionButton(
-                    label = "+",
-                    onClick = {
-                      preferencesViewModel.setHomeLimitAccountCount(prefs.homeLimitAccountCount + 1)
-                      haptics.perform(HapticEvent.Selection)
-                    },
-                    variant = ActionStyle.Outline,
-                    enabled = prefs.homeLimitAccountCount < 12,
-                    contentDescription = "增加首页额度账号数"
-                  )
+                  if (couiStepper != null) {
+                    CouiStepperCircle(
+                      glyph = "+",
+                      enabled = prefs.homeLimitAccountCount < 12,
+                      description = "增加首页额度账号数",
+                      coui = couiStepper,
+                      onClick = {
+                        preferencesViewModel.setHomeLimitAccountCount(prefs.homeLimitAccountCount + 1)
+                        haptics.perform(HapticEvent.Selection)
+                      }
+                    )
+                  } else {
+                    ActionButton(
+                      label = "+",
+                      onClick = {
+                        preferencesViewModel.setHomeLimitAccountCount(prefs.homeLimitAccountCount + 1)
+                        haptics.perform(HapticEvent.Selection)
+                      },
+                      variant = ActionStyle.Outline,
+                      enabled = prefs.homeLimitAccountCount < 12,
+                      contentDescription = "增加首页额度账号数"
+                    )
+                  }
                 }
               }
             )
@@ -1209,6 +1496,7 @@ fun SettingsScreen(
             )
             Spacer(Modifier.height(Space.s))
             Text("动态效果", style = MaterialTheme.typography.titleMediumEmphasized)
+            if (coui != null) Spacer(Modifier.height(6.dp))
             OptionGroup(
               listOf("系统", "减少", "完整"), prefs.reduceMotionMode.ordinal,
               { preferencesViewModel.setReduceMotionMode(ReduceMotionMode.entries[it]) }
@@ -1398,6 +1686,40 @@ fun SettingsScreen(
           }
         }
       }
+    }
+  }
+
+  if (coui != null) {
+    CouiPageScaffold(
+      title = "设置",
+      scrollState = scrollState,
+      onBack = { haptics.perform(HapticEvent.Tap); onBack() },
+      onHome = onHome,
+      pinnedSubHeader = {
+        SectionTabs(
+          settingsTabs,
+          settingsTab,
+          onSelect = { settingsTab = it },
+          showTrack = true
+        )
+      },
+      content = renderSettingsBody
+    )
+  } else {
+    Column(Modifier.fillMaxSize()) {
+      DetailBar(
+        title = "设置",
+        onBack = { haptics.perform(HapticEvent.Tap); onBack() },
+        onHome = onHome,
+        scrolled = scrolled
+      )
+      SectionTabs(
+        settingsTabs,
+        settingsTab,
+        onSelect = { settingsTab = it },
+        showTrack = true
+      )
+      renderSettingsBody(null)
     }
   }
 
@@ -1648,118 +1970,153 @@ fun StatusScreen(
   val onlineCount = fleetOnlineCount(devices)
   val offlineCount = (devices.size - onlineCount).coerceAtLeast(0)
 
-  Column(Modifier.fillMaxSize()) {
-    PageHeading(title = "额度", trailing = {
-      ActionButton("管理账号", onManage, variant = ActionStyle.Subtle)
-    })
+  val couiStatus = LocalCouiColors.current
+  val renderStatusBody: @Composable (PaddingValues?) -> Unit = { innerPadding ->
     if (providers.isEmpty() && devices.isEmpty()) {
-      EmptyState(text = "暂无服务状态数据。")
-      return
-    }
-    LazyColumn(
-      state = listState,
-      modifier = Modifier.fillMaxSize(),
-      contentPadding = PaddingValues(
-        start = Space.l,
-        end = Space.l,
-        top = Space.m,
-        bottom = Space.xxxl
-      ),
-      verticalArrangement = Arrangement.spacedBy(0.dp)
-    ) {
-      // Balanced 2×2 health summary
-      item(key = "status-summary") {
-        AppCard(modifier = Modifier.padding(bottom = Space.m)) {
-          Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
-            Row(
-              horizontalArrangement = Arrangement.spacedBy(Space.s),
-              modifier = Modifier.fillMaxWidth()
-            ) {
-              StatusSummaryTile(
-                label = "正常账号",
-                value = "$okCount / ${providers.size}",
-                modifier = Modifier.weight(1f)
-              )
-              StatusSummaryTile(
-                label = "需关注",
-                value = warnCount.toString(),
-                emphasized = warnCount > 0,
-                modifier = Modifier.weight(1f)
-              )
-            }
-            Row(
-              horizontalArrangement = Arrangement.spacedBy(Space.s),
-              modifier = Modifier.fillMaxWidth()
-            ) {
-              StatusSummaryTile(
-                label = "在线设备",
-                value = "$onlineCount / ${devices.size}",
-                modifier = Modifier.weight(1f)
-              )
-              StatusSummaryTile(
-                label = "离线或过期",
-                value = offlineCount.toString(),
-                emphasized = offlineCount > 0,
-                modifier = Modifier.weight(1f)
-              )
-            }
-          }
-        }
+      Box(
+        if (innerPadding != null) Modifier.fillMaxSize().padding(innerPadding) else Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+      ) {
+        EmptyState(text = "暂无服务状态数据。")
       }
-
-      // Primary: Quota accounts first (sorted by urgency so clicking UrgentLimitAlertBar lands right on the issue)
-      if (providers.isNotEmpty()) {
-        item(key = "status-limits") {
-          LimitsSection(
-            limits = stats?.limits,
-            title = "账号额度与状态",
-            includeAllProviders = true,
-            prioritizeUrgent = true,
-            modifier = Modifier.padding(bottom = Space.m)
-          )
-        }
+    } else {
+      val listPadding = if (innerPadding != null) {
+        rememberCouiContentPadding(innerPadding, start = Space.l, end = Space.l, top = 4.dp, bottom = Space.xxxl)
+      } else {
+        PaddingValues(
+          start = Space.l,
+          end = Space.l,
+          top = Space.m,
+          bottom = Space.xxxl
+        )
       }
-
-      // Secondary: Compact virtualized device health list
-      if (keyed.isNotEmpty()) {
-        item(key = "status-devices-header") {
-          Text(
-            "设备健康（${devices.size}）",
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = Space.xs)
-          )
-        }
-        itemsIndexed(keyed, key = { _, it -> it.key }) { index, item ->
-          val device = item.device
-          val deviceId = device.deviceId?.trim().orEmpty()
-          val isOnline = deviceCountsAsOnline(device.stale, device.clientStatus)
-          val bits = buildList {
-            devicePlatformLabel(device.platform, device.osName, device.osVersion)
-              .takeIf { it.isNotBlank() && it != "—" }
-              ?.let { add(it) }
-            agentRuntimeLabel(device.agentRuntime).takeIf { it.isNotBlank() }?.let { add(it) }
-            if (device.stale) add("已过期")
-            device.wslStatus?.state?.takeIf { it.isNotBlank() }?.let { add("WSL " + wslStatusLabel(it)) }
-          }
-          DataRow(
-            primary = device.hostname?.takeIf { it.isNotBlank() } ?: deviceId.ifBlank { "设备" },
-            secondary = bits.joinToString(" · ").ifBlank { null },
-            tertiary = device.updatedAt?.takeIf { it.isNotBlank() }?.let { "上报 ${formatRelativeTime(it)}" },
-            leading = { StatusDot(active = isOnline, size = 8.dp) },
-            disclosure = onOpenDevice != null && deviceId.isNotBlank(),
-            dividerAbove = index > 0,
-            groupPosition = listGroupPosition(index, keyed.size),
-            onClick = if (onOpenDevice != null && deviceId.isNotBlank()) {
-              {
-                haptics.perform(HapticEvent.Tap)
-                onOpenDevice(deviceId)
+      LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        overscrollEffect = rememberCouiListOverscroll(),
+        contentPadding = listPadding,
+        verticalArrangement = Arrangement.spacedBy(0.dp)
+      ) {
+        // Balanced 2×2 health summary
+        item(key = "status-summary") {
+          AppCard(modifier = Modifier.padding(bottom = Space.m)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+              Row(
+                horizontalArrangement = Arrangement.spacedBy(Space.s),
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                StatusSummaryTile(
+                  label = "正常账号",
+                  value = "$okCount / ${providers.size}",
+                  modifier = Modifier.weight(1f)
+                )
+                StatusSummaryTile(
+                  label = "需关注",
+                  value = warnCount.toString(),
+                  emphasized = warnCount > 0,
+                  modifier = Modifier.weight(1f)
+                )
               }
-            } else null
-          )
+              Row(
+                horizontalArrangement = Arrangement.spacedBy(Space.s),
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                StatusSummaryTile(
+                  label = "在线设备",
+                  value = "$onlineCount / ${devices.size}",
+                  modifier = Modifier.weight(1f)
+                )
+                StatusSummaryTile(
+                  label = "离线或过期",
+                  value = offlineCount.toString(),
+                  emphasized = offlineCount > 0,
+                  modifier = Modifier.weight(1f)
+                )
+              }
+            }
+          }
+        }
+
+        // Primary: Quota accounts first (sorted by urgency so clicking UrgentLimitAlertBar lands right on the issue)
+        if (providers.isNotEmpty()) {
+          item(key = "status-limits") {
+            LimitsSection(
+              limits = stats?.limits,
+              title = "账号额度与状态",
+              includeAllProviders = true,
+              prioritizeUrgent = true,
+              modifier = Modifier.padding(bottom = Space.m)
+            )
+          }
+        }
+
+        // Secondary: Compact virtualized device health list
+        if (keyed.isNotEmpty()) {
+          item(key = "status-devices-header") {
+            Text(
+              "设备健康（${devices.size}）",
+              style = MaterialTheme.typography.bodySmall,
+              fontWeight = FontWeight.SemiBold,
+              color = colors.onSurfaceVariant,
+              modifier = Modifier.padding(
+                start = if (couiStatus != null) 16.dp else 0.dp,
+                bottom = Space.xs
+              )
+            )
+          }
+          itemsIndexed(keyed, key = { _, it -> it.key }) { index, item ->
+            val device = item.device
+            val deviceId = device.deviceId?.trim().orEmpty()
+            val isOnline = deviceCountsAsOnline(device.stale, device.clientStatus)
+            val bits = buildList {
+              devicePlatformLabel(device.platform, device.osName, device.osVersion)
+                .takeIf { it.isNotBlank() && it != "—" }
+                ?.let { add(it) }
+              agentRuntimeLabel(device.agentRuntime).takeIf { it.isNotBlank() }?.let { add(it) }
+              if (device.stale) add("已过期")
+              device.wslStatus?.state?.takeIf { it.isNotBlank() }?.let { add("WSL " + wslStatusLabel(it)) }
+            }
+            DataRow(
+              primary = device.hostname?.takeIf { it.isNotBlank() } ?: deviceId.ifBlank { "设备" },
+              secondary = bits.joinToString(" · ").ifBlank { null },
+              tertiary = device.updatedAt?.takeIf { it.isNotBlank() }?.let { "上报 ${formatRelativeTime(it)}" },
+              leading = { StatusDot(active = isOnline, size = 8.dp) },
+              disclosure = onOpenDevice != null && deviceId.isNotBlank(),
+              dividerAbove = index > 0,
+              groupPosition = listGroupPosition(index, keyed.size),
+              onClick = if (onOpenDevice != null && deviceId.isNotBlank()) {
+                {
+                  haptics.perform(HapticEvent.Tap)
+                  onOpenDevice(deviceId)
+                }
+              } else null
+            )
+          }
         }
       }
+    }
+  }
+
+  if (couiStatus != null) {
+    CouiPageScaffold(
+      title = "额度",
+      scrollState = listState,
+      isTopLevel = true,
+      actions = {
+        CouiGlassCapsuleButton(
+          label = "管理账号",
+          onClick = onManage,
+          coui = couiStatus
+        )
+      },
+      content = renderStatusBody
+    )
+  } else {
+    Column(Modifier.fillMaxSize()) {
+      PageHeading(title = "额度", trailing = {
+        ActionButton("管理账号", onManage, variant = ActionStyle.Subtle)
+      })
+      renderStatusBody(null)
     }
   }
 }
@@ -1771,28 +2128,97 @@ private fun StatusSummaryTile(
   modifier: Modifier = Modifier,
   emphasized: Boolean = false
 ) {
+  val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
   val colors = MaterialTheme.colorScheme
+  val tileShape = if (coui != null) com.igng.tokenmonitor.android.ui.theme.coui.CouiShapes.InnerTile else GroupShapes.controlCorner
+  val tileBg = if (coui != null) {
+    if (emphasized) coui.warningContainer else coui.container4
+  } else {
+    if (emphasized) colors.warningContainer else colors.surfaceContainerHighest
+  }
+  val labelColor = if (coui != null) {
+    if (emphasized) coui.onWarningContainer else coui.labelSecondary
+  } else {
+    if (emphasized) colors.onWarningContainer else colors.onSurfaceVariant
+  }
+  val valueColor = if (coui != null) {
+    if (emphasized) coui.onWarningContainer else coui.labelPrimary
+  } else {
+    if (emphasized) colors.onWarningContainer else colors.onSurface
+  }
   Column(
     modifier
-      .clip(GroupShapes.controlCorner)
-      .background(if (emphasized) colors.warningContainer else colors.surfaceContainerHighest)
-      .padding(horizontal = Space.m, vertical = Space.s)
+      .clip(tileShape)
+      .background(tileBg)
+      .padding(horizontal = if (coui != null) 14.dp else Space.m, vertical = if (coui != null) 12.dp else Space.s)
   ) {
     Text(
       label,
       style = MaterialTheme.typography.labelSmall,
-      color = if (emphasized) colors.onWarningContainer else colors.onSurfaceVariant,
+      color = labelColor,
       maxLines = 3,
       overflow = TextOverflow.Ellipsis
     )
     Spacer(Modifier.height(Space.xxs))
     Text(
       value,
-      style = MaterialTheme.typography.titleLargeEmphasized,
+      style = MaterialTheme.typography.titleLargeEmphasized.copy(fontFeatureSettings = "tnum"),
       fontWeight = FontWeight.SemiBold,
-      color = if (emphasized) colors.onWarningContainer else colors.onSurface,
+      color = valueColor,
       maxLines = 3,
       overflow = TextOverflow.Ellipsis
     )
+  }
+}
+
+@Composable
+private fun CouiStepperCircle(
+  glyph: String,
+  enabled: Boolean,
+  description: String,
+  coui: com.igng.tokenmonitor.android.ui.theme.coui.CouiColors,
+  onClick: () -> Unit
+) {
+  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    CouiKitCircleGlyphButton(
+      glyph = glyph,
+      contentDescription = description,
+      onClick = onClick,
+      coui = coui,
+      enabled = enabled,
+      size = 36.dp
+    )
+    return
+  }
+  val interaction = remember { MutableInteractionSource() }
+  val pressed by interaction.collectIsPressedAsState()
+  Box(
+    modifier = Modifier
+      .size(40.dp)
+      .clip(CircleShape)
+      .semantics { contentDescription = description }
+      .clickable(
+        interactionSource = interaction,
+        indication = rememberCouiIndication(coui),
+        enabled = enabled,
+        role = Role.Button,
+        onClick = onClick
+      ),
+    contentAlignment = Alignment.Center
+  ) {
+    Box(
+      modifier = Modifier
+        .size(34.dp)
+        .couiPressScale(pressed = pressed, enabled = enabled, pressedScale = 0.90f)
+        .clip(CircleShape)
+        .background(if (enabled) coui.container8 else coui.container4, CircleShape),
+      contentAlignment = Alignment.Center
+    ) {
+      Text(
+        text = glyph,
+        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+        color = if (enabled) coui.labelPrimary else coui.labelTertiary
+      )
+    }
   }
 }

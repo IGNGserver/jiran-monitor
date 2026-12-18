@@ -51,7 +51,11 @@ android {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
   }
-  kotlin { jvmToolchain(17) }
+  kotlin {
+    compilerOptions {
+      jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+  }
 }
 
 private fun releaseVersionCode(version: String): Int {
@@ -80,6 +84,7 @@ private fun releaseVersionCode(version: String): Int {
 }
 
 dependencies {
+  implementation(project(":coui"))
   implementation(libs.androidx.core.ktx)
   implementation(libs.androidx.activity.compose)
   implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -126,7 +131,7 @@ fun registerJunitCoreTask(name: String, descriptionText: String, vararg testClas
     group = "verification"
     description = descriptionText
     dependsOn("transformDebugUnitTestClassesWithAsm", "bundleDebugClassesToRuntimeJar", "processDebugUnitTestJavaRes")
-    val launcher = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }
+    val javaExecutable = org.gradle.internal.jvm.Jvm.current().javaExecutable.absolutePath
     val testRuntime = configurations.named("debugUnitTestRuntimeClasspath")
     doFirst {
       val discoveredTestClasses = if (testClasses.isNotEmpty()) {
@@ -152,10 +157,13 @@ fun registerJunitCoreTask(name: String, descriptionText: String, vararg testClas
       require(discoveredTestClasses.isNotEmpty()) {
         "No compiled Android unit test classes were discovered under ${repositoryTestOutput.get().asFile}"
       }
-      val classpath = files(repositoryTestOutput, appRuntimeClasses, testJavaResources, testRuntime)
+      val testRuntimeJars = testRuntime.get().incoming.artifactView {
+        attributes.attribute(org.gradle.api.attributes.Attribute.of("artifactType", String::class.java), "android-classes-jar")
+      }.files
+      val classpath = files(repositoryTestOutput, appRuntimeClasses, testJavaResources, testRuntimeJars)
       commandLine(
         listOf(
-          launcher.get().executablePath.asFile.absolutePath,
+          javaExecutable,
           "-cp",
           classpath.asPath,
           "org.junit.runner.JUnitCore"

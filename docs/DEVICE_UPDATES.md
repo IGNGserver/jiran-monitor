@@ -4,7 +4,12 @@ Desktop, Android and iOS read the repository-owned static index at
 `https://raw.githubusercontent.com/IGNGserver/jiran-monitor/updates/updates.json`.
 The index is published from complete GitHub Releases by the release workflow. A
 release is installable only after its platform package and required metadata are
-uploaded. The clients do not enumerate GitHub REST releases and do not use Hub
+uploaded. During a progressive release, verified packages are already public
+for manual download. The publisher skips every release carrying
+`<!-- jiran-release:partial -->` before selecting or hashing candidates, even
+on a manual feed refresh or an unrelated release event. The Hub compatibility
+endpoint uses the same exclusion. Completed previews keep the prerelease flag.
+The clients do not enumerate GitHub REST releases and do not use Hub
 credentials for either checks or downloads.
 
 Each device stores its own channel: `stable` accepts formal releases; `preview`
