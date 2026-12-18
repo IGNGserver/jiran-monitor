@@ -8,7 +8,7 @@ export interface ReleaseInfo {
 }
 
 interface GhAsset { name: string; size: number }
-interface GhRelease { tag_name: string; published_at: string; draft: boolean; prerelease: boolean; assets: GhAsset[] }
+interface GhRelease { body?: string | null; tag_name: string; published_at: string; draft: boolean; prerelease: boolean; assets: GhAsset[] }
 
 // Only use API values that can be safely placed in a path segment. The download and
 // release URLs are then built from OUR repository constants, never from the API's
@@ -23,7 +23,7 @@ const releaseAssetUrl = (tag: string, name: string) => `${REPO_URL}/releases/dow
  * 这与产品的更新通道语义一致（正式版只考虑非 prerelease 的发布）。
  */
 export function pickStable(list: GhRelease[]): ReleaseInfo | null {
-  const rel = list.find((r) => !r.draft && !r.prerelease);
+  const rel = list.find((r) => !r.draft && !r.prerelease && !r.body?.includes('<!-- jiran-release:partial -->'));
   if (!rel || !RELEASE_SEGMENT.test(rel.tag_name)) return null;
   const assets: ReleaseInfo['assets'] = {};
   for (const [key, re] of Object.entries(ASSET_PATTERNS) as [AssetKey, RegExp][]) {

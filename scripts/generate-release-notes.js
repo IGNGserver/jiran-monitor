@@ -13,24 +13,27 @@ const NOTES_START_MARKER = '<!-- app-update-notes:zh:start -->';
 const NOTES_END_MARKER = '<!-- app-update-notes:zh:end -->';
 const NOTES_PLACEHOLDER = '{{release_notes}}';
 const DOWNLOADS_MARKER = '<!-- release-downloads -->';
+const PARTIAL_MARKER = '<!-- jiran-release:partial -->';
 const HUB_MARKER = '<!-- release-hub-image -->';
 
 /**
  * The download list and the only place release artifact file names are spelled out.
  * `tests/shared/releaseArtifactNames.test.js` ties every row back to the
- * electron-builder `artifactName` patterns and to the release job's upload globs, so an
+ * electron-builder `artifactName` patterns and to the publisher's allowlist, so an
  * artifact that exists on the release page can no longer be missing from the list —
  * that is how the Android APK stayed off every release body.
  */
 const RELEASE_ARTIFACTS = Object.freeze([
-  { label: 'macOS Apple Silicon', file: 'Jiran-{version}-arm64.dmg', note: '' },
-  { label: 'macOS Intel', file: 'Jiran-{version}-x64.dmg', note: '' },
-  { label: 'Windows 安装版', file: 'Jiran-Setup-{version}.exe', note: '推荐' },
-  { label: 'Windows 便携版', file: 'Jiran-{version}.exe', note: '免安装' },
-  { label: 'Linux x64 AppImage', file: 'Jiran-{version}.AppImage', note: '应用内自动更新用这个' },
-  { label: 'Linux x64 Debian 包', file: 'Jiran-{version}.deb', note: '直接安装；不再提供 APT 仓库' },
-  { label: 'Android 手机端', file: 'Jiran-Android-{version}.apk', note: 'Hub 的读端，已用长期签名密钥签名' },
-  { label: 'iOS 手机端', file: 'Jiran-iOS-{version}.ipa', note: 'GitHub Releases IPA；安装前需使用受信任的签名方式重签' }
+  { platform: 'mac-arm64', label: 'macOS Apple Silicon', file: 'Jiran-{version}-arm64.dmg', note: '' },
+  { platform: 'mac-x64', label: 'macOS Intel', file: 'Jiran-{version}-x64.dmg', note: '' },
+  { platform: 'windows', label: 'Windows 安装版', file: 'Jiran-Setup-{version}.exe', note: '推荐' },
+  { platform: 'windows', label: 'Windows 便携版', file: 'Jiran-{version}.exe', note: '免安装' },
+  { platform: 'linux', label: 'Linux x64 AppImage', file: 'Jiran-{version}.AppImage', note: '应用内自动更新用这个' },
+  { platform: 'linux', label: 'Linux x64 Debian 包', file: 'Jiran-{version}.deb', note: '直接安装；不再提供 APT 仓库' },
+  { platform: 'android', label: 'Android 手机端', file: 'Jiran-Android-{version}.apk', note: 'Hub 的读端，已用长期签名密钥签名' },
+  { platform: 'ios', label: 'iOS 手机端', file: 'Jiran-iOS-{version}.ipa', note: '未签名 IPA，安装前需使用受信任的签名方式重签' },
+  { platform: 'headless', label: '无界面采集器', file: 'Jiran-Headless-{version}.tar.gz', note: '' },
+  { platform: 'hub-compose', label: 'Hub 部署包', file: 'Jiran-Hub-Compose-{version}.zip', note: '' }
 ]);
 
 function projectVersion(version) {
@@ -77,9 +80,10 @@ function artifactFile(artifact, version) {
   return artifact.file.replaceAll('{version}', version);
 }
 
-function releaseDownloadLines({ version, repository }) {
+function releaseDownloadLines({ version, repository, available }) {
   const base = `https://github.com/${repository}/releases/download/v${version}`;
-  return RELEASE_ARTIFACTS.map((artifact) => {
+  const downloads = RELEASE_ARTIFACTS.filter(row => !available || available.has(artifactFile(row, version)));
+  return downloads.map((artifact) => {
     const file = artifactFile(artifact, version);
     const note = artifact.note ? `（${artifact.note}）` : '';
     return `- **${artifact.label}** — [${file}](${base}/${file})${note}`;
@@ -125,6 +129,8 @@ function renderReleaseBody(template, {
   notes,
   repository = DEFAULT_REPOSITORY,
   repositoryOwner,
+  available,
+  partial = false,
   releaseType = 'prerelease'
 } = {}) {
   const cleanVersion = projectVersion(version);
@@ -154,7 +160,7 @@ function renderReleaseBody(template, {
   // Render the notes first and validate them before they are spliced in, so a version token
   // can never leak into the section the app updater parses out of the release body.
   const notesBlock = notes.trim();
-  for (const marker of [DOWNLOADS_MARKER, HUB_MARKER, NOTES_PLACEHOLDER]) {
+  for (const marker of [PARTIAL_MARKER, DOWNLOADS_MARKER, HUB_MARKER, NOTES_PLACEHOLDER]) {
     if (notesBlock.includes(marker)) {
       throw new Error(`the release notes must not contain ${marker}: structural markers belong to the template`);
     }
@@ -167,9 +173,16 @@ function renderReleaseBody(template, {
   assertExactlyOne(substituted, DOWNLOADS_MARKER, 'download list');
   assertExactlyOne(substituted, HUB_MARKER, 'Hub deployment');
 
-  const body = substituted
-    .replace(DOWNLOADS_MARKER, releaseDownloadLines({ version: cleanVersion, repository }))
-    .replace(HUB_MARKER, hubDeploymentSection({
+  if (partial && !available) throw new Error('partial releases require uploaded asset names');
+  const downloads = releaseDownloadLines({ version: cleanVersion, repository, available });
+  // The full installation notes assume all packages and the Hub image are ready.
+  const layout = partial ? substituted.replace(/<details>[\s\S]*?<\/details>/, '') : substituted;
+  const status = partial
+    ? `${PARTIAL_MARKER}\n> 部分平台仍在构建或等待验证。已通过检查的包可手动下载，其他包成功后会自动补齐。完整验证通过前不推送自动更新。\n\n`
+    : '';
+  const body = status + layout
+    .replace(DOWNLOADS_MARKER, downloads)
+    .replace(HUB_MARKER, partial ? '' : hubDeploymentSection({
       version: cleanVersion,
       repositoryOwner: repositoryOwner || repository.split('/')[0],
       releaseType
@@ -258,6 +271,7 @@ module.exports = {
   NOTES_END_MARKER,
   NOTES_PLACEHOLDER,
   NOTES_START_MARKER,
+  PARTIAL_MARKER,
   RELEASE_ARTIFACTS,
   artifactFile,
   generateReleaseBody,

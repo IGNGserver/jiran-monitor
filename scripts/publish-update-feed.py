@@ -50,6 +50,7 @@ def installer(name):
 def build_feed(repository, releases, hash_asset=None, now=None):
     """Normalize all published pages. Hydrate recent candidates, never drafts."""
     valid = [r for r in releases if not r.get("draft") and r.get("published_at")
+             and "<!-- jiran-release:partial -->" not in (r.get("body") or "")
              and version_key(r.get("tag_name")) is not None]
     valid.sort(key=lambda r: version_key(r["tag_name"]), reverse=True)
     # Include recent candidates from both channels even if the first API page is

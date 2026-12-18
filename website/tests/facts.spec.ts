@@ -29,7 +29,7 @@ test('正式版不在第一页时仍能找到', async () => {
   });
   const pages: Record<string, unknown[]> = {
     '1': Array.from({ length: 30 }, (_, i) => release(`v9.9.${i}`, true)),
-    '2': [release('v1.2.1', false)],
+    '2': [{ ...release('v1.3.0', false), body: '<!-- jiran-release:partial -->' }, release('v1.2.1', false)],
   };
   const calls: string[] = [];
   const fakeFetch = (async (input: RequestInfo | URL) => {

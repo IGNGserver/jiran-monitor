@@ -25,7 +25,7 @@
 `website.yml` 在这些时机运行：
 
 - `push` 到 `main` 且改动涉及 `website/**`：构建并部署；
-- `Release` 工作流创建完 GitHub Release 后发送 `repository_dispatch`（`release-published`）：
+- The final `Release` job sends `repository_dispatch` (`release-published`) after all platforms pass.
   重建站点，重新烘焙版本号与下载直链；
 - `pull_request`：只跑 `pnpm build` 与 Playwright，不部署；
 - `workflow_dispatch`：手动构建与部署。

@@ -20,7 +20,29 @@
 
 版本号与发布类型相互独立：`1.4.3` 可以是 semver 意义上的正式版本，同时在 GitHub 上标记为 prerelease。客户端以 GitHub 的 prerelease 标记为准。
 
-`softprops/action-gh-release` 仍显式设置 `make_latest`：正式版为 `true`，prerelease 为 `false`，兼容历史客户端。当前桌面与 Android 使用仓库 `updates` 分支的静态更新索引并固定所选 tag 下载，不再依赖 `/releases/latest` 或中枢检查。请求缓存、退避和历史版本兼容规则见 [Device updates](DEVICE_UPDATES.md)。
+## Progressive downloads and recovery
+
+Tag a commit that has reached the protected `main` branch. Every job checks
+that the tag still points to the same commit.
+
+The first verified platform opens a public prerelease for the tag. Each successful
+platform adds its manual downloads to that page. Android uses the long-lived
+signing key. The iOS IPA is unsigned and needs signing before installation.
+The Compose archive waits for the Hub image and the smoke test. Other packages
+remain available if a build fails.
+
+Use **Re-run failed jobs** on the Release run to finish a partial release. Leave
+the tag, uploaded assets and `<!-- jiran-release:partial -->` marker intact.
+The queued writers read the GitHub inventory again before rendering links.
+A full rebuild retains existing downloads, including signed files that differ
+from a new build. Use a new version to replace a faulty package.
+
+After all platforms succeed, the final job verifies both Mac architectures,
+Windows and Linux, publishes updater metadata and removes the marker.
+A tag push completes as a preview. An explicit `release` dispatch can promote
+that same page to GitHub Latest and promote the multi-architecture digest to
+both GHCR latest tags. Only the final job dispatches the website. If an external
+promotion fails, rerun the failed job to retry it. See [Device updates](DEVICE_UPDATES.md).
 
 ## 首次配置 Android 签名
 
