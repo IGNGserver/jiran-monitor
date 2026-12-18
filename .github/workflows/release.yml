@@ -153,7 +153,13 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
+      # On Apple Silicon, a plain npm ci selects the host's Koffi and tokscale
+      # binaries even when electron-builder targets Intel. Both ship prebuilt.
+      - name: Install macOS dependencies for the target CPU
+        if: matrix.target == 'mac'
+        run: npm ci --cpu="${{ matrix.arch }}" --ignore-scripts
       - run: npm ci
+        if: matrix.target != 'mac'
       - name: Platform evidence
         run: node -p "process.platform + '-' + process.arch"
       - name: Select Linux Electron runtime
@@ -260,6 +266,7 @@ jobs:
             echo "no .dmg installer found under dist/" >&2
             exit 1
           fi
+          bash scripts/verify-macos-arch.sh "$app_path" "${{ matrix.arch }}"
           codesign --verify --deep --strict --verbose=2 "$app_path"
           if [ -z "$MAC_CSC_LINK" ]; then
             expected_id=$(node -p "require('./package.json').build.appId")
