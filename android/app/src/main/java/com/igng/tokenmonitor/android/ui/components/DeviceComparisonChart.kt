@@ -52,14 +52,24 @@ fun DeviceComparisonChart(
   limit: Int = 8,
   showCost: Boolean = true
 ) {
+  val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
   val colors = MaterialTheme.colorScheme
   val costFormatter = rememberCostFormatter()
   val shares = devicesToShares(devices, limit)
   if (shares.isEmpty()) return
   val maxTokens = shares.maxOf { it.tokens }.coerceAtLeast(1L)
-  val leaderColor = colors.primary
-  val followerColor = chartPalette[0].copy(alpha = 0.55f)
+  val leaderColor = coui?.primary ?: colors.primary
+  val followerColor = when {
+    coui != null && coui.isDark -> androidx.compose.ui.graphics.Color(0xFF6EB8E1)
+    coui != null -> androidx.compose.ui.graphics.Color(0xFF76C8F4)
+    else -> chartPalette[0].copy(alpha = 0.55f)
+  }
   val staleColor = colors.outlineVariant
+  val barTrack = when {
+    coui != null && coui.isDark -> androidx.compose.ui.graphics.Color(0x1FFFFFFF)
+    coui != null -> androidx.compose.ui.graphics.Color(0xFFF0F1F2)
+    else -> colors.onSurfaceVariant.copy(alpha = 0.18f)
+  }
 
   Column(
     modifier = modifier.fillMaxWidth(),
@@ -71,6 +81,7 @@ fun DeviceComparisonChart(
       val isLeader = index == 0 && !share.stale
       val barColor = when {
         share.stale -> staleColor
+        coui != null -> coui.chartColors[index % coui.chartColors.size]
         isLeader -> leaderColor
         else -> followerColor
       }
@@ -107,37 +118,52 @@ fun DeviceComparisonChart(
           Spacer(Modifier.width(Space.s))
           Text(
             formatTokensShort(share.tokens),
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.SemiBold,
-            color = if (share.stale) colors.onSurfaceVariant else colors.onSurfaceVariant
+            color = if (coui != null && !share.stale) coui.labelPrimary else colors.onSurfaceVariant
           )
           if (showCost) {
             Spacer(Modifier.width(Space.s))
             Text(
               costFormatter.format(share.costUsd, compact = true),
-              style = MaterialTheme.typography.labelSmall,
+              style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
               color = colors.onSurfaceVariant
             )
           }
         }
-        Spacer(Modifier.height(Space.xs))
+        Spacer(Modifier.height(if (coui != null) 6.dp else Space.xs))
         // Inline track so the comparison bar is directly under its label.
         androidx.compose.foundation.Canvas(
           Modifier
             .fillMaxWidth()
-            .height(4.dp)
+            .height(if (coui != null) 6.dp else 4.dp)
         ) {
           val h = size.height
-          val r = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx(), 2.dp.toPx())
-          drawRoundRect(color = colors.onSurfaceVariant.copy(alpha = 0.18f), cornerRadius = r)
-          drawRoundRect(
-            color = barColor,
-            size = androidx.compose.ui.geometry.Size(
-              (size.width * fraction).coerceAtLeast(h),
-              h
-            ),
-            cornerRadius = r
-          )
+          val r = if (coui != null) {
+            androidx.compose.ui.geometry.CornerRadius(h / 2f, h / 2f)
+          } else {
+            androidx.compose.ui.geometry.CornerRadius(2.dp.toPx(), 2.dp.toPx())
+          }
+          drawRoundRect(color = barTrack, cornerRadius = r)
+          val fillW = (size.width * fraction).coerceAtLeast(h)
+          if (coui != null && !share.stale) {
+            val end = androidx.compose.ui.graphics.lerp(
+              barColor,
+              if (coui.isDark) androidx.compose.ui.graphics.Color(0xFFB5ECFF) else androidx.compose.ui.graphics.Color.White,
+              if (coui.isDark) 0.24f else 0.30f
+            )
+            drawRoundRect(
+              brush = androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(barColor, end), 0f, fillW),
+              size = androidx.compose.ui.geometry.Size(fillW, h),
+              cornerRadius = r
+            )
+          } else {
+            drawRoundRect(
+              color = barColor,
+              size = androidx.compose.ui.geometry.Size(fillW, h),
+              cornerRadius = r
+            )
+          }
         }
       }
     }

@@ -99,7 +99,9 @@ data class UserPreferences(
   /** Privacy switch for every widget: hide costs, keep token counts. */
   val widgetHideCost: Boolean = false,
   /** Requested ID. The installed build resolves availability without discarding the preference. */
-  val componentStyleId: String = MATERIAL_STYLE_ID
+  val componentStyleId: String = MATERIAL_STYLE_ID,
+  /** Optional ColorOS 17 curated multi-hue palette ID (empty = map from [themeSeed]). */
+  val couiPaletteId: String = ""
 )
 
 @Singleton
@@ -120,12 +122,18 @@ class UserPreferencesStore @Inject constructor(
     deviceFilter = prefs.getString(KEY_DEVICE_FILTER, null)?.takeIf { it.isNotBlank() },
     homeLimitAccountCount = clampHomeLimitAccountCount(prefs.getInt(KEY_HOME_LIMIT_ACCOUNT_COUNT, 3)),
     widgetRefreshMinutes = clampWidgetRefreshMinutes(prefs.getInt(KEY_WIDGET_REFRESH_MINUTES, 30)),
-    widgetHideCost = prefs.getBoolean(KEY_WIDGET_HIDE_COST, false)
+    widgetHideCost = prefs.getBoolean(KEY_WIDGET_HIDE_COST, false),
+    couiPaletteId = prefs.getString(KEY_COUI_PALETTE, null).orEmpty()
   )
 
   fun setComponentStyle(id: String) {
     prefs.edit().putString(KEY_COMPONENT_STYLE, id).apply()
     _preferences.value = _preferences.value.copy(componentStyleId = id)
+  }
+
+  fun setCouiPalette(id: String) {
+    prefs.edit().putString(KEY_COUI_PALETTE, id).apply()
+    _preferences.value = _preferences.value.copy(couiPaletteId = id)
   }
 
   fun setThemeSeed(seed: ThemeSeedId) {
@@ -188,6 +196,7 @@ class UserPreferencesStore @Inject constructor(
     const val KEY_HOME_LIMIT_ACCOUNT_COUNT = "home_limit_account_count"
     const val KEY_WIDGET_REFRESH_MINUTES = "widget_refresh_minutes"
     const val KEY_WIDGET_HIDE_COST = "widget_hide_cost"
+    const val KEY_COUI_PALETTE = "coui_palette_id"
   }
 }
 

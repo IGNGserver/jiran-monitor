@@ -54,9 +54,15 @@ import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
+import com.igng.tokenmonitor.android.ui.theme.coui.couiPressScale
+import com.igng.tokenmonitor.android.ui.theme.coui.rememberCouiIndication
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.igng.tokenmonitor.android.data.local.DisplayCurrency
@@ -68,6 +74,8 @@ import com.igng.tokenmonitor.android.ui.haptics.HapticEvent
 import com.igng.tokenmonitor.android.ui.haptics.rememberAppHaptics
 import com.igng.tokenmonitor.android.ui.theme.themeSeedSwatch
 import com.igng.tokenmonitor.android.ui.theme.coui.CouiGlassCapsuleButton
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiIndicatorGlyph
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiIndicatorIcon
 import com.igng.tokenmonitor.android.ui.theme.coui.CouiKitCircleGlyphButton
 import com.igng.tokenmonitor.android.ui.theme.coui.CouiKitSearchBar
 import com.igng.tokenmonitor.android.ui.theme.coui.CouiPageScaffold
@@ -279,19 +287,18 @@ private fun MoreNavRow(
     dividerAbove = dividerAbove,
     leading = {
       if (coui != null) {
-        val iconHue = when (icon) {
-          Symbols.Wallet -> com.igng.tokenmonitor.android.ui.theme.coui.CouiIconHues.blue(coui.isDark)
-          Symbols.Timeline -> com.igng.tokenmonitor.android.ui.theme.coui.CouiIconHues.green(coui.isDark)
-          Symbols.ArrowExport -> com.igng.tokenmonitor.android.ui.theme.coui.CouiIconHues.orange(coui.isDark)
-          Symbols.BoardSplit -> com.igng.tokenmonitor.android.ui.theme.coui.CouiIconHues.cyan(coui.isDark)
-          Symbols.Settings -> com.igng.tokenmonitor.android.ui.theme.coui.CouiIconHues.violet(coui.isDark)
-          else -> coui.primary
+        val glyph = when (icon) {
+          Symbols.Wallet -> CouiIndicatorGlyph.WalletCard
+          Symbols.Timeline -> CouiIndicatorGlyph.SubscriptionCalendar
+          Symbols.ArrowExport -> CouiIndicatorGlyph.PricingCoins
+          Symbols.BoardSplit -> CouiIndicatorGlyph.WidgetsGrid
+          Symbols.Settings -> CouiIndicatorGlyph.SettingsGear
+          else -> CouiIndicatorGlyph.SettingsGear
         }
-        Icon(
-          painter = painterResource(icon),
-          contentDescription = null,
-          modifier = Modifier.size(24.dp),
-          tint = iconHue
+        CouiIndicatorIcon(
+          glyph = glyph,
+          size = 26.dp,
+          dark = coui.isDark
         )
       } else {
         Box(
@@ -1071,12 +1078,16 @@ private fun PricingRow(
   onEdit: () -> Unit,
   onFetch: () -> Unit
 ) {
+  val coui = LocalCouiColors.current
   val colors = MaterialTheme.colorScheme
   DataRow(
     primary = pricing.model,
     secondary = "${pricingSourceZh(pricing.source)} · ${pricing.updatedAt?.let { formatRelativeTime(it) } ?: "未知时间"}",
     tertiary = "输入 ${pricing.inputPricePerMillion} · 输出 ${pricing.outputPricePerMillion} · " +
       "缓存读 ${pricing.cacheReadPricePerMillion} · 缓存写 ${pricing.cacheWritePricePerMillion} / 百万 token",
+    leading = if (coui != null) {
+      { CouiIndicatorIcon(glyph = CouiIndicatorGlyph.PricingCoins, size = 24.dp, dark = coui.isDark) }
+    } else null,
     disclosure = true,
     dividerAbove = dividerAbove,
     groupPosition = groupPosition,
@@ -1258,7 +1269,14 @@ fun SettingsScreen(
           AppCard {
             SectionHeader(
               title = "外观与主题色",
-              subtitle = "「系统」在 Android 12+ 下会跟随壁纸取色。"
+              subtitle = if (coui != null) {
+                "「跟随壁纸」在 Android 12+ 下自动提亮壁纸色；也可从 12 套多彩配色中自由挑选。"
+              } else {
+                "「系统」在 Android 12+ 下会跟随壁纸取色。"
+              },
+              leading = if (coui != null) {
+                { CouiIndicatorIcon(glyph = CouiIndicatorGlyph.PersonalizeCards, size = 26.dp, dark = coui.isDark) }
+              } else null
             )
             Spacer(Modifier.height(Space.m))
             ComponentStylePicker { id ->
@@ -1266,12 +1284,20 @@ fun SettingsScreen(
               haptics.perform(HapticEvent.Selection)
             }
             Spacer(Modifier.height(Space.l))
-            Text(
-              "外观模式",
-              style = MaterialTheme.typography.bodySmall,
-              fontWeight = FontWeight.SemiBold,
-              color = colors.onSurfaceVariant
-            )
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              if (coui != null) {
+                CouiIndicatorIcon(glyph = CouiIndicatorGlyph.DisplaySun, size = 18.dp, dark = coui.isDark)
+              }
+              Text(
+                "外观模式",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onSurfaceVariant
+              )
+            }
             Spacer(Modifier.height(Space.xs))
             val themeModes = ThemeMode.entries
             OptionGroup(
@@ -1283,72 +1309,154 @@ fun SettingsScreen(
               }
             )
             Spacer(Modifier.height(Space.l))
-            Text(
-              "主题色",
-              style = MaterialTheme.typography.bodySmall,
-              fontWeight = FontWeight.SemiBold,
-              color = colors.onSurfaceVariant
-            )
+            val couiSwatches = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              if (couiSwatches != null) {
+                CouiIndicatorIcon(glyph = CouiIndicatorGlyph.ColorPalette, size = 18.dp, dark = couiSwatches.isDark)
+              }
+              Text(
+                if (couiSwatches != null) "主题色 · 精选 12 套配色" else "主题色",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onSurfaceVariant
+              )
+            }
             Spacer(Modifier.height(Space.xs))
-            Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
-              listOf(
-                listOf(ThemeSeedId.System, ThemeSeedId.Blue, ThemeSeedId.Green, ThemeSeedId.Purple),
-                listOf(ThemeSeedId.Teal, ThemeSeedId.Orange, ThemeSeedId.Rose)
-              ).forEach { rowSeeds ->
-                Row(
-                  Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.spacedBy(Space.m)
-                ) {
-                  rowSeeds.forEach { seed ->
-                    val selected = prefs.themeSeed == seed
-                    val swatch = themeSeedSwatch(seed)
-                    val interaction = remember { MutableInteractionSource() }
-                    val pressed by interaction.collectIsPressedAsState()
-                    Column(
-                      horizontalAlignment = Alignment.CenterHorizontally,
-                      modifier = Modifier
-                        .weight(1f)
-                        .clip(GroupShapes.controlCorner)
-                        .background(
-                          if (pressed) colors.surfaceContainerHighest else Color.Transparent
-                        )
-                        .selectable(
-                          selected = selected,
-                          role = Role.RadioButton,
-                          interactionSource = interaction,
-                          indication = androidx.compose.material3.ripple()
-                        ) {
-                          preferencesViewModel.setThemeSeed(seed)
-                          haptics.perform(HapticEvent.Selection)
-                        }
-                        .then(
-                          Modifier.focusOutline(interaction, GroupShapes.controlCorner)
-                        )
-                        .padding(vertical = Space.xs)
-                    ) {
-                      val couiSwatch = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
-                      if (couiSwatch != null) {
+            if (couiSwatches != null) {
+              // Authentic ColorOS 17 Personalization → Colors multi-hue swatch cards
+              // (`86×82.dp` G2 squircle cards with 4 distinct cascading palette dots,
+              // `2.dp` accent ring + airy tint when selected, zero Material ink ripple).
+              val activePalette = com.igng.tokenmonitor.android.ui.theme.coui.CouiSpecs.resolvePalette(
+                prefs.themeSeed,
+                prefs.couiPaletteId
+              )
+              val liveWallpaperColor = themeSeedSwatch(ThemeSeedId.System)
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+              ) {
+                com.igng.tokenmonitor.android.ui.theme.coui.CouiSpecs.curatedPalettes.forEach { spec ->
+                  val selected = activePalette.id == spec.id
+                  val dots = spec.previewDots.mapIndexed { idx, argb ->
+                    if (idx == 0 && spec.dynamicWallpaper && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                      liveWallpaperColor
+                    } else {
+                      Color(argb)
+                    }
+                  }
+                  val leadColor = dots.firstOrNull() ?: couiSwatches.primary
+                  val interaction = remember { MutableInteractionSource() }
+                  val pressed by interaction.collectIsPressedAsState()
+                  val cardShape = com.igng.tokenmonitor.android.ui.theme.coui.CouiShapes.InnerTile
+                  val baseBg = if (couiSwatches.isDark) Color(0xFF232325) else Color.White
+                  val cardBg = if (selected) {
+                    androidx.compose.ui.graphics.lerp(baseBg, leadColor, if (couiSwatches.isDark) 0.16f else 0.08f)
+                  } else {
+                    baseBg
+                  }
+                  val borderColor = when {
+                    selected -> leadColor
+                    couiSwatches.isDark -> Color(0x22FFFFFF)
+                    else -> Color(0x14000000)
+                  }
+                  Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                      .width(86.dp)
+                      .height(82.dp)
+                      .couiPressScale(pressed = pressed, pressedScale = 0.95f)
+                      .clip(cardShape)
+                      .background(cardBg, cardShape)
+                      .border(if (selected) 2.dp else 0.75.dp, borderColor, cardShape)
+                      .selectable(
+                        selected = selected,
+                        role = Role.RadioButton,
+                        interactionSource = interaction,
+                        indication = rememberCouiIndication(couiSwatches)
+                      ) {
+                        preferencesViewModel.setCouiPalette(spec.id)
+                        preferencesViewModel.setThemeSeed(spec.mappedSeed)
+                        haptics.perform(HapticEvent.Selection)
+                      }
+                      .focusOutline(interaction, cardShape)
+                      .padding(horizontal = 8.dp, vertical = 10.dp)
+                  ) {
+                    // 4 overlapping cascading palette dots (matching ColorOS 17 `color_group_thumbnail`)
+                    Box(Modifier.width(58.dp).height(20.dp), contentAlignment = Alignment.CenterStart) {
+                      val ordered = listOf(
+                        dots.getOrElse(3) { leadColor } to 36.dp,
+                        dots.getOrElse(2) { leadColor } to 24.dp,
+                        dots.getOrElse(1) { leadColor } to 12.dp,
+                        leadColor to 0.dp
+                      )
+                      ordered.forEach { (c, x) ->
                         Box(
-                          modifier = Modifier
-                            .size(46.dp)
-                            .then(
-                              if (selected) Modifier.border(2.dp, swatch, CircleShape) else Modifier
-                            )
-                            .padding(3.5.dp)
+                          Modifier
+                            .offset(x = x)
+                            .size(19.dp)
                             .clip(CircleShape)
-                            .background(swatch, CircleShape),
-                          contentAlignment = Alignment.Center
-                        ) {
-                          if (selected) {
-                            Icon(
-                              painter = painterResource(Symbols.Checkmark),
-                              contentDescription = null,
-                              modifier = Modifier.size(18.dp),
-                              tint = Color.White
-                            )
+                            .background(c, CircleShape)
+                            .border(1.2.dp, cardBg, CircleShape)
+                        )
+                      }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                      spec.labelZh,
+                      style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 12.5.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                      ),
+                      color = if (selected) couiSwatches.labelPrimary else couiSwatches.labelSecondary,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis
+                    )
+                  }
+                }
+              }
+            } else {
+              Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                listOf(
+                  listOf(ThemeSeedId.System, ThemeSeedId.Blue, ThemeSeedId.Green, ThemeSeedId.Purple),
+                  listOf(ThemeSeedId.Teal, ThemeSeedId.Orange, ThemeSeedId.Rose)
+                ).forEach { rowSeeds ->
+                  Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Space.m)
+                  ) {
+                    rowSeeds.forEach { seed ->
+                      val selected = prefs.themeSeed == seed
+                      val swatch = themeSeedSwatch(seed)
+                      val interaction = remember { MutableInteractionSource() }
+                      val pressed by interaction.collectIsPressedAsState()
+                      Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                          .weight(1f)
+                          .clip(GroupShapes.controlCorner)
+                          .background(
+                            if (pressed) colors.surfaceContainerHighest else Color.Transparent
+                          )
+                          .selectable(
+                            selected = selected,
+                            role = Role.RadioButton,
+                            interactionSource = interaction,
+                            indication = androidx.compose.material3.ripple()
+                          ) {
+                            preferencesViewModel.setThemeSeed(seed)
+                            haptics.perform(HapticEvent.Selection)
                           }
-                        }
-                      } else {
+                          .then(
+                            Modifier.focusOutline(interaction, GroupShapes.controlCorner)
+                          )
+                          .padding(vertical = Space.xs)
+                      ) {
                         Box(
                           Modifier
                             .size(44.dp)
@@ -1370,19 +1478,19 @@ fun SettingsScreen(
                             )
                           }
                         }
+                        Spacer(Modifier.height(Space.xs))
+                        Text(
+                          seed.labelZh,
+                          style = MaterialTheme.typography.labelSmall,
+                          fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                          color = if (selected) colors.primary else colors.onSurfaceVariant,
+                          maxLines = 1
+                        )
                       }
-                      Spacer(Modifier.height(Space.xs))
-                      Text(
-                        seed.labelZh,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) colors.primary else colors.onSurfaceVariant,
-                        maxLines = 1
-                      )
                     }
-                  }
-                  if (rowSeeds.size < 4) {
-                    repeat(4 - rowSeeds.size) { Spacer(Modifier.weight(1f)) }
+                    if (rowSeeds.size < 4) {
+                      repeat(4 - rowSeeds.size) { Spacer(Modifier.weight(1f)) }
+                    }
                   }
                 }
               }
@@ -1392,7 +1500,10 @@ fun SettingsScreen(
           AppCard {
             SectionHeader(
               title = "显示币种与首页展示",
-              subtitle = "费用按 Hub 展示汇率折算；汇率缺失时回退美元。"
+              subtitle = "费用按 Hub 展示汇率折算；汇率缺失时回退美元。",
+              leading = if (coui != null) {
+                { CouiIndicatorIcon(glyph = CouiIndicatorGlyph.CurrencyDisplay, size = 26.dp, dark = coui.isDark) }
+              } else null
             )
             Spacer(Modifier.height(Space.m))
             val currencies = DisplayCurrency.entries
@@ -1411,74 +1522,123 @@ fun SettingsScreen(
               style = MaterialTheme.typography.labelSmall,
               color = colors.onSurfaceVariant
             )
-            Spacer(Modifier.height(Space.m))
-            DataRow(
-              primary = "首页额度账号数",
-              secondary = "总览页最多展示 1–12 个账号",
-              dividerAbove = true,
-              contentPadding = 0.dp,
-              trailing = {
-                val couiStepper = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(if (couiStepper != null) 4.dp else Space.xs)
-                ) {
-                  if (couiStepper != null) {
-                    CouiStepperCircle(
-                      glyph = "−",
-                      enabled = prefs.homeLimitAccountCount > 1,
-                      description = "减少首页额度账号数",
-                      coui = couiStepper,
-                      onClick = {
-                        preferencesViewModel.setHomeLimitAccountCount(prefs.homeLimitAccountCount - 1)
-                        haptics.perform(HapticEvent.Selection)
-                      }
-                    )
-                  } else {
-                    ActionButton(
-                      label = "−",
-                      onClick = {
-                        preferencesViewModel.setHomeLimitAccountCount(prefs.homeLimitAccountCount - 1)
-                        haptics.perform(HapticEvent.Selection)
-                      },
-                      variant = ActionStyle.Outline,
-                      enabled = prefs.homeLimitAccountCount > 1,
-                      contentDescription = "减少首页额度账号数"
-                    )
-                  }
+            val couiSlider = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
+            if (couiSlider != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+              Spacer(Modifier.height(Space.m))
+              HorizontalDivider(thickness = 0.5.dp, color = couiSlider.hairlineDivider)
+              Spacer(Modifier.height(12.dp))
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                CouiIndicatorIcon(glyph = CouiIndicatorGlyph.QuotaGauge, size = 22.dp, dark = couiSlider.isDark)
+                Column(Modifier.weight(1f)) {
                   Text(
-                    prefs.homeLimitAccountCount.toString(),
-                    style = MaterialTheme.typography.titleMediumEmphasized.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.onSurface,
-                    modifier = Modifier.padding(horizontal = Space.xs)
+                    "首页额度账号数",
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.5.sp, fontWeight = FontWeight.Medium),
+                    color = couiSlider.labelPrimary
                   )
-                  if (couiStepper != null) {
-                    CouiStepperCircle(
-                      glyph = "+",
-                      enabled = prefs.homeLimitAccountCount < 12,
-                      description = "增加首页额度账号数",
-                      coui = couiStepper,
-                      onClick = {
-                        preferencesViewModel.setHomeLimitAccountCount(prefs.homeLimitAccountCount + 1)
-                        haptics.perform(HapticEvent.Selection)
-                      }
+                  Text(
+                    "总览页最多展示 1–12 个账号",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = couiSlider.labelSecondary
+                  )
+                }
+                Text(
+                  "${prefs.homeLimitAccountCount} 个",
+                  style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum"
+                  ),
+                  color = couiSlider.primaryText
+                )
+              }
+              Spacer(Modifier.height(6.dp))
+              com.igng.tokenmonitor.android.ui.theme.coui.CouiKitSlider(
+                value = prefs.homeLimitAccountCount.toFloat(),
+                onValueChange = { raw ->
+                  val next = raw.toInt().coerceIn(1, 12)
+                  if (next != prefs.homeLimitAccountCount) {
+                    preferencesViewModel.setHomeLimitAccountCount(next)
+                  }
+                },
+                valueRange = 1f..12f,
+                steps = 10,
+                dark = couiSlider.isDark,
+                showTickMarks = true
+              )
+            } else {
+              Spacer(Modifier.height(Space.m))
+              DataRow(
+                primary = "首页额度账号数",
+                secondary = "总览页最多展示 1–12 个账号",
+                dividerAbove = true,
+                contentPadding = 0.dp,
+                trailing = {
+                  val couiStepper = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(if (couiStepper != null) 4.dp else Space.xs)
+                  ) {
+                    if (couiStepper != null) {
+                      CouiStepperCircle(
+                        glyph = "−",
+                        enabled = prefs.homeLimitAccountCount > 1,
+                        description = "减少首页额度账号数",
+                        coui = couiStepper,
+                        onClick = {
+                          preferencesViewModel.setHomeLimitAccountCount(prefs.homeLimitAccountCount - 1)
+                          haptics.perform(HapticEvent.Selection)
+                        }
+                      )
+                    } else {
+                      ActionButton(
+                        label = "−",
+                        onClick = {
+                          preferencesViewModel.setHomeLimitAccountCount(prefs.homeLimitAccountCount - 1)
+                          haptics.perform(HapticEvent.Selection)
+                        },
+                        variant = ActionStyle.Outline,
+                        enabled = prefs.homeLimitAccountCount > 1,
+                        contentDescription = "减少首页额度账号数"
+                      )
+                    }
+                    Text(
+                      prefs.homeLimitAccountCount.toString(),
+                      style = MaterialTheme.typography.titleMediumEmphasized.copy(fontFeatureSettings = "tnum"),
+                      fontWeight = FontWeight.SemiBold,
+                      color = colors.onSurface,
+                      modifier = Modifier.padding(horizontal = Space.xs)
                     )
-                  } else {
-                    ActionButton(
-                      label = "+",
-                      onClick = {
-                        preferencesViewModel.setHomeLimitAccountCount(prefs.homeLimitAccountCount + 1)
-                        haptics.perform(HapticEvent.Selection)
-                      },
-                      variant = ActionStyle.Outline,
-                      enabled = prefs.homeLimitAccountCount < 12,
-                      contentDescription = "增加首页额度账号数"
-                    )
+                    if (couiStepper != null) {
+                      CouiStepperCircle(
+                        glyph = "+",
+                        enabled = prefs.homeLimitAccountCount < 12,
+                        description = "增加首页额度账号数",
+                        coui = couiStepper,
+                        onClick = {
+                          preferencesViewModel.setHomeLimitAccountCount(prefs.homeLimitAccountCount + 1)
+                          haptics.perform(HapticEvent.Selection)
+                        }
+                      )
+                    } else {
+                      ActionButton(
+                        label = "+",
+                        onClick = {
+                          preferencesViewModel.setHomeLimitAccountCount(prefs.homeLimitAccountCount + 1)
+                          haptics.perform(HapticEvent.Selection)
+                        },
+                        variant = ActionStyle.Outline,
+                        enabled = prefs.homeLimitAccountCount < 12,
+                        contentDescription = "增加首页额度账号数"
+                      )
+                    }
                   }
                 }
-              }
-            )
+              )
+            }
           }
         }
       }
@@ -1492,10 +1652,29 @@ fun SettingsScreen(
           AppCard {
             SectionHeader(
               title = "触感反馈",
-              subtitle = "标准：按钮轻触；增强：切换、成功、错误等使用不同震动模式。"
+              subtitle = "标准：按钮轻触；增强：切换、成功、错误等使用不同震动模式。",
+              leading = if (coui != null) {
+                { CouiIndicatorIcon(glyph = CouiIndicatorGlyph.HapticsWave, size = 26.dp, dark = coui.isDark) }
+              } else null
             )
             Spacer(Modifier.height(Space.s))
-            Text("动态效果", style = MaterialTheme.typography.titleMediumEmphasized)
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              if (coui != null) {
+                CouiIndicatorIcon(glyph = CouiIndicatorGlyph.MotionSpark, size = 18.dp, dark = coui.isDark)
+              }
+              Text(
+                "动态效果",
+                style = if (coui != null) {
+                  MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                } else {
+                  MaterialTheme.typography.titleMediumEmphasized
+                },
+                color = coui?.labelPrimary ?: colors.onSurface
+              )
+            }
             if (coui != null) Spacer(Modifier.height(6.dp))
             OptionGroup(
               listOf("系统", "减少", "完整"), prefs.reduceMotionMode.ordinal,
@@ -1545,7 +1724,10 @@ fun SettingsScreen(
           AppCard {
             SectionHeader(
               title = "Hub 连接",
-              subtitle = "只读连到一台 Docker Compose Hub；密钥以系统加密存储保存在本机。"
+              subtitle = "只读连到一台 Docker Compose Hub；密钥以系统加密存储保存在本机。",
+              leading = if (coui != null) {
+                { CouiIndicatorIcon(glyph = CouiIndicatorGlyph.HubInterconnect, size = 26.dp, dark = coui.isDark) }
+              } else null
             )
             Spacer(Modifier.height(Space.m))
             FormField(
@@ -1572,6 +1754,9 @@ fun SettingsScreen(
             DataRow(
               primary = "允许远程 HTTP 连接",
               secondary = "用于无 TLS 的外网穿透或局域网；数据在传输中不会加密。",
+              leading = if (coui != null) {
+                { CouiIndicatorIcon(glyph = CouiIndicatorGlyph.SecurityLock, size = 24.dp, dark = coui.isDark) }
+              } else null,
               trailing = {
                 SwitchRow(
                   checked = state.allowInsecureHttp,
@@ -1657,12 +1842,17 @@ fun SettingsScreen(
           )
           AppCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(
-                painter = painterResource(Symbols.Info),
-                contentDescription = null,
-                tint = colors.primary
-              )
-              Spacer(Modifier.width(Space.s))
+              if (coui != null) {
+                CouiIndicatorIcon(glyph = CouiIndicatorGlyph.AboutShield, size = 26.dp, dark = coui.isDark)
+                Spacer(Modifier.width(12.dp))
+              } else {
+                Icon(
+                  painter = painterResource(Symbols.Info),
+                  contentDescription = null,
+                  tint = colors.primary
+                )
+                Spacer(Modifier.width(Space.s))
+              }
               Text(
                 "关于",
                 style = MaterialTheme.typography.titleMediumEmphasized,
@@ -1756,12 +1946,16 @@ private fun UpdateCard(
   onOpenPermissionSettings: () -> Unit,
   onOpenRelease: (String) -> Unit
 ) {
+  val coui = LocalCouiColors.current
   val colors = MaterialTheme.colorScheme
   val info = state.info
   AppCard {
     SectionHeader(
       title = "版本与更新",
-      subtitle = "本机直接从仓库检查和下载；安装由系统确认。"
+      subtitle = "本机直接从仓库检查和下载；安装由系统确认。",
+      leading = if (coui != null) {
+        { CouiIndicatorIcon(glyph = CouiIndicatorGlyph.SystemUpdate, size = 26.dp, dark = coui.isDark) }
+      } else null
     )
     Spacer(Modifier.height(Space.m))
     DataRow(
@@ -1786,12 +1980,20 @@ private fun UpdateCard(
       contentPadding = 0.dp
     )
     Spacer(Modifier.height(Space.m))
-    Text(
-      "更新通道",
-      style = MaterialTheme.typography.bodySmall,
-      fontWeight = FontWeight.SemiBold,
-      color = colors.onSurfaceVariant
-    )
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+      if (coui != null) {
+        CouiIndicatorIcon(glyph = CouiIndicatorGlyph.ChannelBranch, size = 18.dp, dark = coui.isDark)
+      }
+      Text(
+        "更新通道",
+        style = MaterialTheme.typography.bodySmall,
+        fontWeight = FontWeight.SemiBold,
+        color = colors.onSurfaceVariant
+      )
+    }
     Spacer(Modifier.height(Space.xs))
     OptionGroup(
       options = listOf("稳定版", "预发布版"),
@@ -2008,12 +2210,14 @@ fun StatusScreen(
                 StatusSummaryTile(
                   label = "正常账号",
                   value = "$okCount / ${providers.size}",
+                  accentIndex = 0,
                   modifier = Modifier.weight(1f)
                 )
                 StatusSummaryTile(
                   label = "需关注",
                   value = warnCount.toString(),
                   emphasized = warnCount > 0,
+                  accentIndex = 1,
                   modifier = Modifier.weight(1f)
                 )
               }
@@ -2024,12 +2228,14 @@ fun StatusScreen(
                 StatusSummaryTile(
                   label = "在线设备",
                   value = "$onlineCount / ${devices.size}",
+                  accentIndex = 2,
                   modifier = Modifier.weight(1f)
                 )
                 StatusSummaryTile(
                   label = "离线或过期",
                   value = offlineCount.toString(),
                   emphasized = offlineCount > 0,
+                  accentIndex = 3,
                   modifier = Modifier.weight(1f)
                 )
               }
@@ -2126,13 +2332,23 @@ private fun StatusSummaryTile(
   label: String,
   value: String,
   modifier: Modifier = Modifier,
-  emphasized: Boolean = false
+  emphasized: Boolean = false,
+  accentIndex: Int = 0
 ) {
   val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
   val colors = MaterialTheme.colorScheme
   val tileShape = if (coui != null) com.igng.tokenmonitor.android.ui.theme.coui.CouiShapes.InnerTile else GroupShapes.controlCorner
-  val tileBg = if (coui != null) {
-    if (emphasized) coui.warningContainer else coui.container4
+  val couiPair = coui?.let {
+    when {
+      emphasized -> it.warningContainer to it.warning
+      accentIndex == 0 -> it.tileMintBg to it.tileMintAccent
+      accentIndex == 1 -> it.tileOrangeBg to it.tileOrangeAccent
+      accentIndex == 2 -> it.tileBlueBg to it.tileBlueAccent
+      else -> it.tileVioletBg to it.tileVioletAccent
+    }
+  }
+  val tileBg = if (couiPair != null) {
+    couiPair.first
   } else {
     if (emphasized) colors.warningContainer else colors.surfaceContainerHighest
   }
@@ -2152,13 +2368,21 @@ private fun StatusSummaryTile(
       .background(tileBg)
       .padding(horizontal = if (coui != null) 14.dp else Space.m, vertical = if (coui != null) 12.dp else Space.s)
   ) {
-    Text(
-      label,
-      style = MaterialTheme.typography.labelSmall,
-      color = labelColor,
-      maxLines = 3,
-      overflow = TextOverflow.Ellipsis
-    )
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+      if (couiPair != null) {
+        Box(Modifier.size(6.dp).background(couiPair.second, CircleShape))
+      }
+      Text(
+        label,
+        style = MaterialTheme.typography.labelSmall,
+        color = labelColor,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis
+      )
+    }
     Spacer(Modifier.height(Space.xxs))
     Text(
       value,

@@ -55,4 +55,21 @@ class CouiThemeTest {
     assertEquals(1.3f, CouiSpecs.switchThumbStretch(0.34725848f), 1e-4f)
     assertEquals(1.0f, CouiSpecs.switchThumbStretch(1f), 1e-4f)
   }
+
+  @Test fun couiCuratedPalettesProvideTwelveDistinctRichColorSets() {
+    val palettes = CouiSpecs.curatedPalettes
+    assertEquals(12, palettes.size)
+    assertEquals(12, palettes.map { it.id }.toSet().size)
+    for (p in palettes) {
+      assertEquals("4 preview dots for ${p.id}", 4, p.previewDots.size)
+      assertEquals("8 light chart colors for ${p.id}", 8, p.chartLight.size)
+      assertEquals("8 dark chart colors for ${p.id}", 8, p.chartDark.size)
+      assertTrue("Opaque preview dots for ${p.id}", p.previewDots.all { (it ushr 24) == 0xFFL })
+      assertTrue("Opaque light chart colors for ${p.id}", p.chartLight.all { (it ushr 24) == 0xFFL })
+      assertTrue("Opaque dark chart colors for ${p.id}", p.chartDark.all { (it ushr 24) == 0xFFL })
+      assertEquals(p.id, CouiSpecs.resolvePalette(ThemeSeedId.System, p.id).id)
+    }
+    assertEquals("trendy", CouiSpecs.resolvePalette(ThemeSeedId.Teal, "").id)
+    assertEquals("wallpaper", CouiSpecs.resolvePalette(ThemeSeedId.System, "").id)
+  }
 }

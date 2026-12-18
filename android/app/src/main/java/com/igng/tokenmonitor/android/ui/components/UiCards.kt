@@ -68,26 +68,42 @@ fun SectionHeader(
   modifier: Modifier = Modifier,
   subtitle: String? = null,
   actionLabel: String? = null,
-  onAction: (() -> Unit)? = null
+  onAction: (() -> Unit)? = null,
+  leading: (@Composable () -> Unit)? = null
 ) {
+  val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
   val colors = MaterialTheme.colorScheme
   Row(
     modifier = modifier.fillMaxWidth(),
     horizontalArrangement = Arrangement.SpaceBetween,
     verticalAlignment = Alignment.CenterVertically
   ) {
+    if (leading != null) {
+      leading()
+      Spacer(Modifier.size(12.dp))
+    }
     Column(Modifier.weight(1f)) {
       Text(
         title,
-        style = MaterialTheme.typography.titleMediumEmphasized,
-        color = colors.onSurface
+        style = if (coui != null) {
+          MaterialTheme.typography.titleMedium.copy(
+            fontSize = 16.sp,
+            lineHeight = 22.sp,
+            fontWeight = FontWeight.SemiBold
+          )
+        } else {
+          MaterialTheme.typography.titleMediumEmphasized
+        },
+        color = coui?.labelPrimary ?: colors.onSurface
       )
       if (subtitle != null) {
-        Spacer(Modifier.height(Space.xxs))
+        Spacer(Modifier.height(if (coui != null) 2.dp else Space.xxs))
         Text(
           subtitle,
-          style = MaterialTheme.typography.bodySmall,
-          color = colors.onSurfaceVariant
+          style = MaterialTheme.typography.bodySmall.copy(
+            fontSize = if (coui != null) 12.5.sp else 12.sp
+          ),
+          color = coui?.labelSecondary ?: colors.onSurfaceVariant
         )
       }
     }
@@ -97,6 +113,85 @@ fun SectionHeader(
         onClick = onAction,
         variant = ActionStyle.Quiet
       )
+    }
+  }
+}
+
+/**
+ * ColorOS 17 outside-card `GroupTitle` header (`horizontal = 32.dp`, `12.5.sp Medium` muted
+ * label on the left with optional right-aligned summary or quiet disclosure action — matching
+ * real ColorOS 17 Storage `应用数据 · 共 612 GB` and Battery `电量使用情况`).
+ */
+@Composable
+internal fun CouiGroupTitleBar(
+  title: String,
+  modifier: Modifier = Modifier,
+  trailingLabel: String? = null,
+  onTrailingClick: (() -> Unit)? = null,
+  startInset: Dp = 32.dp,
+  endInset: Dp = 24.dp
+) {
+  val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current ?: return
+  Row(
+    modifier = modifier
+      .fillMaxWidth()
+      .padding(start = startInset, end = endInset, top = 6.dp, bottom = 6.dp),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    Text(
+      text = title,
+      style = MaterialTheme.typography.labelMedium.copy(
+        fontSize = 12.5.sp,
+        fontWeight = FontWeight.Medium
+      ),
+      color = coui.labelSecondary,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.weight(1f)
+    )
+    if (!trailingLabel.isNullOrBlank()) {
+      if (onTrailingClick != null) {
+        val interaction = androidx.compose.runtime.remember { MutableInteractionSource() }
+        Row(
+          modifier = Modifier
+            .clip(CircleShape)
+            .clickable(
+              interactionSource = interaction,
+              indication = rememberCouiIndication(coui),
+              role = Role.Button,
+              onClick = onTrailingClick
+            )
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+          Text(
+            text = trailingLabel,
+            style = MaterialTheme.typography.labelMedium.copy(
+              fontSize = 12.5.sp,
+              fontWeight = FontWeight.Medium
+            ),
+            color = coui.primaryText,
+            maxLines = 1
+          )
+          DisclosureChevron(
+            modifier = Modifier.size(14.dp),
+            tintOverride = coui.primaryText
+          )
+        }
+      } else {
+        Text(
+          text = trailingLabel,
+          style = MaterialTheme.typography.labelMedium.copy(
+            fontSize = 12.5.sp,
+            fontFeatureSettings = "tnum"
+          ),
+          color = coui.labelSecondary,
+          maxLines = 1,
+          modifier = Modifier.padding(end = 8.dp)
+        )
+      }
     }
   }
 }
@@ -116,26 +211,36 @@ fun MetricHeroCard(
   var precise by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
   val total = period?.totalTokens
   if (coui != null) {
+    // Authentic ColorOS 17 Hero Card (calibrated to real ColorOS 17 Digital Wellbeing & Storage):
+    // crisp borderless `24.dp` G2 card, muted top scope caption, bold tabular headline numeral,
+    // and clean accent cost readout — zero decorative gradient blobs or ringed icon badges.
     val interaction = androidx.compose.runtime.remember { MutableInteractionSource() }
     val heroShape: Shape = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
       com.igng.tokenmonitor.android.ui.theme.coui.couiKitCardShape()
     } else {
       com.igng.tokenmonitor.android.ui.theme.coui.CouiShapes.HeroCard
     }
-    val washColor = coui.primary.copy(alpha = if (coui.isDark) 0.14f else 0.07f)
-    val emblemTop = lerp(coui.primary, Color.White, if (coui.isDark) 0.12f else 0.22f)
-    val emblemBrush = Brush.verticalGradient(colors = listOf(emblemTop, coui.primary))
     Box(
       modifier = modifier
         .fillMaxWidth()
         .clip(heroShape)
         .background(coui.cardBackground, heroShape)
         .drawBehind {
+          // Whisper-soft ColorOS 17 atmospheric dual-hue pastel glow (shifts with active palette).
+          val glowAlphaA = if (coui.isDark) 0.22f else 0.11f
+          val glowAlphaB = if (coui.isDark) 0.14f else 0.08f
           drawRect(
             brush = Brush.radialGradient(
-              colors = listOf(washColor, Color.Transparent),
-              center = Offset(size.width * 0.88f, size.height * 0.22f),
-              radius = (size.width * 0.62f).coerceAtLeast(1f)
+              colors = listOf(coui.heroGlowPrimary.copy(alpha = glowAlphaA), Color.Transparent),
+              center = Offset(size.width * 0.88f, size.height * 0.16f),
+              radius = size.width * 0.72f
+            )
+          )
+          drawRect(
+            brush = Brush.radialGradient(
+              colors = listOf(coui.heroGlowSecondary.copy(alpha = glowAlphaB), Color.Transparent),
+              center = Offset(size.width * 0.56f, size.height * 0.92f),
+              radius = size.width * 0.55f
             )
           )
         }
@@ -152,58 +257,85 @@ fun MetricHeroCard(
           } else Modifier
         )
     ) {
-      androidx.compose.foundation.layout.BoxWithConstraints(Modifier.padding(horizontal = 20.dp, vertical = 20.dp)) {
+      androidx.compose.foundation.layout.BoxWithConstraints(Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
         val wide = maxWidth >= 340.dp && androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.15f
         Column {
-          Text(
-            listOfNotNull(title, "Token", subtitle).joinToString(" · "),
-            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-            color = coui.labelSecondary
-          )
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Text(
+              listOfNotNull(title, subtitle).joinToString(" · "),
+              style = MaterialTheme.typography.bodySmall.copy(
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Normal
+              ),
+              color = coui.labelSecondary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f)
+            )
+            if (total != null) {
+              Text(
+                if (precise) "简略" else "精确",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                color = coui.labelTertiary
+              )
+            }
+          }
           Spacer(Modifier.height(6.dp))
           Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-              Text(
-                total?.let { if (precise) java.text.NumberFormat.getIntegerInstance().format(it) else formatTokensShort(it) } ?: "—",
-                style = (if (precise) MaterialTheme.typography.headlineMedium
-                  else if (wide) MaterialTheme.typography.displayLarge
-                  else MaterialTheme.typography.displayMedium).copy(
-                  fontWeight = FontWeight.SemiBold,
-                  fontFeatureSettings = "tnum"
-                ),
-                color = coui.labelPrimary
-              )
-              Spacer(Modifier.height(4.dp))
-              Text(
-                "估算费用  " + (period?.costUsd?.let { cost.format(it) } ?: "—"),
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
-                color = coui.primaryText
-              )
-            }
-            if (wide && trailing != null) trailing()
-            if (trailing == null && !precise && this@BoxWithConstraints.maxWidth >= 268.dp &&
-                androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.15f) {
-              Box(
-                modifier = Modifier
-                  .size(52.dp)
-                  .couiSoftCapsuleShadow(
-                    color = coui.primary.copy(alpha = if (coui.isDark) 0.42f else 0.30f),
-                    blurRadius = 14.dp,
-                    offsetY = 6.dp
-                  )
-                  .clip(CircleShape)
-                  .background(emblemBrush, CircleShape)
-                  .border(1.dp, Color.White.copy(alpha = 0.38f), CircleShape),
-                contentAlignment = Alignment.Center
+              Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
               ) {
-                Icon(
-                  painterResource(Symbols.Poll),
-                  null,
-                  Modifier.size(24.dp),
-                  tint = coui.onPrimary
+                Text(
+                  total?.let { if (precise) java.text.NumberFormat.getIntegerInstance().format(it) else formatTokensShort(it) } ?: "—",
+                  style = (if (precise) MaterialTheme.typography.headlineMedium
+                    else if (wide) MaterialTheme.typography.displayMedium
+                    else MaterialTheme.typography.displaySmall).copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum"
+                  ),
+                  color = coui.labelPrimary,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
+                if (!precise && total != null) {
+                  Text(
+                    "Token",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                    color = coui.labelSecondary,
+                    modifier = Modifier.padding(bottom = 5.dp)
+                  )
+                }
+              }
+              Spacer(Modifier.height(8.dp))
+              Row(
+                modifier = Modifier
+                  .clip(CircleShape)
+                  .background(coui.primaryContainer)
+                  .padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+              ) {
+                Box(Modifier.size(6.dp).background(coui.primary, CircleShape))
+                Text(
+                  "估算费用  " + (period?.costUsd?.let { cost.format(it) } ?: "—"),
+                  style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFeatureSettings = "tnum"
+                  ),
+                  color = coui.primaryText,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
                 )
               }
             }
+            if (wide && trailing != null) trailing()
           }
           if (!wide && trailing != null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { trailing() }
         }
@@ -253,40 +385,67 @@ fun MetricHeroCard(
 fun CompactMetricCard(
   title: String,
   period: PeriodDto?,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  accentIndex: Int = 0
 ) {
   val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
   val colors = MaterialTheme.colorScheme
   val cost = rememberCostFormatter()
   val tileShape = if (coui != null) com.igng.tokenmonitor.android.ui.theme.coui.CouiShapes.InnerTile else GroupShapes.cardCorner
-  val tileBg = coui?.container4 ?: colors.surfaceContainerHighest
+  // Airy ColorOS 17 pastel-tinted inner tiles with harmonized multi-hue dot accents.
+  val couiAccentPair = coui?.let {
+    when (accentIndex % 4) {
+      0 -> it.tileBlueBg to it.tileBlueAccent
+      1 -> it.tileVioletBg to it.tileVioletAccent
+      2 -> it.tileMintBg to it.tileMintAccent
+      else -> it.tileOrangeBg to it.tileOrangeAccent
+    }
+  }
+  val tileBg = couiAccentPair?.first ?: colors.surfaceContainerHighest
   Column(
     modifier
       .fillMaxWidth()
       .clip(tileShape)
       .background(tileBg)
       .then(if (coui == null) Modifier.border(0.5.dp, colors.outlineVariant, tileShape) else Modifier)
-      .padding(Space.m)
+      .padding(if (coui != null) 14.dp else Space.m)
   ) {
-    Text(
-      title.uppercase(),
-      style = MaterialTheme.typography.labelSmall,
-      fontWeight = FontWeight.SemiBold,
-      letterSpacing = 0.5.sp,
-      color = coui?.labelSecondary ?: colors.onSurfaceVariant
-    )
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+      if (couiAccentPair != null) {
+        Box(Modifier.size(6.dp).background(couiAccentPair.second, CircleShape))
+      }
+      Text(
+        if (coui != null) title else title.uppercase(),
+        style = if (coui != null) {
+          MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+        } else {
+          MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp)
+        },
+        color = coui?.labelSecondary ?: colors.onSurfaceVariant
+      )
+    }
     Spacer(Modifier.height(Space.xs))
     Text(
       period?.totalTokens?.let { formatTokensShort(it) } ?: "—",
-      style = MaterialTheme.typography.titleLargeEmphasized.copy(fontFeatureSettings = "tnum"),
+      style = (if (coui != null) {
+        MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+      } else {
+        MaterialTheme.typography.titleLargeEmphasized
+      }).copy(fontFeatureSettings = "tnum"),
       color = coui?.labelPrimary ?: colors.onSurface,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis
     )
     Text(
       cost.format(period?.costUsd ?: 0.0, compact = true),
-      style = MaterialTheme.typography.bodySmall,
-      color = coui?.labelSecondary ?: colors.onSurfaceVariant,
+      style = MaterialTheme.typography.bodySmall.copy(
+        fontWeight = if (coui != null) FontWeight.Medium else FontWeight.Normal,
+        fontFeatureSettings = "tnum"
+      ),
+      color = couiAccentPair?.second?.copy(alpha = 0.92f) ?: colors.onSurfaceVariant,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis
     )
@@ -340,7 +499,52 @@ fun EmptyState(
   actionLabel: String? = null,
   onAction: (() -> Unit)? = null
 ) {
+  val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
   val colors = MaterialTheme.colorScheme
+  if (coui != null) {
+    // Authentic ColorOS 17 EmptyState (calibrated to real ColorOS 17 Battery empty slot):
+    // clean monochrome muted glyph with zero circular container blob + calm muted caption.
+    Column(
+      modifier
+        .fillMaxWidth()
+        .padding(horizontal = Space.xxxl, vertical = 44.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      Icon(
+        painter = painterResource(icon),
+        contentDescription = null,
+        modifier = Modifier.size(44.dp),
+        tint = if (coui.isDark) Color(0xFF6E6E73) else Color(0xFF8F9296)
+      )
+      if (title != null) {
+        Text(
+          title,
+          style = MaterialTheme.typography.titleMedium.copy(
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium
+          ),
+          color = coui.labelPrimary,
+          textAlign = TextAlign.Center
+        )
+      }
+      Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp),
+        color = coui.labelSecondary,
+        textAlign = TextAlign.Center
+      )
+      if (actionLabel != null && onAction != null) {
+        Spacer(Modifier.height(4.dp))
+        ActionButton(
+          label = actionLabel,
+          onClick = onAction,
+          variant = ActionStyle.Subtle
+        )
+      }
+    }
+    return
+  }
   Column(
     modifier
       .fillMaxWidth()

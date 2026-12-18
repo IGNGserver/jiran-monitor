@@ -21,6 +21,7 @@ import com.igng.tokenmonitor.android.ui.AnalyticsPeriodKind
 import com.igng.tokenmonitor.android.ui.haptics.*
 import com.igng.tokenmonitor.android.ui.theme.coui.CouiKitCircleIconButton
 import com.igng.tokenmonitor.android.ui.theme.coui.CouiKitMenu
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiKitSegmentedControl
 import com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors
 import com.igng.tokenmonitor.android.ui.theme.coui.couiPressScale
 import com.igng.tokenmonitor.android.ui.theme.coui.rememberCouiIndication
@@ -43,8 +44,23 @@ fun PeriodSelector(
   }
   Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(if (coui != null) 8.dp else 6.dp)) {
-    OptionGroup(quick.map { choices[it] }, quick.indexOf(period.ordinal),
-      { select(quick[it]) }, Modifier.weight(1f))
+    val quickIndex = quick.indexOf(period.ordinal)
+    if (coui != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && quickIndex >= 0) {
+      // Page-canvas SegmentedControl uses COUI-Kit frosted mode on API 34+ (matching
+      // COUI-Demo FloatingSegmentedSamples) while staying crisp and borderless.
+      CouiKitSegmentedControl(
+        options = quick.map { choices[it] },
+        selectedIndex = quickIndex,
+        onSelect = { select(quick[it]) },
+        dark = coui.isDark,
+        frosted = true,
+        pageBackground = coui.pageBackground,
+        modifier = Modifier.weight(1f)
+      )
+    } else {
+      OptionGroup(quick.map { choices[it] }, quickIndex,
+        { select(quick[it]) }, Modifier.weight(1f))
+    }
     if (ranges) Box {
       if (coui != null) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

@@ -186,7 +186,27 @@ internal object CouiComponents : MaterialComponents() {
         error = Color(0xFFFF6C61),
         errorContainer = Color(0xFF3D1E1C),
         onErrorContainer = Color(0xFFFFC5C0),
-        mask = Color(0x99000000)
+        mask = Color(0x99000000),
+        paletteId = "blue",
+        barTop = Color(0xFF3D94F5),
+        barMid = Color(0xFF5EAFF0),
+        barBottom = Color(0xFF82CCEE),
+        costBarTop = Color(0xFF28D448),
+        costBarMid = Color(0xFF5CE676),
+        costBarBottom = Color(0xFF96F2A7),
+        heroGlowPrimary = Color(0xFF1A8CFF),
+        heroGlowSecondary = Color(0xFF29B6F6),
+        chartColors = CouiSpecs.curatedPalettes.first { it.id == "blue" }.chartDark.map { Color(it) },
+        tileBlueBg = Color(0xFF132236),
+        tileBlueAccent = Color(0xFF42A5FF),
+        tileCyanBg = Color(0xFF102530),
+        tileCyanAccent = Color(0xFF28D6E8),
+        tileOrangeBg = Color(0xFF2E1E12),
+        tileOrangeAccent = Color(0xFFFF9838),
+        tileVioletBg = Color(0xFF221833),
+        tileVioletAccent = Color(0xFFB87AFF),
+        tileMintBg = Color(0xFF102822),
+        tileMintAccent = Color(0xFF2EE0B2)
       ) else CouiColors(
         isDark = false,
         primary = scheme.primary,
@@ -235,7 +255,27 @@ internal object CouiComponents : MaterialComponents() {
         error = Color(0xFFDB382C),
         errorContainer = Color(0xFFFDE8E6),
         onErrorContainer = Color(0xFF911B13),
-        mask = Color(0x33000000)
+        mask = Color(0x33000000),
+        paletteId = "blue",
+        barTop = Color(0xFF1E90FF),
+        barMid = Color(0xFF4CB6FF),
+        barBottom = Color(0xFF84D9FF),
+        costBarTop = Color(0xFF14CF38),
+        costBarMid = Color(0xFF52E66E),
+        costBarBottom = Color(0xFF9CF5AC),
+        heroGlowPrimary = Color(0xFF0080FF),
+        heroGlowSecondary = Color(0xFF29B6F6),
+        chartColors = CouiSpecs.curatedPalettes.first { it.id == "blue" }.chartLight.map { Color(it) },
+        tileBlueBg = Color(0xFFEFF6FF),
+        tileBlueAccent = Color(0xFF0080FF),
+        tileCyanBg = Color(0xFFECF9FF),
+        tileCyanAccent = Color(0xFF00A3FF),
+        tileOrangeBg = Color(0xFFFFF5EA),
+        tileOrangeAccent = Color(0xFFFF7A00),
+        tileVioletBg = Color(0xFFF5F0FF),
+        tileVioletAccent = Color(0xFF9B4DFF),
+        tileMintBg = Color(0xFFECFAF5),
+        tileMintAccent = Color(0xFF00B88A)
       )
     }
   }
@@ -861,8 +901,8 @@ internal object CouiComponents : MaterialComponents() {
   }
 
   /**
-   * COUI 17 `COUILoadingView`: spinning arc over `secondaryTint` ring track whose sweep
-   * pulses `60° -> 120° -> 60°` over a 1000ms revolution.
+   * Authentic ColorOS 17 `COUILoadingView` (matching `COUI-Kit` `LoadingDialogDefaults`):
+   * 1267ms 2-phase sweeping arc (`trimFirst` / `trimSecond` cubic curves, `90° -> 450°` rotation).
    */
   @Composable
   override fun Busy(
@@ -871,7 +911,6 @@ internal object CouiComponents : MaterialComponents() {
     strokeWidth: Dp,
     color: Color
   ) {
-    val coui = couiColors()
     if (!motionEnabled()) {
       Icon(
         painter = painterResource(Symbols.ArrowSync),
@@ -882,34 +921,41 @@ internal object CouiComponents : MaterialComponents() {
       return
     }
     val transition = rememberInfiniteTransition(label = "couiLoading")
-    val cycle by transition.animateFloat(
+    val frame by transition.animateFloat(
       initialValue = 0f,
-      targetValue = 360f,
+      targetValue = 75f,
       animationSpec = infiniteRepeatable(
-        animation = tween(durationMillis = 1000, easing = LinearEasing),
+        animation = tween(durationMillis = 1267, easing = LinearEasing),
         repeatMode = RepeatMode.Restart
       ),
-      label = "couiLoadingCycle"
+      label = "couiLoadingFrame"
     )
-    val trackColor = color.copy(alpha = if (coui.isDark) 0.24f else 0.16f)
     Canvas(
       modifier = modifier
         .semantics { progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate }
         .size(size)
     ) {
+      val current = frame.coerceAtMost(75f)
+      val middle = 37f
+      val trim: Float
+      val offset: Float
+      if (current <= middle) {
+        val p = CouiLoadingTrimFirst.transform(current / middle)
+        trim = 0.72f - 0.56f * p
+        offset = 0.25f * p
+      } else {
+        val p = CouiLoadingTrimSecond.transform((current - middle) / (75f - middle))
+        trim = 0.16f + 0.56f * p
+        offset = 0.25f + 0.75f * p
+      }
+      val rotation = 90f + 360f * (current / 75f)
       val strokePx = maxOf(strokeWidth.toPx(), 2.2.dp.toPx())
       val inset = strokePx / 2f
       val arcSize = Size(this.size.width - strokePx, this.size.height - strokePx)
-      drawCircle(
-        color = trackColor,
-        radius = (this.size.minDimension - strokePx) / 2f,
-        style = Stroke(width = strokePx)
-      )
-      val sweep = (2f - abs(180f - cycle) / 180f) * 60f
       drawArc(
         color = color,
-        startAngle = cycle - 30f - 90f,
-        sweepAngle = sweep,
+        startAngle = rotation + offset * 360f - 90f,
+        sweepAngle = (trim * 360f).coerceIn(18f, 290f),
         useCenter = false,
         topLeft = Offset(inset, inset),
         size = arcSize,
@@ -1020,10 +1066,29 @@ internal object CouiComponents : MaterialComponents() {
     val coui = couiColors()
     BoxWithConstraints(modifier.fillMaxWidth()) {
       val font = LocalDensity.current.fontScale
+      // Estimate realistic per-label width (Latin ~7.5dp, CJK ~13.5dp) so 2–4 item bars
+      // like "Token | 费用 | 对比 | 活跃" stay inside genuine COUI SegmentedControl.
+      val maxLabelDp = options.maxOf { label ->
+        val textWidth = label.sumOf { ch -> if (ch.code < 128) 7.5 else 13.5 }.toFloat()
+        maxOf(48f, textWidth * font + 16f)
+      }
       val scroll = scrollable ||
-        options.maxOf { maxOf(56, (it.length * 14 * font + 24).toInt()) }.dp * options.size > maxWidth
+        options.size > 4 ||
+        (maxLabelDp * options.size).dp > maxWidth
 
       if (scroll) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+          selectedIndex in options.indices &&
+          CouiKitChipTabRow(
+            options = options,
+            selectedIndex = selectedIndex,
+            onSelect = onSelect,
+            coui = coui,
+            backgroundColor = coui.cardBackground
+          )
+        ) {
+          return@BoxWithConstraints
+        }
         val track = rememberScrollState()
         val width = maxWidth
         LaunchedEffect(selectedIndex, width, track.maxValue) {
@@ -1070,8 +1135,10 @@ internal object CouiComponents : MaterialComponents() {
           animationSpec = if (motionEnabled()) CouiMotion.SegmentIndicatorDp else snap(),
           label = "couiSegmentOffset"
         )
+        // Exact CouiSegmentedControlDefaults tokens (0x0F000000 / 0x1FFFFFFF track;
+        // 0xB2FFFFFF / 0x33FFFFFF indicator with subtle drop shadow — zero fake rim).
         val trackColor = if (coui.isDark) Color(0x1FFFFFFF) else Color(0x0F000000)
-        val indicatorColor = if (coui.isDark) Color(0x38FFFFFF) else Color(0xEBFFFFFF)
+        val indicatorColor = if (coui.isDark) Color(0x33FFFFFF) else Color(0xB2FFFFFF)
 
         Box(
           modifier = Modifier
@@ -1089,21 +1156,12 @@ internal object CouiComponents : MaterialComponents() {
                 .width(segmentWidth)
                 .fillMaxHeight()
                 .couiSoftCapsuleShadow(
-                  color = Color.Black.copy(alpha = if (coui.isDark) 0.28f else 0.08f),
-                  blurRadius = 7.dp,
+                  color = Color.Black.copy(alpha = if (coui.isDark) 0.14f else 0.055f),
+                  blurRadius = 6.dp,
                   offsetY = 2.dp
                 )
                 .clip(CircleShape)
                 .background(indicatorColor)
-                .couiLuminousRim(
-                  shape = CircleShape,
-                  topHighlight = coui.rimHighlightTop.copy(alpha = if (coui.isDark) 0.28f else 0.95f),
-                  bottomHighlight = coui.rimHighlightBottom,
-                  strokeWidth = 0.85.dp,
-                  innerGlowAlpha = if (coui.isDark) 0.02f else 0.08f,
-                  isDark = coui.isDark,
-                  outerHairline = false
-                )
             )
           }
           Row(Modifier.fillMaxWidth().fillMaxHeight()) {
@@ -1136,7 +1194,7 @@ internal object CouiComponents : MaterialComponents() {
                   text = text,
                   style = MaterialTheme.typography.labelLarge.copy(
                     fontSize = 14.sp,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
+                    fontWeight = FontWeight.Medium
                   ),
                   color = textColor,
                   maxLines = 1,
@@ -1435,12 +1493,12 @@ internal object CouiComponents : MaterialComponents() {
       BoxWithConstraints(
         modifier = Modifier
           .fillMaxWidth()
-          .heightIn(min = 54.dp + extraTop + extraBottom)
+          .heightIn(min = 48.dp + extraTop + extraBottom)
           .padding(
             start = horizontalPad,
             end = horizontalPad,
-            top = 12.dp + extraTop,
-            bottom = 12.dp + extraBottom
+            top = 10.dp + extraTop,
+            bottom = 10.dp + extraBottom
           ),
         contentAlignment = Alignment.CenterStart
       ) {
@@ -1670,9 +1728,9 @@ internal fun CouiChipTab(
   val pressed by interaction.collectIsPressedAsState()
   val bg by animateColorAsState(
     targetValue = if (selected) {
-      if (coui.isDark) Color(0xFF2E2E30) else Color(0xFFFAFAFB)
+      if (coui.isDark) Color(0x33FFFFFF) else Color(0xFFFFFFFF)
     } else {
-      if (coui.isDark) Color(0x1AFFFFFF) else Color(0x0E000000)
+      if (coui.isDark) Color(0x1AFFFFFF) else Color(0x0F000000)
     },
     animationSpec = if (animate) tween(160) else snap(),
     label = "couiChipBg"
@@ -1684,29 +1742,18 @@ internal fun CouiChipTab(
   )
   Box(
     modifier = modifier
-      .defaultMinSize(minWidth = 54.dp)
-      .height(34.dp)
+      .defaultMinSize(minWidth = 52.dp)
+      .height(32.dp)
       .couiPressScale(pressed = pressed, pressedScale = 0.95f)
       .then(
         if (selected) Modifier.couiSoftCapsuleShadow(
-          color = Color.Black.copy(alpha = if (coui.isDark) 0.36f else 0.085f),
-          blurRadius = 11.dp,
-          offsetY = 3.dp
+          color = Color.Black.copy(alpha = if (coui.isDark) 0.24f else 0.06f),
+          blurRadius = 8.dp,
+          offsetY = 2.dp
         ) else Modifier
       )
       .clip(CircleShape)
       .background(bg, CircleShape)
-      .then(
-        if (selected) Modifier.couiLuminousRim(
-          shape = CircleShape,
-          topHighlight = if (coui.isDark) Color.White.copy(alpha = 0.30f) else Color.White,
-          bottomHighlight = if (coui.isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.65f),
-          strokeWidth = 1.dp,
-          innerGlowAlpha = if (coui.isDark) 0.03f else 0.14f,
-          isDark = coui.isDark,
-          outerHairline = false
-        ) else Modifier
-      )
       .selectable(
         selected = selected,
         interactionSource = interaction,
@@ -1714,14 +1761,14 @@ internal fun CouiChipTab(
         role = role,
         onClick = onClick
       )
-      .padding(horizontal = 15.dp),
+      .padding(horizontal = 12.dp),
     contentAlignment = Alignment.Center
   ) {
     Text(
       text = text,
       style = MaterialTheme.typography.labelLarge.copy(
         fontSize = 14.sp,
-        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+        fontWeight = FontWeight.Medium
       ),
       color = fg,
       maxLines = 1,
@@ -2057,3 +2104,5 @@ private fun CouiRadioButton(
 }
 
 private val CouiCheckEasing = CubicBezierEasing(0.3f, 0f, 0.1f, 1f)
+private val CouiLoadingTrimFirst = CubicBezierEasing(0.167f, 0.167f, 0.833f, 1f)
+private val CouiLoadingTrimSecond = CubicBezierEasing(0.167f, 0f, 0.833f, 0.833f)

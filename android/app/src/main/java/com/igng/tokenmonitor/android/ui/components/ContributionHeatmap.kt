@@ -120,9 +120,20 @@ fun ContributionHeatmap(
   val maxValue = remember(values) { max(1.0, values.maxOrNull() ?: 1.0) }
   val active = values.count { it > 0.0 }
 
-  val seriesHue = if (metric == HeatmapMetric.Cost) colors.warning else colors.primary
-  val levelColors = remember(seriesHue, colors.onSurfaceVariant) {
-    listOf(colors.onSurfaceVariant.copy(alpha = 0.10f)) + HeatmapAlphaSteps.map { seriesHue.copy(alpha = it) }
+  val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
+  val seriesHue = when {
+    coui != null && metric == HeatmapMetric.Cost -> coui.success
+    coui != null -> coui.primary
+    metric == HeatmapMetric.Cost -> colors.warning
+    else -> colors.primary
+  }
+  val levelColors = remember(seriesHue, colors.onSurfaceVariant, coui) {
+    if (coui != null) {
+      val empty = if (coui.isDark) Color(0x1AFFFFFF) else Color(0xFFF2F3F5)
+      listOf(empty) + HeatmapAlphaSteps.map { seriesHue.copy(alpha = it) }
+    } else {
+      listOf(colors.onSurfaceVariant.copy(alpha = 0.10f)) + HeatmapAlphaSteps.map { seriesHue.copy(alpha = it) }
+    }
   }
   val cell = 14.dp
   val gap = Space.xxs
@@ -332,17 +343,18 @@ fun ContributionHeatmap(
 /** A single day mark: an alpha step of the series hue, plus its structural ring. */
 @Composable
 private fun HeatmapCell(fill: Color, level: Int, isToday: Boolean, size: Dp) {
+  val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
   val colors = MaterialTheme.colorScheme
-  val shape = GroupShapes.smallCorner
+  val shape = if (coui != null) androidx.compose.foundation.shape.RoundedCornerShape(4.dp) else GroupShapes.smallCorner
   val base = Modifier
     .size(size)
     .background(fill, shape)
   Box(
     when {
-      // `neutralStroke1` reads as "this axis", never as an alert.
+      isToday && coui != null -> base.border(1.5.dp, coui.primary, shape)
       isToday -> base.border(1.dp, colors.outline, shape)
-      // The lowest step must stay perceptible against the container.
-      level == 0 -> base.border(0.5.dp, colors.outlineVariant, shape)
+      // COUI cells sit flat on white/OLED cards without noisy 0.5dp borders on empty cells.
+      level == 0 && coui == null -> base.border(0.5.dp, colors.outlineVariant, shape)
       else -> base
     }
   )
@@ -356,6 +368,8 @@ private fun HeatmapRampLegend(
   gap: Dp,
   textColor: Color
 ) {
+  val isCoui = com.igng.tokenmonitor.android.ui.theme.coui.LocalIsCouiStyle.current
+  val swatchShape = if (isCoui) androidx.compose.foundation.shape.RoundedCornerShape(3.dp) else GroupShapes.smallCorner
   Row(verticalAlignment = Alignment.CenterVertically) {
     Text("少", style = MaterialTheme.typography.labelSmall, color = textColor, maxLines = 1)
     Spacer(Modifier.width(gap))
@@ -364,7 +378,7 @@ private fun HeatmapRampLegend(
         Modifier
           .padding(end = gap)
           .size(cell)
-          .background(fill, GroupShapes.smallCorner)
+          .background(fill, swatchShape)
       )
     }
     Text("多", style = MaterialTheme.typography.labelSmall, color = textColor, maxLines = 1)

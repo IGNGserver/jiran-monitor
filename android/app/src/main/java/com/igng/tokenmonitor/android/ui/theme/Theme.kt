@@ -43,13 +43,17 @@ val ColorScheme.onWarningContainer: Color get() = if (isDarkSurface) Color(0xFFF
 private val ColorScheme.isDarkSurface get() = surface.red < .5f
 
 val chartPalette: List<Color>
-  @Composable get() = if (LocalDarkTheme.current) listOf(
-    Color(0xFFC7BCFF), Color(0xFFFFB38D), Color(0xFF73DCBD), Color(0xFF8FCAFF),
-    Color(0xFFFFACCF), Color(0xFFD4D879), Color(0xFF85D5DD), Color(0xFFE0AEFF)
-  ) else listOf(
-    Color(0xFF5141C6), Color(0xFF9B480C), Color(0xFF046850), Color(0xFF005EA8),
-    Color(0xFFA42B63), Color(0xFF646500), Color(0xFF006873), Color(0xFF803398)
-  )
+  @Composable get() {
+    val coui = LocalCouiColors.current
+    if (coui != null) return coui.chartColors
+    return if (LocalDarkTheme.current) listOf(
+      Color(0xFFC7BCFF), Color(0xFFFFB38D), Color(0xFF73DCBD), Color(0xFF8FCAFF),
+      Color(0xFFFFACCF), Color(0xFFD4D879), Color(0xFF85D5DD), Color(0xFFE0AEFF)
+    ) else listOf(
+      Color(0xFF5141C6), Color(0xFF9B480C), Color(0xFF046850), Color(0xFF005EA8),
+      Color(0xFFA42B63), Color(0xFF646500), Color(0xFF006873), Color(0xFF803398)
+    )
+  }
 
 @Composable
 fun JiranTheme(
@@ -57,6 +61,7 @@ fun JiranTheme(
   themeMode: ThemeMode,
   motion: ReduceMotionMode = ReduceMotionMode.System,
   componentStyleId: String = MATERIAL_STYLE_ID,
+  couiPaletteId: String = "",
   content: @Composable () -> Unit
 ) {
   val dark = when (themeMode) {
@@ -68,8 +73,8 @@ fun JiranTheme(
   val config = LocalConfiguration.current
   val resolvedStyle = componentStyles.resolve(componentStyleId)
   val isCoui = resolvedStyle.id == COUI_STYLE_ID
-  val couiColors = remember(isCoui, themeSeed, dark, config, context) {
-    if (isCoui) couiColorsForSeed(context, themeSeed, dark) else null
+  val couiColors = remember(isCoui, themeSeed, couiPaletteId, dark, config, context) {
+    if (isCoui) couiColorsForSeed(context, themeSeed, dark, couiPaletteId) else null
   }
   val scheme = remember(couiColors, themeSeed, dark, config, context) {
     couiColors?.toMaterialColorScheme() ?: appScheme(context, themeSeed, dark)

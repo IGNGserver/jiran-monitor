@@ -45,6 +45,8 @@ import com.igng.tokenmonitor.android.ui.components.rememberScrolledFlag
 import com.igng.tokenmonitor.android.ui.haptics.HapticEvent
 import com.igng.tokenmonitor.android.ui.haptics.rememberAppHaptics
 import com.igng.tokenmonitor.android.ui.theme.Space
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiIndicatorGlyph
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiIndicatorIcon
 import com.igng.tokenmonitor.android.ui.theme.coui.CouiPageScaffold
 import com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors
 import com.igng.tokenmonitor.android.ui.theme.coui.rememberCouiContentPadding
@@ -155,12 +157,23 @@ fun WidgetsScreen(
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(Space.m)
           ) {
-            Icon(
-              painter = painterResource(card.icon),
-              contentDescription = null,
-              tint = colors.primary,
-              modifier = Modifier.size(24.dp)
-            )
+            if (coui != null) {
+              val glyph = when (card.kind) {
+                WidgetKind.Today -> CouiIndicatorGlyph.TodayHome
+                WidgetKind.Quota -> CouiIndicatorGlyph.WalletCard
+                WidgetKind.Trend -> CouiIndicatorGlyph.TrendBars
+                WidgetKind.Dashboard -> CouiIndicatorGlyph.WidgetsGrid
+                WidgetKind.Models -> CouiIndicatorGlyph.MotionSpark
+              }
+              CouiIndicatorIcon(glyph = glyph, size = 28.dp, dark = coui.isDark)
+            } else {
+              Icon(
+                painter = painterResource(card.icon),
+                contentDescription = null,
+                tint = colors.primary,
+                modifier = Modifier.size(24.dp)
+              )
+            }
             Column(Modifier.weight(1f)) {
               Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -203,12 +216,20 @@ fun WidgetsScreen(
           insetParent = true
         ) {
           AppCard {
-            Text(
-              "刷新间隔",
-              style = MaterialTheme.typography.bodyLarge,
-              fontWeight = FontWeight.SemiBold,
-              color = colors.onSurface
-            )
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              if (coui != null) {
+                CouiIndicatorIcon(glyph = CouiIndicatorGlyph.RefreshOrbit, size = 20.dp, dark = coui.isDark)
+              }
+              Text(
+                "刷新间隔",
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onSurface
+              )
+            }
             Spacer(Modifier.height(Space.xs))
             listOf(15, 30, 60, 180).forEach { minutes ->
               ChoiceRow(
@@ -237,6 +258,9 @@ fun WidgetsScreen(
               secondary = "只显示 token，金额显示为 ••••。",
               dividerAbove = true,
               contentPadding = 0.dp,
+              leading = if (coui != null) {
+                { CouiIndicatorIcon(glyph = CouiIndicatorGlyph.SecurityLock, size = 24.dp, dark = coui.isDark) }
+              } else null,
               trailing = {
                 SwitchRow(
                   checked = prefs.widgetHideCost,

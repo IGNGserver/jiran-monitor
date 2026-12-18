@@ -447,10 +447,11 @@ fun DeviceDetailScreen(
 
       // 3. Deduplicated reference periods
       Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-        secondarySlots.forEach { slot ->
+        secondarySlots.forEachIndexed { index, slot ->
           CompactMetricCard(
             title = slot.label,
             period = slot.period,
+            accentIndex = index,
             modifier = Modifier.weight(1f)
           )
         }
@@ -493,7 +494,7 @@ fun DeviceDetailScreen(
                   costUsd = entry.costUsd,
                   credits = entry.credits,
                   fraction = (entry.tokens.toFloat() / totalClientTokens.toFloat()).coerceIn(0f, 1f),
-                  color = ClientBranding.color(entry.key),
+                  color = ClientBranding.colorForCurrentStyle(entry.key),
                   leading = { ClientMonogram(entry.key, size = 22.dp) },
                   trailingAccessory = if (expandable) {
                     {

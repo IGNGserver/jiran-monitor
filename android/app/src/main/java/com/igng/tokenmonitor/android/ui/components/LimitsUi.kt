@@ -22,12 +22,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.Text
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -277,7 +280,7 @@ fun UrgentLimitAlertBar(
   }
 
   val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
-  val bannerShape = if (coui != null) com.igng.tokenmonitor.android.ui.theme.coui.CouiShapes.Banner else GroupShapes.cardCorner
+  val bannerShape = if (coui != null) com.igng.tokenmonitor.android.ui.theme.coui.CouiShapes.Card else GroupShapes.cardCorner
   Row(
     modifier
       .fillMaxWidth()
@@ -387,52 +390,95 @@ fun LimitsSection(
     expandedKeys = expandedKeys.intersect(providerKeys.toSet())
   }
 
-  RowGroup(modifier = modifier) {
-    Column(
-      Modifier
-        .fillMaxWidth()
-        .padding(
-          start = Space.l,
-          end = Space.l,
-          top = Space.m,
-          bottom = Space.s
-        )
-    ) {
-      SectionHeader(
+  val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
+  val subtitleText = limits?.updatedAt?.let { "更新 ${formatRelativeTime(it)}" } ?: "来自 Hub 聚合"
+  Column(modifier = modifier.fillMaxWidth()) {
+    if (coui != null) {
+      CouiGroupTitleBar(
         title = title,
-        subtitle = limits?.updatedAt?.let { "更新 ${formatRelativeTime(it)}" } ?: "来自 Hub 聚合"
+        trailingLabel = subtitleText,
+        startInset = 16.dp,
+        endInset = 8.dp
       )
     }
-    providers.forEachIndexed { index, provider ->
-      val key = limitRowKey(provider, index)
-      val peers = providers.filter {
-        it.provider.trim().equals(provider.provider.trim(), ignoreCase = true)
-      }
-      // index + 1 so the first account is also separated from the header block.
-      LimitAccountRow(
-        provider = provider,
-        peers = peers,
-        expanded = !split && (key in expandedKeys || key == selection?.value),
-        selected = split && key == (selection?.value?.takeIf { it in providerKeys } ?: providerKeys.first()),
-        paired = split,
-        dividerAbove = true,
-        onToggle = {
-          if (split) selection?.value = key
-          else {
-            val wasOpen = key in expandedKeys || key == selection?.value
-            if (key == selection?.value) selection?.value = null
-            expandedKeys = if (wasOpen) expandedKeys - key else expandedKeys + key
-          }
+    RowGroup {
+      if (coui == null) {
+        Column(
+          Modifier
+            .fillMaxWidth()
+            .padding(
+              start = Space.l,
+              end = Space.l,
+              top = Space.m,
+              bottom = Space.s
+            )
+        ) {
+          SectionHeader(
+            title = title,
+            subtitle = subtitleText
+          )
         }
-      )
-    }
-    if (onFooterAction != null && (footerActionLabel != null || ordered.size > providers.size)) {
-      DataRow(
-        primary = footerActionLabel ?: "查看全部 ${ordered.size} 个账号",
-        dividerAbove = true,
-        disclosure = true,
-        onClick = onFooterAction
-      )
+      }
+      providers.forEachIndexed { index, provider ->
+        val key = limitRowKey(provider, index)
+        val peers = providers.filter {
+          it.provider.trim().equals(provider.provider.trim(), ignoreCase = true)
+        }
+        LimitAccountRow(
+          provider = provider,
+          peers = peers,
+          expanded = !split && (key in expandedKeys || key == selection?.value),
+          selected = split && key == (selection?.value?.takeIf { it in providerKeys } ?: providerKeys.first()),
+          paired = split,
+          dividerAbove = coui == null || index > 0,
+          onToggle = {
+            if (split) selection?.value = key
+            else {
+              val wasOpen = key in expandedKeys || key == selection?.value
+              if (key == selection?.value) selection?.value = null
+              expandedKeys = if (wasOpen) expandedKeys - key else expandedKeys + key
+            }
+          }
+        )
+      }
+      if (onFooterAction != null && (footerActionLabel != null || ordered.size > providers.size)) {
+        if (coui != null) {
+          // Real ColorOS 17 Storage/Battery centered card-footer action ("查看全部").
+          val footerInteraction = remember { MutableInteractionSource() }
+          HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            thickness = 0.5.dp,
+            color = coui.hairlineDivider
+          )
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .heightIn(min = 48.dp)
+              .actionable(
+                interaction = footerInteraction,
+                onClick = onFooterAction,
+                role = Role.Button
+              ),
+            contentAlignment = Alignment.Center
+          ) {
+            Text(
+              text = footerActionLabel ?: "查看全部 ${ordered.size} 个账号",
+              style = MaterialTheme.typography.titleSmall.copy(
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.Medium
+              ),
+              color = coui.primaryText
+            )
+          }
+        } else {
+          DataRow(
+            primary = footerActionLabel ?: "查看全部 ${ordered.size} 个账号",
+            dividerAbove = true,
+            disclosure = true,
+            onClick = onFooterAction
+          )
+        }
+      }
     }
   }
 }
@@ -517,18 +563,37 @@ private fun LimitAccountRow(
         animationSpec = spatialMotion()
       ) + fadeOut(contentMotion())
     ) {
-      AccountLimitDetailsBody(
-        provider = provider,
-        modifier = Modifier
-          .fillMaxWidth()
-          .background(colors.surfaceContainerHighest)
-          .padding(
-            start = Space.l,
-            end = Space.l,
-            top = Space.s,
-            bottom = Space.m
+      val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
+      if (coui != null) {
+        val innerBg = if (coui.isDark) Color(0x14FFFFFF) else Color(0xFFF5F5F5)
+        Box(
+          Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+            .clip(com.igng.tokenmonitor.android.ui.theme.coui.CouiShapes.InnerTile)
+            .background(innerBg)
+        ) {
+          AccountLimitDetailsBody(
+            provider = provider,
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 14.dp, vertical = 12.dp)
           )
-      )
+        }
+      } else {
+        AccountLimitDetailsBody(
+          provider = provider,
+          modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.surfaceContainerHighest)
+            .padding(
+              start = Space.l,
+              end = Space.l,
+              top = Space.s,
+              bottom = Space.m
+            )
+        )
+      }
     }
   }
 }
@@ -885,7 +950,7 @@ private fun LimitStatusChip(status: LimitStatus, modifier: Modifier = Modifier) 
     Box(
       Modifier
         .size(6.dp)
-        .clip(GroupShapes.smallCorner)
+        .clip(if (isCoui) androidx.compose.foundation.shape.CircleShape else GroupShapes.smallCorner)
         .background(fg)
     )
     Text(
@@ -900,6 +965,7 @@ private fun LimitStatusChip(status: LimitStatus, modifier: Modifier = Modifier) 
 
 @Composable
 private fun LimitExpander(expanded: Boolean, modifier: Modifier = Modifier) {
+  val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
   val colors = MaterialTheme.colorScheme
   val rotation by animateFloatAsState(
     targetValue = if (expanded) 180f else 0f,
@@ -907,12 +973,16 @@ private fun LimitExpander(expanded: Boolean, modifier: Modifier = Modifier) {
     label = "limitExpander"
   )
   Icon(
-        painter = painterResource(Symbols.ChevronDown),
+    painter = painterResource(Symbols.ChevronDown),
     contentDescription = if (expanded) "收起账户明细" else "展开账户明细",
     modifier = modifier
-      .size(20.dp)
+      .size(if (coui != null) 18.dp else 20.dp)
       .rotate(rotation),
-    tint = colors.onSurfaceVariant
+    tint = when {
+      coui != null && coui.isDark -> Color(0x4DFFFFFF)
+      coui != null -> Color(0x42000000)
+      else -> colors.onSurfaceVariant
+    }
   )
 }
 

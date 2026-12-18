@@ -61,6 +61,8 @@ import com.igng.tokenmonitor.android.ui.haptics.HapticEvent
 import com.igng.tokenmonitor.android.ui.haptics.rememberAppHaptics
 import com.igng.tokenmonitor.android.ui.theme.GroupShapes
 import com.igng.tokenmonitor.android.ui.theme.Space
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiIndicatorGlyph
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiIndicatorIcon
 import com.igng.tokenmonitor.android.ui.theme.coui.CouiPageScaffold
 import com.igng.tokenmonitor.android.ui.theme.coui.CouiPageSubtitle
 import com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors
@@ -803,11 +805,19 @@ fun SubscriptionsScreen(
       }
       item(key = "sub-summary") {
         AppCard(modifier = Modifier.padding(bottom = Space.m)) {
-          Text(
-            "月度折算",
-            style = MaterialTheme.typography.titleMediumEmphasized,
-            color = colors.onSurface
-          )
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+          ) {
+            if (coui != null) {
+              CouiIndicatorIcon(glyph = CouiIndicatorGlyph.SubscriptionCalendar, size = 24.dp, dark = coui.isDark)
+            }
+            Text(
+              "月度折算",
+              style = MaterialTheme.typography.titleMediumEmphasized,
+              color = colors.onSurface
+            )
+          }
           Spacer(Modifier.height(Space.xs))
           if (monthly.isEmpty()) {
             Text("暂无记录。", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)

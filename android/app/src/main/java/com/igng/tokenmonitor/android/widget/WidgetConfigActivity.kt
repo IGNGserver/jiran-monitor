@@ -107,7 +107,7 @@ class WidgetConfigActivity : ComponentActivity() {
           else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         )
       }
-      JiranTheme(prefs.themeSeed, prefs.themeMode, prefs.reduceMotionMode, prefs.componentStyleId) {
+      JiranTheme(prefs.themeSeed, prefs.themeMode, prefs.reduceMotionMode, prefs.componentStyleId, prefs.couiPaletteId) {
         WidgetConfigContent(
           kind = kind,
           prefs = prefs,

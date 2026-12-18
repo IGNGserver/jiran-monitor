@@ -15,10 +15,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
@@ -55,9 +57,11 @@ import com.igng.tokenmonitor.android.ui.PreferencesViewModel
 import com.igng.tokenmonitor.android.ui.ScopePeriod
 import com.igng.tokenmonitor.android.ui.components.AppCard
 import com.igng.tokenmonitor.android.ui.components.CompactMetricCard
+import com.igng.tokenmonitor.android.ui.components.CouiGroupTitleBar
 import com.igng.tokenmonitor.android.ui.components.DailyTrendChart
 import com.igng.tokenmonitor.android.ui.components.DateTimeRangePickerDialog
 import com.igng.tokenmonitor.android.ui.components.DeviceComparisonChart
+import com.igng.tokenmonitor.android.ui.theme.coui.couiFloatingChromeShadow
 import com.igng.tokenmonitor.android.ui.components.EmptyState
 import com.igng.tokenmonitor.android.ui.components.Symbols
 import com.igng.tokenmonitor.android.ui.components.PageHeading
@@ -181,17 +185,35 @@ fun OverviewScreen(
         )
     ) {
       if (coui != null) {
-        PullToRefreshDefaults.Indicator(
-          state = refreshState,
-          isRefreshing = state.isRefreshing,
-          containerColor = coui.surfaceTop,
-          color = coui.primary,
-          modifier = Modifier
-            .align(Alignment.TopCenter)
-            .padding(top = 56.dp)
-            .statusBarsPadding()
-            .zIndex(1f)
-        )
+        val pull = refreshState.distanceFraction.coerceIn(0f, 1.25f)
+        val showOrb = (state.stats != null && state.isRefreshing) || pull > 0.04f
+        if (showOrb) {
+          val scale = if (state.isRefreshing) 1f else (0.65f + 0.35f * pull.coerceAtMost(1f))
+          val alpha = if (state.isRefreshing) 1f else pull.coerceIn(0f, 1f)
+          val offsetY = if (state.isRefreshing) 10.dp else (pull.coerceAtMost(1.1f) * 20f).dp
+          Box(
+            modifier = Modifier
+              .align(Alignment.TopCenter)
+              .statusBarsPadding()
+              .padding(top = 56.dp + offsetY)
+              .zIndex(1f)
+              .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                this.alpha = alpha
+              }
+              .size(40.dp)
+              .couiFloatingChromeShadow(
+                isDark = coui.isDark,
+                prominent = false
+              )
+              .clip(CircleShape)
+              .background(coui.glassButtonSurface, CircleShape),
+            contentAlignment = Alignment.Center
+          ) {
+            Busy(size = 20.dp, strokeWidth = 2.2.dp, color = coui.primary)
+          }
+        }
       } else {
         PullToRefreshDefaults.Indicator(
           state = refreshState,
@@ -304,47 +326,57 @@ fun OverviewScreen(
           }
           if ((!split && clientShares.isNotEmpty()) || modelShares.isNotEmpty()) {
             item(key = "ov-composition") {
-              AppCard(modifier = entranceLayer.padding(horizontal = Space.l)) {
-                SectionHeader(
-                  title = if (split) "热门模型" else "用量来源",
-
-                  actionLabel = "全部分析",
-                  onAction = onOpenAnalytics
-                )
-                if (!split && clientShares.isNotEmpty()) {
-                  Spacer(Modifier.height(Space.m))
-                  ShareBarList(
-                    entries = clientShares,
-                    brandClients = true,
-                    onEntryClick = onOpenClient?.let { open ->
-                      { entry ->
-                        haptics.perform(HapticEvent.Tap)
-                        open(entry.key)
-                      }
-                    }
+              Column(entranceLayer) {
+                if (coui != null) {
+                  CouiGroupTitleBar(
+                    title = if (split) "热门模型" else "用量来源",
+                    trailingLabel = "全部分析",
+                    onTrailingClick = onOpenAnalytics
                   )
                 }
-                if (modelShares.isNotEmpty()) {
-                  if (!split) {
-                    Spacer(Modifier.height(Space.l))
-                    Text(
-                      "热门模型",
-                      style = MaterialTheme.typography.bodySmall,
-                      fontWeight = FontWeight.SemiBold,
-                      color = colors.onSurfaceVariant
+                AppCard(modifier = Modifier.padding(horizontal = Space.l)) {
+                  if (coui == null) {
+                    SectionHeader(
+                      title = if (split) "热门模型" else "用量来源",
+                      actionLabel = "全部分析",
+                      onAction = onOpenAnalytics
                     )
-                    Spacer(Modifier.height(Space.xs))
                   }
-                  ShareBarList(
-                    entries = modelShares,
-                    brandClients = false,
-                    onEntryClick = onOpenModel?.let { open ->
-                      { entry ->
-                        haptics.perform(HapticEvent.Tap)
-                        open(entry.key)
+                  if (!split && clientShares.isNotEmpty()) {
+                    if (coui == null) Spacer(Modifier.height(Space.m))
+                    ShareBarList(
+                      entries = clientShares,
+                      brandClients = true,
+                      onEntryClick = onOpenClient?.let { open ->
+                        { entry ->
+                          haptics.perform(HapticEvent.Tap)
+                          open(entry.key)
+                        }
                       }
+                    )
+                  }
+                  if (modelShares.isNotEmpty()) {
+                    if (!split) {
+                      Spacer(Modifier.height(Space.l))
+                      Text(
+                        "热门模型",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurfaceVariant
+                      )
+                      Spacer(Modifier.height(Space.xs))
                     }
-                  )
+                    ShareBarList(
+                      entries = modelShares,
+                      brandClients = false,
+                      onEntryClick = onOpenModel?.let { open ->
+                        { entry ->
+                          haptics.perform(HapticEvent.Tap)
+                          open(entry.key)
+                        }
+                      }
+                    )
+                  }
                 }
               }
             }
@@ -366,10 +398,11 @@ fun OverviewScreen(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(Space.s)
               ) {
-                secondarySlots.forEach { slot ->
+                secondarySlots.forEachIndexed { index, slot ->
                   CompactMetricCard(
                     title = slot.label,
                     period = slot.period,
+                    accentIndex = index,
                     modifier = Modifier.weight(1f)
                   )
                 }
@@ -380,9 +413,27 @@ fun OverviewScreen(
                   Modifier.fillMaxWidth(),
                   horizontalArrangement = Arrangement.spacedBy(Space.s)
                 ) {
-                  SummaryStat("活跃天", activeDaysValue, Modifier.weight(1f))
-                  SummaryStat("连胜", "${summary.currentStreak.toLong()} 天", Modifier.weight(1f))
-                  SummaryStat("峰值日", formatTokensShort(summary.peakDayTokens.toLong()), Modifier.weight(1f))
+                  SummaryStat(
+                    label = "活跃天",
+                    value = activeDaysValue,
+                    tileBg = coui?.tileCyanBg,
+                    accentColor = coui?.tileCyanAccent,
+                    modifier = Modifier.weight(1f)
+                  )
+                  SummaryStat(
+                    label = "连胜",
+                    value = "${summary.currentStreak.toLong()} 天",
+                    tileBg = coui?.tileOrangeBg,
+                    accentColor = coui?.tileOrangeAccent,
+                    modifier = Modifier.weight(1f)
+                  )
+                  SummaryStat(
+                    label = "峰值日",
+                    value = formatTokensShort(summary.peakDayTokens.toLong()),
+                    tileBg = coui?.tileVioletBg,
+                    accentColor = coui?.tileVioletAccent,
+                    modifier = Modifier.weight(1f)
+                  )
                 }
               }
             }
@@ -390,42 +441,64 @@ fun OverviewScreen(
 
           if (!split && historyDays.isNotEmpty()) {
             item(key = "ov-trend") {
-              AppCard(modifier = entranceLayer.padding(horizontal = Space.l)) {
-                SectionHeader(
-                  title = "近 7 日趋势",
-                  subtitle = if (trendMetric == TrendMetric.Cost) "按日费用" else "按日 Token 用量",
-                  actionLabel = "完整趋势",
-                  onAction = onOpenTrends
-                )
-                Spacer(Modifier.height(Space.s))
-                OptionGroup(
-                  options = listOf("Token", "费用"),
-                  selectedIndex = trendMetricIndex,
-                  onSelect = { index ->
-                    haptics.perform(HapticEvent.Selection)
-                    trendMetricIndex = index
+              Column(entranceLayer) {
+                if (coui != null) {
+                  CouiGroupTitleBar(
+                    title = "近 7 日趋势",
+                    trailingLabel = "完整趋势",
+                    onTrailingClick = onOpenTrends
+                  )
+                }
+                AppCard(modifier = Modifier.padding(horizontal = Space.l)) {
+                  if (coui == null) {
+                    SectionHeader(
+                      title = "近 7 日趋势",
+                      subtitle = if (trendMetric == TrendMetric.Cost) "按日费用" else "按日 Token 用量",
+                      actionLabel = "完整趋势",
+                      onAction = onOpenTrends
+                    )
+                    Spacer(Modifier.height(Space.s))
                   }
-                )
-                Spacer(Modifier.height(Space.s))
-                DailyTrendChart(days = historyDays, metric = trendMetric)
+                  OptionGroup(
+                    options = listOf("Token", "费用"),
+                    selectedIndex = trendMetricIndex,
+                    onSelect = { index ->
+                      haptics.perform(HapticEvent.Selection)
+                      trendMetricIndex = index
+                    }
+                  )
+                  Spacer(Modifier.height(if (coui != null) 14.dp else Space.s))
+                  DailyTrendChart(days = historyDays, metric = trendMetric)
+                }
               }
             }
           }
 
           if (!split && activeDevices.isNotEmpty()) {
             item(key = "ov-devices") {
-              AppCard(
-                modifier = entranceLayer.padding(horizontal = Space.l),
-                onClick = onOpenDevices
-              ) {
-                SectionHeader(
-                  title = "设备概览",
-                  subtitle = "${fleetOnlineCount(devices)}/${devices.size} 在线 · 今日 Token",
-                  actionLabel = "全部",
-                  onAction = onOpenDevices
-                )
-                Spacer(Modifier.height(Space.m))
-                DeviceComparisonChart(devices = activeDevices, limit = 4, showCost = true)
+              Column(entranceLayer) {
+                if (coui != null) {
+                  CouiGroupTitleBar(
+                    title = "设备概览 · ${fleetOnlineCount(devices)}/${devices.size} 在线",
+                    trailingLabel = "全部",
+                    onTrailingClick = onOpenDevices
+                  )
+                }
+                AppCard(
+                  modifier = Modifier.padding(horizontal = Space.l),
+                  onClick = onOpenDevices
+                ) {
+                  if (coui == null) {
+                    SectionHeader(
+                      title = "设备概览",
+                      subtitle = "${fleetOnlineCount(devices)}/${devices.size} 在线 · 今日 Token",
+                      actionLabel = "全部",
+                      onAction = onOpenDevices
+                    )
+                    Spacer(Modifier.height(Space.m))
+                  }
+                  DeviceComparisonChart(devices = activeDevices, limit = 4, showCost = true)
+                }
               }
             }
           }
@@ -441,7 +514,11 @@ fun OverviewScreen(
       scrollState = listState,
       isTopLevel = true,
       actions = {
-        if (state.isRefreshing) Busy(size = 20.dp) else RealtimeStatusChip(state.realtime)
+        if (state.isRefreshing) {
+          Busy(size = 20.dp, modifier = Modifier.padding(end = 10.dp))
+        } else {
+          RealtimeStatusChip(state.realtime, modifier = Modifier.padding(end = 4.dp))
+        }
       },
       content = contentBody
     )
@@ -469,12 +546,19 @@ fun OverviewScreen(
 private fun SummaryStat(
   label: String,
   value: String,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  tileBg: androidx.compose.ui.graphics.Color? = null,
+  accentColor: androidx.compose.ui.graphics.Color? = null
 ) {
   val coui = LocalCouiColors.current
   val colors = MaterialTheme.colorScheme
   val tint by animateColorAsState(
-    targetValue = coui?.container4 ?: colors.surfaceContainerHighest,
+    targetValue = when {
+      tileBg != null -> tileBg
+      coui != null && coui.isDark -> androidx.compose.ui.graphics.Color(0x14FFFFFF)
+      coui != null -> androidx.compose.ui.graphics.Color(0xFFF5F5F5)
+      else -> colors.surfaceContainerHighest
+    },
     animationSpec = contentMotion(),
     label = "statTint"
   )
@@ -487,18 +571,33 @@ private fun SummaryStat(
       .padding(horizontal = Space.xs, vertical = Space.m),
     horizontalAlignment = Alignment.CenterHorizontally
   ) {
-    Text(
-      label.uppercase(),
-      style = MaterialTheme.typography.labelSmall,
-      letterSpacing = 0.5.sp,
-      color = coui?.labelSecondary ?: colors.onSurfaceVariant,
-      maxLines = 1
-    )
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+      if (coui != null && accentColor != null) {
+        Box(Modifier.size(5.5.dp).background(accentColor, CircleShape))
+      }
+      Text(
+        if (coui != null) label else label.uppercase(),
+        style = if (coui != null) {
+          MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        } else {
+          MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.5.sp)
+        },
+        color = coui?.labelSecondary ?: colors.onSurfaceVariant,
+        maxLines = 1
+      )
+    }
     Spacer(Modifier.height(Space.xxs))
     Text(
       value,
       style = if (coui != null) {
-        MaterialTheme.typography.titleMediumEmphasized.copy(fontFeatureSettings = "tnum")
+        MaterialTheme.typography.titleMedium.copy(
+          fontSize = 16.sp,
+          fontWeight = FontWeight.SemiBold,
+          fontFeatureSettings = "tnum"
+        )
       } else {
         MaterialTheme.typography.titleMediumEmphasized
       },

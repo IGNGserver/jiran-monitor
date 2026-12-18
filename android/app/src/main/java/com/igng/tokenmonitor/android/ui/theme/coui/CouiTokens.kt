@@ -78,26 +78,72 @@ data class CouiColors(
   val error: Color,
   val errorContainer: Color,
   val onErrorContainer: Color,
-  val mask: Color
+  val mask: Color,
+  // Rich ColorOS 17 luminous multi-hue tokens (charts, bar gradients, hero atmospheric glow, pastel tiles)
+  val paletteId: String,
+  val barTop: Color,
+  val barMid: Color,
+  val barBottom: Color,
+  val costBarTop: Color,
+  val costBarMid: Color,
+  val costBarBottom: Color,
+  val heroGlowPrimary: Color,
+  val heroGlowSecondary: Color,
+  val chartColors: List<Color>,
+  val tileBlueBg: Color,
+  val tileBlueAccent: Color,
+  val tileCyanBg: Color,
+  val tileCyanAccent: Color,
+  val tileOrangeBg: Color,
+  val tileOrangeAccent: Color,
+  val tileVioletBg: Color,
+  val tileVioletAccent: Color,
+  val tileMintBg: Color,
+  val tileMintAccent: Color
 )
 
 internal fun couiColorsForSeed(
   context: Context,
   seed: ThemeSeedId,
-  dark: Boolean
+  dark: Boolean,
+  couiPaletteId: String = ""
 ): CouiColors {
-  val palette = CouiSpecs.accentForSeed(seed)
-  val (primary, primaryText) = if (Build.VERSION.SDK_INT >= 31 && seed == ThemeSeedId.System) {
+  val spec = CouiSpecs.resolvePalette(seed, couiPaletteId)
+  val palette = spec.accent
+  val useDynamic = Build.VERSION.SDK_INT >= 31 && spec.dynamicWallpaper
+  val (primary, primaryText) = if (useDynamic) {
     val dyn = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     val accent = enhanceDynamicCouiAccent(dyn.primary, dark)
-    val textAccent = if (dark) enhanceDynamicCouiAccent(dyn.primary, dark = true, forText = true) else accent
+    val textAccent = enhanceDynamicCouiAccent(dyn.primary, dark = dark, forText = true)
     accent to textAccent
   } else if (dark) {
     Color(palette.darkPrimary) to Color(palette.darkText)
   } else {
     Color(palette.lightPrimary) to Color(palette.lightText)
   }
-  val onPrimary = if (primary.luminance() > 0.62f) Color(0xFF121212) else Color.White
+  val onPrimary = if (primary.luminance() > 0.68f) Color(0xFF141416) else Color.White
+
+  val (barTop, barMid, barBottom) = if (useDynamic) {
+    val mid = androidx.compose.ui.graphics.lerp(primary, if (dark) Color(0xFF9AD8FF) else Color.White, if (dark) 0.28f else 0.26f)
+    val bot = androidx.compose.ui.graphics.lerp(primary, if (dark) Color(0xFFAEE2FF) else Color.White, if (dark) 0.50f else 0.54f)
+    Triple(primary, mid, bot)
+  } else {
+    val t = if (dark) spec.barDark else spec.barLight
+    Triple(Color(t.first), Color(t.second), Color(t.third))
+  }
+  val (costTop, costMid, costBot) = if (dark) {
+    Triple(Color(0xFF28D448), Color(0xFF5CE676), Color(0xFF96F2A7))
+  } else {
+    Triple(Color(0xFF14CF38), Color(0xFF52E66E), Color(0xFF9CF5AC))
+  }
+  val chartList = if (useDynamic) {
+    val base = (if (dark) spec.chartDark else spec.chartLight).map { Color(it) }
+    listOf(primary) + base.drop(1)
+  } else {
+    (if (dark) spec.chartDark else spec.chartLight).map { Color(it) }
+  }
+  val heroGlowA = if (useDynamic) primary else Color(spec.heroGlowA)
+  val heroGlowB = Color(spec.heroGlowB)
   return if (dark) {
     CouiColors(
       isDark = true,
@@ -148,7 +194,27 @@ internal fun couiColorsForSeed(
       error = Color(0xFFFF6C61),
       errorContainer = Color(0xFF3D1E1C),
       onErrorContainer = Color(0xFFFFC5C0),
-      mask = Color(0x99000000)
+      mask = Color(0x99000000),
+      paletteId = spec.id,
+      barTop = barTop,
+      barMid = barMid,
+      barBottom = barBottom,
+      costBarTop = costTop,
+      costBarMid = costMid,
+      costBarBottom = costBot,
+      heroGlowPrimary = heroGlowA,
+      heroGlowSecondary = heroGlowB,
+      chartColors = chartList,
+      tileBlueBg = Color(0xFF132236),
+      tileBlueAccent = Color(0xFF42A5FF),
+      tileCyanBg = Color(0xFF102530),
+      tileCyanAccent = Color(0xFF28D6E8),
+      tileOrangeBg = Color(0xFF2E1E12),
+      tileOrangeAccent = Color(0xFFFF9838),
+      tileVioletBg = Color(0xFF221833),
+      tileVioletAccent = Color(0xFFB87AFF),
+      tileMintBg = Color(0xFF102822),
+      tileMintAccent = Color(0xFF2EE0B2)
     )
   } else {
     CouiColors(
@@ -199,7 +265,27 @@ internal fun couiColorsForSeed(
       error = Color(0xFFDB382C),
       errorContainer = Color(0xFFFDE8E6),
       onErrorContainer = Color(0xFF911B13),
-      mask = Color(0x33000000)
+      mask = Color(0x33000000),
+      paletteId = spec.id,
+      barTop = barTop,
+      barMid = barMid,
+      barBottom = barBottom,
+      costBarTop = costTop,
+      costBarMid = costMid,
+      costBarBottom = costBot,
+      heroGlowPrimary = heroGlowA,
+      heroGlowSecondary = heroGlowB,
+      chartColors = chartList,
+      tileBlueBg = Color(0xFFEFF6FF),
+      tileBlueAccent = Color(0xFF0080FF),
+      tileCyanBg = Color(0xFFECF9FF),
+      tileCyanAccent = Color(0xFF00A3FF),
+      tileOrangeBg = Color(0xFFFFF5EA),
+      tileOrangeAccent = Color(0xFFFF7A00),
+      tileVioletBg = Color(0xFFF5F0FF),
+      tileVioletAccent = Color(0xFF9B4DFF),
+      tileMintBg = Color(0xFFECFAF5),
+      tileMintAccent = Color(0xFF00B88A)
     )
   }
 }
@@ -321,19 +407,23 @@ internal fun couiTypography(): Typography = Typography(
  * Settings rows: vibrant blue, green, orange, cyan, violet).
  */
 internal object CouiIconHues {
-  fun blue(dark: Boolean) = if (dark) Color(0xFF3399FF) else Color(0xFF0080FF)
-  fun green(dark: Boolean) = if (dark) Color(0xFF28C238) else Color(0xFF00BD13)
-  fun orange(dark: Boolean) = if (dark) Color(0xFFFF8A24) else Color(0xFFFF7700)
-  fun cyan(dark: Boolean) = if (dark) Color(0xFF26B2FF) else Color(0xFF00A1FF)
-  fun violet(dark: Boolean) = if (dark) Color(0xFF7B6BFF) else Color(0xFF5A47FF)
+  fun blue(dark: Boolean) = if (dark) Color(0xFF3DA3FF) else Color(0xFF0088FF)
+  fun green(dark: Boolean) = if (dark) Color(0xFF30DE54) else Color(0xFF00C424)
+  fun orange(dark: Boolean) = if (dark) Color(0xFFFF9633) else Color(0xFFFF7A00)
+  fun cyan(dark: Boolean) = if (dark) Color(0xFF33CEFF) else Color(0xFF00AEEF)
+  fun violet(dark: Boolean) = if (dark) Color(0xFFA878FF) else Color(0xFF7B5CFF)
+  fun rose(dark: Boolean) = if (dark) Color(0xFFFF6BA0) else Color(0xFFFF3B7F)
+  fun mint(dark: Boolean) = if (dark) Color(0xFF2CE0B2) else Color(0xFF00C496)
+  fun amber(dark: Boolean) = if (dark) Color(0xFFFFC933) else Color(0xFFF5A600)
 }
 
 internal val LocalCouiColors = staticCompositionLocalOf<CouiColors?> { null }
 internal val LocalIsCouiStyle = staticCompositionLocalOf { false }
 
 /**
- * Keeps the user's dynamic wallpaper hue while lifting desaturated Material You pastels
- * into crisp, vivid ColorOS 17 accent vibrancy (falling back to COUI Blue on grayscale).
+ * Keeps the user's dynamic wallpaper hue while lifting dark Material You Tonal-40 primaries
+ * into ColorOS 17's signature bright, luminous, juicy vibrancy (falling back to COUI Blue
+ * on low-chroma grayscale wallpapers).
  */
 private fun enhanceDynamicCouiAccent(source: Color, dark: Boolean, forText: Boolean = false): Color {
   val hsv = FloatArray(3)
@@ -345,18 +435,24 @@ private fun enhanceDynamicCouiAccent(source: Color, dark: Boolean, forText: Bool
       else -> Color(0xFF0080FF)
     }
   }
+  val h = hsv[0]
   hsv[1] = if (dark) {
-    if (forText) hsv[1].coerceIn(0.55f, 0.72f) else hsv[1].coerceIn(0.72f, 0.88f)
+    if (forText) hsv[1].coerceIn(0.56f, 0.76f) else hsv[1].coerceIn(0.70f, 0.90f)
   } else {
-    hsv[1].coerceIn(0.76f, 0.94f)
+    hsv[1].coerceIn(0.78f, 0.96f)
   }
   hsv[2] = if (dark) {
-    if (forText) hsv[2].coerceIn(0.92f, 1.0f) else hsv[2].coerceIn(0.88f, 0.98f)
+    if (forText) hsv[2].coerceIn(0.95f, 1.0f) else hsv[2].coerceIn(0.92f, 1.0f)
   } else {
-    // Keep slightly deeper brightness on yellow/cyan/green hues for crisp white foreground contrast.
-    val h = hsv[0]
-    val maxV = if (h in 45f..175f) 0.76f else 0.92f
-    hsv[2].coerceIn(0.72f, maxV)
+    // Lift dark Material You Tonal-40 (V≈0.65) into airy ColorOS 17 jewel luminance (V≈0.88–1.0)
+    // while keeping yellow/green text readable on white cards.
+    if (forText && h in 42f..165f) {
+      hsv[2].coerceIn(0.74f, 0.84f)
+    } else if (h in 45f..75f) {
+      hsv[2].coerceIn(0.84f, 0.94f)
+    } else {
+      hsv[2].coerceIn(0.88f, 1.0f)
+    }
   }
   return Color(android.graphics.Color.HSVToColor(hsv))
 }

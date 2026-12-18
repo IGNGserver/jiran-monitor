@@ -100,6 +100,8 @@ import com.itos.coui.menu.Menu as KitMenu
 import com.itos.coui.menu.ProvideCouiMenuBackdrop
 import com.itos.coui.menu.rememberCouiWindowBackdrop
 import com.itos.coui.picker.CalendarPicker as KitCalendarPicker
+import com.itos.coui.picker.WheelPicker as KitWheelPicker
+import com.itos.coui.picker.couiPickerSelectionLines
 import com.itos.coui.progressbar.ProgressBar as KitProgressBar
 import com.itos.coui.radiobutton.RadioButton as KitRadioButton
 import com.itos.coui.search.SearchBar as KitSearchBar
@@ -107,6 +109,7 @@ import com.itos.coui.search.rememberCouiSearchBarState
 import com.itos.coui.segmentbutton.SegmentedControl as KitSegmentedControl
 import com.itos.coui.shape.CouiCapsuleShape
 import com.itos.coui.shape.CouiShape
+import com.itos.coui.slider.Slider as KitSlider
 import com.itos.coui.switch.Switch as KitSwitch
 import com.itos.coui.text.CouiTextKind
 import com.itos.coui.text.Text as KitText
@@ -525,16 +528,69 @@ internal fun CouiKitSegmentedControl(
   selectedIndex: Int,
   onSelect: (Int) -> Unit,
   dark: Boolean,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  small: Boolean = false,
+  frosted: Boolean = false,
+  pageBackground: Color = if (dark) Color.Black else Color(0xFFF0F1F2)
 ) {
   if (options.isEmpty()) return
   val safeIndex = selectedIndex.coerceIn(0, options.lastIndex)
+  if (frosted && Build.VERSION.SDK_INT >= 34 && LocalView.current.display != null) {
+    val renderer = remember { runCatching { CouiFloatingRenderer.standalone() }.getOrNull() }
+    if (renderer != null) {
+      CouiKitLocalBackdropHost(
+        backgroundColor = pageBackground,
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
+      ) { backdrop ->
+        KitSegmentedControl(
+          modifier = Modifier.fillMaxWidth(),
+          labels = options,
+          selectedIndex = safeIndex,
+          onSelected = { idx -> if (idx != selectedIndex) onSelect(idx) },
+          backdrop = backdrop,
+          dark = dark,
+          small = small,
+          renderer = renderer,
+          themeTint = Color.Transparent
+        )
+      }
+      return
+    }
+  }
   KitSegmentedControl(
     modifier = modifier.fillMaxWidth(),
     labels = options,
     selectedIndex = safeIndex,
     onSelected = { idx -> if (idx != selectedIndex) onSelect(idx) },
-    dark = dark
+    dark = dark,
+    small = small
+  )
+}
+
+@RequiresApi(31)
+@Composable
+internal fun CouiKitSlider(
+  value: Float,
+  onValueChange: (Float) -> Unit,
+  valueRange: ClosedFloatingPointRange<Float>,
+  steps: Int,
+  dark: Boolean,
+  modifier: Modifier = Modifier,
+  showTickMarks: Boolean = steps > 0,
+  enabled: Boolean = true,
+  onValueChangeFinished: () -> Unit = {}
+) {
+  KitSlider(
+    modifier = modifier.fillMaxWidth(),
+    value = value,
+    onValueChange = onValueChange,
+    dark = dark,
+    valueRange = valueRange,
+    steps = steps,
+    showTickMarks = showTickMarks,
+    enabled = enabled,
+    onValueChangeFinished = onValueChangeFinished
   )
 }
 
@@ -545,7 +601,8 @@ internal fun CouiKitChipTabRow(
   selectedIndex: Int,
   onSelect: (Int) -> Unit,
   coui: CouiColors,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  backgroundColor: Color = coui.pageBackground
 ): Boolean {
   if (options.isEmpty()) return true
   if (LocalView.current.display == null) return false
@@ -576,7 +633,7 @@ internal fun CouiKitChipTabRow(
     return true
   }
   CouiKitLocalBackdropHost(
-    backgroundColor = coui.pageBackground,
+    backgroundColor = backgroundColor,
     modifier = modifier
       .fillMaxWidth()
       .heightIn(min = 50.dp),
@@ -1126,7 +1183,7 @@ internal fun CouiKitDialog(
 
 /**
  * Native COUI 17 date-time range picker dialog backed by frosted `Dialog`, `CalendarPicker`,
- * `SegmentedControl`, and `Menu` (zero Material `AssistChip` / `DateRangePicker` / `DropdownMenu`).
+ * `SegmentedControl`, and `WheelPicker` (zero Material `AssistChip` / `DateRangePicker` / `DropdownMenu`).
  */
 @RequiresApi(31)
 @Composable
@@ -1146,8 +1203,8 @@ internal fun CouiKitDateTimeRangeDialog(
   var startHour by rememberSaveable { mutableIntStateOf(initialStartHour.coerceIn(0, 23)) }
   var endHour by rememberSaveable { mutableIntStateOf(initialEndHour.coerceIn(0, 23)) }
   var editingEnd by rememberSaveable { mutableIntStateOf(0) }
+  var showHourWheels by rememberSaveable { mutableStateOf(false) }
   val valid = from < to || (from == to && startHour <= endHour)
-  val hourOptions = remember { (0..23).map { it to "%02d:00".format(it) } }
   val activeDate = if (editingEnd == 0) from else to
   val minDate = remember { LocalDate.of(2020, 1, 1) }
   val maxDate = remember(today) { today.plusYears(1) }
@@ -1164,25 +1221,41 @@ internal fun CouiKitDateTimeRangeDialog(
       val presets = remember(today) {
         listOf("今日" to today, "近 7 日" to today.minusDays(6), "本月" to today.withDayOfMonth(1))
       }
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-      ) {
-        presets.forEach { (label, date) ->
-          val active = from == date && to == today && startHour == 0 && endHour == 23
-          CouiChipTab(
-            text = label,
-            selected = active,
-            coui = coui,
-            onClick = {
-              from = date
-              to = today
-              startHour = 0
-              endHour = 23
-            }
-          )
+      val activePreset = presets.indexOfFirst { (_, date) ->
+        from == date && to == today && startHour == 0 && endHour == 23
+      }
+      if (activePreset >= 0) {
+        CouiKitSegmentedControl(
+          options = presets.map { it.first },
+          selectedIndex = activePreset,
+          onSelect = { idx ->
+            from = presets[idx].second
+            to = today
+            startHour = 0
+            endHour = 23
+          },
+          dark = coui.isDark,
+          small = true
+        )
+      } else {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          presets.forEach { (label, date) ->
+            CouiChipTab(
+              text = label,
+              selected = false,
+              coui = coui,
+              onClick = {
+                from = date
+                to = today
+                startHour = 0
+                endHour = 23
+              },
+              modifier = Modifier.weight(1f)
+            )
+          }
         }
       }
       Spacer(Modifier.height(2.dp))
@@ -1209,26 +1282,57 @@ internal fun CouiKitDateTimeRangeDialog(
         maxDate = maxDate,
         today = today
       )
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-      ) {
-        CouiHourMenuButton(
-          label = "开始 %02d:00".format(startHour),
-          selected = startHour,
-          options = hourOptions,
-          coui = coui,
-          onSelect = { startHour = it },
-          modifier = Modifier.weight(1f)
-        )
-        CouiHourMenuButton(
-          label = "结束 %02d:00".format(endHour),
-          selected = endHour,
-          options = hourOptions,
-          coui = coui,
-          onSelect = { endHour = it },
-          modifier = Modifier.weight(1f)
-        )
+      CouiKitButton(
+        label = if (showHourWheels) {
+          "收起小时 · %02d:00 – %02d:00".format(startHour, endHour)
+        } else {
+          "调整小时 · %02d:00 – %02d:00".format(startHour, endHour)
+        },
+        onClick = { showHourWheels = !showHourWheels },
+        variant = ActionStyle.Subtle,
+        enabled = true,
+        filledWidth = true,
+        leadingIcon = null,
+        coui = coui
+      )
+      if (showHourWheels) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .couiPickerSelectionLines(coui.hairlineDivider, horizontalInset = 8.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("开始小时", style = MaterialTheme.typography.labelSmall, color = coui.labelSecondary)
+            KitWheelPicker(
+              modifier = Modifier.fillMaxWidth().height(112.dp),
+              value = startHour,
+              onValueChange = { startHour = it },
+              valueRange = 0..23,
+              label = "开始小时",
+              dark = coui.isDark,
+              verticalFading = true,
+              clockTypeface = true,
+              formatter = { "%02d:00".format(it) }
+            )
+          }
+          Text("–", style = MaterialTheme.typography.titleMedium, color = coui.labelTertiary)
+          Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("结束小时", style = MaterialTheme.typography.labelSmall, color = coui.labelSecondary)
+            KitWheelPicker(
+              modifier = Modifier.fillMaxWidth().height(112.dp),
+              value = endHour,
+              onValueChange = { endHour = it },
+              valueRange = 0..23,
+              label = "结束小时",
+              dark = coui.isDark,
+              verticalFading = true,
+              clockTypeface = true,
+              formatter = { "%02d:00".format(it) }
+            )
+          }
+        }
       }
       Text(
         text = if (valid) "$from 至 $to · 含结束小时" else "请选择有效的起止时间",
@@ -1238,41 +1342,6 @@ internal fun CouiKitDateTimeRangeDialog(
       )
     }
   )
-}
-
-@RequiresApi(31)
-@Composable
-private fun CouiHourMenuButton(
-  label: String,
-  selected: Int,
-  options: List<Pair<Int, String>>,
-  coui: CouiColors,
-  onSelect: (Int) -> Unit,
-  modifier: Modifier = Modifier
-) {
-  var open by rememberSaveable { mutableStateOf(false) }
-  Box(modifier = modifier) {
-    CouiKitButton(
-      label = label,
-      onClick = { open = true },
-      variant = ActionStyle.Subtle,
-      enabled = true,
-      filledWidth = true,
-      leadingIcon = null,
-      coui = coui
-    )
-    // Inside a Dialog window, disable cross-window backdrop reuse (COUI-Kit contract).
-    CouiKitMenu(
-      expanded = open,
-      onDismissRequest = { open = false },
-      options = options,
-      selected = selected,
-      onSelect = onSelect,
-      coui = coui,
-      modifier = Modifier.heightIn(max = 280.dp),
-      disableBackdrop = true
-    )
-  }
 }
 
 @RequiresApi(33)

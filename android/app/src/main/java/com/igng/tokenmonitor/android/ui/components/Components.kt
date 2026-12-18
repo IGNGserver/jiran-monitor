@@ -104,5 +104,14 @@ fun Modifier.focusOutline(interaction: MutableInteractionSource, shape: Shape): 
 fun Modifier.actionable(
   interaction: MutableInteractionSource, onClick: (() -> Unit)?, role: Role = Role.Button,
   enabled: Boolean = true, focusShape: Shape = GroupShapes.controlCorner
-): Modifier = if (onClick == null) this else focusOutline(interaction, focusShape)
-  .clickable(interaction, ripple(), enabled, role = role, onClick = onClick)
+): Modifier {
+  if (onClick == null) return this
+  val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
+  val indication = if (coui != null) {
+    com.igng.tokenmonitor.android.ui.theme.coui.rememberCouiIndication(coui)
+  } else {
+    ripple()
+  }
+  return focusOutline(interaction, focusShape)
+    .clickable(interaction, indication, enabled, role = role, onClick = onClick)
+}

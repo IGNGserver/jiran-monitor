@@ -16,6 +16,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiIconHues
+import com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -214,6 +217,101 @@ object ClientBranding {
   fun color(id: String): Color = liftDark(rawColor(id))
 
   /**
+   * Bright, luminous ColorOS 17 client brand overrides (Light & Dark) so dull/near-black
+   * monochrome client marks read as vivid, airy jewel tones in COUI mode without mutating
+   * [colors] (which M3E and desktop-parity tests depend on).
+   */
+  private val couiLightOverrides: Map<String, Color> = mapOf(
+    "codex" to Color(0xFF00C2B8),
+    "antigravity" to Color(0xFF1A90FF),
+    "gemini" to Color(0xFF26A4FF),
+    "deepseek" to Color(0xFF5B6CFF),
+    "deepseek-harness" to Color(0xFF5B6CFF),
+    "reasonix" to Color(0xFF6355FF),
+    "claude" to Color(0xFFFF7A52),
+    "claude-desktop" to Color(0xFFFF926B),
+    "qoder" to Color(0xFF00C451),
+    "qodercn" to Color(0xFF00C878),
+    "cursor" to Color(0xFF6355FF),
+    "copilot" to Color(0xFF18A0FB),
+    "kimi" to Color(0xFF00B4D8),
+    "moonshot" to Color(0xFF00B4D8),
+    "opencode" to Color(0xFF9B4DFF),
+    "cline" to Color(0xFF00C496),
+    "grok" to Color(0xFFFF6B4A),
+    "xai" to Color(0xFFFF6B4A),
+    "proma" to Color(0xFFFF4D8D),
+    "zai" to Color(0xFF387BFF),
+    "zaiteam" to Color(0xFF4D8CFF),
+    "ollama" to Color(0xFF00B8D9),
+    "cohere" to Color(0xFF00C28A),
+    "meta" to Color(0xFF1E90FF),
+    "doubao" to Color(0xFF3E6BFF),
+    "qwen" to Color(0xFF7B61FF),
+    "default" to Color(0xFF38B6FF)
+  )
+
+  private val couiDarkOverrides: Map<String, Color> = mapOf(
+    "codex" to Color(0xFF2CE0D4),
+    "antigravity" to Color(0xFF47A8FF),
+    "gemini" to Color(0xFF54BAFF),
+    "deepseek" to Color(0xFF7D8BFF),
+    "deepseek-harness" to Color(0xFF7D8BFF),
+    "reasonix" to Color(0xFF857AFF),
+    "claude" to Color(0xFFFF9575),
+    "claude-desktop" to Color(0xFFFFAA8A),
+    "qoder" to Color(0xFF30E074),
+    "qodercn" to Color(0xFF36E694),
+    "cursor" to Color(0xFF857AFF),
+    "copilot" to Color(0xFF47B8FF),
+    "kimi" to Color(0xFF33CCE8),
+    "moonshot" to Color(0xFF33CCE8),
+    "opencode" to Color(0xFFB878FF),
+    "cline" to Color(0xFF2EE0B2),
+    "grok" to Color(0xFFFF886B),
+    "xai" to Color(0xFFFF886B),
+    "proma" to Color(0xFFFF73A6),
+    "zai" to Color(0xFF6199FF),
+    "zaiteam" to Color(0xFF75A8FF),
+    "ollama" to Color(0xFF36CFE8),
+    "cohere" to Color(0xFF2ED9A6),
+    "meta" to Color(0xFF4CA8FF),
+    "doubao" to Color(0xFF668CFF),
+    "qwen" to Color(0xFF9C87FF),
+    "default" to Color(0xFF5CC8FF)
+  )
+
+  private fun liftColorForCoui(raw: Color, key: String, dark: Boolean, chartPalette: List<Color>): Color {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(raw.toArgb(), hsv)
+    // Near-black or low-chroma charcoal marks become a deterministic jewel hue from the active palette.
+    if (hsv[1] < 0.16f || hsv[2] < 0.30f) {
+      var hash = 0
+      for (ch in key) hash = (hash * 31 + ch.code)
+      return chartPalette[abs(hash) % chartPalette.size]
+    }
+    hsv[1] = if (dark) hsv[1].coerceIn(0.62f, 0.88f) else hsv[1].coerceIn(0.72f, 0.94f)
+    hsv[2] = if (dark) hsv[2].coerceIn(0.90f, 1.0f) else hsv[2].coerceIn(0.84f, 0.98f)
+    return Color(android.graphics.Color.HSVToColor(hsv))
+  }
+
+  /**
+   * Style-aware brand color: returns classic [color] in Material 3 Expressive mode and
+   * bright ColorOS 17 jewel hues in COUI mode.
+   */
+  @Composable
+  fun colorForCurrentStyle(id: String): Color {
+    val coui = LocalCouiColors.current ?: return color(id)
+    val key = id.trim().lowercase()
+    if (key == "其他" || key.equals("other", true)) {
+      return if (coui.isDark) Color(0xFF74C2FF) else Color(0xFF38B6FF)
+    }
+    val override = if (coui.isDark) couiDarkOverrides[key] else couiLightOverrides[key]
+    if (override != null) return override
+    return liftColorForCoui(rawColor(id), key, coui.isDark, coui.chartColors)
+  }
+
+  /**
    * Brand colour usable as a *foreground* on this client's own quiet tile.
    * Near-black monochrome marks (Kimi, Grok, Copilot, Cursor, Proma, ZCode, Cline, …)
    * use neutral foreground on dark surfaces, saturated dark hues lift toward white,
@@ -298,7 +396,8 @@ fun ClientMonogram(
   modifier: Modifier = Modifier,
   size: Dp = 28.dp
 ) {
-  val bg = ClientBranding.color(clientId)
+  val coui = LocalCouiColors.current
+  val bg = ClientBranding.colorForCurrentStyle(clientId)
   val isDark = LocalDarkTheme.current
   val fg = if (0.2126f * bg.red + 0.7152f * bg.green + 0.0722f * bg.blue > 0.55f) {
     Color(0xFF1A1A1A)
@@ -309,24 +408,28 @@ fun ClientMonogram(
   if (mark != 0) {
     val colors = MaterialTheme.colorScheme
     val isMulticolor = ClientIcons.isMulticolor(clientId)
-    val iconTint = if (isMulticolor) Color.Unspecified else ClientBranding.liftDarkTinted(clientId)
-    val useNeutralTile = isMulticolor || (isDark && ClientBranding.isNeutralDarkBrand(clientId))
-    val useWarmLightTile = !isMulticolor && !isDark && ClientBranding.isHighLuminanceBrand(clientId)
+    val iconTint = when {
+      isMulticolor -> Color.Unspecified
+      coui != null -> bg
+      else -> ClientBranding.liftDarkTinted(clientId)
+    }
+    val useNeutralTile = isMulticolor || (coui == null && isDark && ClientBranding.isNeutralDarkBrand(clientId))
+    val useWarmLightTile = coui == null && !isMulticolor && !isDark && ClientBranding.isHighLuminanceBrand(clientId)
     // Multicolor marks keep their authored brand palette (`Color.Unspecified`) on a
     // quiet neutral tile so layered colours and gradients are never flattened into a
     // single silhouette. Near-black monochrome brands on dark theme also use the
     // neutral tile with neutralForeground1 for reliable contrast.
     val tileBg = when {
-      useNeutralTile -> colors.surfaceContainer
+      useNeutralTile -> if (coui != null) coui.container4 else colors.surfaceContainer
       useWarmLightTile -> bg.copy(alpha = 0.45f)
-      isDark -> iconTint.copy(alpha = 0.20f)
-      else -> bg.copy(alpha = 0.12f)
+      isDark -> iconTint.copy(alpha = if (coui != null) 0.22f else 0.20f)
+      else -> bg.copy(alpha = if (coui != null) 0.13f else 0.12f)
     }
     val tileBorder = when {
-      useNeutralTile -> colors.outlineVariant
+      useNeutralTile -> if (coui != null) coui.hairlineDivider else colors.outlineVariant
       useWarmLightTile -> bg.copy(alpha = 0.85f)
-      isDark -> iconTint.copy(alpha = 0.34f)
-      else -> bg.copy(alpha = 0.18f)
+      isDark -> iconTint.copy(alpha = if (coui != null) 0.30f else 0.34f)
+      else -> bg.copy(alpha = if (coui != null) 0.20f else 0.18f)
     }
     Box(
       modifier = modifier
@@ -371,12 +474,23 @@ fun PlatformOsIcon(
   val iconId = ClientBranding.platformIconId(platform) ?: return
   val mark = ClientIcons.drawable(iconId)
   if (mark == 0) return
+  val coui = LocalCouiColors.current
   val colors = MaterialTheme.colorScheme
   val isMulticolor = ClientIcons.isMulticolor(iconId)
+  val resolvedTint = when {
+    isMulticolor -> Color.Unspecified
+    coui != null -> when (iconId) {
+      "os-apple" -> CouiIconHues.blue(coui.isDark)
+      "os-windows" -> CouiIconHues.cyan(coui.isDark)
+      "os-linux" -> CouiIconHues.orange(coui.isDark)
+      else -> coui.primary
+    }
+    else -> colors.onSurfaceVariant
+  }
   Icon(
     painter = painterResource(mark),
     contentDescription = null,
-    tint = if (isMulticolor) Color.Unspecified else colors.onSurfaceVariant,
+    tint = resolvedTint,
     modifier = modifier.size(size)
   )
 }

@@ -119,6 +119,7 @@ fun TokenMonitorApp(
     prefs.widgetRefreshMinutes,
     prefs.widgetHideCost,
     prefs.themeSeed,
+    prefs.couiPaletteId,
     prefs.themeMode,
     prefs.currency,
     prefs.componentStyleId

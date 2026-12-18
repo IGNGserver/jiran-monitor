@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
           else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         )
       }
-      JiranTheme(prefs.themeSeed, prefs.themeMode, prefs.reduceMotionMode, prefs.componentStyleId) {
+      JiranTheme(prefs.themeSeed, prefs.themeMode, prefs.reduceMotionMode, prefs.componentStyleId, prefs.couiPaletteId) {
         CompositionLocalProvider(LocalHapticsMode provides prefs.hapticsMode) {
           TokenMonitorApp(
             initialDestination = widgetDestination,

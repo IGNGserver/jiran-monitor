@@ -70,7 +70,7 @@ object WidgetPalettes {
       ThemeMode.System -> systemDark
     }
     val tokens = if (preferences.componentStyleId == COUI_STYLE_ID) {
-      couiColorsForSeed(context, preferences.themeSeed, dark).toMaterialColorScheme()
+      couiColorsForSeed(context, preferences.themeSeed, dark, preferences.couiPaletteId).toMaterialColorScheme()
     } else {
       appScheme(context, preferences.themeSeed, dark)
     }
