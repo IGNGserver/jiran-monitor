@@ -16,6 +16,17 @@ def release(version, pre=False, digest=None, draft=False):
 
 
 class FeedTest(unittest.TestCase):
+    def test_partial_is_excluded_before_hydration_even_on_an_unrelated_refresh(self):
+        partial = dict(release("2.0.0", True), body="<!-- jiran-release:partial -->\nmanual only")
+        stable = release("1.0.0", digest="sha256:" + "b" * 64)
+        preview = release("1.1.0", True, digest="sha256:" + "a" * 64)
+        for channel in (True, False):
+            partial["prerelease"] = channel
+            result = feed.build_feed("example/app", [partial, stable, preview],
+                                     lambda *_: self.fail("unexpected download"))
+            self.assertEqual([(r["version"], r["prerelease"]) for r in result["releases"]],
+                             [("1.1.0", True), ("1.0.0", False)])
+
     def test_draft_exclusion_and_semantic_order(self):
         result = feed.build_feed("example/app", [release("1.0.0-rc.9", True), release("1.0.0"),
             release("2.0.0", draft=True), release("1.0.0-rc.10", True)], lambda *_: "a" * 64)

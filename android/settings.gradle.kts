@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Jiran Android"
 include(":app")
+include(":coui")

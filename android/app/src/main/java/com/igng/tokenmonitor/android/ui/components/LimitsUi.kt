@@ -276,24 +276,26 @@ fun UrgentLimitAlertBar(
     else -> "${providerDisplayName(provider.provider)} 额度告急，仅剩 ${String.format(Locale.US, "%.0f%%", remainingPercent)}"
   }
 
+  val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
+  val bannerShape = if (coui != null) com.igng.tokenmonitor.android.ui.theme.coui.CouiShapes.Banner else GroupShapes.cardCorner
   Row(
     modifier
       .fillMaxWidth()
       .defaultMinSize(minHeight = TouchMin)
-      .clip(GroupShapes.cardCorner)
+      .clip(bannerShape)
       .background(
         when {
-          pressed -> colors.surfaceContainerHighest
-          hovered -> colors.surfaceContainerHigh
+          pressed && coui == null -> colors.surfaceContainerHighest
+          hovered && coui == null -> colors.surfaceContainerHigh
           else -> bg
         }
       )
-      .border(0.5.dp, fg.copy(alpha = 0.35f), GroupShapes.cardCorner)
+      .then(if (coui == null) Modifier.border(0.5.dp, fg.copy(alpha = 0.35f), bannerShape) else Modifier)
       .actionable(
         interaction = interaction,
         onClick = onClick,
         role = Role.Button,
-        focusShape = GroupShapes.cardCorner
+        focusShape = bannerShape
       )
       .padding(horizontal = Space.l, vertical = Space.s),
     verticalAlignment = Alignment.CenterVertically,
@@ -467,6 +469,7 @@ private fun LimitAccountRow(
   val status = limitStatus(headlineRemaining, provider.status)
   val balanceLines = limitBalanceLines(provider)
 
+  val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
   Column(Modifier.fillMaxWidth()) {
     DataRow(
       primary = displayName,
@@ -475,14 +478,31 @@ private fun LimitAccountRow(
       tertiary = balanceLines.firstOrNull(),
       leading = { ClientMonogram(provider.provider, size = 32.dp) },
       dividerAbove = dividerAbove,
-      trailingPrimary = headlineRemaining?.let { String.format(Locale.US, "%.0f%%", it) },
-      trailingSecondary = if (headlineRemaining != null) "剩余" else null,
+      trailingPrimary = if (coui == null) headlineRemaining?.let { String.format(Locale.US, "%.0f%%", it) } else null,
+      trailingSecondary = if (coui == null && headlineRemaining != null) "剩余" else null,
       trailing = {
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(Space.xs)
         ) {
-          LimitStatusChip(status)
+          if (coui != null) {
+            Column(
+              horizontalAlignment = Alignment.End,
+              verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+              LimitStatusChip(status)
+              if (headlineRemaining != null) {
+                Text(
+                  text = "剩余 " + String.format(Locale.US, "%.0f%%", headlineRemaining),
+                  style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                  color = coui.labelSecondary,
+                  maxLines = 1
+                )
+              }
+            }
+          } else {
+            LimitStatusChip(status)
+          }
           if (!paired) LimitExpander(expanded)
         }
       },
@@ -725,8 +745,34 @@ private fun QuotaBar(
   color: Color,
   modifier: Modifier = Modifier
 ) {
+  val clamped = fraction.coerceIn(0f, 1f)
+  val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
+  if (coui != null) {
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+      com.igng.tokenmonitor.android.ui.theme.coui.CouiKitProgressBar(
+        fraction = clamped,
+        coui = coui,
+        modifier = modifier,
+        color = color,
+        thickness = 8.dp
+      )
+    } else {
+      androidx.compose.foundation.Canvas(modifier.fillMaxWidth().height(8.dp).clip(androidx.compose.foundation.shape.CircleShape)) {
+        val radius = androidx.compose.ui.geometry.CornerRadius(size.height / 2f, size.height / 2f)
+        drawRoundRect(color = coui.container8, cornerRadius = radius)
+        if (clamped > 0f) {
+          drawRoundRect(
+            color = color,
+            size = androidx.compose.ui.geometry.Size(size.width * clamped, size.height),
+            cornerRadius = radius
+          )
+        }
+      }
+    }
+    return
+  }
   androidx.compose.material3.LinearProgressIndicator(
-    progress = { fraction.coerceIn(0f, 1f) },
+    progress = { clamped },
     modifier = modifier.fillMaxWidth().height(8.dp),
     color = color, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
   )
@@ -825,12 +871,14 @@ private fun LimitStatusChip(status: LimitStatus, modifier: Modifier = Modifier) 
     animationSpec = contentMotion(),
     label = "limitChipTint"
   )
+  val isCoui = com.igng.tokenmonitor.android.ui.theme.coui.LocalIsCouiStyle.current
+  val chipShape = if (isCoui) androidx.compose.foundation.shape.CircleShape else GroupShapes.controlCorner
   Row(
     modifier
-      .clip(GroupShapes.controlCorner)
+      .clip(chipShape)
       .background(tint)
-      .border(0.5.dp, fg.copy(alpha = 0.35f), GroupShapes.controlCorner)
-      .padding(horizontal = Space.s, vertical = Space.xxs),
+      .then(if (!isCoui) Modifier.border(0.5.dp, fg.copy(alpha = 0.35f), chipShape) else Modifier)
+      .padding(horizontal = if (isCoui) 9.dp else Space.s, vertical = if (isCoui) 3.dp else Space.xxs),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(Space.xs)
   ) {

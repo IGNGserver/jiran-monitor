@@ -2,9 +2,13 @@ package com.igng.tokenmonitor.android.ui.analytics
 
 import androidx.compose.material3.MaterialTheme
 import com.igng.tokenmonitor.android.ui.theme.*
+import android.os.Build
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,12 +20,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.igng.tokenmonitor.android.R
@@ -48,6 +56,12 @@ import com.igng.tokenmonitor.android.ui.components.rememberScrolledFlag
 import com.igng.tokenmonitor.android.ui.haptics.HapticEvent
 import com.igng.tokenmonitor.android.ui.haptics.rememberAppHaptics
 import com.igng.tokenmonitor.android.ui.theme.Space
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiKitProgressBar
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiPageScaffold
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiPageSubtitle
+import com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors
+import com.igng.tokenmonitor.android.ui.theme.coui.couiFloatingChromeShadow
+import com.igng.tokenmonitor.android.ui.theme.coui.couiScroll
 import java.util.Locale
 
 private const val MAX_VISIBLE_MODELS = 100
@@ -228,6 +242,30 @@ fun ModelCompareDockBar(
   onStartCompare: () -> Unit,
   modifier: Modifier = Modifier
 ) {
+  val coui = LocalCouiColors.current
+  if (coui != null) {
+    Box(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+      Row(
+        modifier = Modifier
+          .couiFloatingChromeShadow(isDark = coui.isDark, prominent = true)
+          .clip(CircleShape)
+          .background(coui.floatingBarSurface, CircleShape)
+          .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        IconAction(Symbols.Dismiss, stringResource(R.string.model_compare_clear), onClear)
+        Spacer(Modifier.width(4.dp))
+        Text(
+          "$selectedCount / $MAX_COMPARE_MODELS",
+          style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+          color = coui.labelPrimary
+        )
+        Spacer(Modifier.width(14.dp))
+        ActionButton("对比", onStartCompare, enabled = matchedCount >= 2)
+      }
+    }
+    return
+  }
   Box(modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
     androidx.compose.material3.HorizontalFloatingToolbar(expanded = true) {
       IconAction(Symbols.Dismiss, stringResource(R.string.model_compare_clear), onClear)
@@ -263,54 +301,47 @@ fun ModelCompareScreen(
   val compared = remember(state.comparisonModels, allRows) {
     state.comparisonModels.mapNotNull { name -> allRows.firstOrNull { it.name == name } }
   }
+  val coui = LocalCouiColors.current
   val scrollState = rememberScrollState()
   val scrolled = rememberScrolledFlag(scrollState)
+  val subtitle = scopePeriodLabel(state)
 
-  Column(Modifier.fillMaxSize()) {
-    DetailBar(
-      title = stringResource(R.string.model_compare_title),
-      subtitle = scopePeriodLabel(state),
-      onBack = {
-        haptics.perform(HapticEvent.Tap)
-        onBack()
-      },
-      onHome = onHome,
-      scrolled = scrolled,
-      actions = {
-        if (state.comparisonModels.isNotEmpty()) {
-          ActionButton(
-            label = stringResource(R.string.model_compare_clear),
-            onClick = {
-              haptics.perform(HapticEvent.Tap)
-              onClearAll()
-            },
-            variant = ActionStyle.Quiet
-          )
-        }
-      }
-    )
-
+  val renderCompareBody: @Composable (PaddingValues?) -> Unit = { innerPadding ->
     if (compared.size < 2) {
-      EmptyState(
-        title = "未达到对比数量",
-        text = stringResource(R.string.model_compare_empty),
-        icon = Symbols.ChartMultiple,
-        actionLabel = "返回选择模型",
-        onAction = onBack
-      )
-      return@Column
-    }
-
-    Column(
-      Modifier
-        .fillMaxSize()
-        .verticalScroll(scrollState)
-        .padding(
-          horizontal = Space.l,
-          vertical = Space.m
-        ),
-      verticalArrangement = Arrangement.spacedBy(Space.m)
-    ) {
+      Box(
+        if (innerPadding != null) Modifier.fillMaxSize().padding(innerPadding) else Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+      ) {
+        EmptyState(
+          title = "未达到对比数量",
+          text = stringResource(R.string.model_compare_empty),
+          icon = Symbols.ChartMultiple,
+          actionLabel = "返回选择模型",
+          onAction = onBack
+        )
+      }
+    } else {
+      Column(
+        if (innerPadding != null) {
+          Modifier
+            .fillMaxSize()
+            .couiScroll(scrollState)
+            .padding(innerPadding)
+            .padding(start = Space.l, end = Space.l, top = 2.dp, bottom = Space.xxxl)
+        } else {
+          Modifier
+            .fillMaxSize()
+            .verticalScroll(scrollState)
+            .padding(
+              horizontal = Space.l,
+              vertical = Space.m
+            )
+        },
+        verticalArrangement = Arrangement.spacedBy(Space.m)
+      ) {
+        if (innerPadding != null) {
+          CouiPageSubtitle(subtitle, horizontalPadding = 8.dp)
+        }
       val metricSpecs = listOf(
         CompareMetricSpec(
           label = stringResource(R.string.sort_tokens),
@@ -388,9 +419,33 @@ fun ModelCompareScreen(
               Text("${i + 1}  ${model.name}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
               val value = spec.numeric(model)
               Text(if (value == null) "—" else spec.format(model), style = MaterialTheme.typography.titleMediumEmphasized)
-              if (value != null) androidx.compose.material3.LinearProgressIndicator(
-                progress = { (value / max).toFloat().coerceIn(0f, 1f) },
-                color = palette[i % palette.size], modifier = Modifier.fillMaxWidth())
+              if (value != null) {
+                val fraction = (value / max).toFloat().coerceIn(0f, 1f)
+                val barColor = palette[i % palette.size]
+                if (coui != null) {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    CouiKitProgressBar(fraction = fraction, coui = coui, color = barColor, thickness = 6.dp)
+                  } else {
+                    Canvas(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)) {
+                      val radius = CornerRadius(size.height / 2f, size.height / 2f)
+                      drawRoundRect(color = coui.container8, cornerRadius = radius)
+                      if (fraction > 0f) {
+                        drawRoundRect(
+                          color = barColor,
+                          size = Size(size.width * fraction, size.height),
+                          cornerRadius = radius
+                        )
+                      }
+                    }
+                  }
+                } else {
+                  androidx.compose.material3.LinearProgressIndicator(
+                    progress = { fraction },
+                    color = barColor,
+                    modifier = Modifier.fillMaxWidth()
+                  )
+                }
+              }
             }
           }
           androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -404,6 +459,58 @@ fun ModelCompareScreen(
           }
         }
       }
+      }
+    }
+  }
+
+  if (coui != null) {
+    CouiPageScaffold(
+      title = stringResource(R.string.model_compare_title),
+      scrollState = scrollState,
+      onBack = {
+        haptics.perform(HapticEvent.Tap)
+        onBack()
+      },
+      onHome = onHome,
+      actions = {
+        if (state.comparisonModels.isNotEmpty()) {
+          ActionButton(
+            label = stringResource(R.string.model_compare_clear),
+            onClick = {
+              haptics.perform(HapticEvent.Tap)
+              onClearAll()
+            },
+            variant = ActionStyle.Quiet
+          )
+        }
+      },
+      content = renderCompareBody
+    )
+  } else {
+    Column(Modifier.fillMaxSize()) {
+      DetailBar(
+        title = stringResource(R.string.model_compare_title),
+        subtitle = subtitle,
+        onBack = {
+          haptics.perform(HapticEvent.Tap)
+          onBack()
+        },
+        onHome = onHome,
+        scrolled = scrolled,
+        actions = {
+          if (state.comparisonModels.isNotEmpty()) {
+            ActionButton(
+              label = stringResource(R.string.model_compare_clear),
+              onClick = {
+                haptics.perform(HapticEvent.Tap)
+                onClearAll()
+              },
+              variant = ActionStyle.Quiet
+            )
+          }
+        }
+      )
+      renderCompareBody(null)
     }
   }
 }

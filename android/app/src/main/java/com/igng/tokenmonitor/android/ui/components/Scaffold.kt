@@ -1,5 +1,6 @@
 package com.igng.tokenmonitor.android.ui.components
 
+import android.os.Build
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -18,14 +19,54 @@ fun PageHeading(
   title: String, modifier: Modifier = Modifier, subtitle: String? = null,
   trailing: @Composable (() -> Unit)? = null
 ) {
-  Row(modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
-    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    Column(Modifier.weight(1f)) {
-      Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLargeEmphasized)
-      if (!subtitle.isNullOrBlank()) Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.bodyMedium)
+  val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
+  val fullBleedTop = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiFullBleedTop.current
+  val rowContent: @Composable (Modifier) -> Unit = { rowModifier ->
+    Row(
+      rowModifier
+        .fillMaxWidth()
+        .then(if (coui != null && fullBleedTop) Modifier.statusBarsPadding() else Modifier)
+        .padding(
+          start = if (coui != null) 24.dp else 20.dp,
+          end = if (coui != null) 16.dp else 20.dp,
+          top = if (coui != null) 28.dp else 16.dp,
+          bottom = if (coui != null) 10.dp else 16.dp
+        ),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (coui != null) 4.dp else 0.dp)) {
+        if (coui != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+          com.igng.tokenmonitor.android.ui.theme.coui.CouiKitHomeTitle(
+            text = title,
+            color = coui.labelPrimary
+          )
+        } else {
+          Text(
+            title,
+            Modifier.semantics { heading() },
+            style = if (coui != null) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineLargeEmphasized,
+            color = coui?.labelPrimary ?: MaterialTheme.colorScheme.onSurface
+          )
+        }
+        if (!subtitle.isNullOrBlank()) Text(
+          subtitle,
+          color = coui?.labelSecondary ?: MaterialTheme.colorScheme.onSurfaceVariant,
+          style = if (coui != null) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium
+        )
+      }
+      trailing?.invoke()
     }
-    trailing?.invoke()
+  }
+  if (coui != null && trailing != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    com.igng.tokenmonitor.android.ui.theme.coui.CouiKitHeaderBackdropWrapper(
+      backgroundColor = coui.pageBackground,
+      modifier = modifier.fillMaxWidth()
+    ) {
+      rowContent(Modifier)
+    }
+  } else {
+    rowContent(modifier)
   }
 }
 
@@ -66,7 +107,23 @@ fun DataRow(
 
 @Composable
 fun RowGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-  Column(modifier.fillMaxWidth().clip(GroupShapes.cardCorner), content = content)
+  val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
+  if (coui != null) {
+    val shape: androidx.compose.ui.graphics.Shape = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      com.igng.tokenmonitor.android.ui.theme.coui.couiKitCardShape()
+    } else {
+      com.igng.tokenmonitor.android.ui.theme.coui.CouiShapes.Card
+    }
+    Column(
+      modifier
+        .fillMaxWidth()
+        .clip(shape)
+        .background(coui.cardBackground, shape),
+      content = content
+    )
+  } else {
+    Column(modifier.fillMaxWidth().clip(GroupShapes.cardCorner), content = content)
+  }
 }
 
 @Composable
@@ -80,10 +137,45 @@ fun SectionTabs(
 @Composable
 fun SettingsGroup(
   modifier: Modifier = Modifier, title: String? = null, subtitle: String? = null,
+  insetParent: Boolean = false,
   content: @Composable ColumnScope.() -> Unit
 ) {
-  Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    if (title != null) SectionHeader(title, Modifier.padding(horizontal = 16.dp), subtitle = subtitle)
+  val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
+  Column(
+    modifier
+      .fillMaxWidth()
+      .then(if (coui != null && title != null) Modifier.padding(top = 4.dp) else Modifier),
+    verticalArrangement = Arrangement.spacedBy(if (coui != null) 0.dp else 8.dp)
+  ) {
+    if (title != null) {
+      if (coui != null) {
+        Column(
+          Modifier
+            .fillMaxWidth()
+            .padding(horizontal = if (insetParent) 16.dp else 32.dp, vertical = 8.dp)
+        ) {
+          Text(
+            title,
+            style = MaterialTheme.typography.bodySmall.copy(
+              fontSize = 12.sp,
+              fontWeight = androidx.compose.ui.text.font.FontWeight.Medium
+            ),
+            color = coui.labelSecondary,
+            modifier = Modifier.semantics { heading() }
+          )
+          if (!subtitle.isNullOrBlank()) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+              subtitle,
+              style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+              color = coui.labelTertiary
+            )
+          }
+        }
+      } else {
+        SectionHeader(title, Modifier.padding(horizontal = 16.dp), subtitle = subtitle)
+      }
+    }
     content()
   }
 }

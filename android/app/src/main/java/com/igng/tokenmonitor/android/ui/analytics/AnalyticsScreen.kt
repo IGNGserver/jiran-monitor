@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -45,6 +46,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import com.igng.tokenmonitor.android.R
@@ -100,6 +102,15 @@ import com.igng.tokenmonitor.android.ui.haptics.HapticEvent
 import com.igng.tokenmonitor.android.ui.haptics.rememberAppHaptics
 import com.igng.tokenmonitor.android.ui.theme.GroupShapes
 import com.igng.tokenmonitor.android.ui.theme.Space
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiGlassCapsuleButton
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiPageScaffold
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiPageSubtitle
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiShapes
+import com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiBottomClearance
+import com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors
+import com.igng.tokenmonitor.android.ui.theme.coui.couiScroll
+import com.igng.tokenmonitor.android.ui.theme.coui.rememberCouiContentPadding
+import com.igng.tokenmonitor.android.ui.theme.coui.rememberCouiListOverscroll
 
 private val analyticsTabLabels = listOf("工具", "模型", "趋势", "会话", "项目")
 
@@ -125,12 +136,56 @@ fun AnalyticsScreen(
   val entranceLayer = Modifier.graphicsLayer { alpha = entrance }
   val showDeviceFilter = (state.devices.size >= 2 || state.deviceFilter != null) && (tabIndex == 2 || !state.analyticsPeriod.needsRange)
 
-  Column(Modifier.fillMaxSize()) {
-    PageHeading(
+  val coui = LocalCouiColors.current
+  val rangeSubtitle = if (tabIndex != 2 && state.analyticsPeriod.needsRange) "此范围按全部设备汇总" else null
+  val listStates = listOf(rememberLazyListState(), rememberLazyListState(), rememberLazyListState())
+  val tabState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+  val renderTabs: @Composable (PaddingValues?) -> Unit = { innerPadding ->
+    Box(entranceLayer.fillMaxSize()) {
+      tabState.SaveableStateProvider(tabIndex) {
+        when (tabIndex) {
+          0 -> ShareAnalyticsTab(
+            state = state,
+            viewModel = viewModel,
+            clients = true,
+            onOpenDetail = { id ->
+              navController.navigate("client/${Uri.encode(id)}")
+            },
+            onOpenCompare = { navController.navigate("models/compare") },
+            listState = listStates[0],
+            innerPadding = innerPadding,
+            rangeSubtitle = rangeSubtitle
+          )
+          1 -> ShareAnalyticsTab(
+            state = state,
+            viewModel = viewModel,
+            clients = false,
+            onOpenDetail = { id ->
+              navController.navigate("model/${Uri.encode(id)}")
+            },
+            onOpenCompare = { navController.navigate("models/compare") },
+            listState = listStates[1],
+            innerPadding = innerPadding,
+            rangeSubtitle = rangeSubtitle
+          )
+          else -> TrendAnalyticsTab(
+            state = state,
+            onEnsureHistory = { viewModel.refreshHistory() },
+            listState = listStates[2],
+            innerPadding = innerPadding
+          )
+        }
+      }
+    }
+  }
+
+  if (coui != null) {
+    CouiPageScaffold(
       title = "分析",
-      subtitle = if (tabIndex != 2 && state.analyticsPeriod.needsRange) "此范围按全部设备汇总" else null,
-      trailing = if (showDeviceFilter) {
-        {
+      scrollState = listStates[tabIndex],
+      isTopLevel = true,
+      actions = {
+        if (showDeviceFilter) {
           DeviceFilterButton(
             devices = state.devices,
             selectedDeviceId = state.deviceFilter,
@@ -140,48 +195,59 @@ fun AnalyticsScreen(
             }
           )
         }
-      } else null
-    )
-    SectionTabs(
-      options = analyticsTabLabels,
-      selectedIndex = tabIndex,
-      onSelect = { index ->
-        haptics.perform(HapticEvent.Selection)
-        when (index) {
-          3 -> navController.navigate("sessions")
-          4 -> navController.navigate("projects")
-          else -> tabIndex = index
-        }
       },
-      contentPadding = Space.l,
-      showTrack = true
-    )
-
-    val tabState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-    Box(entranceLayer.fillMaxSize()) {
-      tabState.SaveableStateProvider(tabIndex) {
-      when (tabIndex) {
-        0 -> ShareAnalyticsTab(
-          state = state,
-          viewModel = viewModel,
-          clients = true,
-          onOpenDetail = { id ->
-            navController.navigate("client/${Uri.encode(id)}")
+      pinnedSubHeader = {
+        SectionTabs(
+          options = analyticsTabLabels,
+          selectedIndex = tabIndex,
+          onSelect = { index ->
+            haptics.perform(HapticEvent.Selection)
+            when (index) {
+              3 -> navController.navigate("sessions")
+              4 -> navController.navigate("projects")
+              else -> tabIndex = index
+            }
           },
-          onOpenCompare = { navController.navigate("models/compare") }
+          contentPadding = Space.l,
+          showTrack = true
         )
-        1 -> ShareAnalyticsTab(
-          state = state,
-          viewModel = viewModel,
-          clients = false,
-          onOpenDetail = { id ->
-            navController.navigate("model/${Uri.encode(id)}")
-          },
-          onOpenCompare = { navController.navigate("models/compare") }
-        )
-        else -> TrendAnalyticsTab(state, onEnsureHistory = { viewModel.refreshHistory() })
       }
-      }
+    ) { innerPadding ->
+      renderTabs(innerPadding)
+    }
+  } else {
+    Column(Modifier.fillMaxSize()) {
+      PageHeading(
+        title = "分析",
+        subtitle = rangeSubtitle,
+        trailing = if (showDeviceFilter) {
+          {
+            DeviceFilterButton(
+              devices = state.devices,
+              selectedDeviceId = state.deviceFilter,
+              onClick = {
+                haptics.perform(HapticEvent.Tap)
+                showDevicePicker = true
+              }
+            )
+          }
+        } else null
+      )
+      SectionTabs(
+        options = analyticsTabLabels,
+        selectedIndex = tabIndex,
+        onSelect = { index ->
+          haptics.perform(HapticEvent.Selection)
+          when (index) {
+            3 -> navController.navigate("sessions")
+            4 -> navController.navigate("projects")
+            else -> tabIndex = index
+          }
+        },
+        contentPadding = Space.l,
+        showTrack = true
+      )
+      renderTabs(null)
     }
   }
 
@@ -205,10 +271,7 @@ private fun DeviceFilterButton(
   selectedDeviceId: String?,
   onClick: () -> Unit
 ) {
-  val colors = MaterialTheme.colorScheme
-  val interaction = remember { MutableInteractionSource() }
-  val pressed by interaction.collectIsPressedAsState()
-  val hovered = rememberHover(interaction)
+  val coui = LocalCouiColors.current
   val active = selectedDeviceId != null
   val label = if (selectedDeviceId == null) {
     stringResource(R.string.device_filter_all)
@@ -216,6 +279,21 @@ private fun DeviceFilterButton(
     devices.firstOrNull { it.deviceId == selectedDeviceId }?.hostname?.takeIf { it.isNotBlank() }
       ?: selectedDeviceId
   }
+  if (coui != null) {
+    CouiGlassCapsuleButton(
+      label = label,
+      onClick = onClick,
+      coui = coui,
+      active = active,
+      leadingIcon = Symbols.PhoneLaptop,
+      trailingIcon = Symbols.ChevronDown
+    )
+    return
+  }
+  val colors = MaterialTheme.colorScheme
+  val interaction = remember { MutableInteractionSource() }
+  val pressed by interaction.collectIsPressedAsState()
+  val hovered = rememberHover(interaction)
   val shape = GroupShapes.controlCorner
   Row(
     Modifier
@@ -313,7 +391,10 @@ private fun ShareAnalyticsTab(
   viewModel: HubViewModel,
   clients: Boolean,
   onOpenDetail: (String) -> Unit,
-  onOpenCompare: () -> Unit
+  onOpenCompare: () -> Unit,
+  listState: LazyListState = rememberLazyListState(),
+  innerPadding: PaddingValues? = null,
+  rangeSubtitle: String? = null
 ) {
   val colors = MaterialTheme.colorScheme
   val costFormatter = rememberCostFormatter()
@@ -374,85 +455,183 @@ private fun ShareAnalyticsTab(
     else -> "这个周期没有模型用量。"
   }
 
-  Column(Modifier.fillMaxSize()) {
-    Box(
-      Modifier
-        .fillMaxWidth()
-        .padding(
-          start = Space.l,
-          end = Space.l,
-          top = Space.s,
-          bottom = Space.xs
-        )
-    ) {
-      com.igng.tokenmonitor.android.ui.components.PeriodSelector(state.analyticsPeriod, customSupported, { kind ->
+  val isCouiBleed = innerPadding != null
+  val periodSelectorBlock: @Composable (Modifier) -> Unit = { mod ->
+    com.igng.tokenmonitor.android.ui.components.PeriodSelector(
+      state.analyticsPeriod,
+      customSupported,
+      { kind ->
         if (kind == AnalyticsPeriodKind.Custom) showPicker = true else viewModel.setAnalyticsPeriod(kind)
-      })
+      },
+      mod
+    )
+  }
+  val rangeNoticeBlock: @Composable (Modifier) -> Unit = { mod ->
+    Row(
+      mod.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(Space.s),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      ScopeRangeNotice(
+        windowLabel = state.customRange?.label ?: "未选择范围",
+        sourceLabel = ScopePeriod.rangeSourceLabel(state.customRangeResult?.source),
+        loading = state.customRangeLoading,
+        unavailable = !state.customRangeLoading && resolvePeriod(state) == null,
+        onRetry = { viewModel.retryScopeRange() },
+        modifier = Modifier.weight(1f)
+      )
+      if (state.analyticsPeriod == AnalyticsPeriodKind.Custom) {
+        ActionButton(
+          label = "调整",
+          onClick = { showPicker = true },
+          variant = ActionStyle.Quiet
+        )
+      }
     }
+  }
 
-    if (state.analyticsPeriod.needsRange) {
-      Row(
+  Column(Modifier.fillMaxSize()) {
+    if (!isCouiBleed) {
+      Box(
         Modifier
           .fillMaxWidth()
           .padding(
+            start = Space.l,
+            end = Space.l,
+            top = Space.s,
+            bottom = Space.xs
+          )
+      ) {
+        periodSelectorBlock(Modifier)
+      }
+
+      if (state.analyticsPeriod.needsRange) {
+        rangeNoticeBlock(
+          Modifier.padding(
             horizontal = Space.l,
             vertical = Space.xs
-          ),
-        horizontalArrangement = Arrangement.spacedBy(Space.s),
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        ScopeRangeNotice(
-          windowLabel = state.customRange?.label ?: "未选择范围",
-          sourceLabel = ScopePeriod.rangeSourceLabel(state.customRangeResult?.source),
-          loading = state.customRangeLoading,
-          unavailable = !state.customRangeLoading && resolvePeriod(state) == null,
-          onRetry = { viewModel.retryScopeRange() },
-          modifier = Modifier.weight(1f)
-        )
-        if (state.analyticsPeriod == AnalyticsPeriodKind.Custom) {
-          ActionButton(
-            label = "调整",
-            onClick = { showPicker = true },
-            variant = ActionStyle.Quiet
           )
-        }
+        )
       }
-    }
 
-    Spacer(Modifier.height(Space.xs))
+      Spacer(Modifier.height(Space.xs))
+    }
 
     when {
       state.analyticsPeriod.needsRange && state.customRangeLoading -> {
-        Column(
-          Modifier.fillMaxSize(),
-          verticalArrangement = Arrangement.Center,
-          horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-          Busy(color = colors.primary)
-          Spacer(Modifier.height(Space.m))
-          Text(
-            "正在加载所选范围…",
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.onSurfaceVariant
+        if (innerPadding != null) {
+          Column(
+            Modifier
+              .fillMaxSize()
+              .couiScroll(rememberScrollState())
+              .padding(innerPadding)
+          ) {
+            if (!rangeSubtitle.isNullOrBlank()) CouiPageSubtitle(rangeSubtitle)
+            periodSelectorBlock(Modifier.padding(horizontal = Space.l, vertical = Space.xs))
+            if (state.analyticsPeriod.needsRange) {
+              rangeNoticeBlock(Modifier.padding(horizontal = Space.l, vertical = Space.xs))
+            }
+            Column(
+              Modifier.fillMaxWidth().padding(vertical = 64.dp),
+              verticalArrangement = Arrangement.Center,
+              horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+              Busy(color = colors.primary)
+              Spacer(Modifier.height(Space.m))
+              Text(
+                "正在加载所选范围…",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant
+              )
+            }
+          }
+        } else {
+          Column(
+            Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+          ) {
+            Busy(color = colors.primary)
+            Spacer(Modifier.height(Space.m))
+            Text(
+              "正在加载所选范围…",
+              style = MaterialTheme.typography.bodySmall,
+              color = colors.onSurfaceVariant
+            )
+          }
+        }
+      }
+      shares.isEmpty() -> {
+        if (innerPadding != null) {
+          Column(
+            Modifier
+              .fillMaxSize()
+              .couiScroll(rememberScrollState())
+              .padding(innerPadding)
+          ) {
+            if (!rangeSubtitle.isNullOrBlank()) CouiPageSubtitle(rangeSubtitle)
+            periodSelectorBlock(Modifier.padding(horizontal = Space.l, vertical = Space.xs))
+            if (state.analyticsPeriod.needsRange) {
+              rangeNoticeBlock(Modifier.padding(horizontal = Space.l, vertical = Space.xs))
+            }
+            EmptyState(
+              title = "暂无图表",
+              text = emptyText,
+              icon = Symbols.ChartMultiple
+            )
+          }
+        } else {
+          EmptyState(
+            title = "暂无图表",
+            text = emptyText,
+            icon = Symbols.ChartMultiple
           )
         }
       }
-      shares.isEmpty() -> EmptyState(
-        title = "暂无图表",
-        text = emptyText,
-        icon = Symbols.ChartMultiple
-      )
       else -> Column(Modifier.weight(1f).fillMaxWidth()) {
-        LazyColumn(
-          modifier = Modifier.weight(1f).fillMaxWidth(),
-          contentPadding = PaddingValues(
+        val couiBottomClearance = LocalCouiBottomClearance.current
+        val listPadding = if (innerPadding != null) {
+          remember(innerPadding, showCompareDock) {
+            object : PaddingValues {
+              override fun calculateLeftPadding(layoutDirection: LayoutDirection) =
+                innerPadding.calculateLeftPadding(layoutDirection) + Space.l
+              override fun calculateRightPadding(layoutDirection: LayoutDirection) =
+                innerPadding.calculateRightPadding(layoutDirection) + Space.l
+              override fun calculateTopPadding() = innerPadding.calculateTopPadding() + 4.dp
+              override fun calculateBottomPadding() =
+                if (showCompareDock) Space.s else innerPadding.calculateBottomPadding() + Space.xxxl
+            }
+          }
+        } else {
+          PaddingValues(
             start = Space.l,
             end = Space.l,
             top = Space.xs,
-            bottom = if (showCompareDock) Space.s else Space.xxxl
-          ),
+            bottom = if (showCompareDock) Space.s else Space.xxxl + couiBottomClearance
+          )
+        }
+        LazyColumn(
+          state = listState,
+          modifier = Modifier.weight(1f).fillMaxWidth(),
+          overscrollEffect = rememberCouiListOverscroll(),
+          contentPadding = listPadding,
           verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
+          if (isCouiBleed) {
+            if (!rangeSubtitle.isNullOrBlank()) {
+              item(key = "share-subtitle") {
+                CouiPageSubtitle(rangeSubtitle, horizontalPadding = 8.dp)
+              }
+            }
+            item(key = "share-period") {
+              periodSelectorBlock(Modifier.padding(bottom = Space.s))
+            }
+            if (state.analyticsPeriod.needsRange) {
+              item(key = "share-range-notice") {
+                rangeNoticeBlock(Modifier.padding(bottom = Space.s))
+              }
+            }
+          }
           item(key = "share-donut") {
             AppCard(modifier = Modifier.padding(bottom = Space.m)) {
               Text(
@@ -516,6 +695,9 @@ private fun ShareAnalyticsTab(
             },
             onStartCompare = onOpenCompare
           )
+          if (couiBottomClearance > 0.dp) {
+            Spacer(Modifier.height(couiBottomClearance))
+          }
         }
       }
     }
@@ -815,21 +997,27 @@ private fun DetailScaffold(
   additionalContent: LazyListScope.() -> Unit = {},
   onHome: (() -> Unit)? = null
 ) {
+  val coui = LocalCouiColors.current
   val colors = MaterialTheme.colorScheme
   val costFormatter = rememberCostFormatter()
   val listState = rememberLazyListState()
   val scrolled = rememberScrolledFlag(listState)
 
-  Column(Modifier.fillMaxSize()) {
-    DetailBar(title = title, onBack = onBack, onHome = onHome, scrolled = scrolled)
-    LazyColumn(
-      state = listState,
-      contentPadding = PaddingValues(
+  val renderDetailList: @Composable (PaddingValues?) -> Unit = { innerPadding ->
+    val listPadding = if (innerPadding != null) {
+      rememberCouiContentPadding(innerPadding, start = Space.l, end = Space.l, top = Space.s, bottom = Space.xxxl)
+    } else {
+      PaddingValues(
         start = Space.l,
         end = Space.l,
         top = Space.m,
         bottom = Space.xxxl
-      ),
+      )
+    }
+    LazyColumn(
+      state = listState,
+      overscrollEffect = rememberCouiListOverscroll(),
+      contentPadding = listPadding,
       verticalArrangement = Arrangement.spacedBy(Space.m)
     ) {
       item(key = "detail-hero") {
@@ -915,6 +1103,21 @@ private fun DetailScaffold(
       }
     }
   }
+
+  if (coui != null) {
+    CouiPageScaffold(
+      title = title,
+      scrollState = listState,
+      onBack = onBack,
+      onHome = onHome,
+      content = renderDetailList
+    )
+  } else {
+    Column(Modifier.fillMaxSize()) {
+      DetailBar(title = title, onBack = onBack, onHome = onHome, scrolled = scrolled)
+      renderDetailList(null)
+    }
+  }
 }
 
 private fun resolvePeriod(state: HubUiState): PeriodDto? = ScopePeriod.resolve(state)
@@ -929,7 +1132,12 @@ internal fun scopePeriodLabel(state: HubUiState): String = when (state.analytics
 }
 
 @Composable
-private fun TrendAnalyticsTab(state: HubUiState, onEnsureHistory: () -> Unit) {
+private fun TrendAnalyticsTab(
+  state: HubUiState,
+  onEnsureHistory: () -> Unit,
+  listState: LazyListState = rememberLazyListState(),
+  innerPadding: PaddingValues? = null
+) {
   val colors = MaterialTheme.colorScheme
   val costFormatter = rememberCostFormatter()
   val haptics = rememberAppHaptics()
@@ -963,25 +1171,37 @@ private fun TrendAnalyticsTab(state: HubUiState, onEnsureHistory: () -> Unit) {
   }
 
   if (history == null || (daily.isEmpty() && monthly.isEmpty())) {
-    EmptyState(
-      title = if (state.historyError != null) "历史加载失败" else "暂无历史趋势",
-      text = state.historyError?.let { "无法加载历史数据（$it）。" }
-        ?: "Hub 暂无历史记录。设备上报历史后，这里会显示 7/30 日与 12 月趋势。",
-      icon = Symbols.Timeline,
-      actionLabel = if (state.historyError != null) "重试" else null,
-      onAction = if (state.historyError != null) onEnsureHistory else null
-    )
+    Box(
+      if (innerPadding != null) Modifier.fillMaxSize().padding(innerPadding) else Modifier.fillMaxSize(),
+      contentAlignment = Alignment.Center
+    ) {
+      EmptyState(
+        title = if (state.historyError != null) "历史加载失败" else "暂无历史趋势",
+        text = state.historyError?.let { "无法加载历史数据（$it）。" }
+          ?: "Hub 暂无历史记录。设备上报历史后，这里会显示 7/30 日与 12 月趋势。",
+        icon = Symbols.Timeline,
+        actionLabel = if (state.historyError != null) "重试" else null,
+        onAction = if (state.historyError != null) onEnsureHistory else null
+      )
+    }
     return
   }
 
-  LazyColumn(
-    modifier = Modifier.fillMaxSize(),
-    contentPadding = PaddingValues(
+  val trendPadding = if (innerPadding != null) {
+    rememberCouiContentPadding(innerPadding, start = Space.l, end = Space.l, top = 4.dp, bottom = Space.xxxl)
+  } else {
+    PaddingValues(
       start = Space.l,
       end = Space.l,
       top = Space.m,
-      bottom = Space.xxxl
-    ),
+      bottom = Space.xxxl + LocalCouiBottomClearance.current
+    )
+  }
+  LazyColumn(
+    state = listState,
+    modifier = Modifier.fillMaxSize(),
+    overscrollEffect = rememberCouiListOverscroll(),
+    contentPadding = trendPadding,
     verticalArrangement = Arrangement.spacedBy(Space.m)
   ) {
     if (summary != null) {
@@ -1124,7 +1344,10 @@ private fun TrendAnalyticsTab(state: HubUiState, onEnsureHistory: () -> Unit) {
 
 @Composable
 private fun SummaryGrid(items: List<Pair<String, String>>) {
+  val coui = LocalCouiColors.current
   val colors = MaterialTheme.colorScheme
+  val tileShape = if (coui != null) CouiShapes.InnerTile else GroupShapes.controlCorner
+  val tileBg = coui?.container4 ?: colors.surfaceContainerHighest
   Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
     items.chunked(2).forEach { row ->
       Row(
@@ -1135,8 +1358,8 @@ private fun SummaryGrid(items: List<Pair<String, String>>) {
           Column(
             Modifier
               .weight(1f)
-              .clip(GroupShapes.controlCorner)
-              .background(colors.surfaceContainerHighest)
+              .clip(tileShape)
+              .background(tileBg)
               .padding(
                 horizontal = Space.m,
                 vertical = Space.s
@@ -1145,15 +1368,19 @@ private fun SummaryGrid(items: List<Pair<String, String>>) {
             Text(
               label.uppercase(),
               style = MaterialTheme.typography.labelSmall,
-              color = colors.onSurfaceVariant,
+              color = coui?.labelSecondary ?: colors.onSurfaceVariant,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(Space.xxs))
             Text(
               value,
-              style = MaterialTheme.typography.titleMediumEmphasized,
-              color = colors.onSurface,
+              style = if (coui != null) {
+                MaterialTheme.typography.titleMediumEmphasized.copy(fontFeatureSettings = "tnum")
+              } else {
+                MaterialTheme.typography.titleMediumEmphasized
+              },
+              color = coui?.labelPrimary ?: colors.onSurface,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis
             )

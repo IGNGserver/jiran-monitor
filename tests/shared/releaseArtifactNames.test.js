@@ -92,7 +92,9 @@ test('download list names match the artifacts the build actually produces', () =
     expand(rootPackage.build.nsis.artifactName, 'exe'),
     expand(rootPackage.build.portable.artifactName, 'exe'),
     `Jiran-Android-${version}.apk`,
-    `Jiran-iOS-${version}.ipa`
+    `Jiran-iOS-${version}.ipa`,
+    `Jiran-Headless-${version}.tar.gz`,
+    `Jiran-Hub-Compose-${version}.zip`
   ]);
 
   const listed = RELEASE_ARTIFACTS.map((artifact) => artifact.file.replaceAll('{version}', version));

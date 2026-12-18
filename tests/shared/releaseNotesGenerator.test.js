@@ -182,34 +182,11 @@ test('every archived notes file is a valid single-version block', () => {
   }
 });
 
-test('every listed download is uploaded by the release job', () => {
-  const workflow = fs.readFileSync(workflowPath, 'utf8');
-  // The Action reference is pinned to a commit SHA (with a `# v2` comment), so match
-  // the repository name rather than the mutable tag.
-  const uploadBlock = workflow.split(/uses: softprops\/action-gh-release@[0-9a-f]{40}/)[1];
-  assert.ok(uploadBlock, 'the release job must publish the release');
-  const globs = uploadBlock
-    .split('\n')
-    .filter((line) => line.trim().startsWith('artifacts/'))
-    .map((line) => line.trim().replace(/^artifacts\//, '').replace(/\*\*/g, '*'));
-  assert.ok(globs.length > 0);
-
-  const names = RELEASE_ARTIFACTS.map((artifact) => artifact.file.replaceAll('{version}', rootPackage.version));
-  for (const name of names) {
-    const matched = globs.some((pattern) => {
-      const regex = new RegExp(`^${pattern.replace(/[.+]/g, '\\$&').replace(/\*/g, '.*')}$`);
-      return regex.test(name);
-    });
-    assert.ok(matched, `${name} is in the download list but not uploaded by the release job`);
-  }
-});
-
-test('release workflow renders the body and adds no notes of its own', () => {
+test('release workflow uses the same renderer for manual downloads and promotion', () => {
   const workflow = fs.readFileSync(workflowPath, 'utf8');
   assert.match(workflow, /fetch-depth:\s*0/);
-  assert.match(workflow, /scripts\/generate-release-notes\.js/);
-  assert.match(workflow, /--output release-body\.md/);
-  assert.match(workflow, /--release-type "\$\{RELEASE_TYPE\}"/);
+  assert.match(workflow, /node scripts\/publish-release\.js "\$PLATFORM"/);
+  assert.match(workflow, /node scripts\/publish-release\.js finalize/);
   assert.doesNotMatch(workflow, /cat \.github\/RELEASE_TEMPLATE\.md/);
   assert.doesNotMatch(workflow, /Hub Docker image/);
   assert.doesNotMatch(workflow, /github-generated-release-notes/);

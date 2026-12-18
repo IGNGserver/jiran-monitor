@@ -17,8 +17,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
@@ -33,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -42,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.igng.tokenmonitor.android.R
 import com.igng.tokenmonitor.android.data.model.parseHistoryDate
 import com.igng.tokenmonitor.android.ui.AnalyticsPeriodKind
 import com.igng.tokenmonitor.android.ui.HubUiState
@@ -80,6 +85,12 @@ import com.igng.tokenmonitor.android.ui.haptics.HapticEvent
 import com.igng.tokenmonitor.android.ui.haptics.rememberAppHaptics
 import com.igng.tokenmonitor.android.ui.theme.GroupShapes
 import com.igng.tokenmonitor.android.ui.theme.Space
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiPageScaffold
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiShapes
+import com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors
+import com.igng.tokenmonitor.android.ui.theme.coui.couiScroll
+import com.igng.tokenmonitor.android.ui.theme.coui.rememberCouiContentPadding
+import com.igng.tokenmonitor.android.ui.theme.coui.rememberCouiListOverscroll
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
@@ -154,63 +165,96 @@ fun OverviewScreen(
     countActiveDays(historyDailyAll, "all").toString()
   }
 
-  Box(
-    Modifier
-      .fillMaxSize()
-      .pullToRefresh(
-        isRefreshing = state.isRefreshing,
-        state = refreshState,
-        onRefresh = {
-          haptics.perform(HapticEvent.Refresh)
-          onRefresh()
-        }
-      )
-  ) {
-    androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
-      state = refreshState,
-      isRefreshing = state.isRefreshing,
-      modifier = Modifier
-        .align(Alignment.TopCenter)
-        .statusBarsPadding()
-        .zIndex(1f)
-    )
-    when {
-      state.isLoading && state.stats == null -> Column(Modifier.statusBarsPadding()) {
-        Row(
-          Modifier.padding(horizontal = Space.l, vertical = Space.s),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(Space.s)
-        ) {
-          Busy(size = 18.dp, strokeWidth = 2.dp)
-          Text("正在获取 Hub 数据…", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-        }
-        OverviewSkeleton()
+  val coui = LocalCouiColors.current
+  val listState = rememberLazyListState()
+  val contentBody: @Composable (PaddingValues) -> Unit = { innerPadding ->
+    Box(
+      Modifier
+        .fillMaxSize()
+        .pullToRefresh(
+          isRefreshing = state.isRefreshing,
+          state = refreshState,
+          onRefresh = {
+            haptics.perform(HapticEvent.Refresh)
+            onRefresh()
+          }
+        )
+    ) {
+      if (coui != null) {
+        PullToRefreshDefaults.Indicator(
+          state = refreshState,
+          isRefreshing = state.isRefreshing,
+          containerColor = coui.surfaceTop,
+          color = coui.primary,
+          modifier = Modifier
+            .align(Alignment.TopCenter)
+            .padding(top = 56.dp)
+            .statusBarsPadding()
+            .zIndex(1f)
+        )
+      } else {
+        PullToRefreshDefaults.Indicator(
+          state = refreshState,
+          isRefreshing = state.isRefreshing,
+          modifier = Modifier
+            .align(Alignment.TopCenter)
+            .statusBarsPadding()
+            .zIndex(1f)
+        )
       }
-      state.stats == null && !state.isLoading -> {
-        Box(Modifier.fillMaxSize().statusBarsPadding(), contentAlignment = Alignment.Center) {
-          EmptyState(
-            title = "暂无数据",
-            text = "尚未连接到 Hub 或暂无数据。",
-            icon = Symbols.LinkDismiss,
-            actionLabel = "打开设置",
-            onAction = onOpenSettings
-          )
-        }
-      }
-      else -> {
-        LazyColumn(
-          modifier = Modifier.fillMaxSize(),
-          contentPadding = PaddingValues(bottom = Space.xxxl),
-          verticalArrangement = Arrangement.spacedBy(Space.m)
+      when {
+        state.isLoading && state.stats == null -> Column(
+          if (coui != null) Modifier.fillMaxSize().couiScroll(rememberScrollState()).padding(innerPadding)
+          else Modifier.statusBarsPadding()
         ) {
-          item(key = "ov-header") {
-            PageHeading(
-              title = androidx.compose.ui.res.stringResource(com.igng.tokenmonitor.android.R.string.app_name),
-              trailing = {
-                if (state.isRefreshing) Busy() else RealtimeStatusChip(state.realtime)
-              }
+          Row(
+            Modifier.padding(horizontal = Space.l, vertical = Space.s),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.s)
+          ) {
+            Busy(size = 18.dp, strokeWidth = 2.dp)
+            Text("正在获取 Hub 数据…", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+          }
+          OverviewSkeleton()
+        }
+        state.stats == null && !state.isLoading -> {
+          Box(
+            if (coui != null) Modifier.fillMaxSize().padding(innerPadding)
+            else Modifier.fillMaxSize().statusBarsPadding(),
+            contentAlignment = Alignment.Center
+          ) {
+            EmptyState(
+              title = "暂无数据",
+              text = "尚未连接到 Hub 或暂无数据。",
+              icon = Symbols.LinkDismiss,
+              actionLabel = "打开设置",
+              onAction = onOpenSettings
             )
           }
+        }
+        else -> {
+          val listPadding = if (coui != null) {
+            rememberCouiContentPadding(innerPadding, top = 4.dp, bottom = Space.xxxl)
+          } else {
+            PaddingValues(bottom = Space.xxxl)
+          }
+          LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            overscrollEffect = rememberCouiListOverscroll(),
+            contentPadding = listPadding,
+            verticalArrangement = Arrangement.spacedBy(Space.m)
+          ) {
+            if (coui == null) {
+              item(key = "ov-header") {
+                PageHeading(
+                  title = stringResource(R.string.app_name),
+                  trailing = {
+                    if (state.isRefreshing) Busy() else RealtimeStatusChip(state.realtime)
+                  }
+                )
+              }
+            }
           item(key = "ov-period-tabs") {
             com.igng.tokenmonitor.android.ui.components.PeriodSelector(
               state.analyticsPeriod, customSupported, { kind ->
@@ -388,6 +432,21 @@ fun OverviewScreen(
         }
       }
     }
+    }
+  }
+
+  if (coui != null) {
+    CouiPageScaffold(
+      title = stringResource(R.string.app_name),
+      scrollState = listState,
+      isTopLevel = true,
+      actions = {
+        if (state.isRefreshing) Busy(size = 20.dp) else RealtimeStatusChip(state.realtime)
+      },
+      content = contentBody
+    )
+  } else {
+    contentBody(PaddingValues(0.dp))
   }
 
   if (showPicker && customSupported) {
@@ -412,16 +471,18 @@ private fun SummaryStat(
   value: String,
   modifier: Modifier = Modifier
 ) {
+  val coui = LocalCouiColors.current
   val colors = MaterialTheme.colorScheme
   val tint by animateColorAsState(
-    targetValue = colors.surfaceContainerHighest,
+    targetValue = coui?.container4 ?: colors.surfaceContainerHighest,
     animationSpec = contentMotion(),
     label = "statTint"
   )
+  val tileShape = if (coui != null) CouiShapes.InnerTile else GroupShapes.controlCorner
   Column(
     modifier
       .semantics { contentDescription = "$label $value" }
-      .clip(GroupShapes.controlCorner)
+      .clip(tileShape)
       .background(tint)
       .padding(horizontal = Space.xs, vertical = Space.m),
     horizontalAlignment = Alignment.CenterHorizontally
@@ -430,14 +491,18 @@ private fun SummaryStat(
       label.uppercase(),
       style = MaterialTheme.typography.labelSmall,
       letterSpacing = 0.5.sp,
-      color = colors.onSurfaceVariant,
+      color = coui?.labelSecondary ?: colors.onSurfaceVariant,
       maxLines = 1
     )
     Spacer(Modifier.height(Space.xxs))
     Text(
       value,
-      style = MaterialTheme.typography.titleMediumEmphasized,
-      color = colors.onSurface,
+      style = if (coui != null) {
+        MaterialTheme.typography.titleMediumEmphasized.copy(fontFeatureSettings = "tnum")
+      } else {
+        MaterialTheme.typography.titleMediumEmphasized
+      },
+      color = coui?.labelPrimary ?: colors.onSurface,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis
     )
