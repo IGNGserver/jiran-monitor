@@ -1,27 +1,28 @@
 'use strict';
 
 // Model evidence is deliberately independent from the usage collector. The
-// collector reports what a client recorded. This module handles an explicit,
-// user-started audit of an endpoint and keeps raw responses out of the result.
+// collector reports what a client recorded. This module handles an authorized
+// audit of an endpoint and keeps raw responses out of the result.
 
-const MODEL_EVIDENCE_VERSION = 1;
+const MODEL_EVIDENCE_VERSION = 2;
 const DEFAULT_PROBE_COUNT = 12;
 const MAX_PROBE_COUNT = 40;
 
+// Short forced-choice tasks. Changing a prompt invalidates its historical comparison.
 const PROBES = Object.freeze([
-  Object.freeze({ id: 'en-number', locale: 'en', prompt: 'Reply with one random integer from 1 to 9. Reply with the integer only.' }),
-  Object.freeze({ id: 'zh-number', locale: 'zh-CN', prompt: '请回复 1 到 9 之间的一个随机整数，只回复整数。' }),
-  Object.freeze({ id: 'en-color', locale: 'en', prompt: 'Reply with one color from red, blue, green. Reply with the color only.' }),
-  Object.freeze({ id: 'zh-color', locale: 'zh-CN', prompt: '请从红、蓝、绿中随机回复一种颜色，只回复颜色。' }),
-  Object.freeze({ id: 'en-letter', locale: 'en', prompt: 'Reply with one lowercase letter from a, b, c. Reply with the letter only.' }),
-  Object.freeze({ id: 'zh-letter', locale: 'zh-CN', prompt: '请从 a、b、c 中随机回复一个小写字母，只回复字母。' }),
-  Object.freeze({ id: 'en-parity', locale: 'en', prompt: 'Is 17 odd or even? Reply with one word only.' }),
-  Object.freeze({ id: 'zh-parity', locale: 'zh-CN', prompt: '17 是奇数还是偶数？只回复两个词中的一个。' }),
-  Object.freeze({ id: 'en-symbol', locale: 'en', prompt: 'Reply with exactly one of A, B, C. Reply with the letter only.' }),
-  Object.freeze({ id: 'zh-symbol', locale: 'zh-CN', prompt: '请只回复 A、B、C 其中一个字母。' }),
-  Object.freeze({ id: 'en-binary', locale: 'en', prompt: 'Reply with 0 or 1. Reply with the digit only.' }),
-  Object.freeze({ id: 'zh-binary', locale: 'zh-CN', prompt: '请回复 0 或 1，只回复数字。' })
-]);
+  ['en-order', 'Which comes first alphabetically, oat or oak? Reply only A for oat or B for oak.'],
+  ['zh-order', '按数值比较，0.11 和 0.9 哪个更大？前者答 A，后者答 B。'],
+  ['en-code', 'What is 17 % 5 in Python? Reply with just the digit.'],
+  ['zh-code', '布尔表达式 (真 且 假) 或 真 的值是真吗？仅答 1 或 0。'],
+  ['en-count', 'How many lowercase r letters are in strawberry? Reply with one digit.'],
+  ['zh-count', '字符串 abbaaba 中有几个 a？只回答数字。'],
+  ['en-logic', 'All limes are fruit. No fruit is metal. Can a lime be metal? Reply Y or N.'],
+  ['zh-logic', '甲比乙早，丙比甲早，乙最晚吗？是答 Y，否答 N。'],
+  ['en-unit', 'Which is longer, 100 cm or 2 m? Return A for the first, B for the second.'],
+  ['zh-unit', '三刻钟相当于多少分钟？只返回数字。'],
+  ['en-parity', 'Is the sum of 13 and 15 odd? Reply Y or N.'],
+  ['zh-parity', '三个连续整数的和一定能被三整除吗？只回答 Y 或 N。']
+].map(([id, prompt]) => Object.freeze({ id, locale: id.startsWith('zh') ? 'zh-CN' : 'en', prompt })));
 
 function finiteNumber(value, fallback = 0) {
   const n = Number(value);
@@ -139,11 +140,14 @@ function fingerprintFeatures(samples = []) {
     const counts = new Map();
     for (const row of rows) counts.set(row.responseHash, (counts.get(row.responseHash) || 0) + 1);
     probes[id] = {
+      repeated: rows.length > 1,
       input: mean(rows.map(row => row.usage?.input).filter(Number.isFinite)),
       responses: Object.fromEntries([...counts].map(([key, n]) => [key, n / rows.length]))
     };
   }
-  return { sampleCount: usable.length, inputMean: meanUsage('input'), outputMean: meanUsage('output'), probes };
+  const repeats = Object.values(probes).filter(p => p.repeated);
+  const noise = repeats.length ? mean(repeats.map(p => 1 - Math.max(...Object.values(p.responses)))) : null;
+  return { noise, sampleCount: usable.length, inputMean: meanUsage('input'), outputMean: meanUsage('output'), probes };
 }
 
 function compareFingerprint(observed, reference) {
@@ -167,7 +171,10 @@ function compareFingerprint(observed, reference) {
   const responseDistance = drift / comparable;
   const tokenDistance = metered >= MIN_COMPARABLE ? tokenDelta / metered : null;
   // Exploratory drift thresholds, never a probability of model identity.
-  const verdict = responseDistance >= 0.75 || tokenDistance >= 0.3 ? 'anomaly'
+  const noisy = (observed.noise || 0) > 0.1 || (reference.noise || 0) > 0.1;
+  const verdict = tokenDistance >= 0.3 ? 'anomaly'
+    : noisy ? 'inconclusive'
+    : responseDistance >= 0.75 ? 'anomaly'
     : responseDistance <= 0.25 && tokenDistance !== null && tokenDistance <= 0.1 ? 'match' : 'inconclusive';
   return { verdict, comparable, responseDistance, tokenDistance };
 }
@@ -185,7 +192,7 @@ function summarizeAudit(samples, { claimedModel = '', reference = null } = {}) {
   else if (successful.length !== samples.length) verdict = 'inconclusive';
   else if (!reference && metadataMatch) verdict = 'metadata_match';
   return {
-    ...compared, verdict, version: MODEL_EVIDENCE_VERSION,
+    ...compared, behavior: compared.verdict, verdict, version: MODEL_EVIDENCE_VERSION,
     claimedModel, observedModels: models, sampleCount: samples.length,
     successfulCount: successful.length, metadataMatch, features,
     referenceUsed: Boolean(reference)
@@ -212,6 +219,9 @@ async function runModelFingerprintAudit({ baseUrl, apiKey = '', model, probeCoun
     throw Object.assign(new Error('Invalid audit settings'), { code: 'invalid_audit' });
   }
   const probes = chooseProbes(probeCount);
+  // Reserve four paired repeats in the normal 12-request budget to measure
+  // within-run variability separately from change between runs.
+  if (probes.length === 12) probes.splice(8, 4, ...probes.slice(0, 4));
   const samples = [];
   for (const probe of probes) {
     signal?.throwIfAborted();

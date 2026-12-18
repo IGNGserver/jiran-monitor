@@ -1,3 +1,6 @@
+import { traceModel, traceRows } from './trace.js';
+import { filteredTraceModels, summarize } from '../../../../shared-ui/core/modelTrace.js';
+import { traceStatus } from '../../../../shared-ui/views/trace.js';
 import { appState, tr } from '../../../../shared-ui/core/viewContext.js';
 import {
   clientLabel, clientStatusEntries, deviceBreakdownRows, deviceRows, mapRows, modelsForTool,
@@ -6,7 +9,8 @@ import {
 import {
   analysisFilters, modelAnalyticsRows, modelClientRows, modelDeviceRows, modelHistoryComparison, relatedSessions
 } from '../../../../shared-ui/core/analysis.js';
-import { formatCost, formatCredits, formatNumber, formatRelative } from '../../../../shared-ui/core/format.js';
+import { formatCost, formatCredits, formatNumber, formatRelative, formatSharePercent } from '../../../../shared-ui/core/format.js';
+import { reportedCosts } from '../modelCosts.js';
 import { historySource } from '../../../../shared-ui/views/trends.js';
 
 export const money = amount => amount == null ? '—' : formatCost(amount, appState().prefs.currency);
@@ -24,7 +28,9 @@ export function quantity(row) {
 }
 
 function breakdown(metrics) {
+  if (!metrics || metrics.available === false) return [{ title: tr('usage.breakdown'), note: tr('data.unavailable') }];
   return [
+    ...(metrics.inputTokens == null ? [] : [{ title: tr('usage.input'), value: num(metrics.inputTokens) }]),
     { title: tr('usage.output'), value: num(metrics.outputTokens) },
     { title: tr('usage.cacheRead'), value: num(metrics.cacheReadTokens) },
     { title: tr('usage.cacheWrite'), value: num(metrics.cacheWriteTokens) },
@@ -52,9 +58,12 @@ function modelDetail(state, page, stats, period, item, bind) {
       ...machines.map(quantity)
     ]
   };
+  traceModel(state, page, bind, name);
+  const eventDays = new Set(state.trace?.events.filter(r => r.model === name).map(r => r.day));
   if (comparison?.daily.length) page.cards.push({ title: tr('analysis.modelTrend'), line: true,
-    points: comparison.daily.slice(-60).map(day => ({ title: day.date, value: day.tokens, label: num(day.tokens) })) });
-  const related = relatedSessions(period, name);
+    points: comparison.daily.slice(-60).map(day => ({ title: day.date, value: day.tokens, label: num(day.tokens), event: eventDays.has(day.date) ? tr('evidence.timeline') : '' })) });
+  const affected = new Set(state.trace?.models.get(name)?.differences.map(item => item.sessionKey));
+  const related = relatedSessions(period, name).sort((a, b) => Number(affected.has(b.key)) - Number(affected.has(a.key)));
   if (related.length) page.cards.push({ title: tr('analysis.sessions'), rows: related.slice(0, 20).map(row => ({
     ...quantity({ ...row, name: row.sessionId || row.key, sub: row.projectLabel }), key: bind('selectRecord', ['sessions', row.key])
   })) });
@@ -90,28 +99,32 @@ export function usage(state, page, stats, period, bind) {
   page.cards.push(card);
   if (tab !== 'tools') controls(state, page, tab, bind);
   if (tab === 'tools') {
-    const tools = toolRows(period);
+    const tools = reportedCosts(toolRows(period), period.clientCosts);
     const selected = tools.find(row => row.key === prefs.selectedToolId);
     card.rows = tools.map(row => ({
       ...quantity(row), selected: selected === row, key: bind('selectListRow', [{ selectTool: row.key }])
     }));
     if (selected) {
+      const models = reportedCosts(modelsForTool(period, selected), period.clientModelCosts?.[selected.key]);
       page.backKey = bind('selectListRow', [{ selectTool: '' }]);
       page.detail = { title: selected.name, rows: [
         ...(selected.metrics ? breakdown(selected.metrics) : []),
-        ...modelsForTool(period, selected).map(quantity)
+        ...(models.length ? models.map(quantity) : [{ title: tr('tools.models'), note: tr('tools.modelsUnavailable') }])
       ] };
     }
   } else if (tab === 'models') {
-    const rows = modelAnalyticsRows(period, { query: prefs.modelQuery, sort: prefs.modelSort });
+    const rows = filteredTraceModels(state, modelAnalyticsRows(period, { query: prefs.modelQuery, sort: prefs.modelSort }));
     const compared = prefs.modelCompare || [];
-    const detail = rows.find(row => row.key === prefs.selectedModelId);
+    // A direct link from Overview may be outside the saved list search.
+    const detail = prefs.selectedModelId && (rows.find(row => row.key === prefs.selectedModelId)
+      || modelAnalyticsRows(period).find(row => row.key === prefs.selectedModelId));
     card.rows = rows.map(row => ({
-      ...quantity(row), selected: detail === row, key: bind('selectRecord', [tab, row.key]), more: tr('actions.more'),
+      ...quantity({ ...row, sub: traceStatus(state.trace?.models.get(row.key)) }), selected: detail === row, key: bind('selectRecord', [tab, row.key]), more: tr('actions.more'),
       menu: [{ title: tr(compared.includes(row.key) ? 'analysis.removeCompare' : 'analysis.addCompare'),
         key: bind('toggleComparison', [row.key]) }, { title: tr('analysis.copyModel'), key: bind('copyModel', [row.key]) }]
     }));
     page.buttons = [{ title: tr('analysis.exportCsv'), key: bind('exportModels') }];
+    if (state.trace) page.buttons.push({ title: (state.traceOnly ? '✓ ' : '') + tr('evidence.only'), key: bind('trace', ['only']) });
     if (detail) modelDetail(state, page, stats, period, detail, bind);
     if (compared.length) {
       const values = modelAnalyticsRows(period).filter(row => compared.includes(row.key));
@@ -148,8 +161,10 @@ export function usage(state, page, stats, period, bind) {
     if (total > rows.length) card.note = tr(online ? 'sessions.pageCount' : 'sessions.truncated', { shown: rows.length, total });
     if (online && (remote.nextCursor || remote.error)) card.buttons = [
       { title: tr(remote.nextCursor ? 'sessions.loadMore' : 'actions.retry'), disabled: remote.loading, key: bind('moreSessions') }];
-    card.rows = rows.map(row => ({ ...quantity(row), selected: selected === row, key: bind('selectRecord', [tab, row.key]) }));
+    card.rows = rows.map(row => ({ ...quantity({ ...row, sub: [row.sub, state.trace && traceStatus(summarize(state.trace.session(row.raw)), true)].filter(Boolean).join(' · ') }),
+      selected: selected === row, key: bind('selectRecord', [tab, row.key]) }));
     if (selected) {
+      if (state.trace) traceRows(state, page, bind, state.trace.session(selected.raw), 'session');
       page.backKey = bind('selectRecord', [tab, '']);
       page.detail = { title: selected.name, note: [selected.sub, formatRelative(selected.lastUsedAt, state.locale)].join(' · '),
         rows: [
@@ -157,7 +172,7 @@ export function usage(state, page, stats, period, bind) {
           { title: tr('stats.cost'), value: money(selected.cost) },
           { title: tr('analysis.client'), value: clientLabel(selected.client) },
           { title: tr('analysis.project'), value: selected.raw?.projectLabel || selected.raw?.project || '—' },
-          ...breakdown(selected.metrics || {}),
+          ...breakdown(selected.metrics),
           ...mapRows(selected.raw?.models || {}, selected.raw?.modelCosts || {}, { kind: 'model' }).map(quantity)
         ] };
     }
@@ -176,7 +191,7 @@ export function devices(state, page, stats, bind) {
   ];
   page.cards.push({ title: page.title, rows: rows.map(row => ({
     ...quantity(row), note: [row.platformDisplay, tr(row.stale ? 'devices.stale' : 'devices.live'),
-      formatRelative(row.updatedAt, state.locale), money(row.cost)].filter(Boolean).join(' · '),
+      formatRelative(row.updatedAt, state.locale), money(row.periods[period]?.costUsd)].filter(Boolean).join(' · '),
     selected: row === selected, key: bind('selectListRow', [{ selectDevice: row.key }]),
     more: tr('actions.more'),
     menu: state.authorization?.authenticated ? ['rename', 'delete'].map(name => ({
@@ -184,12 +199,40 @@ export function devices(state, page, stats, bind) {
     })) : null
   })) });
   if (!selected) return;
-  const data = deviceBreakdownRows(selected.raw, period);
+  const source = selected.periods[period] || {};
+  const data = deviceBreakdownRows(selected.raw, period, { includeModels: false });
   const status = clientStatusEntries(selected.clientStatus);
   const wsl = wslStatusSummary(selected.wslStatus);
   page.backKey = bind('selectListRow', [{ selectDevice: '' }]);
-  page.detail = { title: selected.name, note: [selected.deviceId, selected.agentRuntimeLabel].filter(Boolean).join(' · '),
-    rows: [...data.tools.map(row => ({ ...quantity(row), meters: row.models.map(quantity) })),
-      ...status.map(entry => ({ title: clientLabel(entry.client), value: tr('devices.status.' + entry.state) })),
-      ...(wsl ? [{ title: tr('devices.wslStatus'), value: tr("devices.wsl." + wsl.state) }] : [])] };
+  const health = status.map(entry => ({ title: clientLabel(entry.client), value: tr('devices.status.' + entry.state) }));
+  if (wsl) health.push({ title: tr('devices.wslStatus'), value: tr('devices.wsl.' + wsl.state) });
+  const tools = reportedCosts(data.tools, source.clientCosts).map(tool => {
+    const models = reportedCosts(tool.models, source.clientModelCosts?.[tool.key]);
+    const row = quantity(tool);
+    const count = models.length ? tr('usage.modelCount', { count: models.length }) : tr('tools.modelsUnavailable');
+    return {
+      ...row, note: [formatSharePercent(tool.percent), row.note, count].join(' · '),
+      meters: models.map(model => quantity({ ...model, sub: formatSharePercent(model.percent) })),
+      ...(models.length > 1 ? {
+        disclosure: JSON.stringify([selected.key, period, tool.key]),
+        moreModels: tr('analysis.other') + ' · ' + tr('usage.modelCount', { count: models.length - 1 })
+      } : {})
+    };
+  });
+  const metrics = periodTokenMetrics(source);
+  page.detail = {
+    title: selected.name,
+    note: [selected.deviceId, selected.platformDisplay, selected.agentRuntimeLabel,
+      tr(selected.stale ? 'devices.stale' : 'devices.live'), formatRelative(selected.updatedAt, state.locale),
+      selected.projectsEnabled ? '' : tr('projects.incomplete')].filter(Boolean).join(' · '),
+    rows: [
+      { title: tr('stats.tokens'), value: num(data.totalTokens) },
+      { title: tr('stats.cost'), value: money(source.costUsd) },
+      { title: tr('usage.breakdown'), note: metrics.available === false ? tr('data.unavailable') :
+        breakdown(metrics).map(item => item.title + ' ' + item.value).join(' · ') },
+      { title: tr('devices.tools'), note: tools.length ? '' : tr('empty.usage') },
+      ...tools,
+      ...(health.length ? [{ title: tr('devices.clientStatus'), meters: health }] : [])
+    ]
+  };
 }

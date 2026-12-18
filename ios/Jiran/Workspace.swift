@@ -20,8 +20,6 @@ final class Workspace {
     var now = Date.now
     var rates = Value.null
     var comparison = [String]()
-    var page = Page.overview
-    var destination = ""
     private var revision = 0
     private var lastWidget = Date.distantPast
     private var lastRate = Date.distantPast
@@ -59,8 +57,6 @@ final class Workspace {
         scope = .today
         rangeError = ""
         banner = ""
-        destination = ""
-        page = .overview
         Snapshot.clear()
         WidgetCenter.shared.reloadAllTimelines()
         hub = next

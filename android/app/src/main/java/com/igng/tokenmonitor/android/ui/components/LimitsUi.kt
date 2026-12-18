@@ -1,15 +1,15 @@
 package com.igng.tokenmonitor.android.ui.components
 
-import com.igng.tokenmonitor.android.ui.components.FluentIcons
+import androidx.compose.material3.MaterialTheme
+import com.igng.tokenmonitor.android.ui.theme.*
+import com.igng.tokenmonitor.android.ui.components.Symbols
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -39,24 +39,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.igng.tokenmonitor.android.data.model.LimitProviderDto
 import com.igng.tokenmonitor.android.data.model.LimitWindowDto
 import com.igng.tokenmonitor.android.data.model.LimitsDto
-import com.igng.tokenmonitor.android.ui.theme.FluentMotion
-import com.igng.tokenmonitor.android.ui.theme.FluentShapeDefaults
-import com.igng.tokenmonitor.android.ui.theme.FluentSpacingDefaults
-import com.igng.tokenmonitor.android.ui.theme.FluentTypeRamp
-import com.igng.tokenmonitor.android.ui.theme.LocalFluentColors
+import com.igng.tokenmonitor.android.ui.theme.GroupShapes
+import com.igng.tokenmonitor.android.ui.theme.Space
 import java.util.Locale
 import kotlin.math.min
 
@@ -86,20 +78,6 @@ fun providerDisplayName(id: String): String =
     if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString()
   }
 
-/**
- * `rememberSaveable` saver for the set of expanded limit rows.
- *
- * A `Set<String>` is not one of the types the default saver can bundle, so the
- * screen's "which rows are open" state would be lost on rotation without this.
- * The value round-trips as a plain list.
- *
- * Deliberately a *local* value built inside the composable rather than a
- * top-level `val`: a top-level Compose-typed property would run in this file's
- * class initializer, and the JVM unit tests (which cannot load
- * `androidx.compose.*` — see `docs/design/android-fluent2-contract.md`) reach
- * `limitRowIdentity` in this same file. A local keeps the file's `<clinit>`
- * Compose-free.
- */
 @Composable
 private fun rememberExpandedKeysSaver(): androidx.compose.runtime.saveable.Saver<Set<String>, Any> =
   remember {
@@ -272,18 +250,18 @@ fun UrgentLimitAlertBar(
   onClick: () -> Unit,
   modifier: Modifier = Modifier
 ) {
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   val interaction = remember { MutableInteractionSource() }
   val pressed by interaction.collectIsPressedAsState()
-  val hovered = rememberFluentHover(interaction)
+  val hovered = rememberHover(interaction)
   val isUnauthorized = remainingPercent == -1.0
   val isFetchError = remainingPercent == -2.0
   val isExhausted = remainingPercent == 0.0
   val isDanger = isUnauthorized || isExhausted
-  val bg = if (isDanger) colors.errorBackground else colors.warningBackground
+  val bg = if (isDanger) colors.errorContainer else colors.warningContainer
   // Subtle status surfaces require the `*_OnSubtle` foreground aliases to maintain
   // >= 4.5:1 WCAG AA contrast in light mode (base `warningForeground` is only 2.83:1).
-  val fg = if (isDanger) colors.errorForegroundOnSubtle else colors.warningForegroundOnSubtle
+  val fg = if (isDanger) colors.onErrorContainer else colors.onWarningContainer
   val text = when {
     isUnauthorized -> "${providerDisplayName(provider.provider)} 凭证已过期，无法获取额度"
     isFetchError -> {
@@ -301,51 +279,51 @@ fun UrgentLimitAlertBar(
   Row(
     modifier
       .fillMaxWidth()
-      .defaultMinSize(minHeight = FluentTouchMin)
-      .clip(FluentShapeDefaults.cardCorner)
+      .defaultMinSize(minHeight = TouchMin)
+      .clip(GroupShapes.cardCorner)
       .background(
         when {
-          pressed -> colors.subtleBackgroundPressed
-          hovered -> colors.subtleBackgroundHover
+          pressed -> colors.surfaceContainerHighest
+          hovered -> colors.surfaceContainerHigh
           else -> bg
         }
       )
-      .border(0.5.dp, fg.copy(alpha = 0.35f), FluentShapeDefaults.cardCorner)
-      .fluentClickable(
+      .border(0.5.dp, fg.copy(alpha = 0.35f), GroupShapes.cardCorner)
+      .actionable(
         interaction = interaction,
         onClick = onClick,
         role = Role.Button,
-        focusShape = FluentShapeDefaults.cardCorner
+        focusShape = GroupShapes.cardCorner
       )
-      .padding(horizontal = FluentSpacingDefaults.l, vertical = FluentSpacingDefaults.s),
+      .padding(horizontal = Space.l, vertical = Space.s),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.SpaceBetween
   ) {
     Row(
       Modifier.weight(1f),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)
+      horizontalArrangement = Arrangement.spacedBy(Space.s)
     ) {
       Icon(
-        painter = painterResource(FluentIcons.AlertBadge),
+        painter = painterResource(Symbols.AlertBadge),
         contentDescription = null,
         tint = fg,
         modifier = Modifier.size(16.dp)
       )
       Text(
         text,
-        style = FluentTypeRamp.caption1,
+        style = MaterialTheme.typography.bodySmall,
         fontWeight = FontWeight.SemiBold,
         color = fg,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis
       )
     }
-    Spacer(Modifier.width(FluentSpacingDefaults.s))
+    Spacer(Modifier.width(Space.s))
     Row(verticalAlignment = Alignment.CenterVertically) {
       Text(
         "查看",
-        style = FluentTypeRamp.caption1,
+        style = MaterialTheme.typography.bodySmall,
         fontWeight = FontWeight.SemiBold,
         color = fg
       )
@@ -353,14 +331,6 @@ fun UrgentLimitAlertBar(
     }
   }
 }
-
-// ─── Section ────────────────────────────────────────────────────────────────
-//
-// Fluent treats a limit as *utilisation*, so every account row carries a real
-// progress bar plus a text status label — colour alone never states the fact
-// (WCAG 1.4.1).  Homogeneous accounts share one card surface (`FluentCardList`)
-// separated by hairlines instead of each getting its own Material card, and the
-// per-window detail expands in place on Fluent's standard curve.
 
 @Composable
 fun LimitsSection(
@@ -373,6 +343,8 @@ fun LimitsSection(
   footerActionLabel: String? = null,
   onFooterAction: (() -> Unit)? = null
 ) {
+  val selection = com.igng.tokenmonitor.android.ui.LocalQuotaSelection.current
+  val split = selection != null && com.igng.tokenmonitor.android.ui.LocalPaneCount.current > 1
   val raw = limits?.providers.orEmpty()
   val filtered = if (includeAllProviders) {
     raw
@@ -413,15 +385,15 @@ fun LimitsSection(
     expandedKeys = expandedKeys.intersect(providerKeys.toSet())
   }
 
-  FluentCardList(modifier = modifier) {
+  RowGroup(modifier = modifier) {
     Column(
       Modifier
         .fillMaxWidth()
         .padding(
-          start = FluentSpacingDefaults.l,
-          end = FluentSpacingDefaults.l,
-          top = FluentSpacingDefaults.m,
-          bottom = FluentSpacingDefaults.s
+          start = Space.l,
+          end = Space.l,
+          top = Space.m,
+          bottom = Space.s
         )
     ) {
       SectionHeader(
@@ -438,15 +410,22 @@ fun LimitsSection(
       LimitAccountRow(
         provider = provider,
         peers = peers,
-        expanded = key in expandedKeys,
+        expanded = !split && (key in expandedKeys || key == selection?.value),
+        selected = split && key == (selection?.value?.takeIf { it in providerKeys } ?: providerKeys.first()),
+        paired = split,
         dividerAbove = true,
         onToggle = {
-          expandedKeys = if (key in expandedKeys) expandedKeys - key else expandedKeys + key
+          if (split) selection?.value = key
+          else {
+            val wasOpen = key in expandedKeys || key == selection?.value
+            if (key == selection?.value) selection?.value = null
+            expandedKeys = if (wasOpen) expandedKeys - key else expandedKeys + key
+          }
         }
       )
     }
     if (onFooterAction != null && (footerActionLabel != null || ordered.size > providers.size)) {
-      FluentListRow(
+      DataRow(
         primary = footerActionLabel ?: "查看全部 ${ordered.size} 个账号",
         dividerAbove = true,
         disclosure = true,
@@ -464,10 +443,12 @@ private fun LimitAccountRow(
   provider: LimitProviderDto,
   peers: List<LimitProviderDto>,
   expanded: Boolean,
+  selected: Boolean,
+  paired: Boolean,
   dividerAbove: Boolean,
   onToggle: () -> Unit
 ) {
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   val displayName = limitAccountDisplayName(provider, peers)
   val meta = buildList {
     add(providerDisplayName(provider.provider))
@@ -487,8 +468,9 @@ private fun LimitAccountRow(
   val balanceLines = limitBalanceLines(provider)
 
   Column(Modifier.fillMaxWidth()) {
-    FluentListRow(
+    DataRow(
       primary = displayName,
+      selected = selected,
       secondary = meta.ifBlank { null },
       tertiary = balanceLines.firstOrNull(),
       leading = { ClientMonogram(provider.provider, size = 32.dp) },
@@ -498,10 +480,10 @@ private fun LimitAccountRow(
       trailing = {
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.xs)
+          horizontalArrangement = Arrangement.spacedBy(Space.xs)
         ) {
           LimitStatusChip(status)
-          LimitExpander(expanded)
+          if (!paired) LimitExpander(expanded)
         }
       },
       onClick = onToggle
@@ -509,22 +491,22 @@ private fun LimitAccountRow(
     AnimatedVisibility(
       visible = expanded,
       enter = expandVertically(
-        animationSpec = tween(FluentMotion.normal, easing = FluentMotion.standard)
-      ) + fadeIn(tween(FluentMotion.normal, easing = FluentMotion.standard)),
+        animationSpec = spatialMotion()
+      ) + fadeIn(contentMotion()),
       exit = shrinkVertically(
-        animationSpec = tween(FluentMotion.normal, easing = FluentMotion.standard)
-      ) + fadeOut(tween(FluentMotion.fast, easing = FluentMotion.accelerate))
+        animationSpec = spatialMotion()
+      ) + fadeOut(contentMotion())
     ) {
       AccountLimitDetailsBody(
         provider = provider,
         modifier = Modifier
           .fillMaxWidth()
-          .background(colors.neutralLayerInner)
+          .background(colors.surfaceContainerHighest)
           .padding(
-            start = FluentSpacingDefaults.l,
-            end = FluentSpacingDefaults.l,
-            top = FluentSpacingDefaults.s,
-            bottom = FluentSpacingDefaults.m
+            start = Space.l,
+            end = Space.l,
+            top = Space.s,
+            bottom = Space.m
           )
       )
     }
@@ -541,20 +523,20 @@ fun AccountLimitDetailsBody(
   provider: LimitProviderDto,
   modifier: Modifier = Modifier
 ) {
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   val meterWindows = meteredLimitWindows(provider)
   val unavailableWindows = provider.windows.filter { it.showMeter && windowUsedPercent(it) == null }
   val balanceLines = limitBalanceLines(provider)
 
   Column(
     modifier = modifier.fillMaxWidth(),
-    verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.m)
+    verticalArrangement = Arrangement.spacedBy(Space.m)
   ) {
     balanceLines.forEach { line ->
       Text(
         line,
-        style = FluentTypeRamp.caption1,
-        color = colors.neutralForeground2
+        style = MaterialTheme.typography.bodySmall,
+        color = colors.onSurfaceVariant
       )
     }
 
@@ -585,8 +567,8 @@ fun AccountLimitDetailsBody(
     if (unavailableLabels.isNotBlank()) {
       Text(
         "$unavailableLabels · 未知",
-        style = FluentTypeRamp.caption1,
-        color = colors.neutralForeground3
+        style = MaterialTheme.typography.bodySmall,
+        color = colors.onSurfaceVariant
       )
     }
 
@@ -596,8 +578,8 @@ fun AccountLimitDetailsBody(
       .forEach { detail ->
         Text(
           detail,
-          style = FluentTypeRamp.caption2,
-          color = colors.neutralForeground2,
+          style = MaterialTheme.typography.labelSmall,
+          color = colors.onSurfaceVariant,
           maxLines = 2,
           overflow = TextOverflow.Ellipsis
         )
@@ -614,15 +596,15 @@ private fun LimitWindowGroupBlock(
   title: String,
   windows: List<LimitWindowDto>
 ) {
-  val colors = LocalFluentColors.current
-  Column(verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)) {
+  val colors = MaterialTheme.colorScheme
+  Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
     Text(
       title,
-      style = FluentTypeRamp.caption1,
+      style = MaterialTheme.typography.bodySmall,
       fontWeight = FontWeight.SemiBold,
-      color = colors.neutralForeground2
+      color = colors.onSurfaceVariant
     )
-    Column(verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.m)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.m)) {
       windows.forEach { window ->
         LimitWindowBar(window)
       }
@@ -668,30 +650,25 @@ private fun limitBalanceLines(provider: LimitProviderDto): List<String> = buildL
 
 // ─── Utilisation ────────────────────────────────────────────────────────────
 
-/**
- * One limit window as a Fluent progress row: label and reset hint on the lead,
- * the remaining figure and its text status on the trail, a 4dp bar underneath.
- */
 @Composable
 private fun LimitWindowBar(
   window: LimitWindowDto,
   modifier: Modifier = Modifier
 ) {
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   val used = windowUsedPercent(window) ?: return
   val remaining = (100.0 - used).coerceIn(0.0, 100.0)
   val status = limitStatus(remaining)
   val fill by animateColorAsState(
     targetValue = status.accent,
-    animationSpec = tween(FluentMotion.normal, easing = FluentMotion.standard),
+    animationSpec = contentMotion(),
     label = "limitBarFill"
   )
   val fraction = animateGrowFraction(
-    target = (used / 100f).toFloat(),
-    durationMillis = FluentMotion.slow
+    target = (remaining / 100f).toFloat()
   )
 
-  Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.xs)) {
+  Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
     Row(
       Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.SpaceBetween,
@@ -703,36 +680,36 @@ private fun LimitWindowBar(
             append(window.label?.takeIf { it.isNotBlank() } ?: windowKindLabel(window.kind))
             if (window.metric?.equals("credits", ignoreCase = true) == true) append(" · 积分")
           },
-          style = FluentTypeRamp.body2,
-          color = colors.neutralForeground1,
+          style = MaterialTheme.typography.bodyMedium,
+          color = colors.onSurface,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis
         )
         window.resetsAt?.let {
           Text(
             "重置 ${formatRelativeTime(it)}",
-            style = FluentTypeRamp.caption2,
-            color = colors.neutralForeground3,
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
           )
         }
       }
-      Spacer(Modifier.width(FluentSpacingDefaults.m))
+      Spacer(Modifier.width(Space.m))
       Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.xs)
+        horizontalArrangement = Arrangement.spacedBy(Space.xs)
       ) {
         Text(
           "剩余 " + String.format(Locale.US, "%.0f%%", remaining),
-          style = FluentTypeRamp.body2,
+          style = MaterialTheme.typography.bodyMedium,
           fontWeight = FontWeight.SemiBold,
           color = status.accent,
           maxLines = 1
         )
         Text(
           status.label,
-          style = FluentTypeRamp.caption2,
+          style = MaterialTheme.typography.labelSmall,
           color = status.accent,
           maxLines = 1
         )
@@ -742,107 +719,87 @@ private fun LimitWindowBar(
   }
 }
 
-/**
- * Fluent progress: a 4dp track on `neutralBackground3` with squared
- * (`controlCorner`) ends — Material's full pill reads as decoration here, while
- * Fluent's bar is a measurement.
- */
 @Composable
 private fun QuotaBar(
   fraction: Float,
   color: Color,
   modifier: Modifier = Modifier
 ) {
-  val colors = LocalFluentColors.current
-  Box(
-    modifier
-      .fillMaxWidth()
-      .height(4.dp)
-      .clip(FluentShapeDefaults.controlCorner)
-      .background(colors.neutralForeground3.copy(alpha = 0.18f))
-  ) {
-    Box(
-      Modifier
-        .fillMaxWidth(fraction.coerceIn(0f, 1f))
-        .height(4.dp)
-        .background(color, FluentShapeDefaults.controlCorner)
-    )
-  }
+  androidx.compose.material3.LinearProgressIndicator(
+    progress = { fraction.coerceIn(0f, 1f) },
+    modifier = modifier.fillMaxWidth().height(8.dp),
+    color = color, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+  )
 }
 
-/**
- * Status alias resolution.  `errorForeground` is reserved for a spent quota;
- * "approaching the limit" is a warning, which is Fluent's own mapping and keeps
- * red meaningful in a list that is otherwise red/green for good/bad.
- */
 @Composable
 private fun limitStatus(remainingPercent: Double?, providerStatus: String? = null): LimitStatus {
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   val normalizedStatus = providerStatus?.trim()?.lowercase(Locale.US)
   if (normalizedStatus == "unauthorized") {
     return LimitStatus(
       label = "凭证失效",
-      accent = colors.errorForeground,
-      onSubtle = colors.errorForegroundOnSubtle,
-      tint = colors.errorBackground
+      accent = colors.error,
+      onSubtle = colors.onErrorContainer,
+      tint = colors.errorContainer
     )
   }
   if (normalizedStatus == "ratelimited" || normalizedStatus == "sourceratelimited") {
     return LimitStatus(
       label = "限流中",
-      accent = colors.warningForeground,
-      onSubtle = colors.warningForegroundOnSubtle,
-      tint = colors.warningBackground
+      accent = colors.warning,
+      onSubtle = colors.onWarningContainer,
+      tint = colors.warningContainer
     )
   }
   if (normalizedStatus == "unavailable" || normalizedStatus == "error") {
     return LimitStatus(
       label = "获取失败",
-      accent = colors.warningForeground,
-      onSubtle = colors.warningForegroundOnSubtle,
-      tint = colors.warningBackground
+      accent = colors.warning,
+      onSubtle = colors.onWarningContainer,
+      tint = colors.warningContainer
     )
   }
   if (normalizedStatus == "notconfigured") {
     return LimitStatus(
       label = "未配置",
-      accent = colors.neutralForeground3,
-      onSubtle = colors.neutralForeground2,
-      tint = colors.neutralForeground3.copy(alpha = 0.14f)
+      accent = colors.onSurfaceVariant,
+      onSubtle = colors.onSurfaceVariant,
+      tint = colors.onSurfaceVariant.copy(alpha = 0.14f)
     )
   }
   return when (limitRemainingTone(remainingPercent)) {
     LimitRemainingTone.Unknown -> LimitStatus(
       label = "未知",
-      accent = colors.neutralForeground3,
-      onSubtle = colors.neutralForeground2,
-      tint = colors.neutralForeground3.copy(alpha = 0.14f)
+      accent = colors.onSurfaceVariant,
+      onSubtle = colors.onSurfaceVariant,
+      tint = colors.onSurfaceVariant.copy(alpha = 0.14f)
     )
     LimitRemainingTone.Ok -> LimitStatus(
       label = "充裕",
-      accent = colors.successForeground,
-      onSubtle = colors.successForegroundOnSubtle,
-      tint = colors.successBackground
+      accent = colors.success,
+      onSubtle = colors.onSuccessContainer,
+      tint = colors.successContainer
     )
     LimitRemainingTone.Warn -> LimitStatus(
       label = "接近上限",
-      accent = colors.warningForeground,
-      onSubtle = colors.warningForegroundOnSubtle,
-      tint = colors.warningBackground
+      accent = colors.warning,
+      onSubtle = colors.onWarningContainer,
+      tint = colors.warningContainer
     )
     LimitRemainingTone.Critical -> if ((remainingPercent ?: 0.0) <= 0.0) {
       LimitStatus(
         label = "已用尽",
-        accent = colors.errorForeground,
-        onSubtle = colors.errorForegroundOnSubtle,
-        tint = colors.errorBackground
+        accent = colors.error,
+        onSubtle = colors.onErrorContainer,
+        tint = colors.errorContainer
       )
     } else {
       LimitStatus(
         label = "即将用尽",
-        accent = colors.warningForeground,
-        onSubtle = colors.warningForegroundOnSubtle,
-        tint = colors.warningBackground
+        accent = colors.warning,
+        onSubtle = colors.onWarningContainer,
+        tint = colors.warningContainer
       )
     }
   }
@@ -860,32 +817,32 @@ private class LimitStatus(
 private fun LimitStatusChip(status: LimitStatus, modifier: Modifier = Modifier) {
   val fg by animateColorAsState(
     targetValue = status.onSubtle,
-    animationSpec = tween(FluentMotion.normal, easing = FluentMotion.standard),
+    animationSpec = contentMotion(),
     label = "limitChipFg"
   )
   val tint by animateColorAsState(
     targetValue = status.tint,
-    animationSpec = tween(FluentMotion.normal, easing = FluentMotion.standard),
+    animationSpec = contentMotion(),
     label = "limitChipTint"
   )
   Row(
     modifier
-      .clip(FluentShapeDefaults.controlCorner)
+      .clip(GroupShapes.controlCorner)
       .background(tint)
-      .border(0.5.dp, fg.copy(alpha = 0.35f), FluentShapeDefaults.controlCorner)
-      .padding(horizontal = FluentSpacingDefaults.s, vertical = FluentSpacingDefaults.xxs),
+      .border(0.5.dp, fg.copy(alpha = 0.35f), GroupShapes.controlCorner)
+      .padding(horizontal = Space.s, vertical = Space.xxs),
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.xs)
+    horizontalArrangement = Arrangement.spacedBy(Space.xs)
   ) {
     Box(
       Modifier
         .size(6.dp)
-        .clip(FluentShapeDefaults.smallCorner)
+        .clip(GroupShapes.smallCorner)
         .background(fg)
     )
     Text(
       status.label,
-      style = FluentTypeRamp.caption2,
+      style = MaterialTheme.typography.labelSmall,
       fontWeight = FontWeight.SemiBold,
       color = fg,
       maxLines = 1
@@ -895,27 +852,21 @@ private fun LimitStatusChip(status: LimitStatus, modifier: Modifier = Modifier) 
 
 @Composable
 private fun LimitExpander(expanded: Boolean, modifier: Modifier = Modifier) {
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   val rotation by animateFloatAsState(
     targetValue = if (expanded) 180f else 0f,
-    animationSpec = tween(FluentMotion.normal, easing = FluentMotion.standard),
+    animationSpec = contentMotion(),
     label = "limitExpander"
   )
   Icon(
-        painter = painterResource(FluentIcons.ChevronDown),
+        painter = painterResource(Symbols.ChevronDown),
     contentDescription = if (expanded) "收起账户明细" else "展开账户明细",
     modifier = modifier
       .size(20.dp)
       .rotate(rotation),
-    tint = colors.neutralForeground3
+    tint = colors.onSurfaceVariant
   )
 }
-
-/**
- * Ring variant of the utilisation read-out.  The section itself now uses
- * [QuotaBar]; this stays published for surfaces that need a compact radial
- * gauge, retokenised to the Fluent aliases.
- */
 
 enum class LimitRemainingTone { Ok, Warn, Critical, Unknown }
 

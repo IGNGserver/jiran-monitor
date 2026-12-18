@@ -17,20 +17,19 @@ export function installMacFilter(bridge, content, own) {
   const trigger = () => content.querySelector('[data-analysis-toggle][popovertarget]');
   let revision = 0;
   let active;
-  const split = () => document.body.hasAttribute('data-macos27-style');
   const view = () => {
     if (!content.querySelector('.usage-header-bar')) return 'trends';
-    return split() ? content.querySelector('.usage-tabpanel')?.getAttribute('aria-labelledby') : 'usage';
+    return content.querySelector('.usage-tabpanel')?.getAttribute('aria-labelledby');
   };
   function dismiss(anchorLost = false) {
     if (!active || active.closing) return;
     active.closing = true;
-    bridge.showFilter(anchorLost && split() ? { anchorLost: true, id: active.id } : null).catch(() => {});
+    bridge.showFilter(anchorLost ? { anchorLost: true, id: active.id } : null).catch(() => {});
   }
   function isCurrent() {
     if (!active || active.closing || active.view !== view() || !panel()) return false;
     const button = trigger();
-    return button && (!split() || !anchorMoved(button, active.anchor));
+    return button && !anchorMoved(button, active.anchor);
   }
   function readFields(origin) {
     return [...origin.querySelectorAll('[data-analysis-filter]')].map(dropdown => {
@@ -131,7 +130,7 @@ export function installMacFilter(bridge, content, own) {
   }, true);
   const check = (movingOnly = false) => {
     if (!active || active.closing) return;
-    if (!movingOnly || (split() ? !isCurrent() : active.view === 'trends')) dismiss(true);
+    if (!movingOnly || !isCurrent()) dismiss(true);
   };
   return { show: () => present(trigger()), check };
 }

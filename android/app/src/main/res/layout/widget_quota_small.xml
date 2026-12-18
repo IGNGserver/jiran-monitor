@@ -40,11 +40,11 @@
         android:ellipsize="end"
         android:fontFamily="sans-serif-medium"
         android:includeFontPadding="false"
-        android:letterSpacing="0.10"
+        android:letterSpacing="0.02"
         android:maxLines="1"
-        android:text="额度"
+        android:text="@string/widget_sample_quota"
         android:textColor="@android:color/black"
-        android:textSize="8sp" />
+        android:textSize="11sp" />
 
       <FrameLayout
         android:layout_width="58dp"
@@ -66,9 +66,9 @@
           android:gravity="center"
           android:includeFontPadding="false"
           android:maxLines="1"
-          android:text="告急"
+          android:text="@string/widget_sample_critical"
           android:textColor="@android:color/black"
-          android:textSize="7sp" />
+          android:textSize="11sp" />
       </FrameLayout>
     </LinearLayout>
 
@@ -81,7 +81,7 @@
         android:id="@+id/quota_ring"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:contentDescription="额度剩余百分比"
+        android:contentDescription="@string/widget_sample_quota_remaining"
         android:scaleType="fitXY"
         android:src="@drawable/widget_preview_ring" />
 
@@ -98,7 +98,7 @@
           android:fontFamily="sans-serif-medium"
           android:fontFeatureSettings="tnum"
           android:includeFontPadding="false"
-          android:text="8%"
+          android:text="@string/widget_sample_quota_low"
           android:textColor="@android:color/black"
           android:textSize="14sp" />
 
@@ -108,9 +108,9 @@
           android:layout_height="wrap_content"
           android:fontFamily="sans-serif"
           android:includeFontPadding="false"
-          android:text="剩余"
+          android:text="@string/widget_sample_remaining"
           android:textColor="@android:color/darker_gray"
-          android:textSize="6sp" />
+          android:textSize="11sp" />
       </LinearLayout>
     </FrameLayout>
 
@@ -124,9 +124,9 @@
       android:gravity="center"
       android:includeFontPadding="false"
       android:maxLines="1"
-      android:text="Cursor"
+      android:text="@string/widget_sample_cursor"
       android:textColor="@android:color/black"
-      android:textSize="9sp" />
+      android:textSize="11sp" />
 
     <TextView
       android:id="@+id/quota_plan"
@@ -137,9 +137,9 @@
       android:gravity="center"
       android:includeFontPadding="false"
       android:maxLines="1"
-      android:text="Pro · 月度"
+      android:text="@string/widget_sample_pro_plan"
       android:textColor="@android:color/darker_gray"
-      android:textSize="7sp" />
+      android:textSize="11sp" />
 
     <TextView
       android:id="@+id/quota_reset"
@@ -151,8 +151,8 @@
       android:gravity="center"
       android:includeFontPadding="false"
       android:maxLines="1"
-      android:text="11月01日 09:00"
+      android:text="@string/widget_sample_reset_time"
       android:textColor="@android:color/darker_gray"
-      android:textSize="7sp" />
+      android:textSize="11sp" />
   </LinearLayout>
 </FrameLayout>

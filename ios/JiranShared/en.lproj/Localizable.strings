@@ -59,7 +59,6 @@
 "Connect" = "Connect";
 "Sign out" = "Sign out";
 "Appearance" = "Appearance";
-"Theme" = "Theme";
 "System" = "System";
 "Light" = "Light";
 "Dark" = "Dark";
@@ -169,3 +168,19 @@
 "lastUsedAt" = "Last used";
 "costUsd" = "Cost";
 "client" = "Tool";
+"Connect description" = "Connect to your Hub to see usage, costs and quotas across devices.";
+"HTTP warning" = "HTTP sends credentials unencrypted. Use only on a trusted local network.";
+"Connecting" = "Connecting…";
+"Loading" = "Loading…";
+"Unable to load" = "Unable to load data";
+"No matches" = "No matches";
+"No devices" = "No devices";
+"No accounts" = "No accounts";
+"No sessions" = "No sessions";
+"No projects" = "No projects";
+"No quotas" = "No quotas";
+"No subscriptions" = "No subscriptions";
+"No history" = "No history yet";
+"No usage" = "No usage in this period";
+"Selected" = "Selected";
+"Not selected" = "Not selected";

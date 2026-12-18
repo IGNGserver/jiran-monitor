@@ -4,15 +4,15 @@ import org.gradle.jvm.toolchain.JavaLanguageVersion
 
 plugins {
   alias(libs.plugins.android.application)
-  alias(libs.plugins.kotlin.android)
+  alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.kotlin.serialization)
-  alias(libs.plugins.kotlin.kapt)
+  alias(libs.plugins.ksp)
   alias(libs.plugins.hilt)
 }
 
 android {
   namespace = "com.igng.tokenmonitor.android"
-  compileSdk = 36
+  compileSdk = 37
 
   defaultConfig {
     applicationId = "com.igng.tokenmonitor.android"
@@ -27,7 +27,6 @@ android {
   }
 
   buildFeatures { compose = true; buildConfig = true }
-  composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
 
   buildTypes {
     release {
@@ -91,27 +90,32 @@ dependencies {
   implementation(libs.compose.ui)
   implementation(libs.compose.ui.tooling.preview)
   implementation(libs.compose.material3)
+  implementation(libs.compose.adaptive)
+  implementation(libs.compose.adaptive.layout)
+  implementation(libs.compose.navigation.suite)
   implementation(libs.androidx.security.crypto)
   implementation(libs.androidx.work.runtime.ktx)
   implementation(libs.hilt.android)
   implementation(libs.androidx.hilt.navigation.compose)
-  kapt(libs.hilt.compiler)
+  ksp(libs.hilt.compiler)
   implementation(libs.retrofit)
   implementation(libs.retrofit.kotlinx)
   implementation(libs.okhttp)
   implementation(libs.okhttp.sse)
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.kotlinx.coroutines.android)
-  implementation(libs.vico.compose)
-  implementation(libs.vico.core)
 
   testImplementation(libs.junit)
   testImplementation(libs.mockwebserver)
   testImplementation(libs.kotlinx.coroutines.test)
   debugImplementation(libs.compose.ui.tooling)
+  debugImplementation("androidx.compose.ui:ui-test-manifest")
+  androidTestImplementation(platform(libs.compose.bom))
+  androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+  androidTestImplementation("androidx.test:runner:1.7.0")
+  androidTestImplementation("androidx.window:window-testing:1.5.0")
 }
 
-kapt { correctErrorTypes = true }
 
 val repositoryTestOutput = layout.buildDirectory.dir("intermediates/classes/debugUnitTest/transformDebugUnitTestClassesWithAsm/dirs")
 val appRuntimeClasses = layout.buildDirectory.dir("intermediates/runtime_app_classes_jar/debug/bundleDebugClassesToRuntimeJar/classes.jar")

@@ -8,14 +8,7 @@ const { renderDevices } = require('../../src/shared-ui/views/devices.js');
 const { renderUsageMetricRows } = require('../../src/shared-ui/views/usage.js');
 const { t } = require('../../src/shared-ui/core/i18n.js');
 
-function setup(tcase) {
-  let split = true;
-  const oldDocument = global.document;
-  global.document = { body: { hasAttribute: key => split && key === 'data-macos27-style' } };
-  tcase.after(() => {
-    if (oldDocument === undefined) delete global.document;
-    else global.document = oldDocument;
-  });
+function setup() {
   const period = {
     totalTokens: 120, clients: { codex: 80, claude: 30, cursor: 10 },
     clientModels: { codex: { expensive: 20, 'top<model>': 60 }, claude: { single: 30 } },
@@ -29,12 +22,12 @@ function setup(tcase) {
     state, viewStats: () => ({ devices: [device] }),
     emptyHtml: () => '', renderTokenMix: () => '', uiIcon: name => '<svg>' + name + '</svg>'
   });
-  return { period, device, state, disable: () => { split = false; },
-    render: () => presentation.views.devices({}, renderDevices) };
+  return { period, device, state, disable: () => { state.presentation = {}; },
+    render: () => state.presentation === presentation ? presentation.views.devices({}, renderDevices) : renderDevices() };
 }
 
-test('only split Liquid Glass puts the highest-token model under each device tool', tcase => {
-  const { render, disable } = setup(tcase);
+test('Liquid Glass puts the highest-token model under each device tool', () => {
+  const { render, disable } = setup();
   const html = render();
   const summary = html.match(/<summary class="mac-tool-heading"[^>]*>(.*?)<\/summary>/s)[1];
   assert.match(summary, /Codex.*top&lt;model&gt;.*75%.*60 Tokens.*\$2\.00/s);
@@ -45,13 +38,12 @@ test('only split Liquid Glass puts the highest-token model under each device too
   assert.equal(html.match(/class="mac-tool-model"/g).length, 3);
   assert.doesNotMatch(html, /device-tool-models/);
   disable();
-  assert.equal(render(), renderDevices());
   assert.match(render(), /device-tool-models/);
   assert.doesNotMatch(render(), /mac-device-tools/);
 });
 
-test('disclosure tracks device, period and tool, independent of new rankings', tcase => {
-  const { render, period, state, device } = setup(tcase);
+test('disclosure tracks device, period and tool, independent of new rankings', () => {
+  const { render, period, state, device } = setup();
   const key = () => render().match(/data-row-key="([^"]+)"/)[1];
   const original = key();
   period.clientModels.codex = { expensive: 70, next: 10 };
@@ -65,16 +57,16 @@ test('disclosure tracks device, period and tool, independent of new rankings', t
   assert.notEqual(key(), original);
 });
 
-test('device details have no silent six-model cutoff or empty disclosure', tcase => {
-  const { render, period } = setup(tcase);
+test('device details have no silent six-model cutoff or empty disclosure', () => {
+  const { render, period } = setup();
   period.clientModels.codex = Object.fromEntries(Array.from({ length: 10 }, (_, i) => ['m-' + i, i + 1]));
   assert.equal(render().match(/class="mac-tool-model"/g).length, 11);
   period.clientModels = {};
   assert.doesNotMatch(render(), /class="mac-tool-model"|<summary class="mac-tool-heading"/);
 });
 
-test('split status expansion, focus and nested scroll belong to the selected device', tcase => {
-  const { render, device, state, disable } = setup(tcase);
+test('split status expansion, focus and nested scroll belong to the selected device', () => {
+  const { render, device, disable } = setup();
   device.clientStatus = { codex: 'active' };
   const status = () => render().match(/<details class="device-status-details".*?<\/details>/s)[0];
   const key = status().match(/data-row-key="([^"]+)"/)[1];
@@ -87,12 +79,10 @@ test('split status expansion, focus and nested scroll belong to the selected dev
   disable();
   const unified = status();
   assert.doesNotMatch(unified, /data-row-key| id=/);
-  state.presentation = {};
-  assert.equal(status(), unified);
 });
 
-test('split Usage restores the exact disclosure or session button after reordering', tcase => {
-  const { state, disable } = setup(tcase);
+test('split Usage restores the exact disclosure or session button after reordering', () => {
+  const { disable } = setup();
   const rows = ['shared / 中文', 'second'].map(key => ({
     key, name: key, value: 9, metrics: { totalTokens: 9, inputTokens: 9 }
   }));
@@ -108,13 +98,10 @@ test('split Usage restores the exact disclosure or session button after reorderi
   assert.deepEqual(ids('session'), [second, first]);
   disable();
   assert.deepEqual(ids('session'), rows.map(row => row.key));
-  const unified = render('session');
-  state.presentation = {};
-  assert.equal(render('session'), unified);
 });
 
-test('split Usage disclosure and focus stay within the same device, filter and reporting window', tcase => {
-  const { state, disable } = setup(tcase);
+test('split Usage disclosure and focus stay within the same device, filter and reporting window', () => {
+  const { state, disable } = setup();
   const row = { key: 'same', name: 'Same', value: 5, metrics: { totalTokens: 5 } };
   const render = kind => renderUsageMetricRows([row], { kind });
   const key = kind => render(kind).match(/data-row-key="([^"]+)"/)[1];
@@ -139,8 +126,8 @@ test('split Usage disclosure and focus stay within the same device, filter and r
   assert.equal(key('session'), row.key);
 });
 
-test('split Devices omits the device-wide ranking but keeps per-tool model details', tcase => {
-  const { render, period, disable } = setup(tcase);
+test('split Devices omits the device-wide ranking but keeps per-tool model details', () => {
+  const { render, period, disable } = setup();
   period.models = { 'fleet-model': 120 };
   const split = render();
   assert.ok(!split.includes(t('en', 'devices.models')));

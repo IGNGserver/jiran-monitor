@@ -12,7 +12,7 @@ Paths below are relative to `src/electron/renderer/`.
 | --- | --- | --- |
 | Classic | `classic` | Shared Fluent 2 UI, available everywhere and the only choice on Linux, Windows 10 and macOS ≤ 15 |
 | Mica | `platform/winui` and `native/windows/Jiran.Mica` | Windows 11 build 22621 or later. A WinUI 3 window owns the backdrop, layout, controls, flyouts and keyboard focus |
-| Liquid Glass | `macos-liquid-glass` | macOS 26/27 native sidebar material and AppKit controls when eligible. DOM controls during scrolling, clipping or attachment failure |
+| Liquid Glass | `macos-liquid-glass` | macOS 26/27 native sidebar material and AppKit controls when eligible. DOM controls during clipping or attachment failure |
 
 A package can replace a view, style existing markup, or install native presenters.
 It owns its entry, style sheets, control geometry and policy. Import reusable window mechanics
@@ -79,16 +79,50 @@ export function mount({ bridge, own }) {
 
 ## macOS Liquid Glass
 
-Keep the DOM navigation links on the native sidebar backdrop. The selected row uses the
+Use one workspace and toolbar on macOS 26 and 27. The retired `macos27Style`
+setting has no effect. Keep the 8px floating inset and 16px corners on 26 and
+edge-to-edge navigation on 27. Only window geometry and available AppKit
+APIs vary. Keep DOM navigation links on the native sidebar backdrop. The selected row uses the
 active system accent and switches to neutral when the window resigns key status.
-Use the public split-view sidebar API and regular glass fallback.
+Use the public split-view sidebar API and Regular glass fallback. Expose the
+backdrop only after native attachment. Keep the reading surface opaque. A
+compact drawer, accessibility fallback or sidebar failure must leave toolbar
+ownership intact. Check both generations with a contrasting background, in
+light and dark appearances, and after resizing across 860px.
 
-All six segment groups use AppKit. Only Usage represents tab navigation on macOS 27.
+Place the sidebar action at the leading edge before the title, following the
+[sidebar](https://developer.apple.com/design/human-interface-guidelines/sidebars)
+and [toolbar](https://developer.apple.com/design/human-interface-guidelines/toolbars) guidance.
+Keep the glass button mounted when switching between Show Sidebar and Hide Sidebar.
+Check Control-Command-S in a wide window, then resize across 860px and back.
+The compact drawer is modal and independent of the wide sidebar's visibility.
+
+All six segment groups request the AppKit tabs role when available.
+Fit each control directly into one Regular glass host. Check the selected segment
+in a key window because an automatic value picker can still show a solid accent
+and dividers inside glass.
 Measure localized labels in the actual native control and present a native pop-up button
 if the group cannot fit. Keep fixed controls mounted through scroll, pool hidden native
 instances across page and tab switches inside a single action-free `CATransaction`, and
 align user-initiated navigation and tab switches synchronously on the same frame before
 releasing pooled views on full clears or teardown.
+
+In split mode, keep one instance of each Overview chart control across width
+changes. Stack recent activity, rankings and the activity summary independently of
+the quota and device column. Pin that column only when it fits. Show rankings
+as full-width lists when their counts differ by two or more. Keep the reporting
+window beside the active-day count and the metric picker with the calendar.
+Stop reading fades on scroll, resize and deactivation. Show the provider
+filter above its totals and keep searches and sorting beneath Usage tabs. Pin a
+tool or device picker only when its last item fits below the header. Changing
+the selected row reveals its detail heading. Quiet updates preserve the offset.
+
+Keep one native Back button beside the Usage tabs on model and session
+details. Focus the record title on entry. Back and Command–[ restore the
+list and its originating row within the same scope. Check that disabled
+column controls stay in AppKit during an empty search and re-enable on
+clear. During repeated navigation, cancel the current reading fade and
+keep shared totals steady. Leave selection animation to AppKit.
 
 Settings sub-navigation renders as a concentric rounded secondary menu card inside the
 reading canvas (never a second Liquid Glass sidebar), using neutral secondary selection

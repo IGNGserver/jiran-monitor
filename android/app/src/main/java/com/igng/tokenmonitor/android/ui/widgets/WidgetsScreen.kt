@@ -1,5 +1,7 @@
 package com.igng.tokenmonitor.android.ui.widgets
 
+import androidx.compose.material3.MaterialTheme
+import com.igng.tokenmonitor.android.ui.theme.*
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import androidx.compose.foundation.layout.Arrangement
@@ -9,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -31,20 +32,18 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.igng.tokenmonitor.android.ui.PreferencesViewModel
 import com.igng.tokenmonitor.android.ui.components.AppCard
-import com.igng.tokenmonitor.android.ui.components.FluentButton
-import com.igng.tokenmonitor.android.ui.components.FluentButtonVariant
-import com.igng.tokenmonitor.android.ui.components.FluentChoiceRow
-import com.igng.tokenmonitor.android.ui.components.FluentIcons
-import com.igng.tokenmonitor.android.ui.components.FluentListRow
-import com.igng.tokenmonitor.android.ui.components.FluentSection
-import com.igng.tokenmonitor.android.ui.components.FluentToggle
-import com.igng.tokenmonitor.android.ui.components.FluentTopBar
+import com.igng.tokenmonitor.android.ui.components.ActionButton
+import com.igng.tokenmonitor.android.ui.components.ActionStyle
+import com.igng.tokenmonitor.android.ui.components.ChoiceRow
+import com.igng.tokenmonitor.android.ui.components.Symbols
+import com.igng.tokenmonitor.android.ui.components.DataRow
+import com.igng.tokenmonitor.android.ui.components.SettingsGroup
+import com.igng.tokenmonitor.android.ui.components.SwitchRow
+import com.igng.tokenmonitor.android.ui.components.DetailBar
 import com.igng.tokenmonitor.android.ui.components.rememberScrolledFlag
 import com.igng.tokenmonitor.android.ui.haptics.HapticEvent
 import com.igng.tokenmonitor.android.ui.haptics.rememberAppHaptics
-import com.igng.tokenmonitor.android.ui.theme.FluentSpacingDefaults
-import com.igng.tokenmonitor.android.ui.theme.FluentTypeRamp
-import com.igng.tokenmonitor.android.ui.theme.LocalFluentColors
+import com.igng.tokenmonitor.android.ui.theme.Space
 import com.igng.tokenmonitor.android.widget.WidgetKind
 import com.igng.tokenmonitor.android.widget.WidgetRegistry
 
@@ -62,35 +61,35 @@ private val widgetCards = listOf(
     "今日",
     "今日 token、费用与最近七日迷你趋势。",
     "2×2 / 4×2",
-    FluentIcons.Home
+    Symbols.Home
   ),
   WidgetCard(
     WidgetKind.Quota,
     "额度",
     "按紧迫度排列的账号额度、重置时间与异常状态。",
     "2×2 / 4×2",
-    FluentIcons.Wallet
+    Symbols.Wallet
   ),
   WidgetCard(
     WidgetKind.Trend,
     "趋势",
     "最近七日的 token 或费用走势，点按切换指标。",
     "4×2",
-    FluentIcons.Poll
+    Symbols.Poll
   ),
   WidgetCard(
     WidgetKind.Dashboard,
     "仪表盘",
     "今日用量、趋势、额度和在线设备一屏全览。",
     "4×4",
-    FluentIcons.BoardSplit
+    Symbols.BoardSplit
   ),
   WidgetCard(
     WidgetKind.Models,
     "热门模型",
     "今日 Token 用量最高的模型与费用。",
     "4×2",
-    FluentIcons.ChartMultiple
+    Symbols.ChartMultiple
   )
 )
 
@@ -103,13 +102,13 @@ fun WidgetsScreen(
   val prefs by preferencesViewModel.preferences.collectAsStateWithLifecycle()
   val context = LocalContext.current
   val haptics = rememberAppHaptics()
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   val listState = rememberLazyListState()
   val scrolled = rememberScrolledFlag(listState)
   var message by remember { mutableStateOf<String?>(null) }
 
   Column(Modifier.fillMaxSize()) {
-    FluentTopBar(
+    DetailBar(
       title = "小组件",
       onBack = {
         haptics.perform(HapticEvent.Tap)
@@ -122,26 +121,26 @@ fun WidgetsScreen(
       state = listState,
       modifier = Modifier.fillMaxSize(),
       contentPadding = androidx.compose.foundation.layout.PaddingValues(
-        start = FluentSpacingDefaults.l,
-        end = FluentSpacingDefaults.l,
-        top = FluentSpacingDefaults.s,
-        bottom = FluentSpacingDefaults.xxxl
+        start = Space.l,
+        end = Space.l,
+        top = Space.s,
+        bottom = Space.xxxl
       ),
-      verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.m)
+      verticalArrangement = Arrangement.spacedBy(Space.m)
     ) {
       item {
         Text(
           "把计然放到桌面。数字按设定的间隔更新；打开应用刷新时也会立即同步。离线时保留上次快照并标明时间。",
-          style = FluentTypeRamp.body2,
-          color = colors.neutralForeground2
+          style = MaterialTheme.typography.bodyMedium,
+          color = colors.onSurfaceVariant
         )
       }
       message?.let { text ->
         item {
           Text(
             text,
-            style = FluentTypeRamp.caption1,
-            color = colors.warningForeground
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.warning
           )
         }
       }
@@ -151,41 +150,41 @@ fun WidgetsScreen(
           Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.m)
+            horizontalArrangement = Arrangement.spacedBy(Space.m)
           ) {
             Icon(
               painter = painterResource(card.icon),
               contentDescription = null,
-              tint = colors.brandForeground1,
+              tint = colors.primary,
               modifier = Modifier.size(24.dp)
             )
             Column(Modifier.weight(1f)) {
               Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                   card.title,
-                  style = FluentTypeRamp.title3,
+                  style = MaterialTheme.typography.titleMediumEmphasized,
                   fontWeight = FontWeight.SemiBold,
-                  color = colors.neutralForeground1
+                  color = colors.onSurface
                 )
-                Spacer(Modifier.width(FluentSpacingDefaults.s))
+                Spacer(Modifier.width(Space.s))
                 Text(
                   card.sizes,
-                  style = FluentTypeRamp.caption2,
-                  color = colors.neutralForeground3
+                  style = MaterialTheme.typography.labelSmall,
+                  color = colors.onSurfaceVariant
                 )
               }
-              Spacer(Modifier.height(FluentSpacingDefaults.xs))
+              Spacer(Modifier.height(Space.xs))
               Text(
                 card.subtitle,
-                style = FluentTypeRamp.body2,
-                color = colors.neutralForeground2
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant
               )
             }
           }
-          Spacer(Modifier.height(FluentSpacingDefaults.m))
-          FluentButton(
+          Spacer(Modifier.height(Space.m))
+          ActionButton(
             label = "添加到桌面",
-            variant = FluentButtonVariant.Subtle,
+            variant = ActionStyle.Subtle,
             onClick = {
               haptics.perform(HapticEvent.Tap)
               message = requestPin(context, card.kind)
@@ -194,21 +193,21 @@ fun WidgetsScreen(
         }
       }
       item {
-        Spacer(Modifier.height(FluentSpacingDefaults.s))
-        FluentSection(
+        Spacer(Modifier.height(Space.s))
+        SettingsGroup(
           title = "刷新与隐私",
           subtitle = "对所有计然小组件生效"
         ) {
           AppCard {
             Text(
               "刷新间隔",
-              style = FluentTypeRamp.body1,
+              style = MaterialTheme.typography.bodyLarge,
               fontWeight = FontWeight.SemiBold,
-              color = colors.neutralForeground1
+              color = colors.onSurface
             )
-            Spacer(Modifier.height(FluentSpacingDefaults.xs))
+            Spacer(Modifier.height(Space.xs))
             listOf(15, 30, 60, 180).forEach { minutes ->
-              FluentChoiceRow(
+              ChoiceRow(
                 selected = prefs.widgetRefreshMinutes == minutes,
                 onSelect = {
                   haptics.perform(HapticEvent.Tap)
@@ -225,17 +224,17 @@ fun WidgetsScreen(
             }
             Text(
               "Android 会把后台任务合并或在省电模式下延后；组件上的“更新于”始终是真实时间。",
-              style = FluentTypeRamp.caption2,
-              color = colors.neutralForeground3
+              style = MaterialTheme.typography.labelSmall,
+              color = colors.onSurfaceVariant
             )
-            Spacer(Modifier.height(FluentSpacingDefaults.m))
-            FluentListRow(
+            Spacer(Modifier.height(Space.m))
+            DataRow(
               primary = "隐藏费用",
               secondary = "只显示 token，金额显示为 ••••。",
               dividerAbove = true,
               contentPadding = 0.dp,
               trailing = {
-                FluentToggle(
+                SwitchRow(
                   checked = prefs.widgetHideCost,
                   onCheckedChange = {
                     haptics.perform(HapticEvent.Tap)

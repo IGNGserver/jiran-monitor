@@ -28,16 +28,19 @@ struct Sessions: View {
     var body: some View {
         Surface {
             PeriodControls()
-            TextField(tr("Search"),text:$search).textFieldStyle(.roundedBorder)
             Picker(tr("Sort by"),selection:$sort) {
                 ForEach(["lastUsedAt","totalTokens","costUsd","client"],id:\.self) { Text(tr($0)).tag($0) }
             }
             if omitted { Text(tr("Partial data")) }
             if missingRange { Text(tr("Range details unavailable")) }
             if loading || !error.isEmpty { LoadError(message:error) { app.retry += 1 } }
-            if !missingRange { Text("\(rows.count) / \(total)").font(.caption) }
+            if !rows.isEmpty {
+                Text("\(rows.count) / \(total)").font(.caption).foregroundStyle(.secondary)
+            } else if identity == key && !loading && error.isEmpty && !missingRange && app.period != .null {
+                EmptyState(symbol: "text.bubble", message: search.isEmpty ? "No sessions" : "No matches")
+            }
             ForEach(rows,id:\.sessionKey) { row in
-                NavigationLink { SessionDetail(row:row) } label: {
+                NavigationLink(value: SessionLink(row: row)) {
                     Card {
                         Tool(row["client"].text)
                         Text(row.first("projectLabel","projectId","sessionId","key")).lineLimit(2)
@@ -46,9 +49,10 @@ struct Sessions: View {
                     }
                 }.buttonStyle(.plain)
             }
-            if !cursor.isEmpty { Button(tr("Load more")) { page = cursor }.disabled(loading) }
+            if !cursor.isEmpty { Button(tr("Load more")) { page = cursor }.buttonStyle(.bordered).disabled(loading) }
         }
         .navigationTitle(tr("Sessions"))
+        .searchable(text: $search, prompt: Text(tr("Search")))
         .task(id:[key,page,String(app.period["sessions"].dict.count),String(app.stats.validStats)]) { await load() }
     }
     func load() async {
@@ -128,7 +132,7 @@ struct SessionDetail: View {
             }
             Card(tr("Models")) {
                 ForEach(row["models"].ranked,id:\.self) { id in
-                    NavigationLink { AnyView(Breakdown(id:id,model:true)) } label: {
+                    NavigationLink(value: Route.breakdown(id, model: true)) {
                         LabeledContent(id,value:row["models"][id].formatted+" · "+money(row["modelCosts"][id]))
                     }
                 }
@@ -144,9 +148,14 @@ struct Projects: View {
     @State var tool = ""
     var body: some View {
         let projects = app.period["projects"].dict
-        Surface {
+        let matches = projects.keys.filter { key in
+            guard let project = projects[key] else { return false }
+            let name = project["label"].text.isEmpty ? key : project["label"].text
+            return (search.isEmpty || name.localizedCaseInsensitiveContains(search))
+                && (tool.isEmpty || project["clients"][tool] != .null)
+        }.sorted { (projects[$0]?["tokens"].count ?? 0) > (projects[$1]?["tokens"].count ?? 0) }
+        Surface(wide: true) {
             PeriodControls()
-            TextField(tr("Search"),text:$search).textFieldStyle(.roundedBorder)
             Picker(tr("Tools"),selection:$tool) {
                 Text(tr("All")).tag("")
                 ForEach(app.period["clients"].ranked,id:\.self) { Text(Tool.name($0)).tag($0) }
@@ -155,22 +164,28 @@ struct Projects: View {
             if app.stats["projectsIncomplete"].yes || omitted.yes || (omitted[app.scope.rawValue].count ?? 0) > 0 {
                 Text(tr("Partial data"))
             }
-            if projects.isEmpty && app.period != .null {
-                Text(tr(app.scope.range && app.period["projects"] == .null ? "Range details unavailable" : "No data"))
+            if matches.isEmpty && app.period != .null {
+                if app.scope.range && app.period["projects"] == .null {
+                    EmptyState(symbol: "calendar", message: "Range details unavailable")
+                } else {
+                    EmptyState(symbol: "folder", message: projects.isEmpty ? "No projects" : "No matches")
+                }
             }
-            ForEach(projects.keys.sorted { (projects[$0]?["tokens"].count ?? 0) > (projects[$1]?["tokens"].count ?? 0) },id:\.self) { key in
-                let p = projects[key] ?? .null
-                let name = p["label"].text.isEmpty ? key : p["label"].text
-                if (search.isEmpty || name.localizedCaseInsensitiveContains(search)) && (tool.isEmpty || p["clients"][tool] != .null) {
+            ReadingGrid {
+                ForEach(matches, id: \.self) { key in
+                    let p = projects[key] ?? .null
+                    let name = p["label"].text.isEmpty ? key : p["label"].text
                     Card(name) {
                         LabeledContent(p["tokens"].formatted+" tokens",value:money(p["costUsd"]))
                         ForEach(p["clients"].ranked,id:\.self) { id in
                             LabeledContent(Tool.name(id),value:p["clients"][id].formatted)
                         }
-                        NavigationLink(tr("Sessions")) { Sessions(project:name) }
+                        NavigationLink(tr("Sessions"), value: Route.sessions(project: name))
                     }
                 }
             }
-        }.navigationTitle(tr("Projects"))
+        }
+        .navigationTitle(tr("Projects"))
+        .searchable(text: $search, prompt: Text(tr("Search")))
     }
 }

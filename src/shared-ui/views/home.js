@@ -29,6 +29,7 @@ import {
   toolRows
 } from '../core/data.js';
 import { tr, escapeHtml, appState, toolIconHtml, viewHelper } from '../core/viewContext.js';
+import { traceBadge } from './trace.js';
 import { historySource, renderSparkline, renderHeatmap, renderHistoryScopeNotice } from './trends.js';
 import { formatLimitBadge, formatLimitHint, groupAntigravityWindows, localizeWindowLabel } from './limits.js';
 import { renderAnalysisScopeBar } from './analysis.js';
@@ -42,12 +43,16 @@ const uiIcon = (...args) => viewHelper('uiIcon')(...args);
 const segButtons = (...args) => viewHelper('segButtons')(...args);
 const renderCompletenessNotice = (...args) => viewHelper('renderCompletenessNotice')(...args);
 
-export function homeDeviceRows(stats) {
+export function homeDeviceRows(stats, { preserveMissingCosts = false } = {}) {
   const devicePeriod = appState().customPeriod ? 'today' : appState().prefs.period;
   return deviceRows(stats, devicePeriod).map((row) => {
-    if (!hasAnalysisFilters(appState().prefs) || appState().customPeriod) return row;
-    const scoped = filterPeriodByAnalysis(row.raw?.periods?.[devicePeriod] || {}, appState().prefs);
-    return { ...row, value: Number(scoped.totalTokens || 0), cost: Number(scoped.costUsd || 0) };
+    const period = row.periods[devicePeriod];
+    if (!hasAnalysisFilters(appState().prefs) || appState().customPeriod) {
+      return preserveMissingCosts && period?.costUsd == null ? { ...row, cost: null } : row;
+    }
+    const scoped = filterPeriodByAnalysis(period || {}, appState().prefs);
+    return { ...row, value: Number(scoped.totalTokens || 0),
+      cost: preserveMissingCosts && scoped.costUsd == null ? null : Number(scoped.costUsd || 0) };
   }).sort((a, b) => b.value - a.value).slice(0, 5);
 }
 
@@ -61,7 +66,7 @@ function homeMeter(remaining, tone, stale) {
 
 // The account minimum determines priority, but each independent pool has
 // its own limiting window. Keep that window's cadence beside its reading.
-function antigravityReadings(card) {
+export function antigravityReadings(card) {
   if (card.provider !== 'antigravity') return [];
   const windows = card.windows.filter(w => w.showMeter && w.remaining != null);
   if (!windows.length) return [];
@@ -108,12 +113,15 @@ export function overviewAlert(cards, locale) {
   };
 }
 
-export function renderHome() {
+export function renderHome({ groupActivity = false } = {}) {
   const period = activePeriod();
   const stats = viewStats();
-  const tools = toolRows(period).slice(0, 5);
-  const models = modelRows(period).slice(0, 5);
-  const devices = homeDeviceRows(stats);
+  const costs = appState().presentation?.reportedCosts;
+  const top = (rows, prices) => costs ? costs(rows.slice(0, 5), prices) : rows.slice(0, 5);
+  const rowCost = row => costs && row.cost === null ? '—' : formatCost(row.cost, appState().prefs.currency);
+  const tools = top(toolRows(period), period.clientCosts);
+  const models = top(modelRows(period), period.modelCosts);
+  const devices = homeDeviceRows(stats, { preserveMissingCosts: Boolean(costs) });
   const allLimits = limitCards(stats, appState().locale);
   const alert = appState().presentation?.compactLayout && overviewAlert(allLimits, appState().locale);
   const attentionLimits = allLimits.filter((card) => quotaAttentionLevel(card) !== 'none');
@@ -170,7 +178,7 @@ export function renderHome() {
                 ${toolIconHtml(row.key)}
                 <div class="row-copy">
                   <div class="row-name">${escapeHtml(row.name)}</div>
-                  <div class="row-sub">${row.value > 0 ? `${escapeHtml(formatSharePercent(pct))} · ${escapeHtml(formatCost(row.cost, appState().prefs.currency))}` : ''}${creditsText ? escapeHtml(creditsText) : ''}</div>
+                  <div class="row-sub">${row.value > 0 ? `${escapeHtml(formatSharePercent(pct))} · ${escapeHtml(rowCost(row))}` : ''}${creditsText ? escapeHtml(creditsText) : ''}</div>
                 </div>
               </div>
               <div class="row-metrics">
@@ -194,7 +202,7 @@ export function renderHome() {
                 <span class="swatch" style="background:${row.color}"></span>
                 <div class="row-copy">
                   <div class="row-name">${escapeHtml(row.name)}</div>
-                  <div class="row-sub">${escapeHtml(formatSharePercent(pct))} · ${formatCost(row.cost, appState().prefs.currency)}</div>
+                  <div class="row-sub">${escapeHtml(formatSharePercent(pct))} · ${rowCost(row)}</div>${traceBadge(appState().trace?.models.get(row.key), true)}
                 </div>
               </div>
               <div class="row-metrics">
@@ -221,7 +229,7 @@ export function renderHome() {
             </div>
             <div class="row-metrics">
               <div class="row-value">${formatCompact(row.value)}</div>
-              <div class="row-cost">${formatCost(row.cost, appState().prefs.currency)}</div>
+              <div class="row-cost">${rowCost(row)}</div>
             </div>
           </div>
         </fluent-button>
@@ -271,20 +279,20 @@ export function renderHome() {
 
   const viewAllAction = (targetView) => `<fluent-button appearance="secondary" type="button" class="panel-head-action" data-jump-view="${targetView}"><span>${tr(`nav.${targetView}`)}</span>${uiIcon('arrowUpRight')}</fluent-button>`;
 
-  const sparklineHeader = hasHistory ? `
-    <div class="home-sparkline-head">
-      <div class="home-sparkline-pills">
-        <div class="home-pill"><span class="home-pill-label">${tr('home.activeDays')}:</span><span class="home-pill-val">${formatNumber(activeDaysValue)}</span></div>
-        ${scopedSummary ? '' : `<div class="home-pill"><span class="home-pill-label">${tr('home.streak')}:</span><span class="home-pill-val">${formatNumber(summary?.currentStreak || 0)}d</span></div>
-        <div class="home-pill"><span class="home-pill-label">${tr('home.peakDay')}:</span><span class="home-pill-val">${formatCompact(summary?.peakDayTokens || 0)}</span></div>
-        ${activeTime > 0 ? `<div class="home-pill"><span class="home-pill-label">${tr('home.activeTime')}:</span><span class="home-pill-val">${formatDuration(activeTime)}</span></div>` : ''}`}
-      </div>
-      <div class="home-sparkline-controls">
-        <fluent-radio-group class="seg" name="activeDaysWindow" data-selection="activeDaysWindow" value="${activeDaysWindow}" orientation="horizontal" aria-label="${tr('home.activeDaysWindow')}">
+  const stat = (key, value) => `<div class="home-pill"><span class="home-pill-label">${tr(key)}${groupActivity ? '' : ':'}</span><span class="home-pill-val">${escapeHtml(String(value))}</span></div>`;
+  const activeDays = stat('home.activeDays', formatNumber(activeDaysValue));
+  const highlights = scopedSummary ? '' : [
+    stat('home.streak', formatNumber(summary?.currentStreak || 0) + 'd'),
+    stat('home.peakDay', formatCompact(summary?.peakDayTokens || 0)),
+    activeTime > 0 ? stat('home.activeTime', formatDuration(activeTime)) : ''
+  ].join('');
+  const windowPicker = `<fluent-radio-group class="seg" name="activeDaysWindow" data-selection="activeDaysWindow" value="${activeDaysWindow}" orientation="horizontal" aria-label="${tr('home.activeDaysWindow')}">
           ${segButtons([['all', tr('home.activeDaysWindow.all')], ['year', tr('home.activeDaysWindow.year')]], activeDaysWindow, 'active-days-window')}
-        </fluent-radio-group>
-        ${viewAllAction('trends')}
-      </div>
+        </fluent-radio-group>`;
+  const sparklineHeader = hasHistory && !groupActivity ? `
+    <div class="home-sparkline-head">
+      <div class="home-sparkline-pills">${activeDays}${highlights}</div>
+      <div class="home-sparkline-controls">${windowPicker}${viewAllAction('trends')}</div>
     </div>
   ` : '';
 
@@ -305,6 +313,7 @@ export function renderHome() {
   const heatmapBody = heatDaily.length
     ? `
       <div class="toolbar-row">
+        ${groupActivity ? `<span class="panel-meta tiny">${escapeHtml(tr('trends.range.days', { count: heatDaily.length }))}</span>` : ''}
         <fluent-radio-group class="seg" name="heatmapMetric" data-selection="heatmapMetric" value="${heatMetric}" orientation="horizontal" aria-label="${tr('home.heatmapMetric')}">
           ${segButtons([['tokens', tr('stats.tokens')], ['cost', tr('stats.cost')]], heatMetric, 'heatmap-metric')}
         </fluent-radio-group>
@@ -313,17 +322,37 @@ export function renderHome() {
     `
     : emptyHtml('empty.history');
 
+  const range = hasHistory ? tr('trends.range.days', { count: daily.length }) : '';
+  const activityAction = groupActivity && hasHistory
+    ? `<span class="panel-meta tiny">${escapeHtml(range)} · ${escapeHtml(tr('stats.tokens'))}</span>${viewAllAction('trends')}`
+    : '';
+  const activity = `<div class="overview-activity${hasHistory ? '' : ' is-empty'}">${panel(tr('home.activity'), sparklineBlock, range, activityAction)}</div>`;
+  const health = `<aside class="overview-health">${panel(tr('home.limits'), limitsBody, '', viewAllAction('limits'))}${panel(tr('home.devices') + (appState().customPeriod ? ' · ' + tr('period.today') : ''), period.unresolved ? rangeStatus() : devicesBody, '', viewAllAction('device'))}</aside>`;
+  const stacked = groupActivity && Math.abs(tools.length - models.length) >= 2;
+  const breakdowns = `<div class="overview-breakdowns${stacked ? ' is-stacked' : ''}">${panel(tr('home.tools'), period.unresolved ? rangeStatus() : toolsBody, '', viewAllAction('tool'))}${panel(tr('home.models'), period.unresolved ? rangeStatus() : modelsBody, '', viewAllAction('model'))}</div>`;
+
+  // Only active days follows the all-time/year setting. The chart and
+  // calendar each have their own reporting window.
+  const summaryBody = groupActivity && hasHistory ? `
+    <div class="overview-history">
+      <div class="home-sparkline-head">
+        <div class="overview-days">${activeDays}${windowPicker}</div>
+        ${highlights ? `<div class="home-sparkline-pills">${highlights}</div>` : ''}
+      </div>
+      <div class="overview-calendar">${heatmapBody}</div>
+    </div>` : heatmapBody;
+  const summaryPanel = heatDaily.length && (!groupActivity || hasHistory)
+    ? panel(tr('home.summary'), summaryBody) : '';
+  const workspace = groupActivity
+    ? `<div class="overview-primary">${activity}${breakdowns}${summaryPanel}</div>${health}`
+    : activity + health + breakdowns;
   return `
     ${renderAnalysisScopeBar({ compact: true, hideWhenIdle: true, showTrigger: false })}
     ${completeness}
     ${renderHistoryScopeNotice()}
     ${alert ? `<fluent-button appearance="secondary" class="overview-alert${alert.critical ? ' is-critical' : ''}" data-jump-view="limits">
       ${uiIcon('warning')}<span>${escapeHtml(alert.message)}</span>${uiIcon('arrowUpRight')}</fluent-button>` : ''}
-    <div class="overview-workspace">
-      <div class="overview-activity${hasHistory ? '' : ' is-empty'}">${panel(tr('home.activity'), sparklineBlock, hasHistory ? tr('trends.range.days', { count: daily.length }) : '')}</div>
-      <aside class="overview-health">${panel(tr('home.limits'), limitsBody, '', viewAllAction('limits'))}${panel(tr('home.devices') + (appState().customPeriod ? ' · ' + tr('period.today') : ''), period.unresolved ? rangeStatus() : devicesBody, '', viewAllAction('device'))}</aside>
-      <div class="overview-breakdowns">${panel(tr('home.tools'), period.unresolved ? rangeStatus() : toolsBody, '', viewAllAction('tool'))}${panel(tr('home.models'), period.unresolved ? rangeStatus() : modelsBody, '', viewAllAction('model'))}</div>
-    </div>
-    ${heatDaily.length ? panel(tr('home.summary'), heatmapBody) : ''}
+    <div class="overview-workspace">${workspace}</div>
+    ${groupActivity ? '' : summaryPanel}
   `;
 }

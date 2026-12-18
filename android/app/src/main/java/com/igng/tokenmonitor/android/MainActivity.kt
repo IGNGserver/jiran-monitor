@@ -17,7 +17,7 @@ import com.igng.tokenmonitor.android.data.local.ThemeMode
 import com.igng.tokenmonitor.android.data.local.UserPreferencesStore
 import com.igng.tokenmonitor.android.ui.TokenMonitorApp
 import com.igng.tokenmonitor.android.ui.haptics.LocalHapticsMode
-import com.igng.tokenmonitor.android.ui.theme.TokenMonitorTheme
+import com.igng.tokenmonitor.android.ui.theme.JiranTheme
 import com.igng.tokenmonitor.android.widget.WidgetIntents
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -40,11 +40,11 @@ class MainActivity : ComponentActivity() {
       // client can now pin dark-on-a-light-system (or the reverse) independently of
       // the platform.  `enableEdgeToEdge()` defaults to *auto*, which follows the
       // system, so a pinned mode would have left light status-bar glyphs on a dark
-      // page.  The resolved value comes from the same rule `TokenMonitorTheme` uses.
+      // page.  The resolved value comes from the same rule `JiranTheme` uses.
       val dark = when (prefs.themeMode) {
         ThemeMode.Light -> false
         ThemeMode.Dark -> true
-        // The same source of truth `TokenMonitorTheme` uses, so the glyphs can
+        // The same source of truth `JiranTheme` uses, so the glyphs can
         // never disagree with the surface they sit on.
         ThemeMode.System -> isSystemInDarkTheme()
       }
@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
           else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         )
       }
-      TokenMonitorTheme(themeSeed = prefs.themeSeed, themeMode = prefs.themeMode) {
+      JiranTheme(prefs.themeSeed, prefs.themeMode, prefs.reduceMotionMode, prefs.componentStyleId) {
         CompositionLocalProvider(LocalHapticsMode provides prefs.hapticsMode) {
           TokenMonitorApp(
             initialDestination = widgetDestination,

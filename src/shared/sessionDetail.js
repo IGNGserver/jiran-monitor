@@ -366,7 +366,7 @@ function readReasonixSessionDetail({ sessionId, period = 'total', home, deps = {
 function readSessionDetail({ client, sessionId, period = 'total', sessionCost = 0, home, deps = {} }) {
   if (client === 'opencode') return readOpenCodeSessionDetail({ sessionId, period, deps });
   if (client === 'reasonix') return readReasonixSessionDetail({ sessionId, period, home, deps });
-  const filePath = resolveSessionFile(client, sessionId, home);
+  const filePath = deps.file || resolveSessionFile(client, sessionId, home);
   if (!filePath) return { found: false, client, sessionId, period, exchanges: [], totals: totalsOf([], sessionCost) };
   let text;
   try { text = fs.readFileSync(filePath, 'utf8'); } catch (_) {

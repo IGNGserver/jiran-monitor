@@ -4,6 +4,8 @@
 // renders from the app's shared state and never reaches for host APIs — anything
 // environment-specific goes through transport/.
 
+import { buildTrace } from '../core/modelTrace.js';
+import { traceTimeline } from './trace.js';
 import { panel } from './sections.js';
 import { usageMetricCard } from './rows.js';
 import {
@@ -155,7 +157,14 @@ function activityLine(points, baseline, topY) {
     </g>`).join('')).join('');
 }
 
-export function renderSparkline(daily, metric = 'tokens', { line = false } = {}) {
+function eventMarks(events, daily, left, slot) {
+  if (!events.length) return '';
+  const dates = new Set(events.map(event => event.day));
+  return daily.map((day, i) => dates.has(day.date)
+    ? `<path class="trace-mark" d="M${left + (i + 0.5) * slot} 3 l5 5 -5 5 -5 -5 Z" data-trace="event" data-value="${escapeHtml(JSON.stringify(day.date))}" data-tip="${escapeHtml(day.date + ' · ' + tr('evidence.timeline'))}"/>` : '').join('');
+}
+
+export function renderSparkline(daily, metric = 'tokens', { line = false, events = [] } = {}) {
   if (!daily.length) return emptyHtml('empty.history');
   const unavailable = unavailableMetric(daily, metric);
   if (unavailable) return unavailable;
@@ -193,7 +202,7 @@ export function renderSparkline(daily, metric = 'tokens', { line = false } = {})
         ${renderYAxis({ pad, width, height, top, ticks, labels })}
         <line class="axis-base" x1="${pad.left}" y1="${height - pad.bottom}" x2="${width - pad.right}" y2="${height - pad.bottom}" />
         ${line ? activityLine(marks.filter(Boolean), height - pad.bottom, pad.top) : marks.join('')}
-        ${dateLabels(daily, left, slot, width, height - 10)}
+        ${eventMarks(events, daily, left, slot)}${dateLabels(daily, left, slot, width, height - 10)}
       </svg>
     </div>
   `;
@@ -252,7 +261,7 @@ function trendSeriesLabel(stackBy, key) {
   return stackBy === 'model' ? key : clientLabel(key);
 }
 
-export function renderStackedBars(daily, stackBy, metric = 'tokens') {
+export function renderStackedBars(daily, stackBy, metric = 'tokens', events = []) {
   if (!daily.length) return emptyHtml('empty.history');
   const unavailable = unavailableMetric(daily, metric);
   if (unavailable) return unavailable;
@@ -387,7 +396,7 @@ export function renderStackedBars(daily, stackBy, metric = 'tokens') {
           ${renderYAxis({ pad, width, height, top, ticks, labels })}
           <line class="axis-base" x1="${pad.left}" y1="${height - pad.bottom}" x2="${width - pad.right}" y2="${height - pad.bottom}" />
           ${bars}
-          ${dateLabels(daily, left, slot, width, height - 12)}
+          ${eventMarks(events, daily, left, slot)}${dateLabels(daily, left, slot, width, height - 12)}
         </svg>
       </div>
       <aside class="trend-ranking" aria-label="${escapeHtml(stackBy === 'model' ? tr('nav.model') : tr('nav.tool'))}">
@@ -470,6 +479,7 @@ export function renderTrends() {
   const daily = historyLoading || historyError
     ? []
     : historyDaily(scopedHistory, rangeLimit);
+  const events = appState().trace ? buildTrace(appState(), viewHelper('activePeriod')(), new Date(), daily)?.events || [] : [];
   const hasHistory = daily.length > 0 && historyAnalysis.available;
   const trendMetric = ['tokens', 'cost', 'activeTime'].includes(appState().prefs.trendsMetric) ? appState().prefs.trendsMetric : 'tokens';
   const activeTimeUnavailable = trendMetric === 'activeTime' && !historyAnalysis.activeTimeAvailable;
@@ -506,7 +516,7 @@ export function renderTrends() {
         ? `<div class="empty-inline" role="status">${escapeHtml(tr('analysis.historyProjectUnavailable'))}</div>`
         : activeTimeUnavailable
           ? `<div class="empty-inline" role="status">${escapeHtml(tr('analysis.historyActiveTimeUnavailable'))}</div>`
-          : hasHistory ? renderStackedBars(daily, appState().prefs.trendsStack, trendMetric) : emptyHtml('empty.history');
+          : hasHistory ? renderStackedBars(daily, appState().prefs.trendsStack, trendMetric, events) + traceTimeline(events) : emptyHtml('empty.history');
   const historyFilterNotice = historyAnalysis.partial && hasAnalysisFilters(appState().prefs) && !appState().customPeriod
     ? `<div class="page-notice" role="note">${escapeHtml(tr('analysis.historyPartial'))}</div>`
     : '';

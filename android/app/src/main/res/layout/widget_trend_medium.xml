@@ -15,7 +15,9 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="13dp">
+    android:paddingHorizontal="12dp"
+    android:paddingTop="0dp"
+    android:paddingBottom="6dp">
 
     <LinearLayout
       android:layout_width="match_parent"
@@ -39,15 +41,15 @@
         android:ellipsize="end"
         android:fontFamily="sans-serif-medium"
         android:includeFontPadding="false"
-        android:letterSpacing="0.10"
+        android:letterSpacing="0.02"
         android:maxLines="1"
-        android:text="趋势 · 7 日"
+        android:text="@string/widget_sample_trend"
         android:textColor="@android:color/black"
-        android:textSize="8sp" />
+        android:textSize="11sp" />
 
       <LinearLayout
-        android:layout_width="76dp"
-        android:layout_height="20dp"
+        android:layout_width="104dp"
+        android:layout_height="48dp"
         android:orientation="horizontal">
 
         <FrameLayout
@@ -57,6 +59,7 @@
 
           <ImageView
             android:id="@+id/trend_tokens_bg"
+            android:layout_marginVertical="8dp"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:contentDescription="@null"
@@ -70,9 +73,9 @@
             android:gravity="center"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="Token"
+            android:text="@string/widget_sample_token"
             android:textColor="@android:color/black"
-            android:textSize="7.5sp" />
+            android:textSize="11sp" />
         </FrameLayout>
 
         <FrameLayout
@@ -83,6 +86,7 @@
 
           <ImageView
             android:id="@+id/trend_cost_bg"
+            android:layout_marginVertical="8dp"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:contentDescription="@null"
@@ -96,26 +100,26 @@
             android:gravity="center"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="费用"
+            android:text="@string/widget_sample_cost"
             android:textColor="@android:color/darker_gray"
-            android:textSize="7.5sp" />
+            android:textSize="11sp" />
         </FrameLayout>
       </LinearLayout>
 
       <ImageView
         android:id="@+id/widget_refresh"
-        android:layout_width="20dp"
-        android:layout_height="20dp"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:layout_marginStart="3dp"
         android:contentDescription="@string/widget_refresh"
-        android:padding="4dp"
-        android:src="@drawable/fluent_arrow_clockwise" />
+        android:padding="14dp"
+        android:src="@drawable/ms_refresh" />
     </LinearLayout>
 
     <LinearLayout
       android:layout_width="match_parent"
       android:layout_height="wrap_content"
-      android:layout_marginTop="6dp"
+      android:layout_marginTop="0dp"
       android:gravity="bottom"
       android:orientation="horizontal">
 
@@ -127,7 +131,7 @@
         android:fontFeatureSettings="tnum"
         android:includeFontPadding="false"
         android:maxLines="1"
-        android:text="8.42M"
+        android:text="@string/widget_sample_trend_total"
         android:textColor="@android:color/black"
         android:textSize="21sp" />
 
@@ -140,9 +144,9 @@
         android:fontFamily="sans-serif"
         android:includeFontPadding="false"
         android:maxLines="1"
-        android:text="7 日合计"
+        android:text="@string/widget_sample_week_total"
         android:textColor="@android:color/darker_gray"
-        android:textSize="7.5sp" />
+        android:textSize="11sp" />
 
       <LinearLayout
         android:layout_width="wrap_content"
@@ -159,34 +163,31 @@
           android:gravity="end"
           android:includeFontPadding="false"
           android:maxLines="1"
-          android:text="1.20M"
+          android:text="@string/widget_sample_model_total"
           android:textColor="@android:color/black"
-          android:textSize="10sp" />
+          android:textSize="11sp" />
 
         <TextView
           android:layout_width="wrap_content"
           android:layout_height="wrap_content"
           android:fontFamily="sans-serif"
           android:includeFontPadding="false"
-          android:text="日均"
+          android:text="@string/widget_sample_average"
           android:textColor="@android:color/darker_gray"
-          android:textSize="7sp" />
+          android:textSize="11sp" />
       </LinearLayout>
     </LinearLayout>
 
     <ImageView
       android:id="@+id/trend_chart"
       android:layout_width="match_parent"
-      android:layout_height="38dp"
+      android:layout_height="0dp"
+      android:layout_weight="1"
       android:layout_marginTop="4dp"
-      android:contentDescription="最近七日趋势"
+      android:contentDescription="@string/widget_sample_trend_week"
       android:scaleType="fitXY"
       android:src="@drawable/widget_preview_bars" />
 
-    <Space
-      android:layout_width="match_parent"
-      android:layout_height="0dp"
-      android:layout_weight="1" />
 
     <LinearLayout
       android:layout_width="match_parent"
@@ -204,9 +205,9 @@
         android:fontFeatureSettings="tnum"
         android:includeFontPadding="false"
         android:maxLines="1"
-        android:text="峰值 2.10M · 周五"
+        android:text="@string/widget_sample_peak"
         android:textColor="@android:color/darker_gray"
-        android:textSize="7.5sp" />
+        android:textSize="11sp" />
 
       <TextView
         android:id="@+id/widget_state_line"
@@ -218,9 +219,9 @@
         android:gravity="end"
         android:includeFontPadding="false"
         android:maxLines="1"
-        android:text="更新于 2 分钟前"
+        android:text="@string/widget_sample_last_update"
         android:textColor="@android:color/darker_gray"
-        android:textSize="7sp" />
+        android:textSize="11sp" />
     </LinearLayout>
   </LinearLayout>
 </FrameLayout>

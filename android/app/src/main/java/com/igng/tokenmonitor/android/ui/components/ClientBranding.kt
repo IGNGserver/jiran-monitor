@@ -1,14 +1,13 @@
 package com.igng.tokenmonitor.android.ui.components
 
+import androidx.compose.material3.MaterialTheme
+import com.igng.tokenmonitor.android.ui.theme.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import com.igng.tokenmonitor.android.ui.theme.FluentShapeDefaults
-import com.igng.tokenmonitor.android.ui.theme.FluentTypeRamp
-import com.igng.tokenmonitor.android.ui.theme.LocalFluentColors
-import com.igng.tokenmonitor.android.ui.theme.LocalFluentDark
+import com.igng.tokenmonitor.android.ui.theme.GroupShapes
+import com.igng.tokenmonitor.android.ui.theme.LocalDarkTheme
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Icon
 import androidx.compose.ui.res.painterResource
@@ -225,18 +224,18 @@ object ClientBranding {
     val raw = rawColor(clientId)
     val lum = relativeLuminance(raw)
     val chroma = colorChroma(raw)
-    val fluent = LocalFluentColors.current
+    val scheme = MaterialTheme.colorScheme
     // The *resolved* theme, not `isSystemInDarkTheme()`: the client lets a user pin dark
     // while the platform stays light, and asking the system here made the lifted colour
     // and the tile alpha disagree with the surface they were painted on.
-    return if (LocalFluentDark.current) {
+    return if (LocalDarkTheme.current) {
       when {
-        lum < 0.14f && chroma < 0.14f -> fluent.neutralForeground1
+        lum < 0.14f && chroma < 0.14f -> scheme.onSurface
         lum < 0.14f -> blend(raw, Color.White, 0.45f)
         else -> raw
       }
     } else {
-      if (lum > 0.65f) fluent.neutralForeground1 else raw
+      if (lum > 0.65f) scheme.onSurface else raw
     }
   }
 
@@ -300,7 +299,7 @@ fun ClientMonogram(
   size: Dp = 28.dp
 ) {
   val bg = ClientBranding.color(clientId)
-  val isDark = LocalFluentDark.current
+  val isDark = LocalDarkTheme.current
   val fg = if (0.2126f * bg.red + 0.7152f * bg.green + 0.0722f * bg.blue > 0.55f) {
     Color(0xFF1A1A1A)
   } else {
@@ -308,7 +307,7 @@ fun ClientMonogram(
   }
   val mark = ClientIcons.drawable(clientId)
   if (mark != 0) {
-    val colors = LocalFluentColors.current
+    val colors = MaterialTheme.colorScheme
     val isMulticolor = ClientIcons.isMulticolor(clientId)
     val iconTint = if (isMulticolor) Color.Unspecified else ClientBranding.liftDarkTinted(clientId)
     val useNeutralTile = isMulticolor || (isDark && ClientBranding.isNeutralDarkBrand(clientId))
@@ -318,13 +317,13 @@ fun ClientMonogram(
     // single silhouette. Near-black monochrome brands on dark theme also use the
     // neutral tile with neutralForeground1 for reliable contrast.
     val tileBg = when {
-      useNeutralTile -> colors.neutralBackground3
+      useNeutralTile -> colors.surfaceContainer
       useWarmLightTile -> bg.copy(alpha = 0.45f)
       isDark -> iconTint.copy(alpha = 0.20f)
       else -> bg.copy(alpha = 0.12f)
     }
     val tileBorder = when {
-      useNeutralTile -> colors.neutralStroke2
+      useNeutralTile -> colors.outlineVariant
       useWarmLightTile -> bg.copy(alpha = 0.85f)
       isDark -> iconTint.copy(alpha = 0.34f)
       else -> bg.copy(alpha = 0.18f)
@@ -332,9 +331,9 @@ fun ClientMonogram(
     Box(
       modifier = modifier
         .size(size)
-        .clip(FluentShapeDefaults.controlCorner)
+        .clip(GroupShapes.controlCorner)
         .background(tileBg)
-        .border(0.5.dp, tileBorder, FluentShapeDefaults.controlCorner),
+        .border(0.5.dp, tileBorder, GroupShapes.controlCorner),
       contentAlignment = Alignment.Center
     ) {
       Icon(
@@ -349,7 +348,7 @@ fun ClientMonogram(
   Box(
     modifier = modifier
       .size(size)
-      .clip(FluentShapeDefaults.controlCorner)
+      .clip(GroupShapes.controlCorner)
       .background(bg),
     contentAlignment = Alignment.Center
   ) {
@@ -358,7 +357,7 @@ fun ClientMonogram(
       color = fg,
       fontSize = (size.value * 0.36f).sp,
       fontWeight = FontWeight.Bold,
-      style = FluentTypeRamp.caption2.copy(fontSize = (size.value * 0.36f).sp)
+      style = MaterialTheme.typography.labelSmall.copy(fontSize = (size.value * 0.36f).sp)
     )
   }
 }
@@ -372,12 +371,12 @@ fun PlatformOsIcon(
   val iconId = ClientBranding.platformIconId(platform) ?: return
   val mark = ClientIcons.drawable(iconId)
   if (mark == 0) return
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   val isMulticolor = ClientIcons.isMulticolor(iconId)
   Icon(
     painter = painterResource(mark),
     contentDescription = null,
-    tint = if (isMulticolor) Color.Unspecified else colors.neutralForeground2,
+    tint = if (isMulticolor) Color.Unspecified else colors.onSurfaceVariant,
     modifier = modifier.size(size)
   )
 }

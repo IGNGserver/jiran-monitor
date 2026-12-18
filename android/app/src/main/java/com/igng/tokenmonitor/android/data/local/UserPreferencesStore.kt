@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 enum class ThemeSeedId(val storageKey: String, val labelZh: String) {
   System("system", "系统"),
+  Indigo("indigo", "计然靛紫"),
   Blue("blue", "蓝色"),
   Green("green", "绿色"),
   Purple("purple", "紫色"),
@@ -76,6 +77,8 @@ enum class DisplayCurrency(val storageKey: String, val code: String) {
   }
 }
 
+const val MATERIAL_STYLE_ID = "m3e"
+
 data class UserPreferences(
   val themeSeed: ThemeSeedId = ThemeSeedId.System,
   val currency: DisplayCurrency = DisplayCurrency.Usd,
@@ -93,7 +96,9 @@ data class UserPreferences(
    */
   val widgetRefreshMinutes: Int = 30,
   /** Privacy switch for every widget: hide costs, keep token counts. */
-  val widgetHideCost: Boolean = false
+  val widgetHideCost: Boolean = false,
+  /** Requested ID. The installed build resolves availability without discarding the preference. */
+  val componentStyleId: String = MATERIAL_STYLE_ID
 )
 
 @Singleton
@@ -105,6 +110,7 @@ class UserPreferencesStore @Inject constructor(
   val preferences: StateFlow<UserPreferences> = _preferences.asStateFlow()
 
   fun read(): UserPreferences = UserPreferences(
+    componentStyleId = prefs.all[KEY_COMPONENT_STYLE] as? String ?: MATERIAL_STYLE_ID,
     themeSeed = ThemeSeedId.fromStorage(prefs.getString(KEY_THEME_SEED, ThemeSeedId.System.storageKey)),
     currency = DisplayCurrency.fromStorage(prefs.getString(KEY_CURRENCY, DisplayCurrency.Usd.storageKey)),
     themeMode = ThemeMode.fromStorage(prefs.getString(KEY_THEME_MODE, ThemeMode.System.storageKey)),
@@ -115,6 +121,11 @@ class UserPreferencesStore @Inject constructor(
     widgetRefreshMinutes = clampWidgetRefreshMinutes(prefs.getInt(KEY_WIDGET_REFRESH_MINUTES, 30)),
     widgetHideCost = prefs.getBoolean(KEY_WIDGET_HIDE_COST, false)
   )
+
+  fun setComponentStyle(id: String) {
+    prefs.edit().putString(KEY_COMPONENT_STYLE, id).apply()
+    _preferences.value = _preferences.value.copy(componentStyleId = id)
+  }
 
   fun setThemeSeed(seed: ThemeSeedId) {
     prefs.edit().putString(KEY_THEME_SEED, seed.storageKey).apply()
@@ -166,6 +177,7 @@ class UserPreferencesStore @Inject constructor(
 
   private companion object {
     const val PREFS_NAME = "token_monitor_prefs"
+    const val KEY_COMPONENT_STYLE = "component_style"
     const val KEY_THEME_SEED = "theme_seed"
     const val KEY_CURRENCY = "display_currency"
     const val KEY_THEME_MODE = "theme_mode"

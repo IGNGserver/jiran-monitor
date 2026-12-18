@@ -82,6 +82,7 @@ const { createSyncSummaryTransformer } = require('../shared/syncSummary');
 const { learnFleetTimeZone, normalizeTimeZone, resolveFleetTimeZone } = require('../shared/fleetTimeZone');
 const { mergedLocalAllTimeSessions } = require('../shared/localSessions');
 const { historyPreview, historyRevision } = require('../shared/history');
+const { createModelMonitor } = require('./modelMonitor');
 const { loadCallEvidence } = require('./callEvidence');
 const { readSessionDetail } = require('../shared/sessionDetail');
 const { createModelEvidenceStore } = require('./modelEvidenceStore');
@@ -292,7 +293,7 @@ const LEGACY_LOCAL_LIMIT_SETTING_KEYS = Object.freeze([
 // dropped on the way IN (settings.json) and on the way BACK (an IPC patch from an
 // old renderer or preload), or it silently keeps shaping runtime behaviour.
 const RETIRED_SETTING_KEYS = Object.freeze([
-  'systemGlass', 'macosGlassStyle', 'windowsBackdrop',
+  'systemGlass', 'macosGlassStyle', 'macos27Style', 'windowsBackdrop',
   // Window/widget era.
   'windowBehavior', 'alwaysOnTop', 'floatingBubbleEnabled', 'floatingBubbleTrigger',
   'floatingBubbleContent', 'floatingBubbleCustomLayout', 'floatingBubbleBounds', 'showTrayIcon',
@@ -376,7 +377,6 @@ function defaultSettings() {
     // shared UI persists through its prefs channel.
     theme: 'system',
     windowSurface: appearance().read(),
-    macos27Style: null, // Follow the OS until the user operates the switch.
     reduceMotion: 'system',
     language: 'auto',
     currency: normalizeCurrency(process.env.TOKEN_MONITOR_CURRENCY || 'USD'),
@@ -654,7 +654,7 @@ function persistBoundsSoon() {
 
 // Hash navigation can reset Electron's reported zoom to 1 while Chromium
 // still paints at the applied scale. Keep the exact per-window factor for
-// the split layout, including appearance previews and keyboard shortcuts.
+// Liquid Glass, including appearance previews and keyboard shortcuts.
 const appliedMacZoom = new WeakMap();
 function applyZoomFactor(target = mainWindow, value = settings.zoomFactor) {
   if (!target || target.isDestroyed()) return;
@@ -663,22 +663,20 @@ function applyZoomFactor(target = mainWindow, value = settings.zoomFactor) {
   if (process.platform === 'darwin') {
     const changed = appliedMacZoom.get(target) !== zoom;
     appliedMacZoom.set(target, zoom);
-    // Keep the scale available if the split layout is enabled in this window.
     if (changed && effectiveWindowSurface() === MACOS_GLASS_LIQUID) {
       target.webContents.send('window:systemAppearance', systemAppearance(target));
     }
   }
 }
 
-function macosControlZoom(win, split = appearance().macos27Style(settings)) {
-  return split ? appliedMacZoom.get(win) : undefined;
+function macosControlZoom(win) {
+  return appliedMacZoom.get(win) ?? win.webContents.getZoomFactor();
 }
 
 function macosEditorRequest(win, request) {
   if (!request) return request;
-  const split = appearance().macos27Style(settings);
-  if (request.anchorLost === true) return split ? { anchorLost: true, id: request.id } : null;
-  return { ...request, split, liquidGlass: effectiveWindowSurface() === MACOS_GLASS_LIQUID, nativeZoom: macosControlZoom(win, split) };
+  if (request.anchorLost === true) return { anchorLost: true, id: request.id };
+  return { ...request, liquidGlass: effectiveWindowSurface() === MACOS_GLASS_LIQUID, nativeZoom: macosControlZoom(win) };
 }
 
 function setZoomFactor(value) {
@@ -822,7 +820,6 @@ function readSettings() {
     merged.homeActiveDaysWindow = normalizeHomeActiveDaysWindow(merged.homeActiveDaysWindow);
     merged.reduceMotion = motionPreferenceApi.normalize(merged.reduceMotion);
     merged.windowSurface = appearance().read(saved);
-    merged.macos27Style = typeof saved.macos27Style === 'boolean' ? saved.macos27Style : null;
     merged.theme = normalizeThemeChoice(merged.theme);
     merged.deviceId = normalizeDeviceIdValue(merged.deviceId, '');
     merged.collectionPaused = parseBoolean(merged.collectionPaused, false);
@@ -2492,7 +2489,6 @@ function settingsForRenderer() {
   lastPublishedResolvedTheme = resolvedTheme;
   return {
     ...safeSettings,
-    macos27Style: appearance().macos27Style(settings),
     effectiveWindowSurface: effectiveWindowSurface(settings),
     resolvedTheme,
     ...redactedCredentials,
@@ -2545,6 +2541,7 @@ function openSharedUiView(viewId) {
 
 
 function startMode() {
+  modelMonitor.start(settings.hubMode === 'local' && !settings.collectionPaused);
   // Tear down collectors synchronously so they can't double-run while the
   // async reconciliation below is queued.
   customRangeCache.clear();
@@ -3383,7 +3380,7 @@ function loadWindowFile(target, options = {}) {
 }
 
 function macWindowColors() {
-  if (process.platform !== 'darwin' || !appearance().macos27Style(settings)) return {};
+  if (process.platform !== 'darwin' || effectiveWindowSurface() !== MACOS_GLASS_LIQUID) return {};
   return { macColors: loadMacosGlassApi()?.readColors?.() };
 }
 const pendingActiveReveal = new WeakSet();
@@ -3643,7 +3640,7 @@ function createWindow(boundsOverride, options = {}) {
       ...(surfaceTransition ? { surfaceTransition: '1' } : {}),
       ...(surfaceTransition?.scrollTop > 0 ? { scrollTop: String(surfaceTransition.scrollTop) } : {}),
       ...(surfaceTransition?.focusSurface ? { focusSurface: '1' } : {}),
-      ...(macosGen ? { macosGen, macos27Style: String(appearance().macos27Style(settings)) } : {})
+      ...(macosGen ? { macosGen } : {})
     }
   });
 }
@@ -3755,6 +3752,11 @@ function fetchSessionDetail(args) {
 }
 
 const modelEvidenceStore = createModelEvidenceStore(() => path.join(app.getPath('userData'), 'model-evidence-runs.json'));
+
+const modelMonitor = createModelMonitor({
+  file: () => path.join(app.getPath('userData'), 'model-monitor.json'),
+  home: os.homedir(), store: modelEvidenceStore, device: () => localDevice
+});
 
 // What this device can serve. The shared UI reads these the same way it reads a
 // Hub's /api/capabilities, so a view can hide a surface it cannot populate
@@ -3981,7 +3983,8 @@ const desktopRouter = createRequestRouter({
   getHistory: (options) => getDashboardHistory(options),
   getCustomRange: (rangeInput, requestOptions = {}) => fetchCustomRangeStats(rangeInput, requestOptions),
   getSessionDetail: (args) => fetchSessionDetail(args),
-  runModelEvidence: modelEvidenceStore.run,
+  runModelEvidence: modelMonitor.manual,
+  modelMonitor,
   getModelEvidenceHistory: () => ({ runs: modelEvidenceStore.list() }),
   getCallEvidence: ({ client, sessionId }, signal) => loadCallEvidence({ client, sessionId, home: os.homedir() }, signal),
   getCapabilities: () => localCapabilitiesForRenderer(),
@@ -4251,7 +4254,6 @@ function appDiagnosticsInfo() {
     loginItemOpenAtLogin: currentLoginItemState(),
     effectiveWindowSurface: effectiveWindowSurface(settings),
     windowSurfaces: appearance().options,
-    macos27Style: appearance().macos27Style(settings),
     windowSurfaceLabels: appearance().labels,
     nativeOverlays: macosNativeOverlaysAllowed(),
     resolvedTheme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light',
@@ -4431,7 +4433,6 @@ app.whenReady().then(() => {
       deviceId: normalizeDeviceIdValue(patch.deviceId !== undefined ? patch.deviceId : settings.deviceId, ''),
       theme: normalizeThemeChoice(patch.theme !== undefined ? patch.theme : settings.theme),
       windowSurface: appearance().resolve(patch.windowSurface ?? settings.windowSurface),
-      macos27Style: typeof patch.macos27Style === 'boolean' ? patch.macos27Style : settings.macos27Style,
       collectionPaused: parseBoolean(patch.collectionPaused ?? settings.collectionPaused, false),
       closeToTray: parseBoolean(patch.closeToTray ?? settings.closeToTray, true),
       startHidden: parseBoolean(patch.startHidden ?? settings.startHidden, true),
@@ -4483,10 +4484,6 @@ app.whenReady().then(() => {
     } else {
       applyNativeTheme(mainWindow, settings);
       applyNativeMaterial();
-      if (process.platform === 'darwin' && mainWindow && !mainWindow.isDestroyed()
-          && appearance().macos27Style(previousRuntimeSettings) !== appearance().macos27Style(settings)) {
-        mainWindow.webContents.send('window:systemAppearance', systemAppearance(mainWindow));
-      }
     }
     const runtimeChange = classifySettingsChange(previousRuntimeSettings, settings);
     // Pause is not a structural change (same mode, same config) but it does decide
@@ -4601,12 +4598,11 @@ app.whenReady().then(() => {
     if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents
       || event.senderFrame !== win.webContents.mainFrame || !appearance().profile(settings.windowSurface).nativeToolbar) return [];
     if (pendingSurfaceTransition?.retiringWebContentsId === event.sender.id) return [];
-    const split = appearance().macos27Style(settings);
     return syncMacosToolbar(win, layouts, (slot, value) => {
       if (!win.isDestroyed()) win.webContents.send('window:toolbarAction', slot, value);
     }, open => {
       if (!win.isDestroyed()) win.webContents.send('window:deviceMenuTracking', open);
-    }, { split, nativeZoom: macosControlZoom(win, split) });
+    }, { nativeZoom: macosControlZoom(win) });
   }
   ipcMain.handle('window:liquidGlassSidebar', (event, sidebar) => {
     const win = mainWindow;
@@ -4614,20 +4610,19 @@ app.whenReady().then(() => {
       || event.senderFrame !== win.webContents.mainFrame || !appearance().profile(settings.windowSurface).nativeToolbar) return false;
     if (sidebar === null) {
       attachedLiquidGlassWindows.delete(win);
-      clearMacosGlass(win, { keepMinimizeBacking: true, keepToolbar: appearance().macos27Style(settings) });
+      clearMacosGlass(win, { keepMinimizeBacking: true, keepToolbar: true });
       return false;
     }
-    if (appearance().macos27Style(settings)) return false;
     const hadGlass = attachedLiquidGlassWindows.has(win);
     const generation = macosLiquidGlassGeneration({ platform: process.platform, osRelease: os.release() });
     const attached = applyMacosGlass(win, MACOS_GLASS_LIQUID, {
       sidebar,
-      zoomFactor: win.webContents.getZoomFactor(),
+      zoomFactor: macosControlZoom(win),
       generation
     });
     if (!attached) {
       attachedLiquidGlassWindows.delete(win);
-      clearMacosGlass(win, { keepMinimizeBacking: true });
+      clearMacosGlass(win, { keepMinimizeBacking: true, keepToolbar: true });
     } else if (!hadGlass) {
       attachedLiquidGlassWindows.add(win);
       try { win.setBackgroundColor('#00000000'); } catch (_) {}
@@ -4846,6 +4841,7 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 app.on('before-quit', () => {
+  modelMonitor.start(false);
   quitRequested = true;
   flushDesktopSnapshotCache();
   // Deliver a queued push before tearing down so the final numbers reach the

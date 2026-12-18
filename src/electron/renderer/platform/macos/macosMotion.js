@@ -1,30 +1,21 @@
 // Only patch explicit layout boundaries. Controls, forms and tables are atomic:
 // a custom element can change its own light DOM after upgrade.
 const regions = [
+  '.overview-primary', '.overview-history', '.overview-days', '.overview-calendar',
   '.overview-workspace', '.overview-activity', '.overview-health', '.overview-breakdowns',
   '.panel', '.usage-header-bar', '.usage-tabpanel', '.usage-metric-strip',
   '.model-toolbar', '.model-toolbar-actions', '.usage-table', '.home-sparkline-head', '.home-sparkline-pills', '.trends-toolbar'
 ].join(',');
 const inputs = new WeakMap();
 let previousView;
-let previousTab;
-const running = new Set();
-
-function fade(node, duration) {
-  const animation = node.animate([{ opacity: 0.62 }, { opacity: 1 }], { duration, easing: 'ease-out' });
-  running.add(animation);
-  animation.oncancel = animation.onfinish = () => running.delete(animation);
-}
-
 // Settings category switches on macOS are instantaneous so form cards never
 // fade behind opaque native AppKit pop-up buttons and switches.
 export function revealSection() {}
 
 // The shared chart tooltip lives on body, outside the scrolling page.
 // A stationary pointer need not send a move when its chart scrolls away.
-function installChartTipDismissal(content, onScroll) {
+function installChartTipDismissal(content, interruptReading) {
   function dismiss() {
-    if (!document.body.hasAttribute('data-macos27-style')) return;
     const tip = document.getElementById('chartTip');
     if (tip && !tip.classList.contains('hidden')) tip.classList.add('hidden');
   }
@@ -34,16 +25,21 @@ function installChartTipDismissal(content, onScroll) {
   });
   document.addEventListener('scroll', event => {
     dismiss();
-    if (document.body.hasAttribute('data-macos27-style')
-      && (event.target?.matches?.('.main') || content.contains(event.target))) onScroll();
+    if (event.target?.matches?.('.main') || content.contains(event.target)) interruptReading();
   }, { capture: true, passive: true });
   document.addEventListener('pointerdown', dismiss, true);
   document.addEventListener('beforetoggle', dismiss, true);
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') dismiss();
   }, true);
-  window.addEventListener('blur', dismiss);
-  window.addEventListener('resize', dismiss);
+  // A resize can move the pointer over an entirely different card.
+  // End pending reveals before changing layouts or leaving the window.
+  function interrupt() {
+    dismiss();
+    interruptReading();
+  }
+  window.addEventListener('blur', interrupt);
+  window.addEventListener('resize', interrupt);
   return dismiss;
 }
 
@@ -54,8 +50,7 @@ export function installMacMotion() {
   if (!content) return;
   const system = matchMedia('(prefers-reduced-motion: reduce)');
   const opaque = matchMedia('(prefers-contrast: more), (forced-colors: active), (prefers-reduced-transparency: reduce)');
-  const motionEnabled = () => document.body.hasAttribute('data-macos27-style')
-    && document.documentElement.dataset.motion !== 'reduce' && !system.matches && !opaque.matches
+  const motionEnabled = () => document.documentElement.dataset.motion !== 'reduce' && !system.matches && !opaque.matches
     && !document.documentElement.dataset.surfaceTransition && !document.documentElement.hasAttribute('data-theme-veil');
   const active = new Set();
   // Let the first interruption settle quickly. During continuous navigation
@@ -74,13 +69,15 @@ export function installMacMotion() {
     active.clear();
   }
 
-  function reveal(element, duration) {
+  function reveal(element, duration, keepSummary = false) {
     const interrupted = active.size > 0;
     stopReadingMotion();
     if (!element || !motionEnabled()) return;
     const now = performance.now();
+    // A short transition can already be finished (or have no visible
+    // targets) when the next key repeat arrives. Don't restart a fade.
     const settling = now < settleUntil;
-    if (interrupted || settling) settleUntil = now + settleMs;
+    settleUntil = now + settleMs;
     if (settling) return;
     // Only fade reading content. Even a control-free page can have opaque
     // cards, pinned cells and focus rings that must never fade with the data.
@@ -89,6 +86,7 @@ export function installMacMotion() {
       + '.panel > .token-mix, .panel > .share-list, .limit-windows'
     );
     for (const region of regions) {
+      if (keepSummary && region.closest('.usage-tabpanel > .usage-metric-strip')) continue;
       if (region.closest('[hidden], .hidden, .trends-toolbar, .model-toolbar, .model-compare-bar, :focus')
         || region.querySelector('button, input, a, summary, fluent-button, fluent-dropdown, fluent-switch, fluent-radio-group')) continue;
       const animation = region.animate([{ opacity: interrupted ? 0.92 : 0.8 }, { opacity: 1 }], {
@@ -109,7 +107,6 @@ export function installMacMotion() {
   opaque.addEventListener('change', syncMotion);
   const observer = new MutationObserver(syncMotion);
   observer.observe(document.documentElement, { attributeFilter: ['data-motion', 'data-theme-veil', 'data-surface-transition'] });
-  observer.observe(document.body, { attributeFilter: ['data-macos27-style'] });
 
   content.addEventListener('workspace-rendered', ({ detail: { view, quiet } }) => {
     dismissChartTip();
@@ -126,7 +123,7 @@ export function installMacMotion() {
     if (last.view !== view) {
       reveal(panel || content, 130);
     } else if (tab && last.tab && (last.tab !== tab || last.detail !== detail)) {
-      reveal(panel, 115);
+      reveal(panel, 115, !detail && !last.detail);
     } else if (selection && last.selection && selection !== last.selection) {
       reveal(content.querySelector(':is(.tools-layout, .devices-layout) > .panel:last-child'), 125);
     }
@@ -137,13 +134,6 @@ export function installMacMotion() {
     settingsSection = target.id;
     reveal(target, 140);
   });
-}
-
-function motionEnabled() {
-  const root = document.documentElement;
-  return root.dataset.motion !== 'reduce' && !root.dataset.surfaceTransition
-    && !root.hasAttribute('data-theme-veil')
-    && !matchMedia('(prefers-reduced-motion: reduce), (prefers-contrast: more), (forced-colors: active), (prefers-reduced-transparency: reduce)').matches;
 }
 
 function identity(node) {
@@ -165,7 +155,7 @@ function patchTabs(current, next) {
   return true;
 }
 
-function patchRegions(parent, source, changed) {
+function patchRegions(parent, source) {
   const available = new Map();
   for (const child of parent.children) {
     const key = identity(child);
@@ -180,7 +170,6 @@ function patchRegions(parent, source, changed) {
       // Only layout wrappers are reconciled. Preserve runtime state on their children.
       if (!current) {
         node = next.cloneNode(false);
-        changed.push(node);
       } else {
         for (const name of current.getAttributeNames()) {
           if (!next.hasAttribute(name)) current.removeAttribute(name);
@@ -192,14 +181,13 @@ function patchRegions(parent, source, changed) {
       if (current && next.querySelector(':scope > .range-status, :scope > .loading-stack')) {
         node.style.minHeight = Math.min(node.offsetHeight, innerHeight) + 'px';
       }
-      patchRegions(node, next, current ? changed : []);
+      patchRegions(node, next);
     } else {
       // Capture pristine template bytes before the element connects to Chromium.
       const input = next.outerHTML;
       if (!current || inputs.get(current) !== input) {
         if (!current || !next.matches('tm-tablist.page-tabs') || !patchTabs(current, next)) {
           node = next;
-          changed.push(node);
         }
         inputs.set(node, input);
       }
@@ -215,35 +203,22 @@ function patchRegions(parent, source, changed) {
 }
 
 // The shared renderer calls this synchronously before restoring focus and scroll.
-// A changed block starts partially visible. The page never fades through an empty frame.
-export function commitContent(root, html, { view, quiet, tab }) {
+// Reading fades run separately after the workspace has been reconciled.
+export function commitContent(root, html, { view }, prepare) {
   const navigation = view !== previousView;
-  const tabChange = view === 'usage' && previousTab !== tab;
-  const animate = previousView && !quiet && motionEnabled() && !document.body.hasAttribute('data-macos27-style');
   previousView = view;
-  previousTab = tab;
-  if (!quiet) {
-    for (const animation of running) animation.cancel();
-    running.clear();
-  }
-  const changed = [];
   if (view === 'settings') {
     root.innerHTML = html;
   } else {
     const template = document.createElement('template');
     template.innerHTML = html;
+    prepare?.(template.content);
     if (navigation) {
       const fragment = document.createDocumentFragment();
-      patchRegions(fragment, template.content, changed);
+      patchRegions(fragment, template.content);
       root.replaceChildren(fragment);
     } else {
-      patchRegions(root, template.content, changed);
+      patchRegions(root, template.content);
     }
-  }
-  if (!animate) return;
-  for (const node of changed) {
-    if (node.matches('.usage-header-bar, .trends-toolbar, .toolbar-row, .range-status, .loading-stack, fluent-radio-group, fluent-dropdown, fluent-switch')) continue;
-    if (node.closest('.usage-table') && changed.length > 12) continue;
-    fade(node, navigation ? 180 : tabChange ? 160 : 140);
   }
 }

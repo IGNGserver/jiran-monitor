@@ -3,10 +3,8 @@ package com.igng.tokenmonitor.android.widget
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Build
 import android.util.TypedValue
@@ -42,39 +40,9 @@ class WidgetBitmaps(private val context: Context) {
     val radius = widgetRadius()
     val bounds = RectF(0f, 0f, width.toFloat(), height.toFloat())
 
-    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      shader = LinearGradient(
-        0f, 0f, 0f, height.toFloat(),
-        palette.surfaceTop,
-        palette.surfaceBottom,
-        Shader.TileMode.CLAMP
-      )
-    }
-    canvas.drawRoundRect(bounds, radius, radius, fill)
-
-    // A quiet top sheen is what keeps a flat two-colour gradient from reading as
-    // a grey rectangle; it is a single alpha gradient, not a picture layer.
-    val sheen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      shader = LinearGradient(
-        0f, 0f, 0f, height * 0.42f,
-        palette.specular,
-        0x00FFFFFF,
-        Shader.TileMode.CLAMP
-      )
-    }
-    canvas.drawRoundRect(bounds, radius, radius, sheen)
-
-    val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = palette.hairline
-      style = Paint.Style.STROKE
-      strokeWidth = px(0.75f).toFloat()
-    }
-    canvas.drawRoundRect(
-      RectF(0.5f, 0.5f, width - 0.5f, height - 0.5f),
-      radius,
-      radius,
-      border
-    )
+    canvas.drawRoundRect(bounds, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = palette.surfaceTop
+    })
     return bitmap
   }
 
@@ -92,7 +60,7 @@ class WidgetBitmaps(private val context: Context) {
     val height = px(heightDp)
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
-    val labelHeight = if (showLabels && labels.isNotEmpty()) px(9f) else 0
+    val labelHeight = if (showLabels && labels.isNotEmpty()) px(13f) else 0
     val top = px(1.5f).toFloat()
     val bottom = (height - labelHeight - px(1f)).toFloat().coerceAtLeast(top + 1f)
     val maxValue = values.maxOrNull()?.coerceAtLeast(0.0) ?: 0.0
@@ -109,7 +77,7 @@ class WidgetBitmaps(private val context: Context) {
     val count = values.size
     val gap = px(3f).toFloat()
     val barWidth = ((width - gap * (count - 1)) / count).coerceAtLeast(px(2f).toFloat())
-    val radius = px(2f).toFloat()
+    val radius = minOf(barWidth / 2f, px(10f).toFloat())
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     values.forEachIndexed { index, raw ->
       val value = raw.coerceAtLeast(0.0)
@@ -259,10 +227,10 @@ class WidgetBitmaps(private val context: Context) {
     val size = px(sizeDp)
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
-    val radius = size * 0.28f
+    val radius = size * 0.5f
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.brandFill }
     canvas.drawRoundRect(RectF(0f, 0f, size.toFloat(), size.toFloat()), radius, radius, paint)
-    drawCenteredText(canvas, "计", size / 2f, size / 2f, size * 0.56f, 0xFFFFFFFF.toInt())
+    drawCenteredText(canvas, "计", size / 2f, size / 2f, size * 0.56f, palette.onBrandFill)
     return bitmap
   }
 
@@ -328,7 +296,7 @@ class WidgetBitmaps(private val context: Context) {
         context.resources.getDimensionPixelSize(android.R.dimen.system_app_widget_background_radius)
       }.getOrNull()?.let { return it.toFloat() }
     }
-    return px(16f).toFloat()
+    return px(24f).toFloat()
   }
 
   private fun withAlpha(color: Int, alpha: Int): Int =

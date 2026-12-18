@@ -1,5 +1,7 @@
 package com.igng.tokenmonitor.android.ui.components
 
+import androidx.compose.material3.MaterialTheme
+import com.igng.tokenmonitor.android.ui.theme.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -13,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,33 +22,25 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.igng.tokenmonitor.android.data.model.HistoryDayDto
 import com.igng.tokenmonitor.android.data.model.HistoryMonthDto
-import com.patrykandpatrick.vico.compose.axis.horizontal.rememberBottomAxis
-import com.patrykandpatrick.vico.compose.axis.vertical.rememberStartAxis
-import com.patrykandpatrick.vico.compose.chart.Chart
-import com.patrykandpatrick.vico.compose.chart.column.columnChart
-import com.patrykandpatrick.vico.compose.chart.line.lineChart
-import com.patrykandpatrick.vico.compose.chart.scroll.rememberChartScrollSpec
-import com.patrykandpatrick.vico.compose.style.ChartStyle
-import com.patrykandpatrick.vico.compose.style.ProvideChartStyle
-import com.patrykandpatrick.vico.core.axis.AxisItemPlacer
-import com.patrykandpatrick.vico.core.chart.line.LineChart
-import com.patrykandpatrick.vico.core.component.shape.LineComponent
-import com.patrykandpatrick.vico.core.component.shape.Shapes
-import com.patrykandpatrick.vico.core.entry.ChartEntryModelProducer
-import com.patrykandpatrick.vico.core.entry.entryOf
-import com.igng.tokenmonitor.android.ui.theme.FluentChartPalette
-import com.igng.tokenmonitor.android.ui.theme.FluentMotion
-import com.igng.tokenmonitor.android.ui.theme.FluentShapeDefaults
-import com.igng.tokenmonitor.android.ui.theme.FluentSpacingDefaults
-import com.igng.tokenmonitor.android.ui.theme.FluentTypeRamp
-import com.igng.tokenmonitor.android.ui.theme.LocalFluentColors
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.semantics.*
+import kotlin.math.roundToInt
+import com.igng.tokenmonitor.android.ui.theme.chartPalette
+import com.igng.tokenmonitor.android.ui.theme.GroupShapes
+import com.igng.tokenmonitor.android.ui.theme.Space
 import kotlin.math.max
 
 enum class TrendMetric { Tokens, Cost, ActiveTime, Dual }
@@ -65,20 +58,13 @@ fun List<HistoryDayDto>.takeRange(range: TrendRange): List<HistoryDayDto> {
 fun List<HistoryMonthDto>.takeMonths(limit: Int = 12): List<HistoryMonthDto> =
   sortedBy { it.month }.takeLast(limit)
 
-// ─── Fluent 2 chart series colours ──────────────────────────────────────────
-//
-// Series identity comes from the app's accent plus two fixed hues from the
-// accessible chart palette.  The previous version kept a private brightened
-// hex per theme; that duplicated what the Fluent aliases already solve, and it
-// meant a brand-seed change left the charts on Microsoft blue.
-
 @Composable
 private fun seriesColor(metric: TrendMetric): Color {
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   return when (metric) {
-    TrendMetric.Cost -> FluentChartPalette[1]
-    TrendMetric.ActiveTime -> FluentChartPalette[2]
-    else -> colors.brandForeground1
+    TrendMetric.Cost -> chartPalette[1]
+    TrendMetric.ActiveTime -> chartPalette[2]
+    else -> colors.primary
   }
 }
 
@@ -89,89 +75,13 @@ private fun DailyTrendChartInner(
   modifier: Modifier,
   useLine: Boolean
 ) {
-  val colors = LocalFluentColors.current
-  val costFormatter = rememberCostFormatter()
-  val values = days.map {
+  InspectableSeries(days.map { it.date }, days.map {
     when (metric) {
-      TrendMetric.Cost -> it.cost.toFloat()
-      TrendMetric.ActiveTime -> (it.activeTimeMs / 3_600_000.0).toFloat()
-      else -> it.tokens.toFloat()
+      TrendMetric.Cost -> it.cost
+      TrendMetric.ActiveTime -> it.activeTimeMs / 3_600_000.0
+      else -> it.tokens
     }
-  }
-  val labels = days.map { shortDayLabel(it.date) }
-  val color = seriesColor(metric)
-  val colorArgb = color.toArgb()
-  // One producer for the life of the composable, fed by `setEntries`.  Rebuilding it
-  // per frame (`remember(days, metric)`) made Vico re-ingest its whole model and
-  // re-run its entry animation on every SSE tick, which is the trend chart's flicker.
-  val modelProducer = remember { ChartEntryModelProducer() }
-  LaunchedEffect(values) {
-    modelProducer.setEntries(
-      listOf(values.mapIndexed { index, v -> entryOf(index.toFloat(), v) })
-    )
-  }
-  val labelStep = max(1, days.size / 6)
-  val peak = values.maxOrNull() ?: 0f
-  val peakIndex = values.indexOfFirst { it == peak }.takeIf { it >= 0 } ?: 0
-  val peakLabel = labels.getOrNull(peakIndex)
-
-  ProvideChartStyle(fluentChartStyle(color)) {
-    val column = columnChart(
-      columns = listOf(
-        LineComponent(
-          color = colorArgb,
-          thicknessDp = if (days.size > 14) 6f else 10f,
-          // Fluent columns are squared, not pill-rounded; a small fractional
-          // radius keeps them from looking clipped at narrow widths.
-          shape = Shapes.roundedCornerShape(allPercent = 12)
-        )
-      )
-    )
-    val line = lineChart(
-      lines = listOf(
-        LineChart.LineSpec(
-          lineColor = colorArgb,
-          lineThicknessDp = 2f
-        )
-      )
-    )
-    Chart(
-      chart = if (useLine) line else column,
-      chartModelProducer = modelProducer,
-      startAxis = rememberStartAxis(
-        valueFormatter = { value, _ -> formatAxis(metric, value, costFormatter) },
-        itemPlacer = remember { AxisItemPlacer.Vertical.default(maxItemCount = 4) }
-      ),
-      bottomAxis = rememberBottomAxis(
-        valueFormatter = { value, _ ->
-          val idx = value.toInt().coerceIn(0, labels.lastIndex)
-          labels[idx]
-        },
-        itemPlacer = remember(labelStep) {
-          AxisItemPlacer.Horizontal.default(spacing = labelStep, addExtremeLabelPadding = true)
-        }
-      ),
-      modifier = modifier
-        .fillMaxWidth()
-        .height(210.dp),
-      chartScrollSpec = rememberChartScrollSpec(isScrollEnabled = days.size > 14)
-    )
-  }
-  if (peak > 0f) {
-    Spacer(Modifier.height(FluentSpacingDefaults.xs))
-    Text(
-      buildString {
-        append("峰值 ")
-        append(formatAxis(metric, peak, costFormatter))
-        if (!peakLabel.isNullOrBlank()) {
-          append(" · ")
-          append(peakLabel)
-        }
-      },
-      style = FluentTypeRamp.caption2,
-      color = colors.neutralForeground3
-    )
-  }
+  }, metric, modifier, useLine)
 }
 
 @Composable
@@ -205,24 +115,24 @@ fun DualMetricDailyChart(
   days: List<HistoryDayDto>,
   modifier: Modifier = Modifier
 ) {
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   Column(modifier.fillMaxWidth()) {
     Text(
       "Token",
-      style = FluentTypeRamp.caption1,
+      style = MaterialTheme.typography.bodySmall,
       fontWeight = FontWeight.SemiBold,
-      color = colors.neutralForeground2
+      color = colors.onSurfaceVariant
     )
-    Spacer(Modifier.height(FluentSpacingDefaults.xs))
+    Spacer(Modifier.height(Space.xs))
     SingleMetricDailyChart(days, TrendMetric.Tokens, Modifier, useLine = false)
-    Spacer(Modifier.height(FluentSpacingDefaults.m))
+    Spacer(Modifier.height(Space.m))
     Text(
       "费用",
-      style = FluentTypeRamp.caption1,
+      style = MaterialTheme.typography.bodySmall,
       fontWeight = FontWeight.SemiBold,
-      color = colors.neutralForeground2
+      color = colors.onSurfaceVariant
     )
-    Spacer(Modifier.height(FluentSpacingDefaults.xs))
+    Spacer(Modifier.height(Space.xs))
     SingleMetricDailyChart(days, TrendMetric.Cost, Modifier, useLine = true)
   }
 }
@@ -242,26 +152,26 @@ fun MonthlyTrendChart(
   metric: TrendMetric,
   modifier: Modifier = Modifier
 ) {
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   if (months.isEmpty()) return
   if (metric == TrendMetric.Dual) {
     Column(modifier.fillMaxWidth()) {
       Text(
         "Token",
-        style = FluentTypeRamp.caption1,
+        style = MaterialTheme.typography.bodySmall,
         fontWeight = FontWeight.SemiBold,
-        color = colors.neutralForeground2
+        color = colors.onSurfaceVariant
       )
-      Spacer(Modifier.height(FluentSpacingDefaults.xs))
+      Spacer(Modifier.height(Space.xs))
       MonthlySingle(months, TrendMetric.Tokens, Modifier)
-      Spacer(Modifier.height(FluentSpacingDefaults.m))
+      Spacer(Modifier.height(Space.m))
       Text(
         "费用",
-        style = FluentTypeRamp.caption1,
+        style = MaterialTheme.typography.bodySmall,
         fontWeight = FontWeight.SemiBold,
-        color = colors.neutralForeground2
+        color = colors.onSurfaceVariant
       )
-      Spacer(Modifier.height(FluentSpacingDefaults.xs))
+      Spacer(Modifier.height(Space.xs))
       MonthlySingle(months, TrendMetric.Cost, Modifier)
     }
     return
@@ -275,77 +185,97 @@ private fun MonthlySingle(
   metric: TrendMetric,
   modifier: Modifier
 ) {
-  val colors = LocalFluentColors.current
-  val costFormatter = rememberCostFormatter()
-  val values = months.map {
+  InspectableSeries(months.map { it.month }, months.map {
     when (metric) {
-      TrendMetric.Cost -> it.cost.toFloat()
-      TrendMetric.ActiveTime -> (it.activeTimeMs / 3_600_000.0).toFloat()
-      else -> it.tokens.toFloat()
+      TrendMetric.Cost -> it.cost
+      TrendMetric.ActiveTime -> it.activeTimeMs / 3_600_000.0
+      else -> it.tokens
     }
-  }
-  val labels = months.map { shortMonthLabel(it.month) }
-  val color = seriesColor(metric)
-  val colorArgb = color.toArgb()
-  val modelProducer = remember { ChartEntryModelProducer() }
-  LaunchedEffect(values) {
-    modelProducer.setEntries(
-      listOf(values.mapIndexed { index, v -> entryOf(index.toFloat(), v) })
-    )
-  }
-  val peak = values.maxOrNull() ?: 0f
-  val peakIndex = values.indexOfFirst { it == peak }.takeIf { it >= 0 } ?: 0
-  val peakLabel = labels.getOrNull(peakIndex)
-
-  ProvideChartStyle(fluentChartStyle(color)) {
-    Chart(
-      chart = columnChart(
-        columns = listOf(
-          LineComponent(
-            color = colorArgb,
-            thicknessDp = 14f,
-            shape = Shapes.roundedCornerShape(allPercent = 10)
-          )
-        )
-      ),
-      chartModelProducer = modelProducer,
-      startAxis = rememberStartAxis(
-        valueFormatter = { value, _ -> formatAxis(metric, value, costFormatter) },
-        itemPlacer = remember { AxisItemPlacer.Vertical.default(maxItemCount = 4) }
-      ),
-      bottomAxis = rememberBottomAxis(
-        valueFormatter = { value, _ ->
-          val idx = value.toInt().coerceIn(0, labels.lastIndex)
-          labels[idx]
-        }
-      ),
-      modifier = modifier
-        .fillMaxWidth()
-        .height(200.dp)
-    )
-  }
-  if (peak > 0f) {
-    Spacer(Modifier.height(FluentSpacingDefaults.xs))
-    Text(
-      buildString {
-        append("峰值 ")
-        append(formatAxis(metric, peak, costFormatter))
-        if (!peakLabel.isNullOrBlank()) {
-          append(" · ")
-          append(peakLabel)
-        }
-      },
-      style = FluentTypeRamp.caption2,
-      color = colors.neutralForeground3
-    )
-  }
+  }, metric, modifier, metric == TrendMetric.ActiveTime)
 }
 
-private fun formatAxis(metric: TrendMetric, value: Float, costFormatter: CostFormatter): String {
-  return when (metric) {
-    TrendMetric.Cost -> costFormatter.format(value.toDouble(), compact = true)
-    TrendMetric.ActiveTime -> formatActiveHours(value.toDouble())
-    else -> formatTokensShort(value.toLong())
+/** A date stays pinned across rolling history updates. With no selection, follow the latest. */
+@Composable
+private fun InspectableSeries(
+  dates: List<String>, values: List<Double>, metric: TrendMetric, modifier: Modifier, line: Boolean
+) {
+  if (dates.isEmpty()) return
+  var pinned by rememberSaveable { mutableStateOf<String?>(null) }
+  val selected = dates.indexOf(pinned).takeIf { it >= 0 } ?: dates.lastIndex
+  val peak = values.maxOrNull()?.takeIf { it > 0 } ?: 1.0
+  val ink = seriesColor(metric)
+  val colors = MaterialTheme.colorScheme
+  val formatter = rememberCostFormatter()
+  val label = when (metric) {
+    TrendMetric.Cost -> formatter.format(values[selected])
+    TrendMetric.ActiveTime -> formatActiveHours(values[selected])
+    else -> formatTokens(values[selected].toLong())
+  }
+  val description = dates[selected] + "  " + label
+  fun select(index: Int) { pinned = dates[index.coerceIn(dates.indices)] }
+  fun point(x: Float, width: Int) = (x / width.coerceAtLeast(1) * dates.size).toInt().coerceIn(dates.indices)
+  Column(modifier.fillMaxWidth()) {
+    Text(description, style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
+    Canvas(Modifier.fillMaxWidth().heightIn(min = 72.dp, max = 156.dp).height(150.dp)
+      .semantics {
+        contentDescription = "趋势，左右滑动查看各期数据"
+        stateDescription = description
+        if (dates.size > 1) {
+          progressBarRangeInfo = ProgressBarRangeInfo(selected.toFloat(), 0f..dates.lastIndex.toFloat(), dates.size - 2)
+          setProgress { select(it.roundToInt()); true }
+        }
+      }
+      .onKeyEvent {
+        if (it.type != KeyEventType.KeyDown) false
+        else when (it.key) {
+          Key.DirectionLeft -> { select(selected - 1); true }
+          Key.DirectionRight -> { select(selected + 1); true }
+          else -> false
+        }
+      }
+      .focusable()
+      .pointerInput(dates) {
+        detectTapGestures {
+          val next = point(it.x, size.width)
+          pinned = dates[next].takeUnless { date -> pinned == date }
+        }
+      }
+      .pointerInput(dates) {
+        detectHorizontalDragGestures(onDragStart = { select(point(it.x, size.width)) }) { change, _ ->
+          change.consume()
+          select(point(change.position.x, size.width))
+        }
+      }) {
+      val step = size.width / dates.size
+      val width = (step * .72f).coerceAtMost(36.dp.toPx())
+      val bottom = size.height - 8.dp.toPx()
+      val height = bottom - 10.dp.toPx()
+      fun position(i: Int) = Offset(step * (i + .5f), bottom - height * (values[i] / peak).toFloat().coerceIn(0f, 1f))
+      repeat(3) { tick ->
+        val y = bottom - height * tick / 2f
+        drawLine(colors.outlineVariant, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+      }
+      val marker = position(selected)
+      drawLine(ink.copy(alpha = .55f), Offset(marker.x, 0f), Offset(marker.x, bottom), 1.dp.toPx())
+      for (i in dates.indices) {
+        val pt = position(i)
+        if (line) {
+          if (i > 0) drawLine(ink, position(i - 1), pt, 2.5.dp.toPx())
+          drawCircle(ink, 2.dp.toPx(), pt)
+        } else if (values[i] > 0) {
+          drawRoundRect(if (i == selected) ink else ink.copy(alpha = .65f),
+            Offset(pt.x - width / 2, pt.y), Size(width, bottom - pt.y), CornerRadius(width / 2))
+        }
+      }
+      drawCircle(colors.surface, 6.dp.toPx(), marker)
+      drawCircle(ink, 4.dp.toPx(), marker)
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+      listOf(dates.first(), dates.last()).distinct().forEach {
+        Text(if (it.length == 7) shortMonthLabel(it) else shortDayLabel(it),
+          style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+      }
+    }
   }
 }
 
@@ -454,7 +384,7 @@ fun StackedDailyTrendChart(
   modifier: Modifier = Modifier,
   maxKeys: Int = 6
 ) {
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   if (days.isEmpty()) return
   val hasBreakdown = days.any {
     if (stackMode == TrendStackMode.Model) it.perModel.isNotEmpty() else it.perClient.isNotEmpty()
@@ -462,8 +392,8 @@ fun StackedDailyTrendChart(
   if (!hasBreakdown) {
     Text(
       "完整历史尚未包含客户端 / 模型堆叠数据。连接 Hub 拉取 /api/history 后会自动展示。",
-      style = FluentTypeRamp.caption1,
-      color = colors.neutralForeground3,
+      style = MaterialTheme.typography.bodySmall,
+      color = colors.onSurfaceVariant,
       modifier = modifier
     )
     return
@@ -473,8 +403,8 @@ fun StackedDailyTrendChart(
     buildStackedDailySeries(days, stackMode, maxKeys)
   }
   if (series.keys.isEmpty()) return
-  val stackPalette = FluentChartPalette
-  val otherColor = colors.neutralStroke2
+  val stackPalette = chartPalette
+  val otherColor = colors.outlineVariant
   val colorMap = series.keys.mapIndexed { index, key ->
     val resolved = when {
       key == STACK_OTHER_KEY -> otherColor
@@ -486,13 +416,12 @@ fun StackedDailyTrendChart(
   val grow = animateGrowProgress(
     // The reveal answers "did the set of stacked series change", so it is keyed on the
     // series identity — a refresh that only moves a number must interpolate in place.
-    resetKey = "${stackMode}:${series.keys.joinToString(",")}",
-    durationMillis = FluentMotion.slower
+    resetKey = "${stackMode}:${series.keys.joinToString(",")}"
   )
 
   Column(
     modifier = modifier.fillMaxWidth(),
-    verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)
+    verticalArrangement = Arrangement.spacedBy(Space.s)
   ) {
     Row(
       Modifier.fillMaxWidth(),
@@ -501,13 +430,13 @@ fun StackedDailyTrendChart(
     ) {
       Text(
         "日峰值 ${formatTokensShort(series.maxDayTotal.toLong())}",
-        style = FluentTypeRamp.caption2,
-        color = colors.neutralForeground3
+        style = MaterialTheme.typography.labelSmall,
+        color = colors.onSurfaceVariant
       )
       Text(
         "${shortDayLabel(days.first().date)} – ${shortDayLabel(days.last().date)}",
-        style = FluentTypeRamp.caption2,
-        color = colors.neutralForeground3
+        style = MaterialTheme.typography.labelSmall,
+        color = colors.onSurfaceVariant
       )
     }
     Canvas(
@@ -518,18 +447,16 @@ fun StackedDailyTrendChart(
       val barCount = series.columns.size.coerceAtLeast(1)
       val slot = size.width / barCount
       val barW = (slot * 0.62f).coerceAtLeast(2f)
-      // Fluent stacks with a 1px separator per boundary so segment counts stay
-      // readable without a legend lookup.
       val gap = if (series.keys.size > 1) 1f else 0f
       // Subtle baseline & midpoint guide so column height reads cleanly.
       drawLine(
-        color = colors.neutralStroke3,
+        color = colors.outlineVariant,
         start = Offset(0f, size.height),
         end = Offset(size.width, size.height),
         strokeWidth = 1f
       )
       drawLine(
-        color = colors.neutralStroke3.copy(alpha = 0.5f),
+        color = colors.outlineVariant.copy(alpha = 0.5f),
         start = Offset(0f, size.height / 2f),
         end = Offset(size.width, size.height / 2f),
         strokeWidth = 1f
@@ -558,15 +485,15 @@ fun StackedDailyTrendChart(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween
       ) {
-        Text(shortDayLabel(days.first().date), style = FluentTypeRamp.caption2, color = colors.neutralForeground3)
+        Text(shortDayLabel(days.first().date), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
         if (days.size >= 5) {
-          Text(shortDayLabel(days[days.size / 2].date), style = FluentTypeRamp.caption2, color = colors.neutralForeground3)
+          Text(shortDayLabel(days[days.size / 2].date), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
         }
-        Text(shortDayLabel(days.last().date), style = FluentTypeRamp.caption2, color = colors.neutralForeground3)
+        Text(shortDayLabel(days.last().date), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
       }
     }
-    Spacer(Modifier.height(FluentSpacingDefaults.xs))
-    Column(verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.xs)) {
+    Spacer(Modifier.height(Space.xs))
+    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
       series.keys.forEach { key ->
         val displayLabel = if (stackMode == TrendStackMode.Client && key != STACK_OTHER_KEY) {
           ClientBranding.label(key)
@@ -575,65 +502,29 @@ fun StackedDailyTrendChart(
         }
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)
+          horizontalArrangement = Arrangement.spacedBy(Space.s)
         ) {
           Box(
             Modifier
               .size(10.dp)
-              .clip(FluentShapeDefaults.smallCorner)
+              .clip(GroupShapes.smallCorner)
               .background(colorMap.getValue(key))
           )
           Text(
             displayLabel,
-            style = FluentTypeRamp.caption1,
-            color = colors.neutralForeground1,
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
           )
           Text(
             formatTokensShort((series.totalsByKey[key] ?: 0.0).toLong()),
-            style = FluentTypeRamp.caption1,
-            color = colors.neutralForeground3
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant
           )
         }
       }
     }
   }
-}
-
-/**
- * Vico style for the trend charts, from Fluent tokens.
- *
- * This used to be `m3ChartStyle`, i.e. the chart was styled by Material 3's own
- * chart palette adapter.  Under the theme bridge its *colours* happened to come out
- * Fluent, which is exactly the case the migration brief warns about: a Material
- * component reading bridged tokens still applies Material's defaults for everything
- * the bridge does not name (guide-line dashing, axis text role, mark radius), so the
- * chart looked close-but-not-equal to every other surface and could not be reasoned
- * about from `Color.kt`.
- */
-/**
- * The trend-chart style, built from Fluent aliases.
- *
- * This used to be `m3ChartStyle(entityColors = …)`: Material 3's adapter, which reads
- * `MaterialTheme.colorScheme` and applies Material's own choices for everything the
- * Fluent bridge does not name — axis-label role, guide-line weight, mark corner
- * treatment.  Under the bridge its *colours* happened to come out Fluent, which is
- * precisely the failure mode the migration is meant to remove: a Material consumer
- * that looks right today and drifts the day someone touches the bridge.
- *
- * `ChartStyle.fromColors` is Vico's palette-level entry point, so each colour a chart
- * can paint is now named from `Color.kt` instead of arriving through Material.
- */
-@Composable
-internal fun fluentChartStyle(color: androidx.compose.ui.graphics.Color): ChartStyle {
-  val colors = LocalFluentColors.current
-  return ChartStyle.fromColors(
-    axisGuidelineColor = colors.neutralStroke3,
-    axisLabelColor = colors.neutralForeground3,
-    axisLineColor = colors.neutralStroke2,
-    entityColors = listOf(color),
-    elevationOverlayColor = Color.Transparent
-  )
 }

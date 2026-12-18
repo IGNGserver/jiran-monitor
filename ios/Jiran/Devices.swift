@@ -2,29 +2,27 @@ import SwiftUI
 import Charts
 
 struct More: View {
-    @Environment(Workspace.self) var app
-    @State var quota = false
     var body: some View {
         List {
             Section {
-                NavigationLink { Limits() } label: { Label(tr("Quota"),systemImage:"gauge.with.dots.needle.67percent") }
-                NavigationLink { Sessions() } label: { Label(tr("Sessions"),systemImage:"text.bubble") }
-                NavigationLink { Projects() } label: { Label(tr("Projects"),systemImage:"folder") }
+                link(.limits, "Quota", "gauge.with.dots.needle.67percent")
+                link(.sessions(), "Sessions", "text.bubble")
+                link(.projects, "Projects", "folder")
             }
             Section {
-                NavigationLink { Management(kind:.accounts) } label: { Label(tr("accounts"),systemImage:"person.2") }
-                NavigationLink { Management(kind:.subscriptions) } label: { Label(tr("subscriptions"),systemImage:"creditcard") }
-                NavigationLink { Management(kind:.pricing) } label: { Label(tr("pricing"),systemImage:"tag") }
+                link(.accounts, "accounts", "person.2")
+                link(.subscriptions, "subscriptions", "creditcard")
+                link(.pricing, "pricing", "tag")
             }
             Section {
-                NavigationLink { WidgetPreferences() } label: { Label(tr("Widgets"),systemImage:"square.grid.2x2") }
-                NavigationLink { Settings() } label: { Label(tr("Settings"),systemImage:"gearshape") }
+                link(.widgets, "Widgets", "square.grid.2x2")
+                link(.settings, "Settings", "gearshape")
             }
         }
-        .navigationDestination(isPresented:$quota) { Limits() }
-        .onChange(of:app.destination,initial:true) {
-            if app.destination == "quota" { quota = true; app.destination = "" }
-        }
+    }
+
+    private func link(_ route: Route, _ title: String, _ symbol: String) -> some View {
+        NavigationLink(value: route) { Label(tr(title), systemImage: symbol) }
     }
 }
 
@@ -33,32 +31,37 @@ struct Devices: View {
     @Environment(\.money) var money
     @State var scope = Scope.today
     var body: some View {
-        Surface {
+        Surface(wide: true) {
             let devices = app.stats.devices
-            Picker(tr("Compare"),selection:$scope) {
+            ChoicePicker(title: tr("Compare"), selection: $scope) {
                 ForEach(Scope.fixed,id:\.self) { Text(tr($0.rawValue)).tag($0) }
-            }.pickerStyle(.segmented)
-            if devices.isEmpty { Text(tr("No data")) }
+            }
+            if !app.stats.validStats {
+                if app.banner.isEmpty { ProgressView(tr("Loading")).frame(maxWidth: .infinity) }
+            } else if devices.isEmpty {
+                EmptyState(symbol: "desktopcomputer", message: "No devices")
+            }
             else {
                 Card(tr("Compare")) {
                     Chart(devices,id:\.deviceID) { d in
                         BarMark(x:.value("Tokens",d["periods"][scope.rawValue]["totalTokens"].double ?? 0),y:.value(tr("devices"),d.name))
                     }.frame(height:CGFloat(max(3,devices.count))*36)
                 }
-                ForEach(devices,id:\.deviceID) { d in
-                    NavigationLink { DeviceDetail(id:d.deviceID) } label: {
-                        Card {
-                            HStack {
-                                Text(d.name).font(.headline)
-                                Spacer()
-                                Text(tr(d.connectionLabel))
-                                    .foregroundStyle(d.connectionLabel == "Online" ? Color.green : .secondary)
+                ReadingGrid {
+                    ForEach(devices,id:\.deviceID) { d in
+                        NavigationLink(value: Route.device(d.deviceID)) {
+                            Card {
+                                VStack(alignment: .leading) {
+                                    Label(d.name, systemImage: "desktopcomputer").font(.headline)
+                                    Text(tr(d.connectionLabel))
+                                        .foregroundStyle(d.connectionLabel == "Online" ? Color.green : .secondary)
+                                }
+                                Text(d.first("osName","platform")+" "+d["osVersion"].text).foregroundStyle(.secondary)
+                                let p = d["periods"][scope.rawValue]
+                                LabeledContent(p["totalTokens"].formatted+" tokens",value:money(p["costUsd"]))
                             }
-                            Text(d.first("osName","platform")+" "+d["osVersion"].text).foregroundStyle(.secondary)
-                            let p = d["periods"][scope.rawValue]
-                            LabeledContent(p["totalTokens"].formatted+" tokens",value:money(p["costUsd"]))
-                        }
-                    }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).accessibilityIdentifier("device." + d.deviceID)
+                    }
                 }
             }
         }.navigationTitle(tr("devices"))
@@ -109,7 +112,10 @@ struct DeviceDetail: View {
                     }
                 }
                 Card {
-                    TextField(tr("Device ID"),text:$name).textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder)
+                    TextField(tr("Device ID"), text: $name)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .deviceFieldStyle()
+                        .accessibilityIdentifier("device.name")
                     Button(tr("Rename")) { change(false) }.disabled(busy || name == id || name.trimmingCharacters(in:.whitespaces).isEmpty)
                     Button(tr("Delete"),role:.destructive) { deleting = true }
                         .confirmationDialog(tr("Delete")+" "+summary.name+"?",isPresented:$deleting,titleVisibility:.visible) {
@@ -154,17 +160,22 @@ struct Limits: View {
     var body: some View {
         let groups = Dictionary(grouping:app.stats.quotas) { $0["provider"].text }
         Surface {
-            NavigationLink(tr("accounts")) { Management(kind:.accounts) }
-            if groups.isEmpty { Text(tr("No data")) }
+            NavigationLink(tr("accounts"), value: Route.accounts)
+            if !app.stats.validStats {
+                if app.banner.isEmpty { ProgressView(tr("Loading")).frame(maxWidth: .infinity) }
+            } else if groups.isEmpty {
+                EmptyState(symbol: "gauge.with.dots.needle.67percent", message: "No quotas")
+            }
             ForEach(groups.keys.sorted(),id:\.self) { name in
                 Card(Tool.name(name)) {
-                    ForEach(Array((groups[name] ?? []).enumerated()),id:\.offset) { _,p in
+                    ForEach(Array((groups[name] ?? []).enumerated()),id:\.offset) { index,p in
+                        if index > 0 { Divider() }
                         QuotaRow(provider:p)
                     }
                 }
             }
             ForEach(app.stats.devices,id:\.deviceID) { d in
-                NavigationLink(d.name) { DeviceDetail(id:d.deviceID) }
+                NavigationLink(d.name, value: Route.device(d.deviceID))
             }
         }.navigationTitle(tr("Quota"))
     }
@@ -176,17 +187,17 @@ struct QuotaRow: View {
     var body: some View {
         let windows = provider["windows"].rows.sorted { ($0.percent ?? -1) > ($1.percent ?? -1) }
         VStack(alignment:.leading,spacing:8) {
-            HStack {
-                if compact { Tool(provider["provider"].text) }
+            AdaptiveRow {
+                if compact { Tool(provider["provider"].text).font(.headline) }
                 Text(provider.account)
-                Spacer()
                 Text(provider["status"].text).foregroundStyle(provider.severity >= 90 ? Color.orange : .secondary)
             }
-            Text(provider.first("planLabel","plan","planType")).font(.caption)
+            let plan = provider.first("planLabel","plan","planType")
+            if !plan.isEmpty { Text(plan).font(.caption).foregroundStyle(.secondary) }
             ForEach(Array(windows.prefix(compact ? 1 : windows.count).enumerated()),id:\.offset) { _,w in
                 LabeledContent(w.first("label","kind"),value:w.percent.map { ($0/100).formatted(.percent.precision(.fractionLength(1))) } ?? "—")
                 if let p = w.percent,w["showMeter"] != .flag(false) {
-                    ProgressView(value:min(100,max(0,p)),total:100).tint(p >= 90 ? Color.orange : .accentColor)
+                    ProgressView(value:min(100,max(0,p)),total:100).tint(p >= 90 ? Color.orange : .accentColor).accessibilityHidden(true)
                 }
                 if !compact {
                     if w["limit"] != .null { Text((w["used"].decimal?.formatted() ?? "—")+" / "+(w["limit"].decimal?.formatted() ?? "—")) }

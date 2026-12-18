@@ -22,6 +22,10 @@ function catalog(dir, contents = {}) {
   writeFileSync(dir + '/Contents.json', JSON.stringify({ info, ...contents }));
 }
 catalog(root);
+// Launch straight into the grouped workspace without an intermediate splash.
+catalog(root + '/LaunchBackground.colorset', { colors: [
+  { idiom: 'universal', color: { platform: 'ios', reference: 'systemGroupedBackgroundColor' } }
+] });
 catalog(root + '/AppIcon.appiconset', { images: [
   { filename: 'icon.png', idiom: 'universal', platform: 'ios', size: '1024x1024' }
 ] });

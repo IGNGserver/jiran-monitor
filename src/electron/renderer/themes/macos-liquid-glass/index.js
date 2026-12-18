@@ -1,5 +1,5 @@
 import { isRangeScopeSelection } from '../../../../shared-ui/core/dateRanges.js';
-import { appState } from '../../../../shared-ui/core/viewContext.js';
+import { appState, tr } from '../../../../shared-ui/core/viewContext.js';
 import { installListNavigation } from '../../platform/listNavigation.js';
 import { installMacWorkspace, installMacSidebarFooter } from '../../platform/macos/workspace.js';
 import { installMacPanels } from '../../platform/macos/macosPanels.js';
@@ -10,7 +10,6 @@ import { renderDeviceTools } from './deviceTools.js';
 import { observeLiquidGlassSidebar } from './sidebar.js';
 
 const controls = {};
-const splitLayout = () => document.body.hasAttribute('data-macos27-style');
 let readingPage;
 let usageLocation;
 
@@ -23,12 +22,50 @@ function usageScope(prefs) {
   return [period, prefs.deviceFilter || '', prefs.analysisClient || '', prefs.analysisProject || '', prefs.analysisModel || ''];
 }
 
+// Prepare the detached template so there is just one Back action throughout
+// reconciliation. The selected record has its own metrics below its title.
+function prepareDetail(fragment) {
+  const back = fragment.querySelector('.usage-tabpanel .model-detail-back');
+  const header = back && fragment.querySelector('.usage-header-bar');
+  if (!header) return;
+  const label = tr('usage.backToList', { list: back.textContent.trim() });
+  back.setAttribute('aria-label', label);
+  back.title = label;
+  back.setAttribute('aria-keyshortcuts', 'Meta+[');
+  header.prepend(back);
+  const heading = fragment.querySelector('.model-detail-header h2, .session-detail-heading h2');
+  if (heading) {
+    heading.tabIndex = -1;
+    heading.id = 'usage-detail-title';
+    fragment.querySelector('.usage-tabpanel > .usage-metric-strip')?.remove();
+    // Keep model and session diagnostics after the usage breakdown in
+    // both visual and keyboard order. Move the panel, preserving its form.
+    const evidence = fragment.querySelector('.model-evidence-panel');
+    if (evidence) evidence.parentElement.append(evidence);
+  }
+}
+
 // Detail pages replace the list within a tab. Save only its reading state,
 // never the discarded DOM, open popovers or the contents of an editor.
 function readingSnapshot(root, prefs, snapshot) {
   const previous = usageLocation;
   usageLocation = undefined;
-  if (!splitLayout() || prefs.view !== 'usage') return;
+  // When the picker stays in view, expose the new detail heading without
+  // scrolling the user past it to the metrics. Compact navigation owns Back.
+  if (prefs.view === 'devices' || (prefs.view === 'usage' && prefs.usageTab === 'tools')) {
+    const kind = prefs.view === 'devices' ? 'device' : 'tool';
+    const key = kind === 'device' ? prefs.selectedDeviceId : prefs.selectedToolId;
+    usageLocation = { kind, key };
+    if (snapshot.quiet || previous?.kind !== kind || previous.key === key || !key || !snapshot.mainScrollTop) return;
+    const list = root.querySelector('.tools-layout, .devices-layout');
+    const main = list?.closest('.mac-workspace .main');
+    const header = root.querySelector('.usage-header-bar');
+    if (!main || list.firstElementChild.offsetHeight + (header?.offsetHeight || 0) + 24 > main.clientHeight) return;
+    const top = main.getBoundingClientRect().top + (header?.offsetHeight || 0) + 10;
+    const offset = main.scrollTop + list.getBoundingClientRect().top - top;
+    return { ...snapshot, mainScrollTop: Math.min(snapshot.mainScrollTop, Math.max(0, offset)) };
+  }
+  if (prefs.view !== 'usage') return;
   const kind = prefs.usageTab === 'models' ? 'model' : prefs.usageTab === 'sessions' ? 'session' : null;
   if (!kind || !root.querySelector('.usage-tabpanel')) return;
   const key = (kind === 'model' ? prefs.selectedModelId : prefs.selectedSessionId) || '';
@@ -48,7 +85,9 @@ function readingSnapshot(root, prefs, snapshot) {
       const { mainScrollTop, openDetails, scrollRegions } = snapshot;
       here.list = { mainScrollTop, openDetails, scrollRegions };
     }
-    return { ...top, active: { kind: 'id', id: back.id } };
+    // Focus the record title so keyboard ownership of Back can pass to AppKit.
+    const heading = root.querySelector('#usage-detail-title');
+    return { ...top, active: { kind: 'id', id: heading?.id || back.id } };
   }
   if (key) return;
   const attribute = 'data-select-' + kind;
@@ -58,7 +97,7 @@ function readingSnapshot(root, prefs, snapshot) {
   // A live update may have moved the row. Reveal it only after disclosure
   // and scroll restoration, and never chase a subsequent navigation.
   queueMicrotask(() => {
-    if (usageLocation === here && splitLayout() && document.activeElement === opener) {
+    if (usageLocation === here && document.activeElement === opener) {
       opener.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     }
   });
@@ -67,7 +106,7 @@ function readingSnapshot(root, prefs, snapshot) {
 
 let syncImmediate = null;
 
-// SF-Symbol-inspired monochrome wireframe glyphs for the macOS 26 secondary
+// SF-Symbol-inspired monochrome wireframe glyphs for the macOS secondary
 // settings menu (rendered at 16px in system accent to step down cleanly from
 // the 18px primary Liquid Glass sidebar icons).
 const SETTINGS_NAV_ICONS = Object.freeze({
@@ -101,52 +140,54 @@ function decorateSettingsNav(nav) {
 export const presentation = {
   compactDrawer: () => true,
   compactLayout: true,
-  restoreSettingsHeading: splitLayout,
+  restoreSettingsHeading: () => true,
   readingSnapshot,
   // Refresh restores expansion by row key and focus by control ID.
   // Device health is live and independent of the usage filters.
   disclosureKey(kind, key) {
-    if (!splitLayout() || !key) return '';
+    if (!key) return '';
     const identity = [kind, key];
     if (kind !== 'device-status') identity.push(usageScope(appState().prefs));
     return 'disclosure-' + encodeURIComponent(JSON.stringify(identity));
   },
   readingScroll(view, usageTab, quiet) {
-    if (!splitLayout()) {
-      readingPage = undefined;
-      return;
-    }
     // Usage commits its tab preference before routing. Compare the pages
     // actually rendered, and let only same-page hydration finish a retry.
     const tab = view === 'usage' ? usageTab : null;
     const reset = readingPage && (view !== readingPage.view || tab !== readingPage.tab);
     if (!readingPage || reset || !quiet) readingPage = { view, tab };
     const page = readingPage;
-    return { reset, isCurrent: () => page === readingPage && splitLayout() };
+    return { reset, isCurrent: () => page === readingPage };
   },
   views: {
+    overview(_model, renderDefault) {
+      return renderDefault({ groupActivity: true });
+    },
+    limits(_model, renderDefault) {
+      return renderDefault({ filterFirst: true });
+    },
     devices(_model, renderDefault) {
-      return splitLayout() ? renderDefault({ renderToolList: renderDeviceTools, showDeviceModels: false }) : renderDefault();
+      return renderDefault({ renderToolList: renderDeviceTools, showDeviceModels: false });
     }
   },
   controls: { periods: model => { controls.periods = model; } },
   renderReading({ root, view, quiet }) {
-    if (!splitLayout()) return false;
     root.dispatchEvent(new CustomEvent('workspace-rendered', { detail: { view, quiet } }));
     return true;
   },
   afterRender: meta => syncImmediate?.(meta),
   decorateSettingsNav,
-  commitContent, revealSection, filters: 'popover', rangeFocus: 'invoker', enterView: false, animateDisclosure: false,
+  commitContent(root, html, meta) {
+    const detail = meta.view === 'usage' && (meta.tab === 'models' || meta.tab === 'sessions');
+    commitContent(root, html, meta, detail ? prepareDetail : undefined);
+  },
+  revealSection, filters: 'popover', rangeFocus: 'invoker', enterView: false, animateDisclosure: false,
   modelControls, searchIcon: true, suggestions: true, containCompareBar: true
 };
 
-export function mount({ bridge, transport, info, own }) {
-  const syncStyle = enabled => document.body.toggleAttribute('data-macos27-style', enabled);
-  syncStyle(info?.macos27Style ?? (new URLSearchParams(location.search).get('macos27Style') === 'true'));
-  own(bridge.onSettingsPush?.(settings => {
-    if (typeof settings.macos27Style === 'boolean') syncStyle(settings.macos27Style);
-  }));
+export function mount({ bridge, transport, own }) {
+  document.documentElement.setAttribute('data-system-scrollbars', '');
+  own(() => document.documentElement.removeAttribute('data-system-scrollbars'));
   own(installListNavigation());
   // A rail click can occur between a clamped refresh and its next-frame
   // retry. Retire that scroll request even for a quick A → B → A switch.

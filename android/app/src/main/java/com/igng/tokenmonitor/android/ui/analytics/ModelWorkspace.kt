@@ -1,13 +1,10 @@
 package com.igng.tokenmonitor.android.ui.analytics
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.MaterialTheme
+import com.igng.tokenmonitor.android.ui.theme.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,43 +22,32 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.igng.tokenmonitor.android.R
-import com.igng.tokenmonitor.android.data.model.PeriodDto
 import com.igng.tokenmonitor.android.ui.HubUiState
 import com.igng.tokenmonitor.android.ui.NormalizedSessionRow
 import com.igng.tokenmonitor.android.ui.ScopePeriod
 import com.igng.tokenmonitor.android.ui.components.AppCard
+import com.igng.tokenmonitor.android.ui.components.SectionHeader
 import com.igng.tokenmonitor.android.ui.components.EmptyState
-import com.igng.tokenmonitor.android.ui.components.FluentButton
-import com.igng.tokenmonitor.android.ui.components.FluentButtonVariant
-import com.igng.tokenmonitor.android.ui.components.FluentCheckMark
-import com.igng.tokenmonitor.android.ui.components.FluentIconButton
-import com.igng.tokenmonitor.android.ui.components.FluentIcons
-import com.igng.tokenmonitor.android.ui.components.FluentListRow
-import com.igng.tokenmonitor.android.ui.components.FluentSegmentedControl
-import com.igng.tokenmonitor.android.ui.components.FluentTextField
-import com.igng.tokenmonitor.android.ui.components.FluentTopBar
+import com.igng.tokenmonitor.android.ui.components.ActionButton
+import com.igng.tokenmonitor.android.ui.components.ActionStyle
+import com.igng.tokenmonitor.android.ui.components.SelectionCheck
+import com.igng.tokenmonitor.android.ui.components.IconAction
+import com.igng.tokenmonitor.android.ui.components.Symbols
+import com.igng.tokenmonitor.android.ui.components.DataRow
+import com.igng.tokenmonitor.android.ui.components.OptionGroup
+import com.igng.tokenmonitor.android.ui.components.FormField
+import com.igng.tokenmonitor.android.ui.components.DetailBar
 import com.igng.tokenmonitor.android.ui.components.SegmentedTokenBar
-import com.igng.tokenmonitor.android.ui.components.fluentClickable
 import com.igng.tokenmonitor.android.ui.components.formatTokensShort
 import com.igng.tokenmonitor.android.ui.components.listGroupPosition
 import com.igng.tokenmonitor.android.ui.components.rememberCostFormatter
 import com.igng.tokenmonitor.android.ui.components.rememberScrolledFlag
 import com.igng.tokenmonitor.android.ui.haptics.HapticEvent
 import com.igng.tokenmonitor.android.ui.haptics.rememberAppHaptics
-import com.igng.tokenmonitor.android.ui.theme.FluentElevationDefaults
-import com.igng.tokenmonitor.android.ui.theme.FluentShapeDefaults
-import com.igng.tokenmonitor.android.ui.theme.FluentSpacingDefaults
-import com.igng.tokenmonitor.android.ui.theme.FluentTypeRamp
-import com.igng.tokenmonitor.android.ui.theme.LocalFluentColors
+import com.igng.tokenmonitor.android.ui.theme.Space
 import java.util.Locale
 
 private const val MAX_VISIBLE_MODELS = 100
@@ -87,9 +73,9 @@ fun LazyListScope.modelWorkspaceItems(
   onOpenDetail: (String) -> Unit
 ) {
   item(key = "model-controls") {
-    val colors = LocalFluentColors.current
+    val colors = MaterialTheme.colorScheme
     val haptics = rememberAppHaptics()
-    AppCard(modifier = Modifier.padding(bottom = FluentSpacingDefaults.m)) {
+    AppCard(modifier = Modifier.padding(bottom = Space.m)) {
       Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -97,11 +83,11 @@ fun LazyListScope.modelWorkspaceItems(
       ) {
         Text(
           stringResource(R.string.model_results, rows.size),
-          style = FluentTypeRamp.title3,
-          color = colors.neutralForeground1,
+          style = MaterialTheme.typography.titleMediumEmphasized,
+          color = colors.onSurface,
           modifier = Modifier.weight(1f)
         )
-        FluentButton(
+        ActionButton(
           label = when {
             compareMode -> stringResource(R.string.model_compare_exit)
             selectedModels.isNotEmpty() -> stringResource(R.string.model_compare_action_count, selectedModels.size)
@@ -112,30 +98,30 @@ fun LazyListScope.modelWorkspaceItems(
             onToggleCompareMode()
           },
           variant = if (compareMode || selectedModels.isNotEmpty()) {
-            FluentButtonVariant.Subtle
+            ActionStyle.Subtle
           } else {
-            FluentButtonVariant.Quiet
+            ActionStyle.Quiet
           }
         )
       }
       if (compareMode) {
-        Spacer(Modifier.height(FluentSpacingDefaults.xs))
+        Spacer(Modifier.height(Space.xs))
         Text(
           stringResource(R.string.model_compare_hint, selectedModels.size),
-          style = FluentTypeRamp.caption1,
-          color = colors.brandForeground1
+          style = MaterialTheme.typography.bodySmall,
+          color = colors.primary
         )
       }
-      Spacer(Modifier.height(FluentSpacingDefaults.s))
-      FluentTextField(
+      Spacer(Modifier.height(Space.s))
+      FormField(
         value = query,
         onValueChange = { onQueryChange(it.take(256)) },
         label = "",
         placeholder = stringResource(R.string.model_search),
         clearable = true
       )
-      Spacer(Modifier.height(FluentSpacingDefaults.s))
-      FluentSegmentedControl(
+      Spacer(Modifier.height(Space.s))
+      OptionGroup(
         options = listOf(
           stringResource(R.string.sort_tokens),
           stringResource(R.string.sort_cost),
@@ -155,12 +141,12 @@ fun LazyListScope.modelWorkspaceItems(
   val visible = rows.take(MAX_VISIBLE_MODELS)
   if (visible.isEmpty()) {
     item(key = "model-empty") {
-      val colors = LocalFluentColors.current
+      val colors = MaterialTheme.colorScheme
       AppCard {
         Text(
           stringResource(R.string.model_no_results),
-          style = FluentTypeRamp.body2,
-          color = colors.neutralForeground2
+          style = MaterialTheme.typography.bodyMedium,
+          color = colors.onSurfaceVariant
         )
       }
     }
@@ -178,15 +164,20 @@ fun LazyListScope.modelWorkspaceItems(
       } else {
         stringResource(R.string.model_client_count, row.clients.size)
       }
-      FluentListRow(
+      DataRow(
         primary = row.name,
+        onLongClick = if (!compareMode && canSelectMore) ({
+          haptics.perform(HapticEvent.Selection)
+          onToggleCompareMode()
+          if (!selected) onToggleComparison(row.name)
+        }) else null,
         secondary = subtitle,
         tertiary = row.outputTokens?.let {
           stringResource(R.string.model_output_value, formatTokensShort(it))
         },
         leading = if (compareMode) {
           {
-            FluentCheckMark(
+            SelectionCheck(
               checked = selected,
               enabled = canSelectMore
             )
@@ -212,12 +203,12 @@ fun LazyListScope.modelWorkspaceItems(
     }
     if (rows.size > MAX_VISIBLE_MODELS) {
       item(key = "model-capped") {
-        val colors = LocalFluentColors.current
+        val colors = MaterialTheme.colorScheme
         Text(
           stringResource(R.string.model_results_capped),
-          style = FluentTypeRamp.caption1,
-          color = colors.neutralForeground3,
-          modifier = Modifier.padding(top = FluentSpacingDefaults.s)
+          style = MaterialTheme.typography.bodySmall,
+          color = colors.onSurfaceVariant,
+          modifier = Modifier.padding(top = Space.s)
         )
       }
     }
@@ -228,6 +219,7 @@ fun LazyListScope.modelWorkspaceItems(
  * Compact docked action strip shown only while comparison mode is active (or models
  * are actively staged for comparison), keeping the model list uncluttered at rest.
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ModelCompareDockBar(
   selectedCount: Int,
@@ -236,66 +228,16 @@ fun ModelCompareDockBar(
   onStartCompare: () -> Unit,
   modifier: Modifier = Modifier
 ) {
-  val colors = LocalFluentColors.current
-  val haptics = rememberAppHaptics()
-  val shape = FluentShapeDefaults.largeCorner
-  Row(
-    modifier
-      .fillMaxWidth()
-      .padding(horizontal = FluentSpacingDefaults.l, vertical = FluentSpacingDefaults.s)
-      .shadow(FluentElevationDefaults.level8, shape, clip = false)
-      .clip(shape)
-      .background(colors.surfaceFlyout)
-      .border(0.5.dp, colors.neutralStroke2, shape)
-      .padding(horizontal = FluentSpacingDefaults.m, vertical = FluentSpacingDefaults.s),
-    horizontalArrangement = Arrangement.SpaceBetween,
-    verticalAlignment = Alignment.CenterVertically
-  ) {
-    Column(Modifier.weight(1f)) {
-      Text(
-        "已选 $selectedCount/$MAX_COMPARE_MODELS 个模型",
-        style = FluentTypeRamp.body2,
-        fontWeight = FontWeight.SemiBold,
-        color = colors.neutralForeground1,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis
-      )
-      Text(
-        if (matchedCount >= 2) "可并排查看指标与效率对比" else "至少选择 2 个模型开始对比",
-        style = FluentTypeRamp.caption2,
-        color = colors.neutralForeground3,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis
-      )
+  Box(modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
+    androidx.compose.material3.HorizontalFloatingToolbar(expanded = true) {
+      IconAction(Symbols.Dismiss, stringResource(R.string.model_compare_clear), onClear)
+      Text("$selectedCount / $MAX_COMPARE_MODELS", style = MaterialTheme.typography.labelLarge)
+      Spacer(Modifier.width(12.dp))
+      ActionButton("对比", onStartCompare, enabled = matchedCount >= 2)
     }
-    if (selectedCount > 0) {
-      FluentButton(
-        label = stringResource(R.string.model_compare_clear),
-        onClick = {
-          haptics.perform(HapticEvent.Tap)
-          onClear()
-        },
-        variant = FluentButtonVariant.Quiet
-      )
-    }
-    Spacer(Modifier.width(FluentSpacingDefaults.xs))
-    FluentButton(
-      label = stringResource(R.string.model_compare_start, matchedCount),
-      onClick = {
-        haptics.perform(HapticEvent.Confirm)
-        onStartCompare()
-      },
-      enabled = matchedCount >= 2
-    )
   }
 }
 
-/**
- * Dedicated full-screen secondary view for side-by-side model comparison.
- *
- * Uses a frozen leading metric column paired with horizontally scrollable model
- * columns, right-aligned values, and subtle highlight on each row's leading value.
- */
 @Composable
 fun ModelCompareScreen(
   state: HubUiState,
@@ -305,7 +247,7 @@ fun ModelCompareScreen(
   onOpenModel: (String) -> Unit,
   onHome: (() -> Unit)? = null
 ) {
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   val cost = rememberCostFormatter()
   val haptics = rememberAppHaptics()
   val period = ScopePeriod.resolve(state)
@@ -325,7 +267,7 @@ fun ModelCompareScreen(
   val scrolled = rememberScrolledFlag(scrollState)
 
   Column(Modifier.fillMaxSize()) {
-    FluentTopBar(
+    DetailBar(
       title = stringResource(R.string.model_compare_title),
       subtitle = scopePeriodLabel(state),
       onBack = {
@@ -336,13 +278,13 @@ fun ModelCompareScreen(
       scrolled = scrolled,
       actions = {
         if (state.comparisonModels.isNotEmpty()) {
-          FluentButton(
+          ActionButton(
             label = stringResource(R.string.model_compare_clear),
             onClick = {
               haptics.perform(HapticEvent.Tap)
               onClearAll()
             },
-            variant = FluentButtonVariant.Quiet
+            variant = ActionStyle.Quiet
           )
         }
       }
@@ -352,7 +294,7 @@ fun ModelCompareScreen(
       EmptyState(
         title = "未达到对比数量",
         text = stringResource(R.string.model_compare_empty),
-        icon = FluentIcons.ChartMultiple,
+        icon = Symbols.ChartMultiple,
         actionLabel = "返回选择模型",
         onAction = onBack
       )
@@ -364,10 +306,10 @@ fun ModelCompareScreen(
         .fillMaxSize()
         .verticalScroll(scrollState)
         .padding(
-          horizontal = FluentSpacingDefaults.l,
-          vertical = FluentSpacingDefaults.m
+          horizontal = Space.l,
+          vertical = Space.m
         ),
-      verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.m)
+      verticalArrangement = Arrangement.spacedBy(Space.m)
     ) {
       val metricSpecs = listOf(
         CompareMetricSpec(
@@ -427,160 +369,41 @@ fun ModelCompareScreen(
         )
       )
 
-      val headerHeight = 64.dp
-      val rowHeight = 48.dp
-      val labelColWidth = 108.dp
-      val valueColWidth = 136.dp
-      val hScroll = rememberScrollState()
-
-      AppCard(contentPadding = 0.dp) {
-        Row(Modifier.fillMaxWidth()) {
-          // Frozen leading metric-name column.
-          Column(
-            Modifier
-              .width(labelColWidth)
-              .background(colors.neutralLayerInner)
-          ) {
-            Box(
-              Modifier
-                .fillMaxWidth()
-                .height(headerHeight)
-                .padding(horizontal = FluentSpacingDefaults.m),
-              contentAlignment = Alignment.CenterStart
-            ) {
-              Text(
-                stringResource(R.string.model_metric),
-                style = FluentTypeRamp.caption1,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.neutralForeground2,
-                maxLines = 1
-              )
-            }
-            metricSpecs.forEach { spec ->
-              Box(
-                Modifier
-                  .fillMaxWidth()
-                  .height(0.5.dp)
-                  .background(colors.neutralStroke3)
-              )
-              Box(
-                Modifier
-                  .fillMaxWidth()
-                  .height(rowHeight)
-                  .padding(horizontal = FluentSpacingDefaults.m),
-                contentAlignment = Alignment.CenterStart
-              ) {
-                Text(
-                  spec.label,
-                  style = FluentTypeRamp.caption1,
-                  color = colors.neutralForeground2,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
-                )
-              }
+      val palette = com.igng.tokenmonitor.android.ui.theme.chartPalette
+      compared.forEachIndexed { index, model ->
+        DataRow(primary = model.name, onClick = { onOpenModel(model.name) },
+          leading = { Text((index + 1).toString(), style = MaterialTheme.typography.titleLarge) },
+          trailing = {
+            IconAction(Symbols.Dismiss, "移出 ${model.name}", { onRemoveModel(model.name) })
+          })
+      }
+      Text("点按模型名查看详情。横条表示同一指标的相对大小，— 表示暂无数据。",
+        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+      metricSpecs.forEach { spec ->
+        val max = compared.mapNotNull(spec.numeric).maxOrNull()?.takeIf { it > 0 } ?: 1.0
+        AppCard {
+          SectionHeader(spec.label)
+          val entry: @Composable (Int, ModelAnalyticsRow, Modifier) -> Unit = { i, model, item ->
+            Column(item, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+              Text("${i + 1}  ${model.name}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+              val value = spec.numeric(model)
+              Text(if (value == null) "—" else spec.format(model), style = MaterialTheme.typography.titleMediumEmphasized)
+              if (value != null) androidx.compose.material3.LinearProgressIndicator(
+                progress = { (value / max).toFloat().coerceIn(0f, 1f) },
+                color = palette[i % palette.size], modifier = Modifier.fillMaxWidth())
             }
           }
-
-          Box(
-            Modifier
-              .width(0.5.dp)
-              .height(headerHeight + rowHeight * metricSpecs.size + (0.5.dp * metricSpecs.size))
-              .background(colors.neutralStroke3)
-          )
-
-          // Horizontally scrollable model columns.
-          Column(
-            Modifier
-              .weight(1f)
-              .horizontalScroll(hScroll)
-          ) {
-            Row {
-              compared.forEach { model ->
-                val interaction = remember(model.name) { MutableInteractionSource() }
-                Row(
-                  Modifier
-                    .width(valueColWidth)
-                    .height(headerHeight)
-                    .padding(start = FluentSpacingDefaults.m, end = FluentSpacingDefaults.xs),
-                  verticalAlignment = Alignment.CenterVertically
-                ) {
-                  Text(
-                    model.name,
-                    style = FluentTypeRamp.caption1,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.brandForeground1,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                      .weight(1f)
-                      .clip(FluentShapeDefaults.controlCorner)
-                      .fluentClickable(
-                        interaction = interaction,
-                        onClick = {
-                          haptics.perform(HapticEvent.Tap)
-                          onOpenModel(model.name)
-                        },
-                        role = Role.Button
-                      )
-                      .padding(vertical = FluentSpacingDefaults.xs)
-                  )
-                  FluentIconButton(
-                    icon = FluentIcons.Dismiss,
-                    contentDescription = "移出 ${model.name}",
-                    onClick = {
-                      haptics.perform(HapticEvent.Tap)
-                      onRemoveModel(model.name)
-                    },
-                    tint = colors.neutralForeground3,
-                    targetSize = 36.dp,
-                    iconSize = 14.dp
-                  )
-                }
+          androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth >= 148.dp * compared.size * androidx.compose.ui.platform.LocalDensity.current.fontScale) {
+              Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                compared.forEachIndexed { i, model -> entry(i, model, Modifier.weight(1f)) }
               }
-            }
-            metricSpecs.forEach { spec ->
-              val numbers = compared.map { spec.numeric(it) }
-              val maxVal = numbers.filterNotNull().maxOrNull()
-              val hasDistinctLeader = maxVal != null && maxVal > 0.0 &&
-                numbers.count { it != null && it == maxVal } < compared.size
-              Box(
-                Modifier
-                  .width(valueColWidth * compared.size)
-                  .height(0.5.dp)
-                  .background(colors.neutralStroke3)
-              )
-              Row {
-                compared.forEachIndexed { idx, model ->
-                  val isLeader = hasDistinctLeader && numbers[idx] != null && numbers[idx] == maxVal
-                  Box(
-                    Modifier
-                      .width(valueColWidth)
-                      .height(rowHeight)
-                      .padding(horizontal = FluentSpacingDefaults.m),
-                    contentAlignment = Alignment.CenterEnd
-                  ) {
-                    Text(
-                      spec.format(model),
-                      style = FluentTypeRamp.body2,
-                      fontWeight = if (isLeader) FontWeight.SemiBold else FontWeight.Normal,
-                      color = if (isLeader) colors.brandForeground1 else colors.neutralForeground1,
-                      textAlign = TextAlign.End,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis
-                    )
-                  }
-                }
-              }
+            } else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+              compared.forEachIndexed { i, model -> entry(i, model, Modifier.fillMaxWidth()) }
             }
           }
         }
       }
-
-      Text(
-        "提示：品牌色高亮表示该行最高值；点击模型名可查看完整详情。「—」表示当前数据源未提供该项成分拆解。",
-        style = FluentTypeRamp.caption1,
-        color = colors.neutralForeground3
-      )
     }
   }
 }
@@ -593,7 +416,7 @@ private data class CompareMetricSpec(
 
 @Composable
 fun ModelTokenMix(row: ModelAnalyticsRow) {
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   val parts = listOfNotNull(
     row.inputTokens?.let { "输入" to it },
     row.outputTokens?.let { "输出" to it },
@@ -602,11 +425,11 @@ fun ModelTokenMix(row: ModelAnalyticsRow) {
   )
   if (parts.isNotEmpty()) SegmentedTokenBar(parts)
   if (parts.size < 4) {
-    if (parts.isNotEmpty()) Spacer(Modifier.height(FluentSpacingDefaults.s))
+    if (parts.isNotEmpty()) Spacer(Modifier.height(Space.s))
     Text(
       stringResource(R.string.model_components_unknown),
-      style = FluentTypeRamp.caption1,
-      color = colors.neutralForeground3
+      style = MaterialTheme.typography.bodySmall,
+      color = colors.onSurfaceVariant
     )
   }
 }

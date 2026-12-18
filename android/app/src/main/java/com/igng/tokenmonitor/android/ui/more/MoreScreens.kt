@@ -1,4 +1,6 @@
 package com.igng.tokenmonitor.android.ui.more
+import androidx.compose.material3.MaterialTheme
+import com.igng.tokenmonitor.android.ui.theme.*
 import com.igng.tokenmonitor.android.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -7,47 +9,37 @@ import com.igng.tokenmonitor.android.ui.querySessionRows
 import com.igng.tokenmonitor.android.ui.ScopePeriod
 import com.igng.tokenmonitor.android.ui.ProjectSort
 import com.igng.tokenmonitor.android.ui.queryProjects
-import com.igng.tokenmonitor.android.ui.components.FluentIcons
-import com.igng.tokenmonitor.android.ui.components.FluentSection
-import androidx.compose.ui.semantics.semantics
+import com.igng.tokenmonitor.android.ui.components.Symbols
+import com.igng.tokenmonitor.android.ui.components.SettingsGroup
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.semantics.Role
-import com.igng.tokenmonitor.android.ui.components.FluentButton
-import com.igng.tokenmonitor.android.ui.components.FluentButtonVariant
-import com.igng.tokenmonitor.android.ui.components.FluentCardList
-import com.igng.tokenmonitor.android.ui.components.FluentDialog
-import com.igng.tokenmonitor.android.ui.components.FluentIconButton
-import com.igng.tokenmonitor.android.ui.components.FluentTextField
-import com.igng.tokenmonitor.android.ui.components.FluentToggle
-import com.igng.tokenmonitor.android.ui.components.fluentFocusRing
-import com.igng.tokenmonitor.android.ui.components.FluentListRow
-import com.igng.tokenmonitor.android.ui.components.FluentPageHeader
-import com.igng.tokenmonitor.android.ui.components.FluentTabStrip
-import com.igng.tokenmonitor.android.ui.components.FluentTopBar
-import com.igng.tokenmonitor.android.ui.components.FluentSegmentedControl
+import com.igng.tokenmonitor.android.ui.components.ActionButton
+import com.igng.tokenmonitor.android.ui.components.ActionStyle
+import com.igng.tokenmonitor.android.ui.components.RowGroup
+import com.igng.tokenmonitor.android.ui.components.FormDialog
+import com.igng.tokenmonitor.android.ui.components.IconAction
+import com.igng.tokenmonitor.android.ui.components.FormField
+import com.igng.tokenmonitor.android.ui.components.SwitchRow
+import com.igng.tokenmonitor.android.ui.components.focusOutline
+import com.igng.tokenmonitor.android.ui.components.DataRow
+import com.igng.tokenmonitor.android.ui.components.PageHeading
+import com.igng.tokenmonitor.android.ui.components.SectionTabs
+import com.igng.tokenmonitor.android.ui.components.DetailBar
+import com.igng.tokenmonitor.android.ui.components.OptionGroup
 import com.igng.tokenmonitor.android.ui.components.ListGroupPosition
 import com.igng.tokenmonitor.android.ui.components.StatusDot
 import com.igng.tokenmonitor.android.ui.components.deviceCountsAsOnline
 import com.igng.tokenmonitor.android.ui.components.fleetOnlineCount
 import com.igng.tokenmonitor.android.ui.components.listGroupPosition
-import com.igng.tokenmonitor.android.ui.components.listGroupShape
 import com.igng.tokenmonitor.android.ui.components.rememberScrolledFlag
-import com.igng.tokenmonitor.android.ui.theme.FluentElevationDefaults
-import com.igng.tokenmonitor.android.ui.theme.FluentMotion
-import com.igng.tokenmonitor.android.ui.theme.FluentShapeDefaults
-import com.igng.tokenmonitor.android.ui.theme.FluentSpacingDefaults
-import com.igng.tokenmonitor.android.ui.theme.FluentTypeRamp
-import com.igng.tokenmonitor.android.ui.theme.LocalFluentColors
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
+import com.igng.tokenmonitor.android.ui.theme.GroupShapes
+import com.igng.tokenmonitor.android.ui.theme.Space
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.text.font.FontWeight
 import com.igng.tokenmonitor.android.ui.components.LimitsSection
 import com.igng.tokenmonitor.android.ui.components.formatRelativeTime
@@ -59,7 +51,6 @@ import com.igng.tokenmonitor.android.ui.components.keyedDevices
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
@@ -95,32 +86,27 @@ import androidx.compose.material3.Icon
 import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.igng.tokenmonitor.android.data.local.ReduceMotionMode
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import com.igng.tokenmonitor.android.ui.components.FluentProgressBar
-import com.igng.tokenmonitor.android.ui.components.FluentProgressRing
+import com.igng.tokenmonitor.android.ui.components.Meter
+import com.igng.tokenmonitor.android.ui.components.Busy
 import androidx.compose.ui.Modifier
 import androidx.annotation.DrawableRes
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
-import com.igng.tokenmonitor.android.BuildConfig
 import com.igng.tokenmonitor.android.data.model.AppUpdateDto
 import com.igng.tokenmonitor.android.data.model.BatchPricingResultDto
 import com.igng.tokenmonitor.android.data.model.PeriodDto
-import com.igng.tokenmonitor.android.data.model.ProjectDto
 import com.igng.tokenmonitor.android.data.model.PricingDto
 import com.igng.tokenmonitor.android.data.model.PricingRequestDto
-import com.igng.tokenmonitor.android.data.model.SessionDto
-import com.igng.tokenmonitor.android.data.model.SessionRowDto
 import com.igng.tokenmonitor.android.data.model.StatsDto
 import com.igng.tokenmonitor.android.ui.ConnectionUiState
 import com.igng.tokenmonitor.android.ui.ConnectionViewModel
@@ -130,8 +116,6 @@ import com.igng.tokenmonitor.android.ui.UpdateUiState
 import com.igng.tokenmonitor.android.ui.UpdateViewModel
 import com.igng.tokenmonitor.android.ui.update.openInstallPermissionSettings
 import com.igng.tokenmonitor.android.ui.components.AppCard
-import com.igng.tokenmonitor.android.ui.components.ShareEntry
-import com.igng.tokenmonitor.android.ui.components.ShareBarList
 import com.igng.tokenmonitor.android.ui.components.SectionHeader
 import com.igng.tokenmonitor.android.ui.components.ClientMonogram
 import com.igng.tokenmonitor.android.ui.components.ClientBranding
@@ -141,7 +125,6 @@ import com.igng.tokenmonitor.android.ui.components.SegmentedTokenBar
 import com.igng.tokenmonitor.android.ui.components.formatIsoCompact
 import com.igng.tokenmonitor.android.ui.components.formatTokens
 import com.igng.tokenmonitor.android.ui.components.formatTokensShort
-import com.igng.tokenmonitor.android.ui.components.formatUsd
 import java.util.Locale
 
 @Composable
@@ -157,66 +140,19 @@ fun MoreHubScreen(
     Modifier
       .fillMaxSize()
       .verticalScroll(scrollState)
-      .padding(bottom = FluentSpacingDefaults.xxxl)
+      .padding(bottom = Space.xxxl)
   ) {
-    FluentPageHeader(
-      title = "更多",
-      subtitle = "会话、项目、配额账号、订阅、定价、小组件与连接设置"
-    )
-
-    Spacer(Modifier.height(FluentSpacingDefaults.s))
-
-    // Group 1: 监控与分析 (Monitoring & Analytics)
-    FluentSection(
-      title = "监控与分析",
-      subtitle = "会话详情、工作区项目与配额健康"
-    ) {
-      FluentCardList(modifier = Modifier.padding(horizontal = FluentSpacingDefaults.l)) {
-        MoreNavRow(
-          title = "服务状态",
-          subtitle = "各账号额度与健康状态",
-          icon = FluentIcons.Heart,
-          dividerAbove = false,
-          onClick = {
-            haptics.perform(HapticEvent.Tap)
-            navController.navigate("status")
-          }
-        )
-        MoreNavRow(
-          title = "对话",
-          subtitle = "查看会话快照与 token 拆解",
-          icon = FluentIcons.Chat,
-          dividerAbove = true,
-          onClick = {
-            haptics.perform(HapticEvent.Tap)
-            navController.navigate("sessions")
-          }
-        )
-        MoreNavRow(
-          title = "项目",
-          subtitle = "按工作区汇总 token / 费用",
-          icon = FluentIcons.Folder,
-          dividerAbove = true,
-          onClick = {
-            haptics.perform(HapticEvent.Tap)
-            navController.navigate("projects")
-          }
-        )
-      }
-    }
-
-    Spacer(Modifier.height(FluentSpacingDefaults.l))
-
+    PageHeading(title = "管理")
     // Group 2: 资产与订购 (Assets & Subscriptions)
-    FluentSection(
+    SettingsGroup(
       title = "资产与订购",
       subtitle = "托管凭据与手工订阅账本"
     ) {
-      FluentCardList(modifier = Modifier.padding(horizontal = FluentSpacingDefaults.l)) {
+      RowGroup(modifier = Modifier.padding(horizontal = Space.l)) {
         MoreNavRow(
           title = "配额账号",
           subtitle = "Hub 托管的凭据、启用状态与立即刷新",
-          icon = FluentIcons.Wallet,
+          icon = Symbols.Wallet,
           dividerAbove = false,
           onClick = {
             haptics.perform(HapticEvent.Tap)
@@ -227,7 +163,7 @@ fun MoreHubScreen(
           MoreNavRow(
               title = "订阅",
             subtitle = "手工记账的计划价与月度折算",
-            icon = FluentIcons.Timeline,
+            icon = Symbols.Timeline,
             dividerAbove = true,
             onClick = {
               haptics.perform(HapticEvent.Tap)
@@ -239,14 +175,14 @@ fun MoreHubScreen(
       }
     }
 
-    Spacer(Modifier.height(FluentSpacingDefaults.l))
+    Spacer(Modifier.height(Space.l))
 
     // Group 3: 系统与配置 (System & Configuration)
-    FluentSection(
+    SettingsGroup(
       title = "系统与配置",
       subtitle = "定价同步、小组件与应用设置"
     ) {
-      FluentCardList(modifier = Modifier.padding(horizontal = FluentSpacingDefaults.l)) {
+      RowGroup(modifier = Modifier.padding(horizontal = Space.l)) {
         // `dividerAbove` is decided from what is actually above the row, not from a
         // counter mutated during composition: that counter re-initialised on every
         // recomposition, so the hairlines depended on evaluation order rather than on
@@ -257,7 +193,7 @@ fun MoreHubScreen(
           MoreNavRow(
             title = "定价",
             subtitle = "管理模型单价与上游同步",
-            icon = FluentIcons.ArrowExport,
+            icon = Symbols.ArrowExport,
             dividerAbove = false,
             onClick = {
               haptics.perform(HapticEvent.Tap)
@@ -268,7 +204,7 @@ fun MoreHubScreen(
         MoreNavRow(
           title = "小组件",
           subtitle = "桌面卡片、刷新间隔与费用隐私",
-          icon = FluentIcons.BoardSplit,
+          icon = Symbols.BoardSplit,
           dividerAbove = showPricing,
           onClick = {
             haptics.perform(HapticEvent.Tap)
@@ -278,7 +214,7 @@ fun MoreHubScreen(
         MoreNavRow(
           title = "设置",
           subtitle = "外观、触感、币种与 Hub 连接",
-          icon = FluentIcons.Settings,
+          icon = Symbols.Settings,
           dividerAbove = true,
           onClick = {
             haptics.perform(HapticEvent.Tap)
@@ -298,8 +234,8 @@ private fun MoreNavRow(
   dividerAbove: Boolean = false,
   onClick: () -> Unit
 ) {
-  val colors = LocalFluentColors.current
-  FluentListRow(
+  val colors = MaterialTheme.colorScheme
+  DataRow(
     primary = title,
     secondary = subtitle,
     dividerAbove = dividerAbove,
@@ -307,15 +243,15 @@ private fun MoreNavRow(
       Box(
         Modifier
           .size(32.dp)
-          .clip(FluentShapeDefaults.controlCorner)
-          .background(colors.neutralLayerInner),
+          .clip(GroupShapes.controlCorner)
+          .background(colors.surfaceContainerHighest),
         contentAlignment = Alignment.Center
       ) {
         Icon(
           painter = painterResource(icon),
           contentDescription = null,
           modifier = Modifier.size(18.dp),
-          tint = colors.brandForeground1
+          tint = colors.primary
         )
       }
     },
@@ -349,7 +285,7 @@ fun SessionsScreen(
   onRetrySessions: () -> Unit,
   onHome: (() -> Unit)? = null
 ) {
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   val haptics = rememberAppHaptics()
   val listState = rememberLazyListState()
   val scrolled = rememberScrolledFlag(listState)
@@ -367,7 +303,7 @@ fun SessionsScreen(
   )
 
   Column(Modifier.fillMaxSize()) {
-    FluentTopBar(
+    DetailBar(
       title = stringResource(R.string.sessions_title),
       subtitle = subtitle,
       onBack = {
@@ -381,24 +317,24 @@ fun SessionsScreen(
       state = listState,
       modifier = Modifier.fillMaxSize(),
       contentPadding = PaddingValues(
-        start = FluentSpacingDefaults.l,
-        end = FluentSpacingDefaults.l,
-        top = FluentSpacingDefaults.m,
-        bottom = FluentSpacingDefaults.xxxl
+        start = Space.l,
+        end = Space.l,
+        top = Space.m,
+        bottom = Space.xxxl
       ),
       verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
       item(key = "sessions-controls") {
-        AppCard(modifier = Modifier.padding(bottom = FluentSpacingDefaults.m)) {
-          FluentTextField(
+        AppCard(modifier = Modifier.padding(bottom = Space.m)) {
+          FormField(
             value = query,
             onValueChange = { query = it },
             label = "",
             placeholder = stringResource(R.string.search_loaded_sessions),
             clearable = true
           )
-          Spacer(Modifier.height(FluentSpacingDefaults.s))
-          FluentSegmentedControl(
+          Spacer(Modifier.height(Space.s))
+          OptionGroup(
             options = listOf(
               stringResource(R.string.sort_recent),
               stringResource(R.string.sort_tokens),
@@ -417,30 +353,30 @@ fun SessionsScreen(
         item(key = "sessions-device-note") {
           Text(
             stringResource(R.string.device_scope_active),
-            style = FluentTypeRamp.caption1,
-            color = colors.neutralForeground2,
-            modifier = Modifier.padding(bottom = FluentSpacingDefaults.s)
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = Space.s)
           )
         }
       }
       if (state.sessionsError != null) {
         item(key = "sessions-error") {
-          AppCard(modifier = Modifier.padding(bottom = FluentSpacingDefaults.m)) {
-            Text(state.sessionsError, style = FluentTypeRamp.body2, color = colors.errorForeground)
-            Spacer(Modifier.height(FluentSpacingDefaults.s))
-            FluentButton(stringResource(R.string.retry), onRetrySessions, variant = FluentButtonVariant.Outline)
+          AppCard(modifier = Modifier.padding(bottom = Space.m)) {
+            Text(state.sessionsError, style = MaterialTheme.typography.bodyMedium, color = colors.error)
+            Spacer(Modifier.height(Space.s))
+            ActionButton(stringResource(R.string.retry), onRetrySessions, variant = ActionStyle.Outline)
           }
         }
       }
       if (state.sessionsLoading && rows.isEmpty()) {
         item(key = "sessions-loading") {
           Row(
-            Modifier.padding(vertical = FluentSpacingDefaults.l),
+            Modifier.padding(vertical = Space.l),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)
+            horizontalArrangement = Arrangement.spacedBy(Space.s)
           ) {
-            FluentProgressRing(size = 18.dp, strokeWidth = 2.dp)
-            Text(stringResource(R.string.loading), style = FluentTypeRamp.body2, color = colors.neutralForeground2)
+            Busy(size = 18.dp, strokeWidth = 2.dp)
+            Text(stringResource(R.string.loading), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
           }
         }
       } else if (rows.isEmpty()) {
@@ -448,13 +384,13 @@ fun SessionsScreen(
           EmptyState(
             title = if (query.isBlank()) "暂无对话记录" else "无匹配结果",
             text = stringResource(if (query.isBlank()) R.string.no_loaded_sessions else R.string.no_search_results),
-            icon = FluentIcons.Chat
+            icon = Symbols.Chat
           )
         }
       } else {
         itemsIndexed(rows, key = { _, it -> it.key }) { index, row ->
           val session = row.session
-          FluentListRow(
+          DataRow(
             primary = session.projectLabel?.takeIf { it.isNotBlank() }
               ?: session.sessionId?.takeIf { it.isNotBlank() }
               ?: stringResource(R.string.unnamed_session),
@@ -486,9 +422,9 @@ fun SessionsScreen(
         item(key = "sessions-cap-note") {
           Text(
             stringResource(R.string.loaded_rows_may_be_capped),
-            style = FluentTypeRamp.caption1,
-            color = colors.neutralForeground3,
-            modifier = Modifier.padding(top = FluentSpacingDefaults.m)
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+            modifier = Modifier.padding(top = Space.m)
           )
         }
       }
@@ -504,14 +440,14 @@ fun SessionDetailScreen(
   onOpenModel: ((String) -> Unit)? = null,
   onHome: (() -> Unit)? = null
 ) {
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   val normalized = state.normalizedSessionRows().firstOrNull { it.key == key }
   val haptics = rememberAppHaptics()
   val scrollState = rememberScrollState()
   val scrolled = rememberScrolledFlag(scrollState)
   val session = normalized?.session
   Column(Modifier.fillMaxSize()) {
-    FluentTopBar(
+    DetailBar(
       title = "对话详情",
       onBack = { haptics.perform(HapticEvent.Tap); onBack() },
       onHome = onHome,
@@ -526,38 +462,38 @@ fun SessionDetailScreen(
         .fillMaxSize()
         .verticalScroll(scrollState)
         .padding(
-          start = FluentSpacingDefaults.l,
-          end = FluentSpacingDefaults.l,
-          top = FluentSpacingDefaults.m,
-          bottom = FluentSpacingDefaults.xxxl
+          start = Space.l,
+          end = Space.l,
+          top = Space.m,
+          bottom = Space.xxxl
         ),
-      verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.m)
+      verticalArrangement = Arrangement.spacedBy(Space.m)
     ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         val clientId = session.client.orEmpty()
         if (clientId.isNotBlank()) {
           ClientMonogram(clientId, size = 36.dp)
-          Spacer(Modifier.width(FluentSpacingDefaults.m))
+          Spacer(Modifier.width(Space.m))
         }
         Column(Modifier.weight(1f)) {
           Text(
             if (clientId.isBlank()) "未知客户端" else ClientBranding.label(clientId),
-            style = FluentTypeRamp.caption1,
-            color = colors.brandForeground1
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.primary
           )
           Text(
             session.projectLabel?.takeIf { it.isNotBlank() }
               ?: session.sessionId.orEmpty().ifBlank { key },
-            style = FluentTypeRamp.title2,
-            color = colors.neutralForeground1,
+            style = MaterialTheme.typography.titleLargeEmphasized,
+            color = colors.onSurface,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
           )
           if (!session.projectLabel.isNullOrBlank() && !session.sessionId.isNullOrBlank()) {
             Text(
               session.sessionId,
-              style = FluentTypeRamp.caption2,
-              color = colors.neutralForeground3,
+              style = MaterialTheme.typography.labelSmall,
+              color = colors.onSurfaceVariant,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis
             )
@@ -569,8 +505,8 @@ fun SessionDetailScreen(
         period = PeriodDto(totalTokens = session.totalTokens, costUsd = session.costUsd)
       )
       AppCard {
-        Text("Token 类型", style = FluentTypeRamp.title3, color = colors.neutralForeground1)
-        Spacer(Modifier.height(FluentSpacingDefaults.m))
+        Text("Token 类型", style = MaterialTheme.typography.titleMediumEmphasized, color = colors.onSurface)
+        Spacer(Modifier.height(Space.m))
         val tokenParts = listOfNotNull(
           session.inputTokens?.let { "输入" to it },
           session.outputTokens?.let { "输出" to it },
@@ -579,22 +515,22 @@ fun SessionDetailScreen(
         )
         if (tokenParts.isNotEmpty()) SegmentedTokenBar(tokenParts)
         if (tokenParts.size < 4) {
-          if (tokenParts.isNotEmpty()) Spacer(Modifier.height(FluentSpacingDefaults.xs))
+          if (tokenParts.isNotEmpty()) Spacer(Modifier.height(Space.xs))
           Text(
             stringResource(R.string.token_components_partial),
-            style = FluentTypeRamp.caption1,
-            color = colors.neutralForeground3
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant
           )
         }
         session.reasoningTokens?.let {
-          Spacer(Modifier.height(FluentSpacingDefaults.xs))
+          Spacer(Modifier.height(Space.xs))
           Text(
             stringResource(R.string.reasoning_tokens_overlap, it),
-            style = FluentTypeRamp.caption1,
-            color = colors.neutralForeground2
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant
           )
         }
-        Spacer(Modifier.height(FluentSpacingDefaults.m))
+        Spacer(Modifier.height(Space.m))
         Text(
           buildString {
             append("消息 ${session.messageCount}")
@@ -605,25 +541,25 @@ fun SessionDetailScreen(
               append(" · 最后活动 ${formatRelativeTime(it)}")
             }
           },
-          style = FluentTypeRamp.caption1,
-          color = colors.neutralForeground2
+          style = MaterialTheme.typography.bodySmall,
+          color = colors.onSurfaceVariant
         )
       }
       if (session.models.isNotEmpty()) {
         val sortedModels = session.models.entries.sortedByDescending { it.value }
-        FluentCardList {
+        RowGroup {
           Column(
             Modifier.padding(
-              start = FluentSpacingDefaults.l,
-              end = FluentSpacingDefaults.l,
-              top = FluentSpacingDefaults.m,
-              bottom = FluentSpacingDefaults.s
+              start = Space.l,
+              end = Space.l,
+              top = Space.m,
+              bottom = Space.s
             )
           ) {
             SectionHeader(title = "使用模型", subtitle = if (onOpenModel != null) "点击查看模型详情" else null)
           }
           sortedModels.forEach { (model, tokens) ->
-            FluentListRow(
+            DataRow(
               primary = model,
               trailingPrimary = formatTokensShort(tokens),
               trailingSecondary = formatTokens(tokens),
@@ -641,8 +577,8 @@ fun SessionDetailScreen(
       }
       Text(
         "此页展示当前周期已加载的会话快照；列表搜索与排序仅作用于这些行，不代表完整事件流水或逐时历史趋势。",
-        style = FluentTypeRamp.caption1,
-        color = colors.neutralForeground3
+        style = MaterialTheme.typography.bodySmall,
+        color = colors.onSurfaceVariant
       )
     }
   }
@@ -656,7 +592,7 @@ fun ProjectsScreen(
   onEnsureRange: () -> Unit,
   onHome: (() -> Unit)? = null
 ) {
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   val haptics = rememberAppHaptics()
   val listState = rememberLazyListState()
   val scrolled = rememberScrolledFlag(listState)
@@ -679,7 +615,7 @@ fun ProjectsScreen(
   val cost = rememberCostFormatter()
 
   Column(Modifier.fillMaxSize()) {
-    FluentTopBar(
+    DetailBar(
       title = stringResource(R.string.projects_title),
       subtitle = stringResource(R.string.loaded_projects_cap, period?.projects.orEmpty().size),
       onBack = {
@@ -693,24 +629,24 @@ fun ProjectsScreen(
       state = listState,
       modifier = Modifier.fillMaxSize(),
       contentPadding = PaddingValues(
-        start = FluentSpacingDefaults.l,
-        end = FluentSpacingDefaults.l,
-        top = FluentSpacingDefaults.m,
-        bottom = FluentSpacingDefaults.xxxl
+        start = Space.l,
+        end = Space.l,
+        top = Space.m,
+        bottom = Space.xxxl
       ),
       verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
       item(key = "projects-controls") {
-        AppCard(modifier = Modifier.padding(bottom = FluentSpacingDefaults.m)) {
-          FluentTextField(
+        AppCard(modifier = Modifier.padding(bottom = Space.m)) {
+          FormField(
             value = query,
             onValueChange = { query = it },
             label = "",
             placeholder = stringResource(R.string.search_loaded_projects),
             clearable = true
           )
-          Spacer(Modifier.height(FluentSpacingDefaults.s))
-          FluentSegmentedControl(
+          Spacer(Modifier.height(Space.s))
+          OptionGroup(
             options = listOf(
               stringResource(R.string.sort_tokens),
               stringResource(R.string.sort_cost),
@@ -728,25 +664,25 @@ fun ProjectsScreen(
         item(key = "projects-empty") {
           if (period == null) {
             Row(
-              Modifier.padding(vertical = FluentSpacingDefaults.l),
+              Modifier.padding(vertical = Space.l),
               verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)
+              horizontalArrangement = Arrangement.spacedBy(Space.s)
             ) {
-              FluentProgressRing(size = 18.dp, strokeWidth = 2.dp)
-              Text(stringResource(R.string.loading), style = FluentTypeRamp.body2, color = colors.neutralForeground2)
+              Busy(size = 18.dp, strokeWidth = 2.dp)
+              Text(stringResource(R.string.loading), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             }
           } else {
             EmptyState(
               title = if (query.isBlank()) "暂无项目数据" else "无匹配项目",
               text = stringResource(if (query.isBlank()) R.string.no_loaded_projects else R.string.no_search_results),
-              icon = FluentIcons.Folder
+              icon = Symbols.Folder
             )
           }
         }
       } else {
         itemsIndexed(projects, key = { _, it -> it.id }) { index, project ->
           val client = project.clients.keys.firstOrNull()
-          FluentListRow(
+          DataRow(
             primary = project.label.ifBlank { project.id },
             secondary = stringResource(R.string.project_client_count, project.clients.size),
             leading = { ClientMonogram(client.orEmpty(), size = 30.dp) },
@@ -762,9 +698,9 @@ fun ProjectsScreen(
         item(key = "projects-cap-note") {
           Text(
             stringResource(R.string.loaded_rows_may_be_capped),
-            style = FluentTypeRamp.caption1,
-            color = colors.neutralForeground3,
-            modifier = Modifier.padding(top = FluentSpacingDefaults.m)
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+            modifier = Modifier.padding(top = Space.m)
           )
         }
       }
@@ -779,15 +715,16 @@ fun PricingScreen(state: HubUiState, viewModel: HubViewModel, onBack: () -> Unit
     if (state.authorization?.capabilities?.pricing == true) viewModel.refreshPricing()
   }
   val haptics = rememberAppHaptics()
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   val listState = rememberLazyListState()
   val scrolled = rememberScrolledFlag(listState)
-  var editing by remember { mutableStateOf<PricingDto?>(null) }
-  var showNew by remember { mutableStateOf(false) }
+  var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+  val editing = state.pricing.firstOrNull { it.model == editingId }
+  var showNew by rememberSaveable { mutableStateOf(false) }
 
   Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
-      FluentTopBar(
+      DetailBar(
         title = "定价",
         onBack = {
           haptics.perform(HapticEvent.Tap)
@@ -796,14 +733,14 @@ fun PricingScreen(state: HubUiState, viewModel: HubViewModel, onBack: () -> Unit
         onHome = onHome,
         scrolled = scrolled,
         actions = {
-          FluentIconButton(
-            icon = FluentIcons.ArrowSync,
+          IconAction(
+            icon = Symbols.ArrowSync,
             contentDescription = "刷新定价",
             onClick = {
               haptics.perform(HapticEvent.Refresh)
               viewModel.refreshPricing()
             },
-            tint = colors.neutralForeground1
+            tint = colors.onSurface
           )
         }
       )
@@ -811,44 +748,44 @@ fun PricingScreen(state: HubUiState, viewModel: HubViewModel, onBack: () -> Unit
         state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-          start = FluentSpacingDefaults.l,
-          end = FluentSpacingDefaults.l,
-          top = FluentSpacingDefaults.m,
-          bottom = FluentSpacingDefaults.xxxl
+          start = Space.l,
+          end = Space.l,
+          top = Space.m,
+          bottom = Space.xxxl
         ),
         verticalArrangement = Arrangement.spacedBy(0.dp)
       ) {
         item(key = "pricing-note") {
           Text(
             "修改价格只影响未来产生的用量记录；已写入历史事件的费用快照不会重算。",
-            style = FluentTypeRamp.caption1,
-            color = colors.neutralForeground2,
-            modifier = Modifier.padding(bottom = FluentSpacingDefaults.m)
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = Space.m)
           )
         }
         item(key = "pricing-actions") {
           FlowRow(
             modifier = Modifier
               .fillMaxWidth()
-              .padding(bottom = FluentSpacingDefaults.m),
-            horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s),
-            verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)
+              .padding(bottom = Space.m),
+            horizontalArrangement = Arrangement.spacedBy(Space.s),
+            verticalArrangement = Arrangement.spacedBy(Space.s)
           ) {
-            FluentButton(
+            ActionButton(
               label = "新增模型",
               onClick = {
                 haptics.perform(HapticEvent.Tap)
                 showNew = true
               },
-              leadingIcon = FluentIcons.Add
+              leadingIcon = Symbols.Add
             )
-            FluentButton(
+            ActionButton(
               label = "上游拉取全部",
               onClick = {
                 haptics.perform(HapticEvent.Confirm)
                 viewModel.fetchAllUpstream()
               },
-              variant = FluentButtonVariant.Outline
+              variant = ActionStyle.Outline
             )
           }
         }
@@ -867,7 +804,7 @@ fun PricingScreen(state: HubUiState, viewModel: HubViewModel, onBack: () -> Unit
               groupPosition = listGroupPosition(index, state.pricing.size),
               onEdit = {
                 haptics.perform(HapticEvent.Tap)
-                editing = pricing
+                editingId = pricing.model
               },
               onFetch = {
                 haptics.perform(HapticEvent.Refresh)
@@ -883,11 +820,11 @@ fun PricingScreen(state: HubUiState, viewModel: HubViewModel, onBack: () -> Unit
   if (showNew || editing != null) {
     PricingEditorDialog(
       existing = editing,
-      onDismiss = { showNew = false; editing = null },
+      onDismiss = { showNew = false; editingId = null },
       onSave = { model, request ->
         viewModel.savePricing(model, request)
         showNew = false
-        editing = null
+        editingId = null
       }
     )
   }
@@ -904,8 +841,8 @@ private fun PricingRow(
   onEdit: () -> Unit,
   onFetch: () -> Unit
 ) {
-  val colors = LocalFluentColors.current
-  FluentListRow(
+  val colors = MaterialTheme.colorScheme
+  DataRow(
     primary = pricing.model,
     secondary = "${pricingSourceZh(pricing.source)} · ${pricing.updatedAt?.let { formatRelativeTime(it) } ?: "未知时间"}",
     tertiary = "输入 ${pricing.inputPricePerMillion} · 输出 ${pricing.outputPricePerMillion} · " +
@@ -914,11 +851,11 @@ private fun PricingRow(
     dividerAbove = dividerAbove,
     groupPosition = groupPosition,
     trailing = {
-      FluentIconButton(
-        icon = FluentIcons.ArrowSync,
+      IconAction(
+        icon = Symbols.ArrowSync,
         contentDescription = "从上游拉取 ${pricing.model}",
         onClick = onFetch,
-        tint = colors.brandForeground1,
+        tint = colors.primary,
         targetSize = 40.dp,
         iconSize = 18.dp
       )
@@ -927,30 +864,27 @@ private fun PricingRow(
   )
 }
 
-
-
 @Composable
-private fun PricingEditorDialog(
+internal fun PricingEditorDialog(
   existing: PricingDto?,
   onDismiss: () -> Unit,
   onSave: (String, PricingRequestDto) -> Unit
 ) {
   val haptics = rememberAppHaptics()
-  var model by remember(existing) { mutableStateOf(existing?.model.orEmpty()) }
-  var input by remember(existing) { mutableStateOf(existing?.inputPricePerMillion?.toString().orEmpty()) }
-  var output by remember(existing) { mutableStateOf(existing?.outputPricePerMillion?.toString().orEmpty()) }
-  var cacheRead by remember(existing) { mutableStateOf(existing?.cacheReadPricePerMillion?.toString().orEmpty()) }
-  var cacheWrite by remember(existing) { mutableStateOf(existing?.cacheWritePricePerMillion?.toString().orEmpty()) }
-  val values = listOf(input, output, cacheRead, cacheWrite).map { it.toDoubleOrNull() }
-  val valid = model.isNotBlank() && values.all { it != null && it >= 0.0 }
-  val error = if (valid) null else "模型不能为空，四项价格必须是非负数字。"
-  FluentDialog(
+  var model by rememberSaveable(existing?.model) { mutableStateOf(existing?.model.orEmpty()) }
+  var input by rememberSaveable(existing?.model) { mutableStateOf(existing?.inputPricePerMillion?.toString().orEmpty()) }
+  var output by rememberSaveable(existing?.model) { mutableStateOf(existing?.outputPricePerMillion?.toString().orEmpty()) }
+  var cacheRead by rememberSaveable(existing?.model) { mutableStateOf(existing?.cacheReadPricePerMillion?.toString().orEmpty()) }
+  var cacheWrite by rememberSaveable(existing?.model) { mutableStateOf(existing?.cacheWritePricePerMillion?.toString().orEmpty()) }
+  val values = listOf(input, output, cacheRead, cacheWrite).map { it.nonNegativeAmount() }
+  val valid = model.isNotBlank() && values.all { it != null }
+  FormDialog(
     onDismissRequest = {
       haptics.perform(HapticEvent.Tap)
       onDismiss()
     },
     title = if (existing == null) "新增模型定价" else "编辑模型定价",
-    subtitle = "价格单位：美元 / 百万 token。",
+    subtitle = "请填写模型名和全部四项单价。每项以美元计，免费项目填 0。",
     confirmText = "保存",
     onConfirm = if (valid) {
       {
@@ -968,17 +902,14 @@ private fun PricingEditorDialog(
     // Five fields plus a keyboard is more than a short phone has: the body
     // scrolls inside a capped panel rather than pushing the buttons off-screen.
     Column(
-      Modifier
-        .heightIn(max = 420.dp)
-        .verticalScroll(rememberScrollState()),
-      verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.m)
+      Modifier.fillMaxWidth(),
+      verticalArrangement = Arrangement.spacedBy(Space.m)
     ) {
-      FluentTextField(
+      FormField(
         value = model,
         onValueChange = { model = it },
         label = "模型",
-        enabled = existing == null,
-        errorText = error
+        enabled = existing == null
       )
       PriceField("输入 / 百万", input, { input = it })
       PriceField("输出 / 百万", output, { output = it })
@@ -990,11 +921,12 @@ private fun PricingEditorDialog(
 
 @Composable
 private fun PriceField(label: String, value: String, onChange: (String) -> Unit) {
-  FluentTextField(
+  FormField(
     value = value,
     onValueChange = onChange,
     label = label,
     keyboardType = KeyboardType.Decimal,
+    errorText = if (value.isNotEmpty() && value.nonNegativeAmount() == null) "请输入非负数字。" else null,
     placeholder = "0.00"
   )
 }
@@ -1002,7 +934,7 @@ private fun PriceField(label: String, value: String, onChange: (String) -> Unit)
 @Composable
 private fun BatchResultDialog(results: List<BatchPricingResultDto>, dismiss: () -> Unit) {
   val haptics = rememberAppHaptics()
-  FluentDialog(
+  FormDialog(
     onDismissRequest = {
       haptics.perform(HapticEvent.Tap)
       dismiss()
@@ -1012,15 +944,13 @@ private fun BatchResultDialog(results: List<BatchPricingResultDto>, dismiss: () 
     dismissText = "关闭"
   ) {
     Column(
-      Modifier
-        .heightIn(max = 420.dp)
-        .verticalScroll(rememberScrollState()),
-      verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.xs)
+      Modifier.fillMaxWidth(),
+      verticalArrangement = Arrangement.spacedBy(Space.xs)
     ) {
       results.forEach { result ->
         // ok / failure is carried by a word, not only by the row's colour.
         val outcome = if (result.ok) "成功" else result.message ?: result.error ?: "失败"
-        FluentListRow(
+        DataRow(
           primary = result.model,
           secondary = outcome,
           dividerAbove = result != results.first(),
@@ -1046,59 +976,69 @@ fun SettingsScreen(
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
       Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)
+        horizontalArrangement = Arrangement.spacedBy(Space.s)
       ) {
-        FluentProgressRing(size = 20.dp, strokeWidth = 2.dp)
-        Text("正在读取连接设置…", style = FluentTypeRamp.body2, color = LocalFluentColors.current.neutralForeground2)
+        Busy(size = 20.dp, strokeWidth = 2.dp)
+        Text("正在读取连接设置…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
       }
     }
     return
   }
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   val uriHandler = LocalUriHandler.current
   val context = LocalContext.current
   val prefs by preferencesViewModel.preferences.collectAsStateWithLifecycle()
   val updateState by updateViewModel.state.collectAsStateWithLifecycle()
   val haptics = rememberAppHaptics()
-  val scrollState = rememberScrollState()
+  var settingsTab by rememberSaveable { mutableStateOf(0) }
+  val pageScrolls = listOf(rememberScrollState(), rememberScrollState(), rememberScrollState())
+  val scrollState = pageScrolls[settingsTab]
   val scrolled = rememberScrolledFlag(scrollState)
-  var confirmingClearConnection by remember { mutableStateOf(false) }
+  var confirmingClearConnection by rememberSaveable { mutableStateOf(false) }
 
   Column(Modifier.fillMaxSize()) {
-    FluentTopBar(
+    DetailBar(
       title = "设置",
       onBack = { haptics.perform(HapticEvent.Tap); onBack() },
       onHome = onHome,
       scrolled = scrolled
     )
+    SectionTabs(listOf("外观", "交互与连接", "版本与更新"), settingsTab,
+      onSelect = { settingsTab = it }, showTrack = true)
+
     Column(
       Modifier
         .fillMaxSize()
         .verticalScroll(scrollState)
-        .padding(top = FluentSpacingDefaults.m, bottom = FluentSpacingDefaults.xxxl),
-      verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.l)
+        .padding(top = Space.m, bottom = Space.xxxl),
+      verticalArrangement = Arrangement.spacedBy(Space.l)
     ) {
       // Group 1: 外观与显示
-      FluentSection(title = "外观与显示") {
+      if (settingsTab == 0) SettingsGroup(title = "外观与显示") {
         Column(
-          Modifier.padding(horizontal = FluentSpacingDefaults.l),
-          verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.m)
+          Modifier.padding(horizontal = Space.l),
+          verticalArrangement = Arrangement.spacedBy(Space.m)
         ) {
           AppCard {
             SectionHeader(
               title = "外观与主题色",
               subtitle = "「系统」在 Android 12+ 下会跟随壁纸取色。"
             )
-            Spacer(Modifier.height(FluentSpacingDefaults.m))
+            Spacer(Modifier.height(Space.m))
+            ComponentStylePicker { id ->
+              preferencesViewModel.setComponentStyle(id)
+              haptics.perform(HapticEvent.Selection)
+            }
+            Spacer(Modifier.height(Space.l))
             Text(
               "外观模式",
-              style = FluentTypeRamp.caption1,
+              style = MaterialTheme.typography.bodySmall,
               fontWeight = FontWeight.SemiBold,
-              color = colors.neutralForeground2
+              color = colors.onSurfaceVariant
             )
-            Spacer(Modifier.height(FluentSpacingDefaults.xs))
+            Spacer(Modifier.height(Space.xs))
             val themeModes = ThemeMode.entries
-            FluentSegmentedControl(
+            OptionGroup(
               options = themeModes.map { it.labelZh },
               selectedIndex = themeModes.indexOf(prefs.themeMode).coerceAtLeast(0),
               onSelect = { index ->
@@ -1106,22 +1046,22 @@ fun SettingsScreen(
                 haptics.perform(HapticEvent.Selection)
               }
             )
-            Spacer(Modifier.height(FluentSpacingDefaults.l))
+            Spacer(Modifier.height(Space.l))
             Text(
               "主题色",
-              style = FluentTypeRamp.caption1,
+              style = MaterialTheme.typography.bodySmall,
               fontWeight = FontWeight.SemiBold,
-              color = colors.neutralForeground2
+              color = colors.onSurfaceVariant
             )
-            Spacer(Modifier.height(FluentSpacingDefaults.xs))
-            Column(verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)) {
+            Spacer(Modifier.height(Space.xs))
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
               listOf(
                 listOf(ThemeSeedId.System, ThemeSeedId.Blue, ThemeSeedId.Green, ThemeSeedId.Purple),
                 listOf(ThemeSeedId.Teal, ThemeSeedId.Orange, ThemeSeedId.Rose)
               ).forEach { rowSeeds ->
                 Row(
                   Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.m)
+                  horizontalArrangement = Arrangement.spacedBy(Space.m)
                 ) {
                   rowSeeds.forEach { seed ->
                     val selected = prefs.themeSeed == seed
@@ -1132,23 +1072,23 @@ fun SettingsScreen(
                       horizontalAlignment = Alignment.CenterHorizontally,
                       modifier = Modifier
                         .weight(1f)
-                        .clip(FluentShapeDefaults.controlCorner)
+                        .clip(GroupShapes.controlCorner)
                         .background(
-                          if (pressed) colors.subtleBackgroundPressed else Color.Transparent
+                          if (pressed) colors.surfaceContainerHighest else Color.Transparent
                         )
                         .selectable(
                           selected = selected,
                           role = Role.RadioButton,
                           interactionSource = interaction,
-                          indication = null
+                          indication = androidx.compose.material3.ripple()
                         ) {
                           preferencesViewModel.setThemeSeed(seed)
                           haptics.perform(HapticEvent.Selection)
                         }
                         .then(
-                          Modifier.fluentFocusRing(interaction, FluentShapeDefaults.controlCorner)
+                          Modifier.focusOutline(interaction, GroupShapes.controlCorner)
                         )
-                        .padding(vertical = FluentSpacingDefaults.xs)
+                        .padding(vertical = Space.xs)
                     ) {
                       Box(
                         Modifier
@@ -1157,26 +1097,26 @@ fun SettingsScreen(
                           .background(swatch)
                           .border(
                             width = if (selected) 2.5.dp else 1.dp,
-                            color = if (selected) colors.brandForeground1 else colors.neutralStroke1,
+                            color = if (selected) colors.primary else colors.outline,
                             shape = CircleShape
                           ),
                         contentAlignment = Alignment.Center
                       ) {
                         if (selected) {
                           Icon(
-                            painter = painterResource(FluentIcons.Checkmark),
+                            painter = painterResource(Symbols.Checkmark),
                             contentDescription = null,
                             modifier = Modifier.size(20.dp),
                             tint = Color.White
                           )
                         }
                       }
-                      Spacer(Modifier.height(FluentSpacingDefaults.xs))
+                      Spacer(Modifier.height(Space.xs))
                       Text(
                         seed.labelZh,
-                        style = FluentTypeRamp.caption2,
+                        style = MaterialTheme.typography.labelSmall,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) colors.brandForeground1 else colors.neutralForeground2,
+                        color = if (selected) colors.primary else colors.onSurfaceVariant,
                         maxLines = 1
                       )
                     }
@@ -1194,9 +1134,9 @@ fun SettingsScreen(
               title = "显示币种与首页展示",
               subtitle = "费用按 Hub 展示汇率折算；汇率缺失时回退美元。"
             )
-            Spacer(Modifier.height(FluentSpacingDefaults.m))
+            Spacer(Modifier.height(Space.m))
             val currencies = DisplayCurrency.entries
-            FluentSegmentedControl(
+            OptionGroup(
               options = currencies.map { it.code },
               selectedIndex = currencies.indexOf(prefs.currency).coerceAtLeast(0),
               onSelect = { index ->
@@ -1204,15 +1144,15 @@ fun SettingsScreen(
                 haptics.perform(HapticEvent.Selection)
               }
             )
-            Spacer(Modifier.height(FluentSpacingDefaults.xs))
+            Spacer(Modifier.height(Space.xs))
             Text(
               if (hubRates.isEmpty()) "尚未取得汇率，费用以 US$ 显示。"
               else "汇率日期 ${hubRatesDate ?: "未知"} · 可用币种 ${hubRates.keys.joinToString()}",
-              style = FluentTypeRamp.caption2,
-              color = colors.neutralForeground3
+              style = MaterialTheme.typography.labelSmall,
+              color = colors.onSurfaceVariant
             )
-            Spacer(Modifier.height(FluentSpacingDefaults.m))
-            FluentListRow(
+            Spacer(Modifier.height(Space.m))
+            DataRow(
               primary = "首页额度账号数",
               secondary = "总览页最多展示 1–12 个账号",
               dividerAbove = true,
@@ -1220,32 +1160,32 @@ fun SettingsScreen(
               trailing = {
                 Row(
                   verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.xs)
+                  horizontalArrangement = Arrangement.spacedBy(Space.xs)
                 ) {
-                  FluentButton(
+                  ActionButton(
                     label = "−",
                     onClick = {
                       preferencesViewModel.setHomeLimitAccountCount(prefs.homeLimitAccountCount - 1)
                       haptics.perform(HapticEvent.Selection)
                     },
-                    variant = FluentButtonVariant.Outline,
+                    variant = ActionStyle.Outline,
                     enabled = prefs.homeLimitAccountCount > 1,
                     contentDescription = "减少首页额度账号数"
                   )
                   Text(
                     prefs.homeLimitAccountCount.toString(),
-                    style = FluentTypeRamp.title3,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
                     fontWeight = FontWeight.SemiBold,
-                    color = colors.neutralForeground1,
-                    modifier = Modifier.padding(horizontal = FluentSpacingDefaults.xs)
+                    color = colors.onSurface,
+                    modifier = Modifier.padding(horizontal = Space.xs)
                   )
-                  FluentButton(
+                  ActionButton(
                     label = "+",
                     onClick = {
                       preferencesViewModel.setHomeLimitAccountCount(prefs.homeLimitAccountCount + 1)
                       haptics.perform(HapticEvent.Selection)
                     },
-                    variant = FluentButtonVariant.Outline,
+                    variant = ActionStyle.Outline,
                     enabled = prefs.homeLimitAccountCount < 12,
                     contentDescription = "增加首页额度账号数"
                   )
@@ -1257,19 +1197,25 @@ fun SettingsScreen(
       }
 
       // Group 2: 交互与连接
-      FluentSection(title = "交互与连接") {
+      if (settingsTab == 1) SettingsGroup(title = "交互与连接") {
         Column(
-          Modifier.padding(horizontal = FluentSpacingDefaults.l),
-          verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.m)
+          Modifier.padding(horizontal = Space.l),
+          verticalArrangement = Arrangement.spacedBy(Space.m)
         ) {
           AppCard {
             SectionHeader(
               title = "触感反馈",
               subtitle = "标准：按钮轻触；增强：切换、成功、错误等使用不同震动模式。"
             )
-            Spacer(Modifier.height(FluentSpacingDefaults.s))
+            Spacer(Modifier.height(Space.s))
+            Text("动态效果", style = MaterialTheme.typography.titleMediumEmphasized)
+            OptionGroup(
+              listOf("系统", "减少", "完整"), prefs.reduceMotionMode.ordinal,
+              { preferencesViewModel.setReduceMotionMode(ReduceMotionMode.entries[it]) }
+            )
+            Spacer(Modifier.height(Space.m))
             val hapticsModes = HapticsMode.entries
-            FluentSegmentedControl(
+            OptionGroup(
               options = hapticsModes.map { it.labelZh },
               selectedIndex = hapticsModes.indexOf(prefs.hapticsMode).coerceAtLeast(0),
               onSelect = { index ->
@@ -1284,25 +1230,25 @@ fun SettingsScreen(
               }
             )
             if (prefs.hapticsMode == HapticsMode.Enhanced) {
-              Spacer(Modifier.height(FluentSpacingDefaults.m))
+              Spacer(Modifier.height(Space.m))
               FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s),
-                verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)
+                horizontalArrangement = Arrangement.spacedBy(Space.s),
+                verticalArrangement = Arrangement.spacedBy(Space.s)
               ) {
-                FluentButton(
+                ActionButton(
                   label = "试听成功",
                   onClick = { haptics.perform(HapticEvent.Success) },
-                  variant = FluentButtonVariant.Outline
+                  variant = ActionStyle.Outline
                 )
-                FluentButton(
+                ActionButton(
                   label = "试听错误",
                   onClick = { haptics.perform(HapticEvent.Error) },
-                  variant = FluentButtonVariant.Outline
+                  variant = ActionStyle.Outline
                 )
-                FluentButton(
+                ActionButton(
                   label = "试听刷新",
                   onClick = { haptics.perform(HapticEvent.Refresh) },
-                  variant = FluentButtonVariant.Outline
+                  variant = ActionStyle.Outline
                 )
               }
             }
@@ -1313,8 +1259,8 @@ fun SettingsScreen(
               title = "Hub 连接",
               subtitle = "只读连到一台 Docker Compose Hub；密钥以系统加密存储保存在本机。"
             )
-            Spacer(Modifier.height(FluentSpacingDefaults.m))
-            FluentTextField(
+            Spacer(Modifier.height(Space.m))
+            FormField(
               value = state.hubUrl,
               onValueChange = viewModel::updateUrl,
               label = "Hub URL",
@@ -1322,8 +1268,8 @@ fun SettingsScreen(
               keyboardType = KeyboardType.Uri,
               clearable = true
             )
-            Spacer(Modifier.height(FluentSpacingDefaults.l))
-            FluentTextField(
+            Spacer(Modifier.height(Space.l))
+            FormField(
               value = state.secret,
               onValueChange = viewModel::updateSecret,
               label = "共享密钥",
@@ -1334,12 +1280,12 @@ fun SettingsScreen(
                 "用于换取此设备的独立会话；保存后不会回显。"
               }
             )
-            Spacer(Modifier.height(FluentSpacingDefaults.l))
-            FluentListRow(
+            Spacer(Modifier.height(Space.l))
+            DataRow(
               primary = "允许远程 HTTP 连接",
               secondary = "用于无 TLS 的外网穿透或局域网；数据在传输中不会加密。",
               trailing = {
-                FluentToggle(
+                SwitchRow(
                   checked = state.allowInsecureHttp,
                   onCheckedChange = { checked ->
                     haptics.perform(HapticEvent.Selection)
@@ -1350,12 +1296,12 @@ fun SettingsScreen(
               },
               contentPadding = 0.dp
             )
-            Spacer(Modifier.height(FluentSpacingDefaults.l))
+            Spacer(Modifier.height(Space.l))
             FlowRow(
-              horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s),
-              verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)
+              horizontalArrangement = Arrangement.spacedBy(Space.s),
+              verticalArrangement = Arrangement.spacedBy(Space.s)
             ) {
-              FluentButton(
+              ActionButton(
                 label = if (state.testing) "测试中" else "测试连接",
                 onClick = {
                   haptics.perform(HapticEvent.Confirm)
@@ -1363,33 +1309,33 @@ fun SettingsScreen(
                 },
                 enabled = !state.testing
               )
-              FluentButton(
+              ActionButton(
                 label = "加密保存",
                 onClick = {
                   haptics.perform(HapticEvent.Success)
                   viewModel.save(onSaved = restartRealtime)
                 },
-                variant = FluentButtonVariant.Outline
+                variant = ActionStyle.Outline
               )
             }
-            Spacer(Modifier.height(FluentSpacingDefaults.s))
-            FluentButton(
+            Spacer(Modifier.height(Space.s))
+            ActionButton(
               label = "清除本机连接",
               onClick = {
                 haptics.perform(HapticEvent.Selection)
                 confirmingClearConnection = true
               },
-              variant = FluentButtonVariant.Quiet
+              variant = ActionStyle.Quiet
             )
           }
         }
       }
 
       // Group 3: 应用与更新
-      FluentSection(title = "应用与更新") {
+      if (settingsTab == 2) SettingsGroup(title = "应用与更新") {
         Column(
-          Modifier.padding(horizontal = FluentSpacingDefaults.l),
-          verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.m)
+          Modifier.padding(horizontal = Space.l),
+          verticalArrangement = Arrangement.spacedBy(Space.m)
         ) {
           UpdateCard(
             state = updateState,
@@ -1424,29 +1370,29 @@ fun SettingsScreen(
           AppCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
               Icon(
-                painter = painterResource(FluentIcons.Info),
+                painter = painterResource(Symbols.Info),
                 contentDescription = null,
-                tint = colors.brandForeground1
+                tint = colors.primary
               )
-              Spacer(Modifier.width(FluentSpacingDefaults.s))
+              Spacer(Modifier.width(Space.s))
               Text(
                 "关于",
-                style = FluentTypeRamp.title3,
-                color = colors.neutralForeground1
+                style = MaterialTheme.typography.titleMediumEmphasized,
+                color = colors.onSurface
               )
             }
-            Spacer(Modifier.height(FluentSpacingDefaults.s))
+            Spacer(Modifier.height(Space.s))
             Text(
               "本软件遵循 MIT License 开源协议。",
-              style = FluentTypeRamp.body2,
-              color = colors.neutralForeground1
+              style = MaterialTheme.typography.bodyMedium,
+              color = colors.onSurface
             )
             state.health?.version?.let {
-              Spacer(Modifier.height(FluentSpacingDefaults.xs))
+              Spacer(Modifier.height(Space.xs))
               Text(
                 "当前连接 Hub 版本：$it",
-                style = FluentTypeRamp.caption1,
-                color = colors.neutralForeground2
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant
               )
             }
           }
@@ -1456,7 +1402,7 @@ fun SettingsScreen(
   }
 
   if (confirmingClearConnection) {
-    FluentDialog(
+    FormDialog(
       onDismissRequest = { confirmingClearConnection = false },
       title = "清除本机连接",
       subtitle = "将移除本机保存的 Hub 地址与设备会话，清除后需要重新配置连接。",
@@ -1470,8 +1416,8 @@ fun SettingsScreen(
     ) {
       Text(
         "此操作只清理本机凭据，不会影响 Hub 或其他设备上的历史数据。",
-        style = FluentTypeRamp.body2,
-        color = colors.neutralForeground2
+        style = MaterialTheme.typography.bodyMedium,
+        color = colors.onSurfaceVariant
       )
     }
   }
@@ -1488,15 +1434,15 @@ private fun UpdateCard(
   onOpenPermissionSettings: () -> Unit,
   onOpenRelease: (String) -> Unit
 ) {
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   val info = state.info
   AppCard {
     SectionHeader(
       title = "版本与更新",
       subtitle = "本机直接从仓库检查和下载；安装由系统确认。"
     )
-    Spacer(Modifier.height(FluentSpacingDefaults.m))
-    FluentListRow(
+    Spacer(Modifier.height(Space.m))
+    DataRow(
       primary = "当前版本",
       secondary = buildString {
         append("v")
@@ -1507,25 +1453,25 @@ private fun UpdateCard(
         }
       },
       trailing = {
-        FluentButton(
+        ActionButton(
           label = if (state.checking) "检查中" else "检查更新",
           onClick = onCheck,
           enabled = !state.checking && !state.downloading,
-          variant = FluentButtonVariant.Outline,
+          variant = ActionStyle.Outline,
           contentDescription = "检查 Android 应用更新"
         )
       },
       contentPadding = 0.dp
     )
-    Spacer(Modifier.height(FluentSpacingDefaults.m))
+    Spacer(Modifier.height(Space.m))
     Text(
       "更新通道",
-      style = FluentTypeRamp.caption1,
+      style = MaterialTheme.typography.bodySmall,
       fontWeight = FontWeight.SemiBold,
-      color = colors.neutralForeground2
+      color = colors.onSurfaceVariant
     )
-    Spacer(Modifier.height(FluentSpacingDefaults.xs))
-    FluentSegmentedControl(
+    Spacer(Modifier.height(Space.xs))
+    OptionGroup(
       options = listOf("稳定版", "预发布版"),
       selectedIndex = if (state.channel == "preview") 1 else 0,
       onSelect = { idx ->
@@ -1534,62 +1480,62 @@ private fun UpdateCard(
         }
       }
     )
-    Spacer(Modifier.height(FluentSpacingDefaults.xs))
+    Spacer(Modifier.height(Space.xs))
     Text(
       if (state.channel == "preview") "预发布版与正式版；切回稳定版只升级不降级。" else "仅正式版；切换通道不会降级。",
-      style = FluentTypeRamp.caption2,
-      color = colors.neutralForeground3
+      style = MaterialTheme.typography.labelSmall,
+      color = colors.onSurfaceVariant
     )
     if (info?.available == true) {
-      Spacer(Modifier.height(FluentSpacingDefaults.l))
+      Spacer(Modifier.height(Space.l))
       Text(
         "发现新版本 v${info.latestVersion.orEmpty()}",
-        style = FluentTypeRamp.title3,
-        color = colors.neutralForeground1
+        style = MaterialTheme.typography.titleMediumEmphasized,
+        color = colors.onSurface
       )
-      Spacer(Modifier.height(FluentSpacingDefaults.xxs))
+      Spacer(Modifier.height(Space.xxs))
       Text(
         updateMetaLine(info),
-        style = FluentTypeRamp.caption1,
-        color = colors.neutralForeground2
+        style = MaterialTheme.typography.bodySmall,
+        color = colors.onSurfaceVariant
       )
       if (!info.installable) {
-        Spacer(Modifier.height(FluentSpacingDefaults.s))
+        Spacer(Modifier.height(Space.s))
         Text(
           when (info.message) {
             "asset_missing" -> "该版本没有 Android 安装包，请打开 Releases 页面查看其他资产。"
             "checksum_missing" -> "该版本缺少 SHA-256 校验信息，无法在应用内安全安装。"
             else -> "该版本暂时无法在应用内安装。"
           },
-          style = FluentTypeRamp.body2,
-          color = colors.errorForeground
+          style = MaterialTheme.typography.bodyMedium,
+          color = colors.error
         )
       }
       if (info.installable) {
-        Spacer(Modifier.height(FluentSpacingDefaults.m))
+        Spacer(Modifier.height(Space.m))
         when {
           state.downloading -> {
             val progress = state.progress
             if (progress != null) {
-              FluentProgressBar(fraction = progress)
+              Meter(fraction = progress)
             } else {
-              FluentProgressRing(size = 20.dp, strokeWidth = 2.dp)
+              Busy(size = 20.dp, strokeWidth = 2.dp)
             }
-            Spacer(Modifier.height(FluentSpacingDefaults.xs))
+            Spacer(Modifier.height(Space.xs))
             Text(
               downloadLine(state),
-              style = FluentTypeRamp.caption1,
-              color = colors.neutralForeground2
+              style = MaterialTheme.typography.bodySmall,
+              color = colors.onSurfaceVariant
             )
-            Spacer(Modifier.height(FluentSpacingDefaults.s))
-            FluentButton(
+            Spacer(Modifier.height(Space.s))
+            ActionButton(
               label = "取消下载",
               onClick = onCancelDownload,
-              variant = FluentButtonVariant.Quiet
+              variant = ActionStyle.Quiet
             )
           }
           state.downloadedUri != null -> {
-            FluentButton(
+            ActionButton(
               label = if (state.needsInstallPermission) "等待安装授权" else "安装已下载版本",
               onClick = onInstall,
               enabled = !state.needsInstallPermission,
@@ -1597,7 +1543,7 @@ private fun UpdateCard(
             )
           }
           else -> {
-            FluentButton(
+            ActionButton(
               label = "下载并安装",
               onClick = onDownload,
               filledWidth = true
@@ -1606,26 +1552,26 @@ private fun UpdateCard(
         }
       }
       if (state.needsInstallPermission) {
-        Spacer(Modifier.height(FluentSpacingDefaults.m))
+        Spacer(Modifier.height(Space.m))
         Text(
           "系统尚未允许计然安装未知应用。授权后返回即可继续安装，无需重新下载。",
-          style = FluentTypeRamp.body2,
-          color = colors.warningForeground
+          style = MaterialTheme.typography.bodyMedium,
+          color = colors.warning
         )
-        Spacer(Modifier.height(FluentSpacingDefaults.xs))
-        FluentButton(
+        Spacer(Modifier.height(Space.xs))
+        ActionButton(
           label = "去允许安装",
           onClick = onOpenPermissionSettings,
-          variant = FluentButtonVariant.Outline
+          variant = ActionStyle.Outline
         )
       }
     }
     state.message?.let { message ->
-      Spacer(Modifier.height(FluentSpacingDefaults.m))
+      Spacer(Modifier.height(Space.m))
       Text(
         message,
-        style = FluentTypeRamp.body2,
-        color = if (state.isError) colors.errorForeground else colors.neutralForeground2
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (state.isError) colors.error else colors.onSurfaceVariant
       )
     }
     // This stays available after a failed repository check, which would
@@ -1633,11 +1579,11 @@ private fun UpdateCard(
     val releaseUrl = info?.notesUrl
       ?: info?.releaseUrl
       ?: "https://github.com/IGNGserver/jiran-monitor/releases"
-    Spacer(Modifier.height(FluentSpacingDefaults.xs))
-    FluentButton(
+    Spacer(Modifier.height(Space.xs))
+    ActionButton(
       label = if (info?.available == true) "查看更新说明" else "打开 Releases 页面",
       onClick = { onOpenRelease(releaseUrl) },
-      variant = FluentButtonVariant.Quiet
+      variant = ActionStyle.Quiet
     )
   }
 }
@@ -1681,29 +1627,31 @@ private fun channelLabel(channel: String?): String = when (channel) {
 @Composable
 fun StatusScreen(
   stats: StatsDto?,
-  onBack: () -> Unit,
+  onManage: () -> Unit,
   onOpenDevice: ((String) -> Unit)? = null,
   onHome: (() -> Unit)? = null
 ) {
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   val haptics = rememberAppHaptics()
   val listState = rememberLazyListState()
   val scrolled = rememberScrolledFlag(listState)
   val providers = stats?.limits?.providers.orEmpty()
   val devices = stats?.devices.orEmpty()
   val keyed = remember(devices) { keyedDevices(devices) }
-  val okCount = providers.count { !it.status.isNullOrBlank() && it.status.equals("ok", ignoreCase = true) }
+  val okCount = providers.count { provider ->
+    provider.status.equals("ok", ignoreCase = true) &&
+      com.igng.tokenmonitor.android.ui.components.meteredLimitWindows(provider).none {
+        (com.igng.tokenmonitor.android.ui.components.windowUsedPercent(it) ?: 0.0) >= 75.0
+      }
+  }
   val warnCount = providers.size - okCount
   val onlineCount = fleetOnlineCount(devices)
   val offlineCount = (devices.size - onlineCount).coerceAtLeast(0)
 
   Column(Modifier.fillMaxSize()) {
-    FluentTopBar(
-      title = "服务状态",
-      onBack = { haptics.perform(HapticEvent.Tap); onBack() },
-      onHome = onHome,
-      scrolled = scrolled
-    )
+    PageHeading(title = "额度", trailing = {
+      ActionButton("管理账号", onManage, variant = ActionStyle.Subtle)
+    })
     if (providers.isEmpty() && devices.isEmpty()) {
       EmptyState(text = "暂无服务状态数据。")
       return
@@ -1712,35 +1660,35 @@ fun StatusScreen(
       state = listState,
       modifier = Modifier.fillMaxSize(),
       contentPadding = PaddingValues(
-        start = FluentSpacingDefaults.l,
-        end = FluentSpacingDefaults.l,
-        top = FluentSpacingDefaults.m,
-        bottom = FluentSpacingDefaults.xxxl
+        start = Space.l,
+        end = Space.l,
+        top = Space.m,
+        bottom = Space.xxxl
       ),
       verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
       // Balanced 2×2 health summary
       item(key = "status-summary") {
-        AppCard(modifier = Modifier.padding(bottom = FluentSpacingDefaults.m)) {
-          Column(verticalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s)) {
+        AppCard(modifier = Modifier.padding(bottom = Space.m)) {
+          Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
             Row(
-              horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s),
+              horizontalArrangement = Arrangement.spacedBy(Space.s),
               modifier = Modifier.fillMaxWidth()
             ) {
               StatusSummaryTile(
-                label = "正常账户",
+                label = "正常账号",
                 value = "$okCount / ${providers.size}",
                 modifier = Modifier.weight(1f)
               )
               StatusSummaryTile(
-                label = "需关注账户",
+                label = "需关注",
                 value = warnCount.toString(),
                 emphasized = warnCount > 0,
                 modifier = Modifier.weight(1f)
               )
             }
             Row(
-              horizontalArrangement = Arrangement.spacedBy(FluentSpacingDefaults.s),
+              horizontalArrangement = Arrangement.spacedBy(Space.s),
               modifier = Modifier.fillMaxWidth()
             ) {
               StatusSummaryTile(
@@ -1749,7 +1697,7 @@ fun StatusScreen(
                 modifier = Modifier.weight(1f)
               )
               StatusSummaryTile(
-                label = "离线 / 过期",
+                label = "离线或过期",
                 value = offlineCount.toString(),
                 emphasized = offlineCount > 0,
                 modifier = Modifier.weight(1f)
@@ -1764,10 +1712,10 @@ fun StatusScreen(
         item(key = "status-limits") {
           LimitsSection(
             limits = stats?.limits,
-            title = "账户额度与状态",
+            title = "账号额度与状态",
             includeAllProviders = true,
             prioritizeUrgent = true,
-            modifier = Modifier.padding(bottom = FluentSpacingDefaults.m)
+            modifier = Modifier.padding(bottom = Space.m)
           )
         }
       }
@@ -1777,10 +1725,10 @@ fun StatusScreen(
         item(key = "status-devices-header") {
           Text(
             "设备健康（${devices.size}）",
-            style = FluentTypeRamp.caption1,
+            style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold,
-            color = colors.neutralForeground3,
-            modifier = Modifier.padding(bottom = FluentSpacingDefaults.xs)
+            color = colors.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = Space.xs)
           )
         }
         itemsIndexed(keyed, key = { _, it -> it.key }) { index, item ->
@@ -1795,7 +1743,7 @@ fun StatusScreen(
             if (device.stale) add("已过期")
             device.wslStatus?.state?.takeIf { it.isNotBlank() }?.let { add("WSL " + wslStatusLabel(it)) }
           }
-          FluentListRow(
+          DataRow(
             primary = device.hostname?.takeIf { it.isNotBlank() } ?: deviceId.ifBlank { "设备" },
             secondary = bits.joinToString(" · ").ifBlank { null },
             tertiary = device.updatedAt?.takeIf { it.isNotBlank() }?.let { "上报 ${formatRelativeTime(it)}" },
@@ -1823,27 +1771,27 @@ private fun StatusSummaryTile(
   modifier: Modifier = Modifier,
   emphasized: Boolean = false
 ) {
-  val colors = LocalFluentColors.current
+  val colors = MaterialTheme.colorScheme
   Column(
     modifier
-      .clip(FluentShapeDefaults.controlCorner)
-      .background(if (emphasized) colors.warningBackground else colors.neutralLayerInner)
-      .padding(horizontal = FluentSpacingDefaults.m, vertical = FluentSpacingDefaults.s)
+      .clip(GroupShapes.controlCorner)
+      .background(if (emphasized) colors.warningContainer else colors.surfaceContainerHighest)
+      .padding(horizontal = Space.m, vertical = Space.s)
   ) {
     Text(
       label,
-      style = FluentTypeRamp.caption2,
-      color = if (emphasized) colors.warningForegroundOnSubtle else colors.neutralForeground3,
-      maxLines = 1,
+      style = MaterialTheme.typography.labelSmall,
+      color = if (emphasized) colors.onWarningContainer else colors.onSurfaceVariant,
+      maxLines = 3,
       overflow = TextOverflow.Ellipsis
     )
-    Spacer(Modifier.height(FluentSpacingDefaults.xxs))
+    Spacer(Modifier.height(Space.xxs))
     Text(
       value,
-      style = FluentTypeRamp.title2,
+      style = MaterialTheme.typography.titleLargeEmphasized,
       fontWeight = FontWeight.SemiBold,
-      color = if (emphasized) colors.warningForegroundOnSubtle else colors.neutralForeground1,
-      maxLines = 1,
+      color = if (emphasized) colors.onWarningContainer else colors.onSurface,
+      maxLines = 3,
       overflow = TextOverflow.Ellipsis
     )
   }

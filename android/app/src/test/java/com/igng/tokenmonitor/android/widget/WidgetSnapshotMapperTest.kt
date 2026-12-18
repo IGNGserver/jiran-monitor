@@ -144,9 +144,9 @@ class WidgetSnapshotMapperTest {
   }
 
   @Test
-  fun `model widget opens the model workspace while trend keeps general analytics`() {
+  fun `model and trend widgets open their respective analysis tabs`() {
     assertEquals("analytics/models", WidgetIntents.routeFor(WidgetKind.Models))
-    assertEquals("analytics", WidgetIntents.routeFor(WidgetKind.Trend))
+    assertEquals("analytics/trends", WidgetIntents.routeFor(WidgetKind.Trend))
   }
 
   @Test

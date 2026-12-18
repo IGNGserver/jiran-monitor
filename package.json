@@ -1,7 +1,7 @@
 {
   "name": "jiran",
   "productName": "Jiran",
-  "version": "1.10.0",
+  "version": "1.12.0",
   "description": "Local-first token, cost and plan-quota monitoring for AI coding tools — desktop app, Docker Compose Hub, headless agent, Android read client.",
   "main": "src/electron/main.js",
   "scripts": {
@@ -30,15 +30,13 @@
     "package:headless": "node scripts/package-headless.js",
     "package:hub-compose": "node scripts/package-hub-compose.js",
     "lint": "node node_modules/eslint/bin/eslint.js .",
-    "verify": "npm run verify:product-scope && npm run verify:shared-ui && npm run verify:css-vars && npm run verify:android-fluent-contrast && npm run verify:android-fluent-boundary && npm run lint && npm test",
+    "verify": "npm run verify:product-scope && npm run verify:shared-ui && npm run verify:css-vars && npm run verify:android && npm run lint && npm test",
     "dist:win:dir": "electron-builder --config scripts/electron-builder.config.js --win dir --x64 --publish never",
     "dist:win:prepackaged": "electron-builder --config scripts/electron-builder.config.js --prepackaged dist/win-unpacked --win nsis portable --x64 --publish never",
     "verify:product-scope": "node scripts/verify-product-scope.js",
     "verify:shared-ui": "node scripts/verify-shared-ui-boundary.js",
     "verify:css-vars": "node scripts/verify-renderer-css-vars.js",
-    "verify:android-fluent-contrast": "node scripts/verify-android-fluent-contrast.js",
-    "verify:android-fluent-boundary": "node scripts/verify-android-fluent-boundary.js",
-    "verify:android": "npm run verify:android-fluent-contrast && npm run verify:android-fluent-boundary",
+    "verify:android": "node scripts/verify-android-material.js",
     "update:fluent-assets": "node scripts/update-fluent-assets.js",
     "sync:icons": "node scripts/sync-client-icons.js"
   },

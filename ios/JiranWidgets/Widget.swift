@@ -53,7 +53,7 @@ struct WidgetCard: View {
 
     var body: some View {
         let dark = entry.snapshot?.appearance == "dark" || (entry.snapshot?.appearance != "light" && scheme == .dark)
-        let accent = Classic.color(entry.snapshot?.accent ?? "system", dark:dark)
+        let accent = JiranAccent.resolve(entry.snapshot?.accent ?? "system")
         VStack(alignment:.leading,spacing:6) {
             HStack {
                 Text(tr("brand.name")).foregroundStyle(accent).widgetAccentable()
@@ -82,8 +82,8 @@ struct WidgetCard: View {
             } else { Text(tr("No data")) }
         }
         .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+        .containerBackground(.background, for: .widget)
         .environment(\.colorScheme,dark ? .dark : .light)
-        .containerBackground(for:.widget) { Color(rgb:dark ? 0x242424 : 0xffffff) }
         .widgetURL(URL(string:"jiran://"+kind.rawValue))
     }
 

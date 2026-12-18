@@ -23,7 +23,7 @@ const main = fs.readFileSync(path.join(root, 'src', 'electron', 'main.js'), 'utf
 // their behaviour as code constants instead (src/shared/collectorConfig.js).
 const RETAINED_KEYS = [
   'hubMode', 'hubUrl', 'secret', 'allowInsecureHubHttp', 'deviceId',
-  'theme', 'windowSurface', 'macos27Style', 'reduceMotion',
+  'theme', 'windowSurface', 'reduceMotion',
   'language', 'currency', 'currencyRates',
   'heatmapMetric', 'homeActiveDaysWindow', 'homeLimitAccountCount',
   'startAtLogin', 'closeToTray', 'startHidden', 'collectionPaused', 'updateChannel',
@@ -35,7 +35,7 @@ const RETAINED_KEYS = [
 function retiredKeysFromMain() {
   const declared = /const RETIRED_SETTING_KEYS = Object\.freeze\(\[([\s\S]*?)\]\)/.exec(main);
   assert.ok(declared, 'main.js must keep one RETIRED_SETTING_KEYS list');
-  return [...declared[1].matchAll(/'([A-Za-z]+)'/g)].map((match) => match[1]);
+  return [...declared[1].matchAll(/'([A-Za-z][A-Za-z0-9]*)'/g)].map((match) => match[1]);
 }
 
 const DROPPED_KEYS = [
@@ -46,7 +46,7 @@ const DROPPED_KEYS = [
   'trayCustomLayout', 'showTrayProviderBadge', 'windowToggleShortcut',
   'limitsEnabled', 'limitProviders',
   'serviceProviderDisplayOrder', 'hiddenServiceProviders', 'serviceStatusRefreshMs',
-  'refreshMs', 'glassOpacity', 'glassBlur',
+  'refreshMs', 'glassOpacity', 'glassBlur', 'macos27Style',
   'clients', 'migratedDefaultClients',
   'clientDisplayOrder', 'hiddenClients', 'pinnedClients',
   'archivedClientUsage'
@@ -102,7 +102,7 @@ test('no settings key survives without a writer', () => {
   // narrowing collection behind the app's back.
   const writers = new Set([
     // settingsDesktop form controls (plus the interface style dropdown).
-    'language', 'windowSurface', 'macos27Style', 'reduceMotion', 'startAtLogin', 'startHidden',
+    'language', 'windowSurface', 'reduceMotion', 'startAtLogin', 'startHidden',
     'closeToTray', 'updateChannel', 'hubMode', 'hubUrl', 'allowInsecureHubHttp', 'deviceId',
     'secret',
     // shared-UI preferences persisted through the prefs bridge. On the desktop
@@ -115,7 +115,7 @@ test('no settings key survives without a writer', () => {
     'currencyRates', 'windowBounds', 'lastViewState', 'lastPostedDeviceId', 'appUpdate'
   ]);
   const block = defaultSettingsBlock();
-  const declared = [...block.matchAll(/^\s{4}([A-Za-z]+):/gm)].map((match) => match[1]);
+  const declared = [...block.matchAll(/^\s{4}([A-Za-z][A-Za-z0-9]*):/gm)].map((match) => match[1]);
   const ownerless = declared.filter((key) => !writers.has(key));
   assert.deepEqual(ownerless, [], `settings with no writer: ${ownerless.join(', ')}`);
 });
@@ -205,7 +205,7 @@ test('every user-facing setting of the redesigned surface has a control', () => 
 
   // Fields the desktop settings form renders.
   const controllable = [
-    'language', 'windowSurface', 'macos27Style', 'reduceMotion',
+    'language', 'windowSurface', 'reduceMotion',
     'startAtLogin', 'startHidden', 'closeToTray',
     'deviceId', 'hubMode', 'hubUrl', 'allowInsecureHubHttp'
   ];
@@ -236,7 +236,7 @@ test('every user-facing setting of the redesigned surface has a control', () => 
 test('main-process runtime state stays out of the renderer surface', () => {
   const declared = /const INTERNAL_ONLY_SETTING_KEYS = Object\.freeze\(\[([\s\S]*?)\]\)/.exec(main);
   assert.ok(declared, 'the internal-state key list must exist');
-  const keys = [...declared[1].matchAll(/'([A-Za-z]+)'/g)].map((match) => match[1]);
+  const keys = [...declared[1].matchAll(/'([A-Za-z][A-Za-z0-9]*)'/g)].map((match) => match[1]);
   assert.deepEqual(keys, ['windowBounds', 'lastViewState',
     'lastPostedDeviceId', 'appUpdate']);
 

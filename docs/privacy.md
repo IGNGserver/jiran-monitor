@@ -16,7 +16,7 @@ These requests are processed under the privacy policy of the service receiving t
 
 ## Optional model fingerprint checks
 
-In desktop local mode you can inspect recorded calls without network access. If you choose **Send test requests**, Jiran sends built-in test prompts, the selected model, generation parameters and the optional key you entered to the service you specify. This may incur charges. No conversation or local tool credentials are included. The desktop stores up to twenty local summaries with the host, time, model names, token statistics, response hashes and comparison results. It discards the key and response text. See [model fingerprint checks](MODEL_EVIDENCE.md) for limitations and deletion instructions.
+In desktop local mode, a background worker reads changed Claude Code, Codex and OpenCode sessions to index model metadata locally. This defaults on and can be disabled. The in-memory index excludes conversation text. Manual tests and separately authorized automatic checks send built-in tasks, the selected model, parameters and an optional key to your chosen endpoint. They may incur charges. Automatic checks can run while minimized. The key stays in memory for the authorized operation. Local files hold preferences, confirmed aliases, a history cutoff, hashed route scheduling timestamps and up to 200 retained test summaries including model names, host, times, token statistics, response hashes and comparison results. Clear history in Settings. Original transcripts and the scheduling cooldown remain. See [model fingerprint checks](MODEL_EVIDENCE.md).
 
 ## Multi-device sync
 

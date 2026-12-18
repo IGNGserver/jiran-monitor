@@ -105,6 +105,8 @@ function createRequestRouter(deps) {
       if (caps?.capabilities?.modelEvidence !== true) {
         throw Object.assign(new Error('Local mode required'), { code: 'not_supported' });
       }
+      if (path === '/model-evidence/monitor' && method === 'GET') return deps.modelMonitor.snapshot(options.body?.revision);
+      if (path === '/model-evidence/monitor' && method === 'POST') return deps.modelMonitor.change(options.body || {});
       if (path === '/model-evidence' && method === 'POST') return call(deps.runModelEvidence, options.body || {}, options.signal);
       if (path === '/model-evidence/calls' && method === 'GET') return call(deps.getCallEvidence, options.body || {}, options.signal);
       if (path === '/model-evidence/history' && method === 'GET') return call(deps.getModelEvidenceHistory);

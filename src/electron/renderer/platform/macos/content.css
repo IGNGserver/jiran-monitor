@@ -525,42 +525,6 @@ body[data-design="macos"] {
     & .main:has(.model-compare-bar) { scroll-padding-bottom: 142px; }
     & .model-compare-bar-actions { margin-inline-start: auto; }
   }
-  @media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
-    /* The split layout uses a plain fallback bar and browser checkboxes. */
-    &:where(:not([data-macos27-style])) {
-      & .model-compare-bar {
-        background: light-dark(#ffffffb8, #27272bc9);
-        backdrop-filter: blur(24px) saturate(150%);
-      }
-      & .model-workspace-table input[data-compare-model] {
-        appearance: none;
-        width: 19px;
-        height: 19px;
-        margin: 0;
-        border-radius: 6px;
-        border: 1px solid var(--line-strong);
-        background: var(--mac-track);
-        backdrop-filter: blur(10px) saturate(140%);
-        box-shadow: var(--mac-glint), 0 1px 2px #0000000d;
-      }
-      & .model-workspace-table input[data-compare-model]:checked {
-        background: var(--mac-system-accent);
-        border-color: transparent;
-      }
-      & .model-workspace-table input[data-compare-model]:checked::after {
-        content: "";
-        display: block;
-        width: 5px;
-        height: 10px;
-        margin: 2px auto 0;
-        border: solid white;
-        border-width: 0 2px 2px 0;
-        transform: rotate(45deg);
-      }
-      & .model-workspace-table input[data-compare-model]:disabled { opacity: 0.4; cursor: default; }
-      & .model-workspace-table input[data-compare-model]:enabled:hover { border-color: var(--mac-system-accent); }
-    }
-  }
   & .model-toolbar-actions fluent-button[appearance="transparent"] {
     color: var(--text);
     font-weight: 500;

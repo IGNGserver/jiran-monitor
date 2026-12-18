@@ -11,7 +11,7 @@ const source = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer
 function workspace() {
   const events = {};
   const effects = [];
-  const state = { tab: 'tools', selected: 'one', detail: false, split: true };
+  const state = { tab: 'tools', selected: 'one', detail: false };
   const element = id => ({
     id,
     querySelectorAll(selector) {
@@ -59,7 +59,7 @@ function workspace() {
   vm.runInNewContext(source.replaceAll('export function', 'function') + '\ninstallMacMotion();', {
     performance: { now: () => state.now ?? (now += 200) },
     window: listeners,
-    document: { ...listeners, body: { dataset: { windowSurface: 'liquid-glass' }, hasAttribute: name => state.split && name === 'data-macos27-style' }, getElementById: id => id === 'chartTip' ? tip : content, documentElement: { dataset, hasAttribute: name => name === 'data-theme-veil' && state.veil } },
+    document: { ...listeners, body: { dataset: { windowSurface: 'liquid-glass' } }, getElementById: id => id === 'chartTip' ? tip : content, documentElement: { dataset, hasAttribute: name => name === 'data-theme-veil' && state.veil } },
     matchMedia(query) {
       if (query.includes('prefers-reduced-motion')) return system;
       assert.match(query, /prefers-contrast: more/);
@@ -149,14 +149,14 @@ test('split motion leaves pinned chrome opaque and cancels all reading fades tog
   assert.ok(effects.every(effect => effect.cancelled));
 });
 
-test('rapid navigation keeps text legible and leaving split mode stops an active fade', () => {
+test('rapid navigation keeps text legible and a theme transition stops an active fade', () => {
   const { effects, render, state, events } = workspace();
   render('overview');
   render('usage');
   render('settings');
   assert.ok(effects[1].frames[0].opacity > effects[0].frames[0].opacity);
   assert.ok(effects[1].options.duration < effects[0].options.duration);
-  state.split = false;
+  state.veil = true;
   events.preference();
   assert.equal(effects[1].cancelled, true);
   render('devices');
@@ -183,8 +183,26 @@ test('Mac transitions stop immediately when motion is reduced in macOS or the ap
   assert.equal(effects.length, 2);
 });
 
+test('resizing or deactivating a split window cancels stale fades and skips the immediate replay', () => {
+  for (const event of ['resize', 'blur']) {
+    const { effects, state, render, events } = workspace();
+    state.now = 0;
+    render('overview');
+    render('usage');
+    state.now += 100;
+    events[event]();
+    assert.equal(effects[0].cancelled, true);
+    state.now += 65;
+    render('devices');
+    assert.equal(effects.length, 1);
+    state.now += 200;
+    render('trends');
+    assert.equal(effects.length, 2);
+  }
+});
+
 test('split chart tips retire with their hit target even without a pointer move', () => {
-  const { tip, events, state, render } = workspace();
+  const { tip, events, render } = workspace();
   const target = { closest: () => ({ contains: node => node === target }) };
   const hidden = () => tip.classList.contains('hidden');
   events.pointerout({ target, relatedTarget: target });
@@ -195,14 +213,26 @@ test('split chart tips retire with their hit target even without a pointer move'
     () => events.keydown({ key: 'Escape' }), () => events.scroll({ target }), events.resize,
     events.beforetoggle, events.blur, events.pointerdown, () => render('overview', true)
   ];
-  for (const split of [true, false]) {
-    state.split = split;
-    for (const dismiss of dismissals) {
-      tip.classList.clear();
-      dismiss();
-      assert.equal(hidden(), split);
-    }
+  for (const dismiss of dismissals) {
+    tip.classList.clear();
+    dismiss();
+    assert.equal(hidden(), true);
   }
+});
+
+test('switching Usage tabs keeps the common summary steady and suppresses fast repeats after completion', () => {
+  const { effects, state, render, reading } = workspace();
+  state.now = 0;
+  render('usage');
+  state.regions = [reading('summary', { inside: '.usage-tabpanel > .usage-metric-strip' }), reading('rows')];
+  state.tab = 'models';
+  render('usage');
+  assert.deepEqual(effects.map(effect => effect.id), ['rows']);
+  effects[0].onfinish();
+  state.now += 125;
+  state.tab = 'sessions';
+  render('usage');
+  assert.equal(effects.length, 1);
 });
 
 test('split rapid switches and scrolling stop repeated reading flashes without delaying the destination', () => {
@@ -213,28 +243,28 @@ test('split rapid switches and scrolling stop repeated reading flashes without d
   state.now += 40;
   state.tab = 'models';
   render('usage');
-  assert.equal(effects.length, 2);
+  assert.equal(effects.length, 1);
   for (let i = 0; i < 30; i++) {
     state.now += 45;
     render(i % 2 ? 'settings' : 'trends');
   }
   section('display');
-  assert.equal(effects.length, 2);
+  assert.equal(effects.length, 1);
   assert.ok(effects.every(effect => effect.cancelled));
   state.now += 200;
   render('devices');
-  assert.equal(effects.length, 3);
+  assert.equal(effects.length, 2);
   const scroll = matches => events.scroll({ target: { matches: () => matches } });
   scroll(false);
-  assert.ok(!effects[2].cancelled);
+  assert.ok(!effects[1].cancelled);
   scroll(true);
-  assert.ok(effects[2].cancelled);
+  assert.ok(effects[1].cancelled);
   state.now += 60;
   render('overview');
-  assert.equal(effects.length, 3);
+  assert.equal(effects.length, 2);
   state.now += 200;
   render('usage');
-  assert.equal(effects.length, 4);
+  assert.equal(effects.length, 3);
 });
 
 test('split page changes never replay reading fades behind a surface or theme transition', () => {
