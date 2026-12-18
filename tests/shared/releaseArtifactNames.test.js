@@ -368,3 +368,44 @@ test('rejects stale or missing top-level mac updater paths', () => {
     /arm64 metadata must have exactly one top-level path/
   );
 });
+
+test('macOS release uses the matrix CPU for installation and checks the packaged app', () => {
+  const workflow = fs.readFileSync(path.resolve(__dirname, '../../.github/workflows/release.yml'), 'utf8');
+  assert.ok(workflow.includes('npm ci --cpu="${{ matrix.arch }}" --ignore-scripts'));
+  assert.ok(workflow.includes('bash scripts/verify-macos-arch.sh "$app_path" "${{ matrix.arch }}"'));
+});
+
+test('Intel package check rejects missing and mislabeled ARM binaries', {
+  skip: process.platform !== 'darwin'
+}, t => {
+  const app = fs.mkdtempSync(path.join(os.tmpdir(), 'jiran-arch-'));
+  t.after(() => fs.rmSync(app, { recursive: true, force: true }));
+  const check = () => execFileSync('bash', [
+    path.resolve(__dirname, '../../scripts/verify-macos-arch.sh'), app, 'x64'
+  ], { stdio: 'pipe' });
+  const binary = arch => {
+    const file = path.join(app, arch);
+    execFileSync('xcrun', ['clang', '-arch', arch, '-x', 'c', '-c', '-', '-o', file], { input: 'int example;' });
+    return file;
+  };
+  const intel = binary('x86_64');
+  const arm = binary('arm64');
+  const modules = 'Resources/app.asar.unpacked/node_modules';
+  const paths = [
+    'MacOS/Jiran', 'Frameworks/JiranMenu.dylib',
+    modules + '/@koromix/koffi-darwin-x64/darwin_x64/koffi.node',
+    modules + '/@tokscale/cli-darwin-x64/bin/tokscale'
+  ].map(file => path.join(app, 'Contents', file));
+  for (const file of paths) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.copyFileSync(intel, file);
+  }
+  check();
+  for (const file of paths) {
+    fs.copyFileSync(arm, file);
+    assert.throws(check, file);
+    fs.unlinkSync(file);
+    assert.throws(check, file);
+    fs.copyFileSync(intel, file);
+  }
+});
