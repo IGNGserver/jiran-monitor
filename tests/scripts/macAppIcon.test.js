@@ -127,3 +127,25 @@ test('macOS packaging and the runtime Dock icon both use the padded asset', () =
   assert.match(main, /const DOCK_ICON_PATH = process\.platform === 'darwin' && fs\.existsSync\(MAC_ICON_PATH\)/);
   assert.match(main, /app\.dock\.setIcon\(DOCK_ICON_PATH\)/);
 });
+
+test('macOS preserves point sizes and Retina scales after iconutil round trip', {
+  skip: process.platform !== 'darwin'
+}, t => {
+  const { execFileSync } = require('node:child_process');
+  const { buildMacIcon } = require('../../scripts/build-macos-icon');
+  const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'jiran-icon-test-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const icon = path.join(tmp, 'icon.icns');
+  buildMacIcon(MAC_ICON_PATH, icon);
+  execFileSync('/usr/bin/iconutil', ['-c', 'iconset', icon]);
+  for (const points of [16, 32, 128, 256, 512]) {
+    for (const scale of [1, 2]) {
+      const file = `icon_${points}x${points}${scale === 2 ? '@2x' : ''}.png`;
+      const image = decodePng(path.join(tmp, 'icon.iconset', file));
+      const pixels = points * scale;
+      assert.deepEqual([image.width, image.height], [pixels, pixels], file);
+      const bounds = opaqueBounds(image);
+      assert.ok(Math.abs(bounds.width - pixels * APPLE_GRID.art / APPLE_GRID.canvas) <= 2, file);
+    }
+  }
+});

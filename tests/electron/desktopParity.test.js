@@ -61,8 +61,13 @@ test('Device totals and tools keep unreported costs distinct from explicitly fre
   assert.equal(rows[1].value, '—');
   assert.match(rows.find(row => row.title === 'Antigravity').note, /70% · —/);
   assert.match(rows.find(row => row.title === 'Codex').note, /30% · \$0\.0000/);
-  assert.match(html(glass), /费用<\/span><strong>\$0\.0000<\/strong>/);
+  const liquid = html(glass);
+  assert.match(liquid, /device-row-usage">[^<]+ · —</);
+  assert.match(liquid, /费用<\/span><strong>—<\/strong>/);
+  assert.match(liquid, /mac-tool-amount">700<small>—<\/small>/);
+  assert.match(liquid, /mac-tool-amount">300<small>\$0\.0000<\/small>/);
   period.costUsd = 0;
+  assert.match(html(glass), /费用<\/span><strong>\$0\.0000<\/strong>/);
   assert.equal(mica().rows[1].value, '$0.0000');
   assert.match(html(classic), /费用<\/span><strong>\$0\.0000<\/strong>/);
 });

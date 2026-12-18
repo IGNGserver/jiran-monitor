@@ -4,7 +4,8 @@ const regions = [
   '.overview-primary', '.overview-history', '.overview-days', '.overview-calendar',
   '.overview-workspace', '.overview-activity', '.overview-health', '.overview-breakdowns',
   '.panel', '.usage-header-bar', '.usage-tabpanel', '.usage-metric-strip',
-  '.model-toolbar', '.model-toolbar-actions', '.usage-table', '.home-sparkline-head', '.home-sparkline-pills', '.trends-toolbar'
+  '.view-toolbar:has(> .model-search-field)', '.model-toolbar', '.model-toolbar-actions',
+  '.usage-table', '.home-sparkline-head', '.home-sparkline-pills', '.trends-toolbar'
 ].join(',');
 const inputs = new WeakMap();
 let previousView;
@@ -40,6 +41,9 @@ function installChartTipDismissal(content, interruptReading) {
   }
   window.addEventListener('blur', interrupt);
   window.addEventListener('resize', interrupt);
+  // AppKit can resize just the reading pane without a DOM pointer or
+  // window resize event. Retire the old chart coordinates before paint.
+  new MutationObserver(interrupt).observe(document.body, { attributeFilter: ['data-sidebar-collapsed'] });
   return dismiss;
 }
 
@@ -88,7 +92,7 @@ export function installMacMotion() {
     for (const region of regions) {
       if (keepSummary && region.closest('.usage-tabpanel > .usage-metric-strip')) continue;
       if (region.closest('[hidden], .hidden, .trends-toolbar, .model-toolbar, .model-compare-bar, :focus')
-        || region.querySelector('button, input, a, summary, fluent-button, fluent-dropdown, fluent-switch, fluent-radio-group')) continue;
+        || region.querySelector(':focus, button, input, a, summary, fluent-button, fluent-dropdown, fluent-switch, fluent-radio-group')) continue;
       const animation = region.animate([{ opacity: interrupted ? 0.92 : 0.8 }, { opacity: 1 }], {
         duration: interrupted ? 80 : duration, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)'
       });
@@ -141,6 +145,17 @@ function identity(node) {
   return node.localName + ':' + (node.id || node.dataset.rowKey || node.classList[0] || '');
 }
 
+// Committing marked text changes the value attribute in the template, but
+// replacing the focused field would discard the IME session and undo stack.
+function keepSearchField(current, next) {
+  if (!next.matches('label.model-search-field')) return false;
+  const field = current.querySelector('input[type=search]');
+  const incoming = next.querySelector('input[type=search]');
+  if (!field || !incoming || field.id !== incoming.id || field.value !== incoming.value) return false;
+  field.defaultValue = incoming.defaultValue;
+  return current.isEqualNode(next);
+}
+
 function patchTabs(current, next) {
   if (current.getAttribute('aria-label') !== next.getAttribute('aria-label')) return false;
   const tabs = [...current.querySelectorAll('[data-usage-tab]')];
@@ -186,7 +201,7 @@ function patchRegions(parent, source) {
       // Capture pristine template bytes before the element connects to Chromium.
       const input = next.outerHTML;
       if (!current || inputs.get(current) !== input) {
-        if (!current || !next.matches('tm-tablist.page-tabs') || !patchTabs(current, next)) {
+        if (!current || !(next.matches('tm-tablist.page-tabs') ? patchTabs(current, next) : keepSearchField(current, next))) {
           node = next;
         }
         inputs.set(node, input);

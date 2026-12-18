@@ -142,6 +142,17 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
   }
 
   own(bridge.onToolbarAction((slot, value) => {
+    // The View menu also works when keyboard focus keeps the button in HTML.
+    if (slot === 'sidebarCommand') {
+      if (typeof value !== 'boolean' || navigation.getAttribute('aria-expanded') === String(value)
+        || document.querySelector(':popover-open, .row-action-menu[open]')) return;
+      if (main.closest('.mac-workspace')) return toggleSidebar();
+      if (body.classList.contains('nav-open') || controlsAvailable()) {
+        dispatchAction('toggleNavigation');
+        if (main.inert) flushReport(false, { sync: true });
+      }
+      return;
+    }
     if (!controlsAvailable() || !body.hasAttribute('data-native-glass-' + slot)) return;
     // A late AppKit action must not address a replacement page that happens
     // to use the same slot (for example, the Usage and Trends filters).

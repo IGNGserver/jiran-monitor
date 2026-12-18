@@ -65,7 +65,10 @@ export function observeLiquidGlassSidebar(bridge, own, showFilter, controls, pre
   }
   toggle.addEventListener('click', onClick, true);
   window.addEventListener('keydown', onShortcut);
-  const toggleObserver = new MutationObserver(syncToggle);
+  const toggleObserver = new MutationObserver(() => {
+    if (compact.matches) void reportLayout();
+    else syncToggle();
+  });
   toggleObserver.observe(toggle, { attributes: true, attributeFilter: ['aria-expanded'] });
   own(() => {
     toggleObserver.disconnect();
@@ -100,11 +103,12 @@ export function observeLiquidGlassSidebar(bridge, own, showFilter, controls, pre
     }
 
     const toolbarSync = reportToolbar(force === true);
-    const layout = JSON.stringify([bounds, document.documentElement.lang]);
+    const expanded = toggle.getAttribute('aria-expanded') === 'true';
+    const layout = JSON.stringify([bounds, document.documentElement.lang, expanded]);
     if (force !== true && layout === lastLayout) return Promise.resolve(toolbarSync);
     const request = ++revision;
     lastLayout = layout;
-    const sidebarSync = Promise.resolve(bridge.setLiquidGlassSidebar(bounds)).then((attached) => {
+    const sidebarSync = Promise.resolve(bridge.setLiquidGlassSidebar(bounds, expanded)).then((attached) => {
       if (request !== revision) return false;
       const isAttached = Boolean(attached?.sidebar);
       body.toggleAttribute('data-native-glass-sidebar', isAttached);

@@ -1208,6 +1208,19 @@ function macosMinimizeBackingOptions(win, source = settings) {
   };
 }
 
+// A split-view removal resets the traffic lights on the next AppKit layout
+// pass. Applying the inset synchronously is overwritten by that pass.
+const pendingWindowButtonRestores = new WeakMap();
+function restoreGlassWindowButtons(win) {
+  clearTimeout(pendingWindowButtonRestores.get(win));
+  pendingWindowButtonRestores.set(win, setTimeout(() => {
+    pendingWindowButtonRestores.delete(win);
+    if (win !== mainWindow || win.isDestroyed() || win.isFullScreen()
+      || effectiveWindowSurface() !== MACOS_GLASS_LIQUID) return;
+    applyMacosNativeWindowButtons(win, { surface: MACOS_GLASS_LIQUID, osRelease: os.release() });
+  }, 36));
+}
+
 function applyNativeMaterialToWindow(win, source = settings) {
   if (!win || win.isDestroyed?.()) return;
   if (process.platform === 'darwin') {
@@ -3386,6 +3399,7 @@ function macWindowColors() {
 const pendingActiveReveal = new WeakSet();
 let pendingSurfaceTransition = null;
 const attachedLiquidGlassWindows = new WeakSet();
+const sidebarExpanded = new WeakMap();
 
 function systemAppearance(win) {
   let accent;
@@ -3556,6 +3570,11 @@ function createWindow(boundsOverride, options = {}) {
       nativeTheme.on('updated', publishAppearance);
       win.once('closed', () => nativeTheme.removeListener('updated', publishAppearance));
       const accentSub = systemPreferences.subscribeNotification('AppleColorPreferencesChangedNotification', publishAppearance);
+      const borderNotification = macWindowColors().macColors?.borderNotification;
+      if (borderNotification && systemPreferences.subscribeLocalNotification) {
+        const borderSub = systemPreferences.subscribeLocalNotification(borderNotification, publishAppearance);
+        win.once('closed', () => systemPreferences.unsubscribeLocalNotification(borderSub));
+      }
       win.once('closed', () => {
         try { systemPreferences.unsubscribeNotification(accentSub); } catch (_) {}
       });
@@ -3593,6 +3612,7 @@ function createWindow(boundsOverride, options = {}) {
   });
   win.on('leave-full-screen', () => {
     if (process.platform === 'darwin' && nativeBlurEnabled()) applyNativeMaterial();
+    if (process.platform === 'darwin' && profile.nativeToolbar) restoreGlassWindowButtons(win);
   });
   win.once('closed', () => {
     clearMacosGlass(win);
@@ -4306,6 +4326,8 @@ function buildApplicationMenu() {
     } catch (_) { /* older Electron without the API keeps app.name */ }
   }
   createAppMenu({
+    liquidGlass: effectiveWindowSurface() === MACOS_GLASS_LIQUID,
+    sidebarExpanded: sidebarExpanded.get(mainWindow),
     getWindow: () => mainWindow,
     openView: openSharedUiView,
     checkForUpdates: () => {
@@ -4498,9 +4520,8 @@ app.whenReady().then(() => {
       refreshExchangeRates();              // async: fetch if stale, then re-push
     }
     refreshApplicationTrayMenu();
-    // The menu bar is native chrome, so only an explicit rebuild follows a
-    // language change — the renderer re-localizes itself over the transport.
-    if (previousSettingsState?.language !== settings?.language) buildApplicationMenu();
+    if (previousSettingsState?.language !== settings?.language ||
+      (process.platform === 'darwin' && previousEffectiveSurface !== effectiveWindowSurface())) buildApplicationMenu();
     if (updateChannelChanged) {
       applyAppUpdateChannel();
       sendAppUpdatePush();
@@ -4604,13 +4625,24 @@ app.whenReady().then(() => {
       if (!win.isDestroyed()) win.webContents.send('window:deviceMenuTracking', open);
     }, { nativeZoom: macosControlZoom(win) });
   }
-  ipcMain.handle('window:liquidGlassSidebar', (event, sidebar) => {
+  ipcMain.handle('window:liquidGlassSidebar', (event, sidebar, expanded) => {
     const win = mainWindow;
     if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents
       || event.senderFrame !== win.webContents.mainFrame || !appearance().profile(settings.windowSurface).nativeToolbar) return false;
+    // A null backdrop can mean reduced transparency or a compact drawer.
+    // Use the actual navigation state for the View menu in all three cases.
+    if (typeof expanded === 'boolean' && sidebarExpanded.get(win) !== expanded) {
+      sidebarExpanded.set(win, expanded);
+      // Electron snapshots item labels into NSMenu when installing the menu.
+      // Rebuild only on actual changes, never on scroll or geometry reports.
+      buildApplicationMenu();
+    }
     if (sidebar === null) {
-      attachedLiquidGlassWindows.delete(win);
+      const detached = attachedLiquidGlassWindows.delete(win);
       clearMacosGlass(win, { keepMinimizeBacking: true, keepToolbar: true });
+      // AppKit resets traffic lights to its default inset when the split
+      // sidebar leaves the view hierarchy, even if Electron reports the old inset.
+      if (detached) restoreGlassWindowButtons(win);
       return false;
     }
     const hadGlass = attachedLiquidGlassWindows.has(win);

@@ -106,9 +106,27 @@ function tipText(parts) {
   return parts.filter(Boolean).join(' · ');
 }
 
+function missingReadings(daily, field) {
+  return appState().presentation?.preserveHistoryGaps && daily.some(day =>
+    day.analysisUnknown || day[field] == null || !Number.isFinite(Number(day[field])));
+}
+
 function unavailableMetric(daily, metric) {
-  return metric === 'cost' && daily.some((day) => day?.cost === null)
+  const unavailable = metric === 'cost'
+    ? missingReadings(daily, 'cost') || daily.some(day => day.cost === null)
+    : metric === 'activeTime' && missingReadings(daily, 'activeTimeMs');
+  return unavailable
     ? `<div class="page-notice" role="note">${escapeHtml(tr('data.unavailable'))}</div>` : '';
+}
+
+function dayTip(day, tokens, cost) {
+  const preserve = appState().presentation?.preserveHistoryGaps;
+  if (preserve && day.analysisUnknown) return tipText([day.date, tr('data.unavailable')]);
+  return tipText([
+    day.date || '',
+    `${formatNumber(tokens)} ${tr('stats.tokens')}`,
+    cost || (preserve && day.cost != null) ? formatCost(cost, appState().prefs.currency) : ''
+  ]);
 }
 
 function formatAxisTick(value, metric) {
@@ -184,11 +202,7 @@ export function renderSparkline(daily, metric = 'tokens', { line = false, events
     const h = Math.max(value > 0 ? 2 : 0, (innerH * value) / top);
     const x = pad.left + index * slot + (slot - barW) / 2;
     const y = height - pad.bottom - h;
-    const tip = tipText([
-      day.date || '',
-      `${formatNumber(tokens)} ${tr('stats.tokens')}`,
-      cost ? formatCost(cost, appState().prefs.currency) : ''
-    ]);
+    const tip = dayTip(day, tokens, cost);
     if (line) {
       if (day[valueMetric] == null || !Number.isFinite(value)) return null;
       return { time: Date.parse(day.date), x: x + barW / 2, y, slot, tip };
@@ -205,6 +219,7 @@ export function renderSparkline(daily, metric = 'tokens', { line = false, events
         ${eventMarks(events, daily, left, slot)}${dateLabels(daily, left, slot, width, height - 10)}
       </svg>
     </div>
+    ${appState().presentation?.chartDetails?.('activity', daily, valueMetric) || ''}
   `;
 }
 
@@ -239,11 +254,7 @@ export function renderHeatmap(daily, metric = 'tokens') {
     const level = value <= 0 ? 0 : ratio < 0.25 ? 1 : ratio < 0.5 ? 2 : ratio < 0.75 ? 3 : 4;
     const x = left + week * (cell + gap);
     const y = top + dow * (cell + gap);
-    const tip = tipText([
-      day.date || '',
-      `${formatNumber(tokens)} ${tr('stats.tokens')}`,
-      cost ? formatCost(cost, appState().prefs.currency) : ''
-    ]);
+    const tip = dayTip(day, tokens, cost);
     return `<rect class="heat heat-${heatMetric} lvl-${level} chart-hit" x="${x}" y="${y}" width="${cell}" height="${cell}" rx="3" data-tip="${escapeHtml(tip)}"></rect>`;
   }).join('');
   return `
@@ -253,6 +264,7 @@ export function renderHeatmap(daily, metric = 'tokens') {
         ${cells}
       </svg>
     </div>
+    ${appState().presentation?.chartDetails?.('heatmap', daily, heatMetric) || ''}
   `;
 }
 
@@ -261,13 +273,25 @@ function trendSeriesLabel(stackBy, key) {
   return stackBy === 'model' ? key : clientLabel(key);
 }
 
+function incompleteSeries(daily, property, metric) {
+  if (!appState().presentation?.preserveHistoryGaps || metric === 'tokens') return false;
+  // A known daily reading can have an incomplete breakdown. Check before
+  // collapsing "Other", which would turn missing contributions into zeros.
+  const field = metric === 'activeTime' ? 'activeTimeMs' : metric;
+  return daily.some(day => {
+    const rows = Object.values(day[property] || {});
+    return (!rows.length && day[field] > 0) || rows.some(row => row?.[field] == null || !Number.isFinite(Number(row[field])));
+  });
+}
+
 export function renderStackedBars(daily, stackBy, metric = 'tokens', events = []) {
   if (!daily.length) return emptyHtml('empty.history');
   const unavailable = unavailableMetric(daily, metric);
   if (unavailable) return unavailable;
+  const property = stackBy === 'model' ? 'perModel' : 'perClient';
+  if (incompleteSeries(daily, property, metric)) daily = daily.map(day => ({ ...day, [property]: {} }));
   const collapsed = topNWithOther(daily, stackBy, 8, metric);
   if (collapsed.totalKeys > 8) {
-    const property = stackBy === 'model' ? 'perModel' : 'perClient';
     daily = collapsed.days.map((day) => ({
       ...day,
       [property]: Object.fromEntries(collapsed.keys.map((key) => [key, {
@@ -334,6 +358,9 @@ export function renderStackedBars(daily, stackBy, metric = 'tokens', events = []
   const requestedIsolate = String(appState().trendsIsolatedSeries || '');
   const activeIsolated = !useTotalsFallback && requestedIsolate && topKeys.includes(requestedIsolate) ? requestedIsolate : '';
 
+  const details = appState().presentation?.chartDetails;
+  const series = details && !useTotalsFallback ? [] : null;
+  const aggregateLabel = appState().presentation?.preserveHistoryGaps ? tr('trends.allUsage') : tr('stats.tokens');
   const bars = daily.map((day, index) => {
     const map = useTotalsFallback
       ? { total: day }
@@ -348,18 +375,19 @@ export function renderStackedBars(daily, stackBy, metric = 'tokens', events = []
       const h = Math.max(1, ((height - pad.top - pad.bottom) * amount) / top);
       y -= h;
       const label = useTotalsFallback
-        ? tr('stats.tokens')
+        ? aggregateLabel
         : trendSeriesLabel(stackBy, key);
       tipLines.push(`${label}: ${formatTrendValue(amount, metric)}`);
       const isDimmed = Boolean(activeIsolated && key !== activeIsolated);
       barsForDay.push(`<rect class="bar-seg chart-hit${isDimmed ? ' is-dimmed' : ''}" x="${x}" y="${y}" width="${barW}" height="${h}" fill="${colorMap[key]}"${isDimmed ? ' opacity="0.2"' : ''} data-series-key="${escapeHtml(key)}" data-tip="${escapeHtml(tipText([day.date || '', `${label}: ${formatTrendValue(amount, metric)}`]))}"></rect>`);
     }
     const total = dayTotals[index];
-    const totalTip = tipText([
+    series?.push(tipLines);
+    const totalTip = details && day.analysisUnknown ? tipText([day.date, tr('data.unavailable')]) : tipText([
       day.date || '',
-      formatTrendValue(total, metric),
-      Number(day.cost || 0) ? formatCost(day.cost, appState().prefs.currency) : '',
-      ...tipLines
+      formatTrendValue(total, metric) + (details && metric === 'tokens' ? ' ' + tr('stats.tokens') : ''),
+      (details ? metric !== 'cost' && day.cost != null : Number(day.cost || 0)) ? formatCost(day.cost, appState().prefs.currency) : '',
+      ...(!details || !useTotalsFallback ? tipLines : [])
     ]);
     // Full-height invisible hit area so empty days and gaps still show the day total.
     const dayHitArea = `<rect class="chart-hit chart-hit-day" x="${pad.left + index * slot}" y="${pad.top}" width="${slot}" height="${height - pad.top - pad.bottom}" fill="transparent" data-tip="${escapeHtml(totalTip)}"></rect>`;
@@ -375,7 +403,7 @@ export function renderStackedBars(daily, stackBy, metric = 'tokens', events = []
     const percent = legendTotal ? (amount / legendTotal) * 100 : 0;
     const isIsolated = activeIsolated === key;
     const isDimmed = Boolean(activeIsolated && !isIsolated);
-    const label = useTotalsFallback ? tr('stats.tokens') : trendSeriesLabel(stackBy, key);
+    const label = useTotalsFallback ? aggregateLabel : trendSeriesLabel(stackBy, key);
     return `
       <li class="trend-rank-item">
         <button type="button" class="trend-rank-row${isIsolated ? ' is-isolated' : isDimmed ? ' is-dimmed' : ''}"${useTotalsFallback ? ' disabled' : ` data-isolate-series="${escapeHtml(key)}" aria-pressed="${isIsolated ? 'true' : 'false'}"`}>
@@ -408,15 +436,19 @@ export function renderStackedBars(daily, stackBy, metric = 'tokens', events = []
         <ol>${legend || `<li>${emptyHtml('empty.history')}</li>`}</ol>
       </aside>
     </div>
+    ${details?.('trend', daily, metric, dayTotals, series) || ''}
   `;
 }
 
 function renderTrendBreakdownTable(daily, stackBy, metric) {
+  const preserve = appState().presentation?.preserveHistoryGaps;
   const sourceKey = stackBy === 'model' ? 'perModel' : 'perClient';
   const totals = new Map();
   for (const day of daily) {
     for (const [key, value] of Object.entries(day?.[sourceKey] || {})) {
       const row = totals.get(key) || { tokens: 0, cost: 0, activeTimeMs: null };
+      if (preserve && value?.cost == null) row.missingCost = true;
+      if (preserve && value?.activeTimeMs == null) row.missingTime = true;
       row.tokens += Number(value?.tokens || 0);
       row.cost += Number(value?.cost || 0);
       if (value && Object.hasOwn(value, 'activeTimeMs')) {
@@ -434,12 +466,16 @@ function renderTrendBreakdownTable(daily, stackBy, metric) {
       activeTimeMs: row.activeTimeMs + Number(day?.activeTimeMs || 0)
     }), { tokens: 0, cost: 0, activeTimeMs: 0 });
     totals.clear();
+    aggregate.missingCost = missingReadings(daily, 'cost');
+    aggregate.missingTime = missingReadings(daily, 'activeTimeMs');
     totals.set('', aggregate);
   }
 
   const rows = [...totals.entries()]
     .sort((a, b) => trendValue(b[1], metric) - trendValue(a[1], metric) || a[0].localeCompare(b[0]));
   const totalMetric = rows.reduce((sum, [, row]) => sum + trendValue(row, metric), 0);
+  const partialTotal = hasSeriesMetric ? incompleteSeries(daily, sourceKey, metric)
+    : metric !== 'tokens' && missingReadings(daily, metric === 'activeTime' ? 'activeTimeMs' : metric);
   const label = stackBy === 'model' ? tr('nav.model') : tr('nav.tool');
   const title = tr('trends.tableTitle', { group: label });
   const rowHtml = rows.map(([key, row]) => {
@@ -448,9 +484,9 @@ function renderTrendBreakdownTable(daily, stackBy, metric) {
     const name = key ? trendSeriesLabel(stackBy, key) : tr('trends.allUsage');
     return '<tr><th scope="row">' + escapeHtml(name)
       + '</th><td>' + escapeHtml(formatNumber(row.tokens))
-      + '</td><td>' + escapeHtml(formatCost(row.cost, appState().prefs.currency))
-      + '</td><td>' + (row.activeTimeMs == null ? '—' : escapeHtml(formatDuration(row.activeTimeMs)))
-      + '</td><td>' + escapeHtml(formatSharePercent(share)) + '</td></tr>';
+      + '</td><td>' + (row.missingCost ? '—' : escapeHtml(formatCost(row.cost, appState().prefs.currency)))
+      + '</td><td>' + (row.missingTime || row.activeTimeMs == null ? '—' : escapeHtml(formatDuration(row.activeTimeMs)))
+      + '</td><td>' + (partialTotal ? '—' : escapeHtml(formatSharePercent(share))) + '</td></tr>';
   }).join('');
   const body = '<div class="trends-table-wrap" tabindex="0" aria-label="' + escapeHtml(title) + '">'
     + '<table class="trends-breakdown-table"><thead><tr>'
@@ -490,11 +526,13 @@ export function renderTrends() {
   }), { tokens: 0, cost: 0, activeTime: 0 });
   // Reserve the same rows across a device switch without showing the old
   // device's counters (or presenting missing values as zero).
+  const missingCost = missingReadings(daily, 'cost');
+  const missingTime = !historyAnalysis.activeTimeAvailable || missingReadings(daily, 'activeTimeMs');
   const trendSummary = historyLoading || hasHistory ? `<div class="usage-metric-strip trend-summary">
     ${usageMetricCard(tr('home.activeDays'), historyLoading ? '—' : formatNumber(daily.filter((day) => Number(day?.tokens || 0) > 0 || Number(day?.cost || 0) > 0).length))}
     ${usageMetricCard(tr('stats.tokens'), historyLoading ? '—' : formatNumber(rangeSummary.tokens))}
-    ${usageMetricCard(tr('stats.cost'), historyLoading ? '—' : formatCost(rangeSummary.cost, appState().prefs.currency))}
-    ${usageMetricCard(tr('home.activeTime'), historyLoading ? '—' : historyAnalysis.activeTimeAvailable ? formatDuration(rangeSummary.activeTime) : '—')}
+    ${usageMetricCard(tr('stats.cost'), historyLoading || missingCost ? '—' : formatCost(rangeSummary.cost, appState().prefs.currency))}
+    ${usageMetricCard(tr('home.activeTime'), historyLoading || missingTime ? '—' : formatDuration(rangeSummary.activeTime))}
   </div>` : '';
   const selectedDevice = devices.find((device) => String(device.deviceId || '') === deviceId);
   const deviceOptions = [
