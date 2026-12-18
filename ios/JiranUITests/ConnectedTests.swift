@@ -19,9 +19,13 @@ final class ConnectedTests: XCTestCase {
         app.launch()
         let address = app.textFields["hub.address"]
         XCTAssertTrue(address.waitForExistence(timeout: 12))
+        // Toggle before the keyboard can cover the switch on compact screens.
+        let row = app.switches["hub.http"]
+        let control = row.descendants(matching: .switch).firstMatch
+        (control.exists ? control : row).tap()
+        XCTAssertEqual(row.value as? String, "1")
         address.tap()
         address.typeText("http://127.0.0.1:\(fixture.port)")
-        app.switches["hub.http"].tap()
         let secret = app.secureTextFields["hub.secret"]
         secret.tap()
         secret.typeText(fixture.secret + "\n")
@@ -33,7 +37,19 @@ final class ConnectedTests: XCTestCase {
         elements["overview.devices"].firstMatch.tap()
         let device = elements["device.test-mac"].firstMatch
         XCTAssertTrue(device.waitForExistence(timeout: 5))
+        // Never save the disposable Hub secret in the simulator.
+        let later = app.buttons.matching(NSPredicate(
+            format: "label IN %@", ["Not Now", "Later", "以后", "稍後", "あとで", "나중에"]
+        )).firstMatch
+        if later.waitForExistence(timeout: 5) {
+            for _ in 0..<3 where later.exists {
+                if later.isHittable { later.tap() }
+                if later.waitForNonExistence(timeout: 2) { break }
+            }
+            XCTAssertFalse(later.exists)
+        }
         device.tap()
+        XCTAssertTrue(app.navigationBars["test-mac"].waitForExistence(timeout: 5))
         let name = app.textFields["device.name"]
         for _ in 0..<4 where !name.exists { app.swipeUp() }
         XCTAssertEqual(name.value as? String, "test-mac")
