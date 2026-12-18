@@ -71,7 +71,7 @@ export function renderSingleLimitWindow(window) {
   const meterFill = window.remaining;
   const primary = (isBalanceKind || !showMeter)
     ? (window.value || (window.remaining != null ? `${Math.round(window.remaining)}%` : '—'))
-    : `${Math.round(meterFill)}%`;
+    : appState().presentation?.remainingLabel?.(Math.round(meterFill)) ?? `${Math.round(meterFill)}%`;
   const metricHint = window.metric === 'credits' ? tr('limits.credits') : window.metric === 'resets' ? tr('limits.resetCredits') : '';
   const label = window.displayLabel || localizeWindowLabel(window);
   const detail = [

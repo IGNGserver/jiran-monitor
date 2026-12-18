@@ -636,6 +636,23 @@ function createMacosGlassApi(koffi) {
   let observerBridge = null;
   let observerBridgeInitialized = false;
   let menuKit;
+  let updateAccessibility;
+  const accessibilityEntries = new Map();
+  function syncToolbarAccessibility(nativeView, slots) {
+    const key = pointerKey(sendPtr(nativeView, selWindow));
+    const entries = slots.map(slot => toolbarControls.get(key + ':' + slot)).filter(entry => entry && !entry.detached);
+    const last = accessibilityEntries.get(key) || [];
+    if (last.length === entries.length && entries.every((item, i) => item === last[i] && !item.accessibilityDirty)) return;
+    try {
+      updateAccessibility ??= loadMenuKit()?.func('void JiranUpdateToolbarAccessibility(uintptr_t, const uintptr_t *, size_t)');
+      if (!updateAccessibility) return;
+      const controls = BigUint64Array.from(entries, entry => BigInt(entry.control));
+      updateAccessibility(nativeView, controls.length ? controls : null, controls.length);
+      for (const entry of entries) entry.accessibilityDirty = false;
+      if (entries.length) accessibilityEntries.set(key, entries);
+      else accessibilityEntries.delete(key);
+    } catch (_) { /* A previously built native helper may lack the entry point. */ }
+  }
   function loadMenuKit() {
     if (menuKit !== undefined) return menuKit;
     const path = require('node:path');
@@ -905,6 +922,8 @@ function createMacosGlassApi(koffi) {
       }
       entry.label = label;
       entry.payload = payload;
+      // The comparison host survives when the user adds or removes buttons.
+      entry.accessibilityDirty = true;
       entry.frameKey = null;
     }
     // Changing the sidebar action from Show to Hide must not replace the
@@ -913,6 +932,8 @@ function createMacosGlassApi(koffi) {
       const title = sendPtrStr(nsStringClass, selStringWithUTF8String, label);
       sendVoidPtr(entry.control, selector('setAccessibilityLabel:'), title);
       sendVoidPtr(entry.control, selector('setToolTip:'), title);
+      const changed = selector('jiranNotifyActionTitleChanged');
+      if (!entry.detached && responds(entry.control, changed)) sendVoid(entry.control, changed);
       entry.label = label;
     }
     let createdNow = false;
@@ -1225,6 +1246,7 @@ function createMacosGlassApi(koffi) {
       return presentFilter(win, nativeHandleValue(win), request, onSelection);
     },
     syncToolbarControl,
+    syncToolbarAccessibility,
     withDisabledLayerActions,
     apply(nativeView, style, options = {}) {
       if (style === modeApi.MACOS_GLASS_LIQUID) return applyGlass(nativeView, options);
@@ -1242,6 +1264,7 @@ function createMacosGlassApi(koffi) {
     },
     clear(nativeView, keepToolbar = false) {
       if (!nativeView) return false;
+      if (!keepToolbar) syncToolbarAccessibility(nativeView, []);
       const nativeWindow = sendPtr(nativeView, selWindow);
       return nativeWindow ? removeGlassByKey(pointerKey(nativeWindow), keepToolbar) : false;
     },
@@ -1265,6 +1288,7 @@ function createMacosGlassApi(koffi) {
       return nativeWindow ? pointerKey(nativeWindow) : null;
     },
     clearByKey(key, options = {}) {
+      accessibilityEntries.delete(key);
       const removedGlass = removeGlassByKey(key);
       const removedMinimize = removeMinimizeByKey(key, options);
       return removedGlass || removedMinimize;
@@ -1442,6 +1466,12 @@ function syncMacosToolbar(win, layouts, onSelect, onTracking, options = {}) {
       } catch (_) {
         try { api.syncToolbarControl(handle, slot, null, zoom, onSelect); } catch (_) {}
       }
+    }
+    // Mirror visual reading order without reordering controls in the layer tree.
+    if (api.syncToolbarAccessibility) {
+      const midY = slot => Math.round(layouts[slot].y + layouts[slot].height / 2);
+      const ordered = [...attached].sort((a, b) => midY(a) - midY(b) || layouts[a].x - layouts[b].x);
+      api.syncToolbarAccessibility(handle, ordered);
     }
     return attached;
   };

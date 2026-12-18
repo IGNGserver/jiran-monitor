@@ -117,6 +117,11 @@ filter above its totals and keep searches and sorting beneath Usage tabs. Pin a
 tool or device picker only when its last item fits below the header. Changing
 the selected row reveals its detail heading. Quiet updates preserve the offset.
 
+Expand [Daily details](macos-daily-details.png) under a chart and compare the
+dates and values with the plotted series. The screenshot uses sample data
+and renderer controls with AppKit attachment disabled. Check that missing
+readings stay distinct from zero and that long ranges group rows by month.
+
 Keep one native Back button beside the Usage tabs on model and session
 details. Focus the record title on entry. Back and Command–[ restore the
 list and its originating row within the same scope. Check that disabled

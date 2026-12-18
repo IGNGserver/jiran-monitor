@@ -20,6 +20,10 @@ int main(int argc, const char *argv[]) {
         NSDictionary *palette = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:buffer length:length]
                                                                 options:0 error:NULL];
         assert(NSApp.appearance == previous);
+        assert([palette[@"showBorders"] isKindOfClass:NSNumber.class]);
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260100
+        if (@available(macOS 26.1, *)) assert([palette[@"borderNotification"] length] > 0);
+#endif
         assert(![palette[@"light"][@"label"] isEqual:palette[@"dark"][@"label"]]);
         for (NSString *theme in @[@"light", @"dark"]) {
             for (NSString *role in @[@"accent", @"label", @"focus", @"separator", @"window", @"green", @"red", @"orange"]) {
@@ -155,6 +159,9 @@ int main(int argc, const char *argv[]) {
                 for (NSInteger i = 0; i < tabs.segmentCount; i++) [tabs setLabel:periods[i] forSegment:i];
                 NSRect toolbar = NSMakeRect(0, 0, 262, 38);
                 assert(((BOOL (*)(id, SEL, NSRect))objc_msgSend)(tabs, fitGlass, toolbar));
+                for (NSInteger i = 0; i < tabs.segmentCount; i++) {
+                    assert([[tabs toolTipForSegment:i] isEqualToString:periods[i]]);
+                }
                 assert(tabs.controlSize == NSControlSizeExtraLarge && NSContainsRect(toolbar, tabs.frame));
                 assert(!((BOOL (*)(id, SEL, NSRect))objc_msgSend)(tabs, fitGlass, NSMakeRect(0, 0, 60, 38)));
                 tabs.segmentCount = 2;
@@ -178,6 +185,29 @@ int main(int argc, const char *argv[]) {
                 styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView)
                 backing:NSBackingStoreBuffered defer:NO];
             hostWin.releasedWhenClosed = NO;
+            // Simulate Electron exposing the web area but omitting native peers.
+            void (*syncAX)(void *, const uintptr_t *, size_t) = dlsym(handle, "JiranUpdateToolbarAccessibility");
+            assert(syncAX);
+            NSArray *original = [hostWin.accessibilityChildren copy];
+            assert(original.count);
+            hostWin.accessibilityChildren = original;
+            [hostWin.contentView addSubview:toggle];
+            uintptr_t control = (uintptr_t)(__bridge void *)toggle;
+            void *content = (__bridge void *)hostWin.contentView;
+            syncAX(content, &control, 1);
+            NSArray *visible = hostWin.accessibilityChildren;
+            assert(visible.count == original.count + 1);
+            assert([[visible.firstObject accessibilityRole] isEqualToString:NSAccessibilityButtonRole]);
+            syncAX(content, &control, 1);
+            assert([hostWin.accessibilityChildren isEqualToArray:visible]);
+            toggle.hidden = YES;
+            syncAX(content, &control, 1);
+            assert([hostWin.accessibilityChildren isEqualToArray:original]);
+            toggle.hidden = NO;
+            syncAX(content, &control, 1);
+            syncAX(content, NULL, 0);
+            assert([hostWin.accessibilityChildren isEqualToArray:original]);
+            [toggle removeFromSuperview];
             NSView *backdrop = [[backdropClass alloc] initWithFrame:hostWin.contentView.bounds];
             assert(backdrop != nil);
             assert(backdrop.isOpaque == NO);

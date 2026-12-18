@@ -67,8 +67,11 @@ function workspace() {
       return contrast;
     },
     MutationObserver: class {
-      constructor(callback) { events.preference = callback; }
-      observe() {}
+      constructor(callback) { this.callback = callback; }
+      observe(_, { attributeFilter }) {
+        if (attributeFilter.includes('data-sidebar-collapsed')) events.sidebar = this.callback;
+        if (attributeFilter.includes('data-motion')) events.preference = this.callback;
+      }
     }
   });
   const render = (view, quiet = false) => events['workspace-rendered']({ detail: { view, quiet } });
@@ -139,7 +142,7 @@ test('split motion leaves pinned chrome opaque and cancels all reading fades tog
   state.regions = [
     reading('metrics'), reading('pinned', { inside: '.model-toolbar' }),
     reading('hidden', { inside: '[hidden]' }), reading('focus', { inside: ':focus' }),
-    reading('switch', { contains: 'fluent-switch' }), reading('results')
+    reading('switch', { contains: 'fluent-switch' }), reading('focused child', { contains: ':focus' }), reading('results')
   ];
   render('usage');
   render('usage', true);
@@ -183,8 +186,8 @@ test('Mac transitions stop immediately when motion is reduced in macOS or the ap
   assert.equal(effects.length, 2);
 });
 
-test('resizing or deactivating a split window cancels stale fades and skips the immediate replay', () => {
-  for (const event of ['resize', 'blur']) {
+test('resizing, toggling the sidebar or deactivating cancels stale fades and skips the immediate replay', () => {
+  for (const event of ['resize', 'sidebar', 'blur']) {
     const { effects, state, render, events } = workspace();
     state.now = 0;
     render('overview');
@@ -211,7 +214,7 @@ test('split chart tips retire with their hit target even without a pointer move'
   const dismissals = [
     () => events.pointerout({ target, relatedTarget: null }),
     () => events.keydown({ key: 'Escape' }), () => events.scroll({ target }), events.resize,
-    events.beforetoggle, events.blur, events.pointerdown, () => render('overview', true)
+    events.beforetoggle, events.blur, events.sidebar, events.pointerdown, () => render('overview', true)
   ];
   for (const dismiss of dismissals) {
     tip.classList.clear();

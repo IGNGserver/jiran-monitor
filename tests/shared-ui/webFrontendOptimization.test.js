@@ -552,8 +552,9 @@ test('overview scopes Antigravity percentages to model groups within one account
     const html = firstOverviewQuotaCard();
     assert.ok(renderHome().includes(t('zh-CN', 'limits.attentionSummary', { count: 1 })));
     assert.match(html, /Antigravity · Pro/);
-    assert.match(html, /Gemini[\s\S]*?每周额度[\s\S]*?remaining-tone-ok">65%/);
-    assert.match(html, /Claude\/GPT[\s\S]*?5 小时额度[\s\S]*?remaining-tone-critical">0%/);
+    const prefix = presentation === liquidGlass ? '剩余 ' : '';
+    assert.match(html, new RegExp('Gemini.*?每周额度.*?remaining-tone-ok">' + prefix + '65%', 's'));
+    assert.match(html, new RegExp('Claude/GPT.*?5 小时额度.*?remaining-tone-critical">' + prefix + '0%', 's'));
     assert.equal(html.match(/class="home-limit-val/g).length, 2);
     assert.doesNotMatch(html, /Argon/);
   }
@@ -644,4 +645,51 @@ test('optional detail panes preserve the model or session list and its existing 
     assert.ok(pane.includes(original));
     assert.equal(withPane.match(/<dialog/g).length, 1);
   }
+});
+
+test('Liquid Glass daily readings follow the plotted scope and preserve zero, gaps and series names', () => {
+  const { state } = setupContext();
+  const daily = Array.from({ length: 40 }, (_, i) => ({
+    date: new Date(Date.UTC(2026, 0, i + 1)).toISOString().slice(0, 10),
+    tokens: 21, cost: 0, perModel: { '<local>': { tokens: 21, cost: 0 } }
+  }));
+  assert.doesNotMatch(renderSparkline(daily), /mac-chart-details/);
+  state.presentation = liquidGlass;
+  state.history.daily = daily;
+  state.prefs.trendsRange = 'all';
+  state.prefs.view = 'trends';
+  const spark = renderSparkline(daily);
+  assert.equal(spark.match(/scope="row"/g).length, daily.length);
+  assert.ok(spark.indexOf('>2026-02<') < spark.indexOf('>2026-01<'));
+  assert.match(spark, />21<\/td><td>\$0\.0000</);
+  const bars = renderStackedBars(daily, 'model');
+  assert.match(bars, /<small>&lt;local&gt;: 21<\/small>/);
+  assert.doesNotMatch(bars, /<local>/);
+  daily[0].cost = null;
+  assert.match(renderSparkline(daily), />2026-01-01<\/th><td>21<\/td><td>—</);
+  assert.match(renderTrends(), /stats.cost<\/span><strong>—<\/strong>/);
+  assert.match(renderTrends(), /home.activeTime<\/span><strong>—<\/strong>/);
+  for (const day of daily) day.activeTimeMs = 0;
+  assert.match(renderTrends(), /home.activeTime<\/span><strong>0m<\/strong>/);
+  assert.match(renderStackedBars(daily, 'model', 'cost'), /data.unavailable/);
+  daily[1].analysisUnknown = true;
+  assert.match(renderSparkline(daily), />2026-01-02<\/th><td>—<\/td><td>—</);
+});
+
+test('Liquid Glass uses known daily totals without assigning a false share to incomplete model costs', () => {
+  const { state } = setupContext();
+  state.presentation = liquidGlass;
+  Object.assign(state.prefs, { view: 'trends', trendsRange: 'all', trendsMetric: 'cost', trendsStack: 'model' });
+  const daily = state.history.daily = [{
+    date: '2026-01-01', tokens: 21, cost: 9,
+    perModel: { alpha: { tokens: 12, cost: 4 }, beta: { tokens: 9, cost: null } }
+  }];
+  const chart = renderStackedBars(daily, 'model', 'cost');
+  assert.match(chart, /trends.allUsage/);
+  assert.match(chart, />2026-01-01<\/th><td>\$9/);
+  assert.doesNotMatch(chart, /NaN|data-isolate-series/);
+  const table = renderTrends().split('class="trends-breakdown-table"')[1];
+  assert.match(table, /alpha<\/th><td>12<\/td><td>\$4[^<]*<\/td><td>—<\/td><td>—</);
+  daily[0].perModel.beta.cost = 5;
+  assert.match(renderStackedBars(daily, 'model', 'cost'), /data-isolate-series="beta"/);
 });

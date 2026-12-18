@@ -3,13 +3,13 @@ import { dispatchAction } from '../../../shared-ui/core/presentation.js';
 
 // One tracking session per window. Null requests the HTML fallback, while -1
 // means the user dismissed the menu. Both paths release deferred data frames.
-export function installNativeMenus(bridge, { placement, dropdowns = true, danger = false, acceptAnchor }) {
+export function installNativeMenus(bridge, { placement, dropdowns = true, danger = false, acceptAnchor, rowContext }) {
   if (!bridge || typeof bridge.showWindowPopup !== 'function') return;
   const lifetime = new AbortController();
   const app = document.getElementById('app');
   let fallback = false;
 
-  async function open(event, trigger, nodes, selected, choose, reopen) {
+  async function open(event, trigger, nodes, selected, choose, reopen, labels) {
     if (!nodes.length || !event.cancelable || fallback) return;
     const cancelled = event.defaultPrevented;
     event.preventDefault();
@@ -18,8 +18,8 @@ export function installNativeMenus(bridge, { placement, dropdowns = true, danger
 
     const rect = trigger.getBoundingClientRect();
     if (acceptAnchor && !acceptAnchor(trigger, rect, cancelled)) return;
-    const items = nodes.map((node) => ({
-      label: node.textContent.trim(),
+    const items = nodes.map((node, index) => ({
+      label: labels?.[index] ?? node.textContent.trim(),
       disabled: Boolean(node.disabled),
       ...(danger && node.classList?.contains('danger-btn') ? { danger: true } : {})
     }));
@@ -33,7 +33,8 @@ export function installNativeMenus(bridge, { placement, dropdowns = true, danger
       const index = await bridge.showWindowPopup({
         items,
         selected,
-        ...placement(rect, selected)
+        ...(event.type === 'contextmenu' && event.button === 2
+          ? { x: event.clientX, y: event.clientY } : placement(rect, selected))
       }).catch(() => null);
       if (lifetime.signal.aborted || !trigger.isConnected || trigger.closest('[inert]') || trigger.disabled) return;
       // A menu can outlive its panel even while its trigger is connected.
@@ -45,7 +46,7 @@ export function installNativeMenus(bridge, { placement, dropdowns = true, danger
       } else if (index === -1 || index === selected) {
         control.focus({ preventScroll: true });
       } else if (nodes[index]?.isConnected && !nodes[index].disabled) {
-        choose(nodes[index]);
+        choose(nodes[index], index);
       }
     } finally {
       if (previousExpanded === null) control.removeAttribute('aria-expanded');
@@ -57,6 +58,16 @@ export function installNativeMenus(bridge, { placement, dropdowns = true, danger
       document.dispatchEvent(new Event('toggle'));
     }
   }
+
+  if (rowContext) document.addEventListener('contextmenu', event => {
+    if (event.defaultPrevented || event.target.closest('input, textarea, [contenteditable], .row-action-menu')) return;
+    const commands = rowContext(event.target);
+    if (!commands?.length) return;
+    const trigger = commands[0].node;
+    void open(event, trigger, commands.map(item => item.node), -1,
+      (_, index) => commands[index].run(), () => trigger.focus({ preventScroll: true }),
+      commands.map(item => item.label));
+  }, { capture: true, signal: lifetime.signal });
 
   document.addEventListener('keydown', (event) => {
     const summary = event.target.closest?.('details.row-action-menu > summary');

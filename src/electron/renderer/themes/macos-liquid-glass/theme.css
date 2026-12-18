@@ -410,6 +410,34 @@ body[data-design="macos"][data-window-surface="liquid-glass"] {
   --chart-series-8: color-mix(in srgb, var(--mac-native-brown, #ac7f5e) 80%, var(--mac-tone-ink));
   --chart-series-other: var(--muted);
   & .chart-svg { --accent: var(--chart-series-1); }
+  & .mac-chart-details {
+    min-width: 0;
+    margin-top: 6px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    & summary {
+      display: list-item;
+      list-style: revert;
+      padding: 5px 4px;
+      min-height: 28px;
+      border-radius: 6px;
+      color: var(--accent);
+    }
+    & summary:focus-visible { outline: 2px solid var(--mac-focus); outline-offset: -2px; }
+    & summary:hover { background: var(--mac-group); }
+    & details > summary { padding-inline-start: 16px; color: var(--text); }
+    & table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+    & :is(th, td) {
+      text-align: end;
+      padding: 6px 4px;
+      vertical-align: top;
+      overflow-wrap: anywhere;
+      border-top: var(--mac-hairline) solid var(--mac-separator);
+    }
+    & th:first-child { text-align: start; width: 90px; }
+    & th[scope="row"] { font-weight: 400; }
+    & small { display: block; margin-top: 3px; color: var(--muted); font-size: inherit; }
+  }
 
   /* Match the same quota status on Overview, Devices and Limits. Keep
      numbers darker than their meter on white, and lighter on dark panels. */
@@ -561,6 +589,15 @@ body[data-design="macos"][data-window-surface="liquid-glass"] {
     font-size: 12px;
     font-variant-numeric: tabular-nums;
     border-radius: var(--mac-inset);
+  }
+  /* The system already outlines its own controls. Only add an inner
+     boundary to interactive reading rows and unowned fallback controls. */
+  &[data-mac-show-borders] :is(
+    button, fluent-button, fluent-dropdown, fluent-switch, fluent-radio-group,
+    summary, .settings-section-link, .sidebar .nav-btn, .device-row-select
+  ):not([inert], [data-native-owner], [data-native-owner] *, :focus-visible, :disabled, [disabled]) {
+    outline: 1px solid var(--muted);
+    outline-offset: -1px;
   }
   /* A scaled fallback reports a smaller rectangle while opening, letting
      native views draw over its edges. Fade within the final bounds instead.
@@ -819,6 +856,25 @@ body[data-design="macos"][data-window-surface="liquid-glass"] {
     & [data-limits-refresh-all] { margin-inline-start: auto; }
   }
   @container mac-content (width < 900px) {
+    /* Keep the urgent account reachable when the health column moves
+       below the charts. Reuse the existing localized action and shortcut. */
+    & #app .overview-alert {
+      display: flex;
+      width: 100%;
+      height: auto;
+      min-height: 36px;
+      padding: 8px 12px;
+      border-radius: var(--mac-card);
+      box-shadow: none;
+      background: var(--bg-elevated);
+      color: var(--warn);
+      white-space: normal;
+      &.is-critical { color: var(--bad); }
+      &::part(content) { gap: 8px; width: 100%; white-space: normal; }
+      & span { flex: 1; text-align: start; overflow-wrap: anywhere; }
+      &:hover { background: var(--mac-row-hover); }
+      &:active { background: var(--accent-soft); }
+    }
     & .overview-workspace { grid-template-columns: minmax(0, 1fr); }
     & .overview-health {
       grid-area: auto / 1;
@@ -841,13 +897,82 @@ body[data-design="macos"][data-window-surface="liquid-glass"] {
     overflow-wrap: anywhere;
   }
   & .home-limit-val { font-size: 15px; font-weight: 600; }
+  & .home-limit-pools {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 10px;
+  }
+  & .home-limit-pool {
+    row-gap: 4px;
+    & .home-limit-bar { grid-area: 2 / 1 / 3 / -1; }
+    & .home-limit-val { text-align: end; font-size: 13px; }
+  }
+  & .home-limit-trail { max-width: 100%; flex-wrap: wrap; justify-content: end; }
+  /* Let the figures decide when two columns fit. Equal fractions let a
+     long token count paint through the neighbouring cost in split panes. */
+  & .devices-layout .summary-grid { display: flex; flex-wrap: wrap; }
+  & .devices-layout .summary-chip {
+    flex: 1 1 max-content;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  & :is(.tool-select-row, .tools-layout .share-row > .row) {
+    display: flex;
+    flex-wrap: wrap;
+    row-gap: 4px;
+    & .row-main { flex: 1 1 108px; }
+    & :is(.row-name, .row-sub, .row-value, .row-cost) { white-space: normal; overflow-wrap: anywhere; }
+    & :is(.row-side, .row-metrics) { margin-inline-start: auto; max-width: 100%; }
+  }
+  & .limit-window-label {
+    flex-wrap: wrap;
+    gap: 3px 8px;
+    overflow-wrap: anywhere;
+    & strong { margin-inline-start: auto; }
+  }
+  & #app .device-list-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 6px;
+    &:not(:has(.device-row-actions)) { grid-template-columns: minmax(0, 1fr); }
+    & .device-row-actions { padding-inline: 0; }
+    & .device-row-last-seen { display: inline; font-size: inherit; }
+    & .device-row-select { container-type: inline-size; }
+    & .device-row-usage {
+      display: block;
+      min-width: 0;
+      font-variant-numeric: tabular-nums;
+      overflow-wrap: anywhere;
+    }
+    @container (width >= 216px) {
+      & .device-row-description { grid-column: 1 / 3; }
+      & .device-row-usage {
+        grid-area: 1 / 2;
+        align-self: baseline;
+        justify-self: end;
+        text-align: end;
+        max-width: 46cqi;
+        text-wrap: balance;
+      }
+    }
+    /* In a split pane let hostnames use the whole first line. */
+    @container (216px <= width < 340px) {
+      & .device-row-select .row-name { grid-column: 1 / 3; }
+      & .device-row-description { grid-column: 1; }
+      & .device-row-usage { grid-row: 2; }
+    }
+  }
   & :is(.limit-windows, .limit-window-group-items) { column-gap: 16px; }
+  & :is(.limit-windows, .limit-window-group-items) > .limit-window:only-child { grid-column: 1 / -1; }
   & .limit-window-group + .limit-window-group { margin-top: 4px; }
   & :is(.limit-card-foot, .limit-window, .device-row-last-seen, .desktop-scope-meta) {
     font-variant-numeric: tabular-nums;
   }
   /* Keep pinned table headings solid when rows pass behind them. */
+  & .trends-table-wrap { max-height: none; container: trend-table / inline-size; }
   & .trends-breakdown-table { border-collapse: separate; border-spacing: 0; }
+  @container trend-table (width < 520px) {
+    & .trends-breakdown-table :is(th, td) { padding-inline: 5px; font-size: 12px; }
+    & .trends-breakdown-table th { white-space: normal; overflow-wrap: anywhere; }
+  }
   & .trends-breakdown-table :is(th, td) { border-bottom: 0; }
   & .trends-breakdown-table tbody th { font-size: 13px; font-weight: 500; }
   & :is(.trends-breakdown-table, .data-table) thead th {

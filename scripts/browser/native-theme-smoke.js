@@ -101,9 +101,11 @@ async function checkSidebarToggle(win, { glass }) {
   assert.ok(initial[0] >= 90 && initial[2] >= 28 && initial[4]);
   assert.deepEqual(initial.slice(5, 7), ['true', 'Hide Sidebar']);
   for (let i = 0; i < (glass ? 3 : 1); i++) {
+    await read("document.getElementById('chartTip').classList.remove('hidden')");
     win.webContents.send('smoke:action', 'navigation', true);
     await waitFor(win, ready + " && !document.querySelector('#navigationPane').offsetWidth && !document.body.hasAttribute('data-native-glass-sidebar')");
     const collapsed = await geometry();
+    assert.ok(await read("document.getElementById('chartTip').classList.contains('hidden')"));
     assert.deepEqual(collapsed.slice(0, 5), initial.slice(0, 5));
     assert.deepEqual(collapsed.slice(5, 7), ['false', 'Show Sidebar']);
     assert.ok(collapsed[7] > initial[7]);
@@ -111,11 +113,18 @@ async function checkSidebarToggle(win, { glass }) {
     if (i === 0) {
       win.setContentSize(780, 700);
       await waitFor(win, "innerWidth === 780 && document.querySelector('.main > .topbar') && document.querySelector('#navigationPane').inert");
+      win.webContents.send('smoke:action', 'sidebarCommand', true);
+      await waitFor(win, "document.querySelector('.main').inert && document.getElementById('navigationPane').hasAttribute('aria-modal')");
+      win.webContents.send('smoke:action', 'sidebarCommand', false);
+      await waitFor(win, "!document.querySelector('.main').inert && document.querySelector('#navigationPane').inert");
       win.setContentSize(1180, 780);
       await waitFor(win, ready + " && innerWidth === 1180 && document.querySelector('.mac-toolbar > .topbar') && !document.querySelector('#navigationPane').offsetWidth");
     }
     if (i === 1) {
       await read(`window.dispatchEvent(new KeyboardEvent('keydown', { ctrlKey: true, metaKey: true, code: 'KeyS', cancelable: true }))`);
+    } else if (i === 2) {
+      win.webContents.send('smoke:action', 'sidebarCommand', true);
+      win.webContents.send('smoke:action', 'sidebarCommand', true);
     } else win.webContents.send('smoke:action', 'navigation', true);
     await waitFor(win, ready + " && document.querySelector('#navigationPane').offsetWidth > 0"
       + " && document.body.hasAttribute('data-native-glass-sidebar') === " + glass);
@@ -213,6 +222,21 @@ async function checkGlassLayout(win) {
     const sections = await read(`[...document.querySelectorAll('.overview-workspace .panel, .overview-workspace + .panel')]
       .filter(panel => panel.offsetHeight && panel.offsetWidth).length`);
     assert.equal(sections, 6, 'all Overview sections remain reachable at ' + width);
+    assert.ok(await read(`(() => {
+      const groups = [...document.querySelectorAll('.overview-workspace .mac-chart-details')];
+      return groups.length === 2 && groups.every(group => {
+        const trigger = group.querySelector('summary');
+        trigger.click();
+        const table = group.querySelector('table');
+        const valid = group.open && trigger.offsetHeight >= 20 && trigger.ariaLabel &&
+          table.rows.length === 15 && table.offsetWidth <= group.clientWidth + 1;
+        trigger.click();
+        return valid && !group.open;
+      });
+    })()`), 'daily chart readings fit the pane and keep the same number of observations');
+    assert.equal(await read("!!document.querySelector('.overview-alert.is-critical[data-jump-view=limits]').offsetWidth"),
+      width === 520, 'surface urgent quota above the chart only in a single column');
+    assert.match(await read("document.querySelector('.home-limit-sub').textContent"), /\d/, 'show the weekly reset');
     assert.equal(await read("document.querySelectorAll('.overview-primary .chart-svg-heat').length"), 1);
     assert.ok(await read(`(() => {
       const workspace = document.querySelector('.overview-workspace');
@@ -317,6 +341,40 @@ async function checkClassicDevices() {
   }
 }
 
+async function checkComposingSearch(win, kind) {
+  const read = expression => win.webContents.executeJavaScript(expression);
+  const id = kind === 'session' ? 'sessionsSearch' : 'modelSearch';
+  await read(`(() => {
+    const field = document.getElementById('${id}');
+    field.focus();
+    field.addEventListener('blur', () => { field.lostSearchFocus = true; }, { once: true });
+    field.lostSearchFocus = false;
+    field.value = 'a';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    field.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    field.value = 'ajiran';
+    field.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
+  })()`);
+  // Outlast both search debounces. A stale render would replace the marked
+  // string with "a" and prevent compositionend reaching the active field.
+  await delay(380);
+  assert.equal(await read("document.activeElement.value"), 'ajiran');
+  await read(`(() => {
+    const field = document.activeElement;
+    field.value = 'a计然';
+    field.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '计然' }));
+  })()`);
+  await waitFor(win, `!document.querySelector('[data-select-${kind}]')`);
+  assert.equal(await read("document.activeElement.value"), 'a计然');
+  assert.equal(await read("document.activeElement.lostSearchFocus"), false, 'retain IME focus across a search commit');
+  await read(`(() => {
+    const field = document.activeElement;
+    field.value = '';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await waitFor(win, `!!document.querySelector('[data-select-${kind}]')`);
+}
+
 async function checkGlassDetails(win) {
   const read = expression => win.webContents.executeJavaScript(expression);
   const action = (slot, value) => win.webContents.send('smoke:action', slot, value);
@@ -331,6 +389,7 @@ async function checkGlassDetails(win) {
   for (const kind of ['model', 'session']) {
     if (kind === 'session') action('usage', 'sessions');
     await waitFor(win, `!!document.querySelector('[data-select-${kind}]')`);
+    await checkComposingSearch(win, kind);
     if (kind === 'session') {
       await read("document.querySelector('[data-select-session]').closest('details').querySelector('summary').click()");
       await waitFor(win, "!!document.querySelector('details[open] [data-select-session]')");
@@ -364,6 +423,16 @@ async function checkGlassLists(win) {
   for (const [page, selector] of [['usage', '.tools-layout'], ['devices', '.devices-layout']]) {
     await read("document.querySelector('#nav-" + page + "').click()");
     await waitFor(win, "!!document.querySelector('" + selector + " > [data-mac-pin-list]')");
+    if (page === 'devices') {
+      assert.ok(await read(`(() => {
+        const row = document.querySelector('.device-row-select');
+        return row.querySelector('.device-row-usage').offsetWidth > 0
+          && row.querySelector('.device-row-description .device-row-last-seen').offsetWidth > 0
+          && row.scrollWidth <= row.clientWidth;
+      })()`));
+    }
+    const amount = page === 'usage' ? '.tool-select-row .row-cost' : '.mac-tool-amount small';
+    assert.equal(await read("document.querySelector('" + amount + "').textContent"), '—');
     await read(`document.querySelector('${selector} > :last-child').style.minHeight = '1600px';
       document.querySelector('.main').scrollTop = 500`);
     assert.ok(await read(`(() => {
@@ -388,6 +457,10 @@ async function checkGlassLists(win) {
   }
   await read("document.querySelector('#nav-limits').click()");
   await waitFor(win, "!!document.querySelector('[data-native-owner=provider]')");
+  assert.ok(await read(`(() => {
+    const meter = document.querySelector('.limit-windows > .limit-window:only-child');
+    return meter.offsetWidth === meter.parentElement.clientWidth;
+  })()`));
   await read("document.querySelector('.provider-limit-groups').style.minHeight = '1800px'; document.querySelector('.main').scrollTop = 600");
   await waitFor(win, "document.querySelector('.view-toolbar').getBoundingClientRect().top === document.querySelector('.main').getBoundingClientRect().top");
   assert.ok(await read("document.querySelector('[data-limit-provider]').inert"));

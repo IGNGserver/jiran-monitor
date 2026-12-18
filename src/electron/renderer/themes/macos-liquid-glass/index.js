@@ -1,12 +1,14 @@
 import { isRangeScopeSelection } from '../../../../shared-ui/core/dateRanges.js';
 import { appState, tr } from '../../../../shared-ui/core/viewContext.js';
 import { installListNavigation } from '../../platform/listNavigation.js';
+import { reportedCosts } from '../../platform/modelCosts.js';
 import { installMacWorkspace, installMacSidebarFooter } from '../../platform/macos/workspace.js';
 import { installMacPanels } from '../../platform/macos/macosPanels.js';
 import { installMacPopups } from '../../platform/macos/macosPopups.js';
 import { commitContent, revealSection, installMacMotion } from '../../platform/macos/macosMotion.js';
 import { modelControls } from '../../platform/macos/controls.js';
 import { renderDeviceTools } from './deviceTools.js';
+import { chartDetails } from './chartDetails.js';
 import { observeLiquidGlassSidebar } from './sidebar.js';
 
 const controls = {};
@@ -104,6 +106,25 @@ function readingSnapshot(root, prefs, snapshot) {
   return { ...snapshot, ...previous.list, active: { kind: 'data', attribute, value: previous.key } };
 }
 
+// Keep the amount inside the device's selection target at every width.
+// Only the separate management menu should need a second focus stop.
+function prepareDevices(fragment) {
+  const list = fragment.querySelector('.device-list');
+  if (!list) return;
+  const meta = list.parentElement.querySelector('.panel-head .panel-meta');
+  if (meta) meta.textContent = [tr('stats.tokens'), tr('stats.cost')].join(' · ');
+  for (const row of list.children) {
+    const button = row.querySelector('.device-row-select');
+    const actions = row.querySelector('.device-row-actions');
+    if (!button || !actions) continue;
+    const usage = actions.querySelector('.device-row-usage');
+    const seen = actions.querySelector('.device-row-last-seen');
+    if (usage) button.append(usage);
+    if (seen) button.querySelector('.device-row-description').append(seen);
+    if (!actions.childElementCount) actions.remove();
+  }
+}
+
 let syncImmediate = null;
 
 // SF-Symbol-inspired monochrome wireframe glyphs for the macOS secondary
@@ -138,6 +159,13 @@ function decorateSettingsNav(nav) {
 }
 
 export const presentation = {
+  reportedCosts,
+  preserveHistoryGaps: true,
+  chartDetails,
+  remainingLabel: percent => tr('limits.remainingPercent', { percent }),
+  quotaLines(summary, resetLabel) {
+    return [!summary.duplicate && summary.provider, summary.detail, summary.reset && resetLabel(summary.reset)];
+  },
   compactDrawer: () => true,
   compactLayout: true,
   restoreSettingsHeading: () => true,
@@ -167,7 +195,7 @@ export const presentation = {
       return renderDefault({ filterFirst: true });
     },
     devices(_model, renderDefault) {
-      return renderDefault({ renderToolList: renderDeviceTools, showDeviceModels: false });
+      return renderDefault({ renderToolList: renderDeviceTools, showDeviceModels: false, reportedCosts });
     }
   },
   controls: { periods: model => { controls.periods = model; } },
@@ -179,7 +207,8 @@ export const presentation = {
   decorateSettingsNav,
   commitContent(root, html, meta) {
     const detail = meta.view === 'usage' && (meta.tab === 'models' || meta.tab === 'sessions');
-    commitContent(root, html, meta, detail ? prepareDetail : undefined);
+    const prepare = meta.view === 'devices' ? prepareDevices : detail ? prepareDetail : undefined;
+    commitContent(root, html, meta, prepare);
   },
   revealSection, filters: 'popover', rangeFocus: 'invoker', enterView: false, animateDisclosure: false,
   modelControls, searchIcon: true, suggestions: true, containCompareBar: true

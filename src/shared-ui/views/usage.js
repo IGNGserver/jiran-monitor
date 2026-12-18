@@ -209,7 +209,7 @@ export function renderUsageSessions(period) {
   if (detail && appState().presentation?.details !== 'dialog') return detail;
   const query = String(appState().prefs.sessionQuery || '').trim().toLocaleLowerCase();
   const sort = appState().prefs.sessionSort || 'recent-desc';
-  const rows = (remote.stale ? [] : sessionData.rows).filter((row) => useRemote || !query || `${row.key} ${row.name} ${row.sub} ${row.client}`.toLocaleLowerCase().includes(query)).map((row) => ({
+  const rows = (useRemote && remote.stale ? [] : sessionData.rows).filter((row) => useRemote || !query || `${row.key} ${row.name} ${row.sub} ${row.client}`.toLocaleLowerCase().includes(query)).map((row) => ({
     ...row,
     sub: `${row.sub || ''}${row.lastUsedAt ? ` · ${formatRelative(row.lastUsedAt, appState().locale)}` : ''}`
   })).sort((a, b) => (sort === 'tokens-desc' ? b.value - a.value : sort === 'cost-desc' ? b.cost - a.cost : Date.parse(b.lastUsedAt || 0) - Date.parse(a.lastUsedAt || 0)) || a.key.localeCompare(b.key));
