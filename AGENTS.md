@@ -88,6 +88,7 @@ changes.
 
 ### Version and release policy
 
+- Before publishing, compare the release commits with the latest target branch and the previous release. Check for merge conflicts, identify the files and functions affected, and verify the changed behavior. Resolve conflicts and repeat the affected checks before tagging.
 - The root `VERSION` file is the shared version source. Build scripts, manifests, and verification tools inject it into generated artifacts. Project versions use standard SemVer `<major>.<minor>.<patch>` (e.g., `1.0.0`), with historical/transitional local revision `-rev.<positive integer>` supported for backward compatibility.
 - Root `VERSION`, `package.json`, and lock metadata must stay strictly synchronized. `npm run verify:release-version` validates that `VERSION`, `package.json`, and `package-lock.json` are identical and strictly greater than the latest release tag.
 - A normal request to “发布 release” means a GitHub prerelease. The release workflow defaults to `prerelease` for both pushed tags and manual dispatch. Only an explicit request to “发布正式版 release” may select the `release` workflow input. The Docker `latest` tag is updated only for a formal release; version-specific image tags are always published.
