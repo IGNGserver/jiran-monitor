@@ -37,12 +37,16 @@ The queued writers read the GitHub inventory again before rendering links.
 A full rebuild retains existing downloads, including signed files that differ
 from a new build. Use a new version to replace a faulty package.
 
+Build jobs may start once the tag revision is validated, but every `publish-*`
+job still waits for the same-commit `verify` gate and its platform verification.
 After all platforms succeed, the final job verifies both Mac architectures,
 Windows and Linux, publishes updater metadata and removes the marker.
 A tag push completes as a preview. An explicit `release` dispatch can promote
 that same page to GitHub Latest and promote the multi-architecture digest to
-both GHCR latest tags. Only the final job dispatches the website. If an external
-promotion fails, rerun the failed job to retry it. See [Device updates](DEVICE_UPDATES.md).
+both GHCR latest tags. The website follows a successful manual Release run
+through its own `workflow_run` workflow, so a website failure is retryable on
+its own and does not change the Release result. If an external promotion fails,
+rerun the failed job to retry it. See [Device updates](DEVICE_UPDATES.md).
 
 ## 首次配置 Android 签名
 
