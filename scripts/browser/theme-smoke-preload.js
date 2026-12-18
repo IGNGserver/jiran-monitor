@@ -18,7 +18,9 @@ if (process.argv.includes('--glass-workspace-sample')) {
   period.sessions = { sample: { client: 'codex', title: 'Example session', totalTokens: 120000, tokens: 120000, models: period.models } };
   period.clientModels = { codex: period.models };
   stats.devices = [{ deviceId: 'sample-mac', hostname: 'Sample Mac', periods: stats.periods, updatedAt: stats.updatedAt }];
-  stats.limits = { providers: [{ provider: 'codex', status: 'ok', windows: [{ kind: 'weekly', remainingPercent: 58 }] }] };
+  stats.limits = { providers: [{ provider: 'codex', status: 'ok', windows: [
+    { kind: 'weekly', remainingPercent: 7, resetsAt: new Date(Date.now() + 7200000).toISOString() }
+  ] }] };
 }
 const daily = Array.from({ length: 14 }, (_, day) => ({
   date: new Date(Date.now() - (13 - day) * 86400000).toISOString().slice(0, 10),

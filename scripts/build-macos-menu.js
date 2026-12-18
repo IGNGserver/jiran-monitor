@@ -24,7 +24,7 @@ function buildMacMenu(dir) {
         'clang', '-dynamiclib', '-fobjc-arc', '-O2',
         '-arch', arch, `-mmacosx-version-min=${MIN_MACOS}`,
         '-install_name', '@rpath/JiranMenu.dylib',
-        '-framework', 'AppKit', '-framework', 'QuartzCore',
+        '-framework', 'AppKit', '-framework', 'QuartzCore', '-weak_framework', 'Accessibility',
         objcSource, '-o', sliceDylib
       ], { stdio: 'inherit' });
 

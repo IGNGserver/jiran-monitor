@@ -326,6 +326,7 @@ function applySystemAppearance(appearance) {
   if (document.body.dataset.design === 'macos') {
     if (document.body.dataset.windowSurface === 'liquid-glass') {
       applyMacColors(document.body.style, appearance.macColors);
+      document.body.toggleAttribute('data-mac-show-borders', appearance.macColors?.showBorders === true);
     }
     if (Number.isFinite(appearance.nativeZoom) && appearance.nativeZoom > 0) {
       document.body.style.setProperty('--mac-applied-zoom', String(appearance.nativeZoom));

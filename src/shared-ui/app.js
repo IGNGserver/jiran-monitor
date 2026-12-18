@@ -4710,13 +4710,15 @@ function bindEvents() {
     const key = modelSearch ? 'modelQuery' : usageSearch.dataset.usageSearch === 'sessions' ? 'sessionQuery' : 'projectQuery';
     state.prefs[key] = String(target.value || '').slice(0, 256);
     queueSearchPrefWrite(key, state.prefs[key]);
-    if (!modelSearch && usageSearch.dataset.usageSearch === 'sessions') {
+    if (!modelSearch && usageSearch.dataset.usageSearch === 'sessions' && sessionQueryEnabled()) {
       state.sessionAnalytics.stale = true;
       clearTimeout(state.sessionQueryDebounce);
       state.sessionQueryDebounce = setTimeout(() => {
         state.sessionQueryDebounce = null;
         state.sessionAnalytics.key = '';
-        render();
+        // An earlier keystroke can finish debouncing with IME text still
+        // marked. Keep the editor mounted until compositionend reschedules.
+        if (!state.searchComposing) render();
       }, 300);
       return;
     }

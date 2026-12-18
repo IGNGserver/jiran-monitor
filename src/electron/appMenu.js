@@ -27,6 +27,8 @@ const VIEW_MENU_ITEMS = [
 
 /**
  * @param {object} deps
+ * @param {boolean} [deps.liquidGlass]
+ * @param {boolean} [deps.sidebarExpanded]
  * @param {() => BrowserWindow|null} deps.getWindow
  * @param {(viewId: string) => void} deps.openView       Navigate the renderer.
  * @param {() => Promise<object>} deps.checkForUpdates
@@ -36,6 +38,7 @@ const VIEW_MENU_ITEMS = [
  */
 function createAppMenu(deps) {
   const isMac = process.platform === 'darwin';
+  const glass = isMac && deps.liquidGlass;
   const t = (key, params) => {
     try {
       const value = deps.translate(key, params);
@@ -45,6 +48,11 @@ function createAppMenu(deps) {
     }
   };
   const template = [];
+  const settingsItem = {
+    label: glass ? t('settings.title') + '…' : t('nav.settings'),
+    accelerator: isMac ? 'Cmd+,' : 'Ctrl+,',
+    click: () => deps.openView('settings')
+  };
 
   if (isMac) {
     template.push({
@@ -55,6 +63,7 @@ function createAppMenu(deps) {
       submenu: [
         { role: 'about' },
         { type: 'separator' },
+        ...(glass ? [settingsItem] : []),
         {
           label: t('menu.checkUpdates'),
           click: () => { void deps.checkForUpdates(); }
@@ -78,12 +87,7 @@ function createAppMenu(deps) {
   template.push({
     label: t('menu.file'),
     submenu: [
-      {
-        label: t('nav.settings'),
-        accelerator: isMac ? 'Cmd+,' : 'Ctrl+,',
-        click: () => deps.openView('settings')
-      },
-      { type: 'separator' },
+      ...(glass ? [] : [settingsItem, { type: 'separator' }]),
       ...(isMac
         ? [{ role: 'close' }]
         : [
@@ -116,6 +120,17 @@ function createAppMenu(deps) {
   template.push({
     label: t('menu.view'),
     submenu: [
+      ...(glass ? [{
+        id: 'toggle-sidebar',
+        label: t(deps.sidebarExpanded === false ? 'nav.showSidebar' : 'nav.hideSidebar'),
+        accelerator: 'Cmd+Ctrl+S',
+        click: () => {
+          const win = deps.getWindow();
+          if (win?.isFocused() && !win.webContents.isDestroyed()) {
+            win.webContents.send('window:toolbarAction', 'sidebarCommand', deps.sidebarExpanded === false);
+          }
+        }
+      }, { type: 'separator' }] : []),
       ...VIEW_MENU_ITEMS.map((item, index) => ({
         label: t(item.labelKey),
         ...(index < 9 ? { accelerator: `CmdOrCtrl+${index + 1}` } : {}),
@@ -147,6 +162,7 @@ function createAppMenu(deps) {
 
   template.push({
     role: 'help',
+    ...(glass ? { label: t('menu.help') } : {}),
     submenu: [
       {
         label: t('menu.repository'),

@@ -58,8 +58,9 @@ export function homeDeviceRows(stats, { preserveMissingCosts = false } = {}) {
 
 function homeMeter(remaining, tone, stale) {
   const pct = remaining == null ? 0 : Math.max(0, Math.min(100, Math.round(remaining)));
+  const text = remaining == null ? '—' : appState().presentation?.remainingLabel?.(pct) ?? `${pct}%`;
   return {
-    value: `<span class="home-limit-val remaining-tone-${tone}">${remaining == null ? '—' : `${pct}%`}</span>`,
+    value: `<span class="home-limit-val remaining-tone-${tone}">${escapeHtml(text)}</span>`,
     bar: `<div class="home-limit-bar meter-${tone}${stale ? ' meter-stale' : ''}"><span style="width:${pct}%"></span></div>`
   };
 }
