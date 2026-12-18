@@ -346,3 +346,55 @@ test('split native dropdowns ignore cancelled opens and late replies to lost anc
   assert.deepEqual(await reply(null), ['fallback', 'toggle']);
   assert.deepEqual(await reply(-1), ['focus', 'toggle']);
 });
+
+test('Mac contextual commands target the clicked model and reject a retired row', async t => {
+  const { installMacPopups } = require('../../src/electron/renderer/platform/macos/macosPopups');
+  const { configureViewContext } = require('../../src/shared-ui/core/viewContext');
+  const { bindWorkspaceActions } = require('../../src/shared-ui/core/presentation');
+  const previous = global.document;
+  t.after(() => { global.document = previous; });
+  const events = {};
+  global.document = {
+    addEventListener(type, callback) { events[type] = callback; },
+    getElementById() { return null; }, dispatchEvent() {}
+  };
+  const calls = [];
+  configureViewContext({ tr: key => key });
+  bindWorkspaceActions({
+    selectRecord: (...args) => calls.push(args),
+    toggleComparison: model => calls.push(['compare', model]),
+    selectListRow: row => calls.push(['device', row.selectDevice])
+  });
+  const node = {
+    dataset: { selectModel: 'second' }, isConnected: true,
+    closest: selector => selector.includes('.model-data-row') ? row : null,
+    getBoundingClientRect: () => ({ x: 2, y: 4, width: 105, height: 30 }),
+    getAttribute: () => null, setAttribute() {}, removeAttribute() {}
+  };
+  const compare = { isConnected: true, dataset: { compareModel: 'second' }, checked: false };
+  const row = { querySelector: selector => selector.startsWith('input') ? compare : node, querySelectorAll: () => [] };
+  let request, finish;
+  t.after(installMacPopups({ showWindowPopup: data => {
+    request = data;
+    return new Promise(resolve => { finish = resolve; });
+  } }));
+  async function choose(index, retire = false) {
+    events.contextmenu({ type: 'contextmenu', target: node, button: 2,
+      clientX: 55, clientY: 24, cancelable: true, preventDefault() {} });
+    if (retire) node.isConnected = false;
+    finish(index);
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  await choose(0);
+  assert.deepEqual([request.x, request.y, request.selected], [55, 24, -1]);
+  assert.deepEqual(request.items.map(item => item.label), ['usage.details', 'analysis.addCompare']);
+  await choose(1);
+  compare.disabled = true;
+  await choose(1);
+  assert.equal(request.items[1].disabled, true);
+  node.dataset = { selectDevice: 'pc' };
+  await choose(0);
+  assert.equal(request.items.length, 1);
+  await choose(0, true);
+  assert.deepEqual(calls, [['models', 'second'], ['compare', 'second'], ['device', 'pc']]);
+});

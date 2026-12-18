@@ -83,6 +83,10 @@ config.afterPack = async (context) => {
   if (context.electronPlatformName === 'darwin') {
     const app = context.packager.appInfo.productFilename + '.app';
     require('./build-macos-menu').buildMacMenu(path.join(context.appOutDir, app, 'Contents/Frameworks'));
+    const icon = path.join(context.appOutDir, app, 'Contents/Resources/icon.icns');
+    if (process.platform === 'darwin' && fs.existsSync(icon)) {
+      require('./build-macos-icon').buildMacIcon(path.resolve(__dirname, '..', config.mac.icon), icon);
+    }
   }
   if (context.electronPlatformName === 'win32') {
     await require('./build-winui').publishWinUI(path.join(context.appOutDir, 'resources', 'native'));

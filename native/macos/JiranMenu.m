@@ -1,7 +1,39 @@
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260100
+#import <Accessibility/AXSettings.h>
+#endif
 #import <objc/message.h>
 #import <objc/runtime.h>
+
+// Electron's content view exposes the web area, but skips native controls
+// inserted alongside it. Keep the existing window elements and publish only
+// the current, unignored AppKit children (including segmented cells).
+void JiranUpdateToolbarAccessibility(void *handle, const uintptr_t *items, size_t count) {
+    @autoreleasepool {
+        NSView *content = (__bridge NSView *)handle;
+        NSWindow *window = content.window;
+        if (!window) return;
+        static char key;
+        NSArray *previous = objc_getAssociatedObject(window, &key);
+        if (!previous && !count) return;
+        NSMutableArray *base = [window.accessibilityChildren mutableCopy];
+        if (!base.count) return;
+        if (previous) [base removeObjectsInArray:previous];
+        NSMutableArray *views = [NSMutableArray arrayWithCapacity:count];
+        for (size_t i = 0; i < count; ++i) {
+            NSView *control = (__bridge NSView *)(void *)items[i];
+            if (control.window == window && !control.hiddenOrHasHiddenAncestor) [views addObject:control];
+        }
+        NSMutableArray *added = [NSAccessibilityUnignoredChildren(views) mutableCopy];
+        [added removeObjectsInArray:base];
+        if ([added isEqualToArray:previous] || (!previous && !added.count)) return;
+        window.accessibilityChildren = [added arrayByAddingObjectsFromArray:base];
+        objc_setAssociatedObject(window, &key, added.count ? added : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        // Do not announce the entire set as new items on every scroll.
+        NSAccessibilityPostNotification(window, NSAccessibilityLayoutChangedNotification);
+    }
+}
 
 // The app theme can differ from the desktop. Resolve dynamic NSColors within
 // each drawing appearance, without changing NSApp or a window's appearance.
@@ -32,7 +64,19 @@ static NSDictionary *JiranColors(NSAppearanceName name) {
 size_t JiranReadColors(void *output, size_t capacity) {
     @autoreleasepool {
         BOOL contrast = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
+        // The dedicated Show Borders setting is independent of contrast on
+        // macOS 27. Older systems keep the contrast-based fallback.
+        BOOL showBorders = contrast;
+        NSString *notification = @"";
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260100
+        if (@available(macOS 26.1, *)) {
+            showBorders = AXShowBordersEnabled();
+            notification = AXShowBordersEnabledStatusDidChangeNotification;
+        }
+#endif
         NSDictionary *pair = @{
+            @"showBorders": @(showBorders),
+            @"borderNotification": notification,
             @"light": JiranColors(contrast ? NSAppearanceNameAccessibilityHighContrastAqua : NSAppearanceNameAqua),
             @"dark": JiranColors(contrast ? NSAppearanceNameAccessibilityHighContrastDarkAqua : NSAppearanceNameDarkAqua)
         };
@@ -52,6 +96,20 @@ size_t JiranReadColors(void *output, size_t capacity) {
 @end
 
 @implementation NSView (JiranGlassTransition)
+- (void)jiranNotifyActionTitleChanged {
+    for (id item in NSAccessibilityUnignoredChildren(@[self])) {
+        NSAccessibilityPostNotification(item, NSAccessibilityTitleChangedNotification);
+    }
+    if (!NSWorkspace.sharedWorkspace.voiceOverEnabled || self.window.firstResponder != self) return;
+    NSString *label = self.accessibilityLabel;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self.window.firstResponder != self || self.hiddenOrHasHiddenAncestor ||
+            ![label isEqualToString:self.accessibilityLabel]) return;
+        NSAccessibilityPostNotificationWithUserInfo(self.window, NSAccessibilityAnnouncementRequestedNotification,
+            @{NSAccessibilityAnnouncementKey: label, NSAccessibilityPriorityKey: @(NSAccessibilityPriorityMedium)});
+    });
+}
+
 - (void)jiranApplyContinuousCorners {
     self.wantsLayer = YES;
     if (@available(macOS 10.15, *)) {
@@ -134,6 +192,7 @@ size_t JiranReadColors(void *output, size_t capacity) {
     CGFloat minimum = 0;
     for (NSInteger i = 0; i < self.segmentCount; i++) {
         NSString *label = [self labelForSegment:i];
+        [self setToolTip:label forSegment:i];
         minimum += ceil([label sizeWithAttributes:@{NSFontAttributeName:font}].width) + 16;
     }
     if (height <= 0 || height > NSHeight(slot) || minimum > NSWidth(slot)) {

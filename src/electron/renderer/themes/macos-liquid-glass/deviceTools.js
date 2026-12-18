@@ -24,7 +24,7 @@ export function renderDeviceTools(tools, device, period, clientModelCosts) {
       credits && `${credits} ${tr('stats.credits')}`].filter(Boolean).join(' · ');
     const content = `<img class="client-icon" src="${escapeHtml(clientIconPath(tool.key))}" alt="">
       <span class="mac-tool-name">${escapeHtml(tool.name)}<small>${escapeHtml(meta)}</small></span>
-      <span class="mac-tool-amount">${formatNumber(tool.value)}<small>${escapeHtml(formatCost(tool.cost, currency))}</small></span>
+      <span class="mac-tool-amount">${formatNumber(tool.value)}<small>${tool.cost == null ? '—' : escapeHtml(formatCost(tool.cost, currency))}</small></span>
       <span class="share-meter" aria-hidden="true"><span style="width:${Math.min(100, tool.percent)}%; background:${tool.color}"></span></span>
       ${leader ? modelRow(leader, costs, currency) : ''}`;
     if (!others.length) return `<div class="mac-tool-group"><div class="mac-tool-heading">${content}</div></div>`;
