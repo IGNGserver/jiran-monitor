@@ -344,6 +344,20 @@ test('overview hides idle filter bar, places activeDaysWindow in sparkline heade
   assert.match(html, /limits\.attentionSummary/);
 });
 
+test('grouped overview isolates activity settings from the chart and adapts to unequal rankings', () => {
+  const { period } = setupContext();
+  period.clients = { codex: 60 };
+  period.models = { one: 30, two: 20, three: 10 };
+  const html = renderHome({ groupActivity: true });
+  assert.match(html, /overview-primary[\s\S]*overview-activity[\s\S]*overview-breakdowns is-stacked[\s\S]*overview-history[\s\S]*overview-health/);
+  assert.match(html, /overview-days[\s\S]*home.activeDays[\s\S]*name="activeDaysWindow"[\s\S]*overview-calendar[\s\S]*name="heatmapMetric"/);
+  assert.equal(html.match(/name="activeDaysWindow"/g).length, 1);
+  assert.equal(html.match(/name="heatmapMetric"/g).length, 1);
+  assert.doesNotMatch(renderHome(), /overview-primary|overview-days|overview-calendar|overview-breakdowns is-stacked/);
+  setupContext({ history: null });
+  assert.doesNotMatch(renderHome({ groupActivity: true }), /overview-history|name="activeDaysWindow"|name="heatmapMetric"/);
+});
+
 test('with opt-in popovers the Usage and Trends filter buttons toggle the same persistent popover through their native invoker', () => {
   const { state, period } = setupContext();
   state.presentation = liquidGlass;

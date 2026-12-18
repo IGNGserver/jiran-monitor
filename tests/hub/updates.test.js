@@ -57,6 +57,13 @@ function serviceFor(releases, options = {}) {
   });
 }
 
+test('manual downloads are invisible to Hub update checks until promotion', async () => {
+  const partial = { ...release('1.4.0'), body: '<!-- jiran-release:partial -->' };
+  const service = serviceFor([partial, release('1.3.1'), release('1.3.0')]);
+  const info = await service.getInfo({ platform: 'android', currentVersion: '1.3.0' });
+  assert.equal(info.latestVersion, '1.3.1');
+});
+
 test('a prerelease install follows the prerelease channel and returns the APK with its digest', async () => {
   const service = serviceFor([
     release('1.3.1'),

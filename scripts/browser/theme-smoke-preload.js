@@ -15,6 +15,7 @@ if (process.argv.includes('--device-workspace-sample')) {
   stats.devices = [{ deviceId: 'demo', hostname: 'Workstation', periods: stats.periods, updatedAt: stats.updatedAt }];
 }
 if (process.argv.includes('--glass-workspace-sample')) {
+  period.sessions = { sample: { client: 'codex', title: 'Example session', totalTokens: 120000, tokens: 120000, models: period.models } };
   period.clientModels = { codex: period.models };
   stats.devices = [{ deviceId: 'sample-mac', hostname: 'Sample Mac', periods: stats.periods, updatedAt: stats.updatedAt }];
   stats.limits = { providers: [{ provider: 'codex', status: 'ok', windows: [{ kind: 'weekly', remainingPercent: 58 }] }] };

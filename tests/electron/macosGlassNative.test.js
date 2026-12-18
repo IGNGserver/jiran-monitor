@@ -170,6 +170,7 @@ function createMockObjcHarness(options = {}) {
           return (outRect, recv, sel) => {
             const name = namesBySelector.get(sel);
             calls.push([name, recv]);
+            if (name === 'bounds' && recv === SEGMENTS) Object.assign(outRect, { size: { height: options.segmentHeight } });
             if (name === 'bounds' && recv === REFRESH_BUTTON) Object.assign(outRect, refreshBounds);
             if (name === 'bounds' && recv === CONTENT_VIEW) {
               outRect.origin = { x: 0, y: 0 };
@@ -185,6 +186,7 @@ function createMockObjcHarness(options = {}) {
             assert.ok(!destroyed || allowDestroyed.has(recv), `destroyed window/view dereferenced via ${name}`);
             calls.push([name, recv, ...args]);
 
+            if (isStructReturn && name === 'bounds' && recv === SEGMENTS) return { size: { height: options.segmentHeight } };
             if (isStructReturn && name === 'bounds' && recv === REFRESH_BUTTON) return refreshBounds;
             if (name === 'imageWithSystemSymbolName:accessibilityDescription:') return 0x9120n;
             if (name === 'buttonWithImage:target:action:') return REFRESH_BUTTON;
@@ -201,7 +203,7 @@ function createMockObjcHarness(options = {}) {
             if (name === 'initWithFrame:' && recv === BAR) return BAR;
             if (name === 'configure:' && recv === BAR) return true;
             if (name === 'actionIndex' && recv === BAR) return 2;
-            if (name === 'jiranFitSlot:') return options.fit !== false;
+            if (name === 'jiranFitSlot:' || name === 'jiranFitGlassSlot:') return options.fit !== false;
             if (name === 'setState:' && recv === SWITCH) switchState = args[0];
             if (name === 'state' && recv === SWITCH) return switchState;
             if (name === 'setSelectedSegment:' && recv === SEGMENTS) selectedSegment = args[0];
@@ -302,7 +304,7 @@ function createMockObjcHarness(options = {}) {
                 'instancesRespondToSelector:',
                 'setStyle:',
                 'setBorderShape:',
-                'jiranFitSlot:',
+                'jiranFitSlot:', 'jiranFitGlassSlot:',
                 'setEffectIsInteractive:',
                 'jiranApplyContinuousCorners',
                 'jiranSetAlignmentFrame:',
@@ -432,9 +434,9 @@ test('all six segment groups keep their roles and acquire one glass host on both
       const selected = [];
       assert.ok(api.syncToolbarControl(NATIVE_VIEW, slot, layout, 1, value => selected.push(value)));
       const last = name => harness.calls.filter(([method]) => method === name).at(-1);
-      assert.deepEqual(last('setControlSize:'), ['setControlSize:', SEGMENTS, 3]);
-      assert.ok(last('jiranFitSlot:'));
-      if (slot === 'usage' && nativeTabRole) assert.deepEqual(last('setRole:'), ['setRole:', SEGMENTS, 1]);
+      assert.deepEqual(last('setControlSize:'), ['setControlSize:', SEGMENTS, 4]);
+      assert.ok(last('jiranFitGlassSlot:'));
+      if (nativeTabRole) assert.deepEqual(last('setRole:'), ['setRole:', SEGMENTS, 1]);
       else assert.equal(last('setRole:'), undefined);
       assert.ok(last('setContentView:'));
       harness.selectSegment(1);
@@ -629,17 +631,17 @@ test('the glass period control tracks the scrolled slot and dispatches the visib
   api.apply(NATIVE_VIEW, 'liquid-glass', { sidebar: SIDEBAR });
   assert.equal(api.syncToolbarControl(NATIVE_VIEW, 'periods', layout, 1.25, select), true);
   const calls = name => harness.calls.filter(([method]) => method === name);
-  assert.equal(calls('setRole:').length, 0);
+  assert.deepEqual(calls('setRole:'), [['setRole:', SEGMENTS, 1]]);
   assert.deepEqual(calls('setSelectedSegment:').at(-1), ['setSelectedSegment:', SEGMENTS, 1]);
   assert.deepEqual(calls('setTrackingMode:').at(-1), ['setTrackingMode:', SEGMENTS, 0]);
   assert.deepEqual(calls('setContinuous:').at(-1), ['setContinuous:', SEGMENTS, false]);
-  assert.equal(calls('jiranFitSlot:').length, 1);
+  assert.equal(calls('jiranFitGlassSlot:').length, 1);
   harness.selectSegment(0);
   const scrolled = { ...layout, y: 44, selected: 'today', interactive: false };
   api.syncToolbarControl(NATIVE_VIEW, 'periods', scrolled, 1.25, select);
   assert.equal(calls('setContentView:').length, 1);
-  assert.deepEqual(calls('jiranFitSlot:').at(-1), ['jiranFitSlot:', SEGMENTS, {
-    origin: { x: 3, y: 3 }, size: { width: 394, height: 44 }
+  assert.deepEqual(calls('jiranFitGlassSlot:').at(-1), ['jiranFitGlassSlot:', SEGMENTS, {
+    origin: { x: 0, y: 0 }, size: { width: 400, height: 50 }
   }]);
   assert.equal(calls('setEffectIsInteractive:').length, 2);
   assert.equal(calls('setSelectedSegment:').length, 1, 'renderer acknowledgement never replays the release');
@@ -661,10 +663,10 @@ test('zoom fits the split period control before mounting a single Regular glass 
   api.apply(NATIVE_VIEW, 'liquid-glass', { sidebar: SIDEBAR });
   assert.ok(api.syncToolbarControl(NATIVE_VIEW, 'periods', layout, 1.35, () => {}));
   const last = method => harness.calls.filter(([name]) => name === method).at(-1);
-  assert.deepEqual(last('jiranFitSlot:'), ['jiranFitSlot:', SEGMENTS, {
-    origin: { x: 3, y: 3 }, size: { width: 345, height: 45 }
+  assert.deepEqual(last('jiranFitGlassSlot:'), ['jiranFitGlassSlot:', SEGMENTS, {
+    origin: { x: 0, y: 0 }, size: { width: 351, height: 51 }
   }]);
-  assert.deepEqual(last('setContentView:'), ['setContentView:', harness.constants.PERIOD_GLASS, harness.constants.BACKING_VIEW]);
+  assert.deepEqual(last('setContentView:'), ['setContentView:', harness.constants.PERIOD_GLASS, SEGMENTS]);
   assert.deepEqual(last('setCornerRadius:'), ['setCornerRadius:', harness.constants.PERIOD_GLASS, 25.5]);
 });
 
@@ -876,7 +878,47 @@ test('restoring a window does not touch a sidebar removed while minimized', () =
   assert.equal(harness.getBackingStats().superview, 0n);
 });
 
-test('the compact navigation button uses a glass circle across macOS layouts', () => {
+test('split detail buttons use native glass and stop dispatching when pooled', () => {
+  for (const slot of ['modelback', 'sessionback']) {
+    const harness = createMockObjcHarness({ enableMinimizeBridge: true });
+    const api = createMacosGlassApi(harness.koffi);
+    const { NATIVE_VIEW, REFRESH_BUTTON } = harness.constants;
+    const layout = { x: 240, y: 112, width: 32, height: 32, label: 'Back' };
+    let clicks = 0;
+    const sync = frame => api.syncToolbarControl(NATIVE_VIEW, slot, frame, 1, () => { clicks++; }, null, true);
+    assert.equal(sync(layout), true);
+    const style = method => harness.calls.find(([name, recv]) => name === method && recv === REFRESH_BUTTON)?.[2];
+    assert.equal(style('setBorderShape:'), 3);
+    assert.equal(style('setBezelStyle:'), 16);
+    harness.pressRefresh();
+    assert.equal(clicks, 1);
+    sync(null);
+    harness.pressRefresh();
+    assert.equal(clicks, 1);
+  }
+});
+
+test('split column picker can disable and resume selection without losing its native host', () => {
+  const harness = createMockObjcHarness({ enableMinimizeBridge: true });
+  const api = createMacosGlassApi(harness.koffi);
+  const { NATIVE_VIEW, SEGMENTS } = harness.constants;
+  api.apply(NATIVE_VIEW, 'liquid-glass', { sidebar: SIDEBAR });
+  const layout = {
+    x: 330, y: 212, width: 155, height: 38, label: 'Columns', selected: 'compact',
+    items: ['compact', 'full'].map(value => ({ value, title: value }))
+  };
+  assert.equal(validateToolbarSlot('columns', { ...layout, disabled: 'yes' }), null);
+  const choices = [];
+  for (const disabled of [true, false]) {
+    assert.ok(api.syncToolbarControl(NATIVE_VIEW, 'columns', { ...layout, disabled }, 1, value => choices.push(value), null, true));
+    assert.equal(harness.calls.filter(([method, recv]) => method === 'setEnabled:' && recv === SEGMENTS).at(-1)?.[2], !disabled);
+    harness.selectSegment(1);
+    assert.deepEqual(choices, disabled ? [] : ['full']);
+  }
+  assert.equal(harness.calls.some(([name, recv]) => name === 'removeFromSuperview' && recv === SEGMENTS), false);
+});
+
+test('the sidebar glass button updates its accessible action without losing its native instance', () => {
   const harness = createMockObjcHarness({ enableMinimizeBridge: true });
   const api = createMacosGlassApi(harness.koffi);
   const { NATIVE_VIEW, REFRESH_BUTTON } = harness.constants;
@@ -888,7 +930,15 @@ test('the compact navigation button uses a glass circle across macOS layouts', (
   assert.ok(harness.calls.some(([name, recv, value]) => name === 'setBezelStyle:' && recv === REFRESH_BUTTON && value === 16));
   harness.pressRefresh();
   assert.equal(clicks, 1);
-  assert.equal(sync(), true);
+  for (const label of ['Show Sidebar', 'Hide Sidebar', '显示侧边栏']) {
+    layout.label = label;
+    const start = harness.calls.length;
+    assert.equal(sync(), true);
+    for (const selector of ['setAccessibilityLabel:', 'setToolTip:']) {
+      assert.ok(harness.calls.slice(start).some(([name, recv]) => name === selector && recv === REFRESH_BUTTON));
+    }
+  }
+  assert.equal(harness.calls.filter(([name]) => name === 'buttonWithImage:target:action:').length, 1);
   assert.equal(harness.calls.some(([name, recv]) => name === 'removeFromSuperview' && recv === REFRESH_BUTTON), false);
 });
 
@@ -947,7 +997,7 @@ test('macOS 26 uses AppKit and reuses the fitted control after scrolling', () =>
   assert.equal(calls('init').length, 1);
   assert.equal(calls('setRole:').length, 0);
   assert.equal(calls('release').length, 1, 'the glass body owns the control');
-  assert.equal(calls('jiranFitSlot:').length, 1);
+  assert.equal(calls('jiranFitGlassSlot:').length, 1);
   assert.equal(sync(null), false);
   assert.equal(calls('release').length, 1);
 });
@@ -978,7 +1028,7 @@ test('macOS control sizing maps 28pt forms to Regular (0), 30–32pt toolbars to
   api.syncToolbarControl(NATIVE_VIEW, 'periods', { ...base, height: 26 }, 1, () => {});
   assert.deepEqual(harness.calls.filter(([m]) => m === 'setControlSize:').at(-1), ['setControlSize:', SEGMENTS, 0]);
   api.syncToolbarControl(NATIVE_VIEW, 'periods', { ...base, height: 38 }, 1, () => {});
-  assert.deepEqual(harness.calls.filter(([m]) => m === 'setControlSize:').at(-1), ['setControlSize:', SEGMENTS, 3]);
+  assert.deepEqual(harness.calls.filter(([m]) => m === 'setControlSize:').at(-1), ['setControlSize:', SEGMENTS, 4]);
 
   // 28pt form pop-up dropdowns must stay Regular (0), not Large (3).
   const formDropdown = {
@@ -1119,11 +1169,11 @@ test('JiranSidebarBackdrop sync failure falls back cleanly to direct NSGlassEffe
 });
 
 test('split scroll moves existing glass without reconfiguring the lens or replaying selection', () => {
-  const harness = createMockObjcHarness({ enableMinimizeBridge: true });
+  const harness = createMockObjcHarness({ enableMinimizeBridge: true, segmentHeight: 24 });
   const api = createMacosGlassApi(harness.koffi);
   const { NATIVE_VIEW, SEGMENTS } = harness.constants;
   api.apply(NATIVE_VIEW, 'liquid-glass', { sidebar: SIDEBAR });
-  const base = { x: 320, y: 160, width: 150, height: 38, label: 'Columns', selected: 'compact',
+  const base = { x: 320, y: 160, width: 150, height: 28, label: 'Columns', selected: 'compact',
     interactive: true, items: ['compact', 'full'].map(value => ({ value, title: value })) };
   const win = harness.makeWindow();
   const sync = patch => syncMacosToolbar(win, { columns: { ...base, ...patch } }, () => {}, null, { api, nativeZoom: 1 });
@@ -1131,17 +1181,19 @@ test('split scroll moves existing glass without reconfiguring the lens or replay
   const host = harness.constants.PERIOD_GLASS;
   const glassCalls = method => harness.calls.filter(([name, target]) => name === method && target === host);
   assert.deepEqual(glassCalls('setStyle:'), [['setStyle:', host, 0]]);
-  assert.deepEqual(glassCalls('setContentView:'), [['setContentView:', host, harness.constants.BACKING_VIEW]]);
-  assert.ok(harness.calls.some(([name, parent, child]) => name === 'addSubview:positioned:relativeTo:'
-    && parent === harness.constants.BACKING_VIEW && child === SEGMENTS));
-  assert.deepEqual(glassCalls('setCornerRadius:'), [['setCornerRadius:', host, 19]]);
+  assert.deepEqual(glassCalls('setContentView:'), [['setContentView:', host, SEGMENTS]]);
+  assert.deepEqual(glassCalls('setCornerRadius:'), [['setCornerRadius:', host, 12]]);
+  assert.deepEqual(harness.calls.find(([name]) => name === 'jiranFitGlassSlot:')[2].size, { width: 150, height: 28 });
   assert.deepEqual(glassCalls('setEffectIsInteractive:'), [['setEffectIsInteractive:', host, true]]);
-  assert.equal(harness.calls.some(([name]) => name === 'setRole:'), false);
+  assert.deepEqual(harness.calls.filter(([name]) => name === 'setRole:'), [['setRole:', SEGMENTS, 1]]);
   const start = harness.calls.length;
   for (let i = 1; i <= 60; i++) sync({ y: 160 + i });
   const moves = harness.calls.slice(start);
   assert.equal(moves.filter(([name, target]) => name === 'setFrame:' && target === host).length, 60);
-  for (const method of ['jiranFitSlot:', 'setContentView:', 'setCornerRadius:', 'setEffectIsInteractive:', 'setSelectedSegment:', 'removeFromSuperview']) {
+  assert.deepEqual(glassCalls('setFrame:').at(-1)[2], {
+    origin: { x: 320, y: 740 - 220 - 28 + 2 }, size: { width: 150, height: 24 }
+  });
+  for (const method of ['jiranFitSlot:', 'jiranFitGlassSlot:', 'setRole:', 'setContentView:', 'setCornerRadius:', 'setEffectIsInteractive:', 'setSelectedSegment:', 'removeFromSuperview']) {
     assert.equal(moves.filter(([name]) => name === method).length, 0, method);
   }
   sync({ y: 221, selected: 'full', interactive: false });

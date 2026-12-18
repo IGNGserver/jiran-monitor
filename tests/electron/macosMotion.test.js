@@ -183,6 +183,24 @@ test('Mac transitions stop immediately when motion is reduced in macOS or the ap
   assert.equal(effects.length, 2);
 });
 
+test('resizing or deactivating a split window cancels stale fades and skips the immediate replay', () => {
+  for (const event of ['resize', 'blur']) {
+    const { effects, state, render, events } = workspace();
+    state.now = 0;
+    render('overview');
+    render('usage');
+    state.now += 100;
+    events[event]();
+    assert.equal(effects[0].cancelled, true);
+    state.now += 65;
+    render('devices');
+    assert.equal(effects.length, 1);
+    state.now += 200;
+    render('trends');
+    assert.equal(effects.length, 2);
+  }
+});
+
 test('split chart tips retire with their hit target even without a pointer move', () => {
   const { tip, events, render } = workspace();
   const target = { closest: () => ({ contains: node => node === target }) };
@@ -202,6 +220,21 @@ test('split chart tips retire with their hit target even without a pointer move'
   }
 });
 
+test('switching Usage tabs keeps the common summary steady and suppresses fast repeats after completion', () => {
+  const { effects, state, render, reading } = workspace();
+  state.now = 0;
+  render('usage');
+  state.regions = [reading('summary', { inside: '.usage-tabpanel > .usage-metric-strip' }), reading('rows')];
+  state.tab = 'models';
+  render('usage');
+  assert.deepEqual(effects.map(effect => effect.id), ['rows']);
+  effects[0].onfinish();
+  state.now += 125;
+  state.tab = 'sessions';
+  render('usage');
+  assert.equal(effects.length, 1);
+});
+
 test('split rapid switches and scrolling stop repeated reading flashes without delaying the destination', () => {
   const { effects, render, state, events, section } = workspace();
   state.now = 0;
@@ -210,28 +243,28 @@ test('split rapid switches and scrolling stop repeated reading flashes without d
   state.now += 40;
   state.tab = 'models';
   render('usage');
-  assert.equal(effects.length, 2);
+  assert.equal(effects.length, 1);
   for (let i = 0; i < 30; i++) {
     state.now += 45;
     render(i % 2 ? 'settings' : 'trends');
   }
   section('display');
-  assert.equal(effects.length, 2);
+  assert.equal(effects.length, 1);
   assert.ok(effects.every(effect => effect.cancelled));
   state.now += 200;
   render('devices');
-  assert.equal(effects.length, 3);
+  assert.equal(effects.length, 2);
   const scroll = matches => events.scroll({ target: { matches: () => matches } });
   scroll(false);
-  assert.ok(!effects[2].cancelled);
+  assert.ok(!effects[1].cancelled);
   scroll(true);
-  assert.ok(effects[2].cancelled);
+  assert.ok(effects[1].cancelled);
   state.now += 60;
   render('overview');
-  assert.equal(effects.length, 3);
+  assert.equal(effects.length, 2);
   state.now += 200;
   render('usage');
-  assert.equal(effects.length, 4);
+  assert.equal(effects.length, 3);
 });
 
 test('split page changes never replay reading fades behind a surface or theme transition', () => {

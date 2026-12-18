@@ -256,7 +256,7 @@ function accountSection(provider, cards) {
   </section>`;
 }
 
-export function renderLimits() {
+export function renderLimits({ filterFirst = false } = {}) {
   const allCards = limitCards(viewStats(), appState().locale);
   const providers = [...new Set(allCards.map((card) => card.provider))].sort();
   const cards = allCards.filter((card) => !appState().limitProvider || card.provider === appState().limitProvider)
@@ -288,7 +288,8 @@ export function renderLimits() {
     return `${healthSummary}${renderStatus()}`;
   }
   const providerGroups = [...groups].map(([provider, rows]) => accountSection(provider, rows)).join('');
-  return `${healthSummary}${filter}${providerGroups ? `<div class="provider-limit-groups">${providerGroups}</div>` : emptyHtml('empty.limits')}`;
+  const header = filterFirst ? filter + healthSummary : healthSummary + filter;
+  return `${header}${providerGroups ? `<div class="provider-limit-groups">${providerGroups}</div>` : emptyHtml('empty.limits')}`;
 }
 
 export function renderStatus() {

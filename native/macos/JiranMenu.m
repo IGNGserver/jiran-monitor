@@ -61,7 +61,17 @@ size_t JiranReadColors(void *output, size_t capacity) {
 
 - (void)jiranSetAlignmentFrame:(NSRect)targetRect {
     NSRect aligned = targetRect;
-    if ([self isKindOfClass:NSPopUpButton.class] || [self isKindOfClass:NSButton.class]) {
+    // Preserve the full hit area of a square toolbar action. Fitting the
+    // frame to the image's intrinsic height shrinks the bezel with it.
+    BOOL popup = [self isKindOfClass:NSPopUpButton.class];
+    if (!popup && [self isKindOfClass:NSButton.class] && fabs(NSWidth(targetRect) - NSHeight(targetRect)) <= 1.0) {
+        NSButton *button = (NSButton *)self;
+        if (@available(macOS 11.0, *)) {
+            if (!button.symbolConfiguration) {
+                button.symbolConfiguration = [NSImageSymbolConfiguration configurationWithPointSize:14 weight:NSFontWeightRegular];
+            }
+        }
+    } else if (popup || [self isKindOfClass:NSButton.class]) {
         NSSize intrinsic = self.intrinsicContentSize;
         NSEdgeInsets insets = self.alignmentRectInsets;
         if (intrinsic.height > 0 && intrinsic.height != NSViewNoIntrinsicMetric) {
@@ -70,15 +80,6 @@ size_t JiranReadColors(void *output, size_t capacity) {
                 aligned.origin.y += round((aligned.size.height - intrinsicAlignedH) * 0.5);
                 aligned.size.height = intrinsicAlignedH;
             }
-        }
-        // Keep square circular icon button slots strictly square after adopting
-        // AppKit's intrinsic bezel height so glass circles never squash.
-        if (![self isKindOfClass:NSPopUpButton.class] &&
-            fabs(targetRect.size.width - targetRect.size.height) <= 1.0 &&
-            fabs(aligned.size.width - aligned.size.height) > 0.5) {
-            CGFloat side = aligned.size.height;
-            aligned.origin.x += round((aligned.size.width - side) * 0.5);
-            aligned.size.width = side;
         }
     }
     self.frame = [self frameForAlignmentRect:aligned];
@@ -124,6 +125,24 @@ size_t JiranReadColors(void *output, size_t capacity) {
     return NO;
 }
 
+// A tab's intrinsic width includes generous toolbar padding. Let AppKit
+// share the available padding across the labels before reducing the size.
+- (BOOL)jiranFitGlassSlot:(NSRect)slot {
+    self.segmentDistribution = NSSegmentDistributionFill;
+    CGFloat height = ceil(self.intrinsicContentSize.height);
+    NSFont *font = [NSFont systemFontOfSize:self.font.pointSize weight:NSFontWeightSemibold];
+    CGFloat minimum = 0;
+    for (NSInteger i = 0; i < self.segmentCount; i++) {
+        NSString *label = [self labelForSegment:i];
+        minimum += ceil([label sizeWithAttributes:@{NSFontAttributeName:font}].width) + 16;
+    }
+    if (height <= 0 || height > NSHeight(slot) || minimum > NSWidth(slot)) {
+        return [self jiranFitSlot:slot];
+    }
+    self.frame = NSMakeRect(NSMinX(slot), NSMidY(slot) - height / 2, NSWidth(slot), height);
+    return YES;
+}
+
 - (void)keyDown:(NSEvent *)event {
     NSEventModifierFlags modifiers = NSEventModifierFlagCommand | NSEventModifierFlagControl |
         NSEventModifierFlagOption | NSEventModifierFlagShift;
@@ -158,14 +177,7 @@ API_AVAILABLE(macos(26.0))
 
 @implementation JiranCompareBar
 - (void)jiranConfigureGlass:(NSGlassEffectView *)glass {
-    // Regular protects text over the table. Separate the capsule from pale
-    // rows with an exterior shadow, leaving the entire rim to AppKit.
     glass.style = NSGlassEffectViewStyleRegular;
-    glass.wantsLayer = YES;
-    glass.layer.shadowColor = NSColor.blackColor.CGColor;
-    glass.layer.shadowOpacity = .16;
-    glass.layer.shadowRadius = 8;
-    glass.layer.shadowOffset = CGSizeMake(0, -3);
 }
 
 - (void)activate:(NSButton *)sender {
@@ -193,7 +205,9 @@ API_AVAILABLE(macos(26.0))
     if (!data) return NO;
     NSArray<NSString *> *models = data[@"models"];
     BOOL animateInsertion = self.summary && [data[@"animate"] boolValue]
-        && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+        && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion
+        && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency
+        && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
     if (!self.summary) {
         self.summary = [NSTextField labelWithString:data[@"label"]];
         self.summary.font = [NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightMedium];

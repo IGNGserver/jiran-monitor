@@ -100,7 +100,9 @@ test('MySQL and Compose+MySQL run outside the pull-request path', () => {
   }
   const release = read(path.join('.github', 'workflows', 'release.yml'));
   assert.match(release, /\n\s+compose-smoke:/, 'a release must start the shipped stack once');
-  assert.match(release, /needs: \[build, android, ios, headless, hub-image, compose-smoke\]/);
+  const { jobs } = require('js-yaml').load(release);
+  assert.ok(jobs.release.needs.includes('compose-smoke'));
+  assert.ok(jobs['publish-hub-compose'].needs.includes('compose-smoke'));
 });
 
 test('the published image records the commit it was built from', () => {
