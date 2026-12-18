@@ -244,6 +244,16 @@ This repository has two maintainers (`Collaboration: collaborative`): `@IGNGserv
 - `verify` is the verification of record for pull requests and covers the Android, iOS and Compose jobs too. The full platform build matrix runs in Actions; never build release artifacts on a developer machine or the NAS volume.
 - Adding collaborators or changing repository security settings requires the owner's explicit approval. Keep this section and `.github/CODEOWNERS` in sync when the maintainer list changes.
 
+
+### Parallel development and merge coordination
+
+**Open PRs in parallel; integrate one at a time.** Another open PR, work in progress, or movement on `main` is not a reason to delay a commit, draft PR, or ready-for-review handoff.
+
+- Use a separate branch/worktree. Once a scoped branch can be pushed under the existing authorization rules, open a draft PR early. Name the responsible maintainer, affected areas and shared contracts, and any known dependency. When implementation and validation are ready, mark it ready without waiting for unrelated work.
+- Check nearby PRs for actual integration risk. Sharing a repository or a file is not itself a dependency. If changes overlap in behavior, a shared API/schema, a migration, or a release input, record the affected area, which PR goes first, and who will unblock the dependent work. Continue independent work. Do not have both tasks wait on each other or silently postpone a handoff.
+- Coordinate the merge order in the affected PRs. Before each merge, recheck the current `main`, the exact PR head, required checks and review rules. Sync the branch and rerun affected checks when behavior, a real conflict, or branch protection requires it; do not make a moving `main` a reason to hold back a PR.
+- Keep shared version bumps, release notes and tagging in a separate release task with one named release owner per version. Either maintainer can own it under the release policy above; feature PRs do not independently reserve or publish the same version.
+
 ## Conventions
 
 - **Consider best practices first.** When picking an approach — library vs hand-roll, pattern vs custom, framework default vs override — start by checking the ecosystem convention, not by optimizing for "fewer deps" or "less code". If a hand-rolled solution is genuinely better, argue that *after* weighing the convention.
