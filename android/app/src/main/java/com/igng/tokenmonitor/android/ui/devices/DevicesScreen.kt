@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -98,6 +99,12 @@ import com.igng.tokenmonitor.android.ui.haptics.rememberAppHaptics
 import com.igng.tokenmonitor.android.ui.overview.deviceSecondaryPeriods
 import com.igng.tokenmonitor.android.ui.theme.GroupShapes
 import com.igng.tokenmonitor.android.ui.theme.Space
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiPageScaffold
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiPageSubtitle
+import com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors
+import com.igng.tokenmonitor.android.ui.theme.coui.couiScroll
+import com.igng.tokenmonitor.android.ui.theme.coui.rememberCouiContentPadding
+import com.igng.tokenmonitor.android.ui.theme.coui.rememberCouiListOverscroll
 
 private val periodOptions = listOf("今日", "本月", "全部")
 
@@ -116,62 +123,116 @@ fun DevicesScreen(
   val activeDevices = sorted.filter { deviceCountsAsOnline(it.stale, it.clientStatus) }
   val onlineCount = fleetOnlineCount(devices)
 
-  Column(Modifier.fillMaxSize()) {
-    PageHeading(
-      title = "设备",
-      subtitle = if (devices.isEmpty()) "暂无上报设备" else "$onlineCount 在线 · ${devices.size} 台合计"
-    )
+  val coui = LocalCouiColors.current
+  val subtitle = if (devices.isEmpty()) "暂无上报设备" else "$onlineCount 在线 · ${devices.size} 台合计"
+
+  val renderBody: @Composable (PaddingValues?) -> Unit = { innerPadding ->
     when {
-      isLoading && devices.isEmpty() -> DevicesSkeleton()
-      sorted.isEmpty() -> EmptyState(
-        title = "无设备",
-        text = "还没有设备上报到 Hub。",
-        icon = Symbols.PhoneLaptop
-      )
-      else -> LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-          start = Space.l,
-          end = Space.l,
-          top = Space.xs,
-          bottom = Space.xxxl
-        ),
-        verticalArrangement = Arrangement.spacedBy(0.dp)
-      ) {
-        if (activeDevices.size >= 2) {
-          item(key = "devices-comparison") {
-            AppCard(modifier = Modifier.padding(bottom = Space.m)) {
-              SectionHeader(
-                title = "今日对比",
-                subtitle = "按设备 Token 用量"
+      isLoading && devices.isEmpty() -> {
+        if (innerPadding != null) {
+          Column(Modifier.fillMaxSize().couiScroll(rememberScrollState()).padding(innerPadding)) {
+            CouiPageSubtitle(subtitle)
+            DevicesSkeleton()
+          }
+        } else {
+          DevicesSkeleton()
+        }
+      }
+      sorted.isEmpty() -> {
+        if (innerPadding != null) {
+          Column(Modifier.fillMaxSize().padding(innerPadding)) {
+            CouiPageSubtitle(subtitle)
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+              EmptyState(
+                title = "无设备",
+                text = "还没有设备上报到 Hub。",
+                icon = Symbols.PhoneLaptop
               )
-              Spacer(Modifier.height(Space.m))
-              DeviceComparisonChart(devices = activeDevices, limit = 10, showCost = true)
             }
           }
-        }
-
-        itemsIndexed(
-          items = keyed,
-          key = { _, item -> item.key }
-        ) { index, item ->
-          val device = item.device
-          val deviceId = device.deviceId?.trim().orEmpty()
-          DeviceRow(
-            selected = selectedDevice == deviceId,
-            device = device,
-            dividerAbove = index > 0,
-            groupPosition = listGroupPosition(index, keyed.size),
-            onClick = deviceId.takeIf { it.isNotBlank() }?.let { id ->
-              {
-                haptics.perform(HapticEvent.Tap)
-                navController.navigate("device/${Uri.encode(id)}") { launchSingleTop = true }
-              }
-            }
+        } else {
+          EmptyState(
+            title = "无设备",
+            text = "还没有设备上报到 Hub。",
+            icon = Symbols.PhoneLaptop
           )
         }
       }
+      else -> {
+        val listPadding = if (innerPadding != null) {
+          rememberCouiContentPadding(innerPadding, start = Space.l, end = Space.l, top = 2.dp, bottom = Space.xxxl)
+        } else {
+          PaddingValues(
+            start = Space.l,
+            end = Space.l,
+            top = Space.xs,
+            bottom = Space.xxxl
+          )
+        }
+        LazyColumn(
+          state = listState,
+          modifier = Modifier.fillMaxSize(),
+          overscrollEffect = rememberCouiListOverscroll(),
+          contentPadding = listPadding,
+          verticalArrangement = Arrangement.spacedBy(0.dp)
+        ) {
+          if (innerPadding != null) {
+            item(key = "devices-subtitle") {
+              CouiPageSubtitle(subtitle, horizontalPadding = 8.dp)
+            }
+          }
+          if (activeDevices.size >= 2) {
+            item(key = "devices-comparison") {
+              AppCard(modifier = Modifier.padding(bottom = Space.m)) {
+                SectionHeader(
+                  title = "今日对比",
+                  subtitle = "按设备 Token 用量"
+                )
+                Spacer(Modifier.height(Space.m))
+                DeviceComparisonChart(devices = activeDevices, limit = 10, showCost = true)
+              }
+            }
+          }
+
+          itemsIndexed(
+            items = keyed,
+            key = { _, item -> item.key }
+          ) { index, item ->
+            val device = item.device
+            val deviceId = device.deviceId?.trim().orEmpty()
+            DeviceRow(
+              selected = selectedDevice == deviceId,
+              device = device,
+              dividerAbove = index > 0,
+              groupPosition = listGroupPosition(index, keyed.size),
+              onClick = deviceId.takeIf { it.isNotBlank() }?.let { id ->
+                {
+                  haptics.perform(HapticEvent.Tap)
+                  navController.navigate("device/${Uri.encode(id)}") { launchSingleTop = true }
+                }
+              }
+            )
+          }
+        }
+      }
+    }
+  }
+
+  if (coui != null) {
+    CouiPageScaffold(
+      title = "设备",
+      scrollState = listState,
+      isTopLevel = true
+    ) { innerPadding ->
+      renderBody(innerPadding)
+    }
+  } else {
+    Column(Modifier.fillMaxSize()) {
+      PageHeading(
+        title = "设备",
+        subtitle = subtitle
+      )
+      renderBody(null)
     }
   }
 }
@@ -253,36 +314,16 @@ fun DeviceDetailScreen(
   val canDelete = canManage && hubState?.authorization?.capabilities?.deviceDelete != false
   val hasAdminActions = shown != null && (canRename || canDelete)
 
-  Column(Modifier.fillMaxSize()) {
-    DetailBar(
-      title = resolved?.hostname ?: "设备详情",
-      onBack = {
-        haptics.perform(HapticEvent.Tap)
-        onBack()
-      },
-      onHome = onHome,
-      scrolled = scrolled,
-      subtitle = resolved?.let {
-        devicePlatformLabel(it.platform, it.osName, it.osVersion)
-      },
-      actions = {
-        if (hasAdminActions) {
-          IconAction(
-            icon = Symbols.Settings,
-            contentDescription = "管理设备",
-            onClick = {
-              haptics.perform(HapticEvent.Tap)
-              showManageDialog = true
-            },
-            tint = colors.onSurface
-          )
-        }
-      }
-    )
+  val coui = LocalCouiColors.current
+  val platformSubtitle = resolved?.let {
+    devicePlatformLabel(it.platform, it.osName, it.osVersion)
+  }
+
+  val renderDetailBody: @Composable (PaddingValues?) -> Unit = { innerPadding ->
     if (shown == null) {
       if (detailLoading) {
         Row(
-          Modifier.padding(Space.l),
+          (if (innerPadding != null) Modifier.padding(innerPadding) else Modifier).padding(Space.l),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(Space.s)
         ) {
@@ -290,37 +331,52 @@ fun DeviceDetailScreen(
           Text("正在获取本设备明细…", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
       } else if (detailError != null) {
-        Column(Modifier.padding(Space.l)) {
+        Column((if (innerPadding != null) Modifier.padding(innerPadding) else Modifier).padding(Space.l)) {
           Text(detailError, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
           Spacer(Modifier.height(Space.s))
           ActionButton(label = "重试", onClick = onRetryDetail, variant = ActionStyle.Outline)
         }
       } else {
-        EmptyState(text = "设备已从当前 Hub 快照中移除。")
+        Box(
+          if (innerPadding != null) Modifier.fillMaxSize().padding(innerPadding) else Modifier.fillMaxSize(),
+          contentAlignment = Alignment.Center
+        ) {
+          EmptyState(text = "设备已从当前 Hub 快照中移除。")
+        }
       }
-      return@Column
-    }
-    val selectedPeriod: PeriodDto = when (safePeriodIndex) {
-      1 -> shown.periods.month
-      2 -> shown.periods.allTime
-      else -> shown.periods.today
-    }
-    val periodLabel = periodOptions[safePeriodIndex]
-    val secondarySlots = deviceSecondaryPeriods(safePeriodIndex, shown.periods)
-    val isOnline = deviceCountsAsOnline(shown.stale, shown.clientStatus)
+    } else {
+      val selectedPeriod: PeriodDto = when (safePeriodIndex) {
+        1 -> shown.periods.month
+        2 -> shown.periods.allTime
+        else -> shown.periods.today
+      }
+      val periodLabel = periodOptions[safePeriodIndex]
+      val secondarySlots = deviceSecondaryPeriods(safePeriodIndex, shown.periods)
+      val isOnline = deviceCountsAsOnline(shown.stale, shown.clientStatus)
 
-    Column(
-      Modifier
-        .fillMaxSize()
-        .verticalScroll(scrollState)
-        .padding(
-          start = Space.l,
-          end = Space.l,
-          top = Space.m,
-          bottom = Space.xxxl
-        ),
-      verticalArrangement = Arrangement.spacedBy(Space.m)
-    ) {
+      Column(
+        if (innerPadding != null) {
+          Modifier
+            .fillMaxSize()
+            .couiScroll(scrollState)
+            .padding(innerPadding)
+            .padding(start = Space.l, end = Space.l, top = 2.dp, bottom = Space.xxxl)
+        } else {
+          Modifier
+            .fillMaxSize()
+            .verticalScroll(scrollState)
+            .padding(
+              start = Space.l,
+              end = Space.l,
+              top = Space.m,
+              bottom = Space.xxxl
+            )
+        },
+        verticalArrangement = Arrangement.spacedBy(Space.m)
+      ) {
+        if (innerPadding != null && !platformSubtitle.isNullOrBlank()) {
+          CouiPageSubtitle(platformSubtitle, horizontalPadding = 8.dp)
+        }
       // 1. Identity block
       Row(verticalAlignment = Alignment.CenterVertically) {
         StatusDot(active = isOnline, size = 10.dp)
@@ -659,6 +715,60 @@ fun DeviceDetailScreen(
           )
         }
       }
+      }
+    }
+  }
+
+  if (coui != null) {
+    CouiPageScaffold(
+      title = resolved?.hostname ?: "设备详情",
+      scrollState = scrollState,
+      onBack = {
+        haptics.perform(HapticEvent.Tap)
+        onBack()
+      },
+      onHome = onHome,
+      actions = {
+        if (hasAdminActions) {
+          IconAction(
+            icon = Symbols.Settings,
+            contentDescription = "管理设备",
+            onClick = {
+              haptics.perform(HapticEvent.Tap)
+              showManageDialog = true
+            },
+            tint = colors.onSurface
+          )
+        }
+      },
+      content = renderDetailBody
+    )
+  } else {
+    Column(Modifier.fillMaxSize()) {
+      DetailBar(
+        title = resolved?.hostname ?: "设备详情",
+        onBack = {
+          haptics.perform(HapticEvent.Tap)
+          onBack()
+        },
+        onHome = onHome,
+        scrolled = scrolled,
+        subtitle = platformSubtitle,
+        actions = {
+          if (hasAdminActions) {
+            IconAction(
+              icon = Symbols.Settings,
+              contentDescription = "管理设备",
+              onClick = {
+                haptics.perform(HapticEvent.Tap)
+                showManageDialog = true
+              },
+              tint = colors.onSurface
+            )
+          }
+        }
+      )
+      renderDetailBody(null)
     }
   }
 

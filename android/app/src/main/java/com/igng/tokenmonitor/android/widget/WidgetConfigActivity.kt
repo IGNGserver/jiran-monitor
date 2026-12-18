@@ -16,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.igng.tokenmonitor.android.data.local.ThemeMode
 import com.igng.tokenmonitor.android.data.local.UserPreferencesStore
@@ -48,6 +50,10 @@ import com.igng.tokenmonitor.android.ui.components.DetailBar
 import com.igng.tokenmonitor.android.ui.components.providerDisplayName
 import com.igng.tokenmonitor.android.ui.theme.Space
 import com.igng.tokenmonitor.android.ui.theme.JiranTheme
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiPageScaffold
+import com.igng.tokenmonitor.android.ui.theme.coui.CouiPageSubtitle
+import com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors
+import com.igng.tokenmonitor.android.ui.theme.coui.couiScroll
 import dagger.hilt.android.AndroidEntryPoint
 import java.time.ZoneId
 import javax.inject.Inject
@@ -146,36 +152,44 @@ private fun WidgetConfigContent(
   onCancel: () -> Unit,
   onDone: () -> Unit
 ) {
+  val coui = LocalCouiColors.current
   val colors = MaterialTheme.colorScheme
   var metric by remember { mutableStateOf(initialMetric) }
   var accounts by remember { mutableStateOf(initialAccounts) }
   val scroll = rememberScrollState()
+  val kindLabel = when (kind) {
+    WidgetKind.Today -> "今日"
+    WidgetKind.Quota -> "额度"
+    WidgetKind.Trend -> "趋势"
+    WidgetKind.Dashboard -> "仪表盘"
+    WidgetKind.Models -> "热门模型"
+  }
 
-  Column(Modifier.fillMaxSize().background(colors.surface).safeDrawingPadding()) {
-    DetailBar(
-      title = stringResource(R.string.widget_config_title),
-      subtitle = when (kind) {
-        WidgetKind.Today -> "今日"
-        WidgetKind.Quota -> "额度"
-        WidgetKind.Trend -> "趋势"
-        WidgetKind.Dashboard -> "仪表盘"
-        WidgetKind.Models -> "热门模型"
-      },
-      onBack = onCancel
-    )
+  val renderConfigBody: @Composable (PaddingValues?) -> Unit = { innerPadding ->
     Column(
-      Modifier
-        .fillMaxSize()
-        .verticalScroll(scroll)
-        .navigationBarsPadding()
-        .padding(
-          start = Space.l,
-          end = Space.l,
-          top = Space.s,
-          bottom = Space.xxxl
-        ),
+      if (innerPadding != null) {
+        Modifier
+          .fillMaxSize()
+          .couiScroll(scroll)
+          .padding(innerPadding)
+          .padding(start = Space.l, end = Space.l, top = 2.dp, bottom = Space.xxxl)
+      } else {
+        Modifier
+          .fillMaxSize()
+          .verticalScroll(scroll)
+          .navigationBarsPadding()
+          .padding(
+            start = Space.l,
+            end = Space.l,
+            top = Space.s,
+            bottom = Space.xxxl
+          )
+      },
       verticalArrangement = Arrangement.spacedBy(Space.m)
     ) {
+      if (innerPadding != null) {
+        CouiPageSubtitle(kindLabel, horizontalPadding = 8.dp)
+      }
       if (kind == WidgetKind.Trend || kind == WidgetKind.Dashboard) {
         SettingsGroup(
           title = stringResource(R.string.widget_config_trend_metric),
@@ -183,7 +197,8 @@ private fun WidgetConfigContent(
             "点按组件上的两个标签也可以随时切换"
           } else {
             "仪表盘的趋势图使用这个指标"
-          }
+          },
+          insetParent = true
         ) {
           RowGroup {
             ChoiceRow(
@@ -211,7 +226,8 @@ private fun WidgetConfigContent(
       if (kind == WidgetKind.Quota || kind == WidgetKind.Dashboard) {
         SettingsGroup(
           title = stringResource(R.string.widget_config_accounts),
-          subtitle = stringResource(R.string.widget_config_accounts_hint)
+          subtitle = stringResource(R.string.widget_config_accounts_hint),
+          insetParent = true
         ) {
           val available = snapshot?.accounts.orEmpty()
           if (available.isEmpty()) {
@@ -255,7 +271,8 @@ private fun WidgetConfigContent(
 
       SettingsGroup(
         title = "隐私",
-        subtitle = "对所有计然小组件生效"
+        subtitle = "对所有计然小组件生效",
+        insetParent = true
       ) {
         AppCard {
           Row(
@@ -295,6 +312,24 @@ private fun WidgetConfigContent(
         filledWidth = true,
         onClick = onDone
       )
+    }
+  }
+
+  if (coui != null) {
+    CouiPageScaffold(
+      title = stringResource(R.string.widget_config_title),
+      scrollState = scroll,
+      onBack = onCancel,
+      content = renderConfigBody
+    )
+  } else {
+    Column(Modifier.fillMaxSize().background(colors.surface).safeDrawingPadding()) {
+      DetailBar(
+        title = stringResource(R.string.widget_config_title),
+        subtitle = kindLabel,
+        onBack = onCancel
+      )
+      renderConfigBody(null)
     }
   }
 }
