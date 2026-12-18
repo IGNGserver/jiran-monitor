@@ -4,7 +4,7 @@
 
 - 产品仓库（唯一事实来源）：<https://github.com/IGNGserver/jiran-monitor>
 - 正式站点：<https://jiran.igng.net/>（Cloudflare Pages 项目 `jiran-website`）
-- 部署：`.github/workflows/website.yml` 在 `main` 和正式版发布后构建并上传 `dist/`
+- 部署：`.github/workflows/website.yml` 在 `main`、网站改动和成功的手动 `Release` 运行后构建并上传 `dist/`；正式版晋升走这个入口，网站部署独立于 Release，可单独重试。
 
 产品源码、安装包与发布资产属于产品仓库的其余目录；本目录只承载页面、样式、三维与静态资源及站点文档。
 Linux 的 `.deb` 与 `AppImage` 直接从 GitHub Releases 下载，不再维护 APT 仓库。

@@ -36,6 +36,10 @@ test('each platform publishes independently under a shared non-evicting lock and
   const lock = jobs.release.concurrency;
   assert.equal(lock.queue, 'max');
   assert.ok(!lock['cancel-in-progress']);
+  for (const name of ['headless', 'mac-arm64', 'mac-x64', 'windows', 'linux', 'android', 'hub-image', 'compose-smoke']) {
+    const needs = Array.isArray(jobs[name].needs) ? jobs[name].needs : [jobs[name].needs];
+    assert.deepEqual(needs, ['version'], `${name} build starts alongside verify; publish still waits for verify`);
+  }
   for (const platform of platforms) {
     const key = 'publish-' + platform;
     const job = jobs[key];
@@ -57,7 +61,7 @@ test('each platform publishes independently under a shared non-evicting lock and
   assert.ok(final > 0 && docker > final);
   assert.equal(steps[docker].if, "steps.complete.outputs.latest == 'true'");
   assert.match(steps[docker].run, /token-monitor-hub:latest.*IMAGE@\$DIGEST/);
-  assert.match(steps.at(-1).run, /release-published/);
+  assert.doesNotMatch(JSON.stringify(jobs.release), /release-published|gh api[^\n]*\/dispatches/);
 });
 
 // Fake HTTP only. Exercise the real GitHub request bodies, downloads and retries.

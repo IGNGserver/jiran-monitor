@@ -10,8 +10,9 @@ on:
     paths:
       - 'website/**'
       - '.github/workflows/website.yml'
-  repository_dispatch:
-    types: [release-published]
+  workflow_run:
+    workflows: ['Release']
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -24,6 +25,11 @@ concurrency:
 jobs:
   website:
     name: website
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'workflow_dispatch' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -33,7 +39,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          # PRs build the pull-request head; pushes and repository_dispatch build main.
+          # PRs build the pull-request head; pushes and workflow_run build main.
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || 'main' }}
 
       - name: Set up pnpm

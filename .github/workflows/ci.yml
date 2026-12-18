@@ -18,7 +18,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Keep the required `verify` context stable while letting documentation-only
+  # changes skip platform jobs. The classifier fails open to the full matrix;
+  # the documentation job still runs the complete Node verification because
+  # repository tests also assert documentation contracts.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.scope.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - id: scope
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: node scripts/classify-docs-change.js "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
   test:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -90,6 +116,8 @@ jobs:
   # migration integrity) is exactly what a matrix of mocked repositories cannot
   # prove, and a pull request is not the only place it can regress.
   hub-integration:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     services:
@@ -150,6 +178,8 @@ jobs:
   # the healthcheck. This job starts the shipped Compose stack beside a real MySQL
   # and checks the authenticated boundary from outside the container.
   compose-smoke:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -207,6 +237,8 @@ jobs:
 
   # Android builds and JVM tests use the wrapper and JDK 17 independently of Node.
   android:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -239,6 +271,8 @@ jobs:
   # event may legitimately leave a job unrun).
   ios:
     name: ios
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') }}
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -274,9 +308,26 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  docs-check:
+    name: docs-check
+    needs: changes
+    if: needs.changes.result == 'success' && needs.changes.outputs.docs_only == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run verify
+
   verify:
     name: verify
-    needs: [test, hub-integration, compose-smoke, android, ios]
+    needs: [changes, test, hub-integration, compose-smoke, android, ios, docs-check]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -284,15 +335,21 @@ jobs:
       - name: Require every gating job to pass
         shell: bash
         env:
+          CHANGES_RESULT: ${{ needs['changes'].result }}
           TEST_RESULT: ${{ needs['test'].result }}
           HUB_RESULT: ${{ needs['hub-integration'].result }}
           COMPOSE_RESULT: ${{ needs['compose-smoke'].result }}
           ANDROID_RESULT: ${{ needs['android'].result }}
           IOS_RESULT: ${{ needs['ios'].result }}
+          DOCS_CHECK_RESULT: ${{ needs['docs-check'].result }}
         run: |
           set -euo pipefail
+          if [ "$CHANGES_RESULT" != "success" ]; then
+            echo "gating job changes finished with: $CHANGES_RESULT" >&2
+            exit 1
+          fi
           failed=0
-          for entry in "test:$TEST_RESULT" "hub-integration:$HUB_RESULT" "compose-smoke:$COMPOSE_RESULT" "android:$ANDROID_RESULT" "ios:$IOS_RESULT"; do
+          for entry in "test:$TEST_RESULT" "hub-integration:$HUB_RESULT" "compose-smoke:$COMPOSE_RESULT" "android:$ANDROID_RESULT" "ios:$IOS_RESULT" "docs-check:$DOCS_CHECK_RESULT"; do
             job="${entry%%:*}"
             result="${entry#*:}"
             case "$result" in

@@ -25,13 +25,17 @@
 `website.yml` 在这些时机运行：
 
 - `push` 到 `main` 且改动涉及 `website/**`：构建并部署；
-- The final `Release` job sends `repository_dispatch` (`release-published`) after all platforms pass.
-  重建站点，重新烘焙版本号与下载直链；
+- 一次由 `workflow_dispatch` 触发且成功的 `Release` 运行完成后，通过
+  `workflow_run` 重建站点，重新烘焙版本号与下载直链；tag push 的预发布不触发。
+  网站运行与 Release 相互独立：部署失败可单独重跑网站运行或手动
+  `workflow_dispatch`，不会改变 Release 的结果；
 - `pull_request`：只跑 `pnpm build` 与 Playwright，不部署；
 - `workflow_dispatch`：手动构建与部署。
 
 `release: published` 不能用于这条链路：Release 是由 `GITHUB_TOKEN` 创建的，GitHub 不会为
-`GITHUB_TOKEN` 触发的事件再启动工作流；`repository_dispatch` 是例外。
+`GITHUB_TOKEN` 触发的事件再启动工作流。正式的 `Release` 晋升使用人工
+`workflow_dispatch`，其成功完成再通过 `workflow_run` 触发网站；网站不再由
+Release job 内嵌的 `repository_dispatch` 串联。
 
 部署步骤使用 `cloudflare/wrangler-action@v3`：
 

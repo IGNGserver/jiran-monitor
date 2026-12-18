@@ -43,6 +43,9 @@ jobs:
           node scripts/verify-release-version.js --version "$RELEASE_TAG"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
+  # Gate public writes, not artifact generation: build jobs may start after the
+  # validated tag checkout, but every publish-* job still waits for this verify
+  # job and its own platform verification.
   verify:
     needs: version
     runs-on: ubuntu-latest
@@ -92,7 +95,7 @@ jobs:
           path: dist-ios/*.ipa
 
   headless:
-    needs: [version, verify]
+    needs: [version]
     runs-on: ubuntu-latest
     steps:
       - *tag_checkout
@@ -126,7 +129,7 @@ jobs:
 
   # Separate dependency edges let each verified desktop target publish immediately.
   mac-arm64:
-    needs: [version, verify]
+    needs: [version]
     strategy:
       matrix:
         include:
@@ -480,7 +483,7 @@ jobs:
           path: ${{ matrix.artifact_path }}
 
   mac-x64:
-    needs: [version, verify]
+    needs: [version]
     strategy:
       matrix:
         include:
@@ -505,7 +508,7 @@ jobs:
     steps: *desktop_steps
 
   windows:
-    needs: [version, verify]
+    needs: [version]
     strategy:
       matrix:
         include:
@@ -524,7 +527,7 @@ jobs:
     steps: *desktop_steps
 
   linux:
-    needs: [version, verify]
+    needs: [version]
     strategy:
       matrix:
         include:
@@ -544,7 +547,7 @@ jobs:
     steps: *desktop_steps
 
   android:
-    needs: [version, verify]
+    needs: [version]
     runs-on: ubuntu-latest
     steps:
       - *tag_checkout
@@ -596,7 +599,7 @@ jobs:
           path: android/app/build/outputs/apk/release/Jiran-Android-*.apk
 
   hub-image:
-    needs: [version, verify]
+    needs: [version]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -679,7 +682,7 @@ jobs:
   # this job is the one place the Dockerfile, the entrypoint, the migration runner
   # and the healthcheck actually run together.
   compose-smoke:
-    needs: [version, verify]
+    needs: [version]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -892,7 +895,3 @@ jobs:
           DIGEST: ${{ needs.hub-image.outputs.digest }}
         run: |
           docker buildx imagetools create -t "$IMAGE:latest" -t "${IMAGE%/*}/token-monitor-hub:latest" "$IMAGE@$DIGEST"
-      - name: Trigger website deploy
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh api "repos/${GITHUB_REPOSITORY}/dispatches" -f event_type=release-published
