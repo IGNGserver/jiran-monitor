@@ -2,6 +2,7 @@ import SwiftUI
 
 enum Route: Hashable {
     case settings, widgets, devices, limits, comparison
+    case history(showCost: Bool)
     case device(String), breakdown(String, model: Bool)
     case accounts, subscriptions, pricing, projects
     case sessions(model: String = "", client: String = "", project: String = "")
@@ -103,6 +104,8 @@ struct MainNavigation: View {
         case .limits: Limits()
         case .breakdown(let id, let model): Breakdown(id: id, model: model)
         case .comparison: ModelComparison()
+        case .history(let showCost):
+            Surface(wide: true) { History(showCost: showCost) }.navigationTitle(tr("Trend"))
         case .sessions(let model, let client, let project): Sessions(model: model, client: client, project: project)
         case .projects: Projects()
         case .accounts: Accounts()

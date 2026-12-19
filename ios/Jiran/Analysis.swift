@@ -31,6 +31,7 @@ private struct AnalysisSearch: ViewModifier {
 }
 
 struct History: View {
+    var showCost = false
     @Environment(Workspace.self) var app
     @Environment(\.money) var money
     @State var history = Value.null
@@ -53,7 +54,11 @@ struct History: View {
                         LabeledContent(tr("Streak"),value:summary["currentStreak"].formatted)
                         LabeledContent(tr("Peak"),value:summary["peakDayTokens"].formatted)
                     }
-                    Trend(days:days)
+                    if !days.isEmpty {
+                        Card(tr("Trend")) {
+                            TrendPlot(days: days, compact: false, showCost: showCost)
+                        }
+                    }
                 }
                 if !days.isEmpty { heatmap(days) }
                 if !saved["monthly"].rows.isEmpty {

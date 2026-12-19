@@ -29,7 +29,8 @@ async function start() {
     totalTokens: 321, clients: { codex: 321 }, models: { example: 321 },
     sessions: { sample: { sessionId: 'sample', client: 'codex', totalTokens: 321, lastUsedAt: updatedAt } }
   };
-  await hub.ingest({ deviceId: 'test-mac', updatedAt, today: period, month: period, allTime: period });
+  const history = { daily: [{ date: updatedAt.slice(0, 10), tokens: 321, cost: 0.25 }], monthly: [], summary: {} };
+  await hub.ingest({ history, deviceId: 'test-mac', updatedAt, today: period, month: period, allTime: period });
   writeFileSync(process.argv[2], JSON.stringify({ port: hub.server.address().port, secret }), { mode: 0o600, flag: 'wx' });
   process.once('SIGTERM', async () => { await hub.stop(); process.exit(0); });
 }

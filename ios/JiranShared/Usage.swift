@@ -97,10 +97,12 @@ indirect enum Value: Codable, Sendable, Equatable {
 struct Money: Codable, Sendable {
     var code = "USD"
     var rate: Decimal? = nil
+    private var converted: Bool { code != "USD" && (rate ?? 0) > 0 }
+    func convert(_ value: Value) -> Decimal? {
+        value.decimal.map { $0 * (converted ? (rate ?? 1) : 1) }
+    }
     func callAsFunction(_ value: Value) -> String {
-        guard let amount = value.decimal else { return "—" }
-        let converted = code != "USD" && (rate ?? 0) > 0
-        let n = amount * (converted ? (rate ?? 1) : 1)
+        guard let n = convert(value) else { return "—" }
         return n.formatted(.currency(code: converted ? code : "USD").precision(.fractionLength(2...6)))
     }
 }

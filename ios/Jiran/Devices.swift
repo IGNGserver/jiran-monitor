@@ -186,14 +186,22 @@ struct QuotaRow: View {
     @Environment(\.money) var money
     var body: some View {
         let windows = provider["windows"].rows.sorted { ($0.percent ?? -1) > ($1.percent ?? -1) }
-        VStack(alignment:.leading,spacing:8) {
+        let plan = provider.first("planLabel", "plan", "planType")
+        let status = provider.quotaStatus
+        let account = [provider.account, plan].filter { !$0.isEmpty }.joined(separator: " · ")
+        VStack(alignment: .leading, spacing: 8) {
             AdaptiveRow {
                 if compact { Tool(provider["provider"].text).font(.headline) }
-                Text(provider.account)
-                Text(provider["status"].text).foregroundStyle(provider.severity >= 90 ? Color.orange : .secondary)
+                if !account.isEmpty {
+                    Text(account).font(compact ? .subheadline : .body)
+                        .foregroundStyle(compact ? .secondary : .primary)
+                }
+                if !status.isEmpty {
+                    Text(status)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(provider["stale"].yes || provider.severity >= 90 ? Color.orange : .secondary)
+                }
             }
-            let plan = provider.first("planLabel","plan","planType")
-            if !plan.isEmpty { Text(plan).font(.caption).foregroundStyle(.secondary) }
             ForEach(Array(windows.prefix(compact ? 1 : windows.count).enumerated()),id:\.offset) { _,w in
                 LabeledContent(w.first("label","kind"),value:w.percent.map { ($0/100).formatted(.percent.precision(.fractionLength(1))) } ?? "—")
                 if let p = w.percent,w["showMeter"] != .flag(false) {
@@ -219,5 +227,21 @@ struct QuotaRow: View {
                 }
             }
         }.padding(.vertical,4)
+    }
+}
+
+extension Value {
+    var quotaStatus: String {
+        let status = self["status"].text
+        let label = switch status.lowercased() {
+        case "ok", "active", "success", "healthy": self["stale"].yes ? "" : tr("Quota healthy")
+        case "unauthorized": tr("Quota unauthorized")
+        case "unavailable": tr("Quota unavailable")
+        case "disabled": tr("Quota disabled")
+        case "error": tr("Quota error")
+        default: status
+        }
+        guard self["stale"].yes else { return label }
+        return [label, tr("Quota stale")].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }

@@ -34,9 +34,6 @@ final class ConnectedTests: XCTestCase {
         let total = elements["overview.tokens"].firstMatch
         XCTAssertTrue(total.waitForExistence(timeout: 15))
         XCTAssertTrue(total.label.contains("321"))
-        elements["overview.devices"].firstMatch.tap()
-        let device = elements["device.test-mac"].firstMatch
-        XCTAssertTrue(device.waitForExistence(timeout: 5))
         // Never save the disposable Hub secret in the simulator.
         let later = app.buttons.matching(NSPredicate(
             format: "label IN %@", ["Not Now", "Later", "以后", "稍後", "あとで", "나중에"]
@@ -48,6 +45,9 @@ final class ConnectedTests: XCTestCase {
             }
             XCTAssertFalse(later.exists)
         }
+        elements["overview.devices"].firstMatch.tap()
+        let device = elements["device.test-mac"].firstMatch
+        XCTAssertTrue(device.waitForExistence(timeout: 5))
         device.tap()
         XCTAssertTrue(app.navigationBars["test-mac"].waitForExistence(timeout: 5))
         let name = app.textFields["device.name"]
@@ -56,6 +56,19 @@ final class ConnectedTests: XCTestCase {
 
         app.open(try XCTUnwrap(URL(string: "jiran://models")))
         XCTAssertTrue(elements["analysis.mode"].firstMatch.waitForExistence(timeout: 8))
+        app.open(try XCTUnwrap(URL(string: "jiran://dashboard")))
+        XCTAssertTrue(total.waitForExistence(timeout: 8))
+        #if compiler(>=6.4)
+        if #available(iOS 27, *) {
+            let refresh = elements["overview.refresh"].firstMatch
+            XCTAssertTrue(refresh.waitForExistence(timeout: 5))
+            refresh.tap()
+        }
+        #endif
+        let history = elements["overview.history"].firstMatch
+        XCTAssertTrue(history.waitForExistence(timeout: 5))
+        history.tap()
+        XCTAssertTrue(elements["history.chart"].firstMatch.waitForExistence(timeout: 10))
         app.open(try XCTUnwrap(URL(string: "jiran://dashboard")))
         XCTAssertTrue(total.waitForExistence(timeout: 8))
         elements["workspace.settings"].firstMatch.tap()

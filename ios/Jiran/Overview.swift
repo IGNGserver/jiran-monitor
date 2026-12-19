@@ -64,29 +64,42 @@ struct PeriodControls: View {
 }
 
 struct Overview: View {
-    @Environment(Workspace.self) var app
-    @Environment(\.money) var money
-    @AppStorage("limitCount") var limitCount = 3
+    @Environment(Workspace.self) private var app
+    @Environment(\.money) private var money
+    @AppStorage("limitCount") private var limitCount = 3
+    @State private var refreshing = false
+
     var body: some View {
         let days = app.stats["historyPreview"]["daily"].rows
+        let quotas = app.stats.quotas
         Surface(wide: true) {
             PeriodControls()
             if app.stats.validStats {
-                if app.filter.isEmpty && !days.isEmpty {
-                    ReadingGrid {
+                Card {
+                    SummaryLayout {
                         summary
-                        Trend(days: days, compact: true)
+                        if app.filter.isEmpty && !days.isEmpty {
+                            TrendPlot(days: days, compact: true)
+                        }
                     }
-                } else {
-                    summary
                 }
-                if !app.stats.quotas.isEmpty {
-                    Card(tr("Quota")) {
-                        ForEach(Array(app.stats.quotas.prefix(limitCount).enumerated()), id: \.offset) { index, provider in
+                if !quotas.isEmpty {
+                    Card {
+                        HStack {
+                            Text(tr("Quota")).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                            Spacer()
+                            NavigationLink(value: Route.limits) {
+                                HStack(spacing: 4) {
+                                    Text(tr("View all"))
+                                    Image(systemName: "chevron.forward").font(.caption.bold())
+                                }
+                            }
+                            .font(.subheadline)
+                        }
+                        ForEach(Array(quotas.prefix(limitCount).enumerated()), id: \.offset) { index, provider in
                             if index > 0 { Divider() }
                             QuotaRow(provider: provider, compact: true)
                         }
-                        NavigationLink(tr("View all"), value: Route.limits)
                     }
                 }
                 if app.period["totalTokens"].count == 0 && app.period["clients"].dict.isEmpty && app.period["models"].dict.isEmpty {
@@ -99,67 +112,198 @@ struct Overview: View {
                 }
             }
         }
+        #if compiler(>=6.4)
+        .toolbar {
+            if #available(iOS 27, *) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task { await refresh() }
+                    } label: {
+                        Label(tr("Refresh"), systemImage: "arrow.clockwise")
+                    }
+                    .keyboardShortcut("r", modifiers: .command)
+                    .disabled(refreshing)
+                    .accessibilityIdentifier("overview.refresh")
+                }
+                .visibilityPriority(.low)
+            }
+        }
+        #endif
+    }
+
+    private func refresh() async {
+        guard !refreshing else { return }
+        refreshing = true
+        defer { refreshing = false }
+        app.retry += 1
+        await app.refresh()
     }
 
     private var summary: some View {
-        Card {
+        VStack(alignment: .leading, spacing: 12) {
             if app.period != .null {
-                VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline) {
                     Text(tr("Tokens")).font(.headline).foregroundStyle(.secondary)
-                    Text(app.period["totalTokens"].formatted)
-                        .font(.largeTitle.bold()).monospacedDigit()
-                        .minimumScaleFactor(0.65).lineLimit(1)
+                    Spacer()
+                    if app.period["estimated"].yes {
+                        Text(tr("Estimated")).font(.caption).foregroundStyle(.secondary)
+                    }
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("overview.tokens")
-                LabeledContent(tr("Cost"), value: money(app.period["costUsd"]))
-                    .monospacedDigit()
-                if app.period["estimated"].yes { Text(tr("Estimated")).font(.caption) }
+                Text(app.period["totalTokens"].formatted)
+                    .font(.largeTitle.bold().monospacedDigit())
+                    .minimumScaleFactor(0.65).lineLimit(1)
+                    .accessibilityLabel(tr("Tokens") + " " + app.period["totalTokens"].formatted)
+                    .accessibilityIdentifier("overview.tokens")
+                LabeledContent(tr("Cost")) {
+                    Text(money(app.period["costUsd"])).foregroundStyle(.primary).monospacedDigit()
+                }
                 Divider()
             }
-            NavigationLink(value: Route.devices) {
-                Label("\(app.stats.onlineCount) / \(app.stats.devices.count) " + tr("Online"), systemImage: "desktopcomputer")
-            }.accessibilityIdentifier("overview.devices")
-            AdaptiveRow {
-                Label(tr(app.live ? "Live" : "Reconnecting"), systemImage: app.live ? "dot.radiowaves.left.and.right" : "arrow.triangle.2.circlepath")
-                if let date = app.updated { Text(date, style: .relative) }
+            ViewThatFits(in: .horizontal) {
+                HStack { devices.fixedSize(); Spacer(minLength: 12); activity.fixedSize() }
+                VStack(alignment: .leading) { devices; activity }
             }
-            .font(.caption).foregroundStyle(.secondary)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var devices: some View {
+        NavigationLink(value: Route.devices) {
+            Label("\(app.stats.onlineCount) / \(app.stats.devices.count) " + tr("Online"), systemImage: "desktopcomputer")
+        }
+        .font(.subheadline.weight(.medium))
+        .accessibilityIdentifier("overview.devices")
+    }
+
+    private var activity: some View {
+        HStack(spacing: 4) {
+            Image(systemName: app.live ? "dot.radiowaves.left.and.right" : "arrow.triangle.2.circlepath")
+                .foregroundStyle(app.live ? Color.green : .orange)
+            Text(tr(app.live ? "Live" : "Reconnecting"))
+            if let date = app.updated { Text(date, style: .relative) }
+        }
+        .font(.caption).foregroundStyle(.secondary)
+        .accessibilityElement(children: .combine)
     }
 }
 
-struct Trend: View {
-    let days: [Value]
-    var compact = false
-    @Environment(\.money) var money
-    @State var cost = false
-    @State var selected: String?
+// Keep the chart and picker alive while the iPad window crosses the breakpoint.
+private struct SummaryLayout<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var type
+    @ScaledMetric(relativeTo: .body) private var minimum: CGFloat = 320
+    @State private var wide = false
+    @ViewBuilder var content: () -> Content
+
     var body: some View {
-        let shown = Array(days.suffix(compact ? 7 : 90))
-        let metric = cost ? "cost" : "tokens"
-        if !shown.isEmpty {
-            Card(tr("Trend")) {
-                ChoicePicker(title: tr("Trend"), selection: $cost) { Text(tr("Tokens")).tag(false); Text(tr("Cost")).tag(true) }
-                Chart(shown,id:\.dateKey) { d in
-                    if let n = d[metric].double {
-                        BarMark(x:.value(tr("Date"),d.dateKey),y:.value(tr(cost ? "Cost" : "Tokens"),n))
-                            .foregroundStyle(Color.accentColor.opacity(selected == nil || selected == d.dateKey ? 1 : 0.35))
-                            .cornerRadius(3)
-                    }
-                }
-                .chartXAxis(.hidden).chartXSelection(value:$selected).frame(height:compact ? 112 : 196)
-                ViewThatFits {
-                    HStack { Text(shown.first?.dateKey ?? ""); Spacer(); Text(shown.last?.dateKey ?? "") }
-                    VStack { Text(shown.first?.dateKey ?? ""); Text(shown.last?.dateKey ?? "") }
-                }.font(.caption).foregroundStyle(.secondary)
-                if let d = shown.first(where:{ $0.dateKey == selected }) {
-                    LabeledContent(d.dateKey,value:cost ? money(d["cost"]) : d["tokens"].formatted)
-                }
-            }
-        }
+        let breakpoint = type.isAccessibilitySize ? CGFloat.infinity : 2 * max(320, minimum) + 32
+        let layout = wide ? AnyLayout(HStackLayout(spacing: 32)) : AnyLayout(VStackLayout(spacing: 20))
+        layout { content() }
+            .frame(maxWidth: .infinity)
+            .onGeometryChange(for: Bool.self) { proxy in
+                proxy.size.width >= breakpoint
+            } action: { wide = $0 }
     }
 }
+
+struct TrendPlot: View {
+    let days: [Value]
+    let compact: Bool
+    @Environment(\.money) private var money
+    @Environment(\.dynamicTypeSize) private var type
+    @State private var cost: Bool
+    @State private var selected: String?
+
+    init(days: [Value], compact: Bool, showCost: Bool = false) {
+        self.days = Array(days.suffix(compact ? 7 : 90))
+        self.compact = compact
+        _cost = State(initialValue: showCost)
+    }
+
+    var body: some View {
+        let metric = cost ? "cost" : "tokens"
+        let selection = days.first { $0.dateKey == selected && $0[metric].decimal != nil }
+        VStack(alignment: .leading, spacing: 10) {
+            if compact {
+                if type >= .xxLarge {
+                    heading
+                    picker
+                } else {
+                    HStack {
+                        heading
+                        Spacer(minLength: 12)
+                        picker.frame(maxWidth: 168)
+                    }
+                }
+            } else {
+                picker
+            }
+            Chart(days, id: \.dateKey) { day in
+                if let n = cost ? money.convert(day[metric]) : day[metric].decimal {
+                    BarMark(x: .value(tr("Date"), day.dateKey),
+                            y: .value(tr(cost ? "Cost" : "Tokens"), NSDecimalNumber(decimal: n).doubleValue))
+                        .foregroundStyle(Color.accentColor.gradient)
+                        .opacity(selection == nil || selection?.dateKey == day.dateKey ? 1 : 0.35)
+                        .cornerRadius(4)
+                        .accessibilityLabel(day.dateKey)
+                        .accessibilityValue(amount(day))
+                }
+            }
+            .chartXScale(domain: days.map(\.dateKey))
+            .chartXAxis(.hidden)
+            .chartYAxis {
+                AxisMarks(values: .automatic(desiredCount: 3)) { point in
+                    AxisGridLine()
+                    if let n = point.as(Double.self) {
+                        AxisValueLabel { Text(n.formatted(.number.notation(.compactName))) }
+                    }
+                }
+            }
+            .chartXSelection(value: $selected)
+            .frame(height: compact && !type.isAccessibilitySize ? 112 : 196)
+            .accessibilityIdentifier(compact ? "overview.chart" : "history.chart")
+            if let selection {
+                LabeledContent(selection.dateKey, value: amount(selection))
+                    .font(.caption.monospacedDigit())
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        Text(days.first?.dateKey ?? "").fixedSize()
+                        Spacer()
+                        Text(days.last?.dateKey ?? "").fixedSize()
+                    }
+                    VStack(alignment: .leading) {
+                        Text(days.first?.dateKey ?? "")
+                        Text(days.last?.dateKey ?? "")
+                    }
+                }.font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var heading: some View {
+        NavigationLink(value: Route.history(showCost: cost)) {
+            HStack(spacing: 4) {
+                Text(tr("Recent trend")).font(.headline)
+                Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(.secondary)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("overview.history")
+    }
+
+    private var picker: some View {
+        ChoicePicker(title: tr("Metric"), selection: $cost) {
+            Text(tr("Tokens")).tag(false)
+            Text(tr("Cost")).tag(true)
+        }
+    }
+
+    private func amount(_ day: Value) -> String {
+        cost ? money(day["cost"]) : day["tokens"].formatted
+    }
+}
+
 extension Value {
     var dateKey: String { self["date"].text }
 }

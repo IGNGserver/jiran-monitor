@@ -184,3 +184,11 @@
 "No usage" = "此时段暂无用量";
 "Selected" = "已选中";
 "Not selected" = "未选中";
+"Quota healthy" = "正常";
+"Quota unauthorized" = "需要登录";
+"Quota unavailable" = "暂不可用";
+"Quota disabled" = "已停用";
+"Quota error" = "异常";
+"Quota stale" = "数据已过期";
+"Recent trend" = "近期趋势";
+"Metric" = "指标";

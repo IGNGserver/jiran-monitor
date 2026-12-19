@@ -41,6 +41,14 @@ and later when built with the corresponding SDK. Earlier systems use their
 native controls. Data stays on opaque grouped backgrounds. Build with Xcode 27
 for the Analysis tab picker on iOS 27. Large text uses a menu instead.
 
+On iOS and iPadOS 27, Xcode 27 builds include a Refresh button in the
+Overview toolbar. Press Command-R on a connected keyboard or pull down
+to refresh. With all devices selected, tap Recent trend to open the full
+history for the selected metric. The preview shows up to seven daily
+entries and the history chart shows up to 90. Both use the Hub's reporting
+dates independently of the summary period. Cost bars and selected values
+use the same exchange rate and fall back to USD when no rate is available.
+
 ## Development and verification
 
 Run `npm run prepare:ios` to generate version settings, branding and the icon

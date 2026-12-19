@@ -184,3 +184,11 @@
 "No usage" = "No usage in this period";
 "Selected" = "Selected";
 "Not selected" = "Not selected";
+"Quota healthy" = "Healthy";
+"Quota unauthorized" = "Sign in required";
+"Quota unavailable" = "Unavailable";
+"Quota disabled" = "Disabled";
+"Quota error" = "Error";
+"Quota stale" = "Out of date";
+"Recent trend" = "Recent trend";
+"Metric" = "Metric";

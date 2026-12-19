@@ -3,6 +3,40 @@ import XCTest
 @testable import Jiran
 
 final class PresentationTests: XCTestCase {
+    func testChartCurrencyUsesTheSameRateAndFallbackAsItsLabel() {
+        let usd = Value.number(1.25)
+        let cny = Money(code: "CNY", rate: 7.2)
+        XCTAssertEqual(cny.convert(usd), 9)
+        XCTAssertEqual(cny.convert(.number(0)), 0)
+        XCTAssertNil(cny.convert(.null))
+        XCTAssertEqual(cny(.null), "—")
+        for rate: Decimal? in [nil, 0, -1] {
+            let fallback = Money(code: "CNY", rate: rate)
+            XCTAssertEqual(fallback.convert(usd), usd.decimal)
+            XCTAssertEqual(fallback(usd), Money()(usd))
+        }
+        XCTAssertEqual(Money(code: "USD", rate: 2).convert(usd), usd.decimal)
+    }
+
+    func testQuotaStatusRetainsUnknownProviderStatesAndStaleness() {
+        var provider = Value.map(["status": .string("ok")])
+        XCTAssertEqual(provider.quotaStatus, tr("Quota healthy"))
+        provider["status"] = .string("provider-paused")
+        XCTAssertEqual(provider.quotaStatus, "provider-paused")
+        provider["stale"] = .flag(true)
+        XCTAssertTrue(provider.quotaStatus.contains("provider-paused"))
+        XCTAssertTrue(provider.quotaStatus.contains(tr("Quota stale")))
+    }
+
+    @MainActor
+    func testTrendPreviewAndHistoryKeepDifferentWindows() {
+        let days = (0...100).map { Value.map(["tokens": .number(Decimal($0))]) }
+        let preview = TrendPlot(days: days, compact: true)
+        let history = TrendPlot(days: days, compact: false)
+        XCTAssertEqual(preview.days, Array(days.suffix(7)))
+        XCTAssertEqual(history.days, Array(days.suffix(90)))
+    }
+
     @MainActor
     func testWidgetOpensItsDestinationWithoutResettingOtherTabs() throws {
         var navigation = NavigationState()
