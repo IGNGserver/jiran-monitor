@@ -60,7 +60,7 @@ fun AppCard(
   contentPadding: Dp = Space.l,
   filled: Boolean = true,
   content: @Composable ColumnScope.() -> Unit
-) = LocalComponentStyle.current.components.AppCard(modifier, onClick, shape, contentPadding, filled, content)
+) = LocalComponentStyle.current.presentation.components.AppCard(modifier, onClick, shape, contentPadding, filled, content)
 
 @Composable
 fun SectionHeader(

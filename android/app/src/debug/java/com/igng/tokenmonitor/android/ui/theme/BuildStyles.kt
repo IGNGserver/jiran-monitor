@@ -15,9 +15,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.igng.tokenmonitor.android.ui.components.MaterialComponents
 import com.igng.tokenmonitor.android.ui.components.TouchMin
+import com.igng.tokenmonitor.android.ui.theme.m3e.materialStyle
 
 internal val buildStyles = listOf(
-  ComponentStyle<MaterialComponents>("debug-chips", "调试 · 标签与列表", ChipComponents)
+  ComponentStyle("debug-chips", "调试 · 标签与列表", materialStyle.presentation.copy(components = ChipComponents))
 )
 
 private object ChipComponents : MaterialComponents() {

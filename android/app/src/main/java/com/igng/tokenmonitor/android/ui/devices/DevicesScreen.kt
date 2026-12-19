@@ -97,6 +97,8 @@ import com.igng.tokenmonitor.android.ui.components.wslStatusLabel
 import com.igng.tokenmonitor.android.ui.haptics.HapticEvent
 import com.igng.tokenmonitor.android.ui.haptics.rememberAppHaptics
 import com.igng.tokenmonitor.android.ui.overview.deviceSecondaryPeriods
+import com.igng.tokenmonitor.android.ui.theme.DevicesPage
+import com.igng.tokenmonitor.android.ui.theme.LocalComponentStyle
 import com.igng.tokenmonitor.android.ui.theme.GroupShapes
 import com.igng.tokenmonitor.android.ui.theme.Space
 import com.igng.tokenmonitor.android.ui.theme.coui.CouiPageScaffold
@@ -116,11 +118,22 @@ fun DevicesScreen(
   selectedDevice: String? = null
 ) {
   val haptics = rememberAppHaptics()
-  val listState = rememberLazyListState()
   val sorted = fleetSorted(devices)
-  val keyed = remember(sorted) { keyedDevices(sorted) }
   // Use the single online predicate everywhere so chart, dot and header count always agree.
   val activeDevices = sorted.filter { deviceCountsAsOnline(it.stale, it.clientStatus) }
+  val openDevice: (String) -> Unit = { id ->
+    if (id.isNotBlank()) {
+      haptics.perform(HapticEvent.Tap)
+      navController.navigate("device/${Uri.encode(id.trim())}") { launchSingleTop = true }
+    }
+  }
+  val render = LocalComponentStyle.current.presentation.devices
+  if (render != null) {
+    render(DevicesPage(sorted, activeDevices, isLoading, selectedDevice, openDevice))
+    return
+  }
+  val listState = rememberLazyListState()
+  val keyed = remember(sorted) { keyedDevices(sorted) }
   val onlineCount = fleetOnlineCount(devices)
 
   val coui = LocalCouiColors.current
@@ -205,12 +218,7 @@ fun DevicesScreen(
               device = device,
               dividerAbove = index > 0,
               groupPosition = listGroupPosition(index, keyed.size),
-              onClick = deviceId.takeIf { it.isNotBlank() }?.let { id ->
-                {
-                  haptics.perform(HapticEvent.Tap)
-                  navController.navigate("device/${Uri.encode(id)}") { launchSingleTop = true }
-                }
-              }
+              onClick = deviceId.takeIf { it.isNotBlank() }?.let { id -> { openDevice(id) } }
             )
           }
         }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.navigation.compose.NavHost
@@ -19,9 +20,14 @@ import androidx.window.testing.layout.FoldingFeature
 import androidx.window.testing.layout.TestWindowLayoutInfo
 import androidx.window.testing.layout.WindowLayoutInfoPublisherRule
 import com.igng.tokenmonitor.android.data.local.*
+import com.igng.tokenmonitor.android.data.model.DeviceDto
+import com.igng.tokenmonitor.android.data.model.HistoryDayDto
+import com.igng.tokenmonitor.android.ui.devices.DevicesScreen
 import com.igng.tokenmonitor.android.ui.components.*
 import com.igng.tokenmonitor.android.ui.more.ComponentStylePicker
 import com.igng.tokenmonitor.android.ui.theme.*
+import com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors
+import com.igng.tokenmonitor.android.widget.WidgetPalettes
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -46,7 +52,7 @@ class ComponentStyleTest {
         }
       }
     }
-    compose.onNodeWithText("B").performClick()
+    compose.onNodeWithText("B").performScrollTo().performClick()
     for (orientation in listOf(Orientation.VERTICAL, Orientation.HORIZONTAL)) {
       val fold = compose.runOnIdle { FoldingFeature(compose.activity, size = 20, orientation = orientation) }
       posture.overrideWindowLayoutInfo(TestWindowLayoutInfo(listOf(fold)))
@@ -72,6 +78,41 @@ class ComponentStyleTest {
     compose.onNodeWithText("selection=0").assertExists()
   }
 
+  @Test fun pageAndChartOverridesReceiveLiveFactsAndUseTheHostRoute() {
+    val days = mutableStateOf(listOf(HistoryDayDto(date = "2026-12-18", tokens = 10.0)))
+    val devices = listOf(DeviceDto(deviceId = "a/b"), DeviceDto(deviceId = "old", stale = true))
+    val base = componentStyles.default
+    val custom = base.copy(presentation = base.presentation.copy(
+      devices = { page ->
+        Text("selected=${page.selectedDevice} total=${page.devices.size}")
+        ActionButton("Open online device", { page.openDevice(page.online.single().deviceId.orEmpty()) })
+      },
+      dailyTrend = { values, metric, modifier -> Text("$metric=${values.single().tokens}", modifier) }
+    ))
+    compose.setContent {
+      JiranTheme(ThemeSeedId.Blue, ThemeMode.Light, ReduceMotionMode.Reduced) {
+        val nav = rememberNavController()
+        CompositionLocalProvider(LocalComponentStyle provides custom) {
+          NavHost(nav, startDestination = "devices") {
+            composable("devices") {
+              Column {
+                DevicesScreen(devices, nav, selectedDevice = "old")
+                DailyTrendChart(days.value, TrendMetric.Tokens)
+              }
+            }
+            composable("device/{id}") { entry -> Text("detail=${entry.arguments?.getString("id")}") }
+          }
+        }
+      }
+    }
+    compose.onNodeWithText("selected=old total=2").assertExists()
+    compose.onNodeWithText("Tokens=10.0").assertExists()
+    compose.runOnIdle { days.value = listOf(days.value.single().copy(tokens = 15.0)) }
+    compose.onNodeWithText("Tokens=15.0").assertExists()
+    compose.onNodeWithText("Open online device").performClick()
+    compose.onNodeWithText("detail=a/b").assertExists()
+  }
+
   @Test fun switchingReplacesControlsAndRetainsRouteDraftAndStoredPreferences() {
     val file = compose.activity.getSharedPreferences("style_test", Context.MODE_PRIVATE)
     val isolated = object : ContextWrapper(compose.activity) {
@@ -90,15 +131,19 @@ class ComponentStyleTest {
       val prefs by vm.preferences.collectAsState()
       JiranTheme(prefs.themeSeed, prefs.themeMode, ReduceMotionMode.Reduced, prefs.componentStyleId) {
         val nav = rememberNavController()
-        NavHost(nav, startDestination = "home") {
-          composable("home") { ActionButton("设置", { nav.navigate("settings") }) }
-          composable("settings") {
-            var draft by remember { mutableStateOf(0) }
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-              AppCard {
-                ComponentStylePicker(vm::setComponentStyle)
-                OptionGroup(listOf("A", "B"), draft, { draft = it })
-                Text("draft=$draft dark=${LocalDarkTheme.current}")
+        AdaptiveNavigation("settings", {}) {
+          NavHost(nav, startDestination = "home") {
+            composable("home") { ActionButton("设置", { nav.navigate("settings") }) }
+            composable("settings") {
+              var draft by remember { mutableStateOf(0) }
+              val preview = themeSeedSwatch(prefs.themeSeed).toArgb()
+              Column(Modifier.verticalScroll(rememberScrollState())) {
+                AppCard {
+                  ComponentStylePicker(vm::setComponentStyle)
+                  OptionGroup(listOf("A", "B"), draft, { draft = it })
+                  Text("draft=$draft dark=${LocalDarkTheme.current}")
+                  Text("coui=${LocalCouiColors.current != null} preview=$preview")
+                }
               }
             }
           }
@@ -108,20 +153,31 @@ class ComponentStyleTest {
     compose.onNodeWithText("设置").performClick()
     compose.onNodeWithText("Material 3 Expressive").assertIsSelected()
     compose.onNodeWithTag("debug-chips").assertDoesNotExist()
-    compose.onNodeWithText("B").performClick()
-    compose.onNodeWithText("调试 · 标签与列表").performClick()
+    compose.onNodeWithText("B").performScrollTo().performClick()
+    for ((label, id) in listOf("ColorOS 17 · COUI" to COUI_STYLE_ID, "Material 3 Expressive" to MATERIAL_STYLE_ID)) {
+      compose.onNodeWithText(label).performScrollTo().performClick()
+      compose.onNodeWithText(label).assertIsSelected()
+      compose.onNodeWithText("draft=1 dark=true").assertExists()
+      val reloaded = UserPreferencesStore(isolated).read()
+      assertEquals(original.copy(componentStyleId = id), reloaded)
+      val widgetBrand = WidgetPalettes.resolve(isolated, reloaded).brand
+      compose.onNodeWithText("coui=${id == COUI_STYLE_ID} preview=$widgetBrand").assertExists()
+    }
+    compose.onNodeWithText("调试 · 标签与列表").performScrollTo().performClick()
     compose.onNodeWithText("调试 · 标签与列表").assertIsSelected()
-    compose.onNodeWithTag("debug-chips").assertIsDisplayed()
+    compose.onNodeWithTag("debug-chips").performScrollTo().assertIsDisplayed()
     compose.onNodeWithText("draft=1 dark=true").assertExists()
     assertEquals(original.copy(componentStyleId = "debug-chips"), UserPreferencesStore(isolated).preferences.value)
     compose.onNodeWithText("A").performClick()
-    compose.onNodeWithText("Material 3 Expressive").performClick()
+    compose.onNodeWithText("Material 3 Expressive").performScrollTo().performClick()
     compose.onNodeWithTag("debug-chips").assertDoesNotExist()
     compose.onNodeWithText("draft=0 dark=true").assertExists()
     assertEquals(original, UserPreferencesStore(isolated).preferences.value)
     compose.runOnIdle { vm.setComponentStyle("unavailable") }
     compose.onNodeWithText("Material 3 Expressive").assertIsSelected()
     compose.onNodeWithTag("debug-chips").assertDoesNotExist()
+    assertEquals(original.copy(componentStyleId = "unavailable"), UserPreferencesStore(isolated).read())
+    assertEquals(WidgetPalettes.resolve(isolated, original), WidgetPalettes.resolve(isolated, vm.preferences.value))
     file.edit().clear().apply()
   }
 }

@@ -68,8 +68,9 @@ an unreachable Hub therefore still shows the last known numbers with an honest
 
 RemoteViews renders native text for font scaling and accessibility. Canvas bitmaps
 supply the surface, seven-day chart, quota ring and progress bars. The render path
-uses the app’s Material colour scheme and semantic status colours. System follows
-the wallpaper on Android 12 and later, with a static indigo fallback. The launcher
+resolves the installed presentation and uses its colour scheme and semantic status colours.
+The default Material theme follows the wallpaper on Android 12 and later for the system
+seed, with a static indigo fallback. ColorOS uses its own accent and surface roles. The launcher
 picker uses platform placeholders. Run `npm run verify:android` for static colour
 checks and verify wallpaper combinations on a device.
 

@@ -12,13 +12,13 @@ import org.junit.Test
 class CouiThemeTest {
   @Test fun coui17StyleIsRegisteredAlongSideMaterialDefault() {
     val catalog = ComponentStyleCatalog(
-      "m3e-impl",
+      ComponentStyle(MATERIAL_STYLE_ID, "Material", "m3e-impl"),
       listOf(ComponentStyle(COUI_STYLE_ID, "ColorOS 17 · COUI", "coui17-impl"))
     )
     assertEquals(MATERIAL_STYLE_ID, catalog.default.id)
     assertEquals(listOf(MATERIAL_STYLE_ID, COUI_STYLE_ID), catalog.available.map { it.id })
-    assertEquals("coui17-impl", catalog.resolve(COUI_STYLE_ID).components)
-    assertEquals("m3e-impl", catalog.resolve(null).components)
+    assertEquals("coui17-impl", catalog.resolve(COUI_STYLE_ID).presentation)
+    assertEquals("m3e-impl", catalog.resolve(null).presentation)
   }
 
   @Test fun coui17OfficialSurfaceAndBlueAccentTokensMatchSpec() {

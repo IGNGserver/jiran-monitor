@@ -1,7 +1,7 @@
 # Android design and verification
 
-Jiran uses the AndroidX implementation of [Material 3 Expressive](https://developer.android.com/develop/ui/compose/designsystems/material3)
-and [adaptive Compose layouts](https://developer.android.com/develop/ui/compose/layouts/adaptive).
+Jiran defaults to the AndroidX implementation of [Material 3 Expressive](https://developer.android.com/develop/ui/compose/designsystems/material3)
+with [adaptive Compose layouts](https://developer.android.com/develop/ui/compose/layouts/adaptive).
 The Android app is a Hub client. The application ID, device-local connection, saved preferences, reporting calendar,
 authentication, API capability gates and widget snapshot format remain compatible.
 
@@ -33,51 +33,78 @@ separate appearance, interaction and connection, and application updates. Action
 ## Component styles
 
 Open Management → Settings → Appearance (管理 → 设置 → 外观). The component style (组件风格)
-controls which components render the page. The appearance mode (外观模式) still selects system,
+selects the presentation on this device. The appearance mode (外观模式) still selects system,
 light or dark. Accent colour (主题色), motion and haptics also remain independent.
 With one installed style the page shows its name. With several, it shows a single-choice list.
 
-`UserPreferencesStore` stores the requested ID under `component_style` in the existing local
-preferences. Old installations start with `m3e`. `JiranTheme` resolves that ID on both activities
-and provides the effective style through `LocalComponentStyle`. Missing or unrecognized styles
-display Material 3 Expressive in the picker and throughout the app. A build that lacks a style
-leaves its saved ID intact so installing a compatible build can restore it. Launcher RemoteViews
-continue to use the shared colour palette.
+`UserPreferencesStore` retains the requested ID under `component_style`. The installed catalog
+in `ui/theme/ComponentStyles.kt` is the only list shown by the picker. The first entry, Material 3
+Expressive (`m3e`), is also the fallback for absent, blank or unknown IDs. ColorOS 17 · COUI
+keeps `coui17`. For example, opening a build without a saved `miuix` presentation selects
+`m3e` on screen and leaves `miuix` on disk. Installing a build with that presentation restores
+it. Only an explicit change in Settings writes a new choice.
 
-To add a style, follow these steps.
+### Shared contract
 
-1. Implement a stateless subclass of `MaterialComponents` in `ui/components`. Override the controls
-   that differ. The inherited controls keep their Material behaviour. Preserve selection semantics,
-   enabled states, accessible labels, keyboard interaction, focus, touch targets and font scaling.
-2. Register a `ComponentStyle` with a stable unique ID, display label and implementation in
-   `ui/theme/ComponentStyles.kt` alongside the build-specific entries. Include only implementations
-   supported by the device. Source-set-specific entries live in `src/debug` or `src/release` under
-   `ui/theme/BuildStyles.kt`. The catalog supplies the picker and the active renderer.
-3. Use the existing functions in `Components.kt`, `Scaffold.kt` and `UiCards.kt` from screens.
-   When adding a shared control, put its default arguments on that public function and its
-   rendering in `MaterialComponents`. Keep drafts, callbacks, routes, window policy and Hub data
-   in the shared callers. Avoid keying the app or navigation host by style ID.
+The host owns the Hub connection, ViewModels, capability checks, period and currency semantics,
+device filter, drafts, route stack, deep links, adaptive panes and reduced-motion policy.
+`JiranTheme` and `AdaptiveNavigation` move the existing content between providers and navigation
+shells. Keep the controller and live state outside replaceable content. Never key the app by style.
+Both activities use the same effective `LocalComponentStyle`. Seed swatches and launcher widgets
+read its colour scheme without mounting a Compose tree in the widget worker.
 
-The debug style 调试 · 标签与列表 replaces connected buttons with filter chips and radio rows
-with Material list items. Run `ComponentStyleCatalogTest` for ID resolution and
-`ComponentStyleTest` on a debug emulator for selection, state continuity and preference reload.
-For a cold-start check, select the debug style, force-stop the app and reopen it. Verify the chips,
-then select Material 3 Expressive again. Check both choices with a dark palette and a folded window.
+A `ComponentStyle<ThemePresentation>` supplies the ID, label, picker description and implementation.
+Its environment provides the colour roles and wraps content once. The presentation chooses
+controls, navigation transitions, compact navigation and snackbar rendering. Use each toolkit’s
+own interaction patterns. Existing controls may reuse `MaterialComponents` defaults. Keep
+`src/debug` test implementations out of `src/release`.
+
+Page and chart replacements are independent. `devices` receives the ordered fleet, online subset,
+loading state, selection and the host’s `openDevice` action in both panes. `dailyTrend` receives
+the reporting days, metric and available space. For example, a theme can supply only
+`dailyTrend = { days, metric, modifier -> MyTrend(days, metric, modifier) }` and keep the
+current device page. Omitting a renderer keeps the existing implementation. Other pages and
+charts still use their existing paths. When another replacement needs shared inputs, agree on a
+typed input and actions with a fallback and test before changing the shared caller. Never copy a
+ViewModel, parse routes in the theme or add another style switch to a shared screen.
+
+### Parallel theme work
+
+Integrate the foundation first. Each theme can then develop independently. Coordinate shared
+contract or dependency changes with the integration owner. Each branch can supply its entry
+without editing the shared registry. Keep theme imports within their own package and shared code.
+
+| Theme | Entry under `ui/theme/` | Acceptance specific to this branch |
+| --- | --- | --- |
+| Material 3 Expressive | `m3e/MaterialStyle.kt` | Keep fresh installs and fallback on `m3e`. Check expressive controls, wallpaper colours, transitions and wide navigation. |
+| ColorOS 17 | `coui/CouiStyle.kt` | Keep saved `coui17` selections. Check the pre-31 fallback, kit provider on 31+, floating bar clearance, IME and wide rails. |
+| MIUIX | `miuix/MiuixStyle.kt` | Agree on toolkit dependencies and supported devices first. Supply a real `miuix` entry here and keep it null where unavailable. Check upgrade, downgrade and restoration. |
+
+For each branch, switch from the other installed styles through Appearance and back, cold-start
+and verify the saved choice, mode, seed and device filter. Check the same fixture for totals,
+missing values, permissions, device drill-down and reporting dates. Check a live refresh with a
+draft, back navigation, widget links, portrait, a folding window, large type, TalkBack, keyboard
+and reduced motion. Capture the results for each presentation. Page order within a destination,
+chart geometry, controls and timing can differ.
+
+Run `ComponentStyleCatalogTest` for resolution and `ComponentStyleTest` on an isolated debug
+emulator for picker changes, provider and navigation continuity, widget colours and renderer
+dispatch. The debug style 调试 · 标签与列表 also exercises control replacement on both folds.
 
 ## Colour, type and motion
 
-Use `JiranTheme`, `MaterialExpressiveTheme` and Material colour, shape and typography roles.
+In the default presentation use `MaterialExpressiveTheme` and Material colour, shape and typography roles.
 Keep the system wallpaper option on Android 12 and newer. The seven static seed pairs in `Color.kt` use
 Material Color Utilities 0.3.0 Tonal Spot with explicit light primary colours. System falls back to indigo
 on older versions. The extra success and warning roles have matching foregrounds and a text equivalent.
-Use tabular digits for prominent totals. Use Material Symbols Rounded for interface actions and the canonical
+Use tabular digits for prominent totals. Use Material Symbols Rounded for Material actions and the canonical
 client artwork for product logos. The packaged license is under `app/src/main/assets`.
 
-Use the expressive motion scheme for navigation, disclosure, emphasis and chart transitions.
+In Material use the expressive motion scheme for navigation, disclosure, emphasis and chart transitions.
 System animation scale and the in-app reduced-motion preference govern custom motion. A refresh keeps
 the current document visible. The pull indicator overlays the list and never inserts a header row.
 Use at least 48 dp interaction targets, native selection and button semantics, and explicit labels
-for icon-only controls. Keep the [five widgets](android-widgets.md) on the shared Material palette.
+for icon-only controls. Keep the [five widgets](android-widgets.md) on the effective theme palette.
 
 ## Resizing and folding
 
