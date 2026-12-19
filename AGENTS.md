@@ -207,6 +207,8 @@ The Docker Compose Hub stores normalized device records (`normalizeDeviceRecord`
 
 The [iOS and iPadOS client](docs/ios-client.md) supports iOS 17+ with one SwiftUI presentation. Keep Liquid Glass on native navigation and controls, with system controls on earlier OS versions. Keep reading surfaces opaque. `ios/Jiran/Components.swift` owns adaptive layout and control styles, `Navigation.swift` owns the four independent page stacks and widget routes, and `JiranShared/Theme.swift` maps stored accents to system colors. Window resizing must preserve the navigation stack and edits. Keep Hub calls, Keychain sessions and polling in the app target. `JiranShared` contains the wire types, calendar, formatting, localized resources and display-only App Group snapshot. The five WidgetKit configurations read that snapshot without opening a network connection. Use the same Monday-based range and staged read contract as Android.
 
+Use Apple system components throughout the iPhone and iPad client and its widgets. Let SwiftUI render controls and grouped surfaces. Use Swift Charts with the system mark appearance for all charts, including `BarMark` for bars and `RectangleMark` for the activity heat map. Preserve native interaction, accessible values and adaptive layout.
+
 Run `npm run prepare:ios` before opening the Xcode project and `npm run verify:ios` for the structural checks. The `ios` CI job runs the simulator suite against a temporary in-memory Hub, then checks the unsigned archive including its embedded extension. CI and tagged releases use `scripts/build-ios.sh` and the root `VERSION` to produce `Jiran-iOS-<version>.ipa`. Only the tagged release workflow publishes it to Releases.
 
 ### Android component styles

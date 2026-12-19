@@ -75,6 +75,16 @@ final class ConnectedTests: XCTestCase {
         app.open(try XCTUnwrap(URL(string: "jiran://trend")))
         XCTAssertTrue(elements["history.device"].firstMatch.waitForExistence(timeout: 6))
         XCTAssertFalse(elements["period.scope"].firstMatch.exists)
+        if pad {
+            let chart = elements["activity.chart"].firstMatch
+            XCTAssertTrue(chart.waitForExistence(timeout: 10))
+            app.swipeUp()
+            let reading = elements["activity.reading"].firstMatch
+            XCTAssertTrue(reading.waitForExistence(timeout: 5))
+            let currentDay = reading.label
+            chart.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.28)).tap()
+            XCTAssertNotEqual(reading.label, currentDay)
+        }
         app.open(try XCTUnwrap(URL(string: "jiran://dashboard")))
         XCTAssertTrue(total.waitForExistence(timeout: 8))
         #if compiler(>=6.4)

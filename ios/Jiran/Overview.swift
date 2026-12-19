@@ -237,26 +237,30 @@ struct TrendPlot: View {
             } else {
                 picker
             }
-            Chart(days, id: \.dateKey) { day in
-                if let n = cost ? money.convert(day[metric]) : day[metric].decimal {
-                    BarMark(x: .value(tr("Date"), day.dateKey),
-                            y: .value(tr(cost ? "Cost" : "Tokens"), NSDecimalNumber(decimal: n).doubleValue))
-                        .foregroundStyle(Color.accentColor.gradient)
-                        .opacity(selection == nil || selection?.dateKey == day.dateKey ? 1 : 0.35)
-                        .cornerRadius(4)
-                        .accessibilityLabel(day.dateKey)
-                        .accessibilityValue(amount(day))
+            Chart {
+                ForEach(days, id: \.dateKey) { day in
+                    if let n = cost ? money.convert(day[metric]) : day[metric].decimal {
+                        BarMark(x: .value(tr("Date"), day.dateKey),
+                                y: .value(tr(cost ? "Cost" : "Tokens"), NSDecimalNumber(decimal: n).doubleValue))
+                            .accessibilityLabel(day.dateKey)
+                            .accessibilityValue(amount(day))
+                    }
+                }
+                if let selection {
+                    RuleMark(x: .value(tr("Date"), selection.dateKey))
+                        .accessibilityHidden(true)
                 }
             }
             .chartXScale(domain: days.map(\.dateKey))
-            .chartXAxis(.hidden)
-            .chartYAxis {
-                AxisMarks(values: .automatic(desiredCount: 3)) { point in
-                    AxisGridLine()
-                    if let n = point.as(Double.self) {
-                        AxisValueLabel { Text(n.formatted(.number.notation(.compactName))) }
+            .chartXAxis {
+                AxisMarks(preset: .aligned, values: tickDates) { tick in
+                    if let date = tick.as(String.self), tickDates.contains(date) {
+                        AxisValueLabel(centered: false) { Text(date.suffix(5)).fixedSize() }
                     }
                 }
+            }
+            .chartYAxis {
+                AxisMarks(format: FloatingPointFormatStyle<Double>.number.notation(.compactName), values: .automatic(desiredCount: 3))
             }
             .chartXSelection(value: $selected)
             .frame(height: compact && !type.isAccessibilitySize ? 112 : 196)
@@ -264,21 +268,14 @@ struct TrendPlot: View {
             if let selection {
                 LabeledContent(selection.dateKey, value: amount(selection))
                     .font(.caption.monospacedDigit())
-            } else {
-                ViewThatFits(in: .horizontal) {
-                    HStack {
-                        Text(days.first?.dateKey ?? "").fixedSize()
-                        Spacer()
-                        Text(days.last?.dateKey ?? "").fixedSize()
-                    }
-                    VStack(alignment: .leading) {
-                        Text(days.first?.dateKey ?? "")
-                        Text(days.last?.dateKey ?? "")
-                    }
-                }.font(.caption).foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private var tickDates: [String] {
+        guard days.count > 2 else { return days.map(\.dateKey) }
+        return [days[0].dateKey, days[days.count / 2].dateKey, days[days.count - 1].dateKey]
     }
 
     private var heading: some View {

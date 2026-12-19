@@ -23,37 +23,31 @@ struct UsageChart: View {
                 LabeledContent(bar.name, value: bar.reading)
             }
         } else {
-            // Numeric slots align each tick with the center of its bar even on
-            // systems that put category labels on bucket boundaries.
+            // Use stable IDs and numeric tick positions. Category labels can
+            // repeat and the Y axis grows from bottom to top.
             let slots = Array(bars.reversed())
             Chart(Array(slots.enumerated()), id: \.element.id) { index, bar in
-                BarMark(xStart: .value(metric, 0.0),
-                        xEnd: .value(metric, NSDecimalNumber(decimal: bar.value).doubleValue),
-                        y: .value(tr("Name"), index), height: .fixed(rowHeight * 0.52))
-                    .foregroundStyle(Color.accentColor.gradient)
-                    .cornerRadius(4)
-                    .accessibilityLabel(bar.name)
-                    .accessibilityValue(metric + " " + bar.reading)
+                BarMark(
+                    xStart: .value(metric, 0.0),
+                    xEnd: .value(metric, NSDecimalNumber(decimal: bar.value).doubleValue),
+                    y: .value(tr("Name"), index)
+                )
+                .accessibilityLabel(bar.name)
+                .accessibilityValue(metric + " " + bar.reading)
             }
             .chartYScale(domain: -0.5...(Double(slots.count) - 0.5))
             .chartYAxis {
-                AxisMarks(preset: .aligned, position: .leading, values: Array(slots.indices)) { point in
-                    if let index = point.as(Int.self), slots.indices.contains(index) {
+                AxisMarks(preset: .aligned, position: .leading, values: Array(slots.indices)) { tick in
+                    if let i = tick.as(Int.self), slots.indices.contains(i) {
                         AxisValueLabel(centered: false, anchor: .trailing) {
-                            Text(slots[index].name).font(.caption).foregroundStyle(.primary)
-                                .lineLimit(2).truncationMode(.middle)
+                            Text(slots[i].name).lineLimit(2).truncationMode(.middle)
                                 .frame(maxWidth: 120, alignment: .trailing)
                         }
                     }
                 }
             }
             .chartXAxis {
-                AxisMarks(values: .automatic(desiredCount: 3)) { value in
-                    AxisGridLine()
-                    if let n = value.as(Double.self) {
-                        AxisValueLabel { Text(n.formatted(.number.notation(.compactName))) }
-                    }
-                }
+                AxisMarks(format: FloatingPointFormatStyle<Double>.number.notation(.compactName), values: .automatic(desiredCount: 3))
             }
             .frame(height: rowHeight * CGFloat(bars.count) + 24)
         }

@@ -56,6 +56,12 @@ filtered by tool. Trend has a separate device selector and uses the Hub's
 reporting dates. In Devices, filter by status or search by name, ID or
 operating system. Tap a device to inspect tool status and usage by period.
 
+The app and widgets use [Swift Charts](https://developer.apple.com/documentation/charts)
+for bars. The activity heat map uses RectangleMark with the Hub calendar.
+Scroll horizontally through the last 52 weeks and the current week. Tap a
+day to read its date and usage. Missing reports are distinct from zero.
+At accessibility text sizes, ranking charts show labeled values.
+
 Settings groups the Hub connection, account management, subscriptions
 and pricing separately from appearance, interaction and update preferences.
 Open Widgets from Settings or More to change cost visibility and the

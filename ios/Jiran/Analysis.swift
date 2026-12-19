@@ -61,7 +61,6 @@ struct History: View {
     @State var owner = ""
     @State var etag: String?
     @State var error = ""
-    @State var selected = ""
     var body: some View {
         let filter = useHistoryDevice ? app.historyDevice : app.filter
         let saved = owner == filter ? history : .null
@@ -84,7 +83,11 @@ struct History: View {
                         }
                     }
                 }
-                if !days.isEmpty { heatmap(days) }
+                if !days.isEmpty {
+                    Card(tr("Activity")) {
+                        ActivityChart(days: days, clock: app.clock, now: app.now).id(filter)
+                    }
+                }
                 if !saved["monthly"].rows.isEmpty {
                     Card(tr("Monthly usage")) {
                         ForEach(saved["monthly"].rows.reversed(),id:\.monthKey) { d in
@@ -97,7 +100,6 @@ struct History: View {
             }
         }.task(id: [app.historyKey(for: filter), String(app.retry)]) {
             guard let hub = app.hub else { return }
-            if owner != filter { selected = "" }
             error = ""
             do {
                 var request = try hub.request("history",query:filter.isEmpty ? [:] : ["deviceId":filter])
@@ -108,37 +110,8 @@ struct History: View {
             } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
     }
-    func heatmap(_ days: [Value]) -> some View {
-        let index = Dictionary(days.map { ($0.dateKey,$0) },uniquingKeysWith:{ _,n in n })
-        let peak = max(1,days.compactMap { $0["tokens"].double }.max() ?? 1)
-        let clock = app.clock
-        let date = app.now
-        let offset = (clock.calendar.component(.weekday,from:date)+5)%7
-        return Card(tr("Activity")) {
-            ScrollView(.horizontal) {
-                LazyHGrid(rows: Array(repeating: GridItem(.fixed(44), spacing: 0), count: 7), spacing: 0) {
-                    ForEach((-(52*7+offset))...0,id:\.self) { delta in
-                        let key = clock.day(clock.calendar.date(byAdding:.day,value:delta,to:date)!)
-                        let n = index[key]?["tokens"] ?? .null
-                        Button { selected = key } label: {
-                            RoundedRectangle(cornerRadius:3)
-                                .fill(n == .null ? Color.secondary.opacity(0.12) : Color.accentColor.opacity(0.15+0.85*sqrt(max(0,n.double ?? 0)/peak)))
-                                .frame(width: 38, height: 38)
-                                .overlay {
-                                    if selected == key { RoundedRectangle(cornerRadius: 3).strokeBorder(.primary, lineWidth: 2) }
-                                }
-                                .padding(3).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
-                            .accessibilityLabel(key)
-                            .accessibilityValue(n == .null ? tr("No data") : tr("Tokens") + " " + n.formatted)
-                            .accessibilityAddTraits(selected == key ? .isSelected : [])
-                    }
-                }
-            }.defaultScrollAnchor(.trailing)
-            if !selected.isEmpty { LabeledContent(selected,value:index[selected]?["tokens"].formatted ?? "—") }
-        }
-    }
 }
+
 extension Value {
     var monthKey: String { self["month"].text }
     func mix(_ model:String) -> [Value] {

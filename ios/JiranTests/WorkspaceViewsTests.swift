@@ -63,3 +63,34 @@ final class WorkspaceViewsTests: XCTestCase {
         XCTAssertTrue(DeviceComparison(devices: devices, scope: .month, search: "", status: "").bars.isEmpty)
     }
 }
+
+extension WorkspaceViewsTests {
+    func testActivityEndsOnTheHubDayAndPreservesZero() throws {
+        let clock = FleetClock("Asia/Shanghai")
+        let now = try Date("2026-12-13T16:01:00Z", strategy: .iso8601)
+        let grid = ActivityGrid(days: [
+            .map(["date": .string("2026-12-13"), "tokens": .number(22)]),
+            .map(["date": .string("2026-12-14"), "tokens": .number(0)]),
+            .map(["date": .string("2026-12-15"), "tokens": .number(123)])
+        ], clock: clock, now: now)
+        XCTAssertEqual(grid.weeks.count, 53)
+        XCTAssertEqual(grid.days.count, 365)
+        XCTAssertEqual(grid.days.last?.id, "2026-12-14")
+        XCTAssertEqual(grid.days.last?.weekday, 0)
+        XCTAssertNil(grid.day(week: 52, weekday: 1))
+        XCTAssertEqual(grid.day(week: 51, weekday: 6)?.tokens, 22)
+        XCTAssertNil(grid.day(week: -1, weekday: 6))
+        XCTAssertEqual(grid.days.suffix(3).map(\.tokens), [nil, 22, 0])
+    }
+
+    func testActivityColumnsStayOnMondaysThroughDaylightSaving() throws {
+        let clock = FleetClock("America/Los_Angeles")
+        let now = try Date("2026-11-01T16:00:00Z", strategy: .iso8601)
+        let grid = ActivityGrid(days: [], clock: clock, now: now)
+        XCTAssertEqual(grid.days.count, 53 * 7)
+        XCTAssertEqual(Set(grid.days.map(\.id)).count, grid.days.count)
+        XCTAssertEqual(grid.weeks.last, "2026-10-26")
+        XCTAssertEqual(grid.days.last?.weekday, 6)
+        XCTAssertTrue(grid.days.suffix(7).allSatisfy { $0.week == 52 })
+    }
+}

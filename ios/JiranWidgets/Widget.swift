@@ -71,10 +71,10 @@ struct WidgetCard: View {
                     case .today: today(snapshot)
                     case .models: models(snapshot,limit:family == .systemLarge ? 5 : 3)
                     case .quota: quotas(snapshot,limit:family == .systemLarge ? 4 : 2)
-                    case .trend: trend(snapshot,accent:accent)
+                    case .trend: trend(snapshot)
                     case .dashboard:
                         today(snapshot)
-                        trend(snapshot,accent:accent)
+                        trend(snapshot)
                         models(snapshot,limit:2)
                         quotas(snapshot,limit:1)
                     }
@@ -118,16 +118,22 @@ struct WidgetCard: View {
         }
     }
 
-    @ViewBuilder private func trend(_ snapshot: Snapshot, accent: Color) -> some View {
+    @ViewBuilder private func trend(_ snapshot: Snapshot) -> some View {
         if snapshot.trend.allSatisfy({ $0 == nil }) { Text(tr("No data")) }
         else {
-            Chart(snapshot.trend.indices,id:\.self) { day in
+            let clock = FleetClock(snapshot.zone)
+            let dates = snapshot.trend.indices.map { index in
+                let offset = index + 1 - snapshot.trend.count
+                return clock.day(clock.calendar.date(byAdding: .day, value: offset, to: snapshot.timestamp) ?? snapshot.timestamp)
+            }
+            Chart(snapshot.trend.indices, id: \.self) { day in
                 if let count = snapshot.trend[day] {
-                    BarMark(x:.value(tr("Date"),Double(day)),y:.value(tr("Tokens"),count))
-                        .foregroundStyle(accent).cornerRadius(3)
+                    BarMark(x: .value(tr("Date"), dates[day]), y: .value(tr("Tokens"), count))
+                        .accessibilityLabel(dates[day])
+                        .accessibilityValue(tr("Tokens") + " " + count.formatted())
                 }
             }
-            .chartXScale(domain: -0.5...6.5)
+            .chartXScale(domain: dates)
             .chartXAxis(.hidden)
             .chartYAxis(.hidden)
             .accessibilityLabel(tr("Last seven days"))

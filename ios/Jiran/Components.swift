@@ -83,7 +83,7 @@ struct Surface<Content: View>: View {
                 .padding()
                 .frame(maxWidth: .infinity)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(.background)
         .scrollDismissesKeyboard(.interactively)
         .refreshable { app.retry += 1; await app.refresh() }
     }
@@ -104,7 +104,6 @@ struct ReadingGrid<Content: View>: View {
 }
 
 struct Card<Content: View>: View {
-    @Environment(\.colorSchemeContrast) private var contrast
     let title: String
     let content: () -> Content
     init(_ title: String = "", @ViewBuilder content: @escaping () -> Content) {
@@ -113,18 +112,13 @@ struct Card<Content: View>: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        VStack(alignment: .leading, spacing: 14) {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 14, content: content)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } label: {
             if !title.isEmpty {
-                Text(title).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                Text(title).accessibilityAddTraits(.isHeader)
             }
-            content()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: shape)
-        .overlay {
-            if contrast == .increased { shape.strokeBorder(.secondary) }
         }
     }
 }
