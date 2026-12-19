@@ -10,31 +10,12 @@ struct Accounts: View {
     @State var editing: Value?
     @State var showForm = false
     var body: some View {
-        Surface {
+        Surface(wide: true) {
             if doc == .null || !error.isEmpty { LoadError(message:error) { app.retry += 1 } }
             else if doc["accounts"].rows.isEmpty { EmptyState(symbol: "person.2", message: "No accounts") }
-            ForEach(doc["accounts"].rows,id:\.id) { account in
-                Card {
-                    HStack {
-                        VStack(alignment:.leading) {
-                            Text(account.first("label","name","provider")).font(.headline)
-                            Text(Tool.name(account["provider"].text)+" · "+account["status"].text).font(.caption)
-                        }
-                        Spacer()
-                        Toggle(tr("Enabled") + " " + account.first("label","name","provider"),isOn:Binding(get:{ account["enabled"].yes },set:{ value in Task { await mutate(account, "PATCH", body: .map(["enabled":.flag(value)])) }})).labelsHidden()
-                    }
-                    let limits = account["limits"]
-                    if limits != .null {
-                        QuotaRow(provider:limits,compact:true)
-                    }
-                    AdaptiveRow {
-                        Button(tr("Edit")) { editing = account; showForm = true }
-                        Button(tr("Refresh")) { Task { await mutate(account, "POST", suffix: "/refresh") } }
-                        Menu {
-                            Button(tr("Clear credential"), role:.destructive) { removing = account; clearOnly = true }
-                            Button(tr("Delete"),role:.destructive) { removing = account; clearOnly = false }
-                        } label: { Label(tr("More actions"),systemImage:"ellipsis.circle") }
-                    }.buttonStyle(.bordered)
+            ReadingGrid {
+                ForEach(doc["accounts"].rows, id: \.id) { account in
+                    accountCard(account)
                 }
             }
         }
@@ -43,19 +24,61 @@ struct Accounts: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { editing = nil; showForm = true } label: { Label(tr("Add account"), systemImage: "plus") }
-                    .disabled(busy)
+                    .disabled(busy || doc == .null)
+                    .accessibilityIdentifier("accounts.add")
             }
         }
         .confirmationDialog(clearOnly ? tr("Clear credential") : tr("Delete"),
             isPresented:Binding(get:{ removing != nil },set:{ if !$0 { removing = nil } }),
             titleVisibility:.visible, presenting:removing) { account in
-                Button(account.first("label","name","id"),role:.destructive) {
+                Button(clearOnly ? tr("Clear credential") : tr("Delete"), role: .destructive) {
                     Task { await mutate(account, "DELETE", suffix: clearOnly ? "/credential" : "") }
                 }
+                Button(tr("Cancel"), role: .cancel) {}
+        } message: { account in
+            Text(account.first("label", "name", "id"))
         }
         .sheet(isPresented:$showForm) { AccountForm(existing:editing, supported:doc["providers"].rows.map(\.text)) { await load(); await app.refresh() } }
         .task(id:String(app.retry)) { await load() }
     }
+    private func accountCard(_ account: Value) -> some View {
+        let name = account.first("label", "name", "provider")
+        let limits = account["limits"]
+        let plan = limits.first("planLabel", "plan", "planType")
+        let status = account.quotaStatus
+        let quota = limits.quotaStatus
+        return Card {
+            Toggle(isOn: Binding(get: { account["enabled"].yes }, set: { value in
+                Task { await mutate(account, "PATCH", body: .map(["enabled": .flag(value)])) }
+            })) {
+                Text(name).font(.headline)
+            }
+            .accessibilityLabel(tr("Enabled") + " " + name)
+            AdaptiveRow {
+                Tool(account["provider"].text)
+                if !plan.isEmpty { Text(plan) }
+                if !status.isEmpty { Text(status) }
+                if !quota.isEmpty && status != quota { Text(quota) }
+            }
+            .font(.subheadline).foregroundStyle(.secondary)
+            if limits != .null {
+                QuotaRow(provider: limits, compact: true, showIdentity: false)
+            }
+            Divider()
+            AdaptiveRow {
+                Button(tr("Edit")) { editing = account; showForm = true }
+                Button(tr("Refresh")) { Task { await mutate(account, "POST", suffix: "/refresh") } }
+                Menu {
+                    Button(tr("Clear credential"), role: .destructive) { removing = account; clearOnly = true }
+                    Button(tr("Delete"), role: .destructive) { removing = account; clearOnly = false }
+                } label: {
+                    Label(tr("More actions"), systemImage: "ellipsis.circle")
+                }
+            }
+            .buttonStyle(.bordered)
+        }
+    }
+
     func load() async {
         guard let hub=app.hub else{return}
         do { doc = try await hub.call("accounts"); error = "" } catch { if !Task.isCancelled { self.error=error.localizedDescription } }
@@ -121,7 +144,7 @@ struct AccountForm: View {
                 }
                 .disabled(existing != nil)
                 .onChange(of: provider) { fields = [:]; oauth = .null; callback = ""; error = "" }
-                TextField(tr("Name"), text: $name)
+                TextField(tr("Name"), text: $name).accessibilityIdentifier("account.name")
                 TextField(tr("Label"), text: $label)
                 if existing != nil && oauth == .null { Toggle(tr("Enabled"), isOn: $enabled) }
             }
@@ -208,19 +231,21 @@ struct Subscriptions: View {
     @State var error=""
     @State var edit=false
     var body: some View {
-        Surface {
+        Surface(wide: true) {
             let rows = doc["subscriptions"].rows
             if doc == .null || !error.isEmpty { LoadError(message:error) { app.retry += 1 } }
             else if rows.isEmpty { EmptyState(symbol: "creditcard", message: "No subscriptions") }
-            ForEach(rows,id:\.id) { s in
-                Card {
-                    Text(s.first("planName","provider")).font(.headline)
-                    let provider = s["provider"].text
-                    let currency = s["currency"].text
-                    let providerCurrency = provider + " · " + currency
-                    Text(verbatim: providerCurrency)
-                    LabeledContent(tr(s["kind"].text == "topup" ? "Total top-ups" : "Monthly"),value:s.monthly.formatted(.currency(code:currency)))
-                    Text(s.first("startDate","nextRenewalOverride","endDate")).font(.caption)
+            ReadingGrid {
+                ForEach(rows,id:\.id) { s in
+                    Card {
+                        Text(s.first("planName","provider")).font(.headline)
+                        let provider = Tool.name(s["provider"].text)
+                        let currency = s["currency"].text
+                        let providerCurrency = provider + " · " + currency
+                        Text(verbatim: providerCurrency)
+                        LabeledContent(tr(s["kind"].text == "topup" ? "Total top-ups" : "Monthly"),value:s.monthly.formatted(.currency(code:currency)))
+                        Text(s.first("startDate","nextRenewalOverride","endDate")).font(.caption)
+                    }
                 }
             }
         }

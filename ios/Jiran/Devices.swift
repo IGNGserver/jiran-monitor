@@ -1,20 +1,19 @@
 import SwiftUI
-import Charts
 
 struct More: View {
     var body: some View {
         List {
-            Section {
+            Section(tr("Usage details")) {
                 link(.limits, "Quota", "gauge.with.dots.needle.67percent")
                 link(.sessions(), "Sessions", "text.bubble")
                 link(.projects, "Projects", "folder")
             }
-            Section {
+            Section(tr("Hub management")) {
                 link(.accounts, "accounts", "person.2")
                 link(.subscriptions, "subscriptions", "creditcard")
                 link(.pricing, "pricing", "tag")
             }
-            Section {
+            Section(tr("On this device")) {
                 link(.widgets, "Widgets", "square.grid.2x2")
                 link(.settings, "Settings", "gearshape")
             }
@@ -26,45 +25,173 @@ struct More: View {
     }
 }
 
+extension Value {
+    var systemDescription: String {
+        [first("osName", "platform"), self["osVersion"].text].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    var deviceSymbol: String {
+        let os = first("osName", "platform").lowercased()
+        if os.contains("mac") || os == "darwin" { return "macwindow" }
+        if os.contains("linux") { return "server.rack" }
+        return "desktopcomputer"
+    }
+
+    var statusSymbol: String {
+        switch connectionLabel {
+        case "Online": "checkmark.circle.fill"
+        case "Offline": "minus.circle"
+        case "Waiting for activity": "clock"
+        default: "exclamationmark.triangle"
+        }
+    }
+
+    func matchesDevice(_ search: String, status: String) -> Bool {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (status.isEmpty || connectionLabel == status) &&
+            (query.isEmpty || [name, deviceID, systemDescription].contains { $0.localizedCaseInsensitiveContains(query) })
+    }
+}
+
+struct DeviceComparison {
+    let devices: [Value]
+    let bars: [UsageBar]
+    let duplicateNames: Set<String>
+
+    init(devices: [Value], scope: Scope, search: String, status: String) {
+        let matches = devices.filter { $0.matchesDevice(search, status: status) }
+        let duplicates = Set(Dictionary(grouping: devices, by: \.name).filter { $0.value.count > 1 }.keys)
+        duplicateNames = duplicates
+        let sorted = matches.sorted { a, b in
+            let left = a["periods"][scope.rawValue]["totalTokens"].decimal
+            let right = b["periods"][scope.rawValue]["totalTokens"].decimal
+            if left == right { return a.deviceID < b.deviceID }
+            guard let left else { return false }
+            guard let right else { return true }
+            return left > right
+        }
+        self.devices = sorted
+        bars = sorted.compactMap { d in
+            let tokens = d["periods"][scope.rawValue]["totalTokens"]
+            guard let n = tokens.decimal else { return nil }
+            return UsageBar(id: d.deviceID, name: duplicates.contains(d.name) ? d.deviceID : d.name,
+                            value: n, reading: tokens.formatted)
+        }
+    }
+}
+
 struct Devices: View {
-    @Environment(Workspace.self) var app
-    @Environment(\.money) var money
-    @State var scope = Scope.today
+    @Environment(Workspace.self) private var app
+    @State private var scope = Scope.today
+    @State private var search = ""
+    @State private var status = ""
+    @Environment(\.dynamicTypeSize) private var type
+
     var body: some View {
+        let devices = app.stats.devices
+        let comparison = DeviceComparison(devices: devices, scope: scope, search: search, status: status)
         Surface(wide: true) {
-            let devices = app.stats.devices
-            ChoicePicker(title: tr("Compare"), selection: $scope) {
-                ForEach(Scope.fixed,id:\.self) { Text(tr($0.rawValue)).tag($0) }
+            ChoicePicker(title: tr("Period"), selection: $scope) {
+                ForEach(Scope.fixed, id: \.self) { Text(tr($0.rawValue)).tag($0) }
             }
+            .accessibilityIdentifier("devices.period")
             if !app.stats.validStats {
                 if app.banner.isEmpty { ProgressView(tr("Loading")).frame(maxWidth: .infinity) }
             } else if devices.isEmpty {
                 EmptyState(symbol: "desktopcomputer", message: "No devices")
-            }
-            else {
-                Card(tr("Compare")) {
-                    Chart(devices,id:\.deviceID) { d in
-                        BarMark(x:.value("Tokens",d["periods"][scope.rawValue]["totalTokens"].double ?? 0),y:.value(tr("devices"),d.name))
-                    }.frame(height:CGFloat(max(3,devices.count))*36)
-                }
-                ReadingGrid {
-                    ForEach(devices,id:\.deviceID) { d in
-                        NavigationLink(value: Route.device(d.deviceID)) {
-                            Card {
-                                VStack(alignment: .leading) {
-                                    Label(d.name, systemImage: "desktopcomputer").font(.headline)
-                                    Text(tr(d.connectionLabel))
-                                        .foregroundStyle(d.connectionLabel == "Online" ? Color.green : .secondary)
-                                }
-                                Text(d.first("osName","platform")+" "+d["osVersion"].text).foregroundStyle(.secondary)
-                                let p = d["periods"][scope.rawValue]
-                                LabeledContent(p["totalTokens"].formatted+" tokens",value:money(p["costUsd"]))
+            } else {
+                let layout = type >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                                              : AnyLayout(HStackLayout())
+                layout {
+                    Label("\(app.stats.onlineCount) / \(devices.count) " + tr("Online"), systemImage: "desktopcomputer")
+                        .font(.subheadline.weight(.medium))
+                    if type < .xxLarge { Spacer() }
+                    Menu {
+                        Picker(tr("Status"), selection: $status) {
+                            Text(tr("All devices")).tag("")
+                            ForEach(["Online", "Offline", "Waiting for activity", "No clients found"], id: \.self) {
+                                Text(tr($0)).tag($0)
                             }
-                        }.buttonStyle(.plain).accessibilityIdentifier("device." + d.deviceID)
+                        }
+                    } label: {
+                        Label(tr(status.isEmpty ? "All devices" : status), systemImage: "line.3.horizontal.decrease")
+                    }
+                    .accessibilityIdentifier("devices.status")
+                    .controlSize(.large)
+                    .filterActions()
+                }
+                if comparison.devices.isEmpty {
+                    EmptyState(symbol: "magnifyingglass", message: "No matches")
+                } else {
+                    ReadingPair {
+                        Card(tr("Device usage")) {
+                            UsageChart(bars: Array(comparison.bars.prefix(8)), metric: tr("Tokens"))
+                            if comparison.bars.count > 8 {
+                                Text(tr("First eight")).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Card(tr("Device list")) {
+                            LazyVStack(spacing: 0) {
+                                ForEach(comparison.devices, id: \.deviceID) { d in
+                                    if d.deviceID != comparison.devices.first?.deviceID { Divider() }
+                                    NavigationLink(value: Route.device(d.deviceID)) {
+                                        DeviceRow(device: d, scope: scope, showID: comparison.duplicateNames.contains(d.name))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityIdentifier("device." + d.deviceID)
+                                }
+                            }
+                        }
                     }
                 }
             }
-        }.navigationTitle(tr("devices"))
+        }
+        .navigationTitle(tr("devices"))
+        .searchable(text: $search, prompt: Text(tr("Search devices")))
+    }
+}
+
+private struct DeviceRow: View {
+    @Environment(\.money) private var money
+    let device: Value
+    let scope: Scope
+    let showID: Bool
+
+    var body: some View {
+        let period = device["periods"][scope.rawValue]
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label(device.name, systemImage: device.deviceSymbol).font(.headline)
+                Spacer()
+                Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(.secondary)
+            }
+            if showID {
+                Text(device.deviceID).font(.caption.monospaced()).foregroundStyle(.secondary)
+            }
+            AdaptiveRow {
+                DeviceStatus(device: device)
+                if !device.systemDescription.isEmpty { Text(device.systemDescription).foregroundStyle(.secondary) }
+            }
+            .font(.subheadline)
+            LabeledContent(period["totalTokens"].formatted + " " + tr("Tokens"), value: money(period["costUsd"]))
+                .font(.subheadline.monospacedDigit())
+            if period["estimated"].yes { Text(tr("Estimated")).font(.caption).foregroundStyle(.secondary) }
+        }
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct DeviceStatus: View {
+    let device: Value
+    var body: some View {
+        Label {
+            Text(tr(device.connectionLabel))
+        } icon: {
+            Image(systemName: device.statusSymbol)
+                .foregroundStyle(device.connectionLabel == "Online" ? Color.green : .secondary)
+        }
     }
 }
 
@@ -79,52 +206,92 @@ struct DeviceDetail: View {
     @State var deleting = false
     @State var busy = false
     var summary: Value { app.stats.devices.first { $0.deviceID == id } ?? .null }
+    @State private var actionError = ""
+    private var proposedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
     var body: some View {
-        Surface {
-            if detail == .null || !error.isEmpty { LoadError(message:error) { app.retry += 1 } }
+        Surface(wide: true) {
+            if detail == .null || !error.isEmpty { LoadError(message: error) { app.retry += 1 } }
             if detail != .null {
-                Card(summary.name) {
-                    Text(detail.first("osName","platform")+" "+detail["osVersion"].text)
-                    Text(detail["agentRuntime"].text+" "+detail["agentVersion"].text)
-                    Text(summary.first("receivedAt","updatedAt")).font(.caption)
-                    ForEach(Scope.fixed,id:\.self) { s in
-                        let p = detail["periods"][s.rawValue]
-                        DisclosureGroup(tr(s.rawValue)+" · "+p["totalTokens"].formatted) {
-                            LabeledContent(tr("Cost"),value:money(p["costUsd"]))
-                            ForEach(p["clients"].ranked,id:\.self) { key in
-                                LabeledContent(Tool.name(key),value:p["clients"][key].formatted)
-                                ForEach(p["clientModels"][key].ranked,id:\.self) { m in
-                                    LabeledContent(m,value:p["clientModels"][key][m].formatted).font(.caption)
+                ReadingPair {
+                    VStack(spacing: 16) {
+                        Card(tr("Device information")) {
+                            DeviceStatus(device: summary)
+                            if !detail.systemDescription.isEmpty {
+                                LabeledContent(tr("Operating system"), value: detail.systemDescription)
+                            }
+                            let runtime = detail["agentRuntime"].text
+                            let agent = [["desktop", "agent"].contains(runtime) ? tr("runtime." + runtime) : runtime, detail["agentVersion"].text]
+                                .filter { !$0.isEmpty }.joined(separator: " ")
+                            if !agent.isEmpty { LabeledContent(tr("Collector"), value: agent) }
+                            let updated = summary.first("receivedAt", "updatedAt")
+                            if let date = (try? Date(updated, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+                                ?? (try? Date(updated, strategy: .iso8601)) {
+                                LabeledContent(tr("Last report"), value: date.formatted(date: .abbreviated, time: .shortened))
+                            } else if !updated.isEmpty {
+                                LabeledContent(tr("Last report"), value: updated)
+                            }
+                        }
+                        if !detail["clientStatus"].dict.isEmpty || detail["wslStatus"] != .null {
+                            Card(tr("Tool status")) {
+                                ForEach(detail["clientStatus"].ranked, id: \.self) { key in
+                                    LabeledContent {
+                                        Text(statusName(detail["clientStatus"][key].text))
+                                    } label: { Tool(key) }
+                                }
+                                if detail["wslStatus"] != .null {
+                                    LabeledContent("WSL", value: statusName(detail["wslStatus"]["state"].text))
+                                    ForEach(["detected", "withData"], id: \.self) { field in
+                                        let clients = detail["wslStatus"][field].rows.map { Tool.name($0.text) }
+                                        LabeledContent(tr(field), value: clients.isEmpty ? "—" : clients.formatted())
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                Card(tr("Status")) {
-                    ForEach(detail["clientStatus"].ranked,id:\.self) { key in
-                        LabeledContent(Tool.name(key),value:detail["clientStatus"][key].text)
-                    }
-                    if detail["wslStatus"] != .null {
-                        LabeledContent("WSL",value:detail["wslStatus"]["state"].text)
-                        ForEach(["detected","withData"],id:\.self) { field in
-                            LabeledContent(tr(field),value:detail["wslStatus"][field].rows.map(\.text).joined(separator:", "))
+                    VStack(spacing: 16) {
+                        Card(tr("Usage details")) {
+                            ForEach(Scope.fixed, id: \.self) { s in
+                                let p = detail["periods"][s.rawValue]
+                                DisclosureGroup {
+                                    LabeledContent(tr("Cost"), value: money(p["costUsd"]))
+                                    ForEach(p["clients"].ranked, id: \.self) { key in
+                                        LabeledContent(Tool.name(key), value: p["clients"][key].formatted)
+                                        ForEach(p["clientModels"][key].ranked, id: \.self) { model in
+                                            LabeledContent(model, value: p["clientModels"][key][model].formatted)
+                                                .font(.footnote).foregroundStyle(.secondary)
+                                        }
+                                    }
+                                } label: {
+                                    LabeledContent(tr(s.rawValue), value: p["totalTokens"].formatted)
+                                        .monospacedDigit()
+                                }
+                            }
                         }
+                        Card(tr("Device ID")) {
+                            TextField(tr("Device ID"), text: $name)
+                                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                                .deviceFieldStyle()
+                                .accessibilityIdentifier("device.name")
+                            if !actionError.isEmpty {
+                                Label(actionError, systemImage: "exclamationmark.triangle")
+                                    .foregroundStyle(.red)
+                            }
+                            Button(tr("Rename")) { change(false) }
+                                .buttonStyle(.bordered)
+                                .disabled(proposedName == id || proposedName.isEmpty)
+                            Divider()
+                            Button(tr("Delete device"), role: .destructive) { deleting = true }
+                                .confirmationDialog(tr("Delete device") + " · " + id, isPresented: $deleting, titleVisibility: .visible) {
+                                    Button(tr("Delete"), role: .destructive) { change(true) }
+                                    Button(tr("Cancel"), role: .cancel) {}
+                                }
+                        }.disabled(busy)
                     }
                 }
-                Card {
-                    TextField(tr("Device ID"), text: $name)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .deviceFieldStyle()
-                        .accessibilityIdentifier("device.name")
-                    Button(tr("Rename")) { change(false) }.disabled(busy || name == id || name.trimmingCharacters(in:.whitespaces).isEmpty)
-                    Button(tr("Delete"),role:.destructive) { deleting = true }
-                        .confirmationDialog(tr("Delete")+" "+summary.name+"?",isPresented:$deleting,titleVisibility:.visible) {
-                            Button(tr("Delete"),role:.destructive) { change(true) }
-                        }
-                }.disabled(busy)
             }
         }
-        .navigationTitle(summary.name)
+        .navigationTitle(summary.name.isEmpty ? id : summary.name)
         .task(id:summary.first("detailRevision","updatedAt","receivedAt")+String(app.retry)) {
             guard let hub = app.hub else { return }
             error = ""
@@ -139,18 +306,28 @@ struct DeviceDetail: View {
             } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
     }
+    private func statusName(_ state: String) -> String {
+        switch state {
+        case "active", "waiting", "missing", "no-data", "not-running", "not-installed", "disabled":
+            tr("client." + state)
+        default: state
+        }
+    }
+
     func change(_ delete: Bool) {
         guard let hub = app.hub,!busy else { return }
         busy = true
+        actionError = ""
+        let next = proposedName
         Task {
             defer { busy = false }
             do {
                 let path = "devices/"+(try Hub.segment(id))
                 if delete { _ = try await hub.call(path,"DELETE") }
-                else { _ = try await hub.call(path+"/rename","POST",.map(["deviceId":.string(name.trimmingCharacters(in:.whitespacesAndNewlines))])) }
+                else { _ = try await hub.call(path+"/rename","POST",.map(["deviceId":.string(next)])) }
                 await app.refresh()
                 dismiss()
-            } catch { self.error = error.localizedDescription }
+            } catch { actionError = error.localizedDescription }
         }
     }
 }
@@ -183,6 +360,7 @@ struct Limits: View {
 struct QuotaRow: View {
     var provider: Value
     var compact = false
+    var showIdentity = true
     @Environment(\.money) var money
     var body: some View {
         let windows = provider["windows"].rows.sorted { ($0.percent ?? -1) > ($1.percent ?? -1) }
@@ -190,16 +368,18 @@ struct QuotaRow: View {
         let status = provider.quotaStatus
         let account = [provider.account, plan].filter { !$0.isEmpty }.joined(separator: " · ")
         VStack(alignment: .leading, spacing: 8) {
-            AdaptiveRow {
-                if compact { Tool(provider["provider"].text).font(.headline) }
-                if !account.isEmpty {
-                    Text(account).font(compact ? .subheadline : .body)
-                        .foregroundStyle(compact ? .secondary : .primary)
-                }
-                if !status.isEmpty {
-                    Text(status)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(provider["stale"].yes || provider.severity >= 90 ? Color.orange : .secondary)
+            if showIdentity {
+                AdaptiveRow {
+                    if compact { Tool(provider["provider"].text).font(.headline) }
+                    if !account.isEmpty {
+                        Text(account).font(compact ? .subheadline : .body)
+                            .foregroundStyle(compact ? .secondary : .primary)
+                    }
+                    if !status.isEmpty {
+                        Text(status)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(provider["stale"].yes || provider.severity >= 90 ? Color.orange : .secondary)
+                    }
                 }
             }
             ForEach(Array(windows.prefix(compact ? 1 : windows.count).enumerated()),id:\.offset) { _,w in
@@ -239,6 +419,9 @@ extension Value {
         case "unavailable": tr("Quota unavailable")
         case "disabled": tr("Quota disabled")
         case "error": tr("Quota error")
+        case "pending": tr("Quota pending")
+        case "notconfigured": tr("Quota not configured")
+        case "refreshing": tr("Quota refreshing")
         default: status
         }
         guard self["stale"].yes else { return label }

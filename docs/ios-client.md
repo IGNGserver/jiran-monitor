@@ -49,6 +49,18 @@ entries and the history chart shows up to 90. Both use the Hub's reporting
 dates independently of the summary period. Cost bars and selected values
 use the same exchange rate and fall back to USD when no rate is available.
 
+In landscape on 11-inch and 13-inch iPads, Analysis and Devices put
+the comparison chart beside the list when the available width allows.
+Search preserves the original usage percentages. Model rankings can be
+filtered by tool. Trend has a separate device selector and uses the Hub's
+reporting dates. In Devices, filter by status or search by name, ID or
+operating system. Tap a device to inspect tool status and usage by period.
+
+Settings groups the Hub connection, account management, subscriptions
+and pricing separately from appearance, interaction and update preferences.
+Open Widgets from Settings or More to change cost visibility and the
+requested refresh interval. Signing out requires confirmation.
+
 ## Development and verification
 
 Run `npm run prepare:ios` to generate version settings, branding and the icon
@@ -73,10 +85,14 @@ optional connected UI test with a separate instance of the disposable Hub.
 Start `node scripts/ios-test-hub.cjs ios/JiranUITests/Loopback.json` before
 building the UI test target. Stop it and remove that file afterwards. Only
 the UI test bundle receives this fixture. The test signs in through the form,
-opens a device, follows widget links and signs out. Use an isolated simulator
+opens a device, follows widget links, cancels an account draft, opens widget
+preferences and confirms sign-out. On iPad it starts in landscape and checks
+both device and account drafts across rotation. Use an isolated simulator
 because the app stores the session in its normal Keychain.
 
-Check the custom date sheet and a partially edited account while rotating
+Check 11-inch and 13-inch iPads in landscape with the sidebar open. Verify
+chart label alignment, device details and the two Settings columns. Check
+the custom date sheet and a partially edited account while rotating
 the iPad and resizing its window with the sidebar expanded and collapsed.
 Verify the selection, unsaved fields and back path. Repeat in light and dark
 appearance, with accessibility text sizes, Reduce Transparency, Increase

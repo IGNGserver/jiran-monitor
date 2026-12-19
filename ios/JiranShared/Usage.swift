@@ -98,12 +98,13 @@ struct Money: Codable, Sendable {
     var code = "USD"
     var rate: Decimal? = nil
     private var converted: Bool { code != "USD" && (rate ?? 0) > 0 }
+    var displayCode: String { converted ? code : "USD" }
     func convert(_ value: Value) -> Decimal? {
         value.decimal.map { $0 * (converted ? (rate ?? 1) : 1) }
     }
     func callAsFunction(_ value: Value) -> String {
         guard let n = convert(value) else { return "—" }
-        return n.formatted(.currency(code: converted ? code : "USD").precision(.fractionLength(2...6)))
+        return n.formatted(.currency(code: displayCode).precision(.fractionLength(2...6)))
     }
 }
 

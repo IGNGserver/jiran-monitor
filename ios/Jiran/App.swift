@@ -12,7 +12,12 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .more: "square.grid.2x2"
         }
     }
-    var label: some View { Label(tr(rawValue),systemImage:symbol) }
+    func label(for type: DynamicTypeSize) -> some View {
+        // At accessibility sizes the wide house symbol clips the adjacent
+        // sidebar title on iPadOS 27. Keep the full localized title.
+        let icon = self == .overview && type.isAccessibilitySize ? "gauge.with.dots.needle.50percent" : symbol
+        return Label(tr(rawValue), systemImage: icon)
+    }
 }
 
 @main

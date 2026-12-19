@@ -213,7 +213,7 @@ struct EditorForm<Content: View>: View {
                 }
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button(tr("Cancel")) { dismiss() }
+                        Button(tr("Cancel")) { dismiss() }.accessibilityIdentifier("editor.cancel")
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         if busy { ProgressView(tr("Loading")) }
@@ -223,5 +223,23 @@ struct EditorForm<Content: View>: View {
         }
         .disabled(busy)
         .interactiveDismissDisabled(busy)
+    }
+}
+
+// Use the width left by the system sidebar, including in a resized iPad window.
+// AnyLayout keeps control identity and drafts when the columns reflow.
+struct ReadingPair<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var type
+    @ScaledMetric(relativeTo: .body) private var minimum: CGFloat = 344
+    @State private var wide = false
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        let threshold = type.isAccessibilitySize ? CGFloat.infinity : 2 * max(344, minimum) + 16
+        let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+                          : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+        layout { content() }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: Bool.self) { $0.size.width >= threshold } action: { wide = $0 }
     }
 }

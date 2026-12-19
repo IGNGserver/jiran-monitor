@@ -44,6 +44,7 @@ struct NavigationState {
 }
 
 struct MainNavigation: View {
+    @Environment(\.dynamicTypeSize) private var type
     @State private var navigation = NavigationState()
     @AppStorage("haptics") private var haptics = "standard"
 
@@ -60,14 +61,14 @@ struct MainNavigation: View {
         if #available(iOS 18, *) {
             TabView(selection: $navigation.page) {
                 ForEach(Page.allCases) { page in
-                    Tab(value: page) { stack(page) } label: { page.label }
+                    Tab(value: page) { stack(page) } label: { page.label(for: type) }
                 }
             }
             .tabViewStyle(.sidebarAdaptable)
         } else {
             TabView(selection: $navigation.page) {
                 ForEach(Page.allCases) { page in
-                    stack(page).tabItem { page.label }.tag(page)
+                    stack(page).tabItem { page.label(for: type) }.tag(page)
                 }
             }
         }
@@ -105,7 +106,7 @@ struct MainNavigation: View {
         case .breakdown(let id, let model): Breakdown(id: id, model: model)
         case .comparison: ModelComparison()
         case .history(let showCost):
-            Surface(wide: true) { History(showCost: showCost) }.navigationTitle(tr("Trend"))
+            Surface(wide: true) { History(showCost: showCost, useHistoryDevice: false) }.navigationTitle(tr("Trend"))
         case .sessions(let model, let client, let project): Sessions(model: model, client: client, project: project)
         case .projects: Projects()
         case .accounts: Accounts()

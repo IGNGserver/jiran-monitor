@@ -9,7 +9,10 @@ final class Workspace {
     var scope = Scope.today
     var start = Date.now
     var end = Date.now
-    var filter = ""
+    var filter = "" {
+        didSet { if filter != oldValue { historyDevice = filter } }
+    }
+    var historyDevice = ""
     var detail = Value.null
     var result: RangeResult?
     var rangeError = ""
@@ -34,7 +37,7 @@ final class Workspace {
         let source = filter.isEmpty ? stats : (detail.deviceID == filter ? detail : device)
         return source["periods"][scope.rawValue]
     }
-    var historyKey: String {
+    func historyKey(for filter: String) -> String {
         filter + "|" + stats.first(filter.isEmpty ? "historyRevision" : "deviceHistoryRevision","updatedAt")
     }
     func money(_ code: String) -> Money { Money(code:code,rate:rates[code].decimal) }
@@ -53,6 +56,7 @@ final class Workspace {
         live = false
         result = nil
         filter = ""
+        historyDevice = ""
         comparison = []
         scope = .today
         rangeError = ""
@@ -72,6 +76,9 @@ final class Workspace {
         updated = .now
         now = .now
         if !filter.isEmpty && device == .null { filter = "" }
+        if !historyDevice.isEmpty && !stats.devices.contains(where: { $0.deviceID == historyDevice }) {
+            historyDevice = ""
+        }
         banner = ""
         if streaming { live = true }
         publish()
