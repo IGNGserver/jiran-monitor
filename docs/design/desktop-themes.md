@@ -107,6 +107,15 @@ instances across page and tab switches inside a single action-free `CATransactio
 align user-initiated navigation and tab switches synchronously on the same frame before
 releasing pooled views on full clears or teardown.
 
+While dragging the Overview scrollbar, watch both segmented controls in the
+activity summary. Reverse direction, stop, and scroll them behind the header.
+They should follow their labels, retain selection, and leave no controls over
+the header. Check the wide and compact layouts. A scroll frame can send
+`positions` through `window:glassToolbar` for attached controls whose size
+and ownership are unchanged. Use measured bounds for sticky content, keep
+only the latest pending position, and send a full layout when coverage,
+visibility, or ownership changes.
+
 In split mode, keep one instance of each Overview chart control across width
 changes. Stack recent activity, rankings and the activity summary independently of
 the quota and device column. Pin that column only when it fits. Show rankings

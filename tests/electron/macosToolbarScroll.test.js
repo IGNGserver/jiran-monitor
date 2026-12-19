@@ -156,7 +156,7 @@ test('split navigation hands off focus at the breakpoint and reveals links clipp
 
 });
 
-function mountToolbar(sidebar, { compact = false, attach = Object.keys, motion, reduce = false, menu, prefs, trends, timers } = {}) {
+function mountToolbar(sidebar, { compact = false, attach = Object.keys, move, motion, reduce = false, menu, prefs, trends, timers } = {}) {
   const handlers = {};
   const frames = [];
   const covers = [];
@@ -214,7 +214,8 @@ function mountToolbar(sidebar, { compact = false, attach = Object.keys, motion, 
   };
   const bridge = {
     onDeviceMenuTracking() {}, onToolbarAction(fn) { handlers.action = fn; },
-    async setGlassToolbar(next) { sent.push(next); return attach(next); }
+    moveGlassToolbar: move,
+    async setGlassToolbar(next) { sent.push(structuredClone(next)); return attach(next); }
   };
   const install = vm.runInNewContext(source.replaceAll('export function', 'function') + '\ninstallGlassToolbar', {
     dispatchAction: name => { actions.push(name); if (name === 'toggleNavigation') menu.click(); },
@@ -419,6 +420,90 @@ test('split Mac toolbar follows a continuous scroll without handing off visible 
   scroll(20);
   assert.deepEqual(await flush(), both);
   assert.ok(!flags.has('data-mac-pending-controls'));
+});
+
+test('Overview scroll moves both native groups without re-reading labels or sending pinned controls', async () => {
+  const moves = [];
+  let reads = 0;
+  const toolbar = mountToolbar(true, { move: async positions => { moves.push(positions); return true; } });
+  const control = toolbar.nodes['fluent-switch[name="modelCompare"]'];
+  delete toolbar.nodes['fluent-switch[name="modelCompare"]'];
+  for (const [name, dy] of [['activeDaysWindow', 0], ['heatmapMetric', 60]]) {
+    toolbar.nodes['fluent-radio-group[name="' + name + '"]'] = {
+      ...control, value: 'one',
+      querySelectorAll() {
+        reads++;
+        return ['one', 'two'].map(value => ({ value, closest: () => ({ textContent: value }) }));
+      },
+      getBoundingClientRect() {
+        const r = control.getBoundingClientRect();
+        return { ...r, y: r.y + dy, top: r.top + dy, bottom: r.bottom + dy };
+      }
+    };
+  }
+  await toolbar.flush();
+  for (const y of [5, 30.5, 18, 0]) {
+    toolbar.scroll(y + 4);
+    toolbar.scroll(y);
+    await toolbar.flush();
+    assert.deepEqual(Object.keys(moves.at(-1)), ['activity', 'heatmap']);
+    assert.equal(moves.at(-1).activity.y, 250 - y);
+    assert.equal(moves.at(-1).heatmap.y, 310 - y);
+    assert.equal(moves.at(-1).activity.items, undefined);
+  }
+  assert.equal(reads, 2);
+  assert.equal(moves.length, 4);
+  assert.equal(toolbar.sent.length, 1);
+  toolbar.scroll(150.5);
+  assert.deepEqual(await toolbar.flush(), ['comparebar', 'heatmap']);
+  toolbar.scroll(150);
+  assert.deepEqual(await toolbar.flush(), ['activity', 'comparebar', 'heatmap']);
+  assert.equal(moves.length, 4, 'clipping and reattachment use the full ownership path');
+});
+
+test('a delayed move coalesces to the latest absolute position and cannot outlive its page', async () => {
+  const moves = [];
+  const toolbar = mountToolbar(true, { move: positions => new Promise(resolve => moves.push({ positions, resolve })) });
+  await toolbar.flush();
+  for (const y of [2, 19, 31, 4.5]) {
+    toolbar.scroll(y);
+    await toolbar.flush();
+  }
+  assert.equal(moves.length, 1);
+  moves[0].resolve(true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(moves.length, 2);
+  assert.equal(moves[1].positions.compare.y, 245.5);
+  toolbar.scroll(35);
+  await toolbar.flush();
+  toolbar.leaveModels();
+  await new Promise(resolve => setImmediate(resolve));
+  moves[1].resolve(false);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(toolbar.sent.at(-1), {});
+  assert.equal(toolbar.sent.length, 2);
+  assert.equal(moves.length, 2);
+});
+
+test('rejected moves, focused controls and content changes require a fresh attachment check', async () => {
+  let calls = 0;
+  const toolbar = mountToolbar(true, { move: async () => { calls++; return false; } });
+  await toolbar.flush();
+  toolbar.scroll(10);
+  await toolbar.flush();
+  assert.equal(toolbar.sent.at(-1).compare.y, 240);
+  assert.equal(calls, 1);
+  const control = toolbar.nodes['fluent-switch[name="modelCompare"]'];
+  toolbar.scroll(15);
+  control.checked = false;
+  toolbar.report();
+  await toolbar.flush();
+  assert.equal(toolbar.sent.at(-1).compare.checked, false);
+  control.matches = selector => selector === ':focus-within';
+  toolbar.scroll(20);
+  assert.deepEqual(await toolbar.flush(), ['comparebar']);
+  assert.equal(calls, 1);
+  assert.equal(control.inert, false);
 });
 
 test('compact split layout keeps the shared control visible after AppKit rejects its slot', async () => {

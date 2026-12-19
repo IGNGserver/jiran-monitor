@@ -215,6 +215,7 @@ function createMockObjcHarness(options = {}) {
             }
             if (name === 'window' && recv === NATIVE_VIEW) return NATIVE_WINDOW;
             if (name === 'contentView' && recv === NATIVE_WINDOW) return CONTENT_VIEW;
+            if (name === 'backingScaleFactor') return options.scale || 1;
             if (name === 'isFlipped' && recv === CONTENT_VIEW) return options.flipped === true;
             if (name === 'vibrantView' && recv === NATIVE_WINDOW) return hasVibrantView ? VIBRANT_VIEW : 0n;
             if (name === 'subviews' && recv === CONTENT_VIEW) return 0x3100n;
@@ -1193,12 +1194,42 @@ test('split scroll moves existing glass without reconfiguring the lens or replay
   assert.deepEqual(glassCalls('setFrame:').at(-1)[2], {
     origin: { x: 320, y: 740 - 220 - 28 + 2 }, size: { width: 150, height: 24 }
   });
-  for (const method of ['jiranFitSlot:', 'jiranFitGlassSlot:', 'setRole:', 'setContentView:', 'setCornerRadius:', 'setEffectIsInteractive:', 'setSelectedSegment:', 'removeFromSuperview']) {
+  for (const method of ['selectedSegment', 'setEnabled:', 'jiranFitSlot:', 'jiranFitGlassSlot:', 'setRole:', 'setContentView:', 'setCornerRadius:', 'setEffectIsInteractive:', 'setSelectedSegment:', 'removeFromSuperview']) {
     assert.equal(moves.filter(([name]) => name === method).length, 0, method);
   }
   sync({ y: 221, selected: 'full', interactive: false });
   assert.deepEqual(glassCalls('setEffectIsInteractive:').map(call => call[2]), [true, false]);
   assert.ok(harness.calls.slice(start).some(([name, , value]) => name === 'setSelectedSegment:' && value === 1));
+});
+
+test('native moves preserve Retina positions, validate whole batches and leave tracking to AppKit', () => {
+  for (const flipped of [true, false]) {
+    const harness = createMockObjcHarness({ enableMinimizeBridge: true, segmentHeight: 24, scale: 2, flipped });
+    const api = createMacosGlassApi(harness.koffi);
+    const win = harness.makeWindow();
+    const sync = layout => syncMacosToolbar(win, layout, () => {}, null, { api, nativeZoom: 1 });
+    const base = { x: 320, y: 160, width: 150, height: 28 };
+    const activity = { ...base, label: 'Active days', selected: 'all', interactive: true,
+      items: ['all', 'year'].map(value => ({ value, title: value })) };
+    assert.deepEqual(sync({ activity }), ['activity']);
+    const start = harness.calls.length;
+    const move = (patch, extra) => sync({ positions: { activity: { ...base, ...patch }, ...extra } });
+    assert.equal(move({ y: 190 }, { heatmap: base }), false, 'a missing slot rejects all moves');
+    for (const patch of [{ y: NaN }, { x: Infinity }, { width: 20 }, { y: 730 }, { y: -20 }]) {
+      assert.equal(move(patch), false);
+    }
+    assert.equal(move({ y: 160.5 }), true);
+    assert.equal(move({ y: 160.55 }), true, 'same physical pixel');
+    assert.equal(move({ y: 160 }), true);
+    const calls = harness.calls.slice(start);
+    const frames = calls.filter(([name]) => name === 'setFrame:').map(([, , f]) => f.origin.y);
+    assert.deepEqual(frames, flipped ? [162.5, 162] : [553.5, 554]);
+    for (const method of ['selectedSegment', 'setSelectedSegment:', 'setEnabled:', 'setHidden:', 'setContentView:']) {
+      assert.equal(calls.some(([name]) => name === method), false, method);
+    }
+    assert.deepEqual(sync({ scrolling: true }), []);
+    assert.equal(move({ y: 190 }), false, 'a delayed position cannot reveal a pooled control');
+  }
 });
 
 test('refreshMacosGlass resets appearance and lays out mounted toolbar controls even without a sidebar glass view', () => {

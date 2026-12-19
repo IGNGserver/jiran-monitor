@@ -158,10 +158,10 @@ test('macOS toolbar mounts all Liquid Glass slots while scrolling and animates c
   assert.match(toolbar, /toolbar\.className = 'mac-toolbar'/);
   assert.match(toolbar, /data-single-device/);
   assert.match(toolbar, /function scheduleReport\(/);
-  assert.match(toolbar, /requestAnimationFrame\(\(\) => flushReport\(false\)\)/);
+  assert.match(toolbar, /pendingFrame = requestAnimationFrame\(/);
   assert.match(toolbar, /setGlassToolbarSync/);
   assert.match(toolbar, /scheduleReport\.syncImmediate/);
-  assert.match(toolbar, /addEventListener\('scroll'/);
+  assert.match(toolbar, /listen\(main, 'scroll', onScroll, \{ passive: true \}/);
   assert.match(toolbar, /export function installMacSidebarFooter\(/);
   assert.doesNotMatch(toolbar, /:focus-visible\)/, 'keyboard focus must not tear down native floating chrome');
   assert.match(motion, /prefers-reduced-motion: reduce/);

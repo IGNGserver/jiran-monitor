@@ -49,6 +49,7 @@ contextBridge.exposeInMainWorld('tokenMonitor', {
     return () => ipcRenderer.removeListener('smoke:action', listener);
   },
   setGlassToolbar: layouts => ipcRenderer.invoke('smoke:toolbar', layouts),
+  moveGlassToolbar: positions => ipcRenderer.invoke('smoke:toolbar', { positions }),
   setGlassToolbarSync: layouts => ipcRenderer.sendSync('smoke:toolbarSync', layouts),
   setLiquidGlassSidebar: bounds => ipcRenderer.invoke('smoke:sidebar', bounds),
   request: async url => ({ ok: true, data: url.startsWith('/api/stats') ? stats : url.startsWith('/api/history') ? { daily } : {} })
