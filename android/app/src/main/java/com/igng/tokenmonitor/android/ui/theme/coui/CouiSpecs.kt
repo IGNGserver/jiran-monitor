@@ -4,7 +4,7 @@ import com.igng.tokenmonitor.android.data.local.ThemeSeedId
 import kotlin.math.pow
 
 /**
- * Pure Kotlin ColorOS 17 (COUI 17) calibrated constants and math utilities with zero
+ * Pure Kotlin fallback constants and math utilities with zero
  * `androidx.compose.*` imports so Android JVM unit tests can verify them directly.
  */
 internal object CouiSpecs {
@@ -27,24 +27,17 @@ internal object CouiSpecs {
   )
 
   fun accentForSeed(seed: ThemeSeedId): AccentArgb = when (seed) {
-    // Official Theme.COUI.Blue (#0080FF / #1A8CFF, text #0080FF / #5C9DFF)
     ThemeSeedId.System, ThemeSeedId.Blue -> AccentArgb(0xFF0080FF, 0xFF0080FF, 0xFF1A8CFF, 0xFF5C9DFF)
-    // Official COUI Violet (#5A47FF / #7161FF)
     ThemeSeedId.Indigo -> AccentArgb(0xFF5A47FF, 0xFF5A47FF, 0xFF7161FF, 0xFF9387FF)
-    // Official Theme.COUI.Green (#00BD13 / #24B232, readable text #008A0E / #47C955)
     ThemeSeedId.Green -> AccentArgb(0xFF00BD13, 0xFF008A0E, 0xFF24B232, 0xFF47C955)
-    // Official COUI Purple (#A723FF / #AC33FF)
     ThemeSeedId.Purple -> AccentArgb(0xFFA723FF, 0xFF8E18E0, 0xFFAC33FF, 0xFFC56FFF)
-    // Official COUI Cyan/Mint (#009B8A / #1AB883)
     ThemeSeedId.Teal -> AccentArgb(0xFF009B8A, 0xFF008274, 0xFF1AB883, 0xFF3CD4A0)
-    // Official Theme.COUI.Orange (#FF7700 / #F08222)
     ThemeSeedId.Orange -> AccentArgb(0xFFFF7700, 0xFFCC5E00, 0xFFF08222, 0xFFFF9B42)
-    // Official COUIOverlay.Theme.Red.Third / Rose (#E5006E / #EB3B7A)
     ThemeSeedId.Rose -> AccentArgb(0xFFE5006E, 0xFFC8005F, 0xFFEB3B7A, 0xFFFF669C)
   }
 
   /**
-   * Exact COUI 17 `COUISwitch` thumb stretch curve: peaks at 1.3x at 34.7% of travel.
+   * Fallback thumb stretch inferred from the device UI. It peaks at 1.3x at 34.7% of travel.
    */
   fun switchThumbStretch(fraction: Float): Float {
     val peak = 0.34725848f

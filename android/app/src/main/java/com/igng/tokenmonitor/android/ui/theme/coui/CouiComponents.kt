@@ -20,7 +20,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -29,6 +28,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -47,6 +47,10 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -67,7 +71,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,17 +92,19 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -106,11 +112,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.igng.tokenmonitor.android.R
 import com.igng.tokenmonitor.android.ui.components.ActionStyle
 import com.igng.tokenmonitor.android.ui.components.DisclosureChevron
 import com.igng.tokenmonitor.android.ui.components.ListGroupPosition
@@ -118,132 +124,21 @@ import com.igng.tokenmonitor.android.ui.components.MaterialComponents
 import com.igng.tokenmonitor.android.ui.components.Symbols
 import com.igng.tokenmonitor.android.ui.components.TouchMin
 import com.igng.tokenmonitor.android.ui.components.focusOutline
-import com.igng.tokenmonitor.android.ui.theme.LocalDarkTheme
 import com.igng.tokenmonitor.android.ui.theme.motionEnabled
-import kotlinx.coroutines.launch
+import com.itos.coui.layout.Item as KitItem
+import com.itos.coui.segmentbutton.CouiSegmentedControlDefaults
+import com.itos.coui.text.CouiTextKind
+import com.itos.coui.text.Text as KitText
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/**
- * OPPO ColorOS 17 (COUI 17) component renderer overriding every control hook in
- * [MaterialComponents]. All geometries, color tokens, and spring curves follow the
- * calibrated ColorOS 17 design specification.
- */
+/** The installed presentation always supplies the same palette to the app and kit providers. */
 internal object CouiComponents : MaterialComponents() {
 
   @Composable
-  private fun couiColors(): CouiColors {
-    val current = LocalCouiColors.current
-    if (current != null) return current
-    val dark = LocalDarkTheme.current
-    val scheme = MaterialTheme.colorScheme
-    return remember(dark, scheme) {
-      if (dark) CouiColors(
-        isDark = true,
-        primary = scheme.primary,
-        onPrimary = scheme.onPrimary,
-        primaryText = scheme.primary,
-        primaryContainer = scheme.primaryContainer,
-        onPrimaryContainer = scheme.onPrimaryContainer,
-        secondaryTint = scheme.primary.copy(alpha = 0.25f),
-        primaryDisabled = scheme.primary.copy(alpha = 0.30f),
-        focusOutline = scheme.primary.copy(alpha = 0.40f),
-        pageBackground = Color.Black,
-        cardBackground = Color(0xFF1A1A1A),
-        cardPressed = Color(0x33FFFFFF),
-        surfacePanel = Color(0xFF1E1E1E),
-        surfaceTop = Color(0xFF333333),
-        barSurface = Color(0xF0000000),
-        floatingBarSurface = Color(0xEB202022),
-        floatingBarBlurTint = Color(0xAD202022),
-        glassButtonSurface = Color(0xE828282B),
-        glassButtonBlurTint = Color(0xA628282B),
-        labelPrimary = Color(0xEBFFFFFF),
-        labelSecondary = Color(0x8CFFFFFF),
-        labelTertiary = Color(0x4DFFFFFF),
-        labelQuaternary = Color(0x26FFFFFF),
-        divider = Color(0x2EFFFFFF),
-        hairlineDivider = Color(0x22FFFFFF),
-        container4 = Color(0x14FFFFFF),
-        container8 = Color(0x1FFFFFFF),
-        container12 = Color(0x33FFFFFF),
-        container16 = Color(0x40FFFFFF),
-        secondaryButton = Color(0xFF353535),
-        secondaryButtonPressed = Color(0xFF474747),
-        dialogButton = Color(0x1AFFFFFF),
-        controlsTrack = Color(0x40FFFFFF),
-        pressOverlay = Color(0x33FFFFFF),
-        hoverOverlay = Color(0x26FFFFFF),
-        rimHighlightTop = Color(0x42FFFFFF),
-        rimHighlightBottom = Color(0x14FFFFFF),
-        rimBorder = Color(0x29FFFFFF),
-        success = Color(0xFF24B232),
-        successContainer = Color(0xFF16331B),
-        onSuccessContainer = Color(0xFF9DF0A6),
-        warning = Color(0xFFF08222),
-        warningContainer = Color(0xFF392B1B),
-        onWarningContainer = Color(0xFFFFD3A8),
-        error = Color(0xFFFF6C61),
-        errorContainer = Color(0xFF3D1E1C),
-        onErrorContainer = Color(0xFFFFC5C0),
-        mask = Color(0x99000000)
-      ) else CouiColors(
-        isDark = false,
-        primary = scheme.primary,
-        onPrimary = scheme.onPrimary,
-        primaryText = scheme.primary,
-        primaryContainer = scheme.primaryContainer,
-        onPrimaryContainer = scheme.onPrimaryContainer,
-        secondaryTint = scheme.primary.copy(alpha = 0.15f),
-        primaryDisabled = scheme.primary.copy(alpha = 0.30f),
-        focusOutline = scheme.primary.copy(alpha = 0.40f),
-        pageBackground = Color(0xFFF0F1F2),
-        cardBackground = Color.White,
-        cardPressed = Color(0xFFE6E6E6),
-        surfacePanel = Color.White,
-        surfaceTop = Color.White,
-        barSurface = Color(0xF0F0F1F2),
-        floatingBarSurface = Color(0xF2F6F6F7),
-        floatingBarBlurTint = Color(0x8FF5F6F7),
-        glassButtonSurface = Color(0xF6F8F8F9),
-        glassButtonBlurTint = Color(0x94F6F6F7),
-        labelPrimary = Color(0xE6000000),
-        labelSecondary = Color(0x8A000000),
-        labelTertiary = Color(0x42000000),
-        labelQuaternary = Color(0x14000000),
-        divider = Color(0x1A000000),
-        hairlineDivider = Color(0x14000000),
-        container4 = Color(0x0A000000),
-        container8 = Color(0x0F000000),
-        container12 = Color(0x1F000000),
-        container16 = Color(0x29000000),
-        secondaryButton = Color(0xFFEBEBEB),
-        secondaryButtonPressed = Color(0xFFDCDCDC),
-        dialogButton = Color(0x14000000),
-        controlsTrack = Color(0x29000000),
-        pressOverlay = Color(0x1F000000),
-        hoverOverlay = Color(0x14000000),
-        rimHighlightTop = Color(0xD9FFFFFF),
-        rimHighlightBottom = Color(0x33FFFFFF),
-        rimBorder = Color(0x1F000000),
-        success = Color(0xFF00BD13),
-        successContainer = Color(0xFFE1F6E4),
-        onSuccessContainer = Color(0xFF005C0A),
-        warning = Color(0xFFFF7700),
-        warningContainer = Color(0xFFFFEFE0),
-        onWarningContainer = Color(0xFF8F3E00),
-        error = Color(0xFFDB382C),
-        errorContainer = Color(0xFFFDE8E6),
-        onErrorContainer = Color(0xFF911B13),
-        mask = Color(0x33000000)
-      )
-    }
-  }
+  private fun couiColors() = checkNotNull(LocalCouiColors.current)
 
-  /**
-   * COUI 17 `COUIButton`: soft full capsule (`minHeight = 44.dp`), press sink scale,
-   * luminous top rim on filled/subtle capsules, and COUI state overlay.
-   */
+  /** Kit buttons own press tracking. The static path keeps a 48 dp target without rebound. */
   @Composable
   override fun ActionButton(
     label: String,
@@ -256,7 +151,7 @@ internal object CouiComponents : MaterialComponents() {
     contentDescription: String?
   ) {
     val coui = couiColors()
-    if (LocalCouiInToolbarSurface.current && variant == ActionStyle.Quiet) {
+    if (enabled && LocalCouiInToolbarSurface.current && variant == ActionStyle.Quiet) {
       CouiGlassCapsuleButton(
         label = label,
         onClick = onClick,
@@ -268,7 +163,7 @@ internal object CouiComponents : MaterialComponents() {
       )
       return
     }
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && motionEnabled()) {
       CouiKitButton(
         label = label,
         onClick = onClick,
@@ -300,13 +195,12 @@ internal object CouiComponents : MaterialComponents() {
       ActionStyle.Outline -> if (enabled) coui.labelPrimary else coui.labelTertiary
       ActionStyle.Quiet -> if (enabled) coui.primaryText else coui.labelTertiary
     }
-    val horizontalPad = if (variant == ActionStyle.Quiet) 10.dp else 18.dp
-    val minHeight = if (variant == ActionStyle.Quiet) 36.dp else 40.dp
+    val horizontalPad = if (variant == ActionStyle.Quiet) 10.dp else 12.dp
 
     val base = modifier
       .then(if (filledWidth) Modifier.fillMaxWidth() else Modifier)
       .couiPressScale(pressed = pressed, enabled = enabled, pressedScale = 0.96f)
-      .defaultMinSize(minWidth = 44.dp, minHeight = minHeight)
+      .defaultMinSize(minWidth = TouchMin, minHeight = TouchMin)
       .clip(shape)
       .background(containerColor, shape)
       .then(
@@ -364,7 +258,7 @@ internal object CouiComponents : MaterialComponents() {
             fontWeight = FontWeight.Medium
           ),
           color = textColor,
-          maxLines = 1,
+          maxLines = 2,
           overflow = TextOverflow.Ellipsis
         )
       }
@@ -386,7 +280,7 @@ internal object CouiComponents : MaterialComponents() {
     iconSize: Dp
   ) {
     val coui = couiColors()
-    if (LocalCouiInToolbarSurface.current) {
+    if (LocalCouiInToolbarSurface.current && motionEnabled()) {
       val rendered = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
         CouiKitTopBarOrbButton(
           icon = icon,
@@ -412,7 +306,7 @@ internal object CouiComponents : MaterialComponents() {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val active = enabled && onClick != null
-    val resolvedTint = if (enabled) tint else coui.labelTertiary
+    val resolvedTint = if (active) tint else coui.labelTertiary
     val size = maxOf(targetSize, TouchMin)
 
     Box(
@@ -439,12 +333,7 @@ internal object CouiComponents : MaterialComponents() {
     }
   }
 
-  /**
-   * COUI 17 `COUISwitch`:
-   * - Track `44.dp × 24.dp`, thumb `18.dp` with `3.dp` inset (`Travel = 20.dp`)
-   * - Spring toggle (`response 0.4, damping 0.7`) + mid-flight 1.3x horizontal thumb stretch
-   * - Supports finger drag across track with velocity snap
-   */
+  /** Match the kit geometry and let the enclosing row own the only click and label. */
   @Composable
   override fun SwitchRow(
     checked: Boolean,
@@ -455,8 +344,9 @@ internal object CouiComponents : MaterialComponents() {
     showLabel: Boolean
   ) {
     val coui = couiColors()
+    val useKit = motionEnabled()
     if (!showLabel) {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && useKit) {
         CouiKitSwitch(
           checked = checked,
           onCheckedChange = onCheckedChange,
@@ -479,6 +369,7 @@ internal object CouiComponents : MaterialComponents() {
         modifier = modifier
           .fillMaxWidth()
           .clip(CouiShapes.InnerTile)
+          .focusOutline(interaction, CouiShapes.InnerTile)
           .toggleable(
             value = checked,
             interactionSource = interaction,
@@ -498,7 +389,7 @@ internal object CouiComponents : MaterialComponents() {
           style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Normal),
           color = if (enabled) coui.labelPrimary else coui.labelTertiary
         )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && useKit) {
           CouiKitSwitch(
             checked = checked,
             onCheckedChange = null,
@@ -510,6 +401,7 @@ internal object CouiComponents : MaterialComponents() {
           CouiSwitch(
             checked = checked,
             onCheckedChange = null,
+            onDragCheckedChange = onCheckedChange,
             coui = coui,
             enabled = enabled
           )
@@ -518,12 +410,7 @@ internal object CouiComponents : MaterialComponents() {
     }
   }
 
-  /**
-   * COUI 17 `COUIEditText`:
-   * - When [label] is blank (search inputs), renders the ColorOS 17 floating white search
-   *   capsule (`CircleShape`, `46.dp`, bright specular rim + soft diffused shadow).
-   * - Otherwise renders a clean `15.dp` COUI rounded card input with crisp focus border.
-   */
+  /** Use the kit field where available. Keep error and password semantics on the fallback. */
   @Composable
   override fun FormField(
     value: String,
@@ -611,6 +498,10 @@ internal object CouiComponents : MaterialComponents() {
         )
       }
       BasicTextField(
+        modifier = Modifier.semantics {
+          if (label.isNotBlank()) contentDescription = label
+          if (errorText != null) error(errorText)
+        },
         value = value,
         onValueChange = onValueChange,
         enabled = enabled,
@@ -796,7 +687,7 @@ internal object CouiComponents : MaterialComponents() {
           if (confirmText != null || dismissText != null) {
             Spacer(Modifier.height(20.dp))
             val stack = confirmText != null && dismissText != null &&
-              (confirmText.length + dismissText.length > 10)
+              (LocalDensity.current.fontScale > 1.25f || maxOf(confirmText.length, dismissText.length) > 5)
             if (stack) {
               Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -924,11 +815,15 @@ internal object CouiComponents : MaterialComponents() {
   @Composable
   override fun Meter(fraction: Float, modifier: Modifier) {
     val coui = couiColors()
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      CouiKitProgressBar(fraction = fraction, coui = coui, modifier = modifier)
+    if (!fraction.isFinite()) {
+      Text("—", modifier.semantics { contentDescription = "暂无读数" }, color = coui.labelSecondary)
       return
     }
     val clamped = fraction.coerceIn(0f, 1f)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      CouiKitProgressBar(fraction = clamped, coui = coui, modifier = modifier)
+      return
+    }
     Canvas(
       modifier = modifier
         .semantics { progressBarRangeInfo = ProgressBarRangeInfo(clamped, 0f..1f) }
@@ -948,10 +843,7 @@ internal object CouiComponents : MaterialComponents() {
     }
   }
 
-  /**
-   * COUI 17 `COUIRadioButton` row: `24.dp` ring (`9.2/24` radius) morphing with a
-   * `1 -> 1.08 -> 1` pulse into a solid primary disc + `6/24` white center dot.
-   */
+  /** The row owns selection. The radio indicator is decorative. */
   @Composable
   override fun RadioRow(
     selected: Boolean,
@@ -963,42 +855,42 @@ internal object CouiComponents : MaterialComponents() {
   ) {
     val coui = couiColors()
     val interaction = remember { MutableInteractionSource() }
-    Row(
-      modifier = modifier
-        .fillMaxWidth()
-        .clip(CouiShapes.InnerTile)
-        .selectable(
-          selected = selected,
-          interactionSource = interaction,
-          indication = rememberCouiIndication(coui),
-          role = Role.RadioButton,
-          onClick = onSelect
-        )
-        .heightIn(min = 54.dp)
-        .padding(horizontal = 12.dp, vertical = 10.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-      leading?.invoke()
-      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-          text = label,
-          style = MaterialTheme.typography.titleMedium.copy(
-            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal
-          ),
-          color = coui.labelPrimary
-        )
-        if (!description.isNullOrBlank()) {
-          Text(
-            text = description,
-            style = MaterialTheme.typography.bodySmall,
-            color = coui.labelSecondary
-          )
+    val row = modifier.fillMaxWidth()
+      .clip(CouiShapes.InnerTile)
+      .focusOutline(interaction, CouiShapes.InnerTile)
+      .selectable(
+        selected = selected, interactionSource = interaction, indication = rememberCouiIndication(coui),
+        role = Role.RadioButton, onClick = onSelect
+      )
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      // KitItem owns the spacing. Only the outer selectable installs a click action.
+      KitItem(
+        modifier = row,
+        icon = leading,
+        iconSize = 28.dp,
+        summary = if (description.isNullOrBlank()) null else ({
+          KitText(text = description, kind = CouiTextKind.ItemSummary, color = coui.labelSecondary)
+        }),
+        trailing = {
+          if (motionEnabled()) CouiKitRadioButton(selected, modifier = Modifier.padding(start = 12.dp))
+          else CouiRadioButton(selected, coui, Modifier.padding(start = 12.dp))
         }
+      ) {
+        KitText(text = label, kind = CouiTextKind.ItemTitle, color = coui.labelPrimary)
       }
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        CouiKitRadioButton(selected = selected)
-      } else {
+    } else {
+      Row(
+        row.heightIn(min = TouchMin).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+      ) {
+        leading?.invoke()
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text(label, style = MaterialTheme.typography.titleMedium, color = coui.labelPrimary)
+          if (!description.isNullOrBlank()) {
+            Text(description, style = MaterialTheme.typography.bodySmall, color = coui.labelSecondary)
+          }
+        }
         CouiRadioButton(selected = selected, coui = coui)
       }
     }
@@ -1019,38 +911,25 @@ internal object CouiComponents : MaterialComponents() {
     if (options.isEmpty()) return
     val coui = couiColors()
     BoxWithConstraints(modifier.fillMaxWidth()) {
-      val font = LocalDensity.current.fontScale
-      val scroll = scrollable ||
-        options.maxOf { maxOf(56, (it.length * 14 * font + 24).toInt()) }.dp * options.size > maxWidth
-
-      if (scroll) {
-        val track = rememberScrollState()
-        val width = maxWidth
-        LaunchedEffect(selectedIndex, width, track.maxValue) {
-          if (track.maxValue in 1 until Int.MAX_VALUE && options.size > 1 && selectedIndex in options.indices) {
-            track.scrollTo((track.maxValue.toLong() * selectedIndex / options.lastIndex).toInt().coerceAtLeast(0))
+      val density = LocalDensity.current
+      val measurer = rememberTextMeasurer()
+      val useKit = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && selectedIndex in options.indices && motionEnabled()
+      val style = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && useKit) {
+        CouiSegmentedControlDefaults.textStyle()
+      } else MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+      val requiredWidth = remember(options, measurer, density, style, useKit) {
+        with(density) {
+          val widths = options.map {
+            maxOf(52.dp.toPx(), measurer.measure(it, style, maxLines = 1).size.width + 24.dp.toPx())
           }
+          // The kit distributes spare space to wider labels. The fallback gives each equal width.
+          (if (useKit) widths.sum() else widths.max() * widths.size) + 8.dp.toPx()
         }
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .selectableGroup()
-            .horizontalScroll(track)
-            .padding(vertical = 4.dp),
-          horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-          options.forEachIndexed { index, text ->
-            CouiChipTab(
-              text = text,
-              selected = index == selectedIndex,
-              coui = coui,
-              role = Role.RadioButton,
-              onClick = { if (index != selectedIndex) onSelect(index) }
-            )
-          }
-        }
+      }
+      if (scrollable || density.fontScale > 1.4f || requiredWidth > constraints.maxWidth) {
+        CouiChipStrip(options, selectedIndex, onSelect, coui, Role.RadioButton, PaddingValues(vertical = 4.dp))
       } else {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && selectedIndex in options.indices) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && useKit) {
           CouiKitSegmentedControl(
             options = options,
             selectedIndex = selectedIndex,
@@ -1062,7 +941,7 @@ internal object CouiComponents : MaterialComponents() {
         val safeSelected = selectedIndex.coerceIn(0, options.lastIndex)
         val hasValidSelection = selectedIndex in options.indices
         val trackPad = 4.dp
-        val trackHeight = 40.dp
+        val trackHeight = TouchMin + trackPad * 2
         val innerWidth = (maxWidth - trackPad * 2).coerceAtLeast(1.dp)
         val segmentWidth = innerWidth / options.size
         val indicatorOffset by animateDpAsState(
@@ -1122,6 +1001,7 @@ internal object CouiComponents : MaterialComponents() {
                   .fillMaxHeight()
                   .couiPressScale(pressed = pressed, pressedScale = 0.96f)
                   .clip(CircleShape)
+                  .focusOutline(interaction, CircleShape)
                   .selectable(
                     selected = active,
                     interactionSource = interaction,
@@ -1157,7 +1037,7 @@ internal object CouiComponents : MaterialComponents() {
    */
   @Composable
   override fun SelectionCheck(checked: Boolean, modifier: Modifier, enabled: Boolean) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && motionEnabled()) {
       CouiKitCheckbox(checked = checked, enabled = enabled, modifier = modifier)
       return
     }
@@ -1244,7 +1124,7 @@ internal object CouiComponents : MaterialComponents() {
 
   /**
    * COUI 17 `COUITopAppBar` with signature floating circular glass action orbs
-   * (`TopAppBarButton`, matching real ColorOS 17 Clock/Settings top bar buttons).
+   * (inferred from the Clock and Settings UI).
    */
   @Composable
   override fun DetailBar(
@@ -1280,82 +1160,17 @@ internal object CouiComponents : MaterialComponents() {
       return
     }
     Column(
-      modifier = modifier
-        .fillMaxWidth()
-        .background(barBg)
+      modifier.fillMaxWidth().background(barBg)
         .then(if (fullBleedTop) Modifier.statusBarsPadding() else Modifier)
     ) {
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .heightIn(min = 56.dp)
-          .padding(horizontal = 12.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-      ) {
-        if (onBack != null) {
-          CouiGlassOrbButton(
-            icon = Symbols.Back,
-            contentDescription = stringResource(R.string.back),
-            onClick = onBack,
-            coui = coui
-          )
-        } else {
-          Spacer(Modifier.width(8.dp))
-        }
-        Column(
-          modifier = Modifier
-            .weight(1f)
-            .padding(horizontal = 4.dp)
-        ) {
-          Text(
-            text = title,
-            modifier = Modifier.semantics { heading() },
-            style = MaterialTheme.typography.titleLarge.copy(
-              fontSize = 18.sp,
-              fontWeight = FontWeight.Bold
-            ),
-            color = coui.labelPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-          )
-          if (!subtitle.isNullOrBlank()) {
-            Text(
-              text = subtitle,
-              style = MaterialTheme.typography.bodySmall,
-              color = coui.labelSecondary,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis
-            )
-          }
-        }
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-          actions()
-          if (onHome != null) {
-            CouiGlassOrbButton(
-              icon = Symbols.Home,
-              contentDescription = stringResource(R.string.back_overview),
-              onClick = onHome,
-              coui = coui
-            )
-          }
-        }
-      }
+      CouiDetailContent(title, subtitle, coui, onBack, onHome, actions)
       if (isScrolled) {
         HorizontalDivider(thickness = couiHairlineThickness(), color = coui.hairlineDivider)
       }
     }
   }
 
-  /**
-   * COUI 17 `COUICardListSelectedItemLayout`:
-   * Rows inside a card group connect seamlessly into a single `24.dp` smooth squircle card
-   * separated by ultra-faint `0.5.dp` inset hairlines aligned to the text start (never cutting
-   * under leading icons, matching real ColorOS 17 Settings).
-   */
+  /** Grouped list geometry is inferred from the Settings UI. Keep report values visible on phones. */
   @Composable
   override fun DataRow(
     primary: String,
@@ -1385,7 +1200,7 @@ internal object CouiComponents : MaterialComponents() {
     val extraTop = if (groupPosition == ListGroupPosition.First) 2.dp else 0.dp
     val extraBottom = if (groupPosition == ListGroupPosition.Last) 2.dp else 0.dp
     val horizontalPad = if (contentPadding >= 16.dp) 16.dp else contentPadding
-    val rowBg = if (selected) coui.secondaryTint else coui.cardBackground
+    val rowBg = if (selected) coui.primaryContainer else coui.cardBackground
     val interaction = remember { MutableInteractionSource() }
     val indication = rememberCouiIndication(coui)
 
@@ -1396,9 +1211,10 @@ internal object CouiComponents : MaterialComponents() {
       .then(if (selected) Modifier.semantics { this.selected = true } else Modifier)
 
     val interactive = when {
-      onLongClick != null && onClick != null -> base.combinedClickable(
+      onLongClick != null && onClick != null -> base.focusOutline(interaction, shape).combinedClickable(
         interactionSource = interaction,
         indication = indication,
+        role = Role.Button,
         onClick = onClick,
         onLongClick = onLongClick,
         onLongClickLabel = "加入对比"
@@ -1444,91 +1260,57 @@ internal object CouiComponents : MaterialComponents() {
           ),
         contentAlignment = Alignment.CenterStart
       ) {
-        val stack = LocalDensity.current.fontScale >= 1.3f || maxWidth < 250.dp
+        val hasNumbers = trailingPrimary != null || trailingSecondary != null
+        val stack = stackRowDetails(maxWidth.value, LocalDensity.current.fontScale, leading != null, disclosure) ||
+          (hasNumbers && trailing != null)
         val figures: @Composable () -> Unit = {
-          if (trailingPrimary != null || trailingSecondary != null) {
-            Column(horizontalAlignment = if (stack) Alignment.Start else Alignment.End) {
-              if (trailingPrimary != null) {
-                Text(
-                  text = trailingPrimary,
-                  style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    fontFeatureSettings = "tnum"
-                  ),
-                  color = coui.labelPrimary,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
-                )
-              }
-              if (trailingSecondary != null) {
-                Text(
-                  text = trailingSecondary,
-                  style = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 12.5.sp,
-                    fontFeatureSettings = "tnum"
-                  ),
-                  color = coui.labelSecondary,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
-                )
-              }
+          val primaryStyle = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum")
+          val secondaryStyle = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+          if (stack) {
+            FlowRow(
+              Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+              verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+              if (trailingPrimary != null) Text(trailingPrimary, style = primaryStyle, color = coui.primaryText)
+              if (trailingSecondary != null) Text(trailingSecondary, style = secondaryStyle, color = coui.labelSecondary)
+            }
+          } else {
+            Column(horizontalAlignment = Alignment.End) {
+              if (trailingPrimary != null) Text(trailingPrimary, style = primaryStyle, color = coui.labelPrimary)
+              if (trailingSecondary != null) Text(trailingSecondary, style = secondaryStyle, color = coui.labelSecondary)
             }
           }
         }
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(if (trailing != null) 12.dp else 14.dp)
-        ) {
-          leading?.invoke()
-          Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-              text = primary,
-              style = MaterialTheme.typography.titleMedium.copy(
-                fontSize = 16.sp,
-                lineHeight = 22.sp,
-                fontWeight = FontWeight.Medium
-              ),
-              color = coui.labelPrimary,
-              maxLines = 2,
-              overflow = TextOverflow.Ellipsis
-            )
-            if (!secondary.isNullOrBlank()) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+          ) {
+            leading?.invoke()
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
               Text(
-                text = secondary,
-                style = MaterialTheme.typography.bodySmall.copy(
-                  fontSize = 13.sp,
-                  lineHeight = 18.sp
-                ),
-                color = coui.labelSecondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                primary, style = MaterialTheme.typography.titleMedium, color = coui.labelPrimary,
+                maxLines = if (stack) 3 else 2, overflow = TextOverflow.Ellipsis
               )
+              if (!secondary.isNullOrBlank()) {
+                Text(secondary, style = MaterialTheme.typography.bodySmall, color = coui.labelSecondary)
+              }
+              if (!tertiary.isNullOrBlank()) {
+                Text(tertiary, style = MaterialTheme.typography.labelMedium, color = coui.labelSecondary)
+              }
             }
-            if (!tertiary.isNullOrBlank()) {
-              Text(
-                text = tertiary,
-                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
-                color = coui.labelTertiary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-              )
+            if (!stack && hasNumbers) {
+              Box(Modifier.widthIn(max = this@BoxWithConstraints.maxWidth * .4f)) { figures() }
             }
-            if (stack) {
-              Spacer(Modifier.height(4.dp))
-              figures()
-              trailing?.invoke()
-            }
+            if (!stack) trailing?.invoke()
+            if (disclosure) DisclosureChevron(Modifier.size(18.dp), tintOverride = coui.labelSecondary)
           }
-          if (!stack) {
-            Box(Modifier.widthIn(max = this@BoxWithConstraints.maxWidth * 0.36f)) { figures() }
+          if (stack) {
+            if (hasNumbers) figures()
+            trailing?.invoke()
           }
-          if (!stack) trailing?.invoke()
-          if (disclosure) DisclosureChevron(
-            modifier = Modifier.size(18.dp),
-            tintOverride = if (coui.isDark) Color(0x4DFFFFFF) else Color(0x42000000)
-          )
         }
       }
     }
@@ -1556,6 +1338,7 @@ internal object CouiComponents : MaterialComponents() {
     }
     val coui = couiColors()
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+      selectedIndex in options.indices && motionEnabled() && LocalDensity.current.fontScale <= 1.4f &&
       CouiKitChipTabRow(
         options = options,
         selectedIndex = selectedIndex,
@@ -1566,40 +1349,13 @@ internal object CouiComponents : MaterialComponents() {
     ) {
       return
     }
-    val safeIndex = selectedIndex.coerceIn(0, options.lastIndex)
-    val animate = motionEnabled()
-    val scrollState = rememberScrollState()
-    LaunchedEffect(safeIndex, options.size, scrollState.maxValue, animate) {
-      if (scrollState.maxValue > 0 && options.size > 1) {
-        val target = (scrollState.maxValue.toLong() * safeIndex / options.lastIndex).toInt().coerceAtLeast(0)
-        if (animate) scrollState.animateScrollTo(target) else scrollState.scrollTo(target)
-      }
-    }
-    Row(
-      modifier = modifier
-        .fillMaxWidth()
-        .horizontalScroll(scrollState)
-        .selectableGroup()
-        .padding(horizontal = sidePad, vertical = 10.dp),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-      verticalAlignment = Alignment.CenterVertically
-    ) {
-      options.forEachIndexed { index, text ->
-        CouiChipTab(
-          text = text,
-          selected = index == safeIndex,
-          coui = coui,
-          role = Role.Tab,
-          onClick = { onSelect(index) }
-        )
-      }
-    }
+    CouiChipStrip(
+      options, selectedIndex, onSelect, coui, Role.Tab,
+      PaddingValues(horizontal = sidePad, vertical = 8.dp), modifier
+    )
   }
 
-  /**
-   * COUI 17 `COUICard`: `24.dp` smooth superellipse squircle, pure white (light) /
-   * `10%` white translucent (dark) with luminous dark-mode rim and COUI press feedback.
-   */
+  /** Keep the reading surface opaque so nested content does not accumulate translucent fills. */
   @Composable
   override fun AppCard(
     modifier: Modifier,
@@ -1651,11 +1407,46 @@ internal object CouiComponents : MaterialComponents() {
   }
 }
 
-/**
- * ColorOS 17 `ChipTab` pill (`34.dp` height, `54.dp` min width):
- * unselected uses a borderless soft neutral fill; selected rises with a velvety ambient shadow,
- * luminous white rim, and crisp primary ink.
- */
+/** Reveal a whole tab even when adjacent labels have very different widths. */
+@Composable
+private fun CouiChipStrip(
+  options: List<String>,
+  selectedIndex: Int,
+  onSelect: (Int) -> Unit,
+  colors: CouiColors,
+  role: Role,
+  padding: PaddingValues,
+  modifier: Modifier = Modifier
+) {
+  val state = rememberLazyListState(initialFirstVisibleItemIndex = selectedIndex.coerceIn(options.indices))
+  val animate = motionEnabled()
+  val fontScale = LocalDensity.current.fontScale
+  LaunchedEffect(options, selectedIndex, state.layoutInfo.viewportSize.width, fontScale, animate) {
+    if (selectedIndex !in options.indices) return@LaunchedEffect
+    val info = state.layoutInfo
+    val item = info.visibleItemsInfo.firstOrNull { it.index == selectedIndex }
+    if (item == null || item.offset < 0 || item.offset + item.size > info.viewportEndOffset - info.afterContentPadding) {
+      if (animate && item != null) state.animateScrollToItem(selectedIndex)
+      else state.scrollToItem(selectedIndex)
+    }
+  }
+  LazyRow(
+    state = state,
+    modifier = modifier.fillMaxWidth().selectableGroup(),
+    contentPadding = padding,
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    itemsIndexed(options) { index, text ->
+      CouiChipTab(
+        text = text, selected = index == selectedIndex, coui = colors, role = role,
+        onClick = { if (index != selectedIndex) onSelect(index) }
+      )
+    }
+  }
+}
+
+/** Large type and compatibility path. Highlight the selection without a second glass layer. */
 @Composable
 internal fun CouiChipTab(
   text: String,
@@ -1669,44 +1460,22 @@ internal fun CouiChipTab(
   val interaction = remember { MutableInteractionSource() }
   val pressed by interaction.collectIsPressedAsState()
   val bg by animateColorAsState(
-    targetValue = if (selected) {
-      if (coui.isDark) Color(0xFF2E2E30) else Color(0xFFFAFAFB)
-    } else {
-      if (coui.isDark) Color(0x1AFFFFFF) else Color(0x0E000000)
-    },
+    targetValue = if (selected) coui.primaryContainer else coui.container4,
     animationSpec = if (animate) tween(160) else snap(),
     label = "couiChipBg"
   )
   val fg by animateColorAsState(
-    targetValue = if (selected) coui.labelPrimary else coui.labelSecondary,
+    targetValue = if (selected) coui.primaryText else coui.labelSecondary,
     animationSpec = if (animate) tween(160) else snap(),
     label = "couiChipFg"
   )
   Box(
     modifier = modifier
-      .defaultMinSize(minWidth = 54.dp)
-      .height(34.dp)
+      .defaultMinSize(minWidth = 54.dp, minHeight = TouchMin)
       .couiPressScale(pressed = pressed, pressedScale = 0.95f)
-      .then(
-        if (selected) Modifier.couiSoftCapsuleShadow(
-          color = Color.Black.copy(alpha = if (coui.isDark) 0.36f else 0.085f),
-          blurRadius = 11.dp,
-          offsetY = 3.dp
-        ) else Modifier
-      )
       .clip(CircleShape)
       .background(bg, CircleShape)
-      .then(
-        if (selected) Modifier.couiLuminousRim(
-          shape = CircleShape,
-          topHighlight = if (coui.isDark) Color.White.copy(alpha = 0.30f) else Color.White,
-          bottomHighlight = if (coui.isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.65f),
-          strokeWidth = 1.dp,
-          innerGlowAlpha = if (coui.isDark) 0.03f else 0.14f,
-          isDark = coui.isDark,
-          outerHairline = false
-        ) else Modifier
-      )
+      .focusOutline(interaction, CircleShape)
       .selectable(
         selected = selected,
         interactionSource = interaction,
@@ -1714,7 +1483,7 @@ internal fun CouiChipTab(
         role = role,
         onClick = onClick
       )
-      .padding(horizontal = 15.dp),
+      .padding(horizontal = 15.dp, vertical = 6.dp),
     contentAlignment = Alignment.Center
   ) {
     Text(
@@ -1797,7 +1566,7 @@ internal fun CouiGlassCapsuleButton(
   leadingIcon: Int? = null,
   trailingIcon: Int? = null
 ) {
-  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && motionEnabled() &&
     CouiKitHeaderCapsuleButton(
       label = label,
       onClick = onClick,
@@ -1820,7 +1589,7 @@ internal fun CouiGlassCapsuleButton(
   val iconTint = if (active) coui.primaryText else coui.labelSecondary
   Row(
     modifier = modifier
-      .defaultMinSize(minWidth = 60.dp, minHeight = 40.dp)
+      .defaultMinSize(minWidth = 60.dp, minHeight = TouchMin)
       .couiPressScale(pressed = pressed, pressedScale = 0.95f)
       .couiFloatingChromeShadow(isDark = coui.isDark, prominent = false)
       .clip(CircleShape)
@@ -1876,99 +1645,76 @@ internal fun CouiGlassCapsuleButton(
   }
 }
 
-/**
- * Calibrated ColorOS 17 `COUISwitch` (`48.dp × 28.dp` soft plump track, `22.dp` white thumb,
- * `3.dp` inset, `1.3x` mid-flight stretch at 34.7% travel, spring toggle + drag support).
- */
+/** API 26–30 and reduced motion. Keep drag preview local until release. */
 @Composable
 private fun CouiSwitch(
   checked: Boolean,
   onCheckedChange: ((Boolean) -> Unit)?,
   coui: CouiColors,
   enabled: Boolean,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  onDragCheckedChange: ((Boolean) -> Unit)? = onCheckedChange
 ) {
-  val trackWidth = 48.dp
-  val trackHeight = 28.dp
-  val thumbSize = 22.dp
-  val thumbMargin = 3.dp
-  val travel = trackWidth - thumbSize - thumbMargin * 2 // 20.dp
   val density = LocalDensity.current
-  val travelPx = with(density) { travel.toPx() }
-  val marginPx = with(density) { thumbMargin.toPx() }
+  val travelPx = with(density) { 20.dp.toPx() }
+  val marginPx = with(density) { 3.dp.toPx() }
+  val thumbSize = 18.dp
   val thumbPx = with(density) { thumbSize.toPx() }
+  val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
   val animate = motionEnabled()
-  val scope = rememberCoroutineScope()
-
-  val fraction = remember { Animatable(if (checked) 1f else 0f) }
-  var isDragging by remember { mutableStateOf(false) }
-
-  LaunchedEffect(checked) {
-    if (!isDragging) {
-      val target = if (checked) 1f else 0f
-      if (animate) fraction.animateTo(target, CouiMotion.SwitchToggle)
-      else fraction.snapTo(target)
-    }
-  }
-
+  val commit by rememberUpdatedState(onDragCheckedChange)
+  val target = if (checked) 1f else 0f
+  var draft by remember(checked, enabled) { mutableStateOf<Float?>(null) }
+  val progress by animateFloatAsState(
+    targetValue = draft ?: target,
+    animationSpec = if (animate && draft == null) CouiMotion.SwitchToggle else snap(),
+    label = "couiSwitch"
+  )
   val interaction = remember { MutableInteractionSource() }
-  val clickableMod = if (onCheckedChange != null) {
-    Modifier
-      .toggleable(
-        value = checked,
-        interactionSource = interaction,
-        indication = rememberCouiIndication(coui),
-        enabled = enabled,
-        role = Role.Switch,
-        onValueChange = onCheckedChange
-      )
-      .pointerInput(enabled, checked) {
-        if (!enabled) return@pointerInput
+  val tap = if (onCheckedChange == null) Modifier else Modifier
+    .focusOutline(interaction, CircleShape)
+    .toggleable(
+      value = checked,
+      interactionSource = interaction,
+      indication = rememberCouiIndication(coui),
+      enabled = enabled,
+      role = Role.Switch,
+      onValueChange = onCheckedChange
+    )
+  val drag = if (!enabled || onDragCheckedChange == null) Modifier else Modifier
+    .pointerInput(checked, rtl, travelPx) {
+      try {
         detectHorizontalDragGestures(
-          onDragStart = { isDragging = true },
+          onDragStart = { draft = progress.coerceIn(0f, 1f) },
           onDragEnd = {
-            isDragging = false
-            val targetChecked = fraction.value >= 0.5f
-            scope.launch {
-              fraction.animateTo(if (targetChecked) 1f else 0f, CouiMotion.SwitchAttach)
-            }
-            if (targetChecked != checked) onCheckedChange(targetChecked)
+            val next = (draft ?: target) >= .5f
+            draft = null
+            if (next != checked) commit?.invoke(next)
           },
-          onDragCancel = {
-            isDragging = false
-            scope.launch {
-              fraction.animateTo(if (checked) 1f else 0f, CouiMotion.SwitchAttach)
-            }
-          },
-          onHorizontalDrag = { change, dragAmount ->
-            change.consume()
-            if (travelPx > 0f) {
-              val next = (fraction.value + dragAmount / travelPx).coerceIn(0f, 1f)
-              scope.launch { fraction.snapTo(next) }
-            }
-          }
-        )
+          onDragCancel = { draft = null }
+        ) { change, delta ->
+          change.consume()
+          draft = ((draft ?: target) + (if (rtl) -delta else delta) / travelPx).coerceIn(0f, 1f)
+        }
+      } finally {
+        draft = null
       }
-  } else {
-    Modifier
-  }
+    }
 
-  val uncheckedTrack = if (enabled) {
-    if (coui.isDark) Color(0x3DFFFFFF) else Color(0xFFD8DBDE)
-  } else coui.container8
+  val uncheckedTrack = if (enabled) coui.controlsTrack else coui.container8
   val checkedTrack = if (enabled) coui.primary else coui.primaryDisabled
   val thumbColor = if (enabled) Color.White else Color.White.copy(alpha = 0.55f)
-
   Box(
-    modifier = modifier
-      .size(trackWidth, trackHeight)
-      .clip(CircleShape)
-      .then(clickableMod),
+    modifier = modifier.then(tap).then(drag)
+      .sizeIn(minWidth = TouchMin, minHeight = TouchMin)
+      .wrapContentSize()
+      .size(44.dp, 24.dp)
+      .clip(CircleShape),
     contentAlignment = Alignment.CenterStart
   ) {
-    val f = fraction.value.coerceIn(0f, 1f)
+    val f = (draft ?: progress).coerceIn(0f, 1f)
     val trackColor = lerp(uncheckedTrack, checkedTrack, f)
-    val stretch = if (isDragging || !animate) 1f else CouiSpecs.switchThumbStretch(f)
+    val stretch = if (draft != null || !animate) 1f else CouiSpecs.switchThumbStretch(f)
     val stretchedWidth = thumbPx * stretch
     val offsetX = (marginPx + f * (travelPx - (stretchedWidth - thumbPx).coerceAtLeast(0f))).roundToInt()
 
@@ -1995,10 +1741,7 @@ private fun CouiSwitch(
   }
 }
 
-/**
- * Calibrated ColorOS 17 `COUIRadioButton` (`24.dp` viewport, `9.2/24` ring, `10/24` disc,
- * `6/24` center dot, `1 -> 1.08 -> 1` toggle pulse).
- */
+/** Radio indicator for the compatibility and reduced-motion paths. */
 @Composable
 private fun CouiRadioButton(
   selected: Boolean,
