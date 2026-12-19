@@ -12,7 +12,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
@@ -20,15 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.igng.tokenmonitor.android.data.local.ThemeSeedId
 
-/**
- * Calibrated OPPO ColorOS 17 (COUI 17) color token set.
- *
- * Values follow the ColorOS 17 ROM design system (`coui_color_*`):
- * - Light mode: neutral cool-gray card canvas (`#F0F1F2`), crisp white cards (`#FFFFFF`),
- *   90% / 54% / 26% black label hierarchy, COUI Blue `#0080FF` default accent.
- * - Dark mode (ColorOS Enhanced Dark): true OLED black canvas (`#000000`), 10% white translucent
- *   cards (`#1AFFFFFF`), `#1E1E1E` floating panels/dialogs/bars, COUI Blue `#1A8CFF` accent.
- */
+/** Jiran palette. Keep the kit accent for control fills and a separate readable ink for text. */
 @Immutable
 data class CouiColors(
   val isDark: Boolean,
@@ -87,7 +78,7 @@ internal fun couiColorsForSeed(
   dark: Boolean
 ): CouiColors {
   val palette = CouiSpecs.accentForSeed(seed)
-  val (primary, primaryText) = if (Build.VERSION.SDK_INT >= 31 && seed == ThemeSeedId.System) {
+  val (primary, textCandidate) = if (Build.VERSION.SDK_INT >= 31 && seed == ThemeSeedId.System) {
     val dyn = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     val accent = enhanceDynamicCouiAccent(dyn.primary, dark)
     val textAccent = if (dark) enhanceDynamicCouiAccent(dyn.primary, dark = true, forText = true) else accent
@@ -97,18 +88,21 @@ internal fun couiColorsForSeed(
   } else {
     Color(palette.lightPrimary) to Color(palette.lightText)
   }
-  val onPrimary = if (primary.luminance() > 0.62f) Color(0xFF121212) else Color.White
+  val onPrimary = Color(CouiReadability.onFill(primary.toArgb()))
+  val container = if (dark) primary.copy(alpha = .22f).compositeOver(Color(0xFF1C1C1E))
+    else primary.copy(alpha = .14f).compositeOver(Color.White)
+  val primaryText = Color(CouiReadability.textAccent(textCandidate.toArgb(), container.toArgb(), dark))
   return if (dark) {
     CouiColors(
       isDark = true,
       primary = primary,
       onPrimary = onPrimary,
       primaryText = primaryText,
-      primaryContainer = primary.copy(alpha = 0.22f).compositeOver(Color(0xFF1C1C1E)),
+      primaryContainer = container,
       onPrimaryContainer = Color(0xFFF2F6FF),
       secondaryTint = primary.copy(alpha = 0.25f),
       primaryDisabled = primary.copy(alpha = 0.30f),
-      focusOutline = primaryText.copy(alpha = 0.40f),
+      focusOutline = primaryText,
       pageBackground = Color(CouiSpecs.DARK_PAGE_BG),
       // Pre-composite 0x1AFFFFFF over #000000 so nested RowGroup/AppCard/DataRow never double-stack alpha.
       cardBackground = Color(CouiSpecs.DARK_CARD_BG).compositeOver(Color(CouiSpecs.DARK_PAGE_BG)),
@@ -121,7 +115,7 @@ internal fun couiColorsForSeed(
       glassButtonSurface = Color(0xE828282B),
       glassButtonBlurTint = Color(0xA628282B),
       labelPrimary = Color(0xEBFFFFFF),
-      labelSecondary = Color(0x8CFFFFFF),
+      labelSecondary = Color(0xA6FFFFFF),
       labelTertiary = Color(0x4DFFFFFF),
       labelQuaternary = Color(0x26FFFFFF),
       divider = Color(0x2EFFFFFF),
@@ -145,7 +139,7 @@ internal fun couiColorsForSeed(
       warning = Color(0xFFF08222),
       warningContainer = Color(0xFF392B1B),
       onWarningContainer = Color(0xFFFFD3A8),
-      error = Color(0xFFFF6C61),
+      error = Color(0xFFFF948A),
       errorContainer = Color(0xFF3D1E1C),
       onErrorContainer = Color(0xFFFFC5C0),
       mask = Color(0x99000000)
@@ -156,11 +150,11 @@ internal fun couiColorsForSeed(
       primary = primary,
       onPrimary = onPrimary,
       primaryText = primaryText,
-      primaryContainer = primary.copy(alpha = 0.14f).compositeOver(Color.White),
+      primaryContainer = container,
       onPrimaryContainer = Color(0xE6000000),
       secondaryTint = primary.copy(alpha = 0.15f),
       primaryDisabled = primary.copy(alpha = 0.30f),
-      focusOutline = primary.copy(alpha = 0.40f),
+      focusOutline = primaryText,
       pageBackground = Color(CouiSpecs.LIGHT_PAGE_BG),
       cardBackground = Color(CouiSpecs.LIGHT_CARD_BG),
       cardPressed = Color(0xFFE6E6E6),
@@ -172,7 +166,7 @@ internal fun couiColorsForSeed(
       glassButtonSurface = Color(0xF6F8F8F9),
       glassButtonBlurTint = Color(0x94F6F6F7),
       labelPrimary = Color(0xE6000000),
-      labelSecondary = Color(0x8A000000),
+      labelSecondary = Color(0xA3000000),
       labelTertiary = Color(0x42000000),
       labelQuaternary = Color(0x14000000),
       divider = Color(0x1A000000),
@@ -196,7 +190,7 @@ internal fun couiColorsForSeed(
       warning = Color(0xFFFF7700),
       warningContainer = Color(0xFFFFEFE0),
       onWarningContainer = Color(0xFF8F3E00),
-      error = Color(0xFFDB382C),
+      error = Color(0xFFB22219),
       errorContainer = Color(0xFFFDE8E6),
       onErrorContainer = Color(0xFF911B13),
       mask = Color(0x33000000)
@@ -212,17 +206,17 @@ internal fun CouiColors.toMaterialColorScheme(): ColorScheme = if (isDark) {
   val cardOpaque = Color(0xFF1A1A1A)
   val tileOpaque = Color(0xFF262626)
   darkColorScheme(
-    primary = primary,
-    onPrimary = onPrimary,
+    primary = primaryText,
+    onPrimary = Color.Black,
     primaryContainer = primaryContainer,
     onPrimaryContainer = onPrimaryContainer,
-    inversePrimary = primaryText,
+    inversePrimary = Color(0xFF004A94),
     secondary = primaryText,
-    onSecondary = Color.White,
+    onSecondary = Color.Black,
     secondaryContainer = Color(0xFF28282B),
     onSecondaryContainer = labelPrimary,
-    tertiary = Color(0xFF5C93E5),
-    onTertiary = Color.White,
+    tertiary = Color(0xFFA6C8FF),
+    onTertiary = Color.Black,
     tertiaryContainer = Color(0xFF242D3B),
     onTertiaryContainer = Color(0xFFDCEBFF),
     background = pageBackground,
@@ -234,10 +228,10 @@ internal fun CouiColors.toMaterialColorScheme(): ColorScheme = if (isDark) {
     inverseSurface = Color(0xFFF0F1F2),
     inverseOnSurface = Color(0xFF121212),
     error = error,
-    onError = Color.White,
+    onError = Color.Black,
     errorContainer = errorContainer,
     onErrorContainer = onErrorContainer,
-    outline = Color(0x4DFFFFFF),
+    outline = Color(0x99FFFFFF),
     outlineVariant = divider,
     surfaceBright = surfaceTop,
     surfaceContainerLowest = pageBackground,
@@ -249,16 +243,16 @@ internal fun CouiColors.toMaterialColorScheme(): ColorScheme = if (isDark) {
   )
 } else {
   lightColorScheme(
-    primary = primary,
-    onPrimary = onPrimary,
+    primary = primaryText,
+    onPrimary = Color.White,
     primaryContainer = primaryContainer,
     onPrimaryContainer = onPrimaryContainer,
-    inversePrimary = primaryText,
+    inversePrimary = Color(0xFF98C9FF),
     secondary = primaryText,
     onSecondary = Color.White,
     secondaryContainer = Color(0xFFE8EEF5),
     onSecondaryContainer = labelPrimary,
-    tertiary = Color(0xFF5C93E5),
+    tertiary = Color(0xFF2A5490),
     onTertiary = Color.White,
     tertiaryContainer = Color(0xFFE3EEFF),
     onTertiaryContainer = Color(0xFF0A2E5C),
@@ -274,7 +268,7 @@ internal fun CouiColors.toMaterialColorScheme(): ColorScheme = if (isDark) {
     onError = Color.White,
     errorContainer = errorContainer,
     onErrorContainer = onErrorContainer,
-    outline = Color(0x3D000000),
+    outline = Color(0x99000000),
     outlineVariant = divider,
     surfaceBright = cardBackground,
     surfaceContainerLowest = cardBackground,
@@ -286,12 +280,7 @@ internal fun CouiColors.toMaterialColorScheme(): ColorScheme = if (isDark) {
   )
 }
 
-/**
- * Calibrated ColorOS 17 typography (`couiText*` scale):
- * - DisplayM 36sp SemiBold / DisplayS 32sp SemiBold / HeadlineL 28sp Medium
- * - HeadlineM 20sp Medium / HeadlineS 18sp Medium / HeadlineXS 16sp Medium (list title)
- * - BodyXL 16sp / BodyL 15sp / BodyM 14sp / BodyS 13sp (summary & assignment) / BodyXS 12sp
- */
+/** Type for shared screens. Kit controls use their own text styles. */
 internal fun couiTypography(): Typography = Typography(
   displayLarge = TextStyle(fontSize = 44.sp, lineHeight = 52.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.6).sp),
   displayMedium = TextStyle(fontSize = 36.sp, lineHeight = 44.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.4).sp),
@@ -316,10 +305,7 @@ internal fun couiTypography(): Typography = Typography(
   labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium)
 )
 
-/**
- * Official ColorOS 17 Settings colorful borderless icon palette (matching real ColorOS 17
- * Settings rows: vibrant blue, green, orange, cyan, violet).
- */
+/** Supplementary colours inferred from the Settings UI. */
 internal object CouiIconHues {
   fun blue(dark: Boolean) = if (dark) Color(0xFF3399FF) else Color(0xFF0080FF)
   fun green(dark: Boolean) = if (dark) Color(0xFF28C238) else Color(0xFF00BD13)
@@ -353,7 +339,7 @@ private fun enhanceDynamicCouiAccent(source: Color, dark: Boolean, forText: Bool
   hsv[2] = if (dark) {
     if (forText) hsv[2].coerceIn(0.92f, 1.0f) else hsv[2].coerceIn(0.88f, 0.98f)
   } else {
-    // Keep slightly deeper brightness on yellow/cyan/green hues for crisp white foreground contrast.
+    // Keep slightly deeper brightness on yellow/cyan/green hues to limit glare.
     val h = hsv[0]
     val maxV = if (h in 45f..175f) 0.76f else 0.92f
     hsv[2].coerceIn(0.72f, maxV)

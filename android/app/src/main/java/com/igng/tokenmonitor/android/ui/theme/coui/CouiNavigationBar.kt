@@ -8,11 +8,14 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,10 +26,13 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -52,10 +58,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.igng.tokenmonitor.android.data.local.HapticsMode
 import com.igng.tokenmonitor.android.ui.Destination
 import com.igng.tokenmonitor.android.ui.Destinations
+import com.igng.tokenmonitor.android.ui.components.focusOutline
 import com.igng.tokenmonitor.android.ui.core.topDestination
 import com.igng.tokenmonitor.android.ui.haptics.HapticEvent
+import com.igng.tokenmonitor.android.ui.haptics.LocalHapticsMode
 import com.igng.tokenmonitor.android.ui.haptics.rememberAppHaptics
 import com.igng.tokenmonitor.android.ui.theme.motionEnabled
 import com.itos.coui.effect.CouiFloatingRenderer
@@ -69,16 +78,7 @@ internal val LocalCouiBottomClearance = staticCompositionLocalOf<Dp> { 0.dp }
 /** True when [CouiFloatingNavigationScaffold] draws content edge-to-edge under the status bar. */
 internal val LocalCouiFullBleedTop = staticCompositionLocalOf { false }
 
-/**
- * Authentic ColorOS 17 (COUI 17) shell backed directly by `com.itos.coui`:
- * - API 34+: uses `com.itos.coui.layout.Scaffold` + `TopAppBarSurface` (native ColorOS 17
- *   progressive Gaussian blur behind the status bar) + `com.itos.coui.navigation.NavigationBar`
- *   with `CouiFloatingRenderer()` and `showSelectionIndicator = false` (zero gray selection box,
- *   zero fake outer border — identical to `COUI-Demo`).
- * - API 31–33: uses `com.itos.coui.layout.Scaffold` + `TopAppBarSurface` with a clean plain
- *   floating capsule fallback (no border, no selection box).
- * - API 26–30: clean plain floating capsule shell with zero API-31+ runtime dependencies.
- */
+/** Only compact windows come here. Wide rails and their insets belong to AdaptiveNavigation. */
 @Composable
 internal fun CouiFloatingNavigationScaffold(
   currentRoute: String?,
@@ -86,253 +86,153 @@ internal fun CouiFloatingNavigationScaffold(
   onSelect: (Destination) -> Unit,
   content: @Composable () -> Unit
 ) {
-  val coui = LocalCouiColors.current
-  val pageColor = coui?.pageBackground ?: MaterialTheme.colorScheme.background
-  if (coui != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-    CouiKitShell(
-      currentRoute = currentRoute,
-      showBottomBar = showBottomBar,
-      coui = coui,
-      pageColor = pageColor,
-      onSelect = onSelect,
-      content = content
+  val colors = checkNotNull(LocalCouiColors.current)
+  val feedback = rememberAppHaptics()
+  val active = topDestination(currentRoute)
+  val selected = Destinations.all.indexOfFirst { it.route == active }.coerceAtLeast(0)
+  val barVisible = showBottomBar && WindowInsets.ime.getBottom(LocalDensity.current) == 0
+  val navigate: (Destination) -> Unit = { item ->
+    if (item.route != active) {
+      feedback.perform(HapticEvent.Selection)
+      onSelect(item)
+    }
+  }
+  val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+  val tappable = WindowInsets.tappableElement.asPaddingValues().calculateBottomPadding()
+  val margin = maxOf(if (tappable > 0.dp) tappable + 16.dp else 24.dp, navInset + 6.dp)
+  val height = with(LocalDensity.current) { maxOf(56.dp, 12.sp.toDp() + 38.dp) }
+  val plainBar: @Composable () -> Unit = {
+    PlainFloatingNavCapsule(
+      selected, colors, height, navigate,
+      Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = margin)
     )
-    return
   }
-  PlainCouiShell(
-    currentRoute = currentRoute,
-    showBottomBar = showBottomBar,
-    coui = coui,
-    pageColor = pageColor,
-    onSelect = onSelect,
-    content = content
-  )
-}
-
-@RequiresApi(31)
-@Composable
-private fun CouiKitShell(
-  currentRoute: String?,
-  showBottomBar: Boolean,
-  coui: CouiColors,
-  pageColor: Color,
-  onSelect: (Destination) -> Unit,
-  content: @Composable () -> Unit
-) {
-  val feedback = rememberAppHaptics()
-  val density = LocalDensity.current
-  val navBarHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-  val imeOpen = WindowInsets.ime.getBottom(density) > 0
-  val floatingRenderer = remember {
-    if (Build.VERSION.SDK_INT >= 34) runCatching { CouiFloatingRenderer() }.getOrNull() else null
-  }
-  val activeRoute = topDestination(currentRoute)
-  val selectedIndex = Destinations.all.indexOfFirst { it.route == activeRoute }.coerceAtLeast(0)
-  val navItems = Destinations.all.map { item ->
-    val vector = ImageVector.vectorResource(item.icon)
-    CouiNavigationItem(title = item.label, icon = vector, selectedIcon = vector)
-  }
-  val barVisible = showBottomBar && !imeOpen
-
-  // Each page renders its own `CouiPageScaffold` (`LargeTopAppBar` + live body blur).
-  // The outer `KitScaffold` stays mounted and holds the floating `NavigationBar` in a stable
-  // composition slot so `visible` drives COUI 17's native scale/blur hide & show on navigation.
-  KitScaffold(
-    modifier = Modifier.fillMaxSize(),
-    containerColor = pageColor,
-    windowInsets = WindowInsets(0),
-    topBar = {},
-    bottomBar = {
-      if (Build.VERSION.SDK_INT >= 34 && floatingRenderer != null) {
-        Box(Modifier.fillMaxWidth()) {
-          KitNavigationBar(
-            modifier = Modifier.align(Alignment.BottomCenter),
-            renderer = floatingRenderer,
-            items = navItems,
-            selectedIndex = selectedIndex,
-            visible = barVisible,
-            selectedColor = (if (coui.isDark) Color.White else Color.Black).copy(alpha = 230f / 255f),
-            unselectedColor = (if (coui.isDark) Color.White else Color.Black).copy(alpha = 122f / 255f),
-            showSelectionIndicator = false,
-            hapticFeedbackEnabled = true,
-            dark = coui.isDark,
-            onSelection = { idx ->
-              val target = Destinations.all.getOrNull(idx) ?: return@KitNavigationBar
-              if (target.route != activeRoute) {
-                feedback.perform(HapticEvent.Selection)
-                onSelect(target)
-              }
-            }
-          )
-        }
-      } else if (barVisible) {
-        val tappableBottom = WindowInsets.tappableElement.asPaddingValues().calculateBottomPadding()
-        val bottomMargin = maxOf(
-          if (tappableBottom > 0.dp) tappableBottom + 16.dp else 24.dp,
-          navBarHeight + 6.dp
-        )
-        Box(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomMargin),
-          contentAlignment = Alignment.BottomCenter
-        ) {
-          PlainFloatingNavCapsule(
-            destinations = Destinations.all,
-            selectedIndex = selectedIndex,
-            coui = coui,
-            onSelect = { target ->
-              if (target.route != activeRoute) {
-                feedback.perform(HapticEvent.Selection)
-                onSelect(target)
-              }
-            }
-          )
+  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    KitScaffold(
+      modifier = Modifier.fillMaxSize().couiKitImePadding(),
+      containerColor = colors.pageBackground,
+      windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
+      bottomBar = {
+        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+          if (Build.VERSION.SDK_INT >= 34 && motionEnabled() &&
+            canUseFloatingBar(maxWidth.value, Destinations.all.size, LocalDensity.current.fontScale) &&
+            KitFloatingBar(selected, colors, barVisible, navigate)
+          ) return@BoxWithConstraints
+          if (barVisible) plainBar()
         }
       }
-    }
-  ) { innerPadding ->
-    val measuredBottom = innerPadding.calculateBottomPadding()
-    val bottomClearance = if (barVisible) maxOf(measuredBottom, 88.dp + navBarHeight) else navBarHeight
-    CompositionLocalProvider(
-      LocalCouiFullBleedTop provides true,
-      LocalCouiBottomClearance provides bottomClearance
-    ) {
-      Box(Modifier.fillMaxSize()) {
-        content()
-      }
-    }
-  }
-}
-
-@Composable
-private fun PlainCouiShell(
-  currentRoute: String?,
-  showBottomBar: Boolean,
-  coui: CouiColors?,
-  pageColor: Color,
-  onSelect: (Destination) -> Unit,
-  content: @Composable () -> Unit
-) {
-  val feedback = rememberAppHaptics()
-  val navBarHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-  val tappableBottom = WindowInsets.tappableElement.asPaddingValues().calculateBottomPadding()
-  val bottomMargin = maxOf(
-    if (tappableBottom > 0.dp) tappableBottom + 16.dp else 24.dp,
-    navBarHeight + 6.dp
-  )
-  val bottomClearance = if (showBottomBar) 56.dp + bottomMargin + 12.dp else navBarHeight
-  val activeRoute = topDestination(currentRoute)
-  val selectedIndex = Destinations.all.indexOfFirst { it.route == activeRoute }.coerceAtLeast(0)
-
-  Box(
-    modifier = Modifier
-      .fillMaxSize()
-      .background(pageColor)
-  ) {
-    CompositionLocalProvider(
-      LocalCouiFullBleedTop provides false,
-      LocalCouiBottomClearance provides bottomClearance
-    ) {
-      Box(
-        modifier = Modifier
-          .fillMaxSize()
-          .statusBarsPadding()
-          .imePadding()
-          .then(if (!showBottomBar) Modifier.windowInsetsPadding(WindowInsets.navigationBars) else Modifier)
+    ) { measured ->
+      // The kit keeps its slot measured while animating out. No invisible space on detail routes.
+      CompositionLocalProvider(
+        LocalCouiFullBleedTop provides true,
+        LocalCouiBottomClearance provides if (barVisible) measured.calculateBottomPadding() else 0.dp
       ) {
-        content()
+        Box(Modifier.fillMaxSize()) { content() }
       }
     }
-    if (showBottomBar && coui != null) {
-      CouiFloatingBarScrim(
-        pageColor = pageColor,
-        modifier = Modifier.align(Alignment.BottomCenter),
-        height = bottomMargin + 32.dp
-      )
-      PlainFloatingNavCapsule(
-        destinations = Destinations.all,
-        selectedIndex = selectedIndex,
-        coui = coui,
-        onSelect = { target ->
-          if (target.route != activeRoute) {
-            feedback.perform(HapticEvent.Selection)
-            onSelect(target)
-          }
-        },
-        modifier = Modifier
-          .align(Alignment.BottomCenter)
-          .padding(start = 16.dp, end = 16.dp, bottom = bottomMargin)
-      )
+  } else {
+    Box(
+      Modifier.fillMaxSize().background(colors.pageBackground)
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
+        .imePadding()
+    ) {
+      CompositionLocalProvider(
+        LocalCouiFullBleedTop provides false,
+        LocalCouiBottomClearance provides if (barVisible) height + margin + 12.dp else 0.dp
+      ) {
+        Box(Modifier.fillMaxSize().then(
+          if (barVisible) Modifier else Modifier.windowInsetsPadding(WindowInsets.navigationBars)
+        )) { content() }
+      }
+      if (barVisible) {
+        CouiFloatingBarScrim(colors.pageBackground, Modifier.align(Alignment.BottomCenter), margin + 32.dp)
+        Box(Modifier.align(Alignment.BottomCenter)) { plainBar() }
+      }
     }
   }
 }
 
+@RequiresApi(34)
+@Composable
+private fun KitFloatingBar(
+  selected: Int,
+  colors: CouiColors,
+  visible: Boolean,
+  navigate: (Destination) -> Unit
+): Boolean {
+  val renderer = remember { runCatching { CouiFloatingRenderer() }.getOrNull() } ?: return false
+  val items = Destinations.all.map { item ->
+    CouiNavigationItem(title = item.label, icon = ImageVector.vectorResource(item.icon))
+  }
+  KitNavigationBar(
+    renderer = renderer,
+    items = items,
+    selectedIndex = selected,
+    visible = visible,
+    selectedColor = colors.primaryText,
+    showSelectionIndicator = true,
+    hapticFeedbackEnabled = LocalHapticsMode.current != HapticsMode.Off,
+    dark = colors.isDark,
+    onSelection = { index -> Destinations.all.getOrNull(index)?.let(navigate) }
+  )
+  return true
+}
+
+/** Allow five full touch targets on a 320 dp phone and increase the capsule height for large type. */
 @Composable
 private fun PlainFloatingNavCapsule(
-  destinations: List<Destination>,
   selectedIndex: Int,
-  coui: CouiColors,
+  colors: CouiColors,
+  height: Dp,
   onSelect: (Destination) -> Unit,
-  modifier: Modifier = Modifier
+  modifier: Modifier
 ) {
   val animate = motionEnabled()
-  Row(
-    modifier = modifier
-      .widthIn(max = 420.dp)
-      .fillMaxWidth()
-      .height(56.dp)
-      .couiFloatingChromeShadow(isDark = coui.isDark, prominent = true)
+  BoxWithConstraints(
+    modifier.widthIn(max = 416.dp).fillMaxWidth().height(height)
+      .couiFloatingChromeShadow(isDark = colors.isDark, prominent = true)
       .clip(CircleShape)
-      .background(if (coui.isDark) Color(0xF01C1C1E) else Color(0xF5F6F6F7), CircleShape)
-      .selectableGroup()
-      .padding(horizontal = 12.dp),
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
-    verticalAlignment = Alignment.CenterVertically
+      .background(colors.floatingBarSurface)
   ) {
-    destinations.forEachIndexed { index, item ->
-      val active = index == selectedIndex
-      val interaction = remember { MutableInteractionSource() }
-      val activeColor = (if (coui.isDark) Color.White else Color.Black).copy(alpha = 230f / 255f)
-      val inactiveColor = (if (coui.isDark) Color.White else Color.Black).copy(alpha = 122f / 255f)
-      val tint by animateColorAsState(
-        targetValue = if (active) activeColor else inactiveColor,
-        animationSpec = if (animate) tween(150) else snap(),
-        label = "couiPlainNavTint"
-      )
-      Column(
-        modifier = Modifier
-          .weight(1f)
-          .fillMaxHeight()
-          .clip(CircleShape)
-          .selectable(
-            selected = active,
-            interactionSource = interaction,
-            indication = rememberCouiIndication(coui.copy(pressOverlay = Color.Transparent, hoverOverlay = Color.Transparent)),
-            role = Role.Tab,
-            onClick = { onSelect(item) }
-          ),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-      ) {
-        Icon(
-          painter = painterResource(item.icon),
-          contentDescription = null,
-          modifier = Modifier.size(24.dp),
-          tint = tint
+    val itemWidth = maxOf(48.dp, (maxWidth - 16.dp) / Destinations.all.size)
+    Row(
+      Modifier.fillMaxHeight().selectableGroup().horizontalScroll(rememberScrollState())
+        .padding(horizontal = 8.dp, vertical = 4.dp),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Destinations.all.forEachIndexed { index, item ->
+        val active = index == selectedIndex
+        val interaction = remember { MutableInteractionSource() }
+        val tint by animateColorAsState(
+          targetValue = if (active) colors.primaryText else colors.labelSecondary,
+          animationSpec = if (animate) tween(150) else snap(),
+          label = "couiNavTint"
         )
-        Spacer(Modifier.height(2.dp))
-        Text(
-          text = item.label,
-          style = MaterialTheme.typography.labelSmall.copy(
-            fontSize = 10.sp,
-            lineHeight = 12.sp,
-            fontWeight = FontWeight.Medium
-          ),
-          color = tint,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis
-        )
+        Column(
+          modifier = Modifier.width(itemWidth).fillMaxHeight()
+            .clip(CircleShape)
+            .background(if (active) colors.container8 else Color.Transparent)
+            .focusOutline(interaction, CircleShape)
+            .selectable(
+              selected = active,
+              interactionSource = interaction,
+              indication = rememberCouiIndication(colors),
+              role = Role.Tab,
+              onClick = { onSelect(item) }
+            ),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.Center
+        ) {
+          Icon(painterResource(item.icon), null, Modifier.size(24.dp), tint = tint)
+          Spacer(Modifier.height(2.dp))
+          Text(
+            item.label, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelSmall.copy(
+              fontSize = 10.sp, lineHeight = 12.sp,
+              fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
+            )
+          )
+        }
       }
     }
   }

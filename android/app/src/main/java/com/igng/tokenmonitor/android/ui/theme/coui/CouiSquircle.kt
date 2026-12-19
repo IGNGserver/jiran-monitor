@@ -12,9 +12,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 /**
- * Official OPPO ColorOS 17 (COUI 17) smooth corner tokens (`coui_round_corner_*_16_1`).
- *
- * ColorOS 17 renders smooth rounded rectangles via Oplus superellipse quarters
+ * Fallback corner sizes inferred from the device UI. The kit supplies the shape on API 31+.
+ * The compatibility path uses the superellipse
  * `|x|^n + |y|^n = r^n` where `n` is the smoothing weight:
  * - [Normal]: card lists, grouped preference cards, input cards (`weight = 2.5f`, card radius `24.dp`)
  * - [Large]: cards, buttons, alert dialogs, bottom sheets (`weight = 3.0f`, dialog radius `28.dp`)
@@ -32,7 +31,7 @@ object CouiCorner {
     val S = 10.dp
     val M = 15.dp
     val L = 19.dp
-    /** ColorOS 17 standard card & card-list outer corner radius. */
+    /** Fallback card and group outer corner radius. */
     val XL = 24.dp
     val XXL = 29.dp
   }
@@ -42,7 +41,7 @@ object CouiCorner {
     val S = 11.dp
     val M = 17.dp
     val L = 23.dp
-    /** ColorOS 17 alert dialog & hero container radius. */
+    /** Fallback dialog & hero container radius. */
     val XL = 28.dp
     val XXL = 34.dp
   }
