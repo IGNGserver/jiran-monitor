@@ -206,13 +206,8 @@ struct Ranking: View {
         let p = app.period
         let ranking = UsageRanking(p, models: models, tool: tool, sort: sort, search: search)
         if limit == nil {
-            ReadingPair {
-                VStack(alignment: .leading) { PeriodControls() }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if p != .null {
-                    filters(ranking, tools: p["clients"].ranked)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+            PeriodControls {
+                if p != .null { filters(ranking, tools: p["clients"].ranked) }
             }
         }
         if p != .null {
@@ -257,45 +252,43 @@ struct Ranking: View {
         }
     }
 
-    private func filters(_ ranking: UsageRanking, tools: [String]) -> some View {
-        AdaptiveRow {
+    @ViewBuilder private func filters(_ ranking: UsageRanking, tools: [String]) -> some View {
+        Menu {
+            Picker(tr("Sort by"), selection: Binding(get: { ranking.sort }, set: { sort = $0 })) {
+                ForEach(ranking.options, id: \.self) { Text(tr($0)).tag($0) }
+            }
+        } label: {
+            FilterLabel(tr(ranking.sort), systemImage: "arrow.up.arrow.down")
+        }
+        .accessibilityLabel(tr("Sort by"))
+        .accessibilityValue(tr(ranking.sort))
+        .accessibilityIdentifier("analysis.sort")
+        if models {
             Menu {
-                Picker(tr("Sort by"), selection: Binding(get: { ranking.sort }, set: { sort = $0 })) {
-                    ForEach(ranking.options, id: \.self) { Text(tr($0)).tag($0) }
+                Picker(tr("Tools"), selection: $tool) {
+                    Text(tr("All tools")).tag("")
+                    ForEach(tools, id: \.self) { Text(Tool.name($0)).tag($0) }
                 }
             } label: {
-                Label(tr("Sort by") + " · " + tr(ranking.sort), systemImage: "arrow.up.arrow.down")
+                FilterLabel(ranking.tool.isEmpty ? tr("All tools") : Tool.name(ranking.tool),
+                      systemImage: "line.3.horizontal.decrease")
             }
-            .accessibilityLabel(tr("Sort by"))
-            .accessibilityValue(tr(ranking.sort))
-            .accessibilityIdentifier("analysis.sort")
-            if models {
-                Menu {
-                    Picker(tr("Tools"), selection: $tool) {
-                        Text(tr("All tools")).tag("")
-                        ForEach(tools, id: \.self) { Text(Tool.name($0)).tag($0) }
-                    }
-                } label: {
-                    Label(ranking.tool.isEmpty ? tr("All tools") : Tool.name(ranking.tool),
-                          systemImage: "line.3.horizontal.decrease")
+            .accessibilityLabel(tr("Tools"))
+            .accessibilityValue(ranking.tool.isEmpty ? tr("All tools") : Tool.name(ranking.tool))
+            .accessibilityIdentifier("analysis.tool")
+            .onChange(of: tool) {
+                if !tool.isEmpty && ["Input", "Output"].contains(sort) { sort = "Tokens" }
+            }
+            .onChange(of: tools, initial: true) { _, available in
+                if !available.contains(tool) { tool = "" }
+            }
+            if !app.comparison.isEmpty {
+                NavigationLink(value: Route.comparison) {
+                    FilterLabel(tr("Compare") + " (\(app.comparison.count)/4)", systemImage: "chart.bar.xaxis")
                 }
-                .accessibilityIdentifier("analysis.tool")
-                .onChange(of: tool) {
-                    if !tool.isEmpty && ["Input", "Output"].contains(sort) { sort = "Tokens" }
-                }
-                .onChange(of: tools, initial: true) { _, available in
-                    if !available.contains(tool) { tool = "" }
-                }
-                if !app.comparison.isEmpty {
-                    NavigationLink(value: Route.comparison) {
-                        Label(tr("Compare") + " (\(app.comparison.count)/4)", systemImage: "chart.bar.xaxis")
-                    }
-                    .accessibilityIdentifier("analysis.compare")
-                }
+                .accessibilityIdentifier("analysis.compare")
             }
         }
-        .controlSize(.large)
-        .filterActions()
     }
 
     private func rows(_ items: [UsageRanking.Row], metric: String) -> some View {

@@ -27,7 +27,13 @@ async function start() {
   const updatedAt = new Date().toISOString();
   const period = {
     totalTokens: 321, clients: { codex: 321 }, models: { example: 321 },
-    sessions: { sample: { sessionId: 'sample', client: 'codex', totalTokens: 321, lastUsedAt: updatedAt } }
+    sessions: {
+      sample: {
+        sessionId: 'sample', client: 'codex', totalTokens: 321, lastUsedAt: updatedAt,
+        projectId: 'demo', projectLabel: 'C++ Demo', models: { example: 321 }
+      }
+    },
+    projects: { demo: { label: 'C++ Demo', tokens: 321, costUsd: 0, clients: { codex: 321 } } }
   };
   const history = { daily: [{ date: updatedAt.slice(0, 10), tokens: 321, cost: 0.25 }], monthly: [], summary: {} };
   await hub.ingest({ history, deviceId: 'test-mac', updatedAt, today: period, month: period, allTime: period });

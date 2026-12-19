@@ -132,7 +132,7 @@ struct Limits: View {
         .searchable(text: $search, prompt: Text(tr("Search quota")))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                NavigationLink(value: Route.accounts) {
+                PageShortcut(page: .accounts) {
                     Label(tr("Manage accounts"), systemImage: "person.2")
                 }.accessibilityIdentifier("quota.accounts")
             }

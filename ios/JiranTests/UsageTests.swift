@@ -36,6 +36,50 @@ final class UsageTests: XCTestCase {
 }
 
 extension UsageTests {
+    @MainActor
+    func testAccountDraftLoadsOnlyTheEditableIdentityAndKeepsItsProvider() {
+        let account: Value = .map([
+            "id": .string("sample"), "name": .string("Work"), "label": .string("Studio"),
+            "provider": .string("codex"), "enabled": .flag(false), "credential": .map(["apiKey": .string("ignored")])
+        ])
+        let editing = AccountDraft(existing: account, supported: ["claude", "claude"])
+        XCTAssertEqual(editing.accountID, .string("sample"))
+        XCTAssertEqual(editing.providers, ["claude", "codex"])
+        XCTAssertEqual(editing.provider, "codex")
+        XCTAssertEqual(editing.name, "Work")
+        XCTAssertEqual(editing.label, "Studio")
+        XCTAssertFalse(editing.enabled)
+        XCTAssertTrue(editing.fields.isEmpty)
+        let fresh = AccountDraft(existing: nil, supported: ["claude"])
+        XCTAssertNotEqual(fresh.id, editing.id)
+        XCTAssertNil(fresh.accountID)
+        XCTAssertTrue(fresh.name.isEmpty)
+        XCTAssertTrue(fresh.label.isEmpty)
+        XCTAssertTrue(fresh.enabled)
+    }
+
+    @MainActor
+    func testAccountDraftClearsProviderSpecificInputOnlyOnProviderChange() {
+        let draft = AccountDraft(existing: nil, supported: ["codex", "cursor"])
+        draft.name = "Studio"
+        draft.label = "Work"
+        draft.fields = ["accessToken": "draft"]
+        draft.callback = "sample"
+        draft.oauth = .map(["sessionId": .string("sample")])
+        draft.error = "message"
+        draft.provider = "codex"
+        XCTAssertEqual(draft.fields["accessToken"], "draft")
+        XCTAssertEqual(draft.callback, "sample")
+        draft.provider = "cursor"
+        XCTAssertEqual(draft.formFields, ["cookie"])
+        XCTAssertEqual(draft.name, "Studio")
+        XCTAssertEqual(draft.label, "Work")
+        XCTAssertTrue(draft.fields.isEmpty)
+        XCTAssertTrue(draft.callback.isEmpty)
+        XCTAssertEqual(draft.oauth, .null)
+        XCTAssertTrue(draft.error.isEmpty)
+    }
+
     func testLedgerRetainsBindingAndValidatesDates() throws {
         let input = Value.map(["id":.string("x"),"provider":.string("codex"),"startDate":.string("2026-02-28"),
                                "amountMinor":.number(1234),"binding":.map(["accountKey":.string("a")])])

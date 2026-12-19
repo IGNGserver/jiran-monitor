@@ -52,6 +52,25 @@ extension View {
     }
 }
 
+// Some SF Symbols have a short bounding box. Give the native menu label
+// a minimum line height even when SwiftUI displays only its icon.
+struct FilterLabel: View {
+    @ScaledMetric(relativeTo: .body) private var symbolHeight: CGFloat = 14
+    let title: String
+    let systemImage: String
+
+    init(_ title: String, systemImage: String) {
+        self.title = title
+        self.systemImage = systemImage
+    }
+
+    var body: some View {
+        let side = max(21, symbolHeight)
+        Label(title, systemImage: systemImage)
+            .frame(minWidth: side, minHeight: side)
+    }
+}
+
 struct ChoicePicker<Selection: Hashable, Content: View>: View {
     @Environment(\.dynamicTypeSize) private var type
     let title: String
@@ -61,7 +80,15 @@ struct ChoicePicker<Selection: Hashable, Content: View>: View {
 
     var body: some View {
         let picker = Picker(title, selection: $selection, content: content)
-        if type >= .xxLarge {
+        if type >= .accessibility3 {
+            VStack(alignment: .leading, spacing: 6) {
+                if !navigation {
+                    Text(title).font(.subheadline).foregroundStyle(.secondary).accessibilityHidden(true)
+                }
+                picker.pickerStyle(.menu).labelsHidden().accessibilityLabel(title)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } else if type >= .xxLarge {
             LabeledContent(title) { picker.labelsHidden().pickerStyle(.menu) }
         } else if navigation {
             picker.sectionPicker()

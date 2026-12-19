@@ -7,8 +7,7 @@ struct Accounts: View {
     @State var clearOnly = false
     @State var removing: Value?
     @State var busy = false
-    @State var editing: Value?
-    @State var showForm = false
+    @State private var editing: AccountDraft?
     var body: some View {
         Surface(wide: true) {
             if doc == .null || !error.isEmpty { LoadError(message:error) { app.retry += 1 } }
@@ -23,7 +22,7 @@ struct Accounts: View {
         .navigationTitle(tr("accounts"))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button { editing = nil; showForm = true } label: { Label(tr("Add account"), systemImage: "plus") }
+                Button { edit(nil) } label: { Label(tr("Add account"), systemImage: "plus") }
                     .disabled(busy || doc == .null)
                     .accessibilityIdentifier("accounts.add")
             }
@@ -38,9 +37,16 @@ struct Accounts: View {
         } message: { account in
             Text(account.first("label", "name", "id"))
         }
-        .sheet(isPresented:$showForm) { AccountForm(existing:editing, supported:doc["providers"].rows.map(\.text)) { await load(); await app.refresh() } }
+        .sheet(item: $editing) { draft in
+            AccountForm(draft: draft) { await load(); await app.refresh() }
+        }
         .task(id:String(app.retry)) { await load() }
     }
+
+    private func edit(_ account: Value?) {
+        editing = AccountDraft(existing: account, supported: doc["providers"].rows.map(\.text))
+    }
+
     private func accountCard(_ account: Value) -> some View {
         let name = account.first("label", "name", "provider")
         let limits = account["limits"]
@@ -74,7 +80,7 @@ struct Accounts: View {
             }
             Divider()
             AdaptiveRow {
-                Button(tr("Edit")) { editing = account; showForm = true }
+                Button(tr("Edit")) { edit(account) }
                 Button(tr("Refresh")) { Task { await mutate(account, "POST", suffix: "/refresh") } }
                 Menu {
                     Button(tr("Clear credential"), role: .destructive) { removing = account; clearOnly = true }
@@ -105,25 +111,43 @@ struct Accounts: View {
     }
 }
 
-struct AccountForm: View {
-    let existing: Value?
-    let supported: [String]
-    @State var busy = false
-    @State var callback = ""
-    let done: () async -> Void
-    @Environment(\.dismiss) var dismiss
-    @Environment(Workspace.self) var app
-    @State var provider=""
-    @State var name=""
-    @State var label=""
-    @State var enabled=true
-    @State var fields:[String:String]=[:]
-    @State var oauth: Value = .null
-    @State var error=""
-    var providers: [String] {
-        let available = supported.isEmpty ? ["claude","codex","opencode","cursor","qoder","antigravity"] : supported
-        return Array(Set(available + [existing?["provider"].text ?? ""])).filter { !$0.isEmpty }.sorted()
+// The system can rebuild a sheet when the iPad sidebar changes presentation.
+// Keep one in-memory draft in the presenting page until this editor is dismissed.
+@MainActor @Observable
+final class AccountDraft: Identifiable {
+    let id = UUID()
+    let accountID: Value?
+    let providers: [String]
+    var provider: String {
+        didSet {
+            guard provider != oldValue else { return }
+            fields = [:]
+            oauth = .null
+            callback = ""
+            error = ""
+        }
     }
+    var name: String
+    var label: String
+    var enabled: Bool
+    var fields: [String: String] = [:]
+    var oauth: Value = .null
+    var callback = ""
+    var busy = false
+    var error = ""
+
+    init(existing: Value?, supported: [String]) {
+        let available = supported.isEmpty ? ["claude", "codex", "opencode", "cursor", "qoder", "antigravity"] : supported
+        let current = existing?["provider"].text
+        let choices = Array(Set(available + [current ?? ""])).filter { !$0.isEmpty }.sorted()
+        providers = choices
+        accountID = existing?["id"]
+        provider = current ?? choices.first ?? ""
+        name = existing?["name"].text ?? ""
+        label = existing?["label"].text ?? ""
+        enabled = existing?["enabled"].yes ?? true
+    }
+
     var formFields:[String] {
         switch provider {
         case "claude","codex": ["accessToken","refreshToken"]
@@ -142,95 +166,91 @@ struct AccountForm: View {
         default: ["apiKey"]
         }
     }
-    @State private var initialized = false
+}
+
+private struct AccountForm: View {
+    @Bindable var draft: AccountDraft
+    let done: () async -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(Workspace.self) private var app
+
     var body: some View {
-        EditorForm(title: existing == nil ? tr("Add account") : tr("Edit"),
-                   busy: busy, error: error,
-                   canSave: !provider.isEmpty && (oauth == .null || !callback.isEmpty), save: save) {
+        EditorForm(title: draft.accountID == nil ? tr("Add account") : tr("Edit"),
+                   busy: draft.busy, error: draft.error,
+                   canSave: !draft.provider.isEmpty && (draft.oauth == .null || !draft.callback.isEmpty), save: save) {
             Section {
-                Picker(tr("Provider"), selection: $provider) {
-                    ForEach(providers, id: \.self) { Text(Tool.name($0)).tag($0) }
+                Picker(tr("Provider"), selection: $draft.provider) {
+                    ForEach(draft.providers, id: \.self) { Text(Tool.name($0)).tag($0) }
                 }
-                .disabled(existing != nil)
-                .onChange(of: provider) { fields = [:]; oauth = .null; callback = ""; error = "" }
-                TextField(tr("Name"), text: $name).accessibilityIdentifier("account.name")
-                TextField(tr("Label"), text: $label)
-                if existing != nil && oauth == .null { Toggle(tr("Enabled"), isOn: $enabled) }
+                .disabled(draft.accountID != nil)
+                TextField(tr("Name"), text: $draft.name).accessibilityIdentifier("account.name")
+                TextField(tr("Label"), text: $draft.label).accessibilityIdentifier("account.label")
+                if draft.accountID != nil && draft.oauth == .null {
+                    Toggle(tr("Enabled"), isOn: $draft.enabled)
+                }
             }
-            if oauth == .null {
+            if draft.oauth == .null {
                 Section {
-                    ForEach(formFields, id: \.self) { key in
-                        SecureField(tr(key), text: Binding(get: { fields[key] ?? "" }, set: { fields[key] = $0 }))
+                    ForEach(draft.formFields, id: \.self) { key in
+                        SecureField(tr(key), text: Binding(get: { draft.fields[key] ?? "" }, set: { draft.fields[key] = $0 }))
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                     }
                 }
             }
-            if ["codex","antigravity"].contains(provider) {
+            if ["codex", "antigravity"].contains(draft.provider) {
                 Section {
-                    Button(oauth == .null ? tr("Start OAuth") : tr("Restart OAuth")) { Task { await startOAuth() } }
-                    if let url = URL(string: oauth["authUrl"].text), url.scheme == "https" {
+                    Button(draft.oauth == .null ? tr("Start OAuth") : tr("Restart OAuth")) { Task { await startOAuth() } }
+                    if let url = URL(string: draft.oauth["authUrl"].text), url.scheme == "https" {
                         Link(tr("Open authorization"), destination: url)
-                        SecureField(tr("Callback URL"), text: $callback)
+                        SecureField(tr("Callback URL"), text: $draft.callback)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        Button(tr("Cancel OAuth")) { oauth = .null; callback = "" }
+                        Button(tr("Cancel OAuth")) { draft.oauth = .null; draft.callback = "" }
                     }
                 }
             }
         }
-        .onAppear {
-            guard !initialized else { return }
-            initialized = true
-            if let existing {
-                provider = existing["provider"].text
-                name = existing["name"].text
-                label = existing["label"].text
-                enabled = existing["enabled"].yes
-            } else {
-                provider = providers.first ?? ""
-            }
-        }
     }
 
-    func startOAuth() async {
-        guard let hub = app.hub, !busy else { return }
-        busy = true
-        defer { busy = false }
+    private func startOAuth() async {
+        guard let hub = app.hub, !draft.busy else { return }
+        draft.busy = true
+        defer { draft.busy = false }
         do {
-            let session = try await hub.call("accounts/oauth/start","POST",.map(["provider":.string(provider)]))
+            let session = try await hub.call("accounts/oauth/start", "POST", .map(["provider": .string(draft.provider)]))
             guard !session["sessionId"].text.isEmpty,
-                  URL(string:session["authUrl"].text)?.scheme == "https" else { throw Failure.invalid }
-            fields = [:]
-            callback = ""
-            oauth = session
-            error = ""
-        } catch { self.error = error.localizedDescription }
+                  URL(string: session["authUrl"].text)?.scheme == "https" else { throw Failure.invalid }
+            draft.fields = [:]
+            draft.callback = ""
+            draft.oauth = session
+            draft.error = ""
+        } catch { draft.error = error.localizedDescription }
     }
 
-    func save() async {
-        guard let hub = app.hub, !busy else { return }
-        busy = true
-        defer { busy = false }
-        var body: [String:Value] = ["name":.string(name),"label":.string(label)]
+    private func save() async {
+        guard let hub = app.hub, !draft.busy else { return }
+        draft.busy = true
+        defer { draft.busy = false }
+        var body: [String: Value] = ["name": .string(draft.name), "label": .string(draft.label)]
         do {
-            if oauth != .null {
-                body["sessionId"] = oauth["sessionId"]
-                body["redirectUrl"] = .string(callback.trimmingCharacters(in:.whitespacesAndNewlines))
-                if let existing { body["accountId"] = existing["id"] }
-                _ = try await hub.call("accounts/oauth/exchange","POST",.map(body))
+            if draft.oauth != .null {
+                body["sessionId"] = draft.oauth["sessionId"]
+                body["redirectUrl"] = .string(draft.callback.trimmingCharacters(in: .whitespacesAndNewlines))
+                if let accountID = draft.accountID { body["accountId"] = accountID }
+                _ = try await hub.call("accounts/oauth/exchange", "POST", .map(body))
             } else {
-                let credentials = fields.filter { formFields.contains($0.key) && !$0.value.isEmpty }
+                let credentials = draft.fields.filter { draft.formFields.contains($0.key) && !$0.value.isEmpty }
                 if !credentials.isEmpty { body["credential"] = .map(credentials.mapValues(Value.string)) }
-                if let existing {
-                    body["enabled"] = .flag(enabled)
-                    _ = try await hub.call("accounts/" + Hub.segment(existing["id"].text),"PATCH",.map(body))
+                if let accountID = draft.accountID {
+                    body["enabled"] = .flag(draft.enabled)
+                    _ = try await hub.call("accounts/" + Hub.segment(accountID.text), "PATCH", .map(body))
                 } else {
-                    body["provider"] = .string(provider)
-                    _ = try await hub.call("accounts","POST",.map(body))
+                    body["provider"] = .string(draft.provider)
+                    _ = try await hub.call("accounts", "POST", .map(body))
                 }
             }
             await done()
             dismiss()
-        } catch { self.error = error.localizedDescription }
+        } catch { draft.error = error.localizedDescription }
     }
 }
 

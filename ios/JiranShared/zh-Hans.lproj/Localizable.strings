@@ -266,3 +266,10 @@
 "Remaining" = "剩余";
 "Reset at" = "重置";
 "Quota rate limited" = "请求受限";
+"Project usage" = "项目用量";
+"Search projects" = "搜索项目";
+"View sessions" = "查看会话";
+"Search sessions" = "搜索会话";
+"Session details" = "会话详情";
+"Session ID" = "会话标识";
+"Refresh sessions" = "会话有更新，刷新列表";

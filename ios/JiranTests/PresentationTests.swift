@@ -40,7 +40,7 @@ final class PresentationTests: XCTestCase {
     @MainActor
     func testWidgetOpensItsDestinationWithoutResettingOtherTabs() throws {
         var navigation = NavigationState()
-        navigation[.overview].append(Route.devices)
+        navigation[.overview].append(Page.devices)
         navigation[.analysis].append(Route.breakdown("sample", model: true))
         navigation.search = "old"
         navigation.open(try XCTUnwrap(URL(string: "jiran://models")))
@@ -61,7 +61,7 @@ final class PresentationTests: XCTestCase {
         XCTAssertEqual(navigation.page, .more)
 
         for host in ["dashboard", "today"] {
-            navigation[.overview].append(Route.settings)
+            navigation[.overview].append(Page.settings)
             navigation.open(try XCTUnwrap(URL(string: "jiran://" + host)))
             XCTAssertEqual(navigation.page, .overview)
             XCTAssertTrue(navigation[.overview].isEmpty)
@@ -171,8 +171,8 @@ extension PresentationTests {
     @MainActor
     func testQuotaWidgetSelectsTheSidebarPageAndPreservesOtherStacks() throws {
         var navigation = NavigationState()
-        navigation[.accounts].append(Route.settings)
-        navigation[.limits].append(Route.accounts)
+        navigation[.accounts].append(Page.settings)
+        navigation[.limits].append(Page.accounts)
         navigation[.sessions].append(Route.breakdown("sample", model: true))
         let url = try XCTUnwrap(URL(string: "jiran://quota"))
         navigation.open(url, grouped: true)

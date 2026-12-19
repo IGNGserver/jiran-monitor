@@ -2,8 +2,11 @@ import SwiftUI
 
 struct Tool: View {
     let id: String
-    let size: CGFloat
-    init(_ id: String, size: CGFloat = 22) { self.id = id; self.size = size }
+    @ScaledMetric private var size: CGFloat
+    init(_ id: String, size: CGFloat = 22) {
+        self.id = id
+        _size = ScaledMetric(wrappedValue: size, relativeTo: .body)
+    }
     static let branding: [String:[String:String]] = {
         guard let url = Bundle.main.url(forResource:"Branding",withExtension:"json"),
               let data = try? Data(contentsOf:url) else { return [:] }

@@ -35,6 +35,26 @@ final class ConnectedTests: XCTestCase {
         secret.typeText(fixture.secret + "\n")
 
         let elements = app.descendants(matching: .any)
+        let back = app.navigationBars.buttons["BackButton"].firstMatch
+        let usesSidebar: Bool
+        if #available(iOS 18, *) { usesSidebar = pad } else { usesSidebar = false }
+
+        func checkSelection(_ name: String) {
+            guard usesSidebar else { return }
+            let item = elements["sidebar." + name].firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 6), name)
+            XCTAssertTrue(item.isSelected, name)
+        }
+
+        func returnToSettings() {
+            if usesSidebar {
+                elements["sidebar.Settings"].firstMatch.tap()
+                checkSelection("Settings")
+            } else {
+                back.tap()
+            }
+        }
+
         let total = elements["overview.tokens"].firstMatch
         XCTAssertTrue(total.waitForExistence(timeout: 15))
         XCTAssertTrue(total.label.contains("321"))
@@ -51,6 +71,7 @@ final class ConnectedTests: XCTestCase {
         }
         elements["overview.devices"].firstMatch.tap()
         XCTAssertTrue(elements["devices.status"].firstMatch.waitForExistence(timeout: 6))
+        checkSelection("devices")
         let device = elements["device.test-mac"].firstMatch
         XCTAssertTrue(device.waitForExistence(timeout: 5))
         if !device.isHittable { app.swipeUp() }
@@ -70,10 +91,45 @@ final class ConnectedTests: XCTestCase {
 
         app.open(try XCTUnwrap(URL(string: "jiran://quota")))
         XCTAssertTrue(elements["quota.accounts"].firstMatch.waitForExistence(timeout: 8))
+        checkSelection("Quota")
+        if !usesSidebar { back.tap() }
+        let projects = elements[usesSidebar ? "sidebar.Projects" : "more.Projects"].firstMatch
+        XCTAssertTrue(projects.waitForExistence(timeout: 6))
+        projects.tap()
+        checkSelection("Projects")
+
+        func checkFilterRow(_ extra: String...) {
+            let controls = (["period.scope", "period.device"] + extra).map { elements[$0].firstMatch }
+            for control in controls { XCTAssertTrue(control.waitForExistence(timeout: 6)) }
+            let frames = controls.map(\.frame)
+            for (control, frame) in zip(controls, frames) {
+                XCTAssertEqual(frame.midY, frames[0].midY, accuracy: 1, control.identifier)
+                XCTAssertTrue(app.frame.contains(frame), control.identifier)
+                XCTAssertTrue(control.isHittable, control.identifier)
+                XCTAssertGreaterThanOrEqual(frame.height, 44, control.identifier)
+                XCTAssertGreaterThanOrEqual(frame.width, 44, control.identifier)
+            }
+            for (a, b) in zip(frames, frames.dropFirst()) { XCTAssertFalse(a.intersects(b)) }
+        }
+        checkFilterRow("projects.tool")
+        let project = elements["project.sessions"].firstMatch
+        XCTAssertTrue(project.waitForExistence(timeout: 8))
+        if !project.isHittable { app.swipeUp() }
+        project.tap()
+        XCTAssertTrue(elements["sessions.context"].firstMatch.waitForExistence(timeout: 6))
+        checkFilterRow("sessions.sort")
+        let session = elements["sessions.row"].firstMatch
+        XCTAssertTrue(session.waitForExistence(timeout: 8))
+        session.tap()
+        XCTAssertTrue(elements["sessions.detail"].firstMatch.waitForExistence(timeout: 6))
+        checkSelection("Projects")
+        back.tap()
+        XCTAssertTrue(session.waitForExistence(timeout: 6))
+        back.tap()
+        XCTAssertTrue(project.waitForExistence(timeout: 6))
         app.open(try XCTUnwrap(URL(string: "jiran://models")))
         XCTAssertTrue(elements["analysis.mode"].firstMatch.waitForExistence(timeout: 8))
-        XCTAssertTrue(elements["analysis.sort"].firstMatch.waitForExistence(timeout: 6))
-        XCTAssertTrue(elements["analysis.tool"].firstMatch.exists)
+        checkFilterRow("analysis.sort", "analysis.tool")
         app.open(try XCTUnwrap(URL(string: "jiran://trend")))
         XCTAssertTrue(elements["history.device"].firstMatch.waitForExistence(timeout: 6))
         XCTAssertFalse(elements["period.scope"].firstMatch.exists)
@@ -105,32 +161,48 @@ final class ConnectedTests: XCTestCase {
         elements["workspace.settings"].firstMatch.tap()
         let accounts = elements["settings.accounts"].firstMatch
         XCTAssertTrue(accounts.waitForExistence(timeout: 6))
+        checkSelection("Settings")
         accounts.tap()
         let add = app.buttons["accounts.add"].firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: 8))
         XCTAssertTrue(add.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        checkSelection("accounts")
         add.tap()
         let accountName = app.textFields["account.name"]
         XCTAssertTrue(accountName.waitForExistence(timeout: 5))
         accountName.tap()
         accountName.typeText("Sample")
+        XCTAssertEqual(accountName.value as? String, "Sample")
+        let accountLabel = app.textFields["account.label"]
+        accountLabel.tap()
+        accountLabel.typeText("Work")
+        XCTAssertEqual(accountLabel.value as? String, "Work")
         if pad {
-            XCUIDevice.shared.orientation = .portrait
-            XCTAssertEqual(accountName.value as? String, "Sample")
-            XCUIDevice.shared.orientation = .landscapeLeft
-            XCTAssertEqual(accountName.value as? String, "Sample")
+            for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
+                XCUIDevice.shared.orientation = orientation
+                XCTAssertEqual(accountName.value as? String, "Sample")
+                XCTAssertEqual(accountLabel.value as? String, "Work")
+            }
         }
-        app.buttons["editor.cancel"].firstMatch.tap()
-        app.navigationBars.buttons["BackButton"].firstMatch.tap()
+        let cancel = app.buttons["editor.cancel"].firstMatch
+        cancel.tap()
+        XCTAssertTrue(accountName.waitForNonExistence(timeout: 5))
+        add.tap()
+        XCTAssertTrue(accountName.waitForExistence(timeout: 5))
+        XCTAssertNotEqual(accountName.value as? String, "Sample")
+        XCTAssertNotEqual(accountLabel.value as? String, "Work")
+        cancel.tap()
+        returnToSettings()
         let widgets = elements["settings.widgets"].firstMatch
-        for _ in 0..<3 where !widgets.isHittable { app.swipeUp() }
+        for _ in 0..<3 where !widgets.exists || !widgets.isHittable { app.swipeUp() }
         XCTAssertTrue(widgets.waitForExistence(timeout: 5))
         widgets.tap()
         XCTAssertTrue(app.switches["widgets.hideCost"].firstMatch.waitForExistence(timeout: 5))
+        checkSelection("Widgets")
         XCTAssertFalse(app.buttons["hub.disconnect"].exists)
-        app.navigationBars.buttons["BackButton"].firstMatch.tap()
+        returnToSettings()
         let disconnect = app.buttons["hub.disconnect"]
-        for _ in 0..<3 where !disconnect.isHittable { app.swipeDown() }
+        for _ in 0..<3 where !disconnect.exists || !disconnect.isHittable { app.swipeDown() }
         XCTAssertTrue(disconnect.waitForExistence(timeout: 5))
         disconnect.tap()
         // Some system presentations of confirmationDialog drop the button identifier.

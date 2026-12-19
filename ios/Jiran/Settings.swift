@@ -85,13 +85,13 @@ struct Settings: View {
 
     private var management: some View {
         Section(tr("Hub management")) {
-            NavigationLink(value: Route.accounts) {
+            PageShortcut(page: .accounts) {
                 Label(tr("accounts"), systemImage: "person.2")
             }.accessibilityIdentifier("settings.accounts")
-            NavigationLink(value: Route.subscriptions) {
+            PageShortcut(page: .subscriptions) {
                 Label(tr("subscriptions"), systemImage: "creditcard")
             }.accessibilityIdentifier("settings.subscriptions")
-            NavigationLink(value: Route.pricing) {
+            PageShortcut(page: .pricing) {
                 Label(tr("pricing"), systemImage: "tag")
             }.accessibilityIdentifier("settings.pricing")
         }
@@ -177,7 +177,7 @@ struct Settings: View {
 
     private var widgetLink: some View {
         Section {
-            NavigationLink(value: Route.widgets) {
+            PageShortcut(page: .widgets) {
                 Label(tr("Widgets"), systemImage: "square.grid.2x2")
             }.accessibilityIdentifier("settings.widgets")
         }

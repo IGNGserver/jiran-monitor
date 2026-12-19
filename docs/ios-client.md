@@ -33,9 +33,12 @@ the Hub dashboard. Widgets never receive the Hub URL, credentials or session arc
 Overview, Analysis and Devices stay at the top of the iPadOS 18+ sidebar.
 Usage details groups Quota, Sessions and Projects. Hub management groups
 Accounts, Subscriptions and Pricing. On this device contains Widgets and
-Settings. Each destination keeps its own navigation stack. The quota widget
-selects Quota directly. On iPhone and iPadOS 17 the same groups appear in
-More alongside the three primary tabs.
+Settings. Each destination keeps its own navigation stack. Shortcuts to
+these pages select their existing tabs. The quota widget selects Quota
+directly. The badge on Quota counts accounts in the Review filter, including
+stale or failed reports. A low balance alone does not trigger a badge.
+On iPhone and iPadOS 17 the same groups appear in More alongside the three
+primary tabs. Shortcuts there push a page with a Back button.
 
 Resize the window to read the summary and trend side by side or in a single
 column. Accessibility text sizes use one column. Use Settings to choose
@@ -54,6 +57,12 @@ entries and the history chart shows up to 90. Both use the Hub's reporting
 dates independently of the summary period. Cost bars and selected values
 use the same exchange rate and fall back to USD when no rate is available.
 
+Projects, Sessions and Analysis keep their period, device and page filters
+in one row. As the available width decreases, menus first show their full
+titles without icons and then use symbols. Open a menu to read its choices.
+VoiceOver announces the filter and its current value. Long rows can scroll
+horizontally at the largest text sizes.
+
 In landscape on 11-inch and 13-inch iPads, Analysis and Devices put
 the comparison chart beside the list when the available width allows.
 Search preserves the original usage percentages. Model rankings can be
@@ -67,8 +76,26 @@ Scroll horizontally through the last 52 weeks and the current week. Tap a
 day to read its date and usage. Missing reports are distinct from zero.
 At accessibility text sizes, ranking charts show labeled values.
 
+Projects compares usage in a Swift Charts bar chart and a ranked list.
+Choose Tokens or Cost to change both. Choosing a tool restricts the ranking
+to that tool’s tokens. Project costs are available only for all tools.
+Open a project to see its sessions with the same tool filter. Use Back
+to return to the filtered project list. Choose Sessions in the sidebar to
+open the independent session list.
+
+In Sessions, search by project, tool, model or device and sort by last use,
+tokens, cost or tool. Wide windows align the tool and device, project and time,
+and tokens and cost in columns. The list stacks these values in narrow windows
+and at large accessibility sizes. Tap a session for model and token details.
+After loading another page, a new Hub revision makes a Refresh button available
+instead of discarding the additional rows. Some Hubs omit the session archive
+for calendar ranges.
+
 Settings groups the Hub connection, account management, subscriptions
 and pricing separately from appearance, interaction and update preferences.
+Account edits remain in memory while the sheet is open. Cancel discards
+unsaved changes. Changing the provider clears its sign-in fields and keeps
+the name and label.
 Open Widgets from the sidebar, Settings or More to change cost visibility and the
 requested refresh interval. Signing out requires confirmation.
 
@@ -96,10 +123,20 @@ optional connected UI test with a separate instance of the disposable Hub.
 Start `node scripts/ios-test-hub.cjs ios/JiranUITests/Loopback.json` before
 building the UI test target. Stop it and remove that file afterwards. Only
 the UI test bundle receives this fixture. The test signs in through the form,
-opens a device, follows widget links, cancels an account draft, opens widget
-preferences and confirms sign-out. On iPad it starts in landscape and checks
-both device and account drafts across rotation. Use an isolated simulator
-because the app stores the session in its normal Keychain.
+opens a device, follows widget links and checks the round trip from a project
+to a session detail and back. It verifies filter alignment and hit areas at
+the default text size, confirms that canceled account edits are cleared
+when the form reopens, opens widget preferences and confirms sign-out.
+On iPad it starts in landscape and checks both device and account drafts
+across rotation. On iPadOS 18 and later it also checks sidebar selection.
+Use an isolated simulator because the app stores the session in its normal
+Keychain.
+
+On a 375-point-wide iPhone, check Projects with the default text size and
+the largest accessibility size. The three menus should stay on one line.
+Check each menu's accessibility label and selected value when only symbols
+fit. Switch from Tokens to Cost, then filter by tool and open a project.
+Verify that its sessions use the selected tool and that Back preserves it.
 
 Check 11-inch and 13-inch iPads in landscape with the sidebar open. Verify
 chart label alignment, device details and the two Settings columns. Check

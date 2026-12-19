@@ -45,7 +45,34 @@ enum PageGroup: String, CaseIterable, Identifiable {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var sidebarSelection: Binding<Page>?
+}
+
+// A shortcut to a peer page selects its existing iPad tab. Detail links
+// still push onto the source stack, as do all shortcuts on iPhone.
+struct PageShortcut<Label: View>: View {
+    @Environment(\.sidebarSelection) private var selection
+    let page: Page
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        if let selection {
+            Button { selection.wrappedValue = page } label: { label() }
+        } else {
+            NavigationLink(value: page, label: label)
+        }
+    }
+}
+
+extension Workspace {
+    var quotaReviewCount: Int {
+        stats["limits"]["providers"].rows.filter(QuotaScope.attention.includes).count
+    }
+}
+
 struct More: View {
+    @Environment(Workspace.self) private var app
     @Environment(\.dynamicTypeSize) private var type
     var body: some View {
         List {
@@ -53,6 +80,8 @@ struct More: View {
                 Section(tr(group.rawValue)) {
                     ForEach(group.pages) { page in
                         NavigationLink(value: page) { page.label(for: type) }
+                            .badge(page == .limits ? app.quotaReviewCount : 0)
+                            .accessibilityIdentifier("more." + page.rawValue)
                     }
                 }
             }
@@ -61,10 +90,9 @@ struct More: View {
 }
 
 enum Route: Hashable {
-    case settings, widgets, devices, limits, comparison
+    case comparison
     case history(showCost: Bool)
     case device(String), breakdown(String, model: Bool)
-    case accounts, subscriptions, pricing
     case sessions(model: String = "", client: String = "", project: String = "")
 }
 
@@ -104,6 +132,7 @@ struct NavigationState {
 }
 
 struct MainNavigation: View {
+    @Environment(Workspace.self) private var app
     @Environment(\.dynamicTypeSize) private var type
     @State private var navigation = NavigationState()
     @AppStorage("haptics") private var haptics = "standard"
@@ -123,22 +152,28 @@ struct MainNavigation: View {
     }
 
     @ViewBuilder private var tabs: some View {
-        if #available(iOS 18, *), grouped {
+        if #available(iOS 18, *) {
             TabView(selection: $navigation.page) {
-                ForEach(Page.primary) { page in
+                ForEach(grouped ? Page.primary : Page.phoneTabs) { page in
                     Tab(value: page) { stack(page) } label: { page.label(for: type) }
+                        .accessibilityIdentifier("sidebar." + page.rawValue, isEnabled: grouped)
                 }
-                ForEach(PageGroup.allCases) { group in
-                    TabSection {
-                        ForEach(group.pages) { page in
-                            Tab(value: page) { stack(page) } label: { page.label(for: type) }
+                if grouped {
+                    ForEach(PageGroup.allCases) { group in
+                        TabSection {
+                            ForEach(group.pages) { page in
+                                Tab(value: page) { stack(page) } label: { page.label(for: type) }
+                                    .badge(page == .limits ? app.quotaReviewCount : 0)
+                                    .accessibilityIdentifier("sidebar." + page.rawValue)
+                            }
+                        } header: {
+                            Text(tr(group.rawValue))
                         }
-                    } header: {
-                        Text(tr(group.rawValue))
                     }
                 }
             }
             .tabViewStyle(.sidebarAdaptable)
+            .environment(\.sidebarSelection, grouped ? $navigation.page : nil)
         } else {
             TabView(selection: $navigation.page) {
                 ForEach(Page.phoneTabs) { page in
@@ -155,7 +190,7 @@ struct MainNavigation: View {
                 .toolbar {
                     if Page.phoneTabs.contains(page) {
                         ToolbarItem(placement: .primaryAction) {
-                            NavigationLink(value: Route.settings) { Label(tr("Settings"), systemImage: "gearshape") }
+                            PageShortcut(page: .settings) { Label(tr("Settings"), systemImage: "gearshape") }
                                 .accessibilityIdentifier("workspace.settings")
                         }
                     }
@@ -185,19 +220,12 @@ struct MainNavigation: View {
 
     @ViewBuilder private func destination(_ route: Route) -> some View {
         switch route {
-        case .settings: Settings()
-        case .widgets: WidgetPreferences()
-        case .devices: Devices()
         case .device(let id): DeviceDetail(id: id)
-        case .limits: Limits()
         case .breakdown(let id, let model): Breakdown(id: id, model: model)
         case .comparison: ModelComparison()
         case .history(let showCost):
             Surface(wide: true) { History(showCost: showCost, useHistoryDevice: false) }.navigationTitle(tr("Trend"))
         case .sessions(let model, let client, let project): Sessions(model: model, client: client, project: project)
-        case .accounts: Accounts()
-        case .subscriptions: Subscriptions()
-        case .pricing: Pricing()
         }
     }
 }

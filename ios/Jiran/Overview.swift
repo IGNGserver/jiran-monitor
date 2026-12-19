@@ -1,15 +1,42 @@
 import SwiftUI
 import Charts
 
-struct PeriodControls: View {
+struct PeriodControls<Extra: View>: View {
+    @ViewBuilder var extra: () -> Extra
+    @Environment(\.dynamicTypeSize) private var type
     @Environment(Workspace.self) var app
     @State var picking = false
     @State var start = Date.now
     @State var end = Date.now
+
+    // Measure the complete row. Preserve the period title longest, and
+    // keep the selected device name while the other labels still fit.
+    private enum Layout { case standard, deviceSymbol, periodTitle }
+
+    private func filters(_ layout: Layout = .standard) -> some View {
+        HStack(spacing: 8) {
+            if layout == .periodTitle { scope.labelStyle(.titleOnly) } else { scope }
+            if layout == .deviceSymbol { device.labelStyle(.iconOnly) } else { device }
+            extra()
+        }
+        .controlSize(type >= .accessibility3 ? .regular : .large)
+        .filterActions()
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private var symbols: some View {
+        filters().labelStyle(.iconOnly).imageScale(.small).buttonBorderShape(.circle)
+    }
+
     var body: some View {
-        AdaptiveRow { scope; device }
-            .controlSize(.large)
-            .filterActions()
+        ViewThatFits(in: .horizontal) {
+            filters().labelStyle(.titleAndIcon)
+            filters().labelStyle(.titleOnly)
+            if app.filter.isEmpty { filters(.deviceSymbol).labelStyle(.titleOnly) }
+            filters(.periodTitle).labelStyle(.iconOnly)
+            symbols
+            ScrollView(.horizontal) { symbols }.scrollClipDisabled()
+        }
         .sheet(isPresented:$picking) {
             NavigationStack {
                 Form {
@@ -38,7 +65,11 @@ struct PeriodControls: View {
                 .font(.footnote).foregroundStyle(.orange)
         }
     }
-    var scope: some View {
+    private var periodTitle: String {
+        app.scope == .custom ? app.clock.day(app.start) + " – " + app.clock.day(app.end) : tr(app.scope.rawValue)
+    }
+
+    private var scope: some View {
         Menu {
             ForEach(Scope.allCases,id:\.self) { s in
                 Button(tr(s.rawValue)) {
@@ -47,20 +78,32 @@ struct PeriodControls: View {
                 }
             }
         } label: {
-            Label(app.scope == .custom ? app.clock.day(app.start)+" – "+app.clock.day(app.end) : tr(app.scope.rawValue),systemImage:"calendar")
-        }.accessibilityIdentifier("period.scope")
+            FilterLabel(periodTitle, systemImage: "calendar")
+        }
+        .accessibilityLabel(tr("Period"))
+        .accessibilityValue(periodTitle)
+        .accessibilityIdentifier("period.scope")
     }
-    var device: some View {
+    private var device: some View {
         @Bindable var vm = app
+        let title = app.filter.isEmpty ? tr("All devices") : app.device.name
         return Menu {
             Picker(tr("devices"),selection:$vm.filter) {
                 Text(tr("All devices")).tag("")
                 ForEach(app.stats.devices,id:\.deviceID) { d in Text(d.name).tag(d.deviceID) }
             }
         } label: {
-            Label(app.filter.isEmpty ? tr("All devices") : app.device.name,systemImage:"desktopcomputer")
-        }.disabled(app.scope.range).accessibilityIdentifier("period.device")
+            FilterLabel(title, systemImage: "desktopcomputer")
+        }
+        .disabled(app.scope.range)
+        .accessibilityLabel(tr("devices"))
+        .accessibilityValue(title)
+        .accessibilityIdentifier("period.device")
     }
+}
+
+extension PeriodControls where Extra == EmptyView {
+    init() { self.init { EmptyView() } }
 }
 
 struct Overview: View {
@@ -90,7 +133,7 @@ struct Overview: View {
                         HStack {
                             SectionTitle(title: tr("Quota"), symbol: "gauge.with.dots.needle.67percent")
                             Spacer()
-                            NavigationLink(value: Route.limits) {
+                            PageShortcut(page: .limits) {
                                 HStack(spacing: 4) {
                                     Text(tr("View all"))
                                     Image(systemName: "chevron.forward").font(.caption.bold())
@@ -175,8 +218,10 @@ struct Overview: View {
     }
 
     private var devices: some View {
-        NavigationLink(value: Route.devices) {
+        PageShortcut(page: .devices) {
             Label("\(app.stats.onlineCount) / \(app.stats.devices.count) " + tr("Online"), systemImage: "desktopcomputer")
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
         .font(.subheadline.weight(.medium))
         .accessibilityIdentifier("overview.devices")
