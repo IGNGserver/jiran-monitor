@@ -75,7 +75,7 @@ fun DetailBar(
   title: String, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null,
   onHome: (() -> Unit)? = null, scrolled: () -> Boolean = { false }, subtitle: String? = null,
   actions: @Composable RowScope.() -> Unit = {}
-) = LocalComponentStyle.current.components.DetailBar(title, modifier, onBack, onHome, scrolled, subtitle, actions)
+) = LocalComponentStyle.current.presentation.components.DetailBar(title, modifier, onBack, onHome, scrolled, subtitle, actions)
 
 @Composable
 fun rememberScrolledFlag(scrollState: ScrollState): () -> Boolean =
@@ -100,7 +100,7 @@ fun DataRow(
   trailingPrimary: String? = null, trailingSecondary: String? = null,
   disclosure: Boolean = false, onClick: (() -> Unit)? = null, onLongClick: (() -> Unit)? = null, selected: Boolean = false,
   contentPadding: Dp = Space.l, dividerAbove: Boolean = false, groupPosition: ListGroupPosition? = null
-) = LocalComponentStyle.current.components.DataRow(
+) = LocalComponentStyle.current.presentation.components.DataRow(
   primary, modifier, secondary, tertiary, leading, trailing, trailingPrimary, trailingSecondary,
   disclosure, onClick, onLongClick, selected, contentPadding, dividerAbove, groupPosition
 )
@@ -130,7 +130,7 @@ fun RowGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() 
 fun SectionTabs(
   options: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier,
   contentPadding: Dp = 0.dp, showTrack: Boolean = false
-) = LocalComponentStyle.current.components.SectionTabs(
+) = LocalComponentStyle.current.presentation.components.SectionTabs(
   options, selectedIndex, onSelect, modifier, contentPadding, showTrack
 )
 

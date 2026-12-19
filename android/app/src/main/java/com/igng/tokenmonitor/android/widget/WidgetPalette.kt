@@ -3,12 +3,9 @@ package com.igng.tokenmonitor.android.widget
 import android.content.Context
 import android.content.res.Configuration
 import androidx.compose.ui.graphics.toArgb
-import com.igng.tokenmonitor.android.data.local.COUI_STYLE_ID
 import com.igng.tokenmonitor.android.data.local.ThemeMode
 import com.igng.tokenmonitor.android.data.local.UserPreferences
 import com.igng.tokenmonitor.android.ui.theme.*
-import com.igng.tokenmonitor.android.ui.theme.coui.couiColorsForSeed
-import com.igng.tokenmonitor.android.ui.theme.coui.toMaterialColorScheme
 
 data class WidgetPalette(
   val isDark: Boolean,
@@ -69,11 +66,8 @@ object WidgetPalettes {
       ThemeMode.Dark -> true
       ThemeMode.System -> systemDark
     }
-    val tokens = if (preferences.componentStyleId == COUI_STYLE_ID) {
-      couiColorsForSeed(context, preferences.themeSeed, dark).toMaterialColorScheme()
-    } else {
-      appScheme(context, preferences.themeSeed, dark)
-    }
+    val style = componentStyles.resolve(preferences.componentStyleId)
+    val tokens = style.presentation.environment(context, preferences.themeSeed, dark).scheme
     return WidgetPalette(
       isDark = dark,
       surfaceTop = tokens.surfaceContainerLow.toArgb(),

@@ -5,23 +5,38 @@ const assert = require('node:assert/strict');
 
 const root = path.join(__dirname, '../android/app/src/main');
 const files = fs.readdirSync(root, { recursive: true }).filter(file => /\.(kt|xml)$/.test(file));
-const sources = new Map(files.map(file => [path.basename(file), fs.readFileSync(path.join(root, file), 'utf8')]));
+// Theme packages can have identically named screens. Check each contract at its owning path.
+const source = file => fs.readFileSync(path.join(root, 'java/com/igng/tokenmonitor/android', file), 'utf8');
 for (const file of files) {
   assert.doesNotMatch(file, /fluent/i);
   const text = fs.readFileSync(path.join(root, file), 'utf8');
   assert.doesNotMatch(text, /fluent|indication\s*=\s*null/i, file);
+  const owner = file.split(path.sep).join('/').match(/\/ui\/theme\/(m3e|coui|miuix)\//)?.[1];
+  if (owner) {
+    for (const [, target] of text.matchAll(/\bcom\.igng\.tokenmonitor\.android\.ui\.theme\.(m3e|coui|miuix)\./g)) {
+      assert.equal(target, owner, file + ' must use shared contracts instead of a sibling theme');
+    }
+  }
 }
 
 for (const [file, patterns] of Object.entries({
-  'Theme.kt': [/MaterialExpressiveTheme\(/, /MotionScheme\.expressive\(/, /dynamicDarkColorScheme/, /dynamicLightColorScheme/],
-  'Scaffold.kt': [/TouchMin\s*=\s*48\.dp/],
-  'Controls.kt': [/LoadingIndicator\(/, /ButtonGroupDefaults/, /Switch\(/, /maxOf\(targetSize, TouchMin\)/],
-  'AdaptiveWorkspace.kt': [/currentWindowAdaptiveInfo\(/, /NavigationSuiteScaffold\(/, /ListDetailPaneScaffold\(/,
+  'data/local/UserPreferencesStore.kt': [/KEY_COMPONENT_STYLE\s*=\s*"component_style"/,
+    /MATERIAL_STYLE_ID\s*=\s*"m3e"/, /COUI_STYLE_ID\s*=\s*"coui17"/],
+  'MainActivity.kt': [/JiranTheme\([^)]*prefs\.componentStyleId/],
+  'widget/WidgetConfigActivity.kt': [/JiranTheme\([^)]*prefs\.componentStyleId/],
+  'ui/more/MoreScreens.kt': [/ComponentStylePicker\s*\{[^}]*preferencesViewModel\.setComponentStyle\(/],
+  'ui/more/ComponentStylePicker.kt': [/componentStyles\.available/, /onSelect\(style\.id\)/],
+  'ui/theme/Theme.kt': [/dynamicDarkColorScheme/, /dynamicLightColorScheme/, /componentStyles\.resolve\(componentStyleId\)/],
+  'ui/theme/m3e/MaterialStyle.kt': [/MaterialExpressiveTheme\(/, /MotionScheme\.expressive\(/, /appScheme\(/],
+  'ui/components/Scaffold.kt': [/TouchMin\s*=\s*48\.dp/],
+  'ui/components/Controls.kt': [/LoadingIndicator\(/, /ButtonGroupDefaults/, /Switch\(/, /maxOf\(targetSize, TouchMin\)/],
+  'ui/AdaptiveWorkspace.kt': [/currentWindowAdaptiveInfo\(/, /NavigationSuiteScaffold\(/, /ListDetailPaneScaffold\(/,
     /SupportingPaneScaffold\(/, /excludedBounds\s*=/, /isSeparating/, /isOccluding/],
-  'WidgetPalette.kt': [/appScheme\(/],
-  'TrendCharts.kt': [/setProgress\s*\{/, /onKeyEvent/]
+  'widget/WidgetPalette.kt': [/componentStyles\.resolve\(preferences\.componentStyleId\)/, /\.presentation\.environment\(/],
+  'ui/components/TrendCharts.kt': [/setProgress\s*\{/, /onKeyEvent/]
 })) {
-  for (const pattern of patterns) assert.match(sources.get(file), pattern, file);
+  const text = source(file);
+  for (const pattern of patterns) assert.match(text, pattern, file);
 }
 
 function luminance(hex) {
@@ -30,8 +45,8 @@ function luminance(hex) {
   return values[0] * 0.2126 + values[1] * 0.7152 + values[2] * 0.0722;
 }
 
-const statuses = [...sources.get('Theme.kt').matchAll(/val ColorScheme\.(\w+): Color .*?Color\(0xFF(\w{6})\) else Color\(0xFF(\w{6})\)/g)];
-const palettes = [...sources.get('Color.kt').matchAll(/(light|dark)ColorScheme\(([\s\S]*?)\n {2}\)/g)];
+const statuses = [...source('ui/theme/Theme.kt').matchAll(/val ColorScheme\.(\w+): Color .*?Color\(0xFF(\w{6})\) else Color\(0xFF(\w{6})\)/g)];
+const palettes = [...source('ui/theme/Color.kt').matchAll(/(light|dark)ColorScheme\(([\s\S]*?)\n {2}\)/g)];
 assert.equal(palettes.length, 14, 'Seven custom seeds in both modes');
 let checked = 0;
 for (const [index, [, mode, body]] of palettes.entries()) {

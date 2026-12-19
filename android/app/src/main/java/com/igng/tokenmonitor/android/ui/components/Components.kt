@@ -22,7 +22,7 @@ fun ActionButton(
   label: String, onClick: () -> Unit, modifier: Modifier = Modifier,
   variant: ActionStyle = ActionStyle.Filled, enabled: Boolean = true,
   filledWidth: Boolean = false, leadingIcon: Int? = null, contentDescription: String? = null
-) = LocalComponentStyle.current.components.ActionButton(
+) = LocalComponentStyle.current.presentation.components.ActionButton(
   label, onClick, modifier, variant, enabled, filledWidth, leadingIcon, contentDescription
 )
 
@@ -31,7 +31,7 @@ fun IconAction(
   icon: Int, contentDescription: String, onClick: (() -> Unit)?, modifier: Modifier = Modifier,
   enabled: Boolean = true, tint: Color = MaterialTheme.colorScheme.onSurface,
   targetSize: Dp = TouchMin, iconSize: Dp = 24.dp
-) = LocalComponentStyle.current.components.IconAction(
+) = LocalComponentStyle.current.presentation.components.IconAction(
   icon, contentDescription, onClick, modifier, enabled, tint, targetSize, iconSize
 )
 
@@ -39,7 +39,7 @@ fun IconAction(
 fun SwitchRow(
   checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier,
   enabled: Boolean = true, label: String, showLabel: Boolean = false
-) = LocalComponentStyle.current.components.SwitchRow(checked, onCheckedChange, modifier, enabled, label, showLabel)
+) = LocalComponentStyle.current.presentation.components.SwitchRow(checked, onCheckedChange, modifier, enabled, label, showLabel)
 
 @Composable
 fun FormField(
@@ -48,7 +48,7 @@ fun FormField(
   isPassword: Boolean = false, supportingText: String? = null, errorText: String? = null,
   placeholder: String? = null, keyboardType: KeyboardType = KeyboardType.Text,
   clearable: Boolean = false
-) = LocalComponentStyle.current.components.FormField(
+) = LocalComponentStyle.current.presentation.components.FormField(
   value, onValueChange, label, modifier, enabled, readOnly, singleLine, isPassword, supportingText,
   errorText, placeholder, keyboardType, clearable
 )
@@ -58,7 +58,7 @@ fun FormDialog(
   onDismissRequest: () -> Unit, modifier: Modifier = Modifier, title: String? = null,
   subtitle: String? = null, confirmText: String? = null, onConfirm: (() -> Unit)? = null,
   dismissText: String? = null, body: @Composable ColumnScope.() -> Unit
-) = LocalComponentStyle.current.components.FormDialog(
+) = LocalComponentStyle.current.presentation.components.FormDialog(
   onDismissRequest, modifier, title, subtitle, confirmText, onConfirm, dismissText, body
 )
 
@@ -66,17 +66,17 @@ fun FormDialog(
 fun Busy(
   modifier: Modifier = Modifier, size: Dp = 32.dp, strokeWidth: Dp = 2.dp,
   color: Color = MaterialTheme.colorScheme.primary
-) = LocalComponentStyle.current.components.Busy(modifier, size, strokeWidth, color)
+) = LocalComponentStyle.current.presentation.components.Busy(modifier, size, strokeWidth, color)
 
 @Composable
 fun Meter(fraction: Float, modifier: Modifier = Modifier) =
-  LocalComponentStyle.current.components.Meter(fraction, modifier)
+  LocalComponentStyle.current.presentation.components.Meter(fraction, modifier)
 
 @Composable
 fun RadioRow(
   selected: Boolean, onSelect: () -> Unit, label: String, modifier: Modifier = Modifier,
   description: String? = null, leading: @Composable (() -> Unit)? = null
-) = LocalComponentStyle.current.components.RadioRow(selected, onSelect, label, modifier, description, leading)
+) = LocalComponentStyle.current.presentation.components.RadioRow(selected, onSelect, label, modifier, description, leading)
 
 @Composable
 fun ChoiceRow(
@@ -90,11 +90,11 @@ fun ChoiceRow(
 fun OptionGroup(
   options: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit,
   modifier: Modifier = Modifier, scrollable: Boolean = options.size > 4
-) = LocalComponentStyle.current.components.OptionGroup(options, selectedIndex, onSelect, modifier, scrollable)
+) = LocalComponentStyle.current.presentation.components.OptionGroup(options, selectedIndex, onSelect, modifier, scrollable)
 
 @Composable
 fun SelectionCheck(checked: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true) =
-  LocalComponentStyle.current.components.SelectionCheck(checked, modifier, enabled)
+  LocalComponentStyle.current.presentation.components.SelectionCheck(checked, modifier, enabled)
 
 @Composable
 fun Modifier.focusOutline(interaction: MutableInteractionSource, shape: Shape): Modifier =

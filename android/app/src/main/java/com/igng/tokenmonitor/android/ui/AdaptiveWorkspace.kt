@@ -60,15 +60,12 @@ internal fun AdaptiveNavigation(route: String?, select: (Destination) -> Unit, c
     else -> NavigationSuiteType.WideNavigationRailCollapsed
   }
   val feedback = rememberAppHaptics()
-  val isCoui = com.igng.tokenmonitor.android.ui.theme.coui.LocalIsCouiStyle.current
+  val compact = LocalComponentStyle.current.presentation.compactNavigation
+  // The navigation chrome may change while the destination and its drafts stay live.
+  val destination = remember { movableContentOf<@Composable () -> Unit> { body -> body() } }
   CompositionLocalProvider(LocalPolicy provides policy) {
-    if (isCoui && (nav == NavigationSuiteType.ShortNavigationBarCompact || nav == NavigationSuiteType.None)) {
-      com.igng.tokenmonitor.android.ui.theme.coui.CouiFloatingNavigationScaffold(
-        currentRoute = route,
-        showBottomBar = nav == NavigationSuiteType.ShortNavigationBarCompact,
-        onSelect = select,
-        content = content
-      )
+    if (compact != null && (nav == NavigationSuiteType.ShortNavigationBarCompact || nav == NavigationSuiteType.None)) {
+      compact(route, nav == NavigationSuiteType.ShortNavigationBarCompact, select) { destination(content) }
     } else {
       NavigationSuiteScaffold(
         navigationSuiteType = nav,
@@ -87,7 +84,7 @@ internal fun AdaptiveNavigation(route: String?, select: (Destination) -> Unit, c
           }
         }
       ) {
-        Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) { content() }
+        Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) { destination(content) }
       }
     }
   }
