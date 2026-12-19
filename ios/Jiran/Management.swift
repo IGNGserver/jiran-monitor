@@ -13,7 +13,7 @@ struct Accounts: View {
         Surface(wide: true) {
             if doc == .null || !error.isEmpty { LoadError(message:error) { app.retry += 1 } }
             else if doc["accounts"].rows.isEmpty { EmptyState(symbol: "person.2", message: "No accounts") }
-            ReadingGrid {
+            ReadingGrid(itemCount: doc["accounts"].rows.count) {
                 ForEach(doc["accounts"].rows, id: \.id) { account in
                     accountCard(account)
                 }

@@ -109,12 +109,24 @@ struct MetricHeadline: View {
 struct ReadingGrid<Content: View>: View {
     @Environment(\.dynamicTypeSize) private var type
     @ScaledMetric(relativeTo: .body) private var minimum: CGFloat = 340
+    @State private var fitsPair = false
+    var itemCount: Int? = nil
     @ViewBuilder var content: () -> Content
 
+    // Keep small account collections balanced when an iPad could fit three across.
+    private var columns: [GridItem] {
+        let flexible = GridItem(.flexible(), spacing: 16, alignment: .top)
+        if type.isAccessibilitySize || itemCount == 1 { return [flexible] }
+        if itemCount == 2 || itemCount == 4 {
+            return fitsPair ? [flexible, flexible] : [flexible]
+        }
+        return [GridItem(.adaptive(minimum: max(340, minimum)), spacing: 16, alignment: .top)]
+    }
+
     var body: some View {
-        let column: GridItem.Size = type.isAccessibilitySize ? .flexible() : .adaptive(minimum: max(340, minimum))
-        LazyVGrid(columns: [GridItem(column, spacing: 16, alignment: .top)],
-                  alignment: .leading, spacing: 16, content: content)
+        let threshold = 2 * max(340, minimum) + 16
+        LazyVGrid(columns: columns, alignment: .leading, spacing: 16, content: content)
+            .onGeometryChange(for: Bool.self) { $0.size.width >= threshold } action: { fitsPair = $0 }
     }
 }
 

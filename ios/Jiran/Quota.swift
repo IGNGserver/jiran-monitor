@@ -106,15 +106,10 @@ struct Limits: View {
                 if groups.isEmpty {
                     EmptyState(symbol: "magnifyingglass", message: "No matches")
                 }
-                let cards = ForEach(groups.keys.sorted(), id: \.self) { name in
-                    QuotaGroup(name: name, rows: groups[name] ?? [])
-                }
-                if groups.count == 1 {
-                    cards
-                } else if groups.count == 2 {
-                    ReadingPair { cards }
-                } else if !groups.isEmpty {
-                    ReadingGrid { cards }
+                ReadingGrid(itemCount: groups.count) {
+                    ForEach(groups.keys.sorted(), id: \.self) { name in
+                        QuotaGroup(name: name, rows: groups[name] ?? [])
+                    }
                 }
             }
             if !app.stats.devices.isEmpty && search.isEmpty && scope == .all {
