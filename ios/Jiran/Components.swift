@@ -79,7 +79,7 @@ struct Surface<Content: View>: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 20, content: content)
-                .frame(maxWidth: wide ? 1024 : 720)
+                .frame(maxWidth: wide ? 1160 : 720)
                 .padding()
                 .frame(maxWidth: .infinity)
         }
@@ -89,8 +89,23 @@ struct Surface<Content: View>: View {
     }
 }
 
-// Use the available content width, including when a sidebar is open. An
-// adaptive column is still allowed to shrink in a very narrow window.
+struct MetricHeadline: View {
+    @Environment(\.dynamicTypeSize) private var type
+    let label: String
+    let value: String
+    var cost = false
+    var body: some View {
+        if !type.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(value).font(.title.bold().monospacedDigit())
+                Label(tr(cost ? "Highest cost" : "Highest usage") + " · " + label, systemImage: "chart.bar.xaxis")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
 struct ReadingGrid<Content: View>: View {
     @Environment(\.dynamicTypeSize) private var type
     @ScaledMetric(relativeTo: .body) private var minimum: CGFloat = 340
@@ -117,7 +132,7 @@ struct Card<Content: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         } label: {
             if !title.isEmpty {
-                Text(title).accessibilityAddTraits(.isHeader)
+                Text(title).font(.headline).accessibilityAddTraits(.isHeader)
             }
         }
     }

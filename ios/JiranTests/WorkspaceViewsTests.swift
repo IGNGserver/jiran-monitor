@@ -94,3 +94,65 @@ extension WorkspaceViewsTests {
         XCTAssertTrue(grid.days.suffix(7).allSatisfy { $0.week == 52 })
     }
 }
+
+extension WorkspaceViewsTests {
+    func testTrendUsesTodayForTheRightDeviceAndTimeZone() throws {
+        let now = try Date("2026-12-18T16:10:00Z", strategy: .iso8601)
+        let day: Value = .map(["date": .string("2026-12-19"), "tokens": .number(109212456), "cost": .number(42)])
+        let prior: Value = .map(["date": .string("2026-12-18"), "tokens": .number(1000)])
+        let daily = [prior, day]
+        let fleet: Value = .map([
+            "fleetTimeZone": .string("Asia/Shanghai"),
+            "historyPreview": .map(["daily": .list(daily)]),
+            "periods": .map(["today": .map(["totalTokens": .number(126064812), "costUsd": .number(69.18801)])]),
+            "devices": .list([.map(["deviceId": .string("A"),
+                "periods": .map(["today": .map(["totalTokens": .number(0)])])])])
+        ])
+        let rows = fleet.chartDays(daily, now: now, received: now)
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertEqual(rows.first, prior)
+        XCTAssertEqual(rows[1]["tokens"], .number(126064812))
+        XCTAssertEqual(rows[1]["cost"], .number(69.18801))
+        XCTAssertEqual(fleet.chartDays([prior], now: now, received: now), rows)
+        XCTAssertEqual(fleet.chartDays(daily, device: "unknown", now: now, received: now), daily)
+        XCTAssertEqual(fleet.chartDays(daily, now: now, received: now.addingTimeInterval(-3600)), daily)
+        let scoped = fleet.chartDays(daily, device: "A", now: now, received: now)
+        XCTAssertEqual(scoped[1]["tokens"], .number(0))
+        XCTAssertEqual(scoped[1]["cost"], .null)
+        let snapshot = Snapshot(fleet, money: Money(), hide: false, now: now)
+        XCTAssertEqual(snapshot.trend[6], rows[1]["tokens"].count)
+        XCTAssertEqual(snapshot.trend[5], 1000)
+        XCTAssertEqual(ActivityGrid(days: rows, clock: FleetClock("Asia/Shanghai"), now: now).days.last?.tokens, snapshot.tokens)
+        XCTAssertEqual(fleet["historyPreview"]["daily"].rows, daily)
+    }
+
+    @MainActor
+    func testOnlyTokenRankingDisplaysTokenShares() {
+        for sort in ["Input", "Output", "Cost"] {
+            let ranking = UsageRanking(period, models: true, tool: "", sort: sort, search: "")
+            XCTAssertTrue(ranking.rows.allSatisfy { $0.share == nil })
+        }
+        let partial = UsageRanking(period, models: true, tool: "", sort: "Input", search: "C")
+        XCTAssertNil(partial.rows.first?.reading.count)
+        XCTAssertNil(partial.rows.first?.bar(metric: "Input", money: Money()))
+    }
+
+    func testDisplayTimeQuotaAndCost() {
+        let instant = "2026-12-19T05:37:17.942Z"
+        XCTAssertNotNil(DisplayTime.parse(instant))
+        XCTAssertNotNil(DisplayTime.parse("2026-12-19T05:37:17Z"))
+        XCTAssertFalse(DisplayTime.local(instant).contains("T05:"))
+        let window: Value = .map(["label": .string("Claude/GPT weekly"), "resetsAt": .string(instant)])
+        XCTAssertEqual(window.quotaWindowName, "Claude/GPT " + tr("window.weekly"))
+        XCTAssertTrue(window.quotaNote.contains(DisplayTime.local(instant)))
+        XCTAssertEqual(Value.map(["kind": .string("session")]).quotaWindowName, tr("window.session"))
+        XCTAssertTrue(quotaReading(100).contains(tr("Exhausted")))
+        XCTAssertTrue(quotaReading(99.99).contains(tr("Used")))
+        XCTAssertFalse(quotaReading(99.99).contains("100"))
+        let note = Value.map(["resetDescription": .string("You have hit your weekly limit, it refreshes in 6 hours, 16 minutes.")])
+        XCTAssertTrue(note.quotaNote.contains(tr("Weekly limit reached")))
+        XCTAssertFalse(note.quotaNote.contains("You have hit"))
+        XCTAssertEqual(Money()(.number(69.18801)), Money()(.number(69.19)))
+        XCTAssertNotEqual(Money()(.number(0.000012)), Money()(.number(0)))
+    }
+}

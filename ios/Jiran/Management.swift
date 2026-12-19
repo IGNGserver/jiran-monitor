@@ -45,7 +45,7 @@ struct Accounts: View {
         let name = account.first("label", "name", "provider")
         let limits = account["limits"]
         let plan = limits.first("planLabel", "plan", "planType")
-        let status = account.quotaStatus
+        let status = account.quotaStatus == tr("Quota healthy") ? "" : account.quotaStatus
         let quota = limits.quotaStatus
         return Card {
             Toggle(isOn: Binding(get: { account["enabled"].yes }, set: { value in
@@ -76,6 +76,7 @@ struct Accounts: View {
                 }
             }
             .buttonStyle(.bordered)
+            .controlSize(.large)
         }
     }
 

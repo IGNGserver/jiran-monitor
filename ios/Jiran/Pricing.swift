@@ -47,9 +47,16 @@ struct Pricing: View {
                             LabeledContent(tr(PriceDraft.labels[i]),value:row[PriceDraft.fields[i]].decimal?.description ?? "—")
                         }
                         AdaptiveRow {
-                            Button(tr("Edit")) { editing = PriceDraft(row) }
-                            Button(tr("Refresh")) { Task { await refresh(row["model"].text) } }
+                            Button { editing = PriceDraft(row) } label: {
+                                Label(tr("Edit"), systemImage: "pencil").frame(minWidth: 44)
+                            }
+                            Button { Task { await refresh(row["model"].text) } } label: {
+                                Label(tr("Refresh"), systemImage: "arrow.clockwise").frame(minWidth: 44)
+                            }
+                            .disabled(busy)
                         }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
                     }
                 }
             }

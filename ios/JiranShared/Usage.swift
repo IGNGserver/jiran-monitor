@@ -104,7 +104,10 @@ struct Money: Codable, Sendable {
     }
     func callAsFunction(_ value: Value) -> String {
         guard let n = convert(value) else { return "—" }
-        return n.formatted(.currency(code: displayCode).precision(.fractionLength(2...6)))
+        let digits = abs(n) >= 0.1 ? 2 : abs(n) >= 0.01 ? 4 : 6
+        let style = Decimal.FormatStyle.Currency(code: displayCode).precision(.fractionLength(2...digits))
+        if n > 0 && n < 0.000001 { return "<" + Decimal(0.000001).formatted(style) }
+        return n.formatted(style)
     }
 }
 
@@ -154,5 +157,78 @@ struct RangeResult {
         guard scope == selection, query == current, selection.range else { return .null }
         for field in ["startDate","endDate"] where !value[field].text.isEmpty && value[field].text != current[field] { return .null }
         return value
+    }
+}
+
+func quotaReading(_ percent: Double) -> String {
+    let exhausted = percent >= 100
+    let fraction = (percent / 100).formatted(.percent.precision(.fractionLength(0...1)).rounded(rule: .down))
+    return tr(exhausted ? "Exhausted" : "Used") + " " + fraction
+}
+
+enum DisplayTime {
+    static func parse(_ value: String) -> Date? {
+        (try? Date(value, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+            ?? (try? Date(value, strategy: .iso8601))
+    }
+
+    static func local(_ value: String) -> String {
+        guard let date = parse(value) else { return value.isEmpty ? "—" : value }
+        return date.formatted(date: .abbreviated, time: .shortened)
+    }
+}
+
+extension Value {
+    // Use the Hub day of the received frame, never the selected ranking period.
+    // After midnight, wait for a new frame before attributing usage to the new day.
+    func chartDays(_ archived: [Value], device: String = "", now: Date, received: Date?) -> [Value] {
+        let clock = FleetClock(self["fleetTimeZone"].text)
+        let key = clock.day(now)
+        guard let received, clock.day(received) == key else { return archived }
+        let source = device.isEmpty ? self : devices.first { $0.deviceID == device } ?? .null
+        let today = source["periods"]["today"]
+        let reportedDay = source["periodWindows"]["today"]["key"].text.prefix(10)
+        guard today["totalTokens"].decimal != nil, reportedDay.isEmpty || reportedDay == key else { return archived }
+        var days = archived
+        let index = days.lastIndex { $0["date"].text == key }
+        var row = index.map { days[$0] } ?? .map(["date": .string(key)])
+        row["tokens"] = today["totalTokens"]
+        row["cost"] = today["costUsd"]
+        if let index { days[index] = row }
+        else { days.insert(row, at: days.firstIndex { $0["date"].text > key } ?? days.endIndex) }
+        return days
+    }
+
+    var quotaWindowName: String {
+        let label = first("label", "kind").trimmingCharacters(in: .whitespacesAndNewlines)
+        for suffix in ["weekly", "monthly", "daily", "session", "5-hour", "5h", "named"] {
+            if label.lowercased() == suffix || label.lowercased().hasSuffix(" " + suffix) {
+                let prefix = String(label.dropLast(suffix.count))
+                return prefix + tr("window." + (suffix == "5h" ? "5-hour" : suffix))
+            }
+        }
+        return label.isEmpty ? tr("Quota") : label
+    }
+
+    var quotaNote: String {
+        if let date = DisplayTime.parse(self["resetsAt"].text) {
+            return tr("Resets") + " · " + date.formatted(date: .abbreviated, time: .shortened)
+        }
+        let message = first("resetDescription", "detail")
+        if DisplayTime.parse(message) != nil { return tr("Resets") + " · " + DisplayTime.local(message) }
+        let lower = message.lowercased()
+        if lower.contains("5-hour limit does not currently apply") { return tr("Five hour limit inactive") }
+        if lower.contains("weekly limit") && (lower.contains("refresh") || lower.contains("reset")) {
+            let label = lower.contains("hit your weekly limit") ? tr("Weekly limit reached") : tr("Weekly reset")
+            let parts = lower.matches(of: #/([0-9]+)\s+(day|hour|minute|second)s?/#)
+            let units = ["day": 86400, "hour": 3600, "minute": 60, "second": 1]
+            let seconds = parts.reduce(0) { sum, match in
+                sum + min(366, Int(match.1) ?? 0) * (units[String(match.2)] ?? 0)
+            }
+            guard seconds > 0 else { return label }
+            return label + " · " + tr("Reset in") + " " + Duration.seconds(seconds)
+                .formatted(.units(allowed: [.days, .hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
+        }
+        return message
     }
 }

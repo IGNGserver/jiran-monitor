@@ -91,7 +91,7 @@ struct ActivityChart: View {
                 .chartYAxis {
                     AxisMarks(position: .leading, values: Array(0...6)) { tick in
                         if let row = tick.as(Int.self), (0...6).contains(row) {
-                            AxisValueLabel(centered: false, anchor: .trailing) { Text(weekdays[6 - row]) }
+                            AxisValueLabel(centered: false, anchor: .trailing) { Text(weekdays[6 - row]).font(.footnote) }
                         }
                     }
                 }
@@ -100,7 +100,7 @@ struct ActivityChart: View {
                         if let index = tick.as(Int.self), grid.weeks.indices.contains(index) {
                             let anchor: UnitPoint = index == grid.weeks.count - 1 ? .topTrailing : .top
                             AxisValueLabel(centered: false, anchor: anchor) {
-                                Text(grid.weeks[index].suffix(5)).fixedSize()
+                                Text(grid.weeks[index].suffix(5)).font(.footnote).fixedSize()
                             }
                         }
                     }

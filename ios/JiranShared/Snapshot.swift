@@ -32,10 +32,10 @@ struct Snapshot: Codable, Sendable {
         tokens = period["totalTokens"].count ?? 0
         cost = hide ? nil : period["costUsd"].decimal
         models = period["models"].ranked.prefix(5).map { $0 + "  " + period["models"][$0].formatted }
-        let days = stats["historyPreview"]["daily"].rows
+        let days = stats.chartDays(stats["historyPreview"]["daily"].rows, now: now, received: now)
         trend = (-6...0).map { offset in
             let key = clock.day(clock.calendar.date(byAdding:.day,value:offset,to:now)!)
-            return offset == 0 ? period["totalTokens"].count : days.first { $0["date"].text == key }?["tokens"].count
+            return days.first { $0["date"].text == key }?["tokens"].count
         }
         quotas = stats.quotas.prefix(4).map { p in
             let window = p["windows"].rows.max { ($0.percent ?? -1) < ($1.percent ?? -1) } ?? .null

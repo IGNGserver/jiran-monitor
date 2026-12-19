@@ -26,28 +26,46 @@ struct Sessions: View {
          String(advanced),sort,model,client,project,search].joined(separator:"|")
     }
     var body: some View {
-        Surface {
-            PeriodControls()
-            Picker(tr("Sort by"),selection:$sort) {
-                ForEach(["lastUsedAt","totalTokens","costUsd","client"],id:\.self) { Text(tr($0)).tag($0) }
+        Surface(wide: true) {
+            ReadingPair {
+                VStack(alignment: .leading) { PeriodControls() }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Menu {
+                    Picker(tr("Sort by"), selection: $sort) {
+                        ForEach(["lastUsedAt","totalTokens","costUsd","client"],id:\.self) { Text(tr($0)).tag($0) }
+                    }
+                } label: {
+                    Label(tr("Sort by") + " · " + tr(sort), systemImage: "arrow.up.arrow.down")
+                }
+                .controlSize(.large).filterActions()
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             if omitted { Text(tr("Partial data")) }
             if missingRange { Text(tr("Range details unavailable")) }
             if loading || !error.isEmpty { LoadError(message:error) { app.retry += 1 } }
             if !rows.isEmpty {
-                Text("\(rows.count) / \(total)").font(.caption).foregroundStyle(.secondary)
+                Text(tr("Sessions") + " · \(rows.count) / \(total)").font(.subheadline).foregroundStyle(.secondary)
             } else if identity == key && !loading && error.isEmpty && !missingRange && app.period != .null {
                 EmptyState(symbol: "text.bubble", message: search.isEmpty ? "No sessions" : "No matches")
             }
-            ForEach(rows,id:\.sessionKey) { row in
-                NavigationLink(value: SessionLink(row: row)) {
-                    Card {
-                        Tool(row["client"].text)
-                        Text(row.first("projectLabel","projectId","sessionId","key")).lineLimit(2)
-                        LabeledContent(row["totalTokens"].formatted+" tokens",value:money(row["costUsd"]))
-                        Text(row.name+" "+row.first("lastUsedAt","startedAt")).font(.caption).foregroundStyle(.secondary)
-                    }
-                }.buttonStyle(.plain)
+            ReadingGrid {
+                ForEach(rows,id:\.sessionKey) { row in
+                    NavigationLink(value: SessionLink(row: row)) {
+                        Card {
+                            HStack {
+                                Tool(row["client"].text).font(.headline)
+                                Spacer()
+                                Image(systemName: "chevron.forward").font(.footnote.bold()).foregroundStyle(.secondary)
+                            }
+                            Text(row.first("projectLabel","projectId","sessionId","key")).lineLimit(2)
+                            LabeledContent(row["totalTokens"].formatted + " " + tr("Tokens"), value: money(row["costUsd"]))
+                                .monospacedDigit()
+                            Divider()
+                            LabeledContent(row.name, value: DisplayTime.local(row.first("lastUsedAt","startedAt")))
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }.buttonStyle(.plain)
+                }
             }
             if !cursor.isEmpty { Button(tr("Load more")) { page = cursor }.buttonStyle(.bordered).disabled(loading) }
         }
@@ -118,22 +136,26 @@ struct SessionDetail: View {
     let row: Value
     @Environment(\.money) var money
     var body: some View {
-        Surface {
-            Card(row.name) {
-                Tool(row["client"].text)
-                Text(row.first("sessionId","key")).textSelection(.enabled)
-                Text(row.first("projectLabel","projectId"))
-                Text(row["startedAt"].text+" – "+row["lastUsedAt"].text).font(.caption)
-                LabeledContent(tr("Cost"),value:money(row["costUsd"]))
-                ForEach(["totalTokens","messageCount","inputTokens","outputTokens","cacheReadTokens","cacheWriteTokens","reasoningTokens"],id:\.self) { key in
-                    LabeledContent(tr(key),value:row[key].formatted)
+        Surface(wide: true) {
+            ReadingPair {
+                Card(row.name) {
+                    Tool(row["client"].text)
+                    Text(row.first("sessionId","key")).textSelection(.enabled)
+                    Text(row.first("projectLabel","projectId"))
+                    LabeledContent(tr("Started"), value: DisplayTime.local(row["startedAt"].text))
+                    LabeledContent(tr("lastUsedAt"), value: DisplayTime.local(row["lastUsedAt"].text))
+                    Divider()
+                    LabeledContent(tr("Cost"),value:money(row["costUsd"]))
+                    ForEach(["totalTokens","messageCount","inputTokens","outputTokens","cacheReadTokens","cacheWriteTokens","reasoningTokens"],id:\.self) { key in
+                        LabeledContent(tr(key),value:row[key].formatted)
+                    }
+                    if let n = row["credits"].decimal { LabeledContent("Credits",value:n.formatted()) }
                 }
-                if let n = row["credits"].decimal { LabeledContent("Credits",value:n.formatted()) }
-            }
-            Card(tr("Models")) {
-                ForEach(row["models"].ranked,id:\.self) { id in
-                    NavigationLink(value: Route.breakdown(id, model: true)) {
-                        LabeledContent(id,value:row["models"][id].formatted+" · "+money(row["modelCosts"][id]))
+                Card(tr("Models")) {
+                    ForEach(row["models"].ranked,id:\.self) { id in
+                        NavigationLink(value: Route.breakdown(id, model: true)) {
+                            LabeledContent(id,value:row["models"][id].formatted+" · "+money(row["modelCosts"][id]))
+                        }
                     }
                 }
             }
@@ -176,7 +198,7 @@ struct Projects: View {
                     let p = projects[key] ?? .null
                     let name = p["label"].text.isEmpty ? key : p["label"].text
                     Card(name) {
-                        LabeledContent(p["tokens"].formatted+" tokens",value:money(p["costUsd"]))
+                        LabeledContent(p["tokens"].formatted+" "+tr("Tokens"),value:money(p["costUsd"]))
                         ForEach(p["clients"].ranked,id:\.self) { id in
                             LabeledContent(Tool.name(id),value:p["clients"][id].formatted)
                         }

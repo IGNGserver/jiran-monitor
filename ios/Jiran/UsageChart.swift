@@ -12,7 +12,7 @@ struct UsageBar: Identifiable {
 struct UsageChart: View {
     let bars: [UsageBar]
     let metric: String
-    @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 36
+    @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 52
     @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
@@ -40,16 +40,20 @@ struct UsageChart: View {
                 AxisMarks(preset: .aligned, position: .leading, values: Array(slots.indices)) { tick in
                     if let i = tick.as(Int.self), slots.indices.contains(i) {
                         AxisValueLabel(centered: false, anchor: .trailing) {
-                            Text(slots[i].name).lineLimit(2).truncationMode(.middle)
+                            Text(slots[i].name).font(.footnote).foregroundStyle(.primary).lineLimit(2).truncationMode(.middle)
                                 .frame(maxWidth: 120, alignment: .trailing)
                         }
                     }
                 }
             }
             .chartXAxis {
-                AxisMarks(format: FloatingPointFormatStyle<Double>.number.notation(.compactName), values: .automatic(desiredCount: 3))
+                AxisMarks(values: .automatic(desiredCount: 3)) { tick in
+                    AxisGridLine()
+                    AxisValueLabel(format: FloatingPointFormatStyle<Double>.number.notation(.compactName))
+                        .font(.footnote)
+                }
             }
-            .frame(height: rowHeight * CGFloat(bars.count) + 24)
+            .frame(height: rowHeight * CGFloat(max(bars.count, 3)) + 32)
         }
     }
 }

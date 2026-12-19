@@ -125,6 +125,9 @@ struct Devices: View {
                 } else {
                     ReadingPair {
                         Card(tr("Device usage")) {
+                            if let first = comparison.bars.first, comparison.bars.count > 1 {
+                                MetricHeadline(label: first.name, value: first.reading)
+                            }
                             UsageChart(bars: Array(comparison.bars.prefix(8)), metric: tr("Tokens"))
                             if comparison.bars.count > 8 {
                                 Text(tr("First eight")).font(.caption).foregroundStyle(.secondary)
@@ -175,9 +178,14 @@ private struct DeviceRow: View {
             .font(.subheadline)
             LabeledContent(period["totalTokens"].formatted + " " + tr("Tokens"), value: money(period["costUsd"]))
                 .font(.subheadline.monospacedDigit())
+            let updated = device.first("receivedAt", "updatedAt")
+            if !updated.isEmpty {
+                Label(tr("Last report") + " · " + DisplayTime.local(updated), systemImage: "clock")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             if period["estimated"].yes { Text(tr("Estimated")).font(.caption).foregroundStyle(.secondary) }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, 14)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
@@ -204,6 +212,7 @@ struct DeviceDetail: View {
     @State var error = ""
     @State var name = ""
     @State var deleting = false
+    @State private var expandedPeriods: Set<Scope> = [.today]
     @State var busy = false
     var summary: Value { app.stats.devices.first { $0.deviceID == id } ?? .null }
     @State private var actionError = ""
@@ -225,35 +234,19 @@ struct DeviceDetail: View {
                                 .filter { !$0.isEmpty }.joined(separator: " ")
                             if !agent.isEmpty { LabeledContent(tr("Collector"), value: agent) }
                             let updated = summary.first("receivedAt", "updatedAt")
-                            if let date = (try? Date(updated, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
-                                ?? (try? Date(updated, strategy: .iso8601)) {
-                                LabeledContent(tr("Last report"), value: date.formatted(date: .abbreviated, time: .shortened))
-                            } else if !updated.isEmpty {
-                                LabeledContent(tr("Last report"), value: updated)
+                            if !updated.isEmpty {
+                                LabeledContent(tr("Last report"), value: DisplayTime.local(updated))
                             }
                         }
-                        if !detail["clientStatus"].dict.isEmpty || detail["wslStatus"] != .null {
-                            Card(tr("Tool status")) {
-                                ForEach(detail["clientStatus"].ranked, id: \.self) { key in
-                                    LabeledContent {
-                                        Text(statusName(detail["clientStatus"][key].text))
-                                    } label: { Tool(key) }
-                                }
-                                if detail["wslStatus"] != .null {
-                                    LabeledContent("WSL", value: statusName(detail["wslStatus"]["state"].text))
-                                    ForEach(["detected", "withData"], id: \.self) { field in
-                                        let clients = detail["wslStatus"][field].rows.map { Tool.name($0.text) }
-                                        LabeledContent(tr(field), value: clients.isEmpty ? "—" : clients.formatted())
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    VStack(spacing: 16) {
                         Card(tr("Usage details")) {
                             ForEach(Scope.fixed, id: \.self) { s in
                                 let p = detail["periods"][s.rawValue]
-                                DisclosureGroup {
+                                DisclosureGroup(isExpanded: Binding(
+                                    get: { expandedPeriods.contains(s) },
+                                    set: { open in
+                                        if open { expandedPeriods.insert(s) } else { expandedPeriods.remove(s) }
+                                    }
+                                )) {
                                     LabeledContent(tr("Cost"), value: money(p["costUsd"]))
                                     ForEach(p["clients"].ranked, id: \.self) { key in
                                         LabeledContent(Tool.name(key), value: p["clients"][key].formatted)
@@ -268,6 +261,32 @@ struct DeviceDetail: View {
                                 }
                             }
                         }
+                    }
+                    VStack(spacing: 16) {
+                        if !detail["clientStatus"].dict.isEmpty || detail["wslStatus"] != .null {
+                            Card(tr("Tool status")) {
+                                let tools = detail["clientStatus"]
+                                let other = ["missing", "not-installed", "disabled", "not-running"]
+                                let absent = tools.ranked.filter { other.contains(tools[$0].text) }
+                                ForEach(tools.ranked.filter { !other.contains(tools[$0].text) }, id: \.self) { key in
+                                    LabeledContent { Text(statusName(tools[key].text)) } label: { Tool(key) }
+                                }
+                                if !absent.isEmpty {
+                                    DisclosureGroup(tr("Other tools") + " (\(absent.count))") {
+                                        ForEach(absent, id: \.self) { key in
+                                            LabeledContent { Text(statusName(tools[key].text)) } label: { Tool(key) }
+                                        }
+                                    }
+                                }
+                                if detail["wslStatus"] != .null {
+                                    LabeledContent("WSL", value: statusName(detail["wslStatus"]["state"].text))
+                                    ForEach(["detected", "withData"], id: \.self) { field in
+                                        let clients = detail["wslStatus"][field].rows.map { Tool.name($0.text) }
+                                        LabeledContent(tr(field), value: clients.isEmpty ? "—" : clients.formatted())
+                                    }
+                                }
+                            }
+                        }
                         Card(tr("Device ID")) {
                             TextField(tr("Device ID"), text: $name)
                                 .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -278,10 +297,11 @@ struct DeviceDetail: View {
                                     .foregroundStyle(.red)
                             }
                             Button(tr("Rename")) { change(false) }
-                                .buttonStyle(.bordered)
+                                .buttonStyle(.bordered).controlSize(.large)
                                 .disabled(proposedName == id || proposedName.isEmpty)
                             Divider()
                             Button(tr("Delete device"), role: .destructive) { deleting = true }
+                                .buttonStyle(.bordered).controlSize(.large).tint(.red)
                                 .confirmationDialog(tr("Delete device") + " · " + id, isPresented: $deleting, titleVisibility: .visible) {
                                     Button(tr("Delete"), role: .destructive) { change(true) }
                                     Button(tr("Cancel"), role: .cancel) {}
@@ -336,23 +356,33 @@ struct Limits: View {
     @Environment(Workspace.self) var app
     var body: some View {
         let groups = Dictionary(grouping:app.stats.quotas) { $0["provider"].text }
-        Surface {
-            NavigationLink(tr("accounts"), value: Route.accounts)
+        Surface(wide: true) {
+            NavigationLink(value: Route.accounts) {
+                Label(tr("accounts"), systemImage: "person.2")
+            }.buttonStyle(.bordered).controlSize(.large)
             if !app.stats.validStats {
                 if app.banner.isEmpty { ProgressView(tr("Loading")).frame(maxWidth: .infinity) }
             } else if groups.isEmpty {
                 EmptyState(symbol: "gauge.with.dots.needle.67percent", message: "No quotas")
             }
-            ForEach(groups.keys.sorted(),id:\.self) { name in
-                Card(Tool.name(name)) {
-                    ForEach(Array((groups[name] ?? []).enumerated()),id:\.offset) { index,p in
-                        if index > 0 { Divider() }
-                        QuotaRow(provider:p)
+            ReadingGrid {
+                ForEach(groups.keys.sorted(),id:\.self) { name in
+                    Card(Tool.name(name)) {
+                        ForEach(Array((groups[name] ?? []).enumerated()),id:\.offset) { index,p in
+                            if index > 0 { Divider() }
+                            QuotaRow(provider:p)
+                        }
                     }
                 }
             }
-            ForEach(app.stats.devices,id:\.deviceID) { d in
-                NavigationLink(d.name, value: Route.device(d.deviceID))
+            if !app.stats.devices.isEmpty {
+                Card(tr("devices")) {
+                    ForEach(app.stats.devices,id:\.deviceID) { d in
+                        NavigationLink(value: Route.device(d.deviceID)) {
+                            Label(d.name, systemImage: d.deviceSymbol).frame(minHeight: 44)
+                        }
+                    }
+                }
             }
         }.navigationTitle(tr("Quota"))
     }
@@ -366,7 +396,7 @@ struct QuotaRow: View {
         let windows = provider["windows"].rows.sorted { ($0.percent ?? -1) > ($1.percent ?? -1) }
         let plan = provider.first("planLabel", "plan", "planType")
         let status = provider.quotaStatus
-        let account = [provider.account, plan].filter { !$0.isEmpty }.joined(separator: " · ")
+        let account = [provider.account, plan == provider.account ? "" : plan].filter { !$0.isEmpty }.joined(separator: " · ")
         VStack(alignment: .leading, spacing: 8) {
             if showIdentity {
                 AdaptiveRow {
@@ -378,18 +408,31 @@ struct QuotaRow: View {
                     if !status.isEmpty {
                         Text(status)
                             .font(.caption.weight(.medium))
-                            .foregroundStyle(provider["stale"].yes || provider.severity >= 90 ? Color.orange : .secondary)
+                            .foregroundStyle(provider["stale"].yes || status != tr("Quota healthy") ? Color.orange : .secondary)
                     }
                 }
             }
             ForEach(Array(windows.prefix(compact ? 1 : windows.count).enumerated()),id:\.offset) { _,w in
-                LabeledContent(w.first("label","kind"),value:w.percent.map { ($0/100).formatted(.percent.precision(.fractionLength(1))) } ?? "—")
+                LabeledContent(w.quotaWindowName) {
+                    if let percent = w.percent {
+                        Text(quotaReading(percent))
+                            .monospacedDigit()
+                            .fontWeight(percent >= 90 ? .semibold : .regular)
+                            .foregroundStyle(.primary)
+                    } else {
+                        Text(tr("Not reported"))
+                    }
+                }
+                .font(compact ? .subheadline : .body)
                 if let p = w.percent,w["showMeter"] != .flag(false) {
                     ProgressView(value:min(100,max(0,p)),total:100).tint(p >= 90 ? Color.orange : .accentColor).accessibilityHidden(true)
                 }
                 if !compact {
                     if w["limit"] != .null { Text((w["used"].decimal?.formatted() ?? "—")+" / "+(w["limit"].decimal?.formatted() ?? "—")) }
-                    Text(w.first("resetDescription","resetsAt","detail")).font(.caption).foregroundStyle(.secondary)
+                    let note = w.quotaNote
+                    if !note.isEmpty {
+                        Text(note).font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
             }
             let balance = provider["balance"]
@@ -398,12 +441,15 @@ struct QuotaRow: View {
             if !compact {
                 let credits = provider["resetCredits"]
                 if credits != .null {
-                    Text(["availableCount","totalCount","available","total","remaining","limit"].compactMap { credits[$0].decimal?.formatted() }.joined(separator:" / ")+" Credits")
+                    Text(["availableCount","totalCount","available","total","remaining","limit"].compactMap { credits[$0].decimal?.formatted() }.joined(separator:" / ")+" "+tr("Credits"))
                 }
-                Text(provider["updatedAt"].text).font(.caption)
+                if !provider["updatedAt"].text.isEmpty {
+                    LabeledContent(tr("Updated"), value: DisplayTime.local(provider["updatedAt"].text))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 if !provider["nextRefreshAt"].text.isEmpty,
                    provider["stale"].yes || !["ok","disabled"].contains(provider["status"].text.lowercased()) {
-                    LabeledContent(tr("Next retry"),value:provider["nextRefreshAt"].text).font(.caption)
+                    LabeledContent(tr("Next retry"),value:DisplayTime.local(provider["nextRefreshAt"].text)).font(.caption)
                 }
             }
         }.padding(.vertical,4)

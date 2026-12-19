@@ -68,9 +68,11 @@ struct Overview: View {
     @Environment(\.money) private var money
     @AppStorage("limitCount") private var limitCount = 3
     @State private var refreshing = false
+    @ScaledMetric(relativeTo: .body) private var quotaWidth: CGFloat = 244
+    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
-        let days = app.stats["historyPreview"]["daily"].rows
+        let days = app.stats.chartDays(app.stats["historyPreview"]["daily"].rows, now: app.now, received: app.updated)
         let quotas = app.stats.quotas
         Surface(wide: true) {
             PeriodControls()
@@ -96,16 +98,18 @@ struct Overview: View {
                             }
                             .font(.subheadline)
                         }
-                        ForEach(Array(quotas.prefix(limitCount).enumerated()), id: \.offset) { index, provider in
-                            if index > 0 { Divider() }
-                            QuotaRow(provider: provider, compact: true)
+                        LazyVGrid(columns: [GridItem(type >= .xxLarge ? .flexible() : .adaptive(minimum: min(276, quotaWidth)), spacing: 20, alignment: .top)],
+                                  alignment: .leading, spacing: 20) {
+                            ForEach(Array(quotas.prefix(limitCount).enumerated()), id: \.offset) { _, provider in
+                                QuotaRow(provider: provider, compact: true)
+                            }
                         }
                     }
                 }
                 if app.period["totalTokens"].count == 0 && app.period["clients"].dict.isEmpty && app.period["models"].dict.isEmpty {
                     EmptyState(message: "No usage")
                 } else {
-                    ReadingGrid {
+                    ReadingPair {
                         Ranking(models: false, limit: 5)
                         Ranking(models: true, limit: 5)
                     }
@@ -255,15 +259,19 @@ struct TrendPlot: View {
             .chartXAxis {
                 AxisMarks(preset: .aligned, values: tickDates) { tick in
                     if let date = tick.as(String.self), tickDates.contains(date) {
-                        AxisValueLabel(centered: false) { Text(date.suffix(5)).fixedSize() }
+                        AxisValueLabel(centered: false) { Text(date.suffix(5)).font(.footnote).fixedSize() }
                     }
                 }
             }
             .chartYAxis {
-                AxisMarks(format: FloatingPointFormatStyle<Double>.number.notation(.compactName), values: .automatic(desiredCount: 3))
+                AxisMarks(values: .automatic(desiredCount: 3)) { tick in
+                    AxisGridLine()
+                    AxisValueLabel(format: FloatingPointFormatStyle<Double>.number.notation(.compactName))
+                        .font(.footnote)
+                }
             }
             .chartXSelection(value: $selected)
-            .frame(height: compact && !type.isAccessibilitySize ? 112 : 196)
+            .frame(height: compact && !type.isAccessibilitySize ? 136 : 224)
             .accessibilityIdentifier(compact ? "overview.chart" : "history.chart")
             if let selection {
                 LabeledContent(selection.dateKey, value: amount(selection))
@@ -284,6 +292,8 @@ struct TrendPlot: View {
                 Text(tr("Recent trend")).font(.headline)
                 Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(.secondary)
             }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("overview.history")

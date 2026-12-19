@@ -108,7 +108,7 @@ struct WidgetCard: View {
                     Text(quota.title).lineLimit(1)
                     Spacer()
                     if let usage = quota.usage {
-                        Text((usage/100).formatted(.percent.precision(.fractionLength(0)))).fixedSize()
+                        Text(quotaReading(usage)).fixedSize()
                     } else { Text(quota.status) }
                 }
                 if let usage = quota.usage {

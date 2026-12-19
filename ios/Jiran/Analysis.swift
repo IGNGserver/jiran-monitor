@@ -64,18 +64,21 @@ struct History: View {
     var body: some View {
         let filter = useHistoryDevice ? app.historyDevice : app.filter
         let saved = owner == filter ? history : .null
-        let days = saved["daily"].rows
+        let days = app.stats.chartDays(saved["daily"].rows, device: filter, now: app.now, received: app.updated)
         let summary = saved["summary"]
         Group {
             if saved == .null || !error.isEmpty { LoadError(message:error) { app.retry += 1 } }
             if saved != .null {
                 ReadingPair {
-                    Card(tr("History")) {
-                        LabeledContent(tr("Tokens"),value:summary["totalTokens"].formatted)
+                    Card(tr("Archived totals")) {
+                        Text(summary["totalTokens"].formatted + " " + tr("Tokens"))
+                            .font(.title2.bold().monospacedDigit())
                         LabeledContent(tr("Cost"),value:money(summary["totalCost"]))
+                        Divider()
                         LabeledContent(tr("Active days"),value:summary["activeDays"].formatted)
                         LabeledContent(tr("Streak"),value:summary["currentStreak"].formatted)
                         LabeledContent(tr("Peak"),value:summary["peakDayTokens"].formatted)
+                        Text(tr("History cadence")).font(.footnote).foregroundStyle(.secondary)
                     }
                     if !days.isEmpty {
                         Card(tr("Trend")) {
@@ -89,7 +92,7 @@ struct History: View {
                     }
                 }
                 if !saved["monthly"].rows.isEmpty {
-                    Card(tr("Monthly usage")) {
+                    Card(tr("Archived months")) {
                         ForEach(saved["monthly"].rows.reversed(),id:\.monthKey) { d in
                             LabeledContent(d.monthKey,value:d["tokens"].formatted+" · "+money(d["cost"]))
                         }
@@ -173,7 +176,9 @@ struct UsageRanking {
             default: tokens
             }
             var share: Double?
-            if let total = denominator.double, total > 0, let used = tokens.double { share = used / total }
+            if metric == "Tokens", let total = denominator.double, total > 0, let used = tokens.double {
+                share = used / total
+            }
             matches.append(Row(id: id, name: name, tokens: tokens, cost: costs[id], reading: value, share: share))
         }
         rows = matches.sorted { a, b in
@@ -223,12 +228,23 @@ struct Ranking: View {
                                    message: search.isEmpty ? "No data" : "No matches")
                     } else {
                         ReadingPair {
+                            let bars = ranking.rows.compactMap { $0.bar(metric: ranking.metric, money: money) }
                             Card(ranking.metric == "Cost" ? tr("Cost") + " · " + money.displayCode : tr(ranking.metric)) {
-                                UsageChart(bars: ranking.rows.prefix(8).compactMap {
-                                    $0.bar(metric: ranking.metric, money: money)
-                                }, metric: tr(ranking.metric))
-                                if ranking.rows.count > 8 {
-                                    Text(tr("First eight")).font(.caption).foregroundStyle(.secondary)
+                                if bars.isEmpty {
+                                    ContentUnavailableView(tr("Metric unavailable"), systemImage: "chart.bar",
+                                        description: Text(tr("Choose another metric")))
+                                } else {
+                                    if let leader = bars.first, ranking.sort != "Name" {
+                                        MetricHeadline(label: leader.name, value: leader.reading, cost: ranking.metric == "Cost")
+                                    }
+                                    UsageChart(bars: Array(bars.prefix(8)), metric: tr(ranking.metric))
+                                    if bars.count > 8 {
+                                        Text(tr("First eight")).font(.footnote).foregroundStyle(.secondary)
+                                    }
+                                    if bars.count < ranking.rows.count {
+                                        Label(tr("Some missing readings"), systemImage: "info.circle")
+                                            .font(.footnote).foregroundStyle(.secondary)
+                                    }
                                 }
                             }
                             Card(tr(models ? "Models" : "Tools")) {
@@ -299,11 +315,12 @@ struct Ranking: View {
                                     Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(.secondary)
                                 }
                             }
-                            LabeledContent(row.tokens.formatted, value: money(row.cost))
-                                .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
                             if metric == "Input" || metric == "Output" {
-                                LabeledContent(tr(metric), value: row.reading.formatted).font(.subheadline.monospacedDigit())
+                                LabeledContent(tr(metric), value: row.reading.decimal == nil ? tr("Not reported") : row.reading.formatted)
+                                    .font(.subheadline.weight(.medium).monospacedDigit())
                             }
+                            LabeledContent(row.tokens.formatted + " " + tr("Tokens"), value: money(row.cost))
+                                .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
                             if let share = row.share {
                                 ProgressView(value: min(1, max(0, share))).accessibilityHidden(true)
                             }
@@ -368,7 +385,8 @@ struct ModelCard: View {
             LabeledContent(tr("Tokens"),value:p["models"][id].formatted)
             LabeledContent(tr("Cost"),value:money(p["modelCosts"][id]))
             ForEach(Array(p.mix(id).enumerated()),id:\.offset) { i,n in
-                LabeledContent(tr(["Input","Output","Cache read","Cache write"][i]),value:n.formatted)
+                LabeledContent(tr(["Input","Output","Cache read","Cache write"][i]),
+                               value: n.decimal == nil ? tr("Not reported") : n.formatted)
             }
         }
     }
