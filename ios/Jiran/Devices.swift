@@ -1,30 +1,5 @@
 import SwiftUI
 
-struct More: View {
-    var body: some View {
-        List {
-            Section(tr("Usage details")) {
-                link(.limits, "Quota", "gauge.with.dots.needle.67percent")
-                link(.sessions(), "Sessions", "text.bubble")
-                link(.projects, "Projects", "folder")
-            }
-            Section(tr("Hub management")) {
-                link(.accounts, "accounts", "person.2")
-                link(.subscriptions, "subscriptions", "creditcard")
-                link(.pricing, "pricing", "tag")
-            }
-            Section(tr("On this device")) {
-                link(.widgets, "Widgets", "square.grid.2x2")
-                link(.settings, "Settings", "gearshape")
-            }
-        }
-    }
-
-    private func link(_ route: Route, _ title: String, _ symbol: String) -> some View {
-        NavigationLink(value: route) { Label(tr(title), systemImage: symbol) }
-    }
-}
-
 extension Value {
     var systemDescription: String {
         [first("osName", "platform"), self["osVersion"].text].filter { !$0.isEmpty }.joined(separator: " ")

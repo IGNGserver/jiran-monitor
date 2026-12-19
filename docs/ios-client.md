@@ -30,11 +30,16 @@ the Hub dashboard. Widgets never receive the Hub URL, credentials or session arc
 
 ## Navigation and appearance
 
-Overview, Analysis, Devices and More each keep their own navigation stack.
-On iPadOS 18 and later the system can present the tabs as a sidebar. Resize
-the window to read the summary and trend side by side or in a single column.
-Accessibility text sizes use one column. Open Settings from the gear or More
-to choose the system, light or dark appearance and a system accent.
+Overview, Analysis and Devices stay at the top of the iPadOS 18+ sidebar.
+Usage details groups Quota, Sessions and Projects. Hub management groups
+Accounts, Subscriptions and Pricing. On this device contains Widgets and
+Settings. Each destination keeps its own navigation stack. The quota widget
+selects Quota directly. On iPhone and iPadOS 17 the same groups appear in
+More alongside the three primary tabs.
+
+Resize the window to read the summary and trend side by side or in a single
+column. Accessibility text sizes use one column. Use Settings to choose
+the system, light or dark appearance and a system accent.
 
 The app uses native Liquid Glass navigation and controls on iOS and iPadOS 26
 and later when built with the corresponding SDK. Earlier systems use their
@@ -64,7 +69,7 @@ At accessibility text sizes, ranking charts show labeled values.
 
 Settings groups the Hub connection, account management, subscriptions
 and pricing separately from appearance, interaction and update preferences.
-Open Widgets from Settings or More to change cost visibility and the
+Open Widgets from the sidebar, Settings or More to change cost visibility and the
 requested refresh interval. Signing out requires confirmation.
 
 ## Development and verification

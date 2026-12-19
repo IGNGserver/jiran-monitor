@@ -156,3 +156,31 @@ extension PresentationTests {
         XCTAssertEqual(provider.quotaWindows, [metered, credits, other])
     }
 }
+
+extension PresentationTests {
+    func testGroupedNavigationSharesAllSecondaryPagesWithMore() {
+        XCTAssertEqual(Page.phoneTabs, [.overview, .analysis, .devices, .more])
+        XCTAssertEqual(PageGroup.allCases.map(\.pages), [
+            [.limits, .sessions, .projects], [.accounts, .subscriptions, .pricing], [.widgets, .settings]
+        ])
+        let pages = Page.primary + PageGroup.allCases.flatMap(\.pages)
+        XCTAssertEqual(Set(pages).count, 11)
+        XCTAssertFalse(pages.contains(.more))
+    }
+
+    @MainActor
+    func testQuotaWidgetSelectsTheSidebarPageAndPreservesOtherStacks() throws {
+        var navigation = NavigationState()
+        navigation[.accounts].append(Route.settings)
+        navigation[.limits].append(Route.accounts)
+        navigation[.sessions].append(Route.breakdown("sample", model: true))
+        let url = try XCTUnwrap(URL(string: "jiran://quota"))
+        navigation.open(url, grouped: true)
+        navigation.open(url, grouped: true)
+        XCTAssertEqual(navigation.page, .limits)
+        XCTAssertTrue(navigation[.limits].isEmpty)
+        XCTAssertTrue(navigation[.more].isEmpty)
+        XCTAssertEqual(navigation[.accounts].count, 1)
+        XCTAssertEqual(navigation[.sessions].count, 1)
+    }
+}

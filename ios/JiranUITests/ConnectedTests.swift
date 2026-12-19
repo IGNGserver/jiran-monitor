@@ -68,6 +68,8 @@ final class ConnectedTests: XCTestCase {
             XCTAssertEqual(name.value as? String, "test-mac-draft")
         }
 
+        app.open(try XCTUnwrap(URL(string: "jiran://quota")))
+        XCTAssertTrue(elements["quota.accounts"].firstMatch.waitForExistence(timeout: 8))
         app.open(try XCTUnwrap(URL(string: "jiran://models")))
         XCTAssertTrue(elements["analysis.mode"].firstMatch.waitForExistence(timeout: 8))
         XCTAssertTrue(elements["analysis.sort"].firstMatch.waitForExistence(timeout: 6))

@@ -1,25 +1,6 @@
 import SwiftUI
 import BackgroundTasks
 
-enum Page: String, CaseIterable, Identifiable, Hashable {
-    case overview, analysis, devices, more
-    var id: String { rawValue }
-    var symbol: String {
-        switch self {
-        case .overview: "house"
-        case .analysis: "chart.bar"
-        case .devices: "desktopcomputer"
-        case .more: "square.grid.2x2"
-        }
-    }
-    func label(for type: DynamicTypeSize) -> some View {
-        // At accessibility sizes the wide house symbol clips the adjacent
-        // sidebar title on iPadOS 27. Keep the full localized title.
-        let icon = self == .overview && type.isAccessibilitySize ? "gauge.with.dots.needle.50percent" : symbol
-        return Label(tr(rawValue), systemImage: icon)
-    }
-}
-
 @main
 struct JiranApp: App {
     @State private var app = Workspace()

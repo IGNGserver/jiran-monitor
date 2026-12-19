@@ -1,10 +1,70 @@
 import SwiftUI
 
+enum Page: String, Identifiable, Hashable {
+    case overview, analysis, devices, more
+    case limits = "Quota", sessions = "Sessions", projects = "Projects"
+    case accounts, subscriptions, pricing
+    case widgets = "Widgets", settings = "Settings"
+
+    static let primary: [Page] = [.overview, .analysis, .devices]
+    static let phoneTabs: [Page] = primary + [.more]
+    var id: String { rawValue }
+
+    var symbol: String {
+        switch self {
+        case .overview: "house"
+        case .analysis: "chart.bar"
+        case .devices: "desktopcomputer"
+        case .more, .widgets: "square.grid.2x2"
+        case .limits: "gauge.with.dots.needle.67percent"
+        case .sessions: "text.bubble"
+        case .projects: "folder"
+        case .accounts: "person.2"
+        case .subscriptions: "creditcard"
+        case .pricing: "tag"
+        case .settings: "gearshape"
+        }
+    }
+
+    func label(for type: DynamicTypeSize) -> some View {
+        // Leave room for the title at accessibility sizes on iPadOS 27.
+        let icon = self == .overview && type.isAccessibilitySize ? "gauge.with.dots.needle.50percent" : symbol
+        return Label(tr(rawValue), systemImage: icon)
+    }
+}
+
+enum PageGroup: String, CaseIterable, Identifiable {
+    case usage = "Usage details", hub = "Hub management", local = "On this device"
+    var id: String { rawValue }
+    var pages: [Page] {
+        switch self {
+        case .usage: [.limits, .sessions, .projects]
+        case .hub: [.accounts, .subscriptions, .pricing]
+        case .local: [.widgets, .settings]
+        }
+    }
+}
+
+struct More: View {
+    @Environment(\.dynamicTypeSize) private var type
+    var body: some View {
+        List {
+            ForEach(PageGroup.allCases) { group in
+                Section(tr(group.rawValue)) {
+                    ForEach(group.pages) { page in
+                        NavigationLink(value: page) { page.label(for: type) }
+                    }
+                }
+            }
+        }
+    }
+}
+
 enum Route: Hashable {
     case settings, widgets, devices, limits, comparison
     case history(showCost: Bool)
     case device(String), breakdown(String, model: Bool)
-    case accounts, subscriptions, pricing, projects
+    case accounts, subscriptions, pricing
     case sessions(model: String = "", client: String = "", project: String = "")
 }
 
@@ -27,10 +87,10 @@ struct NavigationState {
         set { paths[page] = newValue }
     }
 
-    mutating func open(_ url: URL) {
+    mutating func open(_ url: URL, grouped: Bool = false) {
         guard url.scheme == "jiran", let host = url.host else { return }
         switch host {
-        case "quota": page = .more
+        case "quota": page = grouped ? .limits : .more
         case "trend", "models":
             page = .analysis
             analysis = host == "models" ? "Models" : "Trend"
@@ -39,7 +99,7 @@ struct NavigationState {
         default: return
         }
         paths[page] = NavigationPath()
-        if host == "quota" { paths[page]?.append(Route.limits) }
+        if host == "quota" && !grouped { paths[page]?.append(Page.limits) }
     }
 }
 
@@ -48,26 +108,40 @@ struct MainNavigation: View {
     @State private var navigation = NavigationState()
     @AppStorage("haptics") private var haptics = "standard"
 
+    private var grouped: Bool {
+        if #available(iOS 18, *) { return UIDevice.current.userInterfaceIdiom == .pad }
+        return false
+    }
+
     var body: some View {
         tabs
             .safeAreaInset(edge: .top, spacing: 0) { ConnectionNotice() }
-            .onOpenURL { navigation.open($0) }
+            .onOpenURL { navigation.open($0, grouped: grouped) }
             .sensoryFeedback(trigger:navigation.page) { _,_ in
                 haptics == "off" ? nil : haptics == "enhanced" ? .impact(weight:.medium) : .selection
             }
     }
 
     @ViewBuilder private var tabs: some View {
-        if #available(iOS 18, *) {
+        if #available(iOS 18, *), grouped {
             TabView(selection: $navigation.page) {
-                ForEach(Page.allCases) { page in
+                ForEach(Page.primary) { page in
                     Tab(value: page) { stack(page) } label: { page.label(for: type) }
+                }
+                ForEach(PageGroup.allCases) { group in
+                    TabSection {
+                        ForEach(group.pages) { page in
+                            Tab(value: page) { stack(page) } label: { page.label(for: type) }
+                        }
+                    } header: {
+                        Text(tr(group.rawValue))
+                    }
                 }
             }
             .tabViewStyle(.sidebarAdaptable)
         } else {
             TabView(selection: $navigation.page) {
-                ForEach(Page.allCases) { page in
+                ForEach(Page.phoneTabs) { page in
                     stack(page).tabItem { page.label(for: type) }.tag(page)
                 }
             }
@@ -76,23 +150,36 @@ struct MainNavigation: View {
 
     private func stack(_ page: Page) -> some View {
         NavigationStack(path: $navigation[page]) {
-            Group {
-                switch page {
-                case .overview: Overview()
-                case .analysis: Analysis(tab: $navigation.analysis, search: $navigation.search)
-                case .devices: Devices()
-                case .more: More()
+            root(page)
+                .navigationTitle(tr(page.rawValue))
+                .toolbar {
+                    if Page.phoneTabs.contains(page) {
+                        ToolbarItem(placement: .primaryAction) {
+                            NavigationLink(value: Route.settings) { Label(tr("Settings"), systemImage: "gearshape") }
+                                .accessibilityIdentifier("workspace.settings")
+                        }
+                    }
                 }
-            }
-            .navigationTitle(tr(page.rawValue))
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    NavigationLink(value: Route.settings) { Label(tr("Settings"), systemImage: "gearshape") }
-                        .accessibilityIdentifier("workspace.settings")
-                }
-            }
-            .navigationDestination(for: Route.self, destination: destination)
-            .navigationDestination(for: SessionLink.self) { SessionDetail(row: $0.row) }
+                .navigationDestination(for: Page.self, destination: root)
+                .navigationDestination(for: Route.self, destination: destination)
+                .navigationDestination(for: SessionLink.self) { SessionDetail(row: $0.row) }
+        }
+    }
+
+    @ViewBuilder private func root(_ page: Page) -> some View {
+        switch page {
+        case .overview: Overview()
+        case .analysis: Analysis(tab: $navigation.analysis, search: $navigation.search)
+        case .devices: Devices()
+        case .more: More()
+        case .limits: Limits()
+        case .sessions: Sessions()
+        case .projects: Projects()
+        case .accounts: Accounts()
+        case .subscriptions: Subscriptions()
+        case .pricing: Pricing()
+        case .widgets: WidgetPreferences()
+        case .settings: Settings()
         }
     }
 
@@ -108,7 +195,6 @@ struct MainNavigation: View {
         case .history(let showCost):
             Surface(wide: true) { History(showCost: showCost, useHistoryDevice: false) }.navigationTitle(tr("Trend"))
         case .sessions(let model, let client, let project): Sessions(model: model, client: client, project: project)
-        case .projects: Projects()
         case .accounts: Accounts()
         case .subscriptions: Subscriptions()
         case .pricing: Pricing()
