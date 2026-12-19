@@ -253,3 +253,16 @@
 "Highest usage" = "用量最高";
 "History cadence" = "历史汇总定期更新，今日图表优先使用实时数据。";
 "Highest cost" = "费用最高";
+"Personal workspace" = "个人空间";
+"All quotas" = "全部";
+"Low quota" = "余量不足";
+"Needs attention" = "需处理";
+"Search quota" = "搜索账号或工具";
+"Manage accounts" = "管理账号";
+"Account" = "账号";
+"Account not reported" = "未提供账号信息";
+"Reset credits" = "可用重置次数";
+"Credit expiry" = "最近到期时间";
+"Remaining" = "剩余";
+"Reset at" = "重置";
+"Quota rate limited" = "请求受限";

@@ -44,7 +44,8 @@ struct Accounts: View {
     private func accountCard(_ account: Value) -> some View {
         let name = account.first("label", "name", "provider")
         let limits = account["limits"]
-        let plan = limits.first("planLabel", "plan", "planType")
+        let identity = limits.quotaIdentity
+        let plan = identity.plan
         let status = account.quotaStatus == tr("Quota healthy") ? "" : account.quotaStatus
         let quota = limits.quotaStatus
         return Card {
@@ -54,6 +55,13 @@ struct Accounts: View {
                 Text(name).font(.headline)
             }
             .accessibilityLabel(tr("Enabled") + " " + name)
+            let address = account["accountEmail"].text
+            let fallback = [name, identity.name, identity.email].contains { $0.caseInsensitiveCompare(address) == .orderedSame } ? "" : address
+            let details = [identity.name, identity.email, fallback].filter { !$0.isEmpty && $0.caseInsensitiveCompare(name) != .orderedSame }
+            if !details.isEmpty {
+                Text(details.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary)
+                    .textSelection(.enabled).privacySensitive()
+            }
             AdaptiveRow {
                 Tool(account["provider"].text)
                 if !plan.isEmpty { Text(plan) }

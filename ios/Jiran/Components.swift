@@ -83,7 +83,7 @@ struct Surface<Content: View>: View {
                 .padding()
                 .frame(maxWidth: .infinity)
         }
-        .background(.background)
+        .background(Color(uiColor: .systemGroupedBackground))
         .scrollDismissesKeyboard(.interactively)
         .refreshable { app.retry += 1; await app.refresh() }
     }
@@ -97,7 +97,7 @@ struct MetricHeadline: View {
     var body: some View {
         if !type.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 4) {
-                Text(value).font(.title.bold().monospacedDigit())
+                Text(value).font(.title.bold().monospacedDigit()).fontDesign(.rounded)
                 Label(tr(cost ? "Highest cost" : "Highest usage") + " · " + label, systemImage: "chart.bar.xaxis")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
@@ -118,23 +118,41 @@ struct ReadingGrid<Content: View>: View {
     }
 }
 
+struct SectionTitle: View {
+    let title: String
+    let symbol: String?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let symbol {
+                Image(systemName: symbol).foregroundStyle(.tint).accessibilityHidden(true)
+            }
+            Text(title)
+        }
+        .font(.title3.bold()).accessibilityAddTraits(.isHeader)
+    }
+}
+
 struct Card<Content: View>: View {
     let title: String
+    let symbol: String?
     let content: () -> Content
-    init(_ title: String = "", @ViewBuilder content: @escaping () -> Content) {
+    init(_ title: String = "", symbol: String? = nil, @ViewBuilder content: @escaping () -> Content) {
         self.title = title
+        self.symbol = symbol
         self.content = content
     }
 
     var body: some View {
         GroupBox {
-            VStack(alignment: .leading, spacing: 14, content: content)
+            VStack(alignment: .leading, spacing: 16, content: content)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } label: {
             if !title.isEmpty {
-                Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                SectionTitle(title: title, symbol: symbol)
             }
         }
+        .backgroundStyle(Color(uiColor: .secondarySystemGroupedBackground))
     }
 }
 

@@ -2,7 +2,8 @@ import SwiftUI
 
 struct Tool: View {
     let id: String
-    init(_ id: String) { self.id = id }
+    let size: CGFloat
+    init(_ id: String, size: CGFloat = 22) { self.id = id; self.size = size }
     static let branding: [String:[String:String]] = {
         guard let url = Bundle.main.url(forResource:"Branding",withExtension:"json"),
               let data = try? Data(contentsOf:url) else { return [:] }
@@ -12,7 +13,7 @@ struct Tool: View {
     var body: some View {
         HStack {
             if Self.branding[id] != nil {
-                Image("client-"+id).resizable().scaledToFit().frame(width:22,height:22).accessibilityHidden(true)
+                Image("client-"+id).resizable().scaledToFit().frame(width: size, height: size).accessibilityHidden(true)
             }
             Text(Self.name(id))
         }

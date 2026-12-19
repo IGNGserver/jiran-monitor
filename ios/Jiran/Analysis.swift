@@ -70,7 +70,7 @@ struct History: View {
             if saved == .null || !error.isEmpty { LoadError(message:error) { app.retry += 1 } }
             if saved != .null {
                 ReadingPair {
-                    Card(tr("Archived totals")) {
+                    Card(tr("Archived totals"), symbol: "archivebox") {
                         Text(summary["totalTokens"].formatted + " " + tr("Tokens"))
                             .font(.title2.bold().monospacedDigit())
                         LabeledContent(tr("Cost"),value:money(summary["totalCost"]))
@@ -81,18 +81,18 @@ struct History: View {
                         Text(tr("History cadence")).font(.footnote).foregroundStyle(.secondary)
                     }
                     if !days.isEmpty {
-                        Card(tr("Trend")) {
+                        Card(tr("Trend"), symbol: "chart.xyaxis.line") {
                             TrendPlot(days: days, compact: false, showCost: showCost)
                         }
                     }
                 }
                 if !days.isEmpty {
-                    Card(tr("Activity")) {
+                    Card(tr("Activity"), symbol: "calendar") {
                         ActivityChart(days: days, clock: app.clock, now: app.now).id(filter)
                     }
                 }
                 if !saved["monthly"].rows.isEmpty {
-                    Card(tr("Archived months")) {
+                    Card(tr("Archived months"), symbol: "calendar.badge.clock") {
                         ForEach(saved["monthly"].rows.reversed(),id:\.monthKey) { d in
                             LabeledContent(d.monthKey,value:d["tokens"].formatted+" · "+money(d["cost"]))
                         }
@@ -217,7 +217,7 @@ struct Ranking: View {
         }
         if p != .null {
             if let limit {
-                Card(tr(models ? "Models" : "Tools")) {
+                Card(tr(models ? "Models" : "Tools"), symbol: models ? "cube" : "wrench.and.screwdriver") {
                     if ranking.rows.isEmpty { Text(tr("No data")).foregroundStyle(.secondary) }
                     rows(Array(ranking.rows.prefix(limit)), metric: "Tokens")
                 }
@@ -229,7 +229,7 @@ struct Ranking: View {
                     } else {
                         ReadingPair {
                             let bars = ranking.rows.compactMap { $0.bar(metric: ranking.metric, money: money) }
-                            Card(ranking.metric == "Cost" ? tr("Cost") + " · " + money.displayCode : tr(ranking.metric)) {
+                            Card(ranking.metric == "Cost" ? tr("Cost") + " · " + money.displayCode : tr(ranking.metric), symbol: "chart.bar.xaxis") {
                                 if bars.isEmpty {
                                     ContentUnavailableView(tr("Metric unavailable"), systemImage: "chart.bar",
                                         description: Text(tr("Choose another metric")))
@@ -247,7 +247,7 @@ struct Ranking: View {
                                     }
                                 }
                             }
-                            Card(tr(models ? "Models" : "Tools")) {
+                            Card(tr(models ? "Models" : "Tools"), symbol: models ? "cube" : "wrench.and.screwdriver") {
                                 rows(ranking.rows, metric: ranking.metric)
                             }
                         }

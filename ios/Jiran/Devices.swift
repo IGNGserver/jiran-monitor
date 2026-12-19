@@ -124,7 +124,7 @@ struct Devices: View {
                     EmptyState(symbol: "magnifyingglass", message: "No matches")
                 } else {
                     ReadingPair {
-                        Card(tr("Device usage")) {
+                        Card(tr("Device usage"), symbol: "chart.bar.xaxis") {
                             if let first = comparison.bars.first, comparison.bars.count > 1 {
                                 MetricHeadline(label: first.name, value: first.reading)
                             }
@@ -133,7 +133,7 @@ struct Devices: View {
                                 Text(tr("First eight")).font(.caption).foregroundStyle(.secondary)
                             }
                         }
-                        Card(tr("Device list")) {
+                        Card(tr("Device list"), symbol: "desktopcomputer") {
                             LazyVStack(spacing: 0) {
                                 ForEach(comparison.devices, id: \.deviceID) { d in
                                     if d.deviceID != comparison.devices.first?.deviceID { Divider() }
@@ -224,7 +224,7 @@ struct DeviceDetail: View {
             if detail != .null {
                 ReadingPair {
                     VStack(spacing: 16) {
-                        Card(tr("Device information")) {
+                        Card(tr("Device information"), symbol: "info.circle") {
                             DeviceStatus(device: summary)
                             if !detail.systemDescription.isEmpty {
                                 LabeledContent(tr("Operating system"), value: detail.systemDescription)
@@ -238,7 +238,7 @@ struct DeviceDetail: View {
                                 LabeledContent(tr("Last report"), value: DisplayTime.local(updated))
                             }
                         }
-                        Card(tr("Usage details")) {
+                        Card(tr("Usage details"), symbol: "chart.pie") {
                             ForEach(Scope.fixed, id: \.self) { s in
                                 let p = detail["periods"][s.rawValue]
                                 DisclosureGroup(isExpanded: Binding(
@@ -264,7 +264,7 @@ struct DeviceDetail: View {
                     }
                     VStack(spacing: 16) {
                         if !detail["clientStatus"].dict.isEmpty || detail["wslStatus"] != .null {
-                            Card(tr("Tool status")) {
+                            Card(tr("Tool status"), symbol: "wrench.and.screwdriver") {
                                 let tools = detail["clientStatus"]
                                 let other = ["missing", "not-installed", "disabled", "not-running"]
                                 let absent = tools.ranked.filter { other.contains(tools[$0].text) }
@@ -287,7 +287,7 @@ struct DeviceDetail: View {
                                 }
                             }
                         }
-                        Card(tr("Device ID")) {
+                        Card(tr("Device ID"), symbol: "tag") {
                             TextField(tr("Device ID"), text: $name)
                                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                                 .deviceFieldStyle()
@@ -349,128 +349,5 @@ struct DeviceDetail: View {
                 dismiss()
             } catch { actionError = error.localizedDescription }
         }
-    }
-}
-
-struct Limits: View {
-    @Environment(Workspace.self) var app
-    var body: some View {
-        let groups = Dictionary(grouping:app.stats.quotas) { $0["provider"].text }
-        Surface(wide: true) {
-            NavigationLink(value: Route.accounts) {
-                Label(tr("accounts"), systemImage: "person.2")
-            }.buttonStyle(.bordered).controlSize(.large)
-            if !app.stats.validStats {
-                if app.banner.isEmpty { ProgressView(tr("Loading")).frame(maxWidth: .infinity) }
-            } else if groups.isEmpty {
-                EmptyState(symbol: "gauge.with.dots.needle.67percent", message: "No quotas")
-            }
-            ReadingGrid {
-                ForEach(groups.keys.sorted(),id:\.self) { name in
-                    Card(Tool.name(name)) {
-                        ForEach(Array((groups[name] ?? []).enumerated()),id:\.offset) { index,p in
-                            if index > 0 { Divider() }
-                            QuotaRow(provider:p)
-                        }
-                    }
-                }
-            }
-            if !app.stats.devices.isEmpty {
-                Card(tr("devices")) {
-                    ForEach(app.stats.devices,id:\.deviceID) { d in
-                        NavigationLink(value: Route.device(d.deviceID)) {
-                            Label(d.name, systemImage: d.deviceSymbol).frame(minHeight: 44)
-                        }
-                    }
-                }
-            }
-        }.navigationTitle(tr("Quota"))
-    }
-}
-struct QuotaRow: View {
-    var provider: Value
-    var compact = false
-    var showIdentity = true
-    @Environment(\.money) var money
-    var body: some View {
-        let windows = provider["windows"].rows.sorted { ($0.percent ?? -1) > ($1.percent ?? -1) }
-        let plan = provider.first("planLabel", "plan", "planType")
-        let status = provider.quotaStatus
-        let account = [provider.account, plan == provider.account ? "" : plan].filter { !$0.isEmpty }.joined(separator: " · ")
-        VStack(alignment: .leading, spacing: 8) {
-            if showIdentity {
-                AdaptiveRow {
-                    if compact { Tool(provider["provider"].text).font(.headline) }
-                    if !account.isEmpty {
-                        Text(account).font(compact ? .subheadline : .body)
-                            .foregroundStyle(compact ? .secondary : .primary)
-                    }
-                    if !status.isEmpty {
-                        Text(status)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(provider["stale"].yes || status != tr("Quota healthy") ? Color.orange : .secondary)
-                    }
-                }
-            }
-            ForEach(Array(windows.prefix(compact ? 1 : windows.count).enumerated()),id:\.offset) { _,w in
-                LabeledContent(w.quotaWindowName) {
-                    if let percent = w.percent {
-                        Text(quotaReading(percent))
-                            .monospacedDigit()
-                            .fontWeight(percent >= 90 ? .semibold : .regular)
-                            .foregroundStyle(.primary)
-                    } else {
-                        Text(tr("Not reported"))
-                    }
-                }
-                .font(compact ? .subheadline : .body)
-                if let p = w.percent,w["showMeter"] != .flag(false) {
-                    ProgressView(value:min(100,max(0,p)),total:100).tint(p >= 90 ? Color.orange : .accentColor).accessibilityHidden(true)
-                }
-                if !compact {
-                    if w["limit"] != .null { Text((w["used"].decimal?.formatted() ?? "—")+" / "+(w["limit"].decimal?.formatted() ?? "—")) }
-                    let note = w.quotaNote
-                    if !note.isEmpty {
-                        Text(note).font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
-            }
-            let balance = provider["balance"]
-            if let amount = balance["amount"].decimal { LabeledContent(tr("Balance"),value:amount.formatted()+" "+balance["currency"].text) }
-            else if provider["balanceUsd"] != .null { LabeledContent(tr("Balance"),value:money(provider["balanceUsd"])) }
-            if !compact {
-                let credits = provider["resetCredits"]
-                if credits != .null {
-                    Text(["availableCount","totalCount","available","total","remaining","limit"].compactMap { credits[$0].decimal?.formatted() }.joined(separator:" / ")+" "+tr("Credits"))
-                }
-                if !provider["updatedAt"].text.isEmpty {
-                    LabeledContent(tr("Updated"), value: DisplayTime.local(provider["updatedAt"].text))
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                if !provider["nextRefreshAt"].text.isEmpty,
-                   provider["stale"].yes || !["ok","disabled"].contains(provider["status"].text.lowercased()) {
-                    LabeledContent(tr("Next retry"),value:DisplayTime.local(provider["nextRefreshAt"].text)).font(.caption)
-                }
-            }
-        }.padding(.vertical,4)
-    }
-}
-
-extension Value {
-    var quotaStatus: String {
-        let status = self["status"].text
-        let label = switch status.lowercased() {
-        case "ok", "active", "success", "healthy": self["stale"].yes ? "" : tr("Quota healthy")
-        case "unauthorized": tr("Quota unauthorized")
-        case "unavailable": tr("Quota unavailable")
-        case "disabled": tr("Quota disabled")
-        case "error": tr("Quota error")
-        case "pending": tr("Quota pending")
-        case "notconfigured": tr("Quota not configured")
-        case "refreshing": tr("Quota refreshing")
-        default: status
-        }
-        guard self["stale"].yes else { return label }
-        return [label, tr("Quota stale")].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }

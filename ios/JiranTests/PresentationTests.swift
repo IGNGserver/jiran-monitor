@@ -91,3 +91,68 @@ final class PresentationTests: XCTestCase {
         }
     }
 }
+
+extension PresentationTests {
+    @MainActor
+    func testQuotaIdentityKeepsWorkspacePlanAndEmailSeparate() {
+        var account = Value.map(["provider": .string("codex"), "accountLabel": .string("Team"),
+                                 "accountName": .string("  Design  "), "accountEmail": .string("demo@example.org"),
+                                 "planLabel": .string("Team"), "accountKey": .string("internal-only")])
+        let identity = account.quotaIdentity
+        XCTAssertEqual(identity.name, "Design")
+        XCTAssertEqual(identity.email, "demo@example.org")
+        XCTAssertEqual(identity.plan, "Team")
+        for query in ["Design", " EXAMPLE.ORG ", "codex", "team"] {
+            XCTAssertTrue(account.matchesQuota(query))
+        }
+        XCTAssertFalse(account.matchesQuota("internal-only"))
+        account["accountName"] = .null
+        account["workspaceKind"] = .string("personal")
+        XCTAssertEqual(account.quotaIdentity.name, tr("Personal workspace"))
+        XCTAssertEqual(account.quotaIdentity.email, identity.email)
+    }
+
+    @MainActor
+    func testQuotaLegacyLabelAndMissingAccount() {
+        var account = Value.map(["provider": .string("antigravity"), "accountLabel": .string("Pro"),
+                                 "accountEmail": .string("a@example.org"), "accountKey": .string("private")])
+        XCTAssertEqual(account.quotaIdentity.name, "a@example.org")
+        XCTAssertEqual(account.quotaIdentity.email, "")
+        XCTAssertEqual(account.quotaIdentity.plan, "Pro")
+        account["accountEmail"] = .null
+        account["accountLabel"] = .string("Antigravity Remote")
+        XCTAssertEqual(account.quotaIdentity.name, "")
+        XCTAssertEqual(account.quotaIdentity.plan, "")
+        account["accountLabel"] = .string("private")
+        XCTAssertEqual(account.quotaIdentity.name, "")
+        account["accountLabel"] = .string("Studio")
+        XCTAssertEqual(account.quotaIdentity.name, "Studio")
+    }
+
+    func testQuotaFiltersSeparateUsageFromSyncStatus() {
+        var account = Value.map(["windows": .list([.map(["remainingPercent": .number(10)])]), "status": .string("ok")])
+        XCTAssertTrue(QuotaScope.low.includes(account))
+        XCTAssertFalse(QuotaScope.attention.includes(account))
+        account["stale"] = .flag(true)
+        XCTAssertTrue(QuotaScope.attention.includes(account))
+        account["stale"] = .flag(false)
+        account["status"] = .string("unauthorized")
+        account["windows"] = .list([.map(["remaining": .number(225)])])
+        XCTAssertFalse(QuotaScope.low.includes(account))
+        XCTAssertTrue(QuotaScope.attention.includes(account))
+        XCTAssertTrue(QuotaScope.all.includes(account))
+        XCTAssertTrue(remainingReading(99.99).contains("<"))
+        XCTAssertTrue(remainingReading(0).contains("100"))
+    }
+
+    func testQuotaBalanceDeduplicationKeepsOtherWindows() {
+        let balance = Value.map(["amount": .number(42), "currency": .string("USD")])
+        let credits = Value.map(["metric": .string("credits"), "remaining": .number(42), "currency": .string("USD")])
+        let other = Value.map(["metric": .string("credits"), "remaining": .number(17)])
+        let metered = Value.map(["usedPercent": .number(52)])
+        var provider = Value.map(["balance": balance, "windows": .list([credits, other, metered])])
+        XCTAssertEqual(provider.quotaWindows, [metered, other])
+        provider["balance"] = .null
+        XCTAssertEqual(provider.quotaWindows, [metered, credits, other])
+    }
+}

@@ -253,3 +253,16 @@
 "Highest usage" = "Highest usage";
 "History cadence" = "Totals update periodically. Today’s chart uses live data when available.";
 "Highest cost" = "Highest cost";
+"Personal workspace" = "Personal";
+"All quotas" = "All";
+"Low quota" = "Low";
+"Needs attention" = "Review";
+"Search quota" = "Accounts or tools";
+"Manage accounts" = "Manage accounts";
+"Account" = "Account";
+"Account not reported" = "Account not reported";
+"Reset credits" = "Resets available";
+"Credit expiry" = "Next expiry";
+"Remaining" = "Remaining";
+"Reset at" = "Resets";
+"Quota rate limited" = "Rate limited";

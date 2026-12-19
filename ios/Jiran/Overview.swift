@@ -88,15 +88,18 @@ struct Overview: View {
                 if !quotas.isEmpty {
                     Card {
                         HStack {
-                            Text(tr("Quota")).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                            SectionTitle(title: tr("Quota"), symbol: "gauge.with.dots.needle.67percent")
                             Spacer()
                             NavigationLink(value: Route.limits) {
                                 HStack(spacing: 4) {
                                     Text(tr("View all"))
                                     Image(systemName: "chevron.forward").font(.caption.bold())
                                 }
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                             }
-                            .font(.subheadline)
+                            .font(.subheadline.weight(.medium))
+                            .accessibilityIdentifier("overview.quota")
                         }
                         LazyVGrid(columns: [GridItem(type >= .xxLarge ? .flexible() : .adaptive(minimum: min(276, quotaWidth)), spacing: 20, alignment: .top)],
                                   alignment: .leading, spacing: 20) {
@@ -154,7 +157,7 @@ struct Overview: View {
                     }
                 }
                 Text(app.period["totalTokens"].formatted)
-                    .font(.largeTitle.bold().monospacedDigit())
+                    .font(.largeTitle.bold().monospacedDigit()).fontDesign(.rounded)
                     .minimumScaleFactor(0.65).lineLimit(1)
                     .accessibilityLabel(tr("Tokens") + " " + app.period["totalTokens"].formatted)
                     .accessibilityIdentifier("overview.tokens")

@@ -54,11 +54,13 @@ indirect enum Value: Codable, Sendable, Equatable {
         guard let limit = self["limit"].double, limit > 0 else { return nil }
         return (self["used"].double ?? self["remaining"].double.map { limit-$0 }).map { 100*$0/limit }
     }
-    var account: String { first("accountLabel","accountName","accountEmail","accountKey","label","name","id") }
     var id: String { first("id","key","sessionId","model") }
+    var quotaNeedsAttention: Bool {
+        self["stale"].yes || !["", "ok", "healthy", "success", "active", "refreshing", "pending", "disabled"]
+            .contains(self["status"].text.lowercased())
+    }
     var severity: Double {
-        let health = self["status"].text
-        if !["","ok","healthy","success","active"].contains(health) { return 1000 }
+        if quotaNeedsAttention { return 1000 }
         return self["windows"].rows.compactMap(\.percent).max() ?? -1
     }
     var quotas: [Value] {
@@ -160,6 +162,14 @@ struct RangeResult {
     }
 }
 
+func remainingReading(_ used: Double) -> String {
+    let fraction = max(0, min(1, (100 - used) / 100))
+    let formatted = fraction < 0.001 && fraction > 0
+        ? "<" + 0.001.formatted(.percent.precision(.fractionLength(1)))
+        : fraction.formatted(.percent.precision(.fractionLength(0...1)))
+    return tr("Remaining") + " " + formatted
+}
+
 func quotaReading(_ percent: Double) -> String {
     let exhausted = percent >= 100
     let fraction = (percent / 100).formatted(.percent.precision(.fractionLength(0...1)).rounded(rule: .down))
@@ -201,6 +211,8 @@ extension Value {
 
     var quotaWindowName: String {
         let label = first("label", "kind").trimmingCharacters(in: .whitespacesAndNewlines)
+        if label.lowercased() == "balance" { return tr("Balance") }
+        if label.lowercased() == "credits" { return tr("Credits") }
         for suffix in ["weekly", "monthly", "daily", "session", "5-hour", "5h", "named"] {
             if label.lowercased() == suffix || label.lowercased().hasSuffix(" " + suffix) {
                 let prefix = String(label.dropLast(suffix.count))
