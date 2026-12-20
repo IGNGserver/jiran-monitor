@@ -75,6 +75,14 @@ jobs:
         run: npm ci --cpu="${{ matrix.arch }}"
       - run: npm ci
         if: matrix.os != 'windows-latest' && matrix.os != 'windows-11-arm'
+      # The windows-11-arm image defaults to Pacific time while the other
+      # runners use UTC; the date-window tests compare local calendar days.
+      - name: Normalize the Windows ARM64 clock to UTC
+        if: matrix.os == 'windows-11-arm'
+        shell: pwsh
+        run: |
+          tzutil /s "UTC"
+          (Get-TimeZone).Id
       - name: Exercise AppKit and the Liquid Glass fallback in Electron
         if: matrix.os == 'macos-26'
         run: |

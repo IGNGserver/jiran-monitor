@@ -135,6 +135,7 @@ test('Windows x64 and ARM64 build and sign natively in release and CI', () => {
 
   const ci = read(path.join('.github', 'workflows', 'ci.yml'));
   assert.match(ci, /- os: windows-11-arm\s+node-version: '24'\s+arch: arm64/);
+  assert.match(ci, /name: Normalize the Windows ARM64 clock to UTC\s+if: matrix\.os == 'windows-11-arm'\s+shell: pwsh\s+run: \|\s+tzutil \/s "UTC"/);
   assert.match(ci, /node scripts\/build-winui\.js --arch \$\{\{ matrix\.arch \}\}/);
   assert.match(ci, /node scripts\/verify-windows-arch\.js --winui build\/native\/winui\/Jiran\.Mica\.exe --arch \$\{\{ matrix\.arch \}\}/);
 });
