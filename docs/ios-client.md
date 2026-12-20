@@ -76,8 +76,9 @@ bar to expand a search field. On iPad, search uses the standard toolbar
 placement and adapts as the window changes size.
 
 In Quota, search by account or tool and choose All, Low or Review. When
-multiple tools report quotas, the tool menu filters the accounts and the
-counts together. Each tool occupies the full reading width. Wide windows
+multiple tools report quotas, the toolbar filter stays available as you
+scroll. Selecting a tool updates the accounts and counts together and
+returns to the first match. Each tool occupies the full reading width. Wide windows
 show each account with session and weekly meters side by side, followed
 by refresh details. Multiple model pools keep separate pairs. The periods
 keep their positions when percentages change. The overview still shows the
@@ -89,7 +90,11 @@ the comparison chart beside the list when the available width allows.
 Search preserves the original usage percentages. Model rankings can be
 filtered by tool. Trend has a separate device selector and uses the Hub's
 reporting dates. In Devices, filter by status or search by name, ID or
-operating system. Tap a device to inspect tool status and usage by period.
+operating system. When the selected period includes prices, choose Tokens
+or Cost to rank the chart and the list together. Device costs use the
+display currency. Devices without a reported price stay at the end of
+the cost list with a dash and have no bar. A reported zero remains a
+reading. Tap a device to inspect tool status and usage by period.
 
 The app and widgets use [Swift Charts](https://developer.apple.com/documentation/charts)
 for bars. Tap a bar in a ranked comparison to inspect its value above
@@ -136,6 +141,8 @@ The Hub still receives integer hundredths.
 On a wide iPad, Pricing uses a SwiftUI table. Tap a column heading to sort
 by model or numeric price. Open the row menu to edit or refresh a model.
 Narrow windows and accessibility sizes show cards with the same actions.
+The Sort menu shares the table order and can restore the original order
+from the Hub. Search and sorting persist when the layout changes.
 Exceptionally long prices can use an approximation marked with ≈ in the
 summary. The editor retains the full decimal value.
 

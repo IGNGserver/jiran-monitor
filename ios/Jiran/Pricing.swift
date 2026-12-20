@@ -42,6 +42,35 @@ struct PriceRow: Identifiable {
     var cacheWrite: Decimal? { source[PriceDraft.fields[3]].decimal }
 }
 
+// Both layouts read the table's sort order. An empty order preserves the
+// sequence sent by the Hub, including after clearing a search.
+enum PriceSort: String, CaseIterable {
+    case original = "Original order", model = "Model"
+    case input = "Input", output = "Output", read = "Cache read", write = "Cache write"
+
+    var comparator: KeyPathComparator<PriceRow>? {
+        switch self {
+        case .original: nil
+        case .model: KeyPathComparator(\PriceRow.model)
+        case .input: KeyPathComparator(\PriceRow.input)
+        case .output: KeyPathComparator(\PriceRow.output)
+        case .read: KeyPathComparator(\PriceRow.cacheRead)
+        case .write: KeyPathComparator(\PriceRow.cacheWrite)
+        }
+    }
+
+    static func selected(in order: [KeyPathComparator<PriceRow>]) -> Self {
+        guard let first = order.first else { return .original }
+        return allCases.first { $0.comparator?.keyPath == first.keyPath } ?? .original
+    }
+
+    func order(_ direction: SortOrder) -> [KeyPathComparator<PriceRow>] {
+        guard var sort = comparator else { return [] }
+        sort.order = direction
+        return [sort]
+    }
+}
+
 struct Pricing: View {
     @Environment(Workspace.self) var app
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -78,6 +107,9 @@ struct Pricing: View {
         .navigationTitle(tr("pricing"))
         .readingSearch(text: $search, prompt: tr("Search models"))
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                priceSortMenu.disabled(busy || doc["pricing"].rows.count < 2)
+            }
             ToolbarItemGroup(placement: .primaryAction) {
                 Button { Task { await refresh(nil) } } label: {
                     Label(tr("Refresh all"), systemImage: "arrow.clockwise")
@@ -89,6 +121,40 @@ struct Pricing: View {
         }
         .sheet(item:$editing) { draft in PriceEditor(draft:draft) { await load() } }
         .task(id:app.retry) { await load() }
+    }
+
+    private var priceSortMenu: some View {
+        let current = PriceSort.selected(in: order)
+        let direction = order.first?.order ?? .forward
+        let field = Binding(
+            get: { PriceSort.selected(in: order) },
+            set: { order = $0.order(order.first?.order ?? .forward) }
+        )
+        let sorting = Binding(
+            get: { order.first?.order ?? .forward },
+            set: { if !order.isEmpty { order[0].order = $0 } }
+        )
+        let value = current == .original ? tr(current.rawValue)
+            : tr(current.rawValue) + " · " + tr(direction == .forward ? "Ascending" : "Descending")
+        return Menu {
+            Picker(tr("Sort by"), selection: field) {
+                ForEach(PriceSort.allCases, id: \.self) { choice in
+                    Text(tr(choice.rawValue)).tag(choice)
+                }
+            }
+            .pickerStyle(.inline)
+            if current != .original {
+                Picker(tr("Sort direction"), selection: sorting) {
+                    Label(tr("Ascending"), systemImage: "arrow.up").tag(SortOrder.forward)
+                    Label(tr("Descending"), systemImage: "arrow.down").tag(SortOrder.reverse)
+                }
+                .pickerStyle(.inline)
+            }
+        } label: {
+            Label(tr("Sort"), systemImage: "arrow.up.arrow.down")
+        }
+        .accessibilityValue(value)
+        .accessibilityIdentifier("pricing.sort")
     }
 
     @ViewBuilder private func priceTable(_ rows: [PriceRow]) -> some View {

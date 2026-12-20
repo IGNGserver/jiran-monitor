@@ -40,6 +40,10 @@
 "Clear" = "Clear";
 "All" = "All";
 "Sort" = "Sort";
+"Original order" = "Original order";
+"Sort direction" = "Sort direction";
+"Ascending" = "Ascending";
+"Descending" = "Descending";
 "Input" = "Input";
 "Output" = "Output";
 "Cache read" = "Cache read";
@@ -200,7 +204,7 @@
 "Monthly usage" = "Monthly usage";
 "First eight" = "First 8 results";
 "Device list" = "Device list";
-"Device usage" = "Token usage";
+"Device usage" = "Device usage";
 "Period" = "Period";
 "Search devices" = "Search devices";
 "Device information" = "Device information";
@@ -286,5 +290,5 @@
 "Selected reading" = "Selected";
 "Subscription end" = "Ends";
 "Latest top-up" = "Last top-up";
-"Search subscriptions" = "Search plans, accounts or tools";
+"Search subscriptions" = "Plans or accounts";
 "Actions" = "Actions";

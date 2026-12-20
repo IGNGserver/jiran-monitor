@@ -3,6 +3,8 @@ import SwiftUI
 // Only controls opt into glass. Leave bars, sheets, scroll edges and their
 // accessibility adaptations to SwiftUI.
 extension View {
+    func readingScope() -> some View { modifier(ReadingScope()) }
+
     @ViewBuilder func primaryAction() -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26, *) {
@@ -68,6 +70,16 @@ extension View {
         #else
         pickerStyle(.segmented)
         #endif
+    }
+}
+
+// Standalone period and quota filters share one readable width on iPad.
+private struct ReadingScope: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @ScaledMetric(relativeTo: .body) private var width: CGFloat = 440
+
+    func body(content: Content) -> some View {
+        content.frame(maxWidth: sizeClass == .regular ? width : .infinity, alignment: .leading)
     }
 }
 

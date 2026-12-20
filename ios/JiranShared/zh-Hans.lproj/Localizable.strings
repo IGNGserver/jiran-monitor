@@ -40,6 +40,10 @@
 "Clear" = "清除";
 "All" = "全部";
 "Sort" = "排序";
+"Original order" = "默认顺序";
+"Sort direction" = "排序方向";
+"Ascending" = "升序";
+"Descending" = "降序";
 "Input" = "输入";
 "Output" = "输出";
 "Cache read" = "缓存读取";
@@ -200,7 +204,7 @@
 "Monthly usage" = "每月用量";
 "First eight" = "显示前 8 项";
 "Device list" = "设备列表";
-"Device usage" = "Token 用量";
+"Device usage" = "设备用量";
 "Period" = "统计周期";
 "Search devices" = "搜索设备或系统";
 "Device information" = "设备信息";
@@ -286,5 +290,5 @@
 "Selected reading" = "已选";
 "Subscription end" = "结束日期";
 "Latest top-up" = "最近充值";
-"Search subscriptions" = "搜索套餐、账号或工具";
+"Search subscriptions" = "搜索套餐或账号";
 "Actions" = "操作";

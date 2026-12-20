@@ -100,6 +100,33 @@ final class ManagementPresentationTests: XCTestCase {
         XCTAssertEqual(try PriceDraft(XCTUnwrap(sorted.first).source).payload()["inputPricePerMillion"], .number(0.125))
     }
 
+    func testPriceTableAndCardsShareAReversibleOrder() {
+        let columns: [(PriceSort, KeyPathComparator<PriceRow>)] = [
+            (.model, KeyPathComparator(\PriceRow.model)),
+            (.input, KeyPathComparator(\PriceRow.input)),
+            (.output, KeyPathComparator(\PriceRow.output)),
+            (.read, KeyPathComparator(\PriceRow.cacheRead)),
+            (.write, KeyPathComparator(\PriceRow.cacheWrite))
+        ]
+        for (field, table) in columns {
+            XCTAssertEqual(PriceSort.selected(in: [table]), field)
+            for direction in [SortOrder.forward, .reverse] {
+                let order = field.order(direction)
+                XCTAssertEqual(order.first?.keyPath, table.keyPath)
+                XCTAssertEqual(order.first?.order, direction)
+                XCTAssertEqual(PriceSort.selected(in: order), field)
+            }
+        }
+        XCTAssertEqual(PriceSort.selected(in: []), .original)
+        XCTAssertTrue(PriceSort.original.order(.reverse).isEmpty)
+        let models = [("Beta", 2), ("Alpha", 12), ("Gamma", 4)].map { name, cost in
+            PriceRow(source: .map(["model": .string(name), "outputPricePerMillion": .number(Decimal(cost))]))
+        }
+        let descending = PriceSort.output.order(.reverse)
+        XCTAssertEqual(models.sorted(using: descending).map(\.model), ["Alpha", "Gamma", "Beta"])
+        XCTAssertEqual(models.sorted(using: PriceSort.model.order(.forward)).map(\.model), ["Alpha", "Beta", "Gamma"])
+    }
+
     func testAmountEditsRoundTripWithoutCurrencyRounding() throws {
         for id in ["zh_CN", "en_US", "de_DE", "ar_EG"] {
             let locale = Locale(identifier: id)

@@ -26,8 +26,18 @@ final class ConnectedTests: XCTestCase {
         // Toggle before the keyboard can cover the switch on compact screens.
         let row = app.switches["hub.http"]
         let control = row.descendants(matching: .switch).firstMatch
-        (control.exists ? control : row).tap()
-        XCTAssertEqual(row.value as? String, "1")
+        let httpSwitch = control.exists ? control : row
+        guard httpSwitch.wait(for: \.isHittable, toEqual: true, timeout: 6) else {
+            XCTFail("Local HTTP switch never became hittable")
+            return
+        }
+        httpSwitch.tap()
+        // SwiftUI may update the switch's accessibility value after the tap returns.
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: row)
+        guard XCTWaiter.wait(for: [enabled], timeout: 5) == .completed else {
+            XCTFail("Local HTTP switch did not turn on")
+            return
+        }
         address.tap()
         address.typeText("http://127.0.0.1:\(fixture.port)")
         let secret = app.secureTextFields["hub.secret"]
@@ -56,7 +66,10 @@ final class ConnectedTests: XCTestCase {
         }
 
         let total = elements["overview.tokens"].firstMatch
-        XCTAssertTrue(total.waitForExistence(timeout: 15))
+        guard total.waitForExistence(timeout: 15) else {
+            XCTFail("The usage summary did not load after connecting to the test Hub")
+            return
+        }
         XCTAssertTrue(total.label.contains("321"))
         // Never save the disposable Hub secret in the simulator.
         let later = app.buttons.matching(NSPredicate(

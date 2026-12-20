@@ -91,30 +91,55 @@ struct Limits: View {
     @State private var search = ""
     @State private var scope = QuotaScope.all
     @State private var tool = ""
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    private enum Anchor { case filters }
 
     var body: some View {
         let providers = app.stats.quotas
         let tools = Set(providers.map { $0["provider"].text }.filter { !$0.isEmpty }).sorted()
+        ScrollViewReader { reader in
+            quotaContent(providers)
+                .onChange(of: tool) { previous, _ in
+                    // A deliberate filter change should reveal the first match.
+                    // A provider vanishing on refresh must not move the reader.
+                    if previous.isEmpty || tools.contains(previous) {
+                        reader.scrollTo(Anchor.filters, anchor: .top)
+                    }
+                }
+        }
+        .navigationTitle(tr("Quota"))
+        .readingSearch(text: $search, prompt: tr("Search quota"))
+        .onChange(of: tools) { _, choices in
+            if !tool.isEmpty && !choices.contains(tool) { tool = "" }
+        }
+        .toolbar {
+            if tools.count > 1 {
+                ToolbarItem(placement: .topBarTrailing) { toolMenu(tools) }
+            }
+            ToolbarItem(placement: .primaryAction) {
+                PageShortcut(page: .accounts) {
+                    Label(tr("Manage accounts"), systemImage: "person.2")
+                }.accessibilityIdentifier("quota.accounts")
+            }
+        }
+    }
+
+    private func quotaContent(_ providers: [Value]) -> some View {
         let matches = providers.filter { (tool.isEmpty || $0["provider"].text == tool) && $0.matchesQuota(search) }
         let groups = Dictionary(grouping: matches.filter(scope.includes)) { $0["provider"].text }
-        Surface(wide: true) {
+        return Surface(wide: true) {
             if !app.stats.validStats {
                 if app.banner.isEmpty { ProgressView(tr("Loading")).frame(maxWidth: .infinity) }
             } else if providers.isEmpty {
                 EmptyState(symbol: "gauge.with.dots.needle.67percent", message: "No quotas")
             } else {
-                let picker = ChoicePicker(title: tr("Quota"), selection: $scope, showsMenuTitle: false) {
+                ChoicePicker(title: tr("Quota"), selection: $scope, showsMenuTitle: false) {
                     ForEach(QuotaScope.allCases, id: \.self) { filter in
                         Text(tr(filter.rawValue) + " " + matches.filter(filter.includes).count.formatted()).tag(filter)
                     }
                 }
                 .accessibilityIdentifier("quota.scope")
-                if sizeClass == .regular && tools.count > 1 {
-                    ScopeBar { picker } filters: {
-                        toolMenu(tools).controlSize(.large).filterActions()
-                    }
-                } else { picker }
+                .readingScope()
+                .id(Anchor.filters)
                 if groups.isEmpty {
                     EmptyState(symbol: "magnifyingglass", message: "No matches")
                 }
@@ -138,21 +163,6 @@ struct Limits: View {
                 }
             }
         }
-        .navigationTitle(tr("Quota"))
-        .readingSearch(text: $search, prompt: tr("Search quota"))
-        .onChange(of: tools) { _, choices in
-            if !tool.isEmpty && !choices.contains(tool) { tool = "" }
-        }
-        .toolbar {
-            if sizeClass != .regular && tools.count > 1 {
-                ToolbarItem(placement: .topBarTrailing) { toolMenu(tools) }
-            }
-            ToolbarItem(placement: .primaryAction) {
-                PageShortcut(page: .accounts) {
-                    Label(tr("Manage accounts"), systemImage: "person.2")
-                }.accessibilityIdentifier("quota.accounts")
-            }
-        }
     }
 
     private func toolMenu(_ tools: [String]) -> some View {
@@ -163,7 +173,7 @@ struct Limits: View {
                 ForEach(tools, id: \.self) { name in Text(Tool.name(name)).tag(name) }
             }
         } label: {
-            FilterLabel(title, systemImage: tool.isEmpty ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+            Label(title, systemImage: tool.isEmpty ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
         }
         .accessibilityLabel(tr("Tools"))
         .accessibilityValue(title)

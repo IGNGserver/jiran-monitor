@@ -62,6 +62,35 @@ final class WorkspaceViewsTests: XCTestCase {
         XCTAssertFalse(devices[2].matchesDevice("Work", status: "Online"))
         XCTAssertTrue(DeviceComparison(devices: devices, scope: .month, search: "", status: "").bars.isEmpty)
     }
+
+    func testDeviceCostsFollowTheDisplayedCurrencyAndKeepUnpricedDevices() {
+        func device(_ id: String, tokens: Int, price: Value, offline: Bool = false) -> Value {
+            .map(["deviceId": .string(id), "hostname": .string(id), "stale": .flag(offline),
+                  "periods": .map([
+                    "today": .map(["totalTokens": .number(Decimal(tokens)), "costUsd": price]),
+                    "month": .map(["totalTokens": .number(Decimal(tokens))])
+                  ])])
+        }
+        let devices = [device("free", tokens: 100, price: .number(0)),
+                       device("missing", tokens: 200, price: .null, offline: true),
+                       device("paid", tokens: 1, price: .number(1.25))]
+        let currency = Money(code: "CNY", rate: 7)
+        let comparison = DeviceComparison(devices: devices, scope: .today, search: "", status: "",
+                                          cost: true, money: currency)
+        XCTAssertTrue(comparison.canCompareCost)
+        XCTAssertTrue(comparison.byCost)
+        XCTAssertEqual(comparison.devices.map(\.deviceID), ["paid", "free", "missing"])
+        XCTAssertEqual(comparison.bars.map(\.value), [8.75, 0])
+        XCTAssertEqual(comparison.bars.first?.reading, currency(.number(1.25)))
+        let filtered = DeviceComparison(devices: devices, scope: .today, search: "miss", status: "Offline", cost: true)
+        XCTAssertTrue(filtered.byCost)
+        XCTAssertEqual(filtered.devices.map(\.deviceID), ["missing"])
+        XCTAssertTrue(filtered.bars.isEmpty)
+        let month = DeviceComparison(devices: devices, scope: .month, search: "", status: "", cost: true)
+        XCTAssertFalse(month.canCompareCost)
+        XCTAssertFalse(month.byCost)
+        XCTAssertEqual(month.bars.map(\.value), [200, 100, 1])
+    }
 }
 
 extension WorkspaceViewsTests {

@@ -32,14 +32,22 @@ struct DeviceComparison {
     let devices: [Value]
     let bars: [UsageBar]
     let duplicateNames: Set<String>
+    let canCompareCost: Bool
+    let byCost: Bool
 
-    init(devices: [Value], scope: Scope, search: String, status: String) {
+    init(devices: [Value], scope: Scope, search: String, status: String, cost: Bool = false, money: Money = Money()) {
         let matches = devices.filter { $0.matchesDevice(search, status: status) }
         let duplicates = Set(Dictionary(grouping: devices, by: \.name).filter { $0.value.count > 1 }.keys)
         duplicateNames = duplicates
+        // Keep a selected cost metric when a filter matches only devices
+        // that didn't report a price. A missing report isn't a free device.
+        canCompareCost = devices.contains { $0["periods"][scope.rawValue]["costUsd"].decimal != nil }
+        let useCost = cost && canCompareCost
+        byCost = useCost
+        let field = useCost ? "costUsd" : "totalTokens"
         let sorted = matches.sorted { a, b in
-            let left = a["periods"][scope.rawValue]["totalTokens"].decimal
-            let right = b["periods"][scope.rawValue]["totalTokens"].decimal
+            let left = a["periods"][scope.rawValue][field].decimal
+            let right = b["periods"][scope.rawValue][field].decimal
             if left == right { return a.deviceID < b.deviceID }
             guard let left else { return false }
             guard let right else { return true }
@@ -47,88 +55,122 @@ struct DeviceComparison {
         }
         self.devices = sorted
         bars = sorted.compactMap { d in
-            let tokens = d["periods"][scope.rawValue]["totalTokens"]
-            guard let n = tokens.decimal else { return nil }
+            let raw = d["periods"][scope.rawValue][field]
+            guard let n = useCost ? money.convert(raw) : raw.decimal else { return nil }
             return UsageBar(id: d.deviceID, name: duplicates.contains(d.name) ? d.deviceID : d.name,
-                            value: n, reading: tokens.formatted)
+                            value: n, reading: useCost ? money(raw) : raw.formatted)
         }
     }
 }
 
 struct Devices: View {
     @Environment(Workspace.self) private var app
+    @Environment(\.money) private var money
     @State private var scope = Scope.today
     @State private var search = ""
     @State private var status = ""
-    @Environment(\.dynamicTypeSize) private var type
+    @State private var cost = false
 
     var body: some View {
         let devices = app.stats.devices
-        let comparison = DeviceComparison(devices: devices, scope: scope, search: search, status: status)
-        Surface(wide: true) {
-            ScopeBar {
-                ChoicePicker(title: tr("Period"), selection: $scope) {
-                    ForEach(Scope.fixed, id: \.self) { Text(tr($0.rawValue)).tag($0) }
-                }
-                .accessibilityIdentifier("devices.period")
-            } filters: {
-                if app.stats.validStats && !devices.isEmpty {
-                    let layout = type >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-                                                  : AnyLayout(HStackLayout())
-                    layout {
-                        Label("\(app.stats.onlineCount) / \(devices.count) " + tr("Online"), systemImage: "desktopcomputer")
-                            .font(.subheadline.weight(.medium))
-                        if type < .xxLarge { Spacer(minLength: 8) }
-                        Menu {
-                            Picker(tr("Status"), selection: $status) {
-                                Text(tr("All devices")).tag("")
-                                ForEach(["Online", "Offline", "Waiting for activity", "No clients found"], id: \.self) {
-                                    Text(tr($0)).tag($0)
-                                }
+        let online = "\(app.stats.onlineCount) / \(devices.count) " + tr("Online")
+        let subtitle = status.isEmpty ? online : online + " · " + tr(status)
+        let comparison = DeviceComparison(devices: devices, scope: scope, search: search, status: status,
+                                          cost: cost, money: money)
+        let hasDevices = app.stats.validStats && !devices.isEmpty
+        ScrollViewReader { reader in
+            readings(comparison, subtitle: hasDevices ? subtitle : "")
+                .onChange(of: status) { reader.scrollTo("devices.period", anchor: .top) }
+        }
+        .navigationTitle(tr("devices"))
+        .readingSearch(text: $search, prompt: tr("Search devices"))
+        .toolbar {
+            if hasDevices {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker(tr("Status"), selection: $status) {
+                            Text(tr("All devices")).tag("")
+                            ForEach(["Online", "Offline", "Waiting for activity", "No clients found"], id: \.self) {
+                                Text(tr($0)).tag($0)
                             }
-                        } label: {
-                            FilterLabel(tr(status.isEmpty ? "All devices" : status), systemImage: "line.3.horizontal.decrease")
                         }
-                        .accessibilityIdentifier("devices.status")
-                        .controlSize(.large)
-                        .filterActions()
+                    } label: {
+                        Label(tr("Status"), systemImage: status.isEmpty ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
                     }
+                    .accessibilityValue(tr(status.isEmpty ? "All devices" : status))
+                    .accessibilityIdentifier("devices.status")
                 }
             }
+        }
+    }
+
+    @ViewBuilder private func readings(_ comparison: DeviceComparison, subtitle: String) -> some View {
+        let surface = Surface(wide: true) {
+            if #unavailable(iOS 26), !subtitle.isEmpty {
+                Label(subtitle, systemImage: "desktopcomputer").font(.subheadline)
+            }
+            ChoicePicker(title: tr("Period"), selection: $scope) {
+                ForEach(Scope.fixed, id: \.self) { Text(tr($0.rawValue)).tag($0) }
+            }
+            .accessibilityIdentifier("devices.period")
+            .readingScope()
+            .id("devices.period")
             if !app.stats.validStats {
                 if app.banner.isEmpty { ProgressView(tr("Loading")).frame(maxWidth: .infinity) }
-            } else if devices.isEmpty {
+            } else if app.stats.devices.isEmpty {
                 EmptyState(symbol: "desktopcomputer", message: "No devices")
+            } else if comparison.devices.isEmpty {
+                EmptyState(symbol: "magnifyingglass", message: "No matches")
             } else {
-                if comparison.devices.isEmpty {
-                    EmptyState(symbol: "magnifyingglass", message: "No matches")
-                } else {
-                    ReadingPair {
-                        Card(tr("Device usage"), symbol: "chart.bar.xaxis") {
-                            UsageChart(bars: Array(comparison.bars.prefix(8)), metric: tr("Tokens"),
-                                       summary: comparison.bars.count > 1 ? .usage : nil)
-                            if comparison.bars.count > 8 {
-                                Text(tr("First eight")).font(.caption).foregroundStyle(.readingDetail)
-                            }
-                        }
-                        Card(tr("Device list"), symbol: "desktopcomputer") {
-                            LazyVStack(spacing: 0) {
-                                ForEach(comparison.devices, id: \.deviceID) { d in
-                                    if d.deviceID != comparison.devices.first?.deviceID { Divider() }
-                                    NavigationLink(value: Route.device(d.deviceID)) {
-                                        DeviceRow(device: d, scope: scope, showID: comparison.duplicateNames.contains(d.name))
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityIdentifier("device." + d.deviceID)
+                ReadingPair {
+                    chart(comparison)
+                    Card(tr("Device list"), symbol: "desktopcomputer") {
+                        LazyVStack(spacing: 0) {
+                            ForEach(comparison.devices, id: \.deviceID) { device in
+                                if device.deviceID != comparison.devices.first?.deviceID { Divider() }
+                                NavigationLink(value: Route.device(device.deviceID)) {
+                                    DeviceRow(device: device, scope: scope,
+                                              showID: comparison.duplicateNames.contains(device.name),
+                                              byCost: comparison.byCost)
                                 }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("device." + device.deviceID)
                             }
                         }
                     }
                 }
             }
         }
-        .navigationTitle(tr("devices"))
-        .readingSearch(text: $search, prompt: tr("Search devices"))
+        if #available(iOS 26, *) {
+            surface.navigationSubtitle(Text(subtitle))
+        } else {
+            surface
+        }
+    }
+
+    private func chart(_ comparison: DeviceComparison) -> some View {
+        Card(tr("Device usage"), symbol: "chart.bar.xaxis") {
+            if comparison.canCompareCost {
+                ChoicePicker(title: tr("Metric"), selection: $cost) {
+                    Text(tr("Tokens")).tag(false)
+                    Text(tr("Cost") + " · " + money.displayCode).tag(true)
+                }
+                .accessibilityIdentifier("devices.metric")
+            }
+            if comparison.bars.isEmpty {
+                Text(tr("Metric unavailable")).foregroundStyle(.readingDetail)
+            } else {
+                UsageChart(bars: Array(comparison.bars.prefix(8)), metric: tr(comparison.byCost ? "Cost" : "Tokens"),
+                           summary: comparison.byCost ? .cost : .usage)
+                if comparison.bars.count > 8 {
+                    Text(tr("First eight")).font(.footnote).foregroundStyle(.readingDetail)
+                }
+                if comparison.bars.count < comparison.devices.count {
+                    Label(tr("Some missing readings"), systemImage: "info.circle")
+                        .font(.footnote).foregroundStyle(.readingDetail)
+                }
+            }
+        }
     }
 }
 
@@ -137,6 +179,7 @@ private struct DeviceRow: View {
     let device: Value
     let scope: Scope
     let showID: Bool
+    let byCost: Bool
 
     var body: some View {
         let period = device["periods"][scope.rawValue]
@@ -154,8 +197,12 @@ private struct DeviceRow: View {
                 if !device.systemDescription.isEmpty { Text(device.systemDescription).foregroundStyle(.readingDetail) }
             }
             .font(.subheadline)
-            LabeledContent(period["totalTokens"].formatted + " " + tr("Tokens")) {
-                Text(money(period["costUsd"])).foregroundStyle(.readingDetail)
+            let tokens = period["totalTokens"].formatted + " " + tr("Tokens")
+            let price = money(period["costUsd"])
+            LabeledContent {
+                Text(byCost ? tokens : price).foregroundStyle(.readingDetail)
+            } label: {
+                Text(byCost ? price : tokens).fontWeight(.medium)
             }
             .font(.subheadline.monospacedDigit())
             let updated = device.first("receivedAt", "updatedAt")
