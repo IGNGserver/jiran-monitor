@@ -224,12 +224,14 @@ const zh = {
       },
       win: {
         label: 'Windows',
-        badge: 'Windows 10/11 x64 · SignPath 代码签名',
+        badge: 'Windows 10/11 x64 + ARM64 · SignPath 代码签名',
         items: [
-          { asset: 'winSetup' as const, title: 'Windows 安装版 (Setup .exe)', sub: '标准安装向导 · 支持开机自启、系统托盘常驻与应用内更新' },
-          { asset: 'winPortable' as const, title: 'Windows 便携版 (.exe)', sub: '单文件免安装，下载即可直接运行' },
+          { asset: 'winSetup' as const, title: 'Windows x64 安装版 (Setup .exe)', sub: '适用于 Intel / AMD x64 电脑 · 标准安装向导，支持开机自启、系统托盘常驻与应用内更新' },
+          { asset: 'winPortable' as const, title: 'Windows x64 便携版 (.exe)', sub: 'x64 单文件免安装，下载即可直接运行' },
+          { asset: 'winArm64Setup' as const, title: 'Windows ARM64 安装版 (Setup .exe)', sub: '适用于骁龙等 ARM64 电脑 · 标准安装向导，支持开机自启、系统托盘常驻与应用内更新' },
+          { asset: 'winArm64Portable' as const, title: 'Windows ARM64 便携版 (.exe)', sub: 'ARM64 单文件免安装，下载即可直接运行' },
         ],
-        note: '由 SignPath Foundation 提供开源代码签名，支持自动扫描运行中 WSL 发行版内的文件账本。',
+        note: '由 SignPath Foundation 提供开源代码签名。请选择与电脑架构一致的安装包；支持自动扫描运行中 WSL 发行版内的文件账本。',
       },
       linux: {
         label: 'Linux',
@@ -517,12 +519,14 @@ const en: typeof zh = {
       },
       win: {
         label: 'Windows',
-        badge: 'Windows 10/11 x64 · SignPath Code Signed',
+        badge: 'Windows 10/11 x64 + ARM64 · SignPath Code Signed',
         items: [
-          { asset: 'winSetup' as const, title: 'Windows Installer (Setup .exe)', sub: 'Standard NSIS installer · Startup launch, tray icon & in-app updates' },
-          { asset: 'winPortable' as const, title: 'Windows Portable (.exe)', sub: 'Single-file executable, no installation needed' },
+          { asset: 'winSetup' as const, title: 'Windows x64 Installer (Setup .exe)', sub: 'For Intel / AMD x64 PCs · Standard NSIS installer with startup launch, tray icon & in-app updates' },
+          { asset: 'winPortable' as const, title: 'Windows x64 Portable (.exe)', sub: 'Single-file x64 executable, no installation needed' },
+          { asset: 'winArm64Setup' as const, title: 'Windows ARM64 Installer (Setup .exe)', sub: 'For Snapdragon and other ARM64 PCs · Standard NSIS installer with startup launch, tray icon & in-app updates' },
+          { asset: 'winArm64Portable' as const, title: 'Windows ARM64 Portable (.exe)', sub: 'Single-file ARM64 executable, no installation needed' },
         ],
-        note: 'Code signing provided by SignPath Foundation. Automatically reads file-based ledgers inside running WSL distros.',
+        note: 'Code signing provided by SignPath Foundation. Pick the build that matches your PC architecture. Automatically reads file-based ledgers inside running WSL distros.',
       },
       linux: {
         label: 'Linux',

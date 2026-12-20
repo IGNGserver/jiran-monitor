@@ -58,6 +58,8 @@ test('release body renders one Chinese section with version injected everywhere'
   assert.match(body, /^# Jiran v0\.47\.0$/m);
   assert.match(body, /<!-- app-update-notes:zh:start -->\n### 修复\n- 本版说明。\n<!-- app-update-notes:zh:end -->/);
   assert.match(body, /Jiran-0\.47\.0\.deb/);
+  assert.match(body, /Jiran-Setup-0\.47\.0-x64\.exe/);
+  assert.match(body, /Jiran-Setup-0\.47\.0-arm64\.exe/);
   assert.match(body, /https:\/\/github\.com\/IGNGserver\/jiran-monitor#readme/);
   assert.doesNotMatch(body, /\{\{|\}\}/);
 });
@@ -81,10 +83,19 @@ test('a release renders only its own notes, never an accumulated history', () =>
 test('download list is built from the artifact table and covers every published platform', () => {
   const lines = releaseDownloadLines({ version: '1.2.3', repository: 'acme/repo' }).split('\n');
   assert.equal(lines.length, RELEASE_ARTIFACTS.length);
+  assert.equal(RELEASE_ARTIFACTS.length, 12);
   for (const line of lines) assert.match(line, /^- \*\*.+\*\* — \[.+\]\(https:\/\/github\.com\/acme\/repo\/releases\/download\/v1\.2\.3\/.+\)(（[^）]+）)?$/);
   assert.ok(lines.some((line) => line.includes('Jiran-Android-1.2.3.apk')), 'Android APK must never be missing from the list');
   assert.ok(lines.some((line) => line.includes('Jiran-1.2.3.deb')), 'The .deb must be listed for Linux users');
-  assert.ok(lines.some((line) => line.includes('Jiran-Setup-1.2.3.exe')));
+  for (const windowsName of [
+    'Jiran-Setup-1.2.3-x64.exe',
+    'Jiran-1.2.3-x64.exe',
+    'Jiran-Setup-1.2.3-arm64.exe',
+    'Jiran-1.2.3-arm64.exe'
+  ]) {
+    assert.ok(lines.some((line) => line.includes(windowsName)), `${windowsName} must be listed for Windows users`);
+  }
+  assert.ok(!lines.some((line) => /Jiran-Setup-1\.2\.3\.exe|Jiran-1\.2\.3\.exe/.test(line)), 'legacy bare Windows names must not be offered');
   assert.ok(lines.some((line) => line.includes('Jiran-1.2.3-arm64.dmg')));
   assert.ok(lines.some((line) => line.includes('Jiran-1.2.3.AppImage')));
   const labels = RELEASE_ARTIFACTS.map((artifact) => `- **${artifact.label}**`);

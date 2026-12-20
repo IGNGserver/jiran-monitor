@@ -40,7 +40,10 @@ from a new build. Use a new version to replace a faulty package.
 Build jobs may start once the tag revision is validated, but every `publish-*`
 job still waits for the same-commit `verify` gate and its platform verification.
 After all platforms succeed, the final job verifies both Mac architectures,
-Windows and Linux, publishes updater metadata and removes the marker.
+the two Windows architectures (x64 and ARM64), and Linux, merges the two Windows
+`latest.yml` files so the feed lists both NSIS installers, publishes updater
+metadata and removes the marker. Windows x64 builds in the `windows` job on
+`windows-latest`; Windows ARM64 builds in `windows-arm64` on `windows-11-arm`.
 A tag push completes as a preview. An explicit `release` dispatch can promote
 that same page to GitHub Latest and promote the multi-architecture digest to
 both GHCR latest tags. The website follows a successful manual Release run
@@ -81,9 +84,10 @@ Android 正式包必须使用长期保存的签名密钥。不要把 keystore �
 
    推送 tag 会自动创建 prerelease。
 5. 如果要创建正式版，进入 GitHub Actions 手动运行 `Release`，填写同一个版本号，并将 `release_type` 选择为 `release`。只有这个明确操作会创建正式版 Release。
-6. GitHub Actions 会构建 Windows 安装包、Linux AppImage、Debian `.deb` 包、Android release APK 和 Hub 镜像。Release 资产文件名中的 `<version>` 会保留完整版本号，例如：
+6. GitHub Actions 会构建 Windows 安装包（x64 与 ARM64）、Linux AppImage、Debian `.deb` 包、Android release APK 和 Hub 镜像。Release 资产文件名中的 `<version>` 会保留完整版本号，Windows 资产名还带 `-x64` / `-arm64` 架构后缀，例如：
 
-   - `Jiran-Setup-1.0.0.exe`
+   - `Jiran-Setup-1.0.0-x64.exe`、`Jiran-1.0.0-x64.exe`（Windows x64 安装版 / 便携版）
+   - `Jiran-Setup-1.0.0-arm64.exe`、`Jiran-1.0.0-arm64.exe`（Windows ARM64 安装版 / 便携版）
    - `Jiran-1.0.0.AppImage`
    - `Jiran-1.0.0.deb`
    - `Jiran-Android-1.0.0.apk`
@@ -110,7 +114,18 @@ Android 的 `versionName` 与桌面版本一致；`versionCode` 由同一版本�
 
 ## Windows 签名
 
-当前 Windows 安装包可以正常构建。未配置 `SIGNPATH_API_TOKEN` 时，Release workflow 会自动跳过 SignPath，发布**未签名**的 Windows 包（用户首次运行可能看到 SmartScreen 警告）。配置 SignPath 的 `SIGNPATH_API_TOKEN` secret 后，同一 workflow 会走 SignPath 双阶段签名（应用本体 + 安装包/便携版）。
+Windows Release 由两个 runner 构建：`windows` job 在 `windows-latest` 上构建 x64（`dist:win` / `dist:win:dir` / `dist:win:prepackaged`，输出到 `dist/win-unpacked`），`windows-arm64` job 在 `windows-11-arm` 上构建 ARM64（`dist:win:arm64` / `dist:win:arm64:dir` / `dist:win:arm64:prepackaged`，输出到 `dist/win-arm64-unpacked`）。两个 job 分别上传 `jiran-windows` 与 `jiran-windows-arm64` 制品；最终发布 job 合并两者的 `latest.yml` 并校验多架构 feed：`files` 同时列出 `Jiran-Setup-<version>-x64.exe` 与 `Jiran-Setup-<version>-arm64.exe`，顶层 `path` / `sha512` 保持指向 x64 安装包以兼容旧版更新客户端，两个安装包各自的 `.blockmap` 也一并上传。
+
+当前 Windows 安装包可以正常构建。未配置 `SIGNPATH_API_TOKEN` 时，Release workflow 会自动跳过 SignPath，发布**未签名**的 Windows 包（用户首次运行可能看到 SmartScreen 警告）。配置 SignPath 的 `SIGNPATH_API_TOKEN` secret 后，同一 workflow 会走 SignPath 双阶段签名（应用本体 + 安装包/便携版），两个架构各自签名：
+
+- 应用本体阶段参数只有 `version`，配置为 `.github/signpath/application-artifact-configuration.xml`（`application/Jiran.exe`）。
+- 安装包/便携版阶段参数为 `version` 与 `arch`（`x64` 或 `arm64`），配置为 `.github/signpath/artifact-configuration.xml`，路径为 `installer/Jiran-Setup-${version}-${arch}.exe` 与 `portable/Jiran-${version}-${arch}.exe`。
+
+SignPath portal 侧的 artifact-configuration 必须与仓内 `.github/signpath/*.xml` 保持同步：`artifact-configuration.xml` 必须新增必填的 `arch` 参数，并把两条 PE 路径改为带 `${arch}` 的名字，否则 Windows 签名步骤会因找不到 PE 而失败。CI 也会在 `windows-11-arm` 上运行测试与原生 WinUI 构建（`node scripts/build-winui.js --arch arm64`）。
+
+### Windows 架构后缀与旧版 x64 客户端
+
+`1.5.1` 到 `1.13.0` 的 x64 客户端从仓库更新源读取发布，只识别裸名 `Jiran-Setup-<version>.exe`，而带架构后缀的 Release 不再上传裸名资产，因此这些客户端不会在应用内看到带后缀的版本。旧版 x64 用户需要手动下载并覆盖安装一次 `Jiran-Setup-<version>-x64.exe` 完成迁移（更早版本走 GitHub Release 列表，不清楚时同样可用该安装包覆盖升级）；`appId` 与 user-data 目录不变，安装后应用内更新恢复。新客户端在 x64 上接受 `Jiran-Setup-<version>-x64.exe` 与历史裸名（用于仍只带裸名的旧版本 Release），在 ARM64 上只接受 `Jiran-Setup-<version>-arm64.exe`，不会把 x64 包下发给 ARM64 客户端。
 
 ## Hub Docker 镜像（GHCR）
 

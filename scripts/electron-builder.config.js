@@ -78,6 +78,36 @@ function pruneChromiumLocales(context) {
   }
 }
 
+// electron-builder's afterPack context.arch is builder-util's Arch enum. Only the
+// two Windows target architectures with a WinUI helper mapping are accepted; an
+// unsupported or missing arch must fail instead of shipping a mismatched helper.
+const BUILDER_ARCH_NAMES = Object.freeze({
+  0: 'ia32',
+  1: 'x64',
+  2: 'armv7l',
+  3: 'arm64',
+  4: 'universal'
+});
+const WINUI_ARCH_BY_BUILDER_ARCH = Object.freeze({
+  1: 'x64', // builder-util Arch.x64
+  3: 'arm64' // builder-util Arch.arm64
+});
+
+function resolveWinUIArch(arch) {
+  const normalized = typeof arch === 'string' ? arch.trim().toLowerCase() : arch;
+  if (normalized === 'x64' || normalized === 'arm64') return normalized;
+  if (Object.hasOwn(WINUI_ARCH_BY_BUILDER_ARCH, arch)) {
+    return WINUI_ARCH_BY_BUILDER_ARCH[arch];
+  }
+  const label = Object.hasOwn(BUILDER_ARCH_NAMES, arch)
+    ? `${BUILDER_ARCH_NAMES[arch]} (context.arch=${arch})`
+    : String(arch);
+  throw new Error(
+    `Unsupported Windows architecture for the WinUI helper: ${label}. ` +
+    'Expected builder-util Arch.x64 (1) or Arch.arm64 (3).'
+  );
+}
+
 config.afterPack = async (context) => {
   pruneChromiumLocales(context);
   if (context.electronPlatformName === 'darwin') {
@@ -89,7 +119,11 @@ config.afterPack = async (context) => {
     }
   }
   if (context.electronPlatformName === 'win32') {
-    await require('./build-winui').publishWinUI(path.join(context.appOutDir, 'resources', 'native'));
+    const arch = resolveWinUIArch(context.arch);
+    await require('./build-winui').publishWinUI(
+      path.join(context.appOutDir, 'resources', 'native'),
+      arch
+    );
   }
   // Ensure unsigned macOS builds still carry an embedded ad-hoc signature and
   // bundle identifier before .dmg/.zip packaging; macOS Local Network Privacy

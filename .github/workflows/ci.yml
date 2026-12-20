@@ -58,13 +58,23 @@ jobs:
             node-version: '24'
           - os: windows-latest
             node-version: '24'
+            arch: x64
+          # Exercise the native ARM64 WinUI helper and host-arch prebuilts on the
+          # same ARM64 Windows runner family the release workflow builds on.
+          - os: windows-11-arm
+            node-version: '24'
+            arch: arm64
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
+      - name: Install Windows dependencies for the target CPU
+        if: matrix.os == 'windows-latest' || matrix.os == 'windows-11-arm'
+        run: npm ci --cpu="${{ matrix.arch }}"
       - run: npm ci
+        if: matrix.os != 'windows-latest' && matrix.os != 'windows-11-arm'
       - name: Exercise AppKit and the Liquid Glass fallback in Electron
         if: matrix.os == 'macos-26'
         run: |
@@ -80,9 +90,11 @@ jobs:
           retention-days: 3
           if-no-files-found: warn
       - name: Build and verify WinUI with the Electron controller
-        if: matrix.os == 'windows-latest'
+        if: matrix.os == 'windows-latest' || matrix.os == 'windows-11-arm'
         run: |
-          node scripts/build-winui.js
+          node scripts/build-winui.js --arch ${{ matrix.arch }}
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/verify-windows-arch.js --winui build/native/winui/Jiran.Mica.exe --arch ${{ matrix.arch }}
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:WINUI_SCREENSHOTS = "$env:RUNNER_TEMP/winui-screens"
           node scripts/browser/winui-smoke.js
@@ -91,10 +103,10 @@ jobs:
           node scripts/browser/native-theme-smoke.js
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Save native UI review screenshots
-        if: always() && matrix.os == 'windows-latest'
+        if: always() && (matrix.os == 'windows-latest' || matrix.os == 'windows-11-arm')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: winui-screens
+          name: winui-screens-${{ matrix.arch }}
           path: ${{ runner.temp }}/winui-screens/*.png
           retention-days: 3
           if-no-files-found: ignore

@@ -6,6 +6,7 @@
 // install. These tests pin the feed contract so that cannot ship again.
 
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -15,6 +16,8 @@ const {
   verifyLinuxAppImageUpdaterFeed,
   verifyUpdaterArtifactNames
 } = require('../../scripts/verify-updater-artifact-names');
+
+const VERIFY_SCRIPT = path.resolve(__dirname, '../../scripts/verify-updater-artifact-names.js');
 
 const APPIMAGE = 'Jiran-0.45.0-rev.40.AppImage';
 const DEB = 'Jiran-0.45.0-rev.40.deb';
@@ -85,4 +88,19 @@ test('flags the historical deb-only feed shape as broken', () => {
     () => verifyLinuxAppImageUpdaterFeed(dir),
     /AppImage installs need path to be the \.AppImage/
   );
+});
+
+test('CLI keeps verifying Linux feeds without requiring Windows metadata', (t) => {
+  const dir = makeDist(linuxFeed({ files: [APPIMAGE, DEB], primary: APPIMAGE }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const stdout = execFileSync(process.execPath, [VERIFY_SCRIPT, dir], { encoding: 'utf8' });
+  assert.match(stdout, /Verified updater artifact names in latest-linux\.yml/);
+  assert.match(stdout, /Verified latest-linux\.yml AppImage feed \(path: Jiran-0\.45\.0-rev\.40\.AppImage\)/);
+  assert.doesNotMatch(stdout, /Windows/);
+
+  // The Windows-only flag does not disturb Linux-only builds.
+  const withFlag = execFileSync(process.execPath, [VERIFY_SCRIPT, '--windows-multiarch', dir], { encoding: 'utf8' });
+  assert.match(withFlag, /Verified latest-linux\.yml AppImage feed/);
+  assert.doesNotMatch(withFlag, /Windows/);
 });

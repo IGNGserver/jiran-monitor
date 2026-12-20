@@ -43,8 +43,18 @@ the last trusted body or pretend the application is up to date.
 
 Desktop reads the channel selection once, then configures electron-updater with
 the exact release's `releases/download/<tag>/latest*.yml`. SHA-512 metadata and
-existing OS signing checks remain active. Windows requires its setup installer,
-Linux its matching package type, and macOS its matching architecture ZIP.
+existing OS signing checks remain active. Windows requires its
+architecture-matched setup installer: `latest.yml` lists both the x64 and ARM64
+NSIS installers, and electron-updater selects the entry matching `process.arch`
+(the top-level `path`/`sha512` stays the x64 installer for legacy consumers).
+On Windows ARM64 that installer must be `Jiran-Setup-<version>-arm64.exe`; on
+x64 the client accepts `Jiran-Setup-<version>-x64.exe` and the legacy bare
+`Jiran-Setup-<version>.exe` still used by older releases. Linux requires its
+matching package type, and macOS its matching architecture ZIP. The release-feed
+x64 clients (1.5.1 through 1.13.0) only recognize the legacy bare x64 name, so
+they do not see arch-suffixed releases in-app; install
+`Jiran-Setup-<version>-x64.exe` manually once to migrate, after which in-app
+updates resume.
 Android uses an independent HTTP client, checks package SHA-256 and download
 length, then verifies package identity, selected version, signing certificate and
 strictly increasing Android versionCode before handing off to the system
