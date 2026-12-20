@@ -32,51 +32,51 @@ struct PriceDraft: Identifiable {
     }
 }
 
+struct PriceRow: Identifiable {
+    let source: Value
+    var id: String { source.id }
+    var model: String { source["model"].text }
+    var input: Decimal? { source[PriceDraft.fields[0]].decimal }
+    var output: Decimal? { source[PriceDraft.fields[1]].decimal }
+    var cacheRead: Decimal? { source[PriceDraft.fields[2]].decimal }
+    var cacheWrite: Decimal? { source[PriceDraft.fields[3]].decimal }
+}
+
 struct Pricing: View {
     @Environment(Workspace.self) var app
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var type
+    @ScaledMetric(relativeTo: .body) private var tableMinimum: CGFloat = 788
+    @State private var order: [KeyPathComparator<PriceRow>] = []
     @State private var doc = Value.null
     @State private var search = ""
     @State private var error = ""
     @State private var editing: PriceDraft?
     @State private var busy = false
     var body: some View {
-        Surface(wide: true) {
-            if doc == .null || !error.isEmpty { LoadError(message:error) { app.retry += 1 } }
-            let rows = doc["pricing"].rows.filter { search.isEmpty || $0["model"].text.localizedCaseInsensitiveContains(search) }
-            if doc != .null && rows.isEmpty && error.isEmpty {
-                EmptyState(symbol: "tag", message: search.isEmpty ? "No data" : "No matches")
-            }
-            ReadingGrid(itemCount: rows.count) {
-                ForEach(rows,id:\.id) { row in
-                    Card(row["model"].text) {
-                        Text(tr("USD per million tokens")).font(.subheadline).foregroundStyle(.readingDetail)
-                        VStack(spacing: 10) {
-                            ForEach(PriceDraft.fields.indices, id: \.self) { i in
-                                LabeledContent(tr(PriceDraft.labels[i])) {
-                                    Text(PriceDraft.reading(row[PriceDraft.fields[i]]))
-                                        .monospacedDigit().fontWeight(.medium).foregroundStyle(.primary)
-                                }
-                            }
-                        }
-                        Divider()
-                        AdaptiveRow {
-                            Button { editing = PriceDraft(row) } label: {
-                                Label(tr("Edit"), systemImage: "pencil").frame(minWidth: 44)
-                            }
-                            Button { Task { await refresh(row["model"].text) } } label: {
-                                Label(tr("Refresh"), systemImage: "arrow.clockwise").frame(minWidth: 44)
-                            }
-                            .disabled(busy)
-                        }
-                        .controlSize(.large)
-                        .filterActions()
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matches = doc["pricing"].rows.map(PriceRow.init)
+            .filter { query.isEmpty || $0.model.localizedCaseInsensitiveContains(query) }
+        let rows = order.isEmpty ? matches : matches.sorted(using: order)
+        GeometryReader { geometry in
+            if sizeClass == .regular && !type.isAccessibilitySize &&
+                geometry.size.width >= max(770, tableMinimum) && !rows.isEmpty && error.isEmpty {
+                priceTable(rows)
+            } else {
+                Surface(wide: true) {
+                    if doc == .null || !error.isEmpty { LoadError(message:error) { app.retry += 1 } }
+                    if doc != .null && rows.isEmpty && error.isEmpty {
+                        EmptyState(symbol: "tag", message: query.isEmpty ? "No data" : "No matches")
+                    }
+                    ReadingGrid(itemCount: rows.count) {
+                        ForEach(rows) { row in priceCard(row) }
                     }
                 }
             }
         }
         .disabled(busy)
         .navigationTitle(tr("pricing"))
-        .readingSearch(text: $search, prompt: tr("Search"))
+        .readingSearch(text: $search, prompt: tr("Search models"))
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button { Task { await refresh(nil) } } label: {
@@ -89,6 +89,98 @@ struct Pricing: View {
         }
         .sheet(item:$editing) { draft in PriceEditor(draft:draft) { await load() } }
         .task(id:app.retry) { await load() }
+    }
+
+    @ViewBuilder private func priceTable(_ rows: [PriceRow]) -> some View {
+        let table = Table(rows, sortOrder: $order) {
+            TableColumn(tr("Model"), value: \.model) { row in
+                Text(row.model).font(.body.weight(.medium)).lineLimit(nil)
+                    .textSelection(.enabled).padding(.vertical, 8)
+            }
+            .width(min: 162, ideal: 256)
+            TableColumn(tr("Input"), sortUsing: KeyPathComparator(\PriceRow.input)) { row in
+                price(row, 0)
+            }.alignment(.numeric)
+            TableColumn(tr("Output"), sortUsing: KeyPathComparator(\PriceRow.output)) { row in
+                price(row, 1)
+            }.alignment(.numeric)
+            TableColumn(tr("Cache read"), sortUsing: KeyPathComparator(\PriceRow.cacheRead)) { row in
+                price(row, 2)
+            }.alignment(.numeric)
+            TableColumn(tr("Cache write"), sortUsing: KeyPathComparator(\PriceRow.cacheWrite)) { row in
+                price(row, 3)
+            }.alignment(.numeric)
+            TableColumn(tr("Actions")) { row in
+                Menu { actions(row) } label: {
+                    Label(tr("More actions"), systemImage: "ellipsis")
+                        .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel(tr("Actions") + " " + row.model)
+                .accessibilityIdentifier("pricing.actions." + row.model)
+            }
+            .width(82).alignment(.center)
+        }
+        .tableStyle(.inset)
+        .scrollContentBackground(.hidden)
+        .background(Color(uiColor: .secondarySystemGroupedBackground))
+        .readingSurface()
+        .padding(.horizontal, 20)
+        .padding(.top, 10)
+        .padding(.bottom, 20)
+        .background(Color(uiColor: .systemGroupedBackground))
+        .scrollDismissesKeyboard(.interactively)
+        .refreshable { app.retry += 1; await app.refresh() }
+        if #available(iOS 26, *) {
+            table.navigationSubtitle(Text(tr("USD per million tokens")))
+        } else {
+            VStack(alignment: .leading) {
+                Text(tr("USD per million tokens")).font(.subheadline).padding(.horizontal, 20)
+                table
+            }
+        }
+    }
+
+    private func price(_ row: PriceRow, _ index: Int) -> some View {
+        let raw = row.source[PriceDraft.fields[index]]
+        let full = PriceDraft.reading(raw)
+        return ViewThatFits(in: .horizontal) {
+            Text(full).fixedSize()
+            Text(full).font(.subheadline).fixedSize()
+            if let number = raw.decimal {
+                let scientific = number.formatted(.number.notation(.scientific).precision(.significantDigits(1...6)))
+                Text("≈" + scientific).lineLimit(1).minimumScaleFactor(0.8)
+            } else { Text(full) }
+        }
+        .monospacedDigit()
+        .foregroundStyle(Color(uiColor: .label))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(full)
+    }
+
+    @ViewBuilder private func actions(_ row: PriceRow) -> some View {
+        Button { editing = PriceDraft(row.source) } label: {
+            Label(tr("Edit"), systemImage: "pencil")
+        }
+        .accessibilityIdentifier("pricing.edit." + row.model)
+        Button { Task { await refresh(row.model) } } label: {
+            Label(tr("Refresh"), systemImage: "arrow.clockwise")
+        }
+        .disabled(busy)
+    }
+
+    private func priceCard(_ row: PriceRow) -> some View {
+        Card(row.model) {
+            Text(tr("USD per million tokens")).font(.subheadline).foregroundStyle(.readingDetail)
+            VStack(spacing: 10) {
+                ForEach(PriceDraft.fields.indices, id: \.self) { i in
+                    LabeledContent(tr(PriceDraft.labels[i])) { price(row, i).fontWeight(.medium) }
+                }
+            }
+            Divider()
+            AdaptiveRow { actions(row) }
+                .controlSize(.large)
+                .filterActions()
+        }
     }
 
     func load() async {
@@ -123,11 +215,17 @@ private struct PriceEditor: View {
 
     var body: some View {
         EditorForm(title: tr("pricing"), busy: busy, error: error, save: save) {
-            TextField(tr("Model"),text:$draft.model).disabled(!draft.creating).textInputAutocapitalization(.never).autocorrectionDisabled()
+            LabeledContent(tr("Model")) {
+                TextField(tr("Model"), text: $draft.model)
+                    .disabled(!draft.creating).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .multilineTextAlignment(.trailing)
+                    .accessibilityIdentifier("pricing.model")
+            }
             Section(tr("USD per million tokens")) {
                 ForEach(PriceDraft.fields.indices,id:\.self) { i in
                     LabeledContent(tr(PriceDraft.labels[i])) {
-                        TextField("0",text:$draft.values[i]).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                        TextField("0",text:$draft.values[i]).keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing).monospacedDigit()
                     }
                 }
             }

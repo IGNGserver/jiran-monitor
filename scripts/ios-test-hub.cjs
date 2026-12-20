@@ -9,7 +9,8 @@ const { MemoryRepository } = require('../tests/hub/memory-repository');
 
 async function start() {
   const secret = randomUUID();
-  const hub = createHub({ host: '127.0.0.1', port: 0, secret, repository: new MemoryRepository(), fleetTimeZone: 'UTC' });
+  const repository = new MemoryRepository();
+  const hub = createHub({ host: '127.0.0.1', port: 0, secret, repository, fleetTimeZone: 'UTC' });
   // The simulator checks that logout invalidates its session. Record this
   // final response so CI can detect a skipped test without parsing Xcode logs.
   let loggedOut = false;
@@ -24,6 +25,16 @@ async function start() {
     });
   });
   await hub.start();
+  // Non-billable sample rows let the UI tests open the actual editors without
+  // contacting a provider. Keep these model IDs separate from the usage data.
+  await repository.upsertPricing('Sample Model', {
+    inputPricePerMillion: 1.25, outputPricePerMillion: 10,
+    cacheReadPricePerMillion: 0.125, cacheWritePricePerMillion: 0.2
+  }, 'manual');
+  await hub.setSubscriptions([{
+    id: 'plan', provider: 'codex', planName: 'Sample', currency: 'USD', amountMinor: 20000,
+    interval: 'month', startDate: '2026-01-31', binding: { accountEmail: 'sample@example.org' }
+  }], '');
   const updatedAt = new Date().toISOString();
   const period = {
     totalTokens: 321, clients: { codex: 321 }, models: { example: 321 },

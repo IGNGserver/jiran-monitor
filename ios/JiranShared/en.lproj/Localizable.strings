@@ -88,7 +88,9 @@
 "Open authorization" = "Open authorization";
 "Callback URL" = "Callback URL";
 "Plan" = "Plan";
-"Amount minor" = "Amount (minor units)";
+"Amount" = "Amount";
+"Clear amount" = "Clear amount";
+"Check payment" = "Enter a nonnegative amount with up to two decimal places.";
 "Monthly" = "Monthly";
 "Edit ledger" = "Edit ledger";
 "Add" = "Add";
@@ -119,7 +121,7 @@
 "Clear credential" = "Clear credential";
 "Credits" = "Credits";
 "Date" = "Date";
-"Date format" = "Enter dates as YYYY-MM-DD";
+"Renewal override" = "Adjust next renewal";
 "Device ID" = "Device ID";
 "Interval" = "Interval";
 "Interval count" = "Interval count";
@@ -283,3 +285,6 @@
 "Cost hidden" = "Cost hidden";
 "Selected reading" = "Selected";
 "Subscription end" = "Ends";
+"Latest top-up" = "Last top-up";
+"Search subscriptions" = "Search plans, accounts or tools";
+"Actions" = "Actions";

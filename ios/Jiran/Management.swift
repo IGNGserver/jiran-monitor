@@ -1,5 +1,24 @@
 import SwiftUI
 
+@MainActor
+extension Value {
+    func matchesManagedAccount(_ search: String) -> Bool {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        if query.isEmpty { return true }
+        let identity = self["limits"].quotaIdentity
+        let fields = [first("label", "name", "provider"), self["accountEmail"].text, self["provider"].text,
+                      Tool.name(self["provider"].text), identity.name, identity.email, identity.plan]
+        return fields.contains { $0.localizedCaseInsensitiveContains(query) }
+    }
+
+    func matchesSubscription(_ search: String) -> Bool {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        if query.isEmpty { return true }
+        return [self["provider"].text, Tool.name(self["provider"].text), self["planName"].text,
+                self["currency"].text, subscriptionAccount].contains { $0.localizedCaseInsensitiveContains(query) }
+    }
+}
+
 struct Accounts: View {
     @Environment(Workspace.self) var app
     @State var doc = Value.null
@@ -8,18 +27,23 @@ struct Accounts: View {
     @State var removing: Value?
     @State var busy = false
     @State private var editing: AccountDraft?
+    @State private var search = ""
     var body: some View {
         Surface(wide: true) {
+            let accounts = doc["accounts"].rows
+            let rows = accounts.filter { $0.matchesManagedAccount(search) }
             if doc == .null || !error.isEmpty { LoadError(message:error) { app.retry += 1 } }
-            else if doc["accounts"].rows.isEmpty { EmptyState(symbol: "person.2", message: "No accounts") }
-            ReadingGrid(itemCount: doc["accounts"].rows.count) {
-                ForEach(doc["accounts"].rows, id: \.id) { account in
+            else if accounts.isEmpty { EmptyState(symbol: "person.2", message: "No accounts") }
+            else if rows.isEmpty { EmptyState(symbol: "magnifyingglass", message: "No matches") }
+            ReadingGrid(itemCount: rows.count) {
+                ForEach(rows, id: \.id) { account in
                     accountCard(account)
                 }
             }
         }
         .disabled(busy)
         .navigationTitle(tr("accounts"))
+        .readingSearch(text: $search, prompt: tr("Search quota"))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { edit(nil) } label: { Label(tr("Add account"), systemImage: "plus") }
@@ -265,53 +289,27 @@ struct Subscriptions: View {
     @State var doc = Value.null
     @State var error=""
     @State var edit=false
+    @State private var search = ""
     var body: some View {
+        let today = app.clock.day(app.now)
         Surface(wide: true) {
-            let rows = doc["subscriptions"].rows
+            let ledger = doc["subscriptions"].rows
+            let rows = ledger.filter { $0.matchesSubscription(search) }
             if doc == .null || !error.isEmpty { LoadError(message:error) { app.retry += 1 } }
-            else if rows.isEmpty { EmptyState(symbol: "creditcard", message: "No subscriptions") }
+            else if ledger.isEmpty { EmptyState(symbol: "creditcard", message: "No subscriptions") }
+            else if rows.isEmpty { EmptyState(symbol: "magnifyingglass", message: "No matches") }
             ReadingGrid(itemCount: rows.count) {
                 ForEach(rows, id: \.id) { subscription in
-                    let provider = subscription["provider"].text
-                    let plan = subscription["planName"].text
-                    let currency = subscription["currency"].text
-                    let prepaid = subscription["kind"].text == "topup"
-                    Card {
-                        HStack(alignment: .firstTextBaseline) {
-                            Tool(provider, size: 24).font(.headline)
-                            Spacer(minLength: 4)
-                            Text(currency).font(.subheadline).foregroundStyle(.readingDetail)
-                        }
-                        if !plan.isEmpty && plan != Tool.name(provider) {
-                            Text(plan).font(.subheadline.weight(.medium))
-                        }
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(tr(prepaid ? "Total top-ups" : "Monthly"))
-                                .font(.subheadline).foregroundStyle(.readingDetail)
-                            Text(subscription.monthly.formatted(.currency(code: currency)))
-                                .font(.title2.bold().monospacedDigit()).fontDesign(.rounded)
-                        }
-                        .accessibilityElement(children: .combine)
-                        let start = subscription["startDate"].text
-                        let renewal = subscription["nextRenewalOverride"].text
-                        let end = subscription["endDate"].text
-                        if !start.isEmpty || !renewal.isEmpty || !end.isEmpty {
-                            Divider()
-                            VStack(spacing: 8) {
-                                if !start.isEmpty { LabeledContent(tr("Started"), value: start) }
-                                if !renewal.isEmpty { LabeledContent(tr("Next renewal"), value: renewal) }
-                                if !end.isEmpty { LabeledContent(tr("Subscription end"), value: end) }
-                            }
-                            .font(.subheadline.monospacedDigit())
-                        }
-                    }
+                    SubscriptionCard(row: subscription, today: today)
                 }
             }
         }
         .navigationTitle(tr("subscriptions"))
+        .readingSearch(text: $search, prompt: tr("Search subscriptions"))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button(tr("Edit ledger")) { edit = true }.disabled(doc == .null)
+                    .accessibilityIdentifier("subscriptions.edit")
             }
         }
         .sheet(isPresented:$edit) {
@@ -320,4 +318,59 @@ struct Subscriptions: View {
         .task(id:String(app.retry)) { await load() }
     }
     func load() async { guard let hub=app.hub else{return}; do{doc=try await hub.call("subscriptions");error=""}catch{self.error=error.localizedDescription} }
+}
+
+private struct SubscriptionCard: View {
+    let row: Value
+    let today: String
+
+    var body: some View {
+        let provider = row["provider"].text
+        let plan = row["planName"].text
+        let currency = row["currency"].text
+        let account = row.subscriptionAccount
+        let prepaid = row["kind"].text == "topup"
+        let schedule = SubscriptionSchedule(row, today: today)
+        Card {
+            VStack(alignment: .leading, spacing: 6) {
+                AdaptiveRow {
+                    Tool(provider, size: 24).font(.headline)
+                    if !plan.isEmpty && plan != Tool.name(provider) {
+                        Text(plan).font(.subheadline.weight(.medium)).foregroundStyle(.readingDetail)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                if !account.isEmpty {
+                    Text(account).font(.subheadline).foregroundStyle(.readingDetail)
+                        .textSelection(.enabled).privacySensitive()
+                }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(tr(prepaid ? "Total top-ups" : "Monthly") + " · " + currency)
+                    .font(.subheadline).foregroundStyle(.readingDetail)
+                Text(row.monthly.formatted(.currency(code: currency)))
+                    .font(.title2.bold().monospacedDigit()).fontDesign(.rounded)
+            }
+            .accessibilityElement(children: .combine)
+            if schedule.start != nil || schedule.renewal != nil || schedule.end != nil || schedule.latestTopUp != nil {
+                Divider()
+                VStack(spacing: 8) {
+                    if let day = schedule.start { dateRow("Started", day) }
+                    if let day = schedule.renewal { dateRow("Next renewal", day) }
+                    if let day = schedule.end { dateRow("Subscription end", day) }
+                    if let day = schedule.latestTopUp { dateRow("Latest top-up", day) }
+                }
+                .font(.subheadline.monospacedDigit())
+                .environment(\.calendar, LedgerDay.clock.calendar)
+                .environment(\.timeZone, LedgerDay.clock.calendar.timeZone)
+            }
+        }
+    }
+
+    private func dateRow(_ title: String, _ day: Date) -> some View {
+        LabeledContent(tr(title)) {
+            Text(day, style: .date).foregroundStyle(.primary)
+        }
+    }
 }

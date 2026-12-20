@@ -211,6 +211,39 @@ final class ConnectedTests: XCTestCase {
         XCTAssertNotEqual(accountLabel.value as? String, "Work")
         cancel.tap()
         returnToSettings()
+
+        // The display uses dollars while the Hub stores integer hundredths.
+        // Opening an editor must retain the selected record on either layout.
+        let subscriptions = elements["settings.subscriptions"].firstMatch
+        XCTAssertTrue(subscriptions.waitForExistence(timeout: 6))
+        subscriptions.tap()
+        let ledger = app.buttons["subscriptions.edit"].firstMatch
+        XCTAssertTrue(ledger.waitForExistence(timeout: 6))
+        XCTAssertTrue(ledger.wait(for: \.isEnabled, toEqual: true, timeout: 6))
+        ledger.tap()
+        let amount = app.textFields["ledger.amount"].firstMatch
+        XCTAssertTrue(amount.waitForExistence(timeout: 6))
+        let shown = try XCTUnwrap(amount.value as? String)
+        XCTAssertEqual(shown.compactMap(\.wholeNumberValue), [2, 0, 0, 0, 0])
+        XCTAssertEqual(shown.prefix(while: \.isNumber).count, 3)
+        XCTAssertTrue(app.datePickers.firstMatch.waitForExistence(timeout: 5))
+        cancel.tap()
+        returnToSettings()
+
+        let pricing = elements["settings.pricing"].firstMatch
+        XCTAssertTrue(pricing.waitForExistence(timeout: 6))
+        pricing.tap()
+        let menu = elements["pricing.actions.Sample Model"].firstMatch
+        if pad && menu.waitForExistence(timeout: 4) { menu.tap() }
+        let editPrice = app.buttons["pricing.edit.Sample Model"].firstMatch
+        XCTAssertTrue(editPrice.waitForExistence(timeout: 6))
+        editPrice.tap()
+        let model = app.textFields["pricing.model"]
+        XCTAssertTrue(model.waitForExistence(timeout: 6))
+        XCTAssertEqual(model.value as? String, "Sample Model")
+        cancel.tap()
+        returnToSettings()
+
         let widgets = elements["settings.widgets"].firstMatch
         for _ in 0..<3 where !widgets.exists || !widgets.isHittable { app.swipeUp() }
         XCTAssertTrue(widgets.waitForExistence(timeout: 5))

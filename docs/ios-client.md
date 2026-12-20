@@ -120,7 +120,24 @@ and pricing separately from appearance, interaction and update preferences.
 Account edits remain in memory while the sheet is open. Cancel discards
 unsaved changes. Changing the provider clears its sign-in fields and keeps
 the name and label.
-Signing out requires confirmation.
+Signing out requires confirmation. Search Accounts by the visible account
+name, email, plan or tool. Search Subscriptions by the bound profile, email,
+plan, tool or currency. Editing the ledger always opens all records, even
+when search narrows the displayed subscriptions.
+
+Subscription cards distinguish monthly cost from cumulative prepaid
+top-ups. A plan uses the Hub calendar day and the original start date to
+project the next renewal. A future manual override takes precedence until
+it passes. A plan with automatic renewal off shows its end date. A prepaid
+account shows its most recent top-up. Pick dates from the system calendar
+and enter amounts in the displayed currency with up to two decimal places.
+The Hub still receives integer hundredths.
+
+On a wide iPad, Pricing uses a SwiftUI table. Tap a column heading to sort
+by model or numeric price. Open the row menu to edit or refresh a model.
+Narrow windows and accessibility sizes show cards with the same actions.
+Exceptionally long prices can use an approximation marked with ≈ in the
+summary. The editor retains the full decimal value.
 
 Open Widgets from the sidebar, Settings or More to preview Today, Quota,
 Trend, Overview and Models. The preview starts with Overview on iPad and

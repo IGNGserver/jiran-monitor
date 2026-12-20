@@ -213,6 +213,8 @@ Use Apple system components throughout the iPhone and iPad client and its widget
 
 Keep quota account rows distinct and pair session and weekly windows only within the same account and model pool. The Overview summary may rank windows by usage. The detail view preserves period order. The app preview and WidgetKit share display-only SwiftUI content in `JiranShared/WidgetContent.swift`. Preserve the source frame timestamp on preference changes and support a local preview without an App Group.
 
+Keep the iOS ledger consistent with `src/shared/subscriptionDisplay.js`. Handle subscription dates as Gregorian calendar days, preserve the original billing day across shorter months, and keep integer hundredths on the wire. Search filters apply only to the display. The ledger editor needs the complete document and its original revision. Pricing sorts unrounded values and keeps the same editor across table and card layouts.
+
 Run `npm run prepare:ios` before opening the Xcode project and `npm run verify:ios` for the structural checks. The `ios` CI job runs the simulator suite against a temporary in-memory Hub, then checks the unsigned archive including its embedded extension. CI and tagged releases use `scripts/build-ios.sh` and the root `VERSION` to produce `Jiran-iOS-<version>.ipa`. Only the tagged release workflow publishes it to Releases.
 
 ### Android component styles

@@ -19,19 +19,24 @@ struct LedgerDraft: Identifiable {
     var prepaid: Bool { source["kind"].text == "topup" }
 
     struct Payment: Identifiable {
+        private let source: Value
         let id: String
         var date: String
         var amount: String
 
         init(_ value: Value) {
+            source = value
             id = value.id.isEmpty ? UUID().uuidString : value.id
             date = value["date"].text
             amount = String(value["amountMinor"].count ?? 0)
         }
 
         func value() throws -> Value {
-            let minor = try LedgerDraft.minor(amount)
-            return .map(["id":.string(id),"date":try LedgerDraft.date(date),"amountMinor":minor])
+            var payment = source
+            payment["id"] = .string(id)
+            payment["date"] = try LedgerDraft.date(date)
+            payment["amountMinor"] = try LedgerDraft.minor(amount)
+            return payment
         }
     }
 
@@ -53,16 +58,16 @@ struct LedgerDraft: Identifiable {
         payments = value["topUps"].rows.map(Payment.init)
     }
 
+    static let validAmounts: ClosedRange<Int64> = 0...9_007_199_254_740_991
+
     static func minor(_ text: String) throws -> Value {
-        guard let n = Int64(text), (0...9_007_199_254_740_991).contains(n) else { throw Failure.invalid }
+        guard let n = Int64(text), validAmounts.contains(n) else { throw Failure.invalid }
         return .number(Decimal(n))
     }
 
     static func date(_ text: String, optional: Bool = false) throws -> Value {
         if optional && text.isEmpty { return .null }
-        let clock = FleetClock("UTC")
-        guard let date = ISO8601DateFormatter().date(from:text+"T00:00:00Z"),
-              clock.day(date) == text else { throw Failure.invalid }
+        guard LedgerDay.parse(text) != nil else { throw Failure.invalid }
         return .string(text)
     }
 
@@ -111,7 +116,7 @@ struct SubscriptionEditor: View {
     var body: some View {
         EditorForm(title: tr("subscriptions"), busy: busy, error: error, save: save) {
             ForEach($rows) { $row in
-                Section(row.provider.isEmpty ? tr("Add") : row.provider) {
+                Section(row.provider.isEmpty ? tr("Add") : Tool.name(row.provider)) {
                     LedgerFields(row:$row, today:app.clock.day(app.now))
                     Button(tr("Remove"),role:.destructive) {
                         let id = row.id
@@ -149,17 +154,26 @@ private struct LedgerFields: View {
     let today: String
 
     var body: some View {
-        TextField(tr("Provider"),text:$row.provider).textInputAutocapitalization(.never)
-        TextField(tr("Plan"),text:$row.plan)
-        TextField(tr("Account email"),text:$row.email).keyboardType(.emailAddress).textInputAutocapitalization(.never)
+        LabeledContent(tr("Provider")) {
+            TextField(tr("Provider"), text: $row.provider)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .multilineTextAlignment(.trailing)
+        }
+        LabeledContent(tr("Plan")) {
+            TextField(tr("Plan"), text: $row.plan).multilineTextAlignment(.trailing)
+        }
+        LabeledContent(tr("Account email")) {
+            TextField(tr("Account email"), text: $row.email).keyboardType(.emailAddress)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .multilineTextAlignment(.trailing).privacySensitive()
+        }
         Picker(tr("Currency"),selection:$row.currency) {
             ForEach(["USD","CNY","TWD","HKD"],id:\.self) { Text($0).tag($0) }
         }
-        Text(tr("Date format")).font(.caption).foregroundStyle(.secondary)
         if row.prepaid {
             ForEach($row.payments) { $payment in
-                TextField(tr("Date"),text:$payment.date)
-                TextField(tr("Amount minor"),text:$payment.amount).keyboardType(.numberPad)
+                LedgerDatePicker(title: "Date", day: $payment.date, today: today)
+                LedgerAmountField(minor: $payment.amount, currency: row.currency)
                 Button(tr("Remove payment"),role:.destructive) {
                     let id = payment.id
                     row.payments.removeAll { $0.id == id }
@@ -167,17 +181,127 @@ private struct LedgerFields: View {
             }
             Button(tr("Add payment")) { row.payments.append(.init(.map(["date":.string(today)]))) }
         } else {
-            TextField(tr("Amount minor"),text:$row.amount).keyboardType(.numberPad)
+            LedgerAmountField(minor: $row.amount, currency: row.currency)
             Picker(tr("Interval"),selection:$row.interval) {
                 Text(tr("Per month")).tag("month")
                 Text(tr("year")).tag("year")
             }
             Stepper(tr("Interval count")+" \(row.count)",value:$row.count,in:1...24)
             Toggle(tr("Auto renew"),isOn:$row.renew)
-            TextField(tr("From"),text:$row.start)
-            TextField(tr("Next renewal"),text:$row.next)
-            TextField(tr("To"),text:$row.end)
+            LedgerDatePicker(title: "From", day: $row.start, today: today)
+            if row.renew {
+                LedgerDatePicker(title: "Renewal override", day: $row.next, today: today, optional: true)
+            }
+            LedgerDatePicker(title: "Subscription end", day: $row.end, today: today, optional: true)
         }
-        TextField(tr("Note"),text:$row.note,axis:.vertical)
+        LabeledContent(tr("Note")) {
+            TextField(tr("Note"), text: $row.note, axis: .vertical).multilineTextAlignment(.trailing)
+        }
+    }
+}
+
+// All ledger currencies in the Hub contract use hundredths. Preserve the
+// integer wire value and reject extra precision rather than rounding a payment.
+enum LedgerAmount {
+    static func display(_ minor: String, locale: Locale) -> String {
+        guard let value = Int64(minor), LedgerDraft.validAmounts.contains(value) else { return "" }
+        return (Decimal(value) / 100).formatted(
+            .number.locale(locale).grouping(.never).precision(.fractionLength(2))
+        )
+    }
+
+    static func parse(_ text: String, locale: Locale) -> String? {
+        let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: locale.decimalSeparator ?? ".", with: ".")
+            .replacingOccurrences(of: ",", with: ".")
+        let parts = input.split(separator: ".", omittingEmptySubsequences: false)
+        guard !input.isEmpty, parts.count <= 2, input.contains(where: \.isNumber) else { return nil }
+        let fraction = parts.count == 2 ? String(parts[1]) : ""
+        guard fraction.count <= 2 else { return nil }
+        let digits = String(parts[0]) + fraction + String(repeating: "0", count: 2 - fraction.count)
+        guard digits.unicodeScalars.allSatisfy(CharacterSet.decimalDigits.contains),
+              let amount = Int64(digits.compactMap(\.wholeNumberValue).map(String.init).joined()),
+              LedgerDraft.validAmounts.contains(amount) else { return nil }
+        return String(amount)
+    }
+}
+
+private struct LedgerAmountField: View {
+    @Binding var minor: String
+    let currency: String
+    @Environment(\.locale) private var locale
+    @State private var entry: String?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let text = Binding(
+            get: { entry ?? LedgerAmount.display(minor, locale: locale) },
+            set: { value in
+                entry = value
+                // An invalid entry must block saving, including a cleared field.
+                minor = LedgerAmount.parse(value, locale: locale) ?? ""
+            }
+        )
+        VStack(alignment: .leading, spacing: 6) {
+            LabeledContent(tr("Amount") + " · " + currency) {
+                HStack(spacing: 0) {
+                    TextField(LedgerAmount.display("0", locale: locale), text: text)
+                        .keyboardType(.decimalPad).multilineTextAlignment(.trailing).monospacedDigit()
+                        .focused($focused)
+                        .accessibilityIdentifier("ledger.amount")
+                    if focused && !text.wrappedValue.isEmpty {
+                        Button {
+                            text.wrappedValue = ""
+                            focused = true
+                        } label: {
+                            Label(tr("Clear amount"), systemImage: "xmark.circle.fill")
+                                .labelStyle(.iconOnly).foregroundStyle(.secondary)
+                                .frame(minWidth: 44, minHeight: 44)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityIdentifier("ledger.clearAmount")
+                    }
+                }
+            }
+            if minor.isEmpty && (!focused || !text.wrappedValue.isEmpty) {
+                Label(tr("Check payment"), systemImage: "exclamationmark.circle")
+                    .font(.footnote).foregroundStyle(.red)
+            }
+        }
+        .onChange(of: focused) { _, active in
+            if !active && !minor.isEmpty { entry = nil }
+        }
+    }
+}
+
+private struct LedgerDatePicker: View {
+    let title: String
+    @Binding var day: String
+    let today: String
+    var optional = false
+
+    var body: some View {
+        let clock = LedgerDay.clock
+        if let date = LedgerDay.parse(day) {
+            HStack {
+                DatePicker(tr(title), selection: Binding(
+                    get: { date },
+                    set: { day = clock.day($0) }
+                ), displayedComponents: .date)
+                .environment(\.calendar, clock.calendar)
+                .environment(\.timeZone, clock.calendar.timeZone)
+                if optional {
+                    Button { day = "" } label: {
+                        Label(tr("Clear") + " " + tr(title), systemImage: "xmark.circle")
+                            .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+        } else {
+            Button { day = today } label: {
+                Label(tr(title), systemImage: "plus.circle")
+            }
+        }
     }
 }
