@@ -49,6 +49,19 @@ class FeedTest(unittest.TestCase):
                                  lambda *_: self.fail("unexpected download"))
         self.assertEqual(result["releases"][0]["assets"][0]["digest"], "sha256:" + "b" * 64)
 
+    def test_multiarch_windows_assets_survive_feed_build(self):
+        names = ["latest.yml", "Jiran-Setup-1.13.0-x64.exe", "Jiran-Setup-1.13.0-arm64.exe"]
+        item = release("1.13.0")
+        item["assets"] = [
+            {"name": name, "size": 12 + index, "state": "uploaded", "digest": "sha256:" + "c" * 64,
+             "browser_download_url": f"https://github.com/example/app/releases/download/v1.13.0/{name}"}
+            for index, name in enumerate(names)
+        ]
+        result = feed.build_feed("example/app", [item], lambda *_: self.fail("unexpected download"))
+        assets = result["releases"][0]["assets"]
+        self.assertEqual([a["name"] for a in assets], names)
+        self.assertTrue(all(a["digest"] for a in assets))
+
     def test_foreign_or_incomplete_asset_is_excluded(self):
         item = release("1.0.0")
         item["assets"][0]["browser_download_url"] = "https://github.com/other/app/releases/download/v1.0.0/app.apk"

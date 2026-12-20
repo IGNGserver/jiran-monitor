@@ -26,8 +26,10 @@ const HUB_MARKER = '<!-- release-hub-image -->';
 const RELEASE_ARTIFACTS = Object.freeze([
   { platform: 'mac-arm64', label: 'macOS Apple Silicon', file: 'Jiran-{version}-arm64.dmg', note: '' },
   { platform: 'mac-x64', label: 'macOS Intel', file: 'Jiran-{version}-x64.dmg', note: '' },
-  { platform: 'windows', label: 'Windows 安装版', file: 'Jiran-Setup-{version}.exe', note: '推荐' },
-  { platform: 'windows', label: 'Windows 便携版', file: 'Jiran-{version}.exe', note: '免安装' },
+  { platform: 'windows', label: 'Windows x64 安装版', file: 'Jiran-Setup-{version}-x64.exe', note: '推荐' },
+  { platform: 'windows', label: 'Windows x64 便携版', file: 'Jiran-{version}-x64.exe', note: '免安装' },
+  { platform: 'windows-arm64', label: 'Windows ARM64 安装版', file: 'Jiran-Setup-{version}-arm64.exe', note: '推荐' },
+  { platform: 'windows-arm64', label: 'Windows ARM64 便携版', file: 'Jiran-{version}-arm64.exe', note: '免安装' },
   { platform: 'linux', label: 'Linux x64 AppImage', file: 'Jiran-{version}.AppImage', note: '应用内自动更新用这个' },
   { platform: 'linux', label: 'Linux x64 Debian 包', file: 'Jiran-{version}.deb', note: '直接安装；不再提供 APT 仓库' },
   { platform: 'android', label: 'Android 手机端', file: 'Jiran-Android-{version}.apk', note: 'Hub 的读端，已用长期签名密钥签名' },
