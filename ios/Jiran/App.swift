@@ -28,7 +28,7 @@ struct JiranApp: App {
     #if os(iOS)
     static var refreshID: String { (Bundle.main.bundleIdentifier ?? "")+".refresh" }
     func schedule() {
-        guard app.hub != nil else { return }
+        guard app.hub != nil, app.widgetSync != .unavailable else { return }
         let r = BGAppRefreshTaskRequest(identifier:Self.refreshID)
         r.earliestBeginDate = Date.now.addingTimeInterval(Double(UserDefaults.standard.object(forKey:"minutes") as? Int ?? 30)*60)
         try? BGTaskScheduler.shared.submit(r)
@@ -54,7 +54,12 @@ struct Root: View {
         .id(app.generation)
         .environment(\.money,app.money(currency))
         .tint(JiranAccent.resolve(accent))
-        .transaction { if reduce || motion == "reduced" { $0.disablesAnimations = true } }
+        .transaction { transaction in
+            if reduce || motion == "reduced" {
+                transaction.animation = nil
+                transaction.disablesAnimations = true
+            }
+        }
         .task(id:app.generation.uuidString+String(phase == .active)) {
             guard phase == .active else { return }
             await app.stream()

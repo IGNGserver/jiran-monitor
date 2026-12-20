@@ -58,39 +58,45 @@ struct Accounts: View {
             Toggle(isOn: Binding(get: { account["enabled"].yes }, set: { value in
                 Task { await mutate(account, "PATCH", body: .map(["enabled": .flag(value)])) }
             })) {
-                Text(name).font(.headline)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(name).font(.headline).privacySensitive()
+                    if !plan.isEmpty { Text(plan).font(.subheadline).foregroundStyle(.readingDetail) }
+                }
             }
             .accessibilityLabel(tr("Enabled") + " " + name)
             let address = account["accountEmail"].text
             let fallback = [name, identity.name, identity.email].contains { $0.caseInsensitiveCompare(address) == .orderedSame } ? "" : address
             let details = [identity.name, identity.email, fallback].filter { !$0.isEmpty && $0.caseInsensitiveCompare(name) != .orderedSame }
             if !details.isEmpty {
-                Text(details.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary)
+                Text(details.joined(separator: " · ")).font(.subheadline).foregroundStyle(.readingDetail)
                     .textSelection(.enabled).privacySensitive()
             }
             AdaptiveRow {
-                Tool(account["provider"].text)
-                if !plan.isEmpty { Text(plan) }
+                Tool(account["provider"].text, size: 20).fontWeight(.medium)
                 if !status.isEmpty { Text(status) }
                 if !quota.isEmpty && status != quota { Text(quota) }
             }
-            .font(.subheadline).foregroundStyle(.secondary)
+            .font(.subheadline).foregroundStyle(.readingDetail)
             if limits != .null {
                 QuotaRow(provider: limits, compact: true, showIdentity: false)
             }
             Divider()
             AdaptiveRow {
-                Button(tr("Edit")) { edit(account) }
-                Button(tr("Refresh")) { Task { await mutate(account, "POST", suffix: "/refresh") } }
+                Button { edit(account) } label: {
+                    Label(tr("Edit"), systemImage: "pencil").labelStyle(.titleAndIcon)
+                }
+                Button { Task { await mutate(account, "POST", suffix: "/refresh") } } label: {
+                    Label(tr("Refresh"), systemImage: "arrow.clockwise").labelStyle(.titleAndIcon)
+                }
                 Menu {
                     Button(tr("Clear credential"), role: .destructive) { removing = account; clearOnly = true }
                     Button(tr("Delete"), role: .destructive) { removing = account; clearOnly = false }
                 } label: {
-                    Label(tr("More actions"), systemImage: "ellipsis.circle")
+                    Label(tr("More actions"), systemImage: "ellipsis").labelStyle(.iconOnly)
                 }
             }
-            .buttonStyle(.bordered)
             .controlSize(.large)
+            .filterActions()
         }
     }
 
@@ -264,16 +270,40 @@ struct Subscriptions: View {
             let rows = doc["subscriptions"].rows
             if doc == .null || !error.isEmpty { LoadError(message:error) { app.retry += 1 } }
             else if rows.isEmpty { EmptyState(symbol: "creditcard", message: "No subscriptions") }
-            ReadingGrid {
-                ForEach(rows,id:\.id) { s in
+            ReadingGrid(itemCount: rows.count) {
+                ForEach(rows, id: \.id) { subscription in
+                    let provider = subscription["provider"].text
+                    let plan = subscription["planName"].text
+                    let currency = subscription["currency"].text
+                    let prepaid = subscription["kind"].text == "topup"
                     Card {
-                        Text(s.first("planName","provider")).font(.headline)
-                        let provider = Tool.name(s["provider"].text)
-                        let currency = s["currency"].text
-                        let providerCurrency = provider + " · " + currency
-                        Text(verbatim: providerCurrency)
-                        LabeledContent(tr(s["kind"].text == "topup" ? "Total top-ups" : "Monthly"),value:s.monthly.formatted(.currency(code:currency)))
-                        Text(s.first("startDate","nextRenewalOverride","endDate")).font(.caption)
+                        HStack(alignment: .firstTextBaseline) {
+                            Tool(provider, size: 24).font(.headline)
+                            Spacer(minLength: 4)
+                            Text(currency).font(.subheadline).foregroundStyle(.readingDetail)
+                        }
+                        if !plan.isEmpty && plan != Tool.name(provider) {
+                            Text(plan).font(.subheadline.weight(.medium))
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(tr(prepaid ? "Total top-ups" : "Monthly"))
+                                .font(.subheadline).foregroundStyle(.readingDetail)
+                            Text(subscription.monthly.formatted(.currency(code: currency)))
+                                .font(.title2.bold().monospacedDigit()).fontDesign(.rounded)
+                        }
+                        .accessibilityElement(children: .combine)
+                        let start = subscription["startDate"].text
+                        let renewal = subscription["nextRenewalOverride"].text
+                        let end = subscription["endDate"].text
+                        if !start.isEmpty || !renewal.isEmpty || !end.isEmpty {
+                            Divider()
+                            VStack(spacing: 8) {
+                                if !start.isEmpty { LabeledContent(tr("Started"), value: start) }
+                                if !renewal.isEmpty { LabeledContent(tr("Next renewal"), value: renewal) }
+                                if !end.isEmpty { LabeledContent(tr("Subscription end"), value: end) }
+                            }
+                            .font(.subheadline.monospacedDigit())
+                        }
                     }
                 }
             }

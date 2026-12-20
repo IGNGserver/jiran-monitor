@@ -1,47 +1,33 @@
 import WidgetKit
 import SwiftUI
-import Charts
 
 struct Entry: TimelineEntry {
     let date: Date
     let snapshot: Snapshot?
+    var available = true
 }
 
 struct Provider: TimelineProvider {
-    func placeholder(in context: Context) -> Entry { Entry(date:.now,snapshot:nil) }
+    func placeholder(in context: Context) -> Entry { Entry(date: .now, snapshot: nil) }
+
+    private func current() -> Entry {
+        Entry(date: .now, snapshot: Snapshot.read(), available: Snapshot.file != nil)
+    }
+
     func getSnapshot(in context: Context, completion: @escaping (Entry) -> Void) {
-        completion(Entry(date:.now,snapshot:Snapshot.read()))
+        completion(current())
     }
+
     func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
-        let entry = Entry(date:.now,snapshot:Snapshot.read())
-        let interval = Double(entry.snapshot?.minutes ?? 30)*60
-        let clock = FleetClock(entry.snapshot?.zone ?? "")
-        let nextDay = clock.calendar.dateInterval(of:.day,for:entry.date)?.end ?? .distantFuture
-        let next = min(nextDay,entry.date.addingTimeInterval(interval))
-        completion(Timeline(entries:[entry],policy:.after(next)))
-    }
-}
-
-enum CardKind: String {
-    case today, quota, trend, dashboard, models
-
-    var title: String {
-        switch self {
-        case .today: "today"
-        case .quota: "Quota"
-        case .trend: "Trend"
-        case .dashboard: "overview"
-        case .models: "Models"
+        let entry = current()
+        guard let snapshot = entry.snapshot, !snapshot.stale(entry.date) else {
+            // The app requests a reload after the next successful write.
+            completion(Timeline(entries: [entry], policy: .never))
+            return
         }
-    }
-
-    var families: [WidgetFamily] {
-        switch self {
-        case .today: [.systemSmall,.systemMedium]
-        case .quota: [.systemSmall,.systemMedium,.systemLarge]
-        case .trend,.models: [.systemMedium,.systemLarge]
-        case .dashboard: [.systemLarge]
-        }
+        let next = entry.date.addingTimeInterval(Double(max(15, snapshot.minutes)) * 60)
+        let expired = Entry(date: snapshot.expiry, snapshot: snapshot)
+        completion(Timeline(entries: [entry, expired], policy: .after(min(next, snapshot.expiry))))
     }
 }
 
@@ -52,95 +38,13 @@ struct WidgetCard: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let dark = entry.snapshot?.appearance == "dark" || (entry.snapshot?.appearance != "light" && scheme == .dark)
-        let accent = JiranAccent.resolve(entry.snapshot?.accent ?? "system")
-        VStack(alignment:.leading,spacing:6) {
-            HStack {
-                Text(tr("brand.name")).foregroundStyle(accent).widgetAccentable()
-                Text(tr(kind.title))
-                Spacer()
-                if let snapshot = entry.snapshot, family != .systemSmall {
-                    Text(snapshot.timestamp,style:.time).foregroundStyle(.secondary)
-                }
-            }.font(.caption.bold()).lineLimit(1)
-            if let snapshot = entry.snapshot {
-                if snapshot.stale(entry.date) {
-                    Label(tr("Refresh in app"),systemImage:"clock.arrow.circlepath").font(.caption)
-                } else {
-                    switch kind {
-                    case .today: today(snapshot)
-                    case .models: models(snapshot,limit:family == .systemLarge ? 5 : 3)
-                    case .quota: quotas(snapshot,limit:family == .systemLarge ? 4 : 2)
-                    case .trend: trend(snapshot)
-                    case .dashboard:
-                        today(snapshot)
-                        trend(snapshot)
-                        models(snapshot,limit:2)
-                        quotas(snapshot,limit:1)
-                    }
-                }
-            } else { Text(tr("No data")) }
-        }
-        .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-        .containerBackground(.background, for: .widget)
-        .environment(\.colorScheme,dark ? .dark : .light)
-        .widgetURL(URL(string:"jiran://"+kind.rawValue))
-    }
-
-    @ViewBuilder private func today(_ snapshot: Snapshot) -> some View {
-        Text(snapshot.tokens.formatted()).font(.title2.bold()).monospacedDigit().minimumScaleFactor(0.55).lineLimit(1)
-        Text(snapshot.cost.map { snapshot.money(.number($0)) } ?? "••••").font(.caption)
-        Text("\(snapshot.online)/\(snapshot.total) "+tr("Online")).font(.caption2).foregroundStyle(.secondary)
-    }
-
-    @ViewBuilder private func models(_ snapshot: Snapshot, limit: Int) -> some View {
-        if snapshot.models.isEmpty { Text(tr("No data")) }
-        ForEach(snapshot.models.prefix(limit),id:\.self) { model in
-            Text(model).font(.caption.monospacedDigit()).lineLimit(1).truncationMode(.middle)
-        }
-    }
-
-    @ViewBuilder private func quotas(_ snapshot: Snapshot, limit: Int) -> some View {
-        if snapshot.quotas.isEmpty { Text(tr("No data")) }
-        ForEach(Array(snapshot.quotas.prefix(limit).enumerated()),id:\.offset) { _, quota in
-            VStack(alignment:.leading,spacing:2) {
-                HStack {
-                    Text(quota.title).lineLimit(1)
-                    Spacer()
-                    if let usage = quota.usage {
-                        Text(quotaReading(usage)).fixedSize()
-                    } else { Text(quota.status) }
-                }
-                if let usage = quota.usage {
-                    ProgressView(value:min(100,max(0,usage)),total:100).tint(usage >= 90 ? Color.orange : .accentColor)
-                }
-            }.font(.caption2)
-        }
-    }
-
-    @ViewBuilder private func trend(_ snapshot: Snapshot) -> some View {
-        if snapshot.trend.allSatisfy({ $0 == nil }) { Text(tr("No data")) }
-        else {
-            let clock = FleetClock(snapshot.zone)
-            let dates = snapshot.trend.indices.map { index in
-                let offset = index + 1 - snapshot.trend.count
-                return clock.day(clock.calendar.date(byAdding: .day, value: offset, to: snapshot.timestamp) ?? snapshot.timestamp)
-            }
-            Chart(snapshot.trend.indices, id: \.self) { day in
-                if let count = snapshot.trend[day] {
-                    BarMark(x: .value(tr("Date"), dates[day]), y: .value(tr("Tokens"), count))
-                        .accessibilityLabel(dates[day])
-                        .accessibilityValue(tr("Tokens") + " " + count.formatted())
-                }
-            }
-            .chartXScale(domain: dates)
-            .chartXAxis(.hidden)
-            .chartYAxis(.hidden)
-            .accessibilityLabel(tr("Last seven days"))
-            let total = snapshot.trend.compactMap { $0 }.reduce(Decimal.zero) { $0+Decimal($1) }
-            Text(tr("Last seven days")+" · "+total.formatted())
-                .font(.caption2)
-        }
+        let appearance = entry.snapshot?.appearance
+        let dark = appearance == "dark" || (appearance != "light" && scheme == .dark)
+        WidgetContent(kind: kind, family: family, snapshot: entry.snapshot, date: entry.date, available: entry.available)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .containerBackground(.background, for: .widget)
+            .environment(\.colorScheme, dark ? .dark : .light)
+            .widgetURL(URL(string: "jiran://" + (entry.available ? kind.rawValue : "widgets")))
     }
 }
 

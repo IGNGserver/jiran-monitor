@@ -66,46 +66,49 @@ struct Devices: View {
         let devices = app.stats.devices
         let comparison = DeviceComparison(devices: devices, scope: scope, search: search, status: status)
         Surface(wide: true) {
-            ChoicePicker(title: tr("Period"), selection: $scope) {
-                ForEach(Scope.fixed, id: \.self) { Text(tr($0.rawValue)).tag($0) }
+            ScopeBar {
+                ChoicePicker(title: tr("Period"), selection: $scope) {
+                    ForEach(Scope.fixed, id: \.self) { Text(tr($0.rawValue)).tag($0) }
+                }
+                .accessibilityIdentifier("devices.period")
+            } filters: {
+                if app.stats.validStats && !devices.isEmpty {
+                    let layout = type >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                                                  : AnyLayout(HStackLayout())
+                    layout {
+                        Label("\(app.stats.onlineCount) / \(devices.count) " + tr("Online"), systemImage: "desktopcomputer")
+                            .font(.subheadline.weight(.medium))
+                        if type < .xxLarge { Spacer(minLength: 8) }
+                        Menu {
+                            Picker(tr("Status"), selection: $status) {
+                                Text(tr("All devices")).tag("")
+                                ForEach(["Online", "Offline", "Waiting for activity", "No clients found"], id: \.self) {
+                                    Text(tr($0)).tag($0)
+                                }
+                            }
+                        } label: {
+                            FilterLabel(tr(status.isEmpty ? "All devices" : status), systemImage: "line.3.horizontal.decrease")
+                        }
+                        .accessibilityIdentifier("devices.status")
+                        .controlSize(.large)
+                        .filterActions()
+                    }
+                }
             }
-            .accessibilityIdentifier("devices.period")
             if !app.stats.validStats {
                 if app.banner.isEmpty { ProgressView(tr("Loading")).frame(maxWidth: .infinity) }
             } else if devices.isEmpty {
                 EmptyState(symbol: "desktopcomputer", message: "No devices")
             } else {
-                let layout = type >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-                                              : AnyLayout(HStackLayout())
-                layout {
-                    Label("\(app.stats.onlineCount) / \(devices.count) " + tr("Online"), systemImage: "desktopcomputer")
-                        .font(.subheadline.weight(.medium))
-                    if type < .xxLarge { Spacer() }
-                    Menu {
-                        Picker(tr("Status"), selection: $status) {
-                            Text(tr("All devices")).tag("")
-                            ForEach(["Online", "Offline", "Waiting for activity", "No clients found"], id: \.self) {
-                                Text(tr($0)).tag($0)
-                            }
-                        }
-                    } label: {
-                        Label(tr(status.isEmpty ? "All devices" : status), systemImage: "line.3.horizontal.decrease")
-                    }
-                    .accessibilityIdentifier("devices.status")
-                    .controlSize(.large)
-                    .filterActions()
-                }
                 if comparison.devices.isEmpty {
                     EmptyState(symbol: "magnifyingglass", message: "No matches")
                 } else {
                     ReadingPair {
                         Card(tr("Device usage"), symbol: "chart.bar.xaxis") {
-                            if let first = comparison.bars.first, comparison.bars.count > 1 {
-                                MetricHeadline(label: first.name, value: first.reading)
-                            }
-                            UsageChart(bars: Array(comparison.bars.prefix(8)), metric: tr("Tokens"))
+                            UsageChart(bars: Array(comparison.bars.prefix(8)), metric: tr("Tokens"),
+                                       summary: comparison.bars.count > 1 ? .usage : nil)
                             if comparison.bars.count > 8 {
-                                Text(tr("First eight")).font(.caption).foregroundStyle(.secondary)
+                                Text(tr("First eight")).font(.caption).foregroundStyle(.readingDetail)
                             }
                         }
                         Card(tr("Device list"), symbol: "desktopcomputer") {
@@ -125,7 +128,7 @@ struct Devices: View {
             }
         }
         .navigationTitle(tr("devices"))
-        .searchable(text: $search, prompt: Text(tr("Search devices")))
+        .readingSearch(text: $search, prompt: tr("Search devices"))
     }
 }
 
@@ -144,21 +147,23 @@ private struct DeviceRow: View {
                 Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(.secondary)
             }
             if showID {
-                Text(device.deviceID).font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text(device.deviceID).font(.caption.monospaced()).foregroundStyle(.readingDetail)
             }
             AdaptiveRow {
                 DeviceStatus(device: device)
-                if !device.systemDescription.isEmpty { Text(device.systemDescription).foregroundStyle(.secondary) }
+                if !device.systemDescription.isEmpty { Text(device.systemDescription).foregroundStyle(.readingDetail) }
             }
             .font(.subheadline)
-            LabeledContent(period["totalTokens"].formatted + " " + tr("Tokens"), value: money(period["costUsd"]))
-                .font(.subheadline.monospacedDigit())
+            LabeledContent(period["totalTokens"].formatted + " " + tr("Tokens")) {
+                Text(money(period["costUsd"])).foregroundStyle(.readingDetail)
+            }
+            .font(.subheadline.monospacedDigit())
             let updated = device.first("receivedAt", "updatedAt")
             if !updated.isEmpty {
                 Label(tr("Last report") + " · " + DisplayTime.local(updated), systemImage: "clock")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(.readingDetail)
             }
-            if period["estimated"].yes { Text(tr("Estimated")).font(.caption).foregroundStyle(.secondary) }
+            if period["estimated"].yes { Text(tr("Estimated")).font(.caption).foregroundStyle(.readingDetail) }
         }
         .padding(.vertical, 14)
         .contentShape(Rectangle())
@@ -227,7 +232,7 @@ struct DeviceDetail: View {
                                         LabeledContent(Tool.name(key), value: p["clients"][key].formatted)
                                         ForEach(p["clientModels"][key].ranked, id: \.self) { model in
                                             LabeledContent(model, value: p["clientModels"][key][model].formatted)
-                                                .font(.footnote).foregroundStyle(.secondary)
+                                                .font(.footnote).foregroundStyle(.readingDetail)
                                         }
                                     }
                                 } label: {

@@ -162,24 +162,39 @@ struct RangeResult {
     }
 }
 
+// Round the reported value, not a truncated binary approximation. Neither
+// end of the meter should be reached by rounding a nonzero remainder away.
+private func quotaPercent(_ percent: Double) -> String {
+    if percent > 0 && percent < 0.1 {
+        return "<" + 0.001.formatted(.percent.precision(.fractionLength(1)))
+    }
+    let value = percent < 100 ? min(99.9, percent) : percent
+    return (value / 100).formatted(.percent.precision(.fractionLength(0...1)))
+}
+
 func remainingReading(_ used: Double) -> String {
-    let fraction = max(0, min(1, (100 - used) / 100))
-    let formatted = fraction < 0.001 && fraction > 0
-        ? "<" + 0.001.formatted(.percent.precision(.fractionLength(1)))
-        : fraction.formatted(.percent.precision(.fractionLength(0...1)))
-    return tr("Remaining") + " " + formatted
+    tr("Remaining") + " " + quotaPercent(max(0, min(100, 100 - used)))
 }
 
 func quotaReading(_ percent: Double) -> String {
-    let exhausted = percent >= 100
-    let fraction = (percent / 100).formatted(.percent.precision(.fractionLength(0...1)).rounded(rule: .down))
-    return tr(exhausted ? "Exhausted" : "Used") + " " + fraction
+    tr(percent >= 100 ? "Exhausted" : "Used") + " " + quotaPercent(percent)
 }
 
 enum DisplayTime {
     static func parse(_ value: String) -> Date? {
         (try? Date(value, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
             ?? (try? Date(value, strategy: .iso8601))
+    }
+
+    static func quotaTime(_ date: Date, now: Date = .now) -> String {
+        let calendar = Calendar.current
+        if calendar.isDate(date, inSameDayAs: now) {
+            return date.formatted(date: .omitted, time: .shortened)
+        }
+        if calendar.isDate(date, equalTo: now, toGranularity: .year) {
+            return date.formatted(.dateTime.month().day().hour().minute())
+        }
+        return date.formatted(date: .abbreviated, time: .shortened)
     }
 
     static func local(_ value: String) -> String {

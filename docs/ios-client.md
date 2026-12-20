@@ -41,20 +41,29 @@ On iPhone and iPadOS 17 the same groups appear in More alongside the three
 primary tabs. Shortcuts there push a page with a Back button.
 
 Resize the window to read the summary and trend side by side or in a single
-column. Accessibility text sizes use one column. Use Settings to choose
-the system, light or dark appearance and a system accent.
+column. Accessibility text sizes use one column. If the full token count
+doesn’t fit, Overview uses the system compact number format and keeps the
+full value in its accessibility label. Use Settings to choose the system,
+light or dark appearance and a system accent.
 
 The app uses native Liquid Glass navigation and controls on iOS and iPadOS 26
 and later when built with the corresponding SDK. Earlier systems use their
 native controls. Data stays on opaque grouped backgrounds. Build with Xcode 27
 for the Analysis tab picker on iOS 27. Large text uses a menu instead.
+Segmented controls keep the system selection material while tracking and
+after release. Cards use system grouped colors and SwiftUI concentric
+corners where available. System Reduce Motion takes precedence over app
+motion preferences.
 
 On iOS and iPadOS 27, Xcode 27 builds include a Refresh button in the
 Overview toolbar. Press Command-R on a connected keyboard or pull down
 to refresh. With all devices selected, tap Recent trend to open the full
 history for the selected metric. The preview shows up to seven daily
 entries and the history chart shows up to 90. Both use the Hub's reporting
-dates independently of the summary period. Cost bars and selected values
+dates independently of the summary period. Tap a day or drag horizontally
+to inspect another day. Its date and value stay visible below the chart
+when you lift your finger. VoiceOver users can adjust the reading
+to move between reporting dates. Cost bars and selected values
 use the same exchange rate and fall back to USD when no rate is available.
 
 Projects, Sessions and Analysis keep their period, device and page filters
@@ -62,6 +71,18 @@ in one row. As the available width decreases, menus first show their full
 titles without icons and then use symbols. Open a menu to read its choices.
 VoiceOver announces the filter and its current value. Long rows can scroll
 horizontally at the largest text sizes.
+On iPhone with iOS 26 or later, tap the search button in the navigation
+bar to expand a search field. On iPad, search uses the standard toolbar
+placement and adapts as the window changes size.
+
+In Quota, search by account or tool and choose All, Low or Review. When
+multiple tools report quotas, the tool menu filters the accounts and the
+counts together. Each tool occupies the full reading width. Wide windows
+show each account with session and weekly meters side by side, followed
+by refresh details. Multiple model pools keep separate pairs. The periods
+keep their positions when percentages change. The overview still shows the
+most used meter for each featured account. Narrow windows and accessibility
+text sizes stack details without requiring sideways scrolling.
 
 In landscape on 11-inch and 13-inch iPads, Analysis and Devices put
 the comparison chart beside the list when the available width allows.
@@ -71,7 +92,10 @@ reporting dates. In Devices, filter by status or search by name, ID or
 operating system. Tap a device to inspect tool status and usage by period.
 
 The app and widgets use [Swift Charts](https://developer.apple.com/documentation/charts)
-for bars. The activity heat map uses RectangleMark with the Hub calendar.
+for bars. Tap a bar in a ranked comparison to inspect its value above
+the chart. Tap the same row again to return to the leading value. A
+selection follows its category across a reorder. The activity heat map
+uses RectangleMark with the Hub calendar.
 Scroll horizontally through the last 52 weeks and the current week. Tap a
 day to read its date and usage. Missing reports are distinct from zero.
 At accessibility text sizes, ranking charts show labeled values.
@@ -96,8 +120,19 @@ and pricing separately from appearance, interaction and update preferences.
 Account edits remain in memory while the sheet is open. Cancel discards
 unsaved changes. Changing the provider clears its sign-in fields and keeps
 the name and label.
-Open Widgets from the sidebar, Settings or More to change cost visibility and the
-requested refresh interval. Signing out requires confirmation.
+Signing out requires confirmation.
+
+Open Widgets from the sidebar, Settings or More to preview Today, Quota,
+Trend, Overview and Models. The preview starts with Overview on iPad and
+Today on iPhone. It uses the same SwiftUI content as
+the extension. WidgetKit controls Home Screen sizing and rendering. Hide
+cost omits amounts from the shared snapshot and masks them in the preview.
+When the app cannot access the configured App Group, the local preview
+remains available and the page explains the signing requirement. A saved
+snapshot confirms a local write. The widget reads it on its own schedule.
+Changing currency or privacy settings preserves the age of the original
+usage report. Data expires at the earlier of two requested refresh intervals
+or the next midnight in the fleet time zone.
 
 ## Development and verification
 
@@ -126,9 +161,12 @@ the UI test bundle receives this fixture. The test signs in through the form,
 opens a device, follows widget links and checks the round trip from a project
 to a session detail and back. It verifies filter alignment and hit areas at
 the default text size, confirms that canceled account edits are cleared
-when the form reopens, opens widget preferences and confirms sign-out.
+when the form reopens, checks that the widget cost label changes and
+returns to its prior value when toggling privacy, and confirms sign-out.
 On iPad it starts in landscape and checks both device and account drafts
-across rotation. On iPadOS 18 and later it also checks sidebar selection.
+across rotation. It also checks that tapping and dragging the daily chart
+update the selected date without moving the chart. On iPadOS 18 and
+later it also checks sidebar selection.
 Use an isolated simulator because the app stores the session in its normal
 Keychain.
 
@@ -140,7 +178,13 @@ Verify that its sessions use the selected tool and that Back preserves it.
 
 Check 11-inch and 13-inch iPads in landscape with the sidebar open. Verify
 chart label alignment, device details and the two Settings columns. Check
-the custom date sheet and a partially edited account while rotating
+that one account with two model pools keeps both pairs together when the
+Hub reverses the order of its windows. Select a different bar and verify
+that the heading and value match the corresponding list row. Tap the same
+bar to clear the selection. In the daily chart, tap or drag between dates.
+The reading should stay in place when the gesture ends.
+
+Check the custom date sheet and a partially edited account while rotating
 the iPad and resizing its window with the sidebar expanded and collapsed.
 Verify the selection, unsaved fields and back path. Repeat in light and dark
 appearance, with accessibility text sizes, Reduce Transparency, Increase

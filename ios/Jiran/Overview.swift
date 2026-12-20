@@ -111,12 +111,11 @@ struct Overview: View {
     @Environment(\.money) private var money
     @AppStorage("limitCount") private var limitCount = 3
     @State private var refreshing = false
-    @ScaledMetric(relativeTo: .body) private var quotaWidth: CGFloat = 244
     @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
         let days = app.stats.chartDays(app.stats["historyPreview"]["daily"].rows, now: app.now, received: app.updated)
-        let quotas = app.stats.quotas
+        let quotas = Array(app.stats.quotas.prefix(max(0, limitCount)))
         Surface(wide: true) {
             PeriodControls()
             if app.stats.validStats {
@@ -130,9 +129,12 @@ struct Overview: View {
                 }
                 if !quotas.isEmpty {
                     Card {
-                        HStack {
+                        let heading = type.isAccessibilitySize
+                            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                            : AnyLayout(HStackLayout())
+                        heading {
                             SectionTitle(title: tr("Quota"), symbol: "gauge.with.dots.needle.67percent")
-                            Spacer()
+                            if !type.isAccessibilitySize { Spacer() }
                             PageShortcut(page: .limits) {
                                 HStack(spacing: 4) {
                                     Text(tr("View all"))
@@ -144,10 +146,9 @@ struct Overview: View {
                             .font(.subheadline.weight(.medium))
                             .accessibilityIdentifier("overview.quota")
                         }
-                        LazyVGrid(columns: [GridItem(type >= .xxLarge ? .flexible() : .adaptive(minimum: min(276, quotaWidth)), spacing: 20, alignment: .top)],
-                                  alignment: .leading, spacing: 20) {
-                            ForEach(Array(quotas.prefix(limitCount).enumerated()), id: \.offset) { _, provider in
-                                QuotaRow(provider: provider, compact: true)
+                        ReadingGrid(itemCount: quotas.count, minimum: 244, spacing: 20) {
+                            ForEach(QuotaAccount.rows(quotas)) { account in
+                                QuotaRow(provider: account.provider, compact: true)
                             }
                         }
                     }
@@ -192,21 +193,38 @@ struct Overview: View {
     private var summary: some View {
         VStack(alignment: .leading, spacing: 12) {
             if app.period != .null {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(tr("Tokens")).font(.headline).foregroundStyle(.secondary)
-                    Spacer()
+                let row = type.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+                row {
+                    Text(tr("Tokens")).font(.headline).foregroundStyle(.readingDetail)
+                    if !type.isAccessibilitySize { Spacer() }
                     if app.period["estimated"].yes {
-                        Text(tr("Estimated")).font(.caption).foregroundStyle(.secondary)
+                        Text(tr("Estimated")).font(.caption).foregroundStyle(.readingDetail)
                     }
                 }
-                Text(app.period["totalTokens"].formatted)
-                    .font(.largeTitle.bold().monospacedDigit()).fontDesign(.rounded)
-                    .minimumScaleFactor(0.65).lineLimit(1)
-                    .accessibilityLabel(tr("Tokens") + " " + app.period["totalTokens"].formatted)
-                    .accessibilityIdentifier("overview.tokens")
-                LabeledContent(tr("Cost")) {
-                    Text(money(app.period["costUsd"])).foregroundStyle(.primary).monospacedDigit()
+                let tokens = app.period["totalTokens"]
+                // Never split a group of digits over two lines. Keep the full
+                // count available to VoiceOver even when only a short form fits.
+                ViewThatFits(in: .horizontal) {
+                    Text(tokens.formatted).font(.largeTitle).fixedSize()
+                    Text(tokens.formatted).font(.title2).fixedSize()
+                    Text(tokens.formatted).font(.body).fixedSize()
+                    Text(tokens.count?.formatted(.number.notation(.compactName)) ?? tokens.formatted)
+                        .font(.title2).minimumScaleFactor(0.8).lineLimit(1)
                 }
+                .fontWeight(.bold).monospacedDigit().fontDesign(.rounded)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(tr("Tokens") + " " + tokens.formatted)
+                .accessibilityIdentifier("overview.tokens")
+                row {
+                    Text(tr("Cost"))
+                    if !type.isAccessibilitySize { Spacer() }
+                    Text(money(app.period["costUsd"]))
+                        .font(.title3.weight(.semibold).monospacedDigit())
+                        .minimumScaleFactor(0.8)
+                }
+                .accessibilityElement(children: .combine)
                 Divider()
             }
             ViewThatFits(in: .horizontal) {
@@ -234,7 +252,7 @@ struct Overview: View {
             Text(tr(app.live ? "Live" : "Reconnecting"))
             if let date = app.updated { Text(date, style: .relative) }
         }
-        .font(.caption).foregroundStyle(.secondary)
+        .font(.footnote).foregroundStyle(.readingDetail)
         .accessibilityElement(children: .combine)
     }
 }
@@ -262,8 +280,18 @@ struct TrendPlot: View {
     let compact: Bool
     @Environment(\.money) private var money
     @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiate
     @State private var cost: Bool
     @State private var selected: String?
+
+    // Swift Charts sends nil when tracking ends. Keep the last inspected
+    // reporting date until it scrolls out of the data or the user changes it.
+    private var inspection: Binding<String?> {
+        Binding(get: { selected }, set: { day in
+            if let day { selected = day }
+        })
+    }
 
     init(days: [Value], compact: Bool, showCost: Bool = false) {
         self.days = Array(days.suffix(compact ? 7 : 90))
@@ -273,7 +301,10 @@ struct TrendPlot: View {
 
     var body: some View {
         let metric = cost ? "cost" : "tokens"
-        let selection = days.first { $0.dateKey == selected && $0[metric].decimal != nil }
+        let selection = days.first { $0.dateKey == selected }
+        let points = days.map { day in
+            (day: day, value: cost ? money.convert(day[metric]) : day[metric].decimal)
+        }
         VStack(alignment: .leading, spacing: 10) {
             if compact {
                 if type >= .xxLarge {
@@ -290,24 +321,30 @@ struct TrendPlot: View {
                 picker
             }
             Chart {
-                ForEach(days, id: \.dateKey) { day in
-                    if let n = cost ? money.convert(day[metric]) : day[metric].decimal {
-                        BarMark(x: .value(tr("Date"), day.dateKey),
+                ForEach(points, id: \.day.dateKey) { point in
+                    if let n = point.value {
+                        BarMark(x: .value(tr("Date"), point.day.dateKey),
                                 y: .value(tr(cost ? "Cost" : "Tokens"), NSDecimalNumber(decimal: n).doubleValue))
-                            .accessibilityLabel(day.dateKey)
-                            .accessibilityValue(amount(day))
+                            .foregroundStyle(cost ? Color.indigo : Color.accentColor)
+                            .opacity(selection == nil || selection?.dateKey == point.day.dateKey ||
+                                     contrast == .increased || differentiate ? 1 : 0.55)
+                            .accessibilityLabel(point.day.dateKey)
+                            .accessibilityValue(amount(point.day))
                     }
                 }
                 if let selection {
                     RuleMark(x: .value(tr("Date"), selection.dateKey))
+                        .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                 }
             }
             .chartXScale(domain: days.map(\.dateKey))
+            .chartYScale(domain: usageDomain(points.compactMap(\.value)))
             .chartXAxis {
                 AxisMarks(preset: .aligned, values: tickDates) { tick in
                     if let date = tick.as(String.self), tickDates.contains(date) {
                         AxisValueLabel(centered: false) { Text(date.suffix(5)).font(.footnote).fixedSize() }
+                            .foregroundStyle(.readingDetail)
                     }
                 }
             }
@@ -316,14 +353,47 @@ struct TrendPlot: View {
                     AxisGridLine()
                     AxisValueLabel(format: FloatingPointFormatStyle<Double>.number.notation(.compactName))
                         .font(.footnote)
+                        .foregroundStyle(.readingDetail)
                 }
             }
-            .chartXSelection(value: $selected)
-            .frame(height: compact && !type.isAccessibilitySize ? 136 : 224)
+            .chartXSelection(value: inspection)
+            .chartGesture { proxy in
+                // Keep a light tap and horizontal scrubbing on the same date
+                // scale. A vertical scroll should not change the reading.
+                SpatialTapGesture()
+                    .onEnded { proxy.selectXValue(at: $0.location.x) }
+                    .simultaneously(with: DragGesture(minimumDistance: 12)
+                        .onChanged { value in
+                            guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                            proxy.selectXValue(at: value.location.x)
+                        })
+            }
+            .onChange(of: selection?.dateKey) { _, key in
+                if key == nil { selected = nil }
+            }
+            .frame(height: compact && !type.isAccessibilitySize ? 156 : 232)
             .accessibilityIdentifier(compact ? "overview.chart" : "history.chart")
-            if let selection {
-                LabeledContent(selection.dateKey, value: amount(selection))
-                    .font(.caption.monospacedDigit())
+            if let day = selection ?? days.last {
+                // Reserve a stable line as the system selection follows the finger.
+                let reading = day[metric].decimal == nil ? tr("Not reported") : amount(day)
+                let layout = type.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+                layout {
+                    Text(day.dateKey)
+                    if !type.isAccessibilitySize { Spacer() }
+                    Text(reading).foregroundStyle(.primary).fontWeight(.medium)
+                }
+                .font(.subheadline.monospacedDigit())
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(day.dateKey)
+                .accessibilityValue(tr(cost ? "Cost" : "Tokens") + " " + reading)
+                .accessibilityAdjustableAction { direction in
+                    guard let index = days.firstIndex(where: { $0.dateKey == day.dateKey }) else { return }
+                    let next = index + (direction == .increment ? 1 : -1)
+                    if days.indices.contains(next) { selected = days[next].dateKey }
+                }
+                .accessibilityIdentifier(compact ? "overview.day" : "history.day")
             }
         }
         .frame(maxWidth: .infinity)

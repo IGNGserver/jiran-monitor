@@ -273,3 +273,13 @@
 "Session details" = "会话详情";
 "Session ID" = "会话标识";
 "Refresh sessions" = "会话有更新，刷新列表";
+"Widget preview" = "预览";
+"Widget preview only" = "仅应用内预览";
+"Widget unavailable" = "小组件数据不可用";
+"Widget signing help" = "此版本无法与主屏幕小组件共享数据。签名时，为计然和小组件扩展启用同一个 App 群组即可共享。";
+"Waiting for widget data" = "正在等待用量数据";
+"Widget data saved" = "已写入小组件数据";
+"Widget save failed" = "小组件数据写入失败";
+"Cost hidden" = "费用已隐藏";
+"Selected reading" = "已选";
+"Subscription end" = "结束日期";

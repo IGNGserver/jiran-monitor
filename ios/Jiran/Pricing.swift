@@ -13,6 +13,13 @@ struct PriceDraft: Identifiable {
         creating = model.isEmpty
         values = Self.fields.map { row[$0].decimal?.description ?? "0" }
     }
+
+    // Suppress floating-point tails from upstream rate calculations in
+    // the summary only. The editor and payload retain the original Decimal.
+    static func reading(_ price: Value) -> String {
+        price.decimal?.formatted(.number.precision(.significantDigits(1...14))) ?? "—"
+    }
+
     func payload() throws -> Value {
         var result: [String:Value] = [:]
         for (field,raw) in zip(Self.fields,values) {
@@ -39,13 +46,19 @@ struct Pricing: View {
             if doc != .null && rows.isEmpty && error.isEmpty {
                 EmptyState(symbol: "tag", message: search.isEmpty ? "No data" : "No matches")
             }
-            ReadingGrid {
+            ReadingGrid(itemCount: rows.count) {
                 ForEach(rows,id:\.id) { row in
                     Card(row["model"].text) {
-                        Text(tr("USD per million tokens")).font(.caption)
-                        ForEach(PriceDraft.fields.indices,id:\.self) { i in
-                            LabeledContent(tr(PriceDraft.labels[i]),value:row[PriceDraft.fields[i]].decimal?.description ?? "—")
+                        Text(tr("USD per million tokens")).font(.subheadline).foregroundStyle(.readingDetail)
+                        VStack(spacing: 10) {
+                            ForEach(PriceDraft.fields.indices, id: \.self) { i in
+                                LabeledContent(tr(PriceDraft.labels[i])) {
+                                    Text(PriceDraft.reading(row[PriceDraft.fields[i]]))
+                                        .monospacedDigit().fontWeight(.medium).foregroundStyle(.primary)
+                                }
+                            }
                         }
+                        Divider()
                         AdaptiveRow {
                             Button { editing = PriceDraft(row) } label: {
                                 Label(tr("Edit"), systemImage: "pencil").frame(minWidth: 44)
@@ -55,15 +68,15 @@ struct Pricing: View {
                             }
                             .disabled(busy)
                         }
-                        .buttonStyle(.bordered)
                         .controlSize(.large)
+                        .filterActions()
                     }
                 }
             }
         }
         .disabled(busy)
         .navigationTitle(tr("pricing"))
-        .searchable(text: $search, prompt: Text(tr("Search")))
+        .readingSearch(text: $search, prompt: tr("Search"))
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button { Task { await refresh(nil) } } label: {

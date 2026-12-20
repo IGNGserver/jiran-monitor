@@ -1,22 +1,73 @@
 import SwiftUI
 
 struct Analysis: View {
+    @Environment(Workspace.self) private var app
     @Binding var tab: String
     @Binding var search: String
+    @State private var sort = "Tokens"
+    @State private var tool = ""
+    private var models: Bool { tab == "Models" }
+
     var body: some View {
+        let period = app.period
+        let ranking = tab == "Trend" ? nil : UsageRanking(period, models: models, tool: tool, sort: sort, search: search)
         Surface(wide: true) {
-            ChoicePicker(title: tr("analysis"), selection: $tab, navigation: true) {
-                ForEach(["Tools","Models","Trend"],id:\.self) { Text(tr($0)).tag($0) }
+            ScopeBar {
+                ChoicePicker(title: tr("analysis"), selection: $tab, navigation: true) {
+                    ForEach(["Tools", "Models", "Trend"], id: \.self) { Text(tr($0)).tag($0) }
+                }
+                .accessibilityIdentifier("analysis.mode")
+            } filters: {
+                if let ranking {
+                    PeriodControls {
+                        if period != .null { filters(ranking, tools: period["clients"].ranked) }
+                    }
+                } else { HistoryDeviceMenu() }
             }
-            .accessibilityIdentifier("analysis.mode")
-            if tab == "Trend" {
-                HistoryDeviceMenu()
-                History()
-            } else {
-                Ranking(models: tab == "Models", search: search)
-            }
+            if let ranking {
+                Ranking(models: models, filtered: ranking)
+            } else { History() }
         }
         .modifier(AnalysisSearch(tab: tab, search: $search))
+    }
+
+    @ViewBuilder private func filters(_ ranking: UsageRanking, tools: [String]) -> some View {
+        Menu {
+            Picker(tr("Sort by"), selection: Binding(get: { ranking.sort }, set: { sort = $0 })) {
+                ForEach(ranking.options, id: \.self) { Text(tr($0)).tag($0) }
+            }
+        } label: {
+            FilterLabel(tr(ranking.sort), systemImage: "arrow.up.arrow.down")
+        }
+        .accessibilityLabel(tr("Sort by"))
+        .accessibilityValue(tr(ranking.sort))
+        .accessibilityIdentifier("analysis.sort")
+        if models {
+            Menu {
+                Picker(tr("Tools"), selection: $tool) {
+                    Text(tr("All tools")).tag("")
+                    ForEach(tools, id: \.self) { Text(Tool.name($0)).tag($0) }
+                }
+            } label: {
+                FilterLabel(ranking.tool.isEmpty ? tr("All tools") : Tool.name(ranking.tool),
+                      systemImage: "line.3.horizontal.decrease")
+            }
+            .accessibilityLabel(tr("Tools"))
+            .accessibilityValue(ranking.tool.isEmpty ? tr("All tools") : Tool.name(ranking.tool))
+            .accessibilityIdentifier("analysis.tool")
+            .onChange(of: tool) {
+                if !tool.isEmpty && ["Input", "Output"].contains(sort) { sort = "Tokens" }
+            }
+            .onChange(of: tools, initial: true) { _, available in
+                if !available.contains(tool) { tool = "" }
+            }
+            if !app.comparison.isEmpty {
+                NavigationLink(value: Route.comparison) {
+                    FilterLabel(tr("Compare") + " (\(app.comparison.count)/4)", systemImage: "chart.bar.xaxis")
+                }
+                .accessibilityIdentifier("analysis.compare")
+            }
+        }
     }
 }
 
@@ -25,7 +76,7 @@ private struct AnalysisSearch: ViewModifier {
     @Binding var search: String
     func body(content: Content) -> some View {
         if tab != "Trend" {
-            content.searchable(text: $search, prompt: Text(tr(tab == "Tools" ? "Search tools" : "Search models")))
+            content.readingSearch(text: $search, prompt: tr(tab == "Tools" ? "Search tools" : "Search models"))
         }
         else { content }
     }
@@ -43,8 +94,8 @@ private struct HistoryDeviceMenu: View {
                 ForEach(app.stats.devices, id: \.deviceID) { Text($0.name).tag($0.deviceID) }
             }
         } label: {
-            Label(app.stats.devices.first { $0.deviceID == app.historyDevice }?.name ?? tr("All devices"),
-                  systemImage: "desktopcomputer")
+            FilterLabel(app.stats.devices.first { $0.deviceID == app.historyDevice }?.name ?? tr("All devices"),
+                        systemImage: "desktopcomputer")
         }
         .controlSize(.large)
         .filterActions()
@@ -78,7 +129,7 @@ struct History: View {
                         LabeledContent(tr("Active days"),value:summary["activeDays"].formatted)
                         LabeledContent(tr("Streak"),value:summary["currentStreak"].formatted)
                         LabeledContent(tr("Peak"),value:summary["peakDayTokens"].formatted)
-                        Text(tr("History cadence")).font(.footnote).foregroundStyle(.secondary)
+                        Text(tr("History cadence")).font(.footnote).foregroundStyle(.readingDetail)
                     }
                     if !days.isEmpty {
                         Card(tr("Trend"), symbol: "chart.xyaxis.line") {
@@ -145,6 +196,7 @@ struct UsageRanking {
     }
 
     let rows: [Row]
+    let searching: Bool
     let metric: String
     let sort: String
     let tool: String
@@ -164,6 +216,7 @@ struct UsageRanking {
         let costs = filter.isEmpty ? period[models ? "modelCosts" : "clientCosts"] : period["clientModelCosts"][filter]
         let denominator = filter.isEmpty ? period["totalTokens"] : period["clients"][filter]
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        searching = !query.isEmpty
         var matches = [Row]()
         for (id, tokens) in values.dict {
             let name = models ? id : Tool.name(id)
@@ -198,18 +251,11 @@ struct Ranking: View {
     @Environment(\.money) private var money
     let models: Bool
     var limit: Int? = nil
-    var search = ""
-    @State private var sort = "Tokens"
-    @State private var tool = ""
+    var filtered: UsageRanking?
 
     var body: some View {
         let p = app.period
-        let ranking = UsageRanking(p, models: models, tool: tool, sort: sort, search: search)
-        if limit == nil {
-            PeriodControls {
-                if p != .null { filters(ranking, tools: p["clients"].ranked) }
-            }
-        }
+        let ranking = filtered ?? UsageRanking(p, models: models, tool: "", sort: "Tokens", search: "")
         if p != .null {
             if let limit {
                 Card(tr(models ? "Models" : "Tools"), symbol: models ? "cube" : "wrench.and.screwdriver") {
@@ -219,8 +265,8 @@ struct Ranking: View {
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     if ranking.rows.isEmpty {
-                        EmptyState(symbol: search.isEmpty ? "chart.bar" : "magnifyingglass",
-                                   message: search.isEmpty ? "No data" : "No matches")
+                        EmptyState(symbol: ranking.searching ? "magnifyingglass" : "chart.bar",
+                                   message: ranking.searching ? "No matches" : "No data")
                     } else {
                         ReadingPair {
                             let bars = ranking.rows.compactMap { $0.bar(metric: ranking.metric, money: money) }
@@ -229,16 +275,14 @@ struct Ranking: View {
                                     ContentUnavailableView(tr("Metric unavailable"), systemImage: "chart.bar",
                                         description: Text(tr("Choose another metric")))
                                 } else {
-                                    if let leader = bars.first, ranking.sort != "Name" {
-                                        MetricHeadline(label: leader.name, value: leader.reading, cost: ranking.metric == "Cost")
-                                    }
-                                    UsageChart(bars: Array(bars.prefix(8)), metric: tr(ranking.metric))
+                                    UsageChart(bars: Array(bars.prefix(8)), metric: tr(ranking.metric),
+                                               summary: ranking.sort == "Name" ? nil : ranking.metric == "Cost" ? .cost : .usage)
                                     if bars.count > 8 {
-                                        Text(tr("First eight")).font(.footnote).foregroundStyle(.secondary)
+                                        Text(tr("First eight")).font(.footnote).foregroundStyle(.readingDetail)
                                     }
                                     if bars.count < ranking.rows.count {
                                         Label(tr("Some missing readings"), systemImage: "info.circle")
-                                            .font(.footnote).foregroundStyle(.secondary)
+                                            .font(.footnote).foregroundStyle(.readingDetail)
                                     }
                                 }
                             }
@@ -252,57 +296,18 @@ struct Ranking: View {
         }
     }
 
-    @ViewBuilder private func filters(_ ranking: UsageRanking, tools: [String]) -> some View {
-        Menu {
-            Picker(tr("Sort by"), selection: Binding(get: { ranking.sort }, set: { sort = $0 })) {
-                ForEach(ranking.options, id: \.self) { Text(tr($0)).tag($0) }
-            }
-        } label: {
-            FilterLabel(tr(ranking.sort), systemImage: "arrow.up.arrow.down")
-        }
-        .accessibilityLabel(tr("Sort by"))
-        .accessibilityValue(tr(ranking.sort))
-        .accessibilityIdentifier("analysis.sort")
-        if models {
-            Menu {
-                Picker(tr("Tools"), selection: $tool) {
-                    Text(tr("All tools")).tag("")
-                    ForEach(tools, id: \.self) { Text(Tool.name($0)).tag($0) }
-                }
-            } label: {
-                FilterLabel(ranking.tool.isEmpty ? tr("All tools") : Tool.name(ranking.tool),
-                      systemImage: "line.3.horizontal.decrease")
-            }
-            .accessibilityLabel(tr("Tools"))
-            .accessibilityValue(ranking.tool.isEmpty ? tr("All tools") : Tool.name(ranking.tool))
-            .accessibilityIdentifier("analysis.tool")
-            .onChange(of: tool) {
-                if !tool.isEmpty && ["Input", "Output"].contains(sort) { sort = "Tokens" }
-            }
-            .onChange(of: tools, initial: true) { _, available in
-                if !available.contains(tool) { tool = "" }
-            }
-            if !app.comparison.isEmpty {
-                NavigationLink(value: Route.comparison) {
-                    FilterLabel(tr("Compare") + " (\(app.comparison.count)/4)", systemImage: "chart.bar.xaxis")
-                }
-                .accessibilityIdentifier("analysis.compare")
-            }
-        }
-    }
-
     private func rows(_ items: [UsageRanking.Row], metric: String) -> some View {
-        LazyVStack(spacing: 14) {
+        LazyVStack(spacing: 18) {
             ForEach(items) { row in
                 HStack {
                     NavigationLink(value: Route.breakdown(row.id, model: models)) {
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 8) {
                             HStack {
-                                if models { Text(row.name) } else { Tool(row.id) }
+                                if models { Text(row.name).font(.headline) } else { Tool(row.id).font(.headline) }
                                 Spacer()
                                 if let share = row.share {
                                     Text(share.formatted(.percent.precision(.fractionLength(1))))
-                                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                        .font(.subheadline.monospacedDigit()).foregroundStyle(.readingDetail)
                                 }
                                 if limit == nil {
                                     Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(.secondary)
@@ -312,8 +317,10 @@ struct Ranking: View {
                                 LabeledContent(tr(metric), value: row.reading.decimal == nil ? tr("Not reported") : row.reading.formatted)
                                     .font(.subheadline.weight(.medium).monospacedDigit())
                             }
-                            LabeledContent(row.tokens.formatted + " " + tr("Tokens"), value: money(row.cost))
-                                .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                            LabeledContent(row.tokens.formatted + " " + tr("Tokens")) {
+                                Text(money(row.cost)).foregroundStyle(.readingDetail)
+                            }
+                            .font(.subheadline.monospacedDigit()).foregroundStyle(.readingDetail)
                             if let share = row.share {
                                 ProgressView(value: min(1, max(0, share))).accessibilityHidden(true)
                             }

@@ -119,6 +119,7 @@ struct NavigationState {
         guard url.scheme == "jiran", let host = url.host else { return }
         switch host {
         case "quota": page = grouped ? .limits : .more
+        case "widgets": page = grouped ? .widgets : .more
         case "trend", "models":
             page = .analysis
             analysis = host == "models" ? "Models" : "Trend"
@@ -128,6 +129,7 @@ struct NavigationState {
         }
         paths[page] = NavigationPath()
         if host == "quota" && !grouped { paths[page]?.append(Page.limits) }
+        if host == "widgets" && !grouped { paths[page]?.append(Page.widgets) }
     }
 }
 

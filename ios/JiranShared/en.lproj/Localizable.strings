@@ -273,3 +273,13 @@
 "Session details" = "Session details";
 "Session ID" = "Session ID";
 "Refresh sessions" = "Refresh updated sessions";
+"Widget preview" = "Preview";
+"Widget preview only" = "In-app preview only";
+"Widget unavailable" = "Widget data unavailable";
+"Widget signing help" = "This build can’t share data with Home Screen widgets. Sign the app and widget extension with the same App Group to enable sharing.";
+"Waiting for widget data" = "Waiting for usage data";
+"Widget data saved" = "Widget data saved";
+"Widget save failed" = "Couldn’t save widget data.";
+"Cost hidden" = "Cost hidden";
+"Selected reading" = "Selected";
+"Subscription end" = "Ends";

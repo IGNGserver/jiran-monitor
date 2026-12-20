@@ -2,6 +2,7 @@ import SwiftUI
 
 struct Tool: View {
     let id: String
+    @Environment(\.dynamicTypeSize) private var type
     @ScaledMetric private var size: CGFloat
     init(_ id: String, size: CGFloat = 22) {
         self.id = id
@@ -15,7 +16,7 @@ struct Tool: View {
     static func name(_ id: String) -> String { branding[id]?["label"] ?? id }
     var body: some View {
         HStack {
-            if Self.branding[id] != nil {
+            if !type.isAccessibilitySize, Self.branding[id] != nil {
                 Image("client-"+id).resizable().scaledToFit().frame(width: size, height: size).accessibilityHidden(true)
             }
             Text(Self.name(id))

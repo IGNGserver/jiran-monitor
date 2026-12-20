@@ -196,35 +196,3 @@ struct Settings: View {
         } catch { self.error = error.localizedDescription }
     }
 }
-
-struct WidgetPreferences: View {
-    @Environment(Workspace.self) private var app
-    @AppStorage("minutes") private var minutes = 30
-    @AppStorage("hideCost") private var hideCost = false
-
-    var body: some View {
-        Form {
-            Section {
-                Toggle(tr("Hide cost"), isOn: $hideCost)
-                    .accessibilityIdentifier("widgets.hideCost")
-            } footer: {
-                Text(tr("Widget privacy"))
-            }
-            Section {
-                Stepper(value: $minutes, in: 15...180, step: 15) {
-                    LabeledContent(tr("Refresh"), value: Duration.seconds(minutes * 60).formatted(.units(allowed: [.minutes], width: .wide)))
-                }
-                .accessibilityIdentifier("widgets.interval")
-            } footer: {
-                Text(tr("Widget schedule"))
-            }
-        }
-        .formStyle(.grouped)
-        .frame(maxWidth: 680)
-        .frame(maxWidth: .infinity)
-        .background(Color(uiColor: .systemGroupedBackground))
-        .navigationTitle(tr("Widgets"))
-        .onChange(of: minutes) { app.publish(force: true) }
-        .onChange(of: hideCost) { app.publish(force: true) }
-    }
-}

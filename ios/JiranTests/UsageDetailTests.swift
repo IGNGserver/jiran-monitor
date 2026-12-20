@@ -2,6 +2,17 @@ import XCTest
 @testable import Jiran
 
 final class UsageDetailTests: XCTestCase {
+    func testPricingSummaryOmitsFloatingPointTailsWithoutRoundingEdits() throws {
+        let raw = try XCTUnwrap(Decimal(string: "0.30000000000000004"))
+        let small = try XCTUnwrap(Decimal(string: "0.0000000000000001"))
+        XCTAssertEqual(PriceDraft.reading(.number(raw)), Decimal(0.3).formatted())
+        XCTAssertNotEqual(PriceDraft.reading(.number(small)), PriceDraft.reading(.number(0)))
+        XCTAssertEqual(PriceDraft.reading(.null), "—")
+        let key = "cacheWritePricePerMillion"
+        let draft = PriceDraft(.map([key: .number(raw)]))
+        XCTAssertEqual(try draft.payload()[key], .number(raw))
+    }
+
     private let period: Value = .map([
         "projects": .map([
             "office": .map(["label": .string("Office"), "tokens": .number(500), "costUsd": .number(2),
@@ -51,6 +62,25 @@ final class UsageDetailTests: XCTestCase {
         XCTAssertLessThan(range([0.01]).upperBound, 0.02)
         XCTAssertTrue(range([-5, 7]).contains(-5))
         XCTAssertTrue(range([-5, 7]).contains(7))
+        XCTAssertEqual(usageDomain([]), 0...1)
+        XCTAssertEqual(usageDomain([1, 10]), 0...10.5)
+        XCTAssertEqual(usageDomain([-8, -1]), -8.4...0)
+    }
+
+    @MainActor
+    func testSelectionFindsTheNearestBarWithoutRelyingOnDisplayNames() {
+        let low = UsageBar(id: "first", name: "Mac", value: 1, reading: "1")
+        let high = UsageBar(id: "second", name: "Mac", value: 3, reading: "3")
+        let slots = [low, high]
+        XCTAssertEqual(UsageChart.selectedID(at: 0.49, in: slots), low.id)
+        XCTAssertEqual(UsageChart.selectedID(at: 0.50, in: slots), high.id)
+        XCTAssertEqual(UsageChart.selectedID(at: -0.50, in: slots), low.id)
+        XCTAssertEqual(UsageChart.selectedID(at: 1.50, in: slots), high.id)
+        XCTAssertEqual(UsageChart.selectedID(at: 0, in: [high, low]), high.id)
+        XCTAssertNil(UsageChart.selectedID(at: .nan, in: slots))
+        XCTAssertNil(UsageChart.selectedID(at: 1.51, in: slots))
+        XCTAssertNil(UsageChart.selectedID(at: nil, in: slots))
+        XCTAssertNil(UsageChart.selectedID(at: 0, in: []))
     }
 
     func testSessionQueryKeepsProjectAndToolInBothSearchPaths() {

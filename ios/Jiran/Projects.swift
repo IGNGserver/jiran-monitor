@@ -8,6 +8,12 @@ struct ProjectRanking {
         let clients: Value
         let tokens: Value
         let cost: Value
+
+        var soleTool: String? {
+            guard clients.dict.count == 1, let id = clients.dict.keys.first,
+                  let total = tokens.decimal, clients[id].decimal == total else { return nil }
+            return id
+        }
     }
 
     let tools: [String]
@@ -99,7 +105,7 @@ struct Projects: View {
             }
         }
         .navigationTitle(tr("Projects"))
-        .searchable(text: $search, prompt: Text(tr("Search projects")))
+        .readingSearch(text: $search, prompt: tr("Search projects"))
     }
 
     private func toolMenu(_ tools: [String]) -> some View {
@@ -126,13 +132,13 @@ struct Projects: View {
                 }
                 .accessibilityIdentifier("projects.metric")
             }
-            if let leader = bars.first {
-                MetricHeadline(label: leader.name, value: leader.reading, cost: ranking.byCost)
-                UsageChart(bars: Array(bars.prefix(8)), metric: tr(ranking.byCost ? "Cost" : "Tokens"))
-                if bars.count > 8 { Text(tr("First eight")).font(.footnote).foregroundStyle(.secondary) }
+            if !bars.isEmpty {
+                UsageChart(bars: Array(bars.prefix(8)), metric: tr(ranking.byCost ? "Cost" : "Tokens"),
+                           summary: ranking.byCost ? .cost : .usage)
+                if bars.count > 8 { Text(tr("First eight")).font(.footnote).foregroundStyle(.readingDetail) }
                 if bars.count < ranking.rows.count {
                     Label(tr("Some missing readings"), systemImage: "info.circle")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(.readingDetail)
                 }
             } else {
                 EmptyState(message: "Metric unavailable")
@@ -153,14 +159,19 @@ private struct ProjectRow: View {
             NavigationLink(value: Route.sessions(client: tool, project: row.name)) {
                 HStack {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(row.name).font(.headline).privacySensitive()
+                        AdaptiveRow {
+                            Text(row.name).font(.headline).privacySensitive()
+                            if tool.isEmpty, let id = row.soleTool {
+                                Tool(id, size: 17).font(.subheadline).foregroundStyle(.readingDetail)
+                            }
+                        }
                         AdaptiveRow {
                             if byCost {
                                 Text(money(row.cost)).fontWeight(.semibold)
-                                Text(row.tokens.formatted + " " + tr("Tokens")).foregroundStyle(.secondary)
+                                Text(row.tokens.formatted + " " + tr("Tokens")).foregroundStyle(.readingDetail)
                             } else {
                                 Text(row.tokens.formatted + " " + tr("Tokens")).fontWeight(.semibold)
-                                if row.cost.decimal != nil { Text(money(row.cost)).foregroundStyle(.secondary) }
+                                if row.cost.decimal != nil { Text(money(row.cost)).foregroundStyle(.readingDetail) }
                             }
                         }
                         .font(.subheadline.monospacedDigit())
@@ -174,7 +185,7 @@ private struct ProjectRow: View {
             .buttonStyle(.plain)
             .accessibilityHint(tr("View sessions"))
             .accessibilityIdentifier("project.sessions")
-            if tool.isEmpty {
+            if tool.isEmpty && row.soleTool == nil {
                 let clients = row.clients.ranked
                 ForEach(clients.prefix(2), id: \.self) { id in client(id) }
                 if clients.count > 2 {
@@ -189,7 +200,7 @@ private struct ProjectRow: View {
 
     private func client(_ id: String) -> some View {
         LabeledContent { Text(row.clients[id].formatted).monospacedDigit() } label: { Tool(id, size: 17) }
-            .font(.subheadline).foregroundStyle(.secondary)
+            .font(.subheadline).foregroundStyle(.readingDetail)
     }
 }
 

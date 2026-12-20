@@ -85,7 +85,7 @@ struct Sessions: View {
         .scrollDismissesKeyboard(.interactively)
         .refreshable { app.retry += 1; await app.refresh() }
         .navigationTitle(tr("Sessions"))
-        .searchable(text: $search, prompt: Text(tr("Search sessions")))
+        .readingSearch(text: $search, prompt: tr("Search sessions"))
         .toolbar {
             if latest?.revision != request?.revision {
                 ToolbarItem(placement: .primaryAction) {
@@ -170,17 +170,17 @@ private struct SessionRow: View {
     }
     private var device: some View {
         Text(row.name.isEmpty ? tr("Not reported") : row.name)
-            .font(.subheadline).foregroundStyle(.secondary).lineLimit(type.isAccessibilitySize ? nil : 2)
+            .font(.subheadline).foregroundStyle(.readingDetail).lineLimit(type.isAccessibilitySize ? nil : 2)
     }
     private var time: some View {
         Text(DisplayTime.local(row.first("lastUsedAt", "startedAt")))
-            .font(.footnote).foregroundStyle(.secondary)
+            .font(.footnote).foregroundStyle(.readingDetail)
     }
     private var tokens: some View {
         Text(row["totalTokens"].formatted + " " + tr("Tokens")).font(.body.weight(.semibold)).monospacedDigit()
     }
     private var cost: some View {
-        Text(money(row["costUsd"])).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+        Text(money(row["costUsd"])).font(.subheadline.monospacedDigit()).foregroundStyle(.readingDetail)
     }
 
     var body: some View {
@@ -248,7 +248,7 @@ struct SessionDetail: View {
                     }
                     Card(tr("Models"), symbol: "cube") {
                         let models = row["models"].ranked
-                        if models.isEmpty { Text(tr("Not reported")).foregroundStyle(.secondary) }
+                        if models.isEmpty { Text(tr("Not reported")).foregroundStyle(.readingDetail) }
                         ForEach(models, id: \.self) { id in
                             NavigationLink(value: Route.breakdown(id, model: true)) {
                                 LabeledContent(id, value: row["models"][id].formatted + " · " + money(row["modelCosts"][id]))

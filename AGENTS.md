@@ -211,6 +211,8 @@ On iPadOS 18+, use `PageShortcut` for peer pages so the sidebar selection and th
 
 Use Apple system components throughout the iPhone and iPad client and its widgets. Let SwiftUI render controls and grouped surfaces. Use Swift Charts with the system mark appearance for all charts, including `BarMark` for bars and `RectangleMark` for the activity heat map. Preserve native interaction, accessible values and adaptive layout.
 
+Keep quota account rows distinct and pair session and weekly windows only within the same account and model pool. The Overview summary may rank windows by usage. The detail view preserves period order. The app preview and WidgetKit share display-only SwiftUI content in `JiranShared/WidgetContent.swift`. Preserve the source frame timestamp on preference changes and support a local preview without an App Group.
+
 Run `npm run prepare:ios` before opening the Xcode project and `npm run verify:ios` for the structural checks. The `ios` CI job runs the simulator suite against a temporary in-memory Hub, then checks the unsigned archive including its embedded extension. CI and tagged releases use `scripts/build-ios.sh` and the root `VERSION` to produce `Jiran-iOS-<version>.ipa`. Only the tagged release workflow publishes it to Releases.
 
 ### Android component styles

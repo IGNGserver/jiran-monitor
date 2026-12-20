@@ -9,7 +9,7 @@ const { MemoryRepository } = require('../tests/hub/memory-repository');
 
 async function start() {
   const secret = randomUUID();
-  const hub = createHub({ host: '127.0.0.1', port: 0, secret, repository: new MemoryRepository() });
+  const hub = createHub({ host: '127.0.0.1', port: 0, secret, repository: new MemoryRepository(), fleetTimeZone: 'UTC' });
   // The simulator checks that logout invalidates its session. Record this
   // final response so CI can detect a skipped test without parsing Xcode logs.
   let loggedOut = false;
@@ -35,7 +35,13 @@ async function start() {
     },
     projects: { demo: { label: 'C++ Demo', tokens: 321, costUsd: 0, clients: { codex: 321 } } }
   };
-  const history = { daily: [{ date: updatedAt.slice(0, 10), tokens: 321, cost: 0.25 }], monthly: [], summary: {} };
+  // Distinct daily readings let the UI test detect a lost chart selection.
+  const daily = [93, 158, 111, 209, 264, 184, period.totalTokens].map((tokens, index, days) => {
+    const date = new Date(updatedAt);
+    date.setUTCDate(date.getUTCDate() + index + 1 - days.length);
+    return { date: date.toISOString().slice(0, 10), tokens, cost: 0.25 };
+  });
+  const history = { daily, monthly: [], summary: {} };
   await hub.ingest({ history, deviceId: 'test-mac', updatedAt, today: period, month: period, allTime: period });
   writeFileSync(process.argv[2], JSON.stringify({ port: hub.server.address().port, secret }), { mode: 0o600, flag: 'wx' });
   process.once('SIGTERM', async () => { await hub.stop(); process.exit(0); });

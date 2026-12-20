@@ -155,7 +155,25 @@ final class ConnectedTests: XCTestCase {
         let history = elements["overview.history"].firstMatch
         XCTAssertTrue(history.waitForExistence(timeout: 5))
         history.tap()
-        XCTAssertTrue(elements["history.chart"].firstMatch.waitForExistence(timeout: 10))
+        let daily = elements["history.chart"].firstMatch
+        XCTAssertTrue(daily.waitForExistence(timeout: 10))
+        if pad {
+            let reading = elements["history.day"].firstMatch
+            XCTAssertTrue(reading.waitForExistence(timeout: 5))
+            let latest = reading.label
+            let latestValue = reading.value as? String
+            let chartTop = daily.frame.minY
+            let start = daily.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.55))
+            let end = daily.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.55))
+            start.tap()
+            let tapped = reading.label
+            XCTAssertNotEqual(tapped, latest)
+            XCTAssertNotEqual(reading.value as? String, latestValue)
+            start.press(forDuration: 0.3, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+            XCTAssertNotEqual(reading.label, tapped)
+            XCTAssertNotEqual(reading.label, latest)
+            XCTAssertEqual(daily.frame.minY, chartTop, accuracy: 1)
+        }
         app.open(try XCTUnwrap(URL(string: "jiran://dashboard")))
         XCTAssertTrue(total.waitForExistence(timeout: 8))
         elements["workspace.settings"].firstMatch.tap()
@@ -197,7 +215,20 @@ final class ConnectedTests: XCTestCase {
         for _ in 0..<3 where !widgets.exists || !widgets.isHittable { app.swipeUp() }
         XCTAssertTrue(widgets.waitForExistence(timeout: 5))
         widgets.tap()
-        XCTAssertTrue(app.switches["widgets.hideCost"].firstMatch.waitForExistence(timeout: 5))
+        let privacy = app.switches["widgets.hideCost"].firstMatch
+        XCTAssertTrue(privacy.waitForExistence(timeout: 5))
+        let toggle = privacy.descendants(matching: .switch).firstMatch
+        let privacyControl = toggle.exists ? toggle : privacy
+        let initialPrivacy = privacy.value as? String
+        let cost = elements["widgets.cost"].firstMatch
+        XCTAssertTrue(cost.waitForExistence(timeout: 5))
+        let initialLabel = cost.label
+        privacyControl.tap()
+        XCTAssertNotEqual(privacy.value as? String, initialPrivacy)
+        XCTAssertNotEqual(cost.label, initialLabel)
+        privacyControl.tap()
+        XCTAssertEqual(privacy.value as? String, initialPrivacy)
+        XCTAssertEqual(cost.label, initialLabel)
         checkSelection("Widgets")
         XCTAssertFalse(app.buttons["hub.disconnect"].exists)
         returnToSettings()
