@@ -405,6 +405,7 @@ function createMockObjcHarness(options = {}) {
     }),
     setVibrantView: (active) => { hasVibrantView = Boolean(active); },
     pressRefresh: () => methodImps.get('jiranAction:')(OBSERVER_INSTANCE, 0n, REFRESH_BUTTON),
+    pressSwitch: () => methodImps.get('jiranAction:')(OBSERVER_INSTANCE, 0n, SWITCH),
     removeFirstModel: () => methodImps.get('jiranAction:')(OBSERVER_INSTANCE, 0n, BAR),
     selectSegment(index) {
       selectedSegment = index;
@@ -564,7 +565,7 @@ test('split comparison updates one glass view and dispatches the current model s
 });
 
 test('settings use one system switch with no glass wrapper or overlay', () => {
-  for (const slot of ['login', 'hidden', 'tray', 'insecure']) {
+  for (const slot of ['login', 'hidden', 'tray', 'insecure', 'monitor']) {
     const harness = createMockObjcHarness({ enableMinimizeBridge: true });
     const api = createMacosGlassApi(harness.koffi);
     const { NATIVE_VIEW, CONTENT_VIEW, SWITCH } = harness.constants;
@@ -574,7 +575,14 @@ test('settings use one system switch with no glass wrapper or overlay', () => {
     assert.ok(api.syncToolbarControl(NATIVE_VIEW, slot, layout, 1, () => {}));
     assert.deepEqual(calls('addSubview:positioned:relativeTo:').at(-1).slice(1, 3), [CONTENT_VIEW, SWITCH]);
     assert.deepEqual(calls('setState:').at(-1), ['setState:', SWITCH, 1]);
-    api.syncToolbarControl(NATIVE_VIEW, slot, { ...layout, checked: false, interactive: false }, 1, () => {});
+    const actions = [];
+    for (const disabled of [true, false]) {
+      const next = { ...layout, checked: false, interactive: false, disabled };
+      assert.ok(api.syncToolbarControl(NATIVE_VIEW, slot, next, 1, value => actions.push(value)));
+      assert.deepEqual(calls('setEnabled:').at(-1), ['setEnabled:', SWITCH, !disabled]);
+      harness.pressSwitch();
+      assert.deepEqual(actions, disabled ? [] : [false]);
+    }
     assert.equal(calls('setContentView:').length, 0);
     assert.deepEqual(calls('setState:').at(-1), ['setState:', SWITCH, 0]);
     assert.equal(calls('addSubview:positioned:relativeTo:').filter(([, , view]) => view === SWITCH).length, 1);
@@ -584,8 +592,10 @@ test('settings use one system switch with no glass wrapper or overlay', () => {
 
 test('switch state and segmented choices are restricted to their own settings', () => {
   const slot = { x: 16, y: 32, width: 40, height: 22, label: 'Setting', checked: false };
-  for (const name of ['tray', 'login', 'hidden', 'insecure', 'compare']) {
+  for (const name of ['tray', 'login', 'hidden', 'insecure', 'monitor', 'compare']) {
     assert.equal(validateToolbarSlot(name, slot), slot);
+    assert.ok(validateToolbarSlot(name, { ...slot, disabled: true }));
+    assert.equal(validateToolbarSlot(name, { ...slot, disabled: 'false' }), null);
     assert.equal(validateToolbarSlot(name, { ...slot, checked: 'true' }), null);
     assert.equal(validateToolbarSlot(name, { ...slot, items: [] }), null);
   }

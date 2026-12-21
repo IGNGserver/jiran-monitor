@@ -40,5 +40,9 @@ function buildMacMenu(dir) {
   }
 }
 
-if (require.main === module) buildMacMenu(path.resolve(__dirname, '../build/native'));
+if (require.main === module) {
+  const dir = path.resolve(__dirname, '../build/native');
+  buildMacMenu(dir);
+  require('./build-macos-overview').buildOverview(dir);
+}
 module.exports = { buildMacMenu };

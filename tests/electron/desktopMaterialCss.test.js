@@ -130,13 +130,18 @@ test('compact Mac windows keep the overview totals and toolbar above long conten
   }
 });
 
-test('Mac toolbar tabs use Large control height while in-card tracks stay in DOM and never open tool canvas', () => {
+test('macOS 27 reserves the toolbar height for all segmented slots while 26 keeps compact rows', () => {
   const mac = macLayers('liquid-glass');
   assert.doesNotMatch(mac, /data-native-glass-tools|--tool-material-/);
-  const toolbarTracks = mac.match(/\.mac-workspace :is\(([^)]*\.period-tabs[^)]*)\)\s*\{([^}]*)\}/);
-  assert.ok(toolbarTracks);
-  assert.ok(toolbarTracks[1].includes('.usage-header-bar .page-tabs'));
-  assert.match(toolbarTracks[2], /min-height:\s*var\(--mac-control\)/);
+  const tracks = rules(mac).filter(rule => rule.selector.includes('.period-tabs') &&
+    /min-height:\s*var\(--mac-control\)/.test(rule.body));
+  assert.ok(tracks.some(rule => rule.selector.includes('.mac-workspace') &&
+    rule.selector.includes('.usage-header-bar .page-tabs')));
+  const inPage = tracks.flatMap(rule => rule.selector.split(/,(?![^(]*\))/))
+    .filter(selector => selector.includes('.mode-toggle-group') || selector.includes('.seg'));
+  assert.ok(inPage.some(selector => selector.includes('.mode-toggle-group') && selector.includes('.seg')));
+  for (const selector of inPage) assert.match(selector, /\[data-macos-gen="27"\]/);
+  assert.doesNotMatch(readLayer('themes/macos-liquid-glass/controls.css'), /backdrop-filter:\s*blur\(/);
   const segmentedTracks = mac.match(/& :is\(([^)]*\.seg[^)]*\.mode-toggle-group[^)]*)\)\s*\{([^}]*)\}/);
   assert.ok(segmentedTracks, 'in-card segmented tracks share one capsule track definition');
   assert.match(mac, /\.sidebar \.nav-btn\.active::before\s*\{/);

@@ -7,7 +7,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 const workspace = fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/platform/macos/workspace.js'), 'utf8');
 const source = workspace + '\n' +
-  fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/themes/macos-liquid-glass/toolbar.js'), 'utf8').replace(/^import .*$/m, '');
+  fs.readFileSync(path.join(__dirname, '../../src/electron/renderer/themes/macos-liquid-glass/toolbar.js'), 'utf8').replace(/^import .*$/gm, '');
 
 test('compact reading adjustments follow the figures on every workspace render', async () => {
   const handlers = {};
@@ -174,7 +174,7 @@ function mountToolbar(sidebar, { compact = false, attach = Object.keys, move, mo
   };
   const control = {
     isConnected: true, setAttribute() {}, removeAttribute() {},
-    matches: () => false, closest: () => null, checked: true,
+    matches: () => false, closest: () => null, checked: true, hasAttribute: () => false,
     getAttribute: () => 'label', clientWidth: 54, scrollWidth: 54,
     getBoundingClientRect() {
       const y = 250 - main.scrollTop;
@@ -218,6 +218,7 @@ function mountToolbar(sidebar, { compact = false, attach = Object.keys, move, mo
     async setGlassToolbar(next) { sent.push(structuredClone(next)); return attach(next); }
   };
   const install = vm.runInNewContext(source.replaceAll('export function', 'function') + '\ninstallGlassToolbar', {
+    installWorkspaceControls: require('../../src/electron/renderer/themes/macos-liquid-glass/workspaceControls').installWorkspaceControls,
     dispatchAction: name => { actions.push(name); if (name === 'toggleNavigation') menu.click(); },
     document, queueMicrotask, window: { addEventListener() {} }, innerWidth: 1040, innerHeight: 720,
     matchMedia: query => ({ matches: reduce && query.includes('reduced-motion'), addEventListener() {} }),
@@ -266,6 +267,30 @@ function mountThemePicker(sidebar) {
   toolbar.nodes['fluent-dropdown[name="theme"]'] = field;
   return { ...toolbar, field, pending };
 }
+
+test('a disabled picker keeps its native bezel without enabling unavailable options', async () => {
+  const { flush, field, action, actions, report, sent } = mountThemePicker(true);
+  const options = field.querySelectorAll('fluent-option');
+  field.disabled = true;
+  for (const option of options) option.disabled = true;
+  await flush();
+  assert.equal(sent.at(-1).theme.disabled, true);
+  assert.equal(field.inert, true);
+  action('theme', 'dark');
+  assert.deepEqual(actions, []);
+
+  field.disabled = false;
+  options[0].disabled = false;
+  report();
+  await flush();
+  assert.equal(sent.at(-1).theme, undefined);
+  assert.ok(!field.inert);
+  for (const option of options) option.disabled = false;
+  report();
+  await flush();
+  assert.equal(sent.at(-1).theme.disabled, false);
+  assert.equal(field.inert, true);
+});
 
 test('settings reconcile an unconfirmed native selection without waiting for another interaction', async () => {
   for (const sidebar of [false, true]) {
@@ -616,6 +641,24 @@ test('a modal opened during split toolbar attachment retires the pending control
   toolbar.report();
   assert.deepEqual(await toolbar.flush(), ['compare', 'comparebar']);
   assert.equal(toolbar.nodes['fluent-switch[name="modelCompare"]'].inert, true);
+});
+
+test('a disabled settings switch stays native and rejects late toggle events', async () => {
+  const toolbar = mountToolbar(true);
+  const login = { ...toolbar.nodes['fluent-switch[name="modelCompare"]'], disabled: true };
+  toolbar.nodes['fluent-switch[name="startAtLogin"]'] = login;
+  await toolbar.flush();
+  assert.equal(toolbar.sent.at(-1).login.disabled, true);
+  assert.equal(login.inert, true);
+  toolbar.action('login', false);
+  assert.deepEqual(toolbar.actions, []);
+  login.disabled = false;
+  toolbar.report();
+  await toolbar.flush();
+  assert.equal(toolbar.sent.at(-1).login.disabled, false);
+  assert.equal(login.inert, true);
+  toolbar.action('login', false);
+  assert.deepEqual(toolbar.actions, ['saveSetting']);
 });
 
 test('a hidden split section releases its switch on a late reply without dropping visible controls', async () => {

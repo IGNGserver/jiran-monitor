@@ -8,10 +8,12 @@ import { installMacPopups } from '../../platform/macos/macosPopups.js';
 import { commitContent, revealSection, installMacMotion } from '../../platform/macos/macosMotion.js';
 import { modelControls } from '../../platform/macos/controls.js';
 import { renderDeviceTools } from './deviceTools.js';
+import { installOverview } from './overview.js';
 import { chartDetails } from './chartDetails.js';
 import { observeLiquidGlassSidebar } from './sidebar.js';
 
 const controls = {};
+const historyDays = {};
 let readingPage;
 let usageLocation;
 
@@ -161,7 +163,15 @@ function decorateSettingsNav(nav) {
 export const presentation = {
   reportedCosts,
   preserveHistoryGaps: true,
-  chartDetails,
+  chartDetails(kind, daily, ...args) {
+    if (appState().prefs.view === 'overview') {
+      historyDays[kind] = daily;
+      // Keep Date / Tokens / Cost in the same order as both SwiftUI tables,
+      // including when the calendar is colored by cost.
+      if (kind === 'heatmap') return chartDetails(kind, daily, 'tokens');
+    }
+    return chartDetails(kind, daily, ...args);
+  },
   remainingLabel: percent => tr('limits.remainingPercent', { percent }),
   quotaLines(summary, resetLabel) {
     return [!summary.duplicate && summary.provider, summary.detail, summary.reset && resetLabel(summary.reset)];
@@ -225,6 +235,7 @@ export function mount({ bridge, transport, own }) {
   installMacMotion();
   const showFilter = installMacPanels(bridge, { nativeOverlays: true, own });
   own(installMacPopups(bridge));
+  controls.overview = installOverview(bridge, own, historyDays);
   const report = observeLiquidGlassSidebar(bridge, own, showFilter, controls, transport.prefs);
   syncImmediate = meta => report.syncToolbarImmediate(meta);
   own(() => { syncImmediate = null; });

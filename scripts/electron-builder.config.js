@@ -83,6 +83,8 @@ config.afterPack = async (context) => {
   if (context.electronPlatformName === 'darwin') {
     const app = context.packager.appInfo.productFilename + '.app';
     require('./build-macos-menu').buildMacMenu(path.join(context.appOutDir, app, 'Contents/Frameworks'));
+    const { Arch } = require('electron-builder');
+    require('./build-macos-overview').buildOverview(path.join(context.appOutDir, app, 'Contents/Frameworks'), Arch[context.arch]);
     const icon = path.join(context.appOutDir, app, 'Contents/Resources/icon.icns');
     if (process.platform === 'darwin' && fs.existsSync(icon)) {
       require('./build-macos-icon').buildMacIcon(path.resolve(__dirname, '..', config.mac.icon), icon);

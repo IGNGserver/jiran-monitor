@@ -38,9 +38,6 @@ body[data-window-surface="liquid-glass"] {
   --line-strong: light-dark(rgb(60 60 67 / 0.22), rgb(235 235 245 / 0.22));
   --accent: light-dark(#0066cc, #5ac8fa);
   --accent-soft: color-mix(in srgb, var(--mac-system-accent) 13%, transparent);
-  --good: light-dark(#106238, #6ee79c);
-  --warn: light-dark(#8a4606, #ffd17b);
-  --bad: light-dark(#b42320, #ff8f89);
   --mac-track: light-dark(rgb(118 118 128 / 0.12), rgb(118 118 128 / 0.28));
   --mac-selection: light-dark(#ffffff, #545458);
   --mac-sidebar-selected: var(--mac-system-accent);
@@ -452,9 +449,11 @@ body[data-window-surface="liquid-glass"] {
   }
   & .mac-workspace[data-scrolled]:not(:has(.usage-header-bar))::after { opacity: 1; }
 
-  /* Toolbar control layout slots (measured directly by AppKit in Liquid Glass
-     and rendered directly by DOM in Vibrancy and fallback modes). */
-  & .mac-workspace :is(.period-tabs, .usage-header-bar .page-tabs) {
+  /* Reserve the same slot for the toolbar and in-page selectors on 27.
+     AppKit fits its intrinsic capsule inside it and can still fall back to
+     a menu when localized titles are too wide. Keep 26's compact rows. */
+  & .mac-workspace :is(.period-tabs, .usage-header-bar .page-tabs),
+  &[data-macos-gen="27"] .main :is(.period-tabs, .usage-header-bar .page-tabs, .seg, .mode-toggle-group) {
     box-sizing: border-box;
     min-height: var(--mac-control);
     height: var(--mac-control);
@@ -462,7 +461,8 @@ body[data-window-surface="liquid-glass"] {
     border-radius: var(--mac-seg-radius);
     align-items: center;
   }
-  & .mac-workspace :is(.period-tabs .choice-option, .usage-header-bar .page-tab) {
+  & .mac-workspace :is(.period-tabs .choice-option, .usage-header-bar .page-tab),
+  &[data-macos-gen="27"] .main :is(.period-tabs .choice-option, .usage-header-bar .page-tab, .seg .choice-option, .mode-toggle-group .mode-toggle) {
     min-height: calc(var(--mac-control) - 4px);
     height: calc(var(--mac-control) - 4px);
     border-radius: calc(var(--mac-seg-radius) - 1.5px);
@@ -494,4 +494,16 @@ body[data-window-surface="liquid-glass"] {
     width: 16px;
     height: 16px;
   }
+}
+
+body[data-window-surface="liquid-glass"] .mac-workspace .main[data-native-overview] {
+  visibility: hidden;
+  overflow: hidden;
+}
+
+/* Renderer notifications must stay above the native reading plane. */
+body[data-window-surface="liquid-glass"]:has(.main[data-native-overview]) #toast {
+  top: 10px;
+  bottom: auto;
+  pointer-events: none;
 }

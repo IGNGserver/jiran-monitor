@@ -1084,21 +1084,24 @@ function createMacosGlassApi(koffi) {
       }
     } else if (isSwitch) sendVoidRect(view, selSetFrame, frame);
     else setAlignedFrame(view, frame);
+    // Preserve the fitted system control while a form is busy. This also
+    // covers a segmented group that AppKit fitted as a pop-up button.
+    const disabled = layout.disabled === true;
+    if (entry.disabled !== disabled) {
+      sendVoidBool(control, selector('setEnabled:'), !disabled);
+      entry.disabled = disabled;
+    }
     if (isSwitch) {
-      sendVoidBool(control, selector('setEnabled:'), !layout.disabled);
       const checked = () => Number(sendUint64(control, selector('state'))) === 1;
       if (checked() !== layout.checked) sendVoidInt64(control, selector('setState:'), layout.checked ? 1 : 0);
       bridge.actionHandlers.set(pointerKey(control), () => {
-        if (entry.detached) return;
+        if (entry.detached || disabled) return;
         entry.stateKey = null;
         onSelect(checked());
       });
       revealIfDetached();
       return true;
     }
-    // The columns picker remains native even with no matches. A narrow
-    // segment group can be an NSPopUpButton, so update both representations.
-    if (slot === 'columns') sendVoidBool(control, selector('setEnabled:'), !layout.disabled);
     if (entry.menu) {
       // Leave room for the checkmark beside the inset native title.
       sendVoidDouble(entry.menu, selector('setMinimumWidth:'), width + 12);
@@ -1106,9 +1109,8 @@ function createMacosGlassApi(koffi) {
         sendVoidInt64(control, selector('selectItemAtIndex:'), index);
       }
       bridge.actionHandlers.set(pointerKey(control), () => {
-        if (entry.detached) return;
+        if (entry.detached || disabled) return;
         entry.stateKey = null;
-        if (slot === 'columns' && layout.disabled) return;
         const item = items[Number(sendUint64(control, selector('indexOfSelectedItem')))];
         if (item) onSelect(item.value);
       });
@@ -1116,11 +1118,8 @@ function createMacosGlassApi(koffi) {
       return true;
     }
     if (!segmented) {
-      if (layout.disabled !== undefined) {
-        sendVoidBool(control, selector('setEnabled:'), !layout.disabled);
-      }
       bridge.actionHandlers.set(pointerKey(control), () => {
-        if (entry.detached) return;
+        if (entry.detached || disabled) return;
         onSelect(null);
       });
       revealIfDetached();
@@ -1130,9 +1129,8 @@ function createMacosGlassApi(koffi) {
       sendVoidInt64(control, selector('setSelectedSegment:'), index);
     }
     bridge.actionHandlers.set(pointerKey(control), () => {
-      if (entry.detached) return;
+      if (entry.detached || disabled) return;
       entry.stateKey = null;
-      if (slot === 'columns' && layout.disabled) return;
       const item = items[Number(sendUint64(control, selector('selectedSegment')))];
       if (item) onSelect(item.value);
     });
@@ -1457,12 +1455,10 @@ function validateToolbarSlot(slot, layout) {
       && Array.from(models).every(valid) && new Set(models).size === models.length && valid(start)
       && (models.length ? valid(clear) && valid(remove) : clear === '' && remove === '') ? layout : null;
   }
-  if (layout.height > 46) return null;
+  if (layout.height > 46 || (layout.disabled !== undefined && typeof layout.disabled !== 'boolean')) return null;
   if (switchSlots.includes(slot)) {
-    return layout.items === undefined && typeof layout.checked === 'boolean' && layout.width <= 64
-      && (layout.disabled === undefined || (slot === 'compare' && typeof layout.disabled === 'boolean')) ? layout : null;
+    return layout.items === undefined && typeof layout.checked === 'boolean' && layout.width <= 64 ? layout : null;
   }
-  if (slot === 'columns' && layout.disabled !== undefined && typeof layout.disabled !== 'boolean') return null;
   const allowed = segmentValues[slot];
   if (popupSlots.includes(slot)) {
     const { items } = layout;
@@ -1471,10 +1467,7 @@ function validateToolbarSlot(slot, layout) {
         && typeof item.title === 'string' && item.title.length <= 512)
       && items.some(item => item.value === layout.selected) ? layout : null;
   }
-  if (!allowed) {
-    return layout.items === undefined
-      && (layout.disabled === undefined || typeof layout.disabled === 'boolean') ? layout : null;
-  }
+  if (!allowed) return layout.items === undefined ? layout : null;
   const { items } = layout;
   return Array.isArray(items) && items.length > 0 && items.length <= allowed.length
     && items.every(item => allowed.includes(item?.value) && typeof item.title === 'string' && item.title.length <= 80)

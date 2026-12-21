@@ -1,3 +1,4 @@
+import { installWorkspaceControls } from './workspaceControls.js';
 import { dispatchAction } from '../../../../shared-ui/core/presentation.js';
 
 // Mount official macOS Liquid Glass AppKit controls across both fixed
@@ -59,6 +60,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
   const titleBar = document.querySelector('.topbar');
   const scope = document.querySelector('.scope-commandbar');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  const reduceMotion = () => document.documentElement.dataset.motion === 'reduce' || motion.matches;
   const usageBar = () => content.querySelector('.usage-header-bar');
   const detailBack = () => content.querySelector('.usage-header-bar .model-detail-back');
   const backSlot = button => button.hasAttribute('data-close-model') ? 'modelback' : 'sessionback';
@@ -81,7 +83,9 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
   listen(window, 'keydown', backShortcut);
   const main = document.querySelector('.main');
   const toggle = slot => content.querySelector('fluent-switch[name="' + switches[slot] + '"]');
-  const groupFor = slot => document.querySelector(choices[slot]);
+  const isDisabled = control => Boolean(control.disabled || control.hasAttribute?.('disabled'));
+  const groupFor = slot => controls.overview?.active && (slot === 'heatmap' || slot === 'activity')
+    ? null : document.querySelector(choices[slot]);
   const popup = slot => slot === 'device' ? device : content.querySelector('fluent-dropdown' + popups[slot]);
   const filterButton = () => content.querySelector('.usage-header-bar [data-analysis-toggle], .trends-toolbar [data-analysis-toggle]');
   let lastRequest = '{}';
@@ -152,7 +156,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
       if (typeof value !== 'boolean' || navigation.getAttribute('aria-expanded') === String(value)
         || document.querySelector(':popover-open, .row-action-menu[open]')) return;
       if (main.closest('.mac-workspace')) return toggleSidebar();
-      if (body.classList.contains('nav-open') || controlsAvailable()) {
+      if (body.classList.contains('nav-open') || controlsAvailable({ reopeningDrawer: value })) {
         dispatchAction('toggleNavigation');
         if (main.inert) flushReport(false, { sync: true });
       }
@@ -175,7 +179,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
       else if (chips[value.index - 2]) dispatchAction('toggleComparison', value.models[value.index - 2]);
     } else if (Object.hasOwn(switches, slot)) {
       const control = toggle(slot);
-      if (!control || control.disabled || typeof value !== 'boolean' || Boolean(control.checked) === value) return;
+      if (!control || isDisabled(control) || typeof value !== 'boolean' || Boolean(control.checked) === value) return;
       if (slot === 'compare') dispatchAction('setCompareMode', value);
       else if (slot === 'monitor') dispatchAction('trace', 'enabled', value);
       else dispatchAction('saveSetting', switches[slot], value);
@@ -190,7 +194,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
       const group = groupFor(slot);
       const radio = group && [...group.querySelectorAll('fluent-radio')]
         .find(item => (item.value || item.getAttribute('value')) === value);
-      if (!radio || radio.disabled || group.disabled) return;
+      if (!radio || radio.disabled || isDisabled(group)) return;
       if ((group.value || group.getAttribute('value')) !== value) {
         if (slot === 'columns') dispatchAction('setColumns', value);
         else if (slot === 'sync') dispatchAction('saveSetting', 'hubMode', value);
@@ -204,7 +208,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
       if (Array.from(tabs).some(tab => tab.dataset.usageTab === value)) dispatchAction('selectUsageTab', value);
     } else if (slot === 'device' || Object.hasOwn(popups, slot)) {
       const field = popup(slot);
-      if (!field || field.disabled || field.closest('[hidden], .hidden, [inert]:not([data-native-owner])')) return;
+      if (!field || isDisabled(field) || field.closest('[hidden], .hidden, [inert]:not([data-native-owner])')) return;
       const effectiveCurrent = pendingPopupValues.has(slot) ? pendingPopupValues.get(slot) : field.value;
       if (effectiveCurrent === value || !field.enabledOptions.some(option => (option.value || option.getAttribute('value')) === value)) return;
       if (slot === 'device' || slot === 'trenddevice') dispatchAction('selectDevice', value);
@@ -232,7 +236,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
       // toolbar now so Escape can focus the renderer's menu button.
       if (main.inert) return flushReport(false, { sync: true });
     } else if (slot === 'filter') {
-      void showFilter();
+      if (!isDisabled(owners.get(slot))) void showFilter();
     }
     if (document.documentElement.dataset.surfaceTransition !== 'leaving') {
       scheduleReport();
@@ -299,8 +303,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     const candidates = new Map();
     const bar = usageBar();
     const comparison = content.querySelector('.model-compare-bar');
-    const preference = document.documentElement.dataset.motion;
-    const interactive = preference !== 'reduce' && !motion.matches;
+    const interactive = !reduceMotion();
 
     function add(slot, element, details, reading = false) {
       if (!details.label || !canMount(element)) return;
@@ -309,9 +312,11 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
 
     function addPopup(slot, field) {
       const options = [...field.querySelectorAll('fluent-option')];
-      // Preserve disabled items, complex lists and custom inputs in the
-      // existing menu path rather than presenting an incomplete menu.
-      if (field.multiple || field.isCombobox || options.some(option => option.hidden || option.disabled)) return;
+      // Fluent propagates the field's disabled state to every option. Keep
+      // the disabled native button, but leave individually disabled menu
+      // items in the renderer whenever the list can be opened.
+      const disabled = isDisabled(field);
+      if (field.multiple || field.isCombobox || options.some(option => option.hidden || (!disabled && option.disabled))) return;
       const items = options.map(option => ({
         value: option.value || option.getAttribute('value') || '',
         title: option.textContent.trim()
@@ -333,7 +338,8 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
       add(slot, field, {
         label: field.getAttribute('aria-label') || field.closest('label')?.querySelector('span')?.textContent.trim(),
         items,
-        selected
+        selected,
+        disabled
       }, slot !== 'device');
     }
 
@@ -357,12 +363,12 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
 
     for (const slot of Object.keys(popups)) {
       const field = popup(slot);
-      if (field && !field.disabled && canMount(field)) addPopup(slot, field);
+      if (field && canMount(field)) addPopup(slot, field);
     }
 
     for (const slot of Object.keys(switches)) {
       const control = toggle(slot);
-      if (!control || (slot !== 'compare' && control.disabled)) continue;
+      if (!control) continue;
       const label = document.getElementById(control.getAttribute('aria-labelledby'));
       const checked = typeof control.checked === 'boolean'
         ? control.checked
@@ -371,7 +377,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
         label: label?.textContent.trim(),
         checked,
         interactive,
-        ...(slot === 'compare' ? { disabled: Boolean(control.disabled) } : {})
+        disabled: isDisabled(control)
       }, true);
     }
 
@@ -393,7 +399,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     for (const slot of Object.keys(choices)) {
       if (slot === 'periods') continue;
       const control = groupFor(slot);
-      if (!control || (slot !== 'columns' && control.disabled)) continue;
+      if (!control) continue;
       // A just-rendered Fluent group already has its value attribute before
       // the element upgrades. Don't drop the native tab during that interval.
       const items = [...control.querySelectorAll('fluent-radio')].map(item => ({
@@ -404,7 +410,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
       if (items.length && selected) {
         add(slot, control, {
           label: control.getAttribute('aria-label'), items, selected, interactive,
-          ...(slot === 'columns' ? { disabled: Boolean(control.disabled || control.hasAttribute('disabled')) } : {})
+          disabled: isDisabled(control)
         }, true);
       }
     }
@@ -423,8 +429,11 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     }
 
     const filter = filterButton();
-    if (filter && (bar || !filter.disabled)) {
-      add('filter', filter, { label: filter.textContent.trim(), active: filter.hasAttribute('data-active'), interactive }, !bar);
+    if (filter) {
+      add('filter', filter, {
+        label: filter.textContent.trim(), active: filter.hasAttribute('data-active'),
+        disabled: isDisabled(filter), interactive
+      }, !bar);
     }
     const hasReadingControls = [...candidates.values()].some(candidate => candidate.reading);
     return { candidates, bar, comparison, hasReadingControls, width: innerWidth, height: innerHeight };
@@ -555,8 +564,14 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     }
   }
 
+  const overviewAvailable = () => controlsAvailable() && !menuBounds().length;
+
+  const syncWorkspace = installWorkspaceControls(bridge, overviewAvailable, own);
+
   function flushReport(force = false, { sync = false } = {}) {
     scrollPlan = null;
+    controls.overview?.sync(overviewAvailable, reduceMotion());
+    syncWorkspace?.();
     if (pendingFrame) {
       cancelAnimationFrame(pendingFrame);
       pendingFrame = 0;
@@ -728,6 +743,9 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
 
   scheduleReport.syncImmediate = ({ quiet = false, contentChanged = true } = {}) => {
     if (disposed) return;
+    controls.overview?.invalidate();
+    if (controls.overview?.active && quiet) controls.overview.sync(overviewAvailable, reduceMotion());
+    if (quiet && contentChanged) syncWorkspace?.();
     if (quiet && (!contentChanged || !hasStructuralSlotChange())) return;
     void flushReport(false, { sync: true });
   };
@@ -789,9 +807,15 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
   for (const node of [periods, picker, device, calendar, refresh, navigation, scope, document.querySelector('.mac-toolbar'), titleBar].filter(Boolean)) {
     sizes.observe(node);
   }
-  const observer = new MutationObserver(() => scheduleReport());
+  // Fluent switches reflect a programmatic disabled change through tabindex.
+  // Ignore roving tab stops elsewhere to avoid a layout read on every arrow key.
+  const observer = new MutationObserver(records => {
+    if (records.some(record => record.attributeName !== 'tabindex' || record.target.localName === 'fluent-switch')) {
+      scheduleReport();
+    }
+  });
   observer.observe(periods, { attributes: true, attributeFilter: ['value', 'class'], childList: true });
-  observer.observe(device, { childList: true, subtree: true, attributes: true, attributeFilter: ['title', 'selected', 'value'] });
+  observer.observe(device, { childList: true, subtree: true, attributes: true, attributeFilter: ['title', 'selected', 'value', 'disabled'] });
   if (refresh) observer.observe(refresh, { attributes: true, attributeFilter: ['disabled', 'aria-label', 'title', 'class'] });
   if (calendar) observer.observe(calendar, { attributes: true, attributeFilter: ['class', 'aria-label'] });
   if (scope) observer.observe(scope, { attributes: true, attributeFilter: ['data-single-device', 'class'] });
@@ -801,10 +825,27 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     subtree: true,
     attributes: true,
     // Opening a row menu changes coverage before its toggle event fires.
-    attributeFilter: ['hidden', 'open', 'checked', 'disabled', 'selected', 'value', 'data-active']
+    attributeFilter: ['hidden', 'open', 'checked', 'disabled', 'tabindex', 'selected', 'value', 'data-active']
   });
   listen(content, 'change', () => scheduleReport());
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion'] });
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion', 'data-theme'] });
+  if (controls.overview) {
+    // A new AppKit palette or a contrast change need not replace any content.
+    observer.observe(body, { attributes: true, attributeFilter: ['style'] });
+    listen(matchMedia('(prefers-contrast: more), (forced-colors: active)'), 'change', () => scheduleReport());
+  }
+  const liveLabel = document.getElementById('liveLabel');
+  if (liveLabel && controls.overview) {
+    // Stream changes can arrive independently of a report render.
+    const live = new MutationObserver(() => {
+      if (content.querySelector('.overview-workspace')) {
+        controls.overview.invalidate();
+        scheduleReport();
+      }
+    });
+    live.observe(liveLabel, { childList: true, characterData: true, subtree: true });
+    own(() => live.disconnect());
+  }
   function onScroll() {
     const top = main.scrollTop;
     // Retina and zoomed pages can cross the clipping edge in half a point.
