@@ -787,7 +787,7 @@ test('Intel package check rejects missing and mislabeled ARM binaries', {
   const arm = binary('arm64');
   const modules = 'Resources/app.asar.unpacked/node_modules';
   const paths = [
-    'MacOS/Jiran', 'Frameworks/JiranMenu.dylib',
+    'MacOS/Jiran', 'Frameworks/JiranMenu.dylib', 'Frameworks/JiranOverview.dylib',
     modules + '/@koromix/koffi-darwin-x64/darwin_x64/koffi.node',
     modules + '/@tokscale/cli-darwin-x64/bin/tokscale'
   ].map(file => path.join(app, 'Contents', file));
