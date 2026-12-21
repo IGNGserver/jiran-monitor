@@ -47,7 +47,7 @@ android {
     }
   }
 
-  sourceSets.named("debug") {
+  sourceSets.named("main") {
     kotlin.srcDir("src/miuix/kotlin")
     resources.srcDir("src/miuix/resources")
   }
@@ -120,7 +120,7 @@ dependencies {
   testImplementation(libs.kotlinx.coroutines.test)
   debugImplementation(libs.compose.ui.tooling)
   debugImplementation("androidx.compose.ui:ui-test-manifest")
-  debugImplementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.1")
+  implementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.1")
   androidTestImplementation(platform(libs.compose.bom))
   androidTestImplementation("androidx.compose.ui:ui-test-junit4")
   androidTestImplementation("androidx.test:runner:1.7.0")
