@@ -180,4 +180,35 @@ class ComponentStyleTest {
     assertEquals(WidgetPalettes.resolve(isolated, original), WidgetPalettes.resolve(isolated, vm.preferences.value))
     file.edit().clear().apply()
   }
+
+  @Test fun switchingFromMaterialToCouiWithFullMotionPreservesRouteAndPalette() {
+    compose.setContent {
+      var style by remember { mutableStateOf(MATERIAL_STYLE_ID) }
+      JiranTheme(ThemeSeedId.Indigo, ThemeMode.Light, ReduceMotionMode.Full, style) {
+        val nav = rememberNavController()
+        AdaptiveNavigation("settings", {}) {
+          NavHost(nav, startDestination = "settings") {
+            composable("settings") {
+              var draft by remember { mutableIntStateOf(0) }
+              Column(Modifier.verticalScroll(rememberScrollState())) {
+                AppCard {
+                  ComponentStylePicker { style = it }
+                  OptionGroup(listOf("A", "B"), draft, { draft = it })
+                  Text("draft=$draft coui=${LocalCouiColors.current != null}")
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    compose.onNodeWithText("B").performScrollTo().performClick()
+    compose.onNodeWithText("draft=1 coui=false").assertExists()
+    compose.onNodeWithText("ColorOS 17 · COUI").performScrollTo().performClick()
+    compose.onNodeWithText("ColorOS 17 · COUI").assertIsSelected()
+    compose.onNodeWithText("draft=1 coui=true").assertExists()
+    compose.onNodeWithText("Material 3 Expressive").performScrollTo().performClick()
+    compose.onNodeWithText("Material 3 Expressive").assertIsSelected()
+    compose.onNodeWithText("draft=1 coui=false").assertExists()
+  }
 }

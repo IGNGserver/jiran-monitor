@@ -1,0 +1,6 @@
+MIUIX UI and Core 0.9.1
+Copyright 2025, compose-miuix-ui contributors
+https://github.com/compose-miuix-ui/miuix/tree/v0.9.1
+
+Licensed under the Apache License, Version 2.0. The complete license is
+packaged in this application at assets/MaterialSymbols-LICENSE.txt.

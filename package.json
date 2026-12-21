@@ -1,7 +1,7 @@
 {
   "name": "jiran",
   "productName": "Jiran",
-  "version": "1.12.3",
+  "version": "1.14.1",
   "description": "Local-first token, cost and plan-quota monitoring for AI coding tools — desktop app, Docker Compose Hub, headless agent, Android read client.",
   "main": "src/electron/main.js",
   "scripts": {
@@ -21,6 +21,7 @@
     "dist:mac": "electron-builder --config scripts/electron-builder.config.js --mac --arm64 --publish never",
     "dist:mac:x64": "electron-builder --config scripts/electron-builder.config.js --mac --x64 --publish never",
     "dist:win": "electron-builder --config scripts/electron-builder.config.js --win --x64 --publish never",
+    "dist:win:arm64": "electron-builder --config scripts/electron-builder.config.js --win --arm64 --publish never",
     "dist:linux": "electron-builder --config scripts/electron-builder.config.js --linux --x64 --publish never",
     "verify:deb": "node scripts/verify-deb-package.js",
     "verify:release-artifact-names": "node scripts/verify-updater-artifact-names.js dist",
@@ -32,7 +33,9 @@
     "lint": "node node_modules/eslint/bin/eslint.js .",
     "verify": "npm run verify:product-scope && npm run verify:shared-ui && npm run verify:css-vars && npm run verify:android && npm run lint && npm test",
     "dist:win:dir": "electron-builder --config scripts/electron-builder.config.js --win dir --x64 --publish never",
+    "dist:win:arm64:dir": "electron-builder --config scripts/electron-builder.config.js --win dir --arm64 --publish never",
     "dist:win:prepackaged": "electron-builder --config scripts/electron-builder.config.js --prepackaged dist/win-unpacked --win nsis portable --x64 --publish never",
+    "dist:win:arm64:prepackaged": "electron-builder --config scripts/electron-builder.config.js --prepackaged dist/win-arm64-unpacked --win nsis portable --arm64 --publish never",
     "verify:product-scope": "node scripts/verify-product-scope.js",
     "verify:shared-ui": "node scripts/verify-shared-ui-boundary.js",
     "verify:css-vars": "node scripts/verify-renderer-css-vars.js",
@@ -91,13 +94,15 @@
         {
           "target": "nsis",
           "arch": [
-            "x64"
+            "x64",
+            "arm64"
           ]
         },
         {
           "target": "portable",
           "arch": [
-            "x64"
+            "x64",
+            "arm64"
           ]
         }
       ],
@@ -130,12 +135,12 @@
       "description": "Real-time token, cost and plan-quota monitoring across Claude Code, Codex, OpenCode and more, with an optional self-hosted multi-device Hub."
     },
     "nsis": {
-      "artifactName": "Jiran-Setup-${version}.${ext}",
+      "artifactName": "Jiran-Setup-${version}-${arch}.${ext}",
       "oneClick": true,
       "perMachine": false
     },
     "portable": {
-      "artifactName": "Jiran-${version}.${ext}"
+      "artifactName": "Jiran-${version}-${arch}.${ext}"
     },
     "publish": [
       {

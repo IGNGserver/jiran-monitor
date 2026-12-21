@@ -101,14 +101,19 @@ export const COUNTS = {
 } as const;
 
 export type AssetKey =
-  | 'macArm' | 'macIntel' | 'winSetup' | 'winPortable' | 'appImage' | 'deb' | 'android' | 'ios' | 'headless' | 'hubCompose';
+  | 'macArm' | 'macIntel' | 'winSetup' | 'winPortable' | 'winArm64Setup' | 'winArm64Portable'
+  | 'appImage' | 'deb' | 'android' | 'ios' | 'headless' | 'hubCompose';
 
 /** Release 资产命名规则（README「Install」与 v1.x 的实际资产名一致）。 */
 export const ASSET_PATTERNS: Record<AssetKey, RegExp> = {
   macArm: /^Jiran-[\w.-]+-arm64\.dmg$/,
   macIntel: /^Jiran-[\w.-]+-x64\.dmg$/,
-  winSetup: /^Jiran-Setup-[\w.-]+\.exe$/,
-  winPortable: /^Jiran-(?!Setup-)[\w.-]+\.exe$/,
+  // Windows x64 资产带 -x64 后缀；旧的稳定版 Release 仍使用裸名，因此两者都接受。
+  // 负向前瞻排除 -arm64，避免把 ARM64 包错配给 x64 下载项。
+  winSetup: /^(?!.*-arm64\.exe$)Jiran-Setup-[\w.-]+\.exe$/,
+  winPortable: /^(?!.*-arm64\.exe$)Jiran-(?!Setup-)[\w.-]+\.exe$/,
+  winArm64Setup: /^Jiran-Setup-[\w.-]+-arm64\.exe$/,
+  winArm64Portable: /^Jiran-(?!Setup-)[\w.-]+-arm64\.exe$/,
   appImage: /^Jiran-[\w.-]+\.AppImage$/,
   deb: /^Jiran-[\w.-]+\.deb$/,
   android: /^Jiran-Android-[\w.-]+\.apk$/,

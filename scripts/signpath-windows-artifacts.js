@@ -18,6 +18,21 @@ const BUILD_NUMBER_ENV_KEYS = [
   'CI_PIPELINE_IID'
 ];
 
+const SUPPORTED_WINDOWS_ARCHES = Object.freeze({
+  x64: 'x64',
+  'win-x64': 'x64',
+  arm64: 'arm64',
+  'win-arm64': 'arm64'
+});
+
+const CLI_COMMANDS = Object.freeze([
+  'write-update-config',
+  'prepare-application',
+  'apply-application',
+  'prepare-artifacts',
+  'apply-artifacts'
+]);
+
 function unquote(value) {
   return value.trim().replace(/^['"]|['"]$/g, '');
 }
@@ -26,8 +41,24 @@ function basenameOf(urlOrPath) {
   return path.posix.basename(unquote(urlOrPath));
 }
 
-function renderArtifactName(template, version) {
-  const rendered = template.replaceAll('${version}', version).replaceAll('${ext}', 'exe');
+function normalizeWindowsArch(arch = 'x64') {
+  const expected = 'x64, arm64, win-x64, or win-arm64';
+  if (typeof arch !== 'string') {
+    throw new Error(`Unsupported Windows architecture for signing: ${String(arch)}; expected ${expected}`);
+  }
+  const normalized = SUPPORTED_WINDOWS_ARCHES[arch.trim().toLowerCase()];
+  if (!normalized) {
+    throw new Error(`Unsupported Windows architecture for signing: ${arch}; expected ${expected}`);
+  }
+  return normalized;
+}
+
+function renderArtifactName(template, version, arch = 'x64') {
+  const windowsArch = normalizeWindowsArch(arch);
+  const rendered = template
+    .replaceAll('${version}', version)
+    .replaceAll('${arch}', windowsArch)
+    .replaceAll('${ext}', 'exe');
   if (
     rendered.includes('${') ||
     path.posix.basename(rendered) !== rendered ||
@@ -98,10 +129,11 @@ function expectedWindowsApplication(packageJsonPath, env = process.env) {
   };
 }
 
-function expectedWindowsArtifacts(packageJsonPath) {
+function expectedWindowsArtifacts(packageJsonPath, arch = 'x64') {
+  const windowsArch = normalizeWindowsArch(arch);
   const { pkg, version } = signingPackageMetadata(packageJsonPath);
-  const installer = renderArtifactName(pkg.build?.nsis?.artifactName || '', version);
-  const portable = renderArtifactName(pkg.build?.portable?.artifactName || '', version);
+  const installer = renderArtifactName(pkg.build?.nsis?.artifactName || '', version, windowsArch);
+  const portable = renderArtifactName(pkg.build?.portable?.artifactName || '', version, windowsArch);
   if (!installer || !portable || installer === portable) {
     throw new Error('package.json must define distinct NSIS and portable Windows artifact names');
   }
@@ -225,8 +257,8 @@ function prepareUnsignedWindowsApplication({ appDir, inputDir, packageJsonPath }
   return { ...names, relativePath };
 }
 
-function prepareUnsignedWindowsArtifacts({ distDir, inputDir, packageJsonPath }) {
-  const names = expectedWindowsArtifacts(packageJsonPath);
+function prepareUnsignedWindowsArtifacts({ distDir, inputDir, packageJsonPath, arch = 'x64' }) {
+  const names = expectedWindowsArtifacts(packageJsonPath, arch);
   const relativePaths = signingInputPaths(names);
   assertExactTopLevelWindowsArtifacts(distDir, names);
 
@@ -348,8 +380,8 @@ function applySignedWindowsApplication({ appDir, signedDir, packageJsonPath }) {
   return { ...names, relativePath };
 }
 
-async function applySignedWindowsArtifacts({ distDir, signedDir, packageJsonPath }) {
-  const names = expectedWindowsArtifacts(packageJsonPath);
+async function applySignedWindowsArtifacts({ distDir, signedDir, packageJsonPath, arch = 'x64' }) {
+  const names = expectedWindowsArtifacts(packageJsonPath, arch);
   const relativePaths = signingInputPaths(names);
   const expectedExePaths = Object.values(relativePaths).sort();
   const actualExePaths = listExeFiles(signedDir).sort();
@@ -400,89 +432,139 @@ async function applySignedWindowsArtifacts({ distDir, signedDir, packageJsonPath
   return { ...names, sha512, size, patchedYmlFiles };
 }
 
-if (require.main === module) {
-  const [, , command, sourceDirArg, signingDirArg, packageJsonPathArg = 'package.json'] = process.argv;
-  const commands = [
-    'write-update-config',
-    'prepare-application',
-    'apply-application',
-    'prepare-artifacts',
-    'apply-artifacts'
-  ];
-  const signingDirRequired = command !== 'write-update-config';
-  if (
-    !commands.includes(command) ||
-    !sourceDirArg ||
-    (signingDirRequired && !signingDirArg)
-  ) {
-    console.error(
-      'Usage: node signpath-windows-artifacts.js ' +
-        '<write-update-config|prepare-application|apply-application|' +
-        'prepare-artifacts|apply-artifacts> <appOrDistDir> [signingDir] [packageJson]'
-    );
-    process.exitCode = 1;
-  } else {
-    const packageJsonPath = path.resolve(packageJsonPathArg);
-    const sourceDir = path.resolve(sourceDirArg);
-    const signingDir = signingDirArg ? path.resolve(signingDirArg) : null;
-    const operations = {
-      'write-update-config': () =>
-        writeWindowsAppUpdateConfig({ appDir: sourceDir, packageJsonPath }),
-      'prepare-application': () =>
-        prepareUnsignedWindowsApplication({
-          appDir: sourceDir,
-          inputDir: signingDir,
-          packageJsonPath
-        }),
-      'apply-application': () =>
-        applySignedWindowsApplication({
-          appDir: sourceDir,
-          signedDir: signingDir,
-          packageJsonPath
-        }),
-      'prepare-artifacts': () =>
-        prepareUnsignedWindowsArtifacts({
-          distDir: sourceDir,
-          inputDir: signingDir,
-          packageJsonPath
-        }),
-      'apply-artifacts': () =>
-        applySignedWindowsArtifacts({
-          distDir: sourceDir,
-          signedDir: signingDir,
-          packageJsonPath
-        })
-    };
-    const operation = Promise.resolve().then(operations[command]);
+function parseCliArguments(argv) {
+  const positionals = [];
+  let arch = 'x64';
+  let archSpecified = false;
 
-    operation
-      .then((result) => {
-        if (command === 'write-update-config') {
-          console.log(`Wrote ${result.updateConfigPath}`);
-        } else if (command === 'prepare-application') {
-          console.log(`version=${result.version}`);
-          console.log(`product_version=${result.productVersion}`);
-          console.log(`application=${result.application}`);
-        } else if (command === 'prepare-artifacts') {
-          console.log(`version=${result.version}`);
-          console.log(`installer=${result.installer}`);
-          console.log(`portable=${result.portable}`);
-        } else if (command === 'apply-application') {
-          console.log(`Applied signed ${result.application} to the unpacked application`);
-        } else {
-          console.log(
-            `Applied signed ${result.installer} and ${result.portable}; updated ${result.patchedYmlFiles.join(', ')}`
-          );
-        }
-      })
-      .catch((error) => {
-        console.error(error.message || String(error));
-        process.exitCode = 1;
-      });
+  for (let index = 0; index < argv.length; index++) {
+    const token = argv[index];
+    let archValue;
+    if (token === '--arch') {
+      archValue = argv[index + 1];
+      if (archValue === undefined || archValue.startsWith('--')) {
+        throw new Error('--arch requires a value: x64 or arm64');
+      }
+      index++;
+    } else if (token.startsWith('--arch=')) {
+      archValue = token.slice('--arch='.length);
+      if (!archValue) {
+        throw new Error('--arch requires a value: x64 or arm64');
+      }
+    } else {
+      positionals.push(token);
+      continue;
+    }
+
+    if (archSpecified) {
+      throw new Error('--arch may only be specified once');
+    }
+    arch = normalizeWindowsArch(archValue);
+    archSpecified = true;
+  }
+
+  return { positionals, arch };
+}
+
+const CLI_USAGE =
+  'Usage: node signpath-windows-artifacts.js ' +
+  '<write-update-config|prepare-application|apply-application|' +
+  'prepare-artifacts|apply-artifacts> <appOrDistDir> [signingDir] [packageJson] [--arch x64|arm64]';
+
+if (require.main === module) {
+  let parsedArguments;
+  try {
+    parsedArguments = parseCliArguments(process.argv.slice(2));
+  } catch (error) {
+    console.error(error.message || String(error));
+    console.error(CLI_USAGE);
+    process.exitCode = 1;
+  }
+
+  if (parsedArguments) {
+    const [
+      command,
+      sourceDirArg,
+      signingDirArg,
+      packageJsonPathArg = 'package.json'
+    ] = parsedArguments.positionals;
+    const signingDirRequired = command !== 'write-update-config';
+    if (
+      !CLI_COMMANDS.includes(command) ||
+      !sourceDirArg ||
+      (signingDirRequired && !signingDirArg)
+    ) {
+      console.error(CLI_USAGE);
+      process.exitCode = 1;
+    } else {
+      const packageJsonPath = path.resolve(packageJsonPathArg);
+      const sourceDir = path.resolve(sourceDirArg);
+      const signingDir = signingDirArg ? path.resolve(signingDirArg) : null;
+      const { arch } = parsedArguments;
+      const operations = {
+        'write-update-config': () =>
+          writeWindowsAppUpdateConfig({ appDir: sourceDir, packageJsonPath }),
+        'prepare-application': () =>
+          prepareUnsignedWindowsApplication({
+            appDir: sourceDir,
+            inputDir: signingDir,
+            packageJsonPath
+          }),
+        'apply-application': () =>
+          applySignedWindowsApplication({
+            appDir: sourceDir,
+            signedDir: signingDir,
+            packageJsonPath
+          }),
+        'prepare-artifacts': () =>
+          prepareUnsignedWindowsArtifacts({
+            distDir: sourceDir,
+            inputDir: signingDir,
+            packageJsonPath,
+            arch
+          }),
+        'apply-artifacts': () =>
+          applySignedWindowsArtifacts({
+            distDir: sourceDir,
+            signedDir: signingDir,
+            packageJsonPath,
+            arch
+          })
+      };
+      const operation = Promise.resolve().then(operations[command]);
+
+      operation
+        .then((result) => {
+          if (command === 'write-update-config') {
+            console.log(`Wrote ${result.updateConfigPath}`);
+          } else if (command === 'prepare-application') {
+            console.log(`version=${result.version}`);
+            console.log(`product_version=${result.productVersion}`);
+            console.log(`application=${result.application}`);
+          } else if (command === 'prepare-artifacts') {
+            console.log(`version=${result.version}`);
+            console.log(`installer=${result.installer}`);
+            console.log(`portable=${result.portable}`);
+          } else if (command === 'apply-application') {
+            console.log(`Applied signed ${result.application} to the unpacked application`);
+          } else {
+            console.log(
+              `Applied signed ${result.installer} and ${result.portable}; updated ${result.patchedYmlFiles.join(', ')}`
+            );
+          }
+        })
+        .catch((error) => {
+          console.error(error.message || String(error));
+          process.exitCode = 1;
+        });
+    }
   }
 }
 
 module.exports = {
+  normalizeWindowsArch,
+  renderArtifactName,
+  parseCliArguments,
   windowsApplicationProductVersion,
   expectedWindowsApplication,
   expectedWindowsArtifacts,

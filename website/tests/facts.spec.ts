@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { COUNTS, TOOLS } from '../src/data/product';
+import { ASSET_PATTERNS, COUNTS, TOOLS } from '../src/data/product';
 import { findStableRelease, pickStable } from '../src/data/release';
 import { CONTENT } from '../src/i18n/content';
 
@@ -69,6 +69,91 @@ test('发布链接只由仓库常量和安全段构造', () => {
       },
     ]),
   ).toBeNull();
+});
+
+test('Windows 资产模式匹配架构后缀与历史裸名，且不会跨架构误配', () => {
+  for (const name of ['Jiran-Setup-1.14.0-x64.exe', 'Jiran-Setup-1.13.0.exe', 'Jiran-Setup-0.47.0-rev.36.exe']) {
+    expect(ASSET_PATTERNS.winSetup.test(name), name).toBe(true);
+  }
+  for (const name of ['Jiran-Setup-1.14.0-arm64.exe', 'Jiran-Setup-arm64.exe']) {
+    expect(ASSET_PATTERNS.winSetup.test(name), name).toBe(false);
+  }
+  for (const name of ['Jiran-1.14.0-x64.exe', 'Jiran-1.13.0.exe', 'Jiran-0.47.0-rev.36.exe']) {
+    expect(ASSET_PATTERNS.winPortable.test(name), name).toBe(true);
+  }
+  for (const name of ['Jiran-1.14.0-arm64.exe', 'Jiran-Setup-1.14.0-x64.exe', 'Jiran-Setup-1.14.0-arm64.exe']) {
+    expect(ASSET_PATTERNS.winPortable.test(name), name).toBe(false);
+  }
+  for (const name of ['Jiran-Setup-1.14.0-arm64.exe', 'Jiran-Setup-0.47.0-rev.36-arm64.exe']) {
+    expect(ASSET_PATTERNS.winArm64Setup.test(name), name).toBe(true);
+  }
+  for (const name of ['Jiran-Setup-1.14.0-x64.exe', 'Jiran-Setup-1.13.0.exe', 'Jiran-1.14.0-arm64.exe']) {
+    expect(ASSET_PATTERNS.winArm64Setup.test(name), name).toBe(false);
+  }
+  for (const name of ['Jiran-1.14.0-arm64.exe', 'Jiran-0.47.0-rev.36-arm64.exe']) {
+    expect(ASSET_PATTERNS.winArm64Portable.test(name), name).toBe(true);
+  }
+  for (const name of ['Jiran-1.14.0-x64.exe', 'Jiran-1.13.0.exe', 'Jiran-Setup-1.14.0-arm64.exe']) {
+    expect(ASSET_PATTERNS.winArm64Portable.test(name), name).toBe(false);
+  }
+});
+
+test('同时存在 x64 与 ARM64 资产时，pickStable 按架构分别选中安装版与便携版', () => {
+  const info = pickStable([
+    {
+      tag_name: 'v1.14.0',
+      published_at: '2026-01-01T00:00:00Z',
+      draft: false,
+      prerelease: false,
+      assets: [
+        { name: 'Jiran-Setup-1.14.0-arm64.exe', size: 80 },
+        { name: 'Jiran-Setup-1.14.0-x64.exe', size: 90 },
+        { name: 'Jiran-1.14.0-arm64.exe', size: 70 },
+        { name: 'Jiran-1.14.0-x64.exe', size: 75 },
+        { name: 'Jiran-1.14.0.AppImage', size: 100 },
+      ],
+    },
+  ]);
+  const base = 'https://github.com/IGNGserver/jiran-monitor/releases/download/v1.14.0/';
+  expect(info?.assets.winSetup).toEqual({ name: 'Jiran-Setup-1.14.0-x64.exe', url: base + 'Jiran-Setup-1.14.0-x64.exe', size: 90 });
+  expect(info?.assets.winPortable).toEqual({ name: 'Jiran-1.14.0-x64.exe', url: base + 'Jiran-1.14.0-x64.exe', size: 75 });
+  expect(info?.assets.winArm64Setup).toEqual({ name: 'Jiran-Setup-1.14.0-arm64.exe', url: base + 'Jiran-Setup-1.14.0-arm64.exe', size: 80 });
+  expect(info?.assets.winArm64Portable).toEqual({ name: 'Jiran-1.14.0-arm64.exe', url: base + 'Jiran-1.14.0-arm64.exe', size: 70 });
+});
+
+test('旧版裸名 x64 资产仍映射到 x64 条目，且不会产生 ARM64 条目', () => {
+  const info = pickStable([
+    {
+      tag_name: 'v1.13.0',
+      published_at: '2026-01-01T00:00:00Z',
+      draft: false,
+      prerelease: false,
+      assets: [
+        { name: 'Jiran-Setup-1.13.0.exe', size: 1 },
+        { name: 'Jiran-1.13.0.exe', size: 2 },
+      ],
+    },
+  ]);
+  expect(info?.assets.winSetup?.name).toBe('Jiran-Setup-1.13.0.exe');
+  expect(info?.assets.winPortable?.name).toBe('Jiran-1.13.0.exe');
+  expect(info?.assets.winArm64Setup).toBeUndefined();
+  expect(info?.assets.winArm64Portable).toBeUndefined();
+});
+
+test('中英文下载区都提供 x64 与 ARM64 的 Windows 条目', () => {
+  for (const lang of ['zh', 'en'] as const) {
+    expect(CONTENT[lang].install.platforms.win.items.map((item) => item.asset)).toEqual([
+      'winSetup',
+      'winPortable',
+      'winArm64Setup',
+      'winArm64Portable',
+    ]);
+    for (const platform of Object.values(CONTENT[lang].install.platforms)) {
+      for (const item of platform.items) {
+        expect(Object.prototype.hasOwnProperty.call(ASSET_PATTERNS, item.asset), item.asset).toBe(true);
+      }
+    }
+  }
 });
 
 test('中英文案结构一致', () => {

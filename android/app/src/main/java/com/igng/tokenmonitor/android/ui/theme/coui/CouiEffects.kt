@@ -47,10 +47,10 @@ import kotlinx.coroutines.launch
 import kotlin.math.PI
 
 /**
- * Calibrated ColorOS 17 (COUI 17) physical spring specs (`COUISpringForce` / `TouchMotion`).
+ * Jiran fallback springs, inferred from touch motion on the device UI.
  */
 internal object CouiMotion {
-  fun <T> folmeSpring(
+  private fun <T> responseSpring(
     damping: Float,
     response: Float,
     visibilityThreshold: T? = null
@@ -60,23 +60,14 @@ internal object CouiMotion {
     return spring(dampingRatio = damping, stiffness = stiffness, visibilityThreshold = visibilityThreshold)
   }
 
-  /** COUI 17 COUISwitch toggle spring (response 0.4, bounce 0.3 -> damping 0.7). */
-  val SwitchToggle: SpringSpec<Float> = folmeSpring(damping = 0.70f, response = 0.40f, visibilityThreshold = 0.0015f)
-  /** COUI 17 COUISwitch drag follow spring (response 0.3, bounce 0). */
-  val SwitchDrag: SpringSpec<Float> = folmeSpring(damping = 1.0f, response = 0.30f, visibilityThreshold = 0.0015f)
-  /** COUI 17 COUISwitch post-drag snap spring (response 0.4, bounce 0.2 -> damping 0.8). */
-  val SwitchAttach: SpringSpec<Float> = folmeSpring(damping = 0.80f, response = 0.40f, visibilityThreshold = 0.0015f)
-
-  /** COUI 17 COUISegmentButtonLayout indicator position spring (response 0.4, bounce 0.1). */
-  val SegmentIndicator: SpringSpec<Float> = folmeSpring(damping = 0.90f, response = 0.40f, visibilityThreshold = 0.001f)
-  /** Dp-typed variant of [SegmentIndicator] for `animateDpAsState`. */
-  val SegmentIndicatorDp: SpringSpec<Dp> = folmeSpring(damping = 0.90f, response = 0.40f, visibilityThreshold = 0.1.dp)
+  val SwitchToggle: SpringSpec<Float> = responseSpring(damping = 0.70f, response = 0.40f, visibilityThreshold = 0.0015f)
+  val SegmentIndicatorDp: SpringSpec<Dp> = responseSpring(damping = 0.90f, response = 0.40f, visibilityThreshold = 0.1.dp)
   /** COUI 17 card press tint spring (response 0.3, bounce 0 -> stiffness 438.65). */
   val CardPressTint: SpringSpec<Float> = spring(dampingRatio = 1.0f, stiffness = 438.65f, visibilityThreshold = 0.001f)
   /** COUI 17 button / capsule press sink spring. */
-  val PressSink: SpringSpec<Float> = folmeSpring(damping = 0.85f, response = 0.24f, visibilityThreshold = 0.001f)
+  val PressSink: SpringSpec<Float> = responseSpring(damping = 0.85f, response = 0.24f, visibilityThreshold = 0.001f)
   /** COUI 17 button / capsule release bounce spring. */
-  val PressRelease: SpringSpec<Float> = folmeSpring(damping = 0.68f, response = 0.36f, visibilityThreshold = 0.001f)
+  val PressRelease: SpringSpec<Float> = responseSpring(damping = 0.68f, response = 0.36f, visibilityThreshold = 0.001f)
 }
 
 /**
@@ -96,17 +87,20 @@ internal fun couiHairlineThickness(): Dp {
  */
 internal data class CouiPressIndication(
   private val pressColor: Color,
-  private val hoverColor: Color
+  private val hoverColor: Color,
+  private val animate: Boolean
 ) : IndicationNodeFactory {
   override fun create(interactionSource: InteractionSource): DelegatableNode =
-    CouiPressIndicationNode(interactionSource, pressColor, hoverColor)
+    CouiPressIndicationNode(interactionSource, pressColor, hoverColor, animate)
 }
 
 private class CouiPressIndicationNode(
   private val interactionSource: InteractionSource,
   private val pressColor: Color,
-  private val hoverColor: Color
+  private val hoverColor: Color,
+  animate: Boolean
 ) : Modifier.Node(), DrawModifierNode {
+  private val spec = if (animate) CouiMotion.CardPressTint else snap<Float>()
   private val pressProgress = Animatable(0f)
   private val hoverProgress = Animatable(0f)
 
@@ -118,22 +112,22 @@ private class CouiPressIndicationNode(
         when (interaction) {
           is PressInteraction.Press -> {
             pressCount++
-            launch { pressProgress.animateTo(1f, CouiMotion.CardPressTint) }
+            launch { pressProgress.animateTo(1f, spec) }
           }
           is PressInteraction.Release, is PressInteraction.Cancel -> {
             pressCount = (pressCount - 1).coerceAtLeast(0)
             if (pressCount == 0) {
-              launch { pressProgress.animateTo(0f, CouiMotion.CardPressTint) }
+              launch { pressProgress.animateTo(0f, spec) }
             }
           }
           is HoverInteraction.Enter -> {
             hoverCount++
-            launch { hoverProgress.animateTo(1f, CouiMotion.CardPressTint) }
+            launch { hoverProgress.animateTo(1f, spec) }
           }
           is HoverInteraction.Exit -> {
             hoverCount = (hoverCount - 1).coerceAtLeast(0)
             if (hoverCount == 0) {
-              launch { hoverProgress.animateTo(0f, CouiMotion.CardPressTint) }
+              launch { hoverProgress.animateTo(0f, spec) }
             }
           }
         }
@@ -155,10 +149,12 @@ private class CouiPressIndicationNode(
 }
 
 @Composable
-internal fun rememberCouiIndication(colors: CouiColors): CouiPressIndication =
-  remember(colors.pressOverlay, colors.hoverOverlay) {
-    CouiPressIndication(colors.pressOverlay, colors.hoverOverlay)
+internal fun rememberCouiIndication(colors: CouiColors): CouiPressIndication {
+  val animate = motionEnabled()
+  return remember(colors.pressOverlay, colors.hoverOverlay, animate) {
+    CouiPressIndication(colors.pressOverlay, colors.hoverOverlay, animate)
   }
+}
 
 /**
  * ColorOS 17 flexible touch press sink (`COUITouchMotionAnimator`).
@@ -172,7 +168,7 @@ internal fun Modifier.couiPressScale(
 ): Modifier {
   val animate = motionEnabled()
   val scale by animateFloatAsState(
-    targetValue = if (enabled && pressed) pressedScale else 1f,
+    targetValue = if (animate && enabled && pressed) pressedScale else 1f,
     animationSpec = when {
       !animate -> snap()
       pressed -> CouiMotion.PressSink

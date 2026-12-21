@@ -100,11 +100,15 @@ AI 编程环境通常只有两个数字说不清，计然都从数据所在的�
 | 平台 | 文件 |
 |---|---|
 | macOS（Apple Silicon / Intel） | `Jiran-<version>-arm64.dmg`、`Jiran-<version>-x64.dmg`，已签名并公证 |
-| Windows 10/11 | `Jiran-Setup-<version>.exe`（安装版）或 `Jiran-<version>.exe`（便携版），已[代码签名](docs/code-signing.md) |
+| Windows 10/11 | x64：`Jiran-Setup-<version>-x64.exe`（安装版）或 `Jiran-<version>-x64.exe`（便携版）；ARM64：`Jiran-Setup-<version>-arm64.exe`（安装版）或 `Jiran-<version>-arm64.exe`（便携版），已[代码签名](docs/code-signing.md) |
 | Linux x64 | `Jiran-<version>.AppImage` 或 `Jiran-<version>.deb` |
 | Android | `Jiran-Android-<version>.apk`（Hub 的读端） |
 | iOS / iPadOS 17+ | [安装说明](docs/ios-client.md) · `Jiran-iOS-<version>.ipa`，安装前需重新签名 |
 | 无界面 / 服务器 | `Jiran-Headless-<version>.tar.gz`，需 Node.js 22.13+，装好依赖用 `npm ci --omit=dev` |
+
+Windows 安装包按架构区分，请按电脑架构选择 `x64` 或 `arm64`。1.5.1 到 1.13.0 的 x64 客户端从仓库更新源读取发布，
+只识别旧的裸文件名（`Jiran-Setup-<version>.exe`），应用内更新不会提示改为带架构后缀的版本：手动下载并覆盖安装一次
+`Jiran-Setup-<version>-x64.exe`（user-data 目录不变），之后应用内更新恢复。
 
 Linux 上直接下载 Release 里的 `.deb` 安装：
 

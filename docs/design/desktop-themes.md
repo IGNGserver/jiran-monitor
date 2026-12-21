@@ -223,11 +223,13 @@ the pinned header, background refreshes and reduced-motion updates still.
 
 ## Windows Mica
 
-Build the Windows helper with the .NET 8 SDK and NuGet access. Run
-`node scripts/build-winui.js` in the Windows build workspace after `npm ci`.
-Development and Windows packaging invoke this automatically. The x64 helper ships with
-the .NET runtime and Windows App SDK in `resources/native/winui/`. Keep its resources,
-language packs and native libraries beside the executable.
+Build the Windows helper for the target architecture with the .NET 8 SDK and NuGet access. Run
+`node scripts/build-winui.js` in the Windows build workspace after `npm ci`; the default architecture
+is `x64` (`win-x64`), and `node scripts/build-winui.js --arch arm64` builds the `win-arm64` helper for
+ARM64 Windows. Development and Windows packaging invoke this automatically for the target
+architecture. The architecture-matched helper ships with the .NET runtime and Windows App SDK in that
+architecture's `resources/native/winui/` directory. Keep its resources, language packs and native
+libraries beside the executable.
 
 The [Mica design guidance](https://learn.microsoft.com/windows/apps/design/style/mica)
 places one system backdrop at the window base. Keep the title and navigation on that
@@ -289,7 +291,7 @@ prefix the Node command with `xvfb-run -a`.
 
 Run `node scripts/browser/native-theme-smoke.js` on each host with Electron installed.
 Build the corresponding helper first with `node scripts/build-macos-menu.js` on macOS
-or `node scripts/build-winui.js` on Windows. The smoke uses a visible WinUI window on Windows,
+or `node scripts/build-winui.js` on Windows (`--arch arm64` on Windows ARM64). The smoke uses a visible WinUI window on Windows,
 a temporary profile and fixture data. Linux can use `xvfb-run -a`. Check actual compositing,
 pointer tracking, scaling, narrow windows, screen readers and accessibility preferences in
 an interactive desktop session before accepting visual changes.

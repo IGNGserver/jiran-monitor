@@ -116,6 +116,30 @@ test('the published image records the commit it was built from', () => {
   );
 });
 
+test('Windows x64 and ARM64 build and sign natively in release and CI', () => {
+  const { jobs } = require('js-yaml').load(read(path.join('.github', 'workflows', 'release.yml')));
+  assert.equal(jobs.windows.strategy.matrix.include[0].os, 'windows-latest');
+  assert.equal(jobs.windows.strategy.matrix.include[0].arch, 'x64');
+  assert.equal(jobs.windows.strategy.matrix.include[0].dist_script, 'dist:win');
+  assert.equal(jobs['windows-arm64'].strategy.matrix.include[0].os, 'windows-11-arm');
+  assert.equal(jobs['windows-arm64'].strategy.matrix.include[0].arch, 'arm64');
+  assert.equal(jobs['windows-arm64'].strategy.matrix.include[0].dist_script, 'dist:win:arm64');
+  assert.deepEqual(jobs['publish-windows-arm64'].needs, ['version', 'verify', 'windows-arm64']);
+  assert.ok(jobs.release.needs.includes('publish-windows-arm64'));
+
+  const release = read(path.join('.github', 'workflows', 'release.yml'));
+  assert.match(release, /name: Install Windows dependencies for the target CPU\s+if: matrix\.target == 'win'\s+run: npm ci --cpu="\$\{\{ matrix\.arch \}\}" --ignore-scripts/);
+  assert.match(release, /name: Verify Windows binary architectures\s+if: matrix\.target == 'win'\s+shell: bash\s+run: node scripts\/verify-windows-arch\.js "\$\{\{ matrix\.unpacked_dir \}\}" --arch "\$\{\{ matrix\.arch \}\}"/);
+  assert.match(release, /node scripts\/merge-win-updater-metadata\.js \\\s+artifacts\/latest\.yml \\\s+artifacts\/jiran-windows\/latest\.yml \\\s+artifacts\/jiran-windows-arm64\/latest\.yml/);
+  assert.match(release, /node scripts\/verify-updater-artifact-names\.js artifacts --windows-multiarch/);
+
+  const ci = read(path.join('.github', 'workflows', 'ci.yml'));
+  assert.match(ci, /- os: windows-11-arm\s+node-version: '24'\s+arch: arm64/);
+  assert.match(ci, /name: Normalize the Windows ARM64 clock to UTC\s+if: matrix\.os == 'windows-11-arm'\s+shell: pwsh\s+run: \|\s+tzutil \/s "UTC"/);
+  assert.match(ci, /node scripts\/build-winui\.js --arch \$\{\{ matrix\.arch \}\}/);
+  assert.match(ci, /node scripts\/verify-windows-arch\.js --winui build\/native\/winui\/Jiran\.Mica\.exe --arch \$\{\{ matrix\.arch \}\}/);
+});
+
 test('CodeQL scans the Android client', () => {
   const codeql = read(path.join('.github', 'workflows', 'codeql.yml'));
   assert.match(codeql, /- language: java-kotlin\n\s+build-mode: manual/);
