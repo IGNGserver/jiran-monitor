@@ -7,26 +7,27 @@ keyboard focus (§2.2.5.3). The [Jiran host](../../../../docs/design/android-mat
 keeps the controller, rails, panes, drafts, reporting dates and actions. The theme owns
 the compact bar, grouped controls, device list, comparison bars and linked daily plots.
 
-## Integration branch only
+## Build configuration
 
-In `android/app/build.gradle.kts`, include these three inputs together for the first
-debug build. The project already uses Maven Central and AGP's built-in Kotlin support.
+In `android/app/build.gradle.kts`, these three inputs wire MIUIX into both debug and release
+builds. The project already uses Maven Central and AGP's built-in Kotlin support.
 
 ```kotlin
-android.sourceSets.named("debug") {
+android.sourceSets.named("main") {
   kotlin.srcDir("src/miuix/kotlin")
   resources.srcDir("src/miuix/resources")
 }
 
 dependencies {
-  debugImplementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.1")
+  implementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.1")
 }
 ```
 
 Keep the shared catalog and preferences unchanged. Only a single constructible
 `MiuixComponents` service supplies the `miuix` entry. Without it, the picker omits
 MIUIX, the app and widgets fall back to `m3e`, and a saved `miuix` ID survives.
-Keep the adapter out of release until the packaged build passes the checks below.
+`android/app/proguard-rules.pro` keeps `MiuixComponents` and its `ServiceLoader`
+implementation so R8 minification does not strip the provider.
 
 ## Compatibility and attribution
 

@@ -11,8 +11,8 @@ import kotlin.math.abs
 /** RecyclerView 的正常惯性与越界共用 SpringOverScroller 轴，不串接平台 spline decay。 */
 @Composable
 internal fun rememberCouiScrollFlingBehavior(overscrollEffect: CouiOverscrollEffect?): FlingBehavior {
-    val refresh = checkNotNull(LocalView.current.display).refreshRate
-    require(refresh.isFinite() && refresh > 0f)
+    val rawRefresh = LocalView.current.display?.refreshRate ?: 60f
+    val refresh = if (rawRefresh.isFinite() && rawRefresh > 0f) rawRefresh else 60f
     return remember(refresh, overscrollEffect) {
         object : FlingBehavior {
             override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {

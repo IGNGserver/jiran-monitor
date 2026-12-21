@@ -8,16 +8,20 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.igng.tokenmonitor.android.data.local.ThemeSeedId
+import com.igng.tokenmonitor.android.ui.theme.LocalDarkTheme
 
 /** Jiran palette. Keep the kit accent for control fills and a separate readable ink for text. */
 @Immutable
@@ -316,6 +320,18 @@ internal object CouiIconHues {
 
 internal val LocalCouiColors = staticCompositionLocalOf<CouiColors?> { null }
 internal val LocalIsCouiStyle = staticCompositionLocalOf { false }
+
+/**
+ * Resolves the active COUI palette, falling back to a default seed palette if a transient
+ * recomposition reads COUI components before the theme provider finishes re-attaching.
+ */
+@Composable
+internal fun currentCouiColors(): CouiColors {
+  LocalCouiColors.current?.let { return it }
+  val context = LocalContext.current
+  val dark = LocalDarkTheme.current
+  return remember(context, dark) { couiColorsForSeed(context, ThemeSeedId.System, dark) }
+}
 
 /**
  * Keeps the user's dynamic wallpaper hue while lifting desaturated Material You pastels

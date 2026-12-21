@@ -68,11 +68,16 @@ fun JiranTheme(
   // Keep the live activity content (including its NavController) across provider changes.
   val root = remember { movableContentOf<@Composable () -> Unit> { body -> ProvideAmbientMotion(body) } }
   CompositionLocalProvider(
-    LocalComponentStyle provides resolvedStyle,
     LocalDarkTheme provides dark,
     LocalMotionEnabled provides enabled
   ) {
-    environment.provide(enabled) { root(content) }
+    key(resolvedStyle.id) {
+      environment.provide(enabled) {
+        CompositionLocalProvider(LocalComponentStyle provides resolvedStyle) {
+          root(content)
+        }
+      }
+    }
   }
 }
 
