@@ -44,6 +44,7 @@ static NSDictionary *JiranColors(NSAppearanceName name) {
             @"accent": NSColor.controlAccentColor, @"label": NSColor.labelColor,
             @"focus": NSColor.keyboardFocusIndicatorColor,
             @"separator": NSColor.separatorColor, @"window": NSColor.windowBackgroundColor,
+            @"canvas": NSColor.underPageBackgroundColor, @"panel": NSColor.controlBackgroundColor,
             @"blue": NSColor.systemBlueColor, @"purple": NSColor.systemPurpleColor,
             @"teal": NSColor.systemTealColor, @"orange": NSColor.systemOrangeColor,
             @"pink": NSColor.systemPinkColor, @"green": NSColor.systemGreenColor,

@@ -2342,7 +2342,7 @@ function queueDeferredRender() {
  * that stays open.
  */
 function hasOpenTransientInteraction() {
-  if (state?.searchComposing) return true;
+  if (state?.searchComposing || els?.content?.hasAttribute?.('data-presentation-editing')) return true;
   if (els.app?.hasAttribute?.('data-popup-open') || els.app?.hasAttribute?.('data-toolbar-menu-open')
     || els.app?.hasAttribute?.('data-filter-open') || els.app?.hasAttribute?.('data-theme-transitioning')) return true;
   const content = els?.content;

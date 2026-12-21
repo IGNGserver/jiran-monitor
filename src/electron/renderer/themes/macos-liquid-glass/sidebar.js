@@ -9,14 +9,17 @@ export function observeLiquidGlassSidebar(bridge, own, showFilter, controls, pre
   const opaque = window.matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)');
   const refresh = document.getElementById('refreshBtn');
   const scrim = document.getElementById('navScrim');
-  function controlsAvailable() {
+  function controlsAvailable({ reopeningDrawer = false } = {}) {
     const surfacePhase = document.documentElement.dataset.surfaceTransition;
     if (surfacePhase === 'leaving' || surfacePhase === 'entering' || surfacePhase === 'revealing') return false;
     if (document.documentElement.hasAttribute('data-theme-veil')) return false;
     if (refresh.closest('[inert]:not([data-native-owner])')) return false;
     // Inert and aria-hidden change immediately. The scrim and dialogs can
     // still paint over the window until their discrete display transition ends.
-    if (compact.matches && scrim?.getClientRects().length) return false;
+    // Opening the same drawer can reverse its own dismissal. Keep the
+    // native controls underneath blocked through the entire transition.
+    if (compact.matches && scrim?.getClientRects().length &&
+        !(reopeningDrawer && scrim.classList.contains('hidden'))) return false;
     return Array.from(document.querySelectorAll('[aria-modal="true"]')).every(dialog => {
       if (dialog.matches('#rangePopover[data-native-pending]')) return true;
       if (!dialog.closest('[hidden], .hidden, [aria-hidden="true"]')) return false;

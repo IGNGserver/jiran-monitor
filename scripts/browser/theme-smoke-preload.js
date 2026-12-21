@@ -22,14 +22,36 @@ if (process.argv.includes('--glass-workspace-sample')) {
     { kind: 'weekly', remainingPercent: 7, resetsAt: new Date(Date.now() + 7200000).toISOString() }
   ] }] };
 }
-const daily = Array.from({ length: 14 }, (_, day) => ({
-  date: new Date(Date.now() - (13 - day) * 86400000).toISOString().slice(0, 10),
+const overview = process.argv.includes('--overview-sample');
+if (overview) {
+  for (const remainingPercent of [43, 85]) {
+    stats.limits.providers.push({ provider: 'codex', status: 'ok', accountLabel: 'Sample ' + remainingPercent,
+      windows: [{ kind: 'weekly', remainingPercent }] });
+  }
+}
+const daily = Array.from({ length: overview ? 90 : 14 }, (_, day) => ({
+  date: new Date(Date.now() - ((overview ? 89 : 13) - day) * 86400000).toISOString().slice(0, 10),
   tokens: 10000 + (day * 7919) % 40000, cost: 0.1 * (day + 1)
 }));
 const noop = () => () => {};
-const settings = { language: 'en', theme: 'system', hubMode: 'local' };
+const settings = { language: overview ? 'zh-CN' : 'en', theme: 'system', hubMode: 'local' };
 
 contextBridge.exposeInMainWorld('tokenMonitor', {
+  ...(overview ? {
+    scrollSample: y => ipcRenderer.sendSync('smoke:scroll', y),
+    setWorkspaceControls: request => ipcRenderer.sendSync('smoke:controls', request),
+    onWorkspaceControl: callback => {
+      const listener = (_, ...args) => callback(...args);
+      ipcRenderer.on('smoke:control', listener);
+      return () => ipcRenderer.removeListener('smoke:control', listener);
+    },
+    setNativeOverview: request => ipcRenderer.sendSync('smoke:overview', request),
+    onOverviewAction: callback => {
+      const listener = (_, id, index) => callback(id, index);
+      ipcRenderer.on('smoke:overviewAction', listener);
+      return () => ipcRenderer.removeListener('smoke:overviewAction', listener);
+    }
+  } : {}),
   publishWorkspace: frame => ipcRenderer.send('smoke:frame', frame),
   onWorkspaceEvent: callback => {
     const listener = (_, event) => callback(event);
@@ -49,7 +71,11 @@ contextBridge.exposeInMainWorld('tokenMonitor', {
     return () => ipcRenderer.removeListener('smoke:action', listener);
   },
   setGlassToolbar: layouts => ipcRenderer.invoke('smoke:toolbar', layouts),
+  moveGlassToolbar: positions => ipcRenderer.invoke('smoke:toolbar', { positions }),
   setGlassToolbarSync: layouts => ipcRenderer.sendSync('smoke:toolbarSync', layouts),
   setLiquidGlassSidebar: bounds => ipcRenderer.invoke('smoke:sidebar', bounds),
-  request: async url => ({ ok: true, data: url.startsWith('/api/stats') ? stats : url.startsWith('/api/history') ? { daily } : {} })
+  request: async url => {
+    if (overview && url.startsWith('/api/model-evidence/history')) return { ok: true, data: { runs: [] } };
+    return { ok: true, data: url.startsWith('/api/stats') ? stats : url.startsWith('/api/history') ? { daily } : {} };
+  }
 });

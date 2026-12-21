@@ -354,10 +354,8 @@ body[data-window-surface="liquid-glass"][data-native-glass-insecure] fluent-swit
 body[data-design="macos"][data-window-surface="liquid-glass"] {
   /* Keep the reading plane neutral and opaque. AppKit resolves both appearances
      so changing the app theme independently of the desktop never inverts ink. */
-  --mac-window: var(--mac-native-window, light-dark(white, #1e1e1e));
-  --bg: light-dark(color-mix(in srgb, var(--mac-window) 96%, #232338),
-    color-mix(in srgb, var(--mac-window) 88%, #0b0b14));
-  --bg-elevated: light-dark(white, color-mix(in srgb, var(--bg) 93%, #f3f3ff));
+  --bg: var(--mac-native-canvas, light-dark(#f6f6f6, #282828));
+  --bg-elevated: var(--mac-native-panel, var(--mac-native-window, light-dark(white, #1e1e1e)));
   --bg-soft: light-dark(color-mix(in srgb, var(--bg) 96%, #22223a),
     color-mix(in srgb, var(--bg) 96%, #f3f3ff));
   --text: var(--mac-native-label, light-dark(#1d1d1f, #f5f5f7));
@@ -447,10 +445,25 @@ body[data-design="macos"][data-window-surface="liquid-glass"] {
   --good: light-dark(oklch(from var(--mac-ok) .44 min(c, .13) h), oklch(from var(--mac-ok) .84 min(c, .16) h));
   --warn: light-dark(oklch(from var(--mac-caution) .44 min(c, .13) h), oklch(from var(--mac-caution) .84 min(c, .16) h));
   --bad: light-dark(oklch(from var(--mac-critical) .46 min(c, .18) h), oklch(from var(--mac-critical) .85 min(c, .16) h));
+  --colorStatusWarningForeground2: var(--warn);
+  --colorStatusWarningBackground1: color-mix(in srgb, var(--mac-caution) 10%, var(--bg-elevated));
+  --colorStatusWarningBorder1: color-mix(in srgb, var(--mac-caution) 30%, var(--bg-elevated));
+  --colorStatusDangerForeground2: var(--bad);
+  --colorStatusDangerBackground1: color-mix(in srgb, var(--mac-critical) 10%, var(--bg-elevated));
+  --colorStatusDangerBorder1: color-mix(in srgb, var(--mac-critical) 30%, var(--bg-elevated));
   & :is(.home-limit-bar, .limit-window .meter).meter-ok > span,
   & .stream-status[data-state="live"] .stream-dot { background: var(--mac-ok); }
   & :is(.home-limit-bar, .limit-window .meter).meter-warn > span { background: var(--mac-caution); }
-  & :is(.home-limit-bar, .limit-window .meter).meter-critical > span { background: var(--mac-critical); }
+  & :is(.home-limit-bar, .limit-window .meter).meter-critical > span,
+  & .stream-status[data-state="error"] .stream-dot { background: var(--mac-critical); }
+  & .limit-card:has(.limit-head .badge.stale) .meter > span,
+  & :is(.home-limit-bar, .limit-window .meter):is(.meter-stale, .meter-unknown) > span {
+    background: var(--muted);
+    filter: none;
+    opacity: 1;
+  }
+  & .home-limit-card:has(.meter-stale) .home-limit-val,
+  & .home-limit-val.remaining-tone-unknown { color: var(--muted); }
   & .badge.ok { background: color-mix(in srgb, var(--mac-ok) 13%, transparent); }
   & :is(.badge.warn, .device-stale-notice) { background: color-mix(in srgb, var(--mac-caution) 13%, transparent); }
   & :is(.badge.bad, .badge.error) { background: color-mix(in srgb, var(--mac-critical) 12%, transparent); }
@@ -836,15 +849,13 @@ body[data-design="macos"][data-window-surface="liquid-glass"] {
       grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
       grid-template-rows: auto 1fr;
       gap: 12px var(--mac-gap);
-      & > .panel-head { margin: 0; }
+      & > .panel-head { margin: 0; align-self: center; }
     }
-    & .overview-history { display: contents; }
+    & .overview-history, & .overview-calendar { display: contents; }
     & .overview-history .home-sparkline-head { align-self: start; }
-    & .overview-calendar {
-      grid-area: 1 / 2 / span 2;
-      border-inline-start: var(--mac-hairline) solid var(--mac-separator);
-      padding-inline-start: var(--mac-gap);
-    }
+    & .overview-calendar > .toolbar-row { grid-area: 1 / 2; }
+    & .overview-calendar > .chart-wrap { grid-area: 2 / 2; margin-top: 0; }
+    & .overview-calendar > .mac-chart-details { grid-column: 1 / -1; margin-top: 0; }
   }
   @container overview-primary (width < 572px) {
     & .overview-calendar { border-block-start: var(--mac-hairline) solid var(--mac-separator); padding-top: 12px; }

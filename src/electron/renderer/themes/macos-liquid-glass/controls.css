@@ -77,12 +77,11 @@ body[data-window-surface="liquid-glass"] {
 
   /* Shared fallback when a system NSMenu cannot be presented. */
   & fluent-listbox[popover], & .row-action-popover {
-    background: color-mix(in srgb, var(--bg-elevated) 84%, transparent);
-    backdrop-filter: blur(24px) saturate(1.28);
+    background: var(--bg-elevated);
     padding: 5px;
     border: 1px solid var(--mac-separator);
     border-radius: 12px;
-    box-shadow: inset 0 0.5px 0 rgb(255 255 255 / 0.25), 0 8px 24px rgb(0 0 0 / 0.2), 0 1px 4px rgb(0 0 0 / 0.08);
+    box-shadow: var(--mac-float-shadow);
     transform-origin: center top;
   }
   & fluent-listbox[popover] fluent-option, & .row-action-popover fluent-button {
@@ -98,7 +97,7 @@ body[data-window-surface="liquid-glass"] {
   & .row-action-popover { transform-origin: right top; }
   & .row-action-menu.open-up .row-action-popover { transform-origin: right bottom; }
 
-  /* Segmented controls (DOM 120Hz in-card pickers & fallback toolbar tabs). */
+  /* Measuring slots and keyboard or clipped fallbacks for AppKit segments. */
   & :is(.seg, .mode-toggle-group, tm-tablist.page-tabs, .period-tabs) {
     display: inline-flex;
     align-items: center;
@@ -238,8 +237,7 @@ body[data-window-surface="liquid-glass"] {
   & fluent-switch:focus-visible { outline: 2px solid var(--mac-focus); outline-offset: 2px; }
   & fluent-switch[disabled] { opacity: 0.5; }
 }
-/* Temporary controls share one anchored material and keep the reading surface
-   in place. The renderer only composites the blur while the panel is visible. */
+/* Keep fallback editors opaque when an AppKit popover can't be presented. */
 body[data-window-surface="liquid-glass"] {
   & #rangePopover { background: transparent; padding: 0; z-index: 40; }
   & button.filter-trigger-btn {
@@ -272,9 +270,8 @@ body[data-window-surface="liquid-glass"] {
     color: var(--text);
     border-radius: 17px;
     border: 1px solid var(--line-strong);
-    background: color-mix(in srgb, var(--bg-elevated) 90%, transparent);
-    backdrop-filter: blur(22px) saturate(1.25);
-    box-shadow: 0 10px 32px #00000024, 0 1px 4px #00000012;
+    background: var(--bg-elevated);
+    box-shadow: var(--mac-float-shadow);
     transition: opacity 120ms ease-out, transform 180ms cubic-bezier(.2, .8, .25, 1), display 180ms allow-discrete, overlay 180ms allow-discrete;
   }
   & #rangePopover { transition: opacity 145ms ease-out, display 145ms allow-discrete; }
@@ -371,4 +368,22 @@ body[data-window-surface="liquid-glass"] #rangePopover[data-native-loading] .ran
   gap: 10px;
   margin: 14px 0 4px;
   color: var(--muted);
+}
+
+/* The layout anchor stays in the document until AppKit releases ownership. */
+body[data-window-surface="liquid-glass"] {
+  & [data-workspace-native]:not(fluent-text-input),
+  & .model-search-field:has([data-workspace-native]) > svg,
+  & fluent-text-input[data-workspace-native]::part(root) {
+    opacity: 0;
+    pointer-events: none;
+  }
+  & :is(.table-scroll, .trends-table-wrap)[data-table-viewport] {
+    --mac-table-height: 320px;
+    height: min(var(--mac-table-height), max(160px, 54vh));
+    overflow: auto;
+  }
+  & :is(.table-scroll, .trends-table-wrap):has(> [data-workspace-native]) {
+    overflow: clip;
+  }
 }

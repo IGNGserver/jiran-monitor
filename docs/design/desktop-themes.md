@@ -98,6 +98,10 @@ Check Control-Command-S in a wide window, then resize across 860px and back.
 The compact drawer is modal and independent of the wide sidebar's visibility.
 
 All six segment groups request the AppKit tabs role when available.
+On macOS 27, reserve the same height as the period tabs for the Usage tabs,
+model columns, connection mode and both activity selectors, including compact
+layouts. Keep macOS 26's smaller in-page controls. When the compact period
+picker switches to a menu, use the system pop-up button size.
 Fit each control directly into one Regular glass host. Check the selected segment
 in a key window because an automatic value picker can still show a solid accent
 and dividers inside glass.
@@ -106,6 +110,86 @@ if the group cannot fit. Keep fixed controls mounted through scroll, pool hidden
 instances across page and tab switches inside a single action-free `CATransaction`, and
 align user-initiated navigation and tab switches synchronously on the same frame before
 releasing pooled views on full clears or teardown.
+
+Keep a disabled switch, picker or segmented control mounted and update
+its enabled state in AppKit. Reject stale actions while disabled. If an
+enabled menu has individually disabled options, leave it with the shared
+renderer so those options can't become selectable.
+
+The [native overview in dark mode](macos-native-overview-dark.png) shows the
+summary controls and calendar with sample data.
+
+For wide Liquid Glass windows, `overview.js` projects the visible report and
+keeps actions in the renderer. `macosOverview.js` binds those actions to one
+window and one revision. `JiranOverview.dylib` hosts SwiftUI cards and Charts
+in a single AppKit scroll view below the fixed toolbar. Both summary
+selectors use the toolbar's `JiranSegments` class and one Regular glass
+host each. On macOS 27, match the period picker's control size, fit the
+capsules to the native bezel height and enable interactive glass unless
+the app or system requests reduced motion. Place each glass host with
+[`addFloatingSubview(_:for:)`](https://developer.apple.com/documentation/appkit/nsscrollview/addfloatingsubview%28_%3Afor%3A%29)
+on the horizontal axis. SwiftUI supplies the layout slots and AppKit
+scrolls them vertically in sync. Clip the whole reader to its bounds because
+the floating hosts sit outside the document's clip view. Align the SwiftUI
+document to the top while a disclosure animates to its new height. Show
+daily readings below both halves of the summary in the same scroll view.
+Keep both disclosure values on the reader so a resize or an account update
+can move a card without closing its table. When ownership changes at 860px,
+transfer the open states with the offset. Restore the tables first to avoid
+clamping the scroll position against a shorter document. Preserve existing
+month choices in the compact layout. Use the same date, token and cost
+column order in both layouts regardless of the heatmap metric.
+Placing the control directly inside the clip view on 27 gives the selection
+an extra outline. On 26, keep the compact AppKit controls in the document.
+Keep the 26 and 27 sidebar paths independent. Native
+filter and retry buttons use the existing page actions. Register the scroll
+area once in the window's accessibility children while it is visible. Remove
+it on suspension and teardown. AppKit owns the descendant controls.
+Suspend the reader behind temporary dialogs and theme transitions. The shared
+page stays available in compact windows, when a filter editor needs the DOM,
+or if the SDK or native module is unavailable.
+
+The theme projects visible model, project and session searches to
+`NSSearchField`. The Hub connection and model verification forms use AppKit
+fields and SwiftUI glass actions. Keep marked text in the system field editor.
+Use `NSTableView` for model results, comparison, trend breakdowns and open
+daily tables on renderer pages. Relay actions to the current source controls,
+including sort, copy and comparison changes. A position report carries only geometry and
+control IDs. A failed attachment restores the shared UI. Check that closing
+the disclosure removes its native table and switching to local mode removes
+the secure field. The isolated smoke window uses sample data only.
+
+Both reading paths use the AppKit under-page background for the canvas and
+the control background for panels. Resolve both in the selected appearance.
+Keep data panels opaque and reserve Liquid Glass for interactive controls.
+
+Build with `node scripts/build-macos-menu.js`, then run
+`JIRAN_OVERVIEW_TEST=web node scripts/browser/native-theme-smoke.js` and
+repeat with `JIRAN_OVERVIEW_TEST=native`. Both use the same sample data and
+temporary Electron profile setup. The two-second warmup precedes eight
+seconds of scroll reversals. Compare callback intervals, overlay moves and
+total process CPU time as a percentage of one core. These measurements
+include the test driver and exclude the collector and WindowServer. Use a
+display trace for actual frame presentation. The native run also checks
+the three mounted glass controls before and after changing Reduce Motion
+and compares the reader and renderer colors in light and dark appearances.
+It expands the calendar's daily details, checks that the summary stays in
+place during expansion and collapse, and tests clipping and hit testing at
+both viewport edges while reversing scroll direction. It also verifies that
+the details stay open as the summary moves between columns, checks that the
+compact table fits, and switches readers with each table open independently.
+It then inspects the AppKit controls on all six pages, including disabled
+switches and menus, and verifies the compact period and activity selectors.
+
+While dragging the Overview scrollbar, watch both segmented controls in the
+activity summary. Reverse direction, stop, and scroll them behind the header.
+They should follow their labels, retain selection, and leave no controls over
+the header. Check the wide and compact layouts. The native reader moves
+its entire document locally. In the fallback, a scroll frame can send
+`positions` through `window:glassToolbar` for attached controls whose size
+and ownership are unchanged. Use measured bounds for sticky content, keep
+only the latest pending position, and send a full layout when coverage,
+visibility, or ownership changes.
 
 In split mode, keep one instance of each Overview chart control across width
 changes. Stack recent activity, rankings and the activity summary independently of

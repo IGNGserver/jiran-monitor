@@ -1,0 +1,246 @@
+// Test process only. Access the sample window's public AppKit views without
+// sending scroll or accessibility events to the user's foreground window.
+#import <AppKit/AppKit.h>
+
+static NSView *find(NSView *root, Class type, NSString *name) {
+    if ([root isKindOfClass:type] && (!name || [root.identifier isEqual:name])) return root;
+    for (NSView *child in root.subviews) {
+        NSView *hit = find(child, type, name);
+        if (hit) return hit;
+    }
+    return nil;
+}
+
+static NSSegmentedControl *segment(NSView *root, int *skip) {
+    if ([root isKindOfClass:NSSegmentedControl.class] && (*skip)-- == 0) return (id)root;
+    for (NSView *child in root.subviews) {
+        NSSegmentedControl *tabs = segment(child, skip);
+        if (tabs) return tabs;
+    }
+    return nil;
+}
+
+// Electron exposes a separate accessibility hierarchy. Check that a
+// suspended or detached document doesn't stay reachable from the window.
+int overviewAccessibilityProbe(NSView *view) {
+    NSScrollView *reader = (id)find(view.window.contentView, NSScrollView.class, @"jiran.overview.scroll");
+    int count = 0;
+    for (id item in view.window.accessibilityChildren) {
+        if (![item isKindOfClass:NSScrollView.class] ||
+            ![[(NSScrollView *)item identifier] isEqual:@"jiran.overview.scroll"]) continue;
+        if (item != reader || reader.hiddenOrHasHiddenAncestor) return -1;
+        count++;
+    }
+    if (@available(macOS 27, *)) {
+        if (count == 1) {
+            int groups = 0;
+            for (id item in reader.accessibilityChildren) {
+                if ([[item accessibilityRole] isEqual:NSAccessibilityTabGroupRole] &&
+                    [[item accessibilityChildren] count] == 2) groups++;
+            }
+            if (groups != 2) return -2;
+        }
+    }
+    return count;
+}
+
+// Inspect actual AppKit controls. A renderer ownership flag can't tell
+// whether two groups use the same role, material, or native control size.
+static int checkSegments(NSView *root, NSScrollView *scroll, int interactive, BOOL extraLarge) {
+    int summary = 0, toolbar = 0;
+    for (int i = 0; ; i++) {
+        int skip = i;
+        NSSegmentedControl *tabs = segment(root, &skip);
+        if (!tabs) break;
+        if (tabs.hiddenOrHasHiddenAncestor) continue;
+        NSView *host = tabs.superview;
+        while (host && ![host isKindOfClass:NSGlassEffectView.class]) host = host.superview;
+        NSGlassEffectView *glass = (id)host;
+        if (glass.contentView != tabs || glass.style != NSGlassEffectViewStyleRegular || glass.tintColor ||
+            tabs.borderShape != NSControlBorderShapeCapsule ||
+            !NSEqualRects([tabs convertRect:tabs.bounds toView:glass], glass.bounds) ||
+            glass.cornerRadius != NSHeight(glass.bounds) / 2) return -2;
+        if (@available(macOS 27, *)) {
+            if (extraLarge && tabs.controlSize != NSControlSizeExtraLarge) return -3;
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 270000
+            if (tabs.role != NSSegmentedControlRoleTabs) return -4;
+            if (glass.effectIsInteractive != (interactive != 0)) return -5;
+#endif
+        }
+        if (scroll && [tabs isDescendantOf:scroll]) {
+            if (@available(macOS 27, *)) {
+                if ([glass isDescendantOf:scroll.contentView]) return -7;
+                NSView *slot = glass.identifier ? find(scroll.documentView, NSView.class, glass.identifier) : nil;
+                if (!slot) return -8;
+                NSRect rect = [slot convertRect:slot.bounds toView:glass];
+                if (fabs(rect.origin.x) > 0.5 || fabs(rect.origin.y) > 0.5 ||
+                    fabs(NSMaxX(rect) - NSWidth(glass.bounds)) > 0.5 ||
+                    fabs(NSMaxY(rect) - NSHeight(glass.bounds)) > 0.5) return -9;
+            }
+            // visibleRect can extend past the control on modern AppKit.
+            // The painted portion must match the viewport even mid-scroll.
+            NSClipView *clip = scroll.contentView;
+            NSRect viewport = [clip convertRect:clip.bounds toView:glass];
+            NSRect expected = NSIntersectionRect(glass.bounds, viewport);
+            NSRect painted = NSIntersectionRect(glass.bounds, glass.visibleRect);
+            if (!NSEqualRects(expected, painted)) return -17;
+            NSPoint center = NSMakePoint(NSMidX(glass.bounds), NSMidY(glass.bounds));
+            NSView *hit = [scroll hitTest:[glass convertPoint:center toView:scroll.superview]];
+            BOOL accepted = hit == tabs || [hit isDescendantOf:tabs];
+            if (accepted != NSPointInRect(center, expected)) return -10;
+            summary++;
+        } else toolbar++;
+    }
+    if (!scroll) return toolbar;
+    return toolbar == 1 && summary == 2 ? 0 : -6;
+}
+
+// Compare the real scroll view's backdrop and its AppKit panel color
+// with the computed colors used on the renderer side of the handoff.
+int overviewRGB(NSView *view, int panel) {
+    NSScrollView *reader = (id)find(view.window.contentView, NSScrollView.class, @"jiran.overview.scroll");
+    if (!reader || !reader.drawsBackground) return -1;
+    __block int rgb = -1;
+    [reader.effectiveAppearance performAsCurrentDrawingAppearance:^{
+        NSColor *source = panel ? NSColor.controlBackgroundColor : reader.backgroundColor;
+        NSColor *color = [source colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+        if (color.alphaComponent != 1) return;
+        rgb = (int)lround(color.redComponent * 255) << 16 |
+              (int)lround(color.greenComponent * 255) << 8 |
+              (int)lround(color.blueComponent * 255);
+    }];
+    return rgb;
+}
+
+int overviewGlassProbe(NSView *view, int interactive) {
+    NSView *root = view.window.contentView;
+    NSScrollView *scroll = (id)find(root, NSScrollView.class, @"jiran.overview.scroll");
+    return scroll ? checkSegments(root, scroll, interactive, YES) : -1;
+}
+
+// Exercise SwiftUI's real disclosure using only the sample window's queue.
+// The chevron is inside the card's 16pt inset, above 24pt of document padding.
+void overviewToggleDetails(NSView *view, double gutter) {
+    NSScrollView *scroll = (id)find(view.window.contentView, NSScrollView.class, @"jiran.overview.scroll");
+    if (!scroll) return;
+    NSPoint point = NSMakePoint(gutter + 16 + 4, NSMaxY(scroll.bounds) - 24 - 16 - 10);
+    NSPoint location = [scroll convertPoint:point toView:nil];
+    for (NSNumber *type in @[@(NSEventTypeLeftMouseDown), @(NSEventTypeLeftMouseUp)]) {
+        NSEvent *event = [NSEvent mouseEventWithType:type.integerValue location:location modifierFlags:0
+            timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:scroll.window.windowNumber
+            context:nil eventNumber:0 clickCount:1 pressure:1];
+        [NSApp postEvent:event atStart:NO];
+    }
+}
+
+// Vertical scroll offset at which the viewport edge bisects this selector.
+double overviewTabEdgeOffset(NSView *view, int index, int bottom) {
+    NSScrollView *scroll = (id)find(view.window.contentView, NSScrollView.class, @"jiran.overview.scroll");
+    NSSegmentedControl *tabs = segment(scroll, &index);
+    if (!tabs) return -1;
+    CGFloat center = NSMidY([tabs convertRect:tabs.bounds toView:scroll.documentView]);
+    return bottom ? center - NSHeight(scroll.documentVisibleRect) : center;
+}
+
+// A correctly sized DOM slot can still hide the last AppKit column.
+int overviewDayTableFits(NSView *view) {
+    NSTableView *table = (id)find(view.window.contentView, NSTableView.class, nil);
+    if (table.numberOfColumns != 3 || !table.numberOfRows) return 0;
+    return NSMaxX([table rectOfColumn:2]) <= table.enclosingScrollView.contentSize.width + 0.5;
+}
+
+// Only inspect controls attached by the toolbar bridge. Never count the
+// window buttons or the internal subviews of a system control.
+int workspaceGlassProbe(NSView *view, int interactive, int extraLarge, int tabs,
+                        int buttons, int menus, int switches, int disabled) {
+    NSView *root = view.window.contentView;
+    int count = checkSegments(root, nil, interactive, extraLarge != 0);
+    if (count < 0) return count;
+    if (count != tabs) return -11;
+    for (NSView *child in root.subviews) {
+        if (child.hiddenOrHasHiddenAncestor) continue;
+        if ([child isKindOfClass:NSSwitch.class]) {
+            switches--;
+            if (![(NSSwitch *)child isEnabled]) disabled--;
+        } else if ([child isKindOfClass:NSButton.class]) {
+            NSButton *button = (id)child;
+            if (button.bezelStyle != NSBezelStyleGlass || !button.bordered) return -12;
+            if (!button.enabled) disabled--;
+            if ([button isKindOfClass:NSPopUpButton.class]) menus--;
+            else buttons--;
+        }
+    }
+    if (buttons) return -13;
+    if (menus) return -14;
+    if (switches) return -15;
+    if (disabled) return -16;
+    return 0;
+}
+
+double overviewProbe(NSView *view, double offset, int choice) {
+    NSScrollView *scroll = (id)find(view.window.contentView, NSScrollView.class, @"jiran.overview.scroll");
+    if (!scroll) return -1;
+    NSClipView *clip = scroll.contentView;
+    if (choice >= 0) {
+        int skip = choice / 2;
+        NSSegmentedControl *tabs = segment(scroll, &skip);
+        if (!tabs) return -2;
+        tabs.selectedSegment = choice % 2;
+        [tabs sendAction:tabs.action to:tabs.target];
+    }
+    if (offset >= 0) {
+        [clip scrollToPoint:NSMakePoint(0, offset)];
+        [scroll reflectScrolledClipView:clip];
+    }
+    if (offset == -2) return scroll.documentView.frame.size.height - clip.bounds.size.height;
+    return clip.bounds.origin.y;
+}
+
+int workspaceEditorProbe(NSView *view, int action) {
+    NSView *root = view.window.contentView;
+    NSSearchField *field = (id)find(root, NSSearchField.class, nil);
+    NSTableView *table = (id)find(root, NSTableView.class, nil);
+    if (action == 3) return find(root, NSSecureTextField.class, nil) != nil;
+    if (action == 10) {
+        NSSecureTextField *secure = (id)find(root, NSSecureTextField.class, nil);
+        if (!secure) return -1;
+        secure.stringValue = @"sample-input";
+        [secure sendAction:secure.action to:secure.target];
+        return 1;
+    }
+    if (action == 11) {
+        for (NSView *container in root.subviews) {
+            for (NSView *child in container.subviews) {
+                if (![child isKindOfClass:NSTextField.class]) continue;
+                NSTextField *input = (id)child;
+                if (![input.placeholderString isEqual:@"http://hub-host:17321"]) continue;
+                input.stringValue = @"https://example.invalid";
+                [input sendAction:input.action to:input.target];
+                return 1;
+            }
+        }
+        return -1;
+    }
+    if (action == 4) return field == nil;
+    if (action == 5) return (int)table.numberOfRows;
+    if (action == 6) {
+        if (!table || !table.numberOfColumns) return -1;
+        [table.delegate tableView:table didClickTableColumn:table.tableColumns[0]];
+        return 1;
+    }
+    if (action == 7 || action == 8 || action == 9) {
+        int col = action == 9 ? 1 : 0;
+        int row = action == 8 ? 1 : 0;
+        if (col < 0 || table.numberOfRows <= row) return -2;
+        NSButton *button = (id)[table viewAtColumn:col row:row makeIfNecessary:YES];
+        if (![button isKindOfClass:NSButton.class]) return -3;
+        [button performClick:nil];
+        return 1;
+    }
+    if (!field) return -1;
+    if (action == 1 || action == 2) {
+        field.stringValue = action == 1 ? @"gpt" : @"";
+        [field sendAction:field.action to:field.target];
+    }
+    return (int)table.numberOfRows;
+}

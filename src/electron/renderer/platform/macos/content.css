@@ -270,10 +270,10 @@ body[data-design="macos"] {
     color: var(--muted);
     background: var(--mac-track);
   }
-  & .badge.ok { color: var(--good); background: light-dark(#34c75920, #30d15829); }
-  & .badge.warn { color: var(--warn); background: #ff9f0a22; }
-  & :is(.badge.bad, .badge.error) { color: var(--bad); background: #ff453a20; }
-  & .device-stale-notice { border: none; background: #ff9f0a16; color: var(--warn); }
+  & .badge.ok { color: var(--good); }
+  & .badge.warn { color: var(--warn); }
+  & :is(.badge.bad, .badge.error) { color: var(--bad); }
+  & .device-stale-notice { border: none; color: var(--warn); }
   & .device-detail-breakdowns { gap: 14px; }
   & .empty-card { background: var(--mac-group); }
   & .panel > :is(.empty-card, .empty-inline):only-of-type {

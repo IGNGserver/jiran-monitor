@@ -14,6 +14,7 @@ modules="$contents/Resources/app.asar.unpacked/node_modules"
 for binary in \
   "$contents/MacOS/Jiran" \
   "$contents/Frameworks/JiranMenu.dylib" \
+  "$contents/Frameworks/JiranOverview.dylib" \
   "$modules/@koromix/koffi-darwin-$cpu/darwin_$cpu/koffi.node" \
   "$modules/@tokscale/cli-darwin-$cpu/bin/tokscale"
 do
