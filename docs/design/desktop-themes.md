@@ -116,6 +116,9 @@ its enabled state in AppKit. Reject stale actions while disabled. If an
 enabled menu has individually disabled options, leave it with the shared
 renderer so those options can't become selectable.
 
+The [native overview in dark mode](macos-native-overview-dark.png) shows the
+summary controls and calendar with sample data.
+
 For wide Liquid Glass windows, `overview.js` projects the visible report and
 keeps actions in the renderer. `macosOverview.js` binds those actions to one
 window and one revision. `JiranOverview.dylib` hosts SwiftUI cards and Charts
