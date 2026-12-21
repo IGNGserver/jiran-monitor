@@ -65,7 +65,7 @@ internal val couiStyle = ComponentStyle(
       )
     },
     snackbar = { host ->
-      val colors = checkNotNull(LocalCouiColors.current)
+      val colors = currentCouiColors()
       val clearance = LocalCouiBottomClearance.current
       val inset = if (clearance <= 0.dp) Modifier.navigationBarsPadding() else Modifier
       SnackbarHost(host, inset.padding(start = 16.dp, end = 16.dp, bottom = clearance + 12.dp)) { data ->

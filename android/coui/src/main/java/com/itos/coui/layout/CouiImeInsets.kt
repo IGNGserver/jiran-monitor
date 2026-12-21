@@ -45,7 +45,7 @@ internal fun ConfigureCouiImeWindow() {
         if (generateSequence(view) { it.parent as? View }.any { it is DialogWindowProvider }) return@remember null
         var context = view.context
         while (context is ContextWrapper && context !is Activity) context = context.baseContext
-        checkNotNull((context as? Activity)?.window) { "IME 避让需要 Activity 或 Compose Dialog 窗口" }
+        (context as? Activity)?.window
     } ?: return
     DisposableEffect(window) {
         val decorView = window.decorView
@@ -90,7 +90,7 @@ private class FocusRetainedImeInsets(private val ime: WindowInsets, private val 
     private var bottom = 0
 
     override fun getLeft(density: Density, layoutDirection: LayoutDirection): Int = 0
-    override fun getTop(density: Density): Int = 0
+    override fun getTop(density: Density, layoutDirection: LayoutDirection): Int = 0
     override fun getRight(density: Density, layoutDirection: LayoutDirection): Int = 0
 
     override fun getBottom(density: Density): Int {

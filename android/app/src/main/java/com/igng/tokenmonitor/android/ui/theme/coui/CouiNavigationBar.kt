@@ -42,13 +42,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.vectorResource
@@ -67,8 +70,10 @@ import com.igng.tokenmonitor.android.ui.haptics.HapticEvent
 import com.igng.tokenmonitor.android.ui.haptics.LocalHapticsMode
 import com.igng.tokenmonitor.android.ui.haptics.rememberAppHaptics
 import com.igng.tokenmonitor.android.ui.theme.motionEnabled
+import com.itos.coui.backdrop.ProvideCouiBackdrop
+import com.itos.coui.backdrop.couiBackdrop
+import com.itos.coui.backdrop.rememberCouiBackdrop
 import com.itos.coui.effect.CouiFloatingRenderer
-import com.itos.coui.layout.Scaffold as KitScaffold
 import com.itos.coui.navigation.CouiNavigationItem
 import com.itos.coui.navigation.NavigationBar as KitNavigationBar
 
@@ -86,7 +91,7 @@ internal fun CouiFloatingNavigationScaffold(
   onSelect: (Destination) -> Unit,
   content: @Composable () -> Unit
 ) {
-  val colors = checkNotNull(LocalCouiColors.current)
+  val colors = currentCouiColors()
   val feedback = rememberAppHaptics()
   val active = topDestination(currentRoute)
   val selected = Destinations.all.indexOfFirst { it.route == active }.coerceAtLeast(0)
@@ -108,28 +113,15 @@ internal fun CouiFloatingNavigationScaffold(
     )
   }
   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-    KitScaffold(
-      modifier = Modifier.fillMaxSize().couiKitImePadding(),
-      containerColor = colors.pageBackground,
-      windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
-      bottomBar = {
-        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
-          if (Build.VERSION.SDK_INT >= 34 && motionEnabled() &&
-            canUseFloatingBar(maxWidth.value, Destinations.all.size, LocalDensity.current.fontScale) &&
-            KitFloatingBar(selected, colors, barVisible, navigate)
-          ) return@BoxWithConstraints
-          if (barVisible) plainBar()
-        }
-      }
-    ) { measured ->
-      // The kit keeps its slot measured while animating out. No invisible space on detail routes.
-      CompositionLocalProvider(
-        LocalCouiFullBleedTop provides true,
-        LocalCouiBottomClearance provides if (barVisible) measured.calculateBottomPadding() else 0.dp
-      ) {
-        Box(Modifier.fillMaxSize()) { content() }
-      }
-    }
+    CouiKitNavigationHost(
+      selected = selected,
+      colors = colors,
+      barVisible = barVisible,
+      fallbackClearance = height + margin + 12.dp,
+      navigate = navigate,
+      plainBar = plainBar,
+      content = content
+    )
   } else {
     Box(
       Modifier.fillMaxSize().background(colors.pageBackground)
@@ -147,6 +139,66 @@ internal fun CouiFloatingNavigationScaffold(
       if (barVisible) {
         CouiFloatingBarScrim(colors.pageBackground, Modifier.align(Alignment.BottomCenter), margin + 32.dp)
         Box(Modifier.align(Alignment.BottomCenter)) { plainBar() }
+      }
+    }
+  }
+}
+
+@RequiresApi(31)
+@Composable
+private fun CouiKitNavigationHost(
+  selected: Int,
+  colors: CouiColors,
+  barVisible: Boolean,
+  fallbackClearance: Dp,
+  navigate: (Destination) -> Unit,
+  plainBar: @Composable () -> Unit,
+  content: @Composable () -> Unit
+) {
+  // Keep destination content in a normal Box rather than SubcomposeLayout so movableContentOf
+  // transitions from Material's NavigationSuiteScaffold compose in the main composition pass.
+  val backdrop = rememberCouiBackdrop()
+  val density = LocalDensity.current
+  var measuredBottomBar by remember { mutableStateOf(fallbackClearance) }
+  Box(
+    Modifier
+      .fillMaxSize()
+      .background(colors.pageBackground)
+      .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+      .couiKitImePadding()
+  ) {
+    Box(
+      Modifier
+        .fillMaxSize()
+        .couiBackdrop(backdrop)
+        .background(colors.pageBackground)
+    ) {
+      CompositionLocalProvider(
+        LocalCouiFullBleedTop provides true,
+        LocalCouiBottomClearance provides if (barVisible) measuredBottomBar else 0.dp
+      ) {
+        content()
+      }
+    }
+    Box(
+      Modifier
+        .align(Alignment.BottomCenter)
+        .fillMaxWidth()
+        .onSizeChanged { size ->
+          if (size.height > 0) {
+            measuredBottomBar = with(density) { size.height.toDp() }
+          }
+        },
+      contentAlignment = Alignment.BottomCenter
+    ) {
+      ProvideCouiBackdrop(backdrop) {
+        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+          if (Build.VERSION.SDK_INT >= 34 && motionEnabled() &&
+            canUseFloatingBar(maxWidth.value, Destinations.all.size, LocalDensity.current.fontScale) &&
+            KitFloatingBar(selected, colors, barVisible, navigate)
+          ) return@BoxWithConstraints
+          if (barVisible) plainBar()
+        }
       }
     }
   }
