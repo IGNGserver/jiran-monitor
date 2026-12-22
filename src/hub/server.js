@@ -29,10 +29,14 @@ const { validateDeviceRecordPayload } = require('../shared/wireValidation');
 const { dayBoundaryMs, dayKeyOf, normalizeTimeZone } = require('../shared/fleetTimeZone');
 const { loadDotEnv, parseArgs } = require('../shared/config');
 const { tryServeStatic } = require('./static');
-const { lookupModelPricing, normalizePromaPricing } = require('../shared/collector');
+const {
+  normalizePricingScope,
+  pricingCandidateScopes,
+  pricingScopeKey,
+  pricingScopeValidationError
+} = require('../shared/pricingScope');
 const { createMySqlPool, createRepository } = require('./repository');
 const { poolMetrics, retryTransient } = require('./databaseConfig');
-const { createCatalogPricingLookup, pricingNotFound } = require('./pricing-upstream');
 const { calculateUsageEventDeltas, summarizeSessions, usageCandidates } = require('./usage-events');
 const { createHubAccountService } = require('./accountService');
 const { createOAuthSessionManager } = require('./oauthService');
@@ -363,19 +367,45 @@ function normalizePrices(body) {
   return prices;
 }
 
-function upstreamPrices(result) {
-  const pricing = normalizePromaPricing(result);
-  if (!pricing) return null;
+function validatedPricingScope(input) {
+  const failure = pricingScopeValidationError(input);
+  if (failure) {
+    const error = new Error(failure.message);
+    error.code = failure.error;
+    if (failure.field) {
+      error.field = failure.field;
+      error.maxLength = failure.maxLength;
+    }
+    throw error;
+  }
+  return normalizePricingScope(input);
+}
+
+function pricingScopeFromQuery(searchParams) {
   return {
-    inputPricePerMillion: number(pricing.inputCostPerToken) * 1_000_000,
-    outputPricePerMillion: number(pricing.outputCostPerToken) * 1_000_000,
-    cacheReadPricePerMillion: number(pricing.cacheReadInputTokenCost) * 1_000_000,
-    cacheWritePricePerMillion: number(pricing.cacheCreationInputTokenCost) * 1_000_000
+    model: searchParams.get('model') ?? '',
+    deviceId: searchParams.get('deviceId') ?? searchParams.get('device_id') ?? '',
+    client: searchParams.get('client') ?? '',
+    provider: searchParams.get('provider') ?? ''
   };
 }
 
-function isMissingPricingError(error) {
-  return /not found|unknown model|no pricing|unsupported model/i.test(String(error?.message || ''));
+function pricingScopeFromBody(body) {
+  return {
+    model: body?.model,
+    deviceId: body?.deviceId ?? body?.device_id,
+    client: body?.client,
+    provider: body?.provider
+  };
+}
+
+function pricingScopeErrorPayload(error) {
+  return {
+    error: error.code || 'bad_request',
+    message: error.message,
+    ...(error.field ? { field: error.field } : {}),
+    ...(error.maxLength ? { maxLength: error.maxLength } : {})
+  };
 }
 
 function createHub({
@@ -393,8 +423,6 @@ function createHub({
   sseHeartbeatMs = 30000,
   repository = null,
   pool = null,
-  lookupPricing = lookupModelPricing,
-  fallbackPricing = createCatalogPricingLookup(),
   webRoot,
   tls = null,
   allowInsecureHttp = false,
@@ -568,20 +596,27 @@ function createHub({
   const PRICING_CACHE_TTL_MS = 10 * 60 * 1000;
   const pricingCache = new Map();
   function clearPricingCache() { pricingCache.clear(); }
-  async function pricingForEvents(models, executor) {
-    const wanted = [...new Set(models.map((model) => String(model || '').trim()).filter(Boolean))];
-    if (wanted.length === 0) return new Map();
+  async function pricingForEvents(deviceId, events, executor) {
+    const wanted = new Map();
+    for (const event of events) {
+      for (const scope of pricingCandidateScopes(deviceId, event)) {
+        const key = pricingScopeKey(scope);
+        if (!wanted.has(key)) wanted.set(key, scope);
+      }
+    }
+    if (wanted.size === 0) return new Map();
     const now = Date.now();
-    const missing = wanted.filter((model) => {
-      const entry = pricingCache.get(model);
-      return !entry || now - entry.at > PRICING_CACHE_TTL_MS;
-    });
+    const missing = [];
+    for (const [key, scope] of wanted) {
+      const entry = pricingCache.get(key);
+      if (!entry || now - entry.at > PRICING_CACHE_TTL_MS) missing.push({ key, scope });
+    }
     if (missing.length > 0) {
-      const rows = await store.getPricing(missing, executor);
-      for (const model of missing) {
+      const rows = await store.getPricing(missing.map((entry) => entry.scope), executor);
+      for (const { key } of missing) {
         // Insertion order doubles as LRU once the cap is reached.
-        pricingCache.delete(model);
-        pricingCache.set(model, { value: rows.get(model) || null, at: now });
+        pricingCache.delete(key);
+        pricingCache.set(key, { value: rows.get(key) || null, at: now });
         if (pricingCache.size > PRICING_CACHE_LIMIT) {
           const oldest = pricingCache.keys().next().value;
           if (oldest !== undefined) pricingCache.delete(oldest);
@@ -589,11 +624,19 @@ function createHub({
       }
     }
     const result = new Map();
-    for (const model of wanted) {
-      const value = pricingCache.get(model)?.value;
-      if (value) result.set(model, value);
+    for (const key of wanted.keys()) {
+      const value = pricingCache.get(key)?.value;
+      if (value) result.set(key, value);
     }
     return result;
+  }
+
+  function resolveEventPricing(deviceId, event, pricingByScope) {
+    for (const scope of pricingCandidateScopes(deviceId, event)) {
+      const found = pricingByScope.get(pricingScopeKey(scope));
+      if (found) return found;
+    }
+    return null;
   }
 
   // A range cache was evaluated and rejected: the ledger is append-only, but a
@@ -1239,10 +1282,12 @@ function createHub({
         merged.periods = reanchorTransferredPeriods(merged, baseline, existing);
         if (hasOwn(merged, 'history')) merged.history = reanchorTransferredHistory(merged.history, baseline.history, existing?.history);
       }
-      const pricingByModel = events.length
-        ? await pricingForEvents(events.map((event) => event.model), connection)
+      const pricingByScope = events.length
+        ? await pricingForEvents(merged.deviceId, events, connection)
         : new Map();
-      const pricedEvents = events.map((event) => priceSnapshot(event, pricingByModel.get(event.model)));
+      const pricedEvents = events.map((event) => (
+        priceSnapshot(event, resolveEventPricing(merged.deviceId, event, pricingByScope))
+      ));
       await store.saveDevice(merged, connection, { baseline: rawCumulative, previousRecord: existing, previousBaseline: baselineState.snapshot });
       if (typeof store.replaceUsageDailyFacts === 'function'
         && Object.prototype.hasOwnProperty.call(usagePayload, 'history')
@@ -1588,61 +1633,26 @@ function createHub({
     return result;
   }
 
-  async function setPricing(model, prices, source = 'manual') {
-    const item = await store.upsertPricing(model, prices, source);
+  async function setPricingWithSource(scope, prices, source = 'manual') {
+    const item = await store.upsertPricing(scope, prices, source);
     // Ingest reads this table per tick; a price edit must be visible on the next
     // tick, not after the cache TTL.
     clearPricingCache();
     return item;
   }
 
-  async function fetchUpstreamPricing(model) {
-    const modelId = String(model || '').trim();
-    if (!modelId) {
-      const error = new Error('model_required');
-      error.code = 'model_required';
-      throw error;
-    }
-    let result;
-    let primaryError = null;
-    try {
-      result = await lookupPricing(modelId);
-    } catch (error) {
-      primaryError = error;
-    }
-    let prices = upstreamPrices(result);
-    if (!prices) {
-      try {
-        // tokscale itself reads this public model catalog. Keep its CLI as the
-        // primary source, but survive hosts where raw.githubusercontent.com is
-        // blocked while models.dev remains reachable.
-        prices = upstreamPrices(await fallbackPricing(modelId));
-      } catch (fallbackError) {
-        if (fallbackError.code === 'pricing_not_found' || isMissingPricingError(fallbackError)) {
-          throw pricingNotFound(modelId);
-        }
-        const error = new Error(`Could not retrieve upstream pricing for ${modelId}: ${primaryError?.message || fallbackError.message}`);
-        error.code = 'pricing_lookup_failed';
-        throw error;
-      }
-    }
-    if (!prices) {
-      throw pricingNotFound(modelId);
-    }
-    return setPricing(modelId, prices, 'tokscale_upstream');
+  async function setPricing(model, prices, source = 'manual') {
+    return setPricingWithSource({ model }, prices, source);
   }
 
-  async function fetchAllUpstreamPricing() {
-    const models = await store.listKnownModels();
-    const results = [];
-    for (const model of models) {
-      try {
-        results.push({ model, ok: true, pricing: await fetchUpstreamPricing(model) });
-      } catch (error) {
-        results.push({ model, ok: false, error: error.code || 'pricing_lookup_failed', message: error.message });
-      }
-    }
-    return results;
+  async function setScopedPricing(scope, prices) {
+    return setPricingWithSource(scope, prices, 'manual');
+  }
+
+  async function deletePricing(scope) {
+    const deleted = await store.deletePricing(scope);
+    if (deleted) clearPricingCache();
+    return deleted;
   }
 
   function onStats(listener) {
@@ -1925,6 +1935,7 @@ function createHub({
         '/api/usage/analytics',
         '/api/usage/range',
         '/api/pricing',
+        '/api/pricing/suggestions',
         '/api/stats/stream'
       ].includes(url.pathname)
       // A device detail is `/api/devices/<id>`; the collection itself stays an
@@ -2035,6 +2046,12 @@ function createHub({
       }
     }
     if (req.method === 'GET' && url.pathname === '/api/pricing') return sendJson(res, 200, { pricing: await store.listPricing() });
+    if (req.method === 'GET' && url.pathname === '/api/pricing/suggestions') {
+      const suggestions = typeof store.listPricingSuggestions === 'function'
+        ? await store.listPricingSuggestions()
+        : [];
+      return sendJson(res, 200, { suggestions });
+    }
 
     if (req.method === 'POST' && url.pathname === '/api/accounts') {
       const owner = authorize(AUTHENTICATED_SCOPE);
@@ -2336,40 +2353,55 @@ function createHub({
       }
     }
 
+    if (req.method === 'PUT' && url.pathname === '/api/pricing') {
+      const owner = authorize(AUTHENTICATED_SCOPE);
+      if (!owner) return;
+      try {
+        const body = await readJsonBody(req);
+        const scope = validatedPricingScope(pricingScopeFromBody(body));
+        const pricing = await setScopedPricing(scope, normalizePrices(body));
+        audit(owner.principal, 'pricing.replace', scope.model);
+        return sendJson(res, 200, { ok: true, pricing });
+      } catch (error) {
+        const bodyError = sendRequestBodyError(res, error);
+        if (bodyError) return bodyError;
+        return sendJson(res, 400, pricingScopeErrorPayload(error));
+      }
+    }
+
+    if (req.method === 'DELETE' && url.pathname === '/api/pricing') {
+      const owner = authorize(AUTHENTICATED_SCOPE);
+      if (!owner) return;
+      try {
+        let input = pricingScopeFromQuery(url.searchParams);
+        const hasBody = req.headers['content-length'] !== undefined
+          || req.headers['transfer-encoding'] !== undefined;
+        if (!String(input.model || '').trim() && hasBody) {
+          input = pricingScopeFromBody(await readJsonBody(req));
+        }
+        const scope = validatedPricingScope(input);
+        const deleted = await deletePricing(scope);
+        audit(owner.principal, 'pricing.delete', scope.model);
+        return sendJson(res, 200, { ok: true, deleted });
+      } catch (error) {
+        const bodyError = sendRequestBodyError(res, error);
+        if (bodyError) return bodyError;
+        return sendJson(res, 400, pricingScopeErrorPayload(error));
+      }
+    }
+
     if (req.method === 'PUT' && url.pathname.startsWith('/api/pricing/')) {
       const owner = authorize(AUTHENTICATED_SCOPE);
       if (!owner) return;
       try {
         const model = decodeURIComponent(url.pathname.slice('/api/pricing/'.length));
         if (!model) return sendJson(res, 400, { error: 'model_required' });
-        const pricing = await setPricing(model, normalizePrices(await readJsonBody(req)));
+        const pricing = await setPricing(model, normalizePrices(await readJsonBody(req)), 'manual');
         audit(owner.principal, 'pricing.replace', model);
         return sendJson(res, 200, { ok: true, pricing });
       } catch (error) {
         return sendRequestBodyError(res, error)
           || sendJson(res, 400, { error: error.code || 'bad_request', message: error.message });
-      }
-    }
-
-    if (req.method === 'POST' && url.pathname === '/api/pricing/fetch-upstream-all') {
-      const owner = authorize(AUTHENTICATED_SCOPE);
-      if (!owner) return;
-      const results = await fetchAllUpstreamPricing();
-      audit(owner.principal, 'pricing.refresh_all');
-      return sendJson(res, 200, { results });
-    }
-
-    if (req.method === 'POST' && url.pathname.startsWith('/api/pricing/') && url.pathname.endsWith('/fetch-upstream')) {
-      const owner = authorize(AUTHENTICATED_SCOPE);
-      if (!owner) return;
-      const model = decodeURIComponent(url.pathname.slice('/api/pricing/'.length, -'/fetch-upstream'.length));
-      try {
-        const pricing = await fetchUpstreamPricing(model);
-        audit(owner.principal, 'pricing.refresh', model);
-        return sendJson(res, 200, { ok: true, pricing });
-      } catch (error) {
-        const status = error.code === 'pricing_not_found' || error.code === 'model_required' ? 422 : 502;
-        return sendJson(res, status, { error: error.code || 'pricing_lookup_failed', message: error.message });
       }
     }
 
@@ -2552,8 +2584,8 @@ function createHub({
     deleteDevice,
     onStats,
     setPricing,
-    fetchUpstreamPricing,
-    fetchAllUpstreamPricing,
+    setScopedPricing,
+    deletePricing,
     accountService,
     sessionService,
     replaceAuthPolicy,
@@ -2677,4 +2709,4 @@ if (require.main === module) {
     .catch((error) => { console.error(`Could not start hub: ${error.message}`); process.exitCode = 1; });
 }
 
-module.exports = { createHub, normalizePrices, priceSnapshot, resolveBindHost, loadTlsOptions, upstreamPrices, aggregateHistoryRange, emptyUsageRangePayload };
+module.exports = { createHub, normalizePrices, priceSnapshot, resolveBindHost, loadTlsOptions, aggregateHistoryRange, emptyUsageRangePayload };

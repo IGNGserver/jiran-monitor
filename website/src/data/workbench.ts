@@ -127,6 +127,10 @@ export interface DemoQuotaCard {
 
 export interface DemoPricingRow {
   model: string;
+  /** Empty string is the wildcard/any value, matching the Hub scope contract. */
+  deviceId: string;
+  client: string;
+  provider: string;
   inputPricePerMillion: number;
   outputPricePerMillion: number;
   cacheReadPricePerMillion: number;
@@ -787,6 +791,9 @@ export const DEMO_QUOTAS: DemoQuotaCard[] = [
 export const DEMO_PRICING: DemoPricingRow[] = [
   {
     model: 'claude-opus-4-6',
+    deviceId: 'mac-m4',
+    client: 'claude',
+    provider: 'anthropic',
     inputPricePerMillion: 15,
     outputPricePerMillion: 75,
     cacheReadPricePerMillion: 1.5,
@@ -798,6 +805,9 @@ export const DEMO_PRICING: DemoPricingRow[] = [
   },
   {
     model: 'claude-sonnet-4-6',
+    deviceId: 'mac-m4',
+    client: 'claude',
+    provider: '',
     inputPricePerMillion: 3,
     outputPricePerMillion: 15,
     cacheReadPricePerMillion: 0.3,
@@ -809,6 +819,9 @@ export const DEMO_PRICING: DemoPricingRow[] = [
   },
   {
     model: 'gpt-5.4',
+    deviceId: '',
+    client: '',
+    provider: 'openai',
     inputPricePerMillion: 2.5,
     outputPricePerMillion: 10,
     cacheReadPricePerMillion: 0.25,
@@ -819,18 +832,10 @@ export const DEMO_PRICING: DemoPricingRow[] = [
     updatedEn: 'Yesterday 18:42',
   },
   {
-    model: 'gemini-3.1-pro',
-    inputPricePerMillion: 1.25,
-    outputPricePerMillion: 10,
-    cacheReadPricePerMillion: 0.31,
-    cacheWritePricePerMillion: 1.25,
-    sourceZh: '手动',
-    sourceEn: 'Manual',
-    updatedZh: '昨天 18:40',
-    updatedEn: 'Yesterday 18:40',
-  },
-  {
     model: 'deepseek-v3.2',
+    deviceId: '',
+    client: 'codex',
+    provider: '',
     inputPricePerMillion: 0.27,
     outputPricePerMillion: 1.1,
     cacheReadPricePerMillion: 0.07,
@@ -839,6 +844,20 @@ export const DEMO_PRICING: DemoPricingRow[] = [
     sourceEn: 'Manual',
     updatedZh: '昨天 18:36',
     updatedEn: 'Yesterday 18:36',
+  },
+  {
+    model: 'gemini-3.1-pro',
+    deviceId: '',
+    client: '',
+    provider: '',
+    inputPricePerMillion: 1.25,
+    outputPricePerMillion: 10,
+    cacheReadPricePerMillion: 0.31,
+    cacheWritePricePerMillion: 1.25,
+    sourceZh: '手动',
+    sourceEn: 'Manual',
+    updatedZh: '昨天 18:40',
+    updatedEn: 'Yesterday 18:40',
   },
 ];
 

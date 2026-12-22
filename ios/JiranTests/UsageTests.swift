@@ -47,6 +47,19 @@ extension UsageTests {
         draft.values[0] = "3abc"
         XCTAssertThrowsError(try draft.payload())
     }
+    func testPriceDraftPreservesOriginalScopeForEdits() {
+        let row = Value.map(["model":.string("gpt-5"),"deviceId":.string("dev-a"),
+            "client":.string("codex"),"provider":.string("openai")])
+        var draft = PriceDraft(row)
+        XCTAssertFalse(draft.creating)
+        XCTAssertEqual(draft.original?.query ?? [:], ["model":"gpt-5","deviceId":"dev-a","client":"codex","provider":"openai"])
+        XCTAssertEqual(draft.original?.trimmed, draft.scope)
+        draft.deviceId = "dev-b"
+        XCTAssertNotEqual(draft.original?.trimmed, draft.scope)
+        XCTAssertEqual(PriceDraft.query(row), draft.original?.query ?? [:])
+        draft.model = "  gpt-5  "
+        XCTAssertEqual(draft.scope.model, "gpt-5")
+    }
 }
 
 extension UsageTests {

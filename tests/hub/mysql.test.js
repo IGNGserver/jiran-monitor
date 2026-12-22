@@ -161,6 +161,121 @@ test('MySQL ingest snapshots prices and preserves baseline identity across delet
   }
 });
 
+test('MySQL scoped manual pricing follows scope precedence, suggestions and delete', { skip: !enabled && 'set MYSQL_TEST_PASSWORD and start docker-compose.test.yml' }, async () => {
+  const pool = createMySqlPool({
+    host: process.env.MYSQL_TEST_HOST || '127.0.0.1',
+    port: Number(process.env.MYSQL_TEST_PORT || 17322),
+    user: process.env.MYSQL_TEST_USER || 'token_monitor_test',
+    password: process.env.MYSQL_TEST_PASSWORD,
+    database: process.env.MYSQL_TEST_DATABASE || 'token_monitor_test'
+  });
+  const repository = createRepository(pool);
+  const hub = createHub({ repository, logger: { error() {} } });
+  const deviceId = 'mysql-scoped-device';
+  const prices = (input) => ({
+    inputPricePerMillion: input,
+    outputPricePerMillion: 0,
+    cacheReadPricePerMillion: 0,
+    cacheWritePricePerMillion: 0
+  });
+  try {
+    await runMigrations(pool);
+    await pool.query('DELETE FROM usage_events');
+    await pool.query('DELETE FROM sessions');
+    await pool.query('DELETE FROM device_ingest_state');
+    await pool.query('DELETE FROM device_ingest_baseline');
+    await pool.query('DELETE FROM devices');
+    await pool.query('DELETE FROM model_pricing');
+
+    await repository.upsertPricing(
+      { model: 'gpt-5', deviceId, client: 'codex', provider: 'openai' },
+      prices(4),
+      'manual'
+    );
+    await repository.upsertPricing(
+      { model: 'gpt-5', deviceId, client: 'codex', provider: '' },
+      prices(2),
+      'manual'
+    );
+    await repository.upsertPricing({ model: 'gpt-5' }, prices(9), 'tokscale_upstream');
+
+    const updatedAt = '2026-07-19T00:00:00.000Z';
+    await hub.ingest({
+      deviceId,
+      hostname: 'mysql-scoped',
+      platform: 'linux',
+      updatedAt,
+      allTime: {
+        totalTokens: 1_000_000,
+        costUsd: 0.75,
+        clients: { codex: 1_000_000 },
+        models: { 'gpt-5': 1_000_000 },
+        clientModels: { codex: { 'gpt-5': 1_000_000 } },
+        sessions: {
+          'codex:s1': {
+            client: 'codex',
+            sessionId: 's1',
+            totalTokens: 1_000_000,
+            inputTokens: 1_000_000,
+            models: { 'gpt-5': 1_000_000 },
+            providers: { openai: 1_000_000 },
+            lastUsedAt: updatedAt,
+            startedAt: updatedAt
+          }
+        }
+      },
+      today: { totalTokens: 1_000_000 },
+      month: { totalTokens: 1_000_000 },
+      history: {
+        daily: [{
+          date: '2026-07-19',
+          facts: [{
+            client: 'claude', model: 'claude-x', provider: 'anthropic',
+            tokens: 1000, cost: 0.01, messages: 1, provenance: 'exact'
+          }]
+        }]
+      }
+    });
+
+    const [events] = await pool.query(
+      'SELECT price_input_per_million, pricing_source, cost_usd FROM usage_events WHERE device_id = ? ORDER BY id DESC LIMIT 1',
+      [deviceId]
+    );
+    assert.equal(Number(events[0].price_input_per_million), 4, 'tier 1 device/client/provider rule wins');
+    assert.equal(events[0].pricing_source, 'manual');
+    assert.equal(Number(events[0].cost_usd), 4);
+
+    const listed = await repository.listPricing();
+    assert.equal(listed.length, 2, 'GET feedback lists manual rules only');
+    assert.ok(listed.every((row) => row.source === 'manual'));
+    assert.ok(listed.some((row) => row.deviceId === deviceId && row.client === 'codex' && row.provider === 'openai'));
+    assert.ok(listed.some((row) => row.deviceId === deviceId && row.client === 'codex' && row.provider === ''));
+    const [upstream] = await pool.query(
+      "SELECT source FROM model_pricing WHERE model = 'gpt-5' AND device_id = '' AND client = '' AND provider = ''"
+    );
+    assert.equal(upstream.length, 1, 'the legacy upstream row is preserved but hidden');
+    assert.equal(upstream[0].source, 'tokscale_upstream');
+
+    const suggestions = await repository.listPricingSuggestions();
+    assert.ok(suggestions.some((row) => row.deviceId === deviceId && row.client === 'codex'
+      && row.provider === 'openai' && row.model === 'gpt-5'));
+    assert.ok(suggestions.some((row) => row.deviceId === deviceId && row.client === 'claude'
+      && row.provider === 'anthropic' && row.model === 'claude-x'), 'usage_daily_facts tuples are suggested');
+
+    assert.equal(await repository.deletePricing({
+      model: 'gpt-5', deviceId, client: 'codex', provider: 'openai'
+    }), true);
+    assert.equal(await repository.deletePricing({
+      model: 'gpt-5', deviceId, client: 'codex', provider: 'openai'
+    }), false);
+    const afterDelete = await repository.listPricing();
+    assert.equal(afterDelete.length, 1);
+    assert.equal(afterDelete[0].provider, '');
+  } finally {
+    await pool.end();
+  }
+});
+
 test('MySQL transfer preserves independent raw baselines, display sessions and ledger across both devices resuming', { skip: !enabled && 'set MYSQL_TEST_PASSWORD and start docker-compose.test.yml' }, async () => {
   const pool = createMySqlPool({
     host: process.env.MYSQL_TEST_HOST || '127.0.0.1',

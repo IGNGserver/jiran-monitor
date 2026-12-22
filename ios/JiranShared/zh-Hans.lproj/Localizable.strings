@@ -88,7 +88,6 @@
 "Callback URL" = "回调地址";
 "Monthly" = "月均";
 "Add" = "添加";
-"Refresh all" = "全部刷新";
 "Sign in again" = "请重新登录";
 "Changed on Hub. Reload before saving." = "Hub 上的数据已变化，请重新加载后保存。";
 "Use HTTPS or allow local HTTP" = "请使用 HTTPS 或允许局域网 HTTP";
@@ -163,3 +162,10 @@
 "No usage" = "此时段暂无用量";
 "Selected" = "已选中";
 "Not selected" = "未选中";
+"Device" = "设备";
+"Client" = "客户端";
+"Any" = "任意";
+"Scope" = "范围";
+"Suggested values" = "建议值";
+"Delete pricing rule?" = "删除定价规则？";
+"Leave device, client or provider blank to match any." = "设备、客户端或提供商留空表示匹配任意。";

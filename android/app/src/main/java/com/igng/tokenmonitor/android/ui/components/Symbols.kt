@@ -36,4 +36,5 @@ internal object Symbols {
   @DrawableRes val Tune = R.drawable.ms_filter_list
   @DrawableRes val Compare = R.drawable.ms_compare_arrows
   @DrawableRes val Back = R.drawable.ms_arrow_back
+  @DrawableRes val Delete = R.drawable.ms_delete
 }
