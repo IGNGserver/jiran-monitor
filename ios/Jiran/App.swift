@@ -40,7 +40,7 @@ struct Root: View {
     @Environment(Workspace.self) var app
     @Environment(\.scenePhase) var phase
     @Environment(\.accessibilityReduceMotion) var reduce
-    @AppStorage("accent") var accent = "system"
+    @AppStorage("accent") var accent = "jiran"
     @AppStorage("currency") var currency = "USD"
     @AppStorage("motion") var motion = "system"
     var body: some View {

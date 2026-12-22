@@ -52,6 +52,27 @@ final class UsageDetailTests: XCTestCase {
     }
 
     @MainActor
+    func testZeroReadingIsNeitherMissingNorRoundedFromASmallPrice() {
+        func chart(_ values: [Decimal]) -> UsageChart {
+            UsageChart(bars: values.enumerated().map { index, value in
+                UsageBar(id: String(index), name: "Device", value: value, reading: value.formatted())
+            }, metric: "Cost", summary: .cost)
+        }
+        XCTAssertFalse(chart([]).allZero)
+        XCTAssertTrue(chart([0]).allZero)
+        XCTAssertTrue(chart([0, 0]).allZero)
+        XCTAssertFalse(chart([0, 0.0000001]).allZero)
+        XCTAssertFalse(chart([0, -1]).allZero)
+        let device: Value = .map(["deviceId": .string("offline"), "stale": .flag(true),
+                                  "periods": .map(["today": .map(["totalTokens": .number(0), "costUsd": .number(0)])])])
+        for cost in [false, true] {
+            let filtered = DeviceComparison(devices: [device], scope: .today, search: "", status: "Offline", cost: cost)
+            XCTAssertTrue(UsageChart(bars: filtered.bars, metric: cost ? "Cost" : "Tokens").allZero)
+            XCTAssertEqual(filtered.bars.first?.reading, cost ? Money()(.number(0)) : "0")
+        }
+    }
+
+    @MainActor
     func testChartRangeIncludesZeroAndGivesSmallReadingsRoom() {
         func range(_ values: [Decimal]) -> ClosedRange<Double> {
             UsageChart(bars: values.map { UsageBar(id: "\($0)", name: "", value: $0, reading: "") }, metric: "").xDomain

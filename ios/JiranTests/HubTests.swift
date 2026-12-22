@@ -14,6 +14,10 @@ final class HubTests: XCTestCase {
         XCTAssertFalse(hub.connection.legacy)
         let stats = try await hub.summary()
         XCTAssertEqual(stats["periods"]["allTime"]["totalTokens"].count,321)
+        let snapshot = Snapshot(stats, money: Money(), hide: true, serviceName: { Tool.name($0) })
+        XCTAssertEqual(snapshot.quotas.map(\.duplicateNumber), [2, 1])
+        XCTAssertEqual(snapshot.quotas.map(\.usage), [78, 24])
+        XCTAssertEqual(snapshot.quotas.map(\.displayTitle), ["Codex Plus #2", "Codex Plus #1"])
         let sessions = try await hub.call("sessions",query:["period":"allTime","client":"codex","limit":"10"])
         XCTAssertEqual(sessions["sessions"].rows.first?["sessionId"].text,"sample")
         let projects = ProjectRanking(stats["periods"]["today"], tool: "codex", search: "", cost: false)
@@ -24,6 +28,7 @@ final class HubTests: XCTestCase {
         XCTAssertEqual(matching["sessions"].rows.map(\.sessionTitle), ["C++ Demo"])
         let detail = try await hub.call("devices/test-mac")
         XCTAssertEqual(detail["device"].deviceID,"test-mac")
+        try await verifyAccountEdits(hub)
         let model = try Hub.segment("example/demo")
         let price = try PriceDraft(.null).payload()
         _ = try await hub.call("pricing/"+model,"PUT",price)
@@ -47,5 +52,38 @@ final class HubTests: XCTestCase {
             _ = try await hub.summary()
             XCTFail("Revoked session accepted")
         } catch Failure.http(401,_) {}
+    }
+
+    @MainActor
+    private func verifyAccountEdits(_ hub: Hub) async throws {
+        let id = "test-account"
+        let path = "accounts/" + (try Hub.segment(id))
+        func readAccount() async throws -> Value {
+            let result = try await hub.call("accounts")
+            return try XCTUnwrap(result["accounts"].rows.first { $0["id"].text == id })
+        }
+
+        let initial = try await readAccount()
+        XCTAssertTrue(initial.accountEnabled)
+        XCTAssertEqual(initial["credentialConfigured"], .flag(true))
+        let rename = AccountDraft(existing: initial, supported: [])
+        // Another client changes the label and disables the account while the form is open.
+        _ = try await hub.call(path, "PATCH", .map(["label": .string("Remote"), "enabled": .flag(false)]))
+        rename.name = "Office"
+        _ = try await hub.call(path, "PATCH", .map(try XCTUnwrap(rename.saveBody)))
+        let renamed = try await readAccount()
+        XCTAssertEqual(renamed["name"].text, "Office")
+        XCTAssertEqual(renamed["label"].text, "Remote")
+        XCTAssertFalse(renamed.accountEnabled)
+        XCTAssertEqual(renamed["credentialConfigured"], .flag(true))
+
+        let relabel = AccountDraft(existing: renamed, supported: [])
+        relabel.label = "Team"
+        _ = try await hub.call(path, "PATCH", .map(try XCTUnwrap(relabel.saveBody)))
+        let updated = try await readAccount()
+        XCTAssertEqual(updated["name"].text, "Office")
+        XCTAssertEqual(updated["label"].text, "Team")
+        XCTAssertFalse(updated.accountEnabled)
+        XCTAssertEqual(updated["credentialConfigured"], .flag(true))
     }
 }

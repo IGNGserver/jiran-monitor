@@ -5,8 +5,32 @@ import Foundation
 struct Snapshot: Codable, Sendable {
     struct Quota: Codable, Sendable {
         let title: String
+        let duplicateNumber: Int?
         let usage: Double?
         let status: String
+        let stale: Bool?
+        let period: String?
+        let resetsAt: Date?
+
+        var displayTitle: String {
+            title + (duplicateNumber.map { " #" + $0.formatted() } ?? "")
+        }
+        var reportStatus: QuotaStatus { QuotaStatus(code: status, stale: stale == true) }
+        var reading: String {
+            let state = reportStatus
+            guard let usage else { return state.label.isEmpty ? tr("No data") : state.label }
+            let value = remainingReading(usage)
+            return state.needsAttention ? state.label + " · " + value : value
+        }
+
+        func detail(at date: Date) -> String {
+            guard usage != nil else { return "" }
+            if reportStatus.needsAttention { return reportStatus.label }
+            let period = period.map { tr("window." + $0) } ?? ""
+            guard let resetsAt, resetsAt > date else { return period }
+            return [period, tr("Resets") + " " + DisplayTime.quotaTime(resetsAt, now: date)]
+                .filter { !$0.isEmpty }.joined(separator: " · ")
+        }
     }
     let timestamp: Date
     let zone: String
@@ -23,8 +47,22 @@ struct Snapshot: Codable, Sendable {
     let accent: String
     let appearance: String
 
+    // Use the same conversion as the full reading. Smaller amounts retain
+    // their fractional precision even when the surrounding text is large.
+    var compactCost: String? {
+        guard costHidden != true, let cost, let value = money.convert(.number(cost)),
+              abs(value) >= 10_000 else { return nil }
+        if #available(iOS 18, *) {
+            let style = Decimal.FormatStyle.Currency(code: money.displayCode)
+                .notation(.compactName).precision(.significantDigits(3))
+            return "≈" + value.formatted(style)
+        }
+        let amount = value.formatted(.number.notation(.compactName).precision(.significantDigits(3)))
+        return "≈" + money.displayCode + " " + amount
+    }
+
     init(_ stats: Value, money: Money, hide: Bool, now: Date = .now,
-         minutes: Int = 30, accent: String = "system", appearance: String = "system",
+         minutes: Int = 30, accent: String = "jiran", appearance: String = "system",
          serviceName: (String) -> String = { $0 }) {
         timestamp = now
         let z = stats["fleetTimeZone"].text
@@ -40,18 +78,16 @@ struct Snapshot: Codable, Sendable {
             let key = clock.day(clock.calendar.date(byAdding:.day,value:offset,to:now)!)
             return days.first { $0["date"].text == key }?["tokens"].count
         }
-        quotas = stats.quotas.prefix(4).map { p in
+        quotas = QuotaAccount.rows(stats.quotas, serviceName: serviceName).prefix(4).map { account in
+            let p = account.provider
             let window = p["windows"].rows.max { ($0.percent ?? -1) < ($1.percent ?? -1) } ?? .null
-            let service = serviceName(p["provider"].text)
-            let label = p["accountLabel"].text.trimmingCharacters(in: .whitespacesAndNewlines)
-            let privateFields = ["accountKey", "accountId", "accountEmail"].map {
-                p[$0].text.trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-            let excluded = label.contains("@") || (privateFields + [service]).contains {
-                $0.caseInsensitiveCompare(label) == .orderedSame
-            }
-            let title = [service, excluded ? "" : label].filter { !$0.isEmpty }.joined(separator: " ")
-            return Quota(title: title, usage: window.percent, status: p["status"].text)
+            // Only share a known cadence and a parsed date. Free-form provider
+            // labels and reset descriptions can contain account information.
+            let kind = window["kind"].text.lowercased()
+            let period = ["session", "weekly", "monthly", "daily", "5-hour"].contains(kind) ? kind : nil
+            return Quota(title: account.publicTitle, duplicateNumber: account.duplicateNumber,
+                         usage: window.percent, status: p["status"].text, stale: p["stale"].yes,
+                         period: period, resetsAt: DisplayTime.parse(window["resetsAt"].text))
         }
         online = stats.onlineCount
         total = stats.devices.count

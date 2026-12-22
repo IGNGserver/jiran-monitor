@@ -3,7 +3,7 @@ import SwiftUI
 struct Settings: View {
     @Environment(Workspace.self) var app
     @AppStorage("appearance") var appearance="system"
-    @AppStorage("accent") var accent="system"
+    @AppStorage("accent") var accent="jiran"
     @AppStorage("currency") var currency="USD"
     @AppStorage("motion") var motion="system"
     @AppStorage("haptics") var haptics="standard"
@@ -43,8 +43,9 @@ struct Settings: View {
             }
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(JiranPalette.canvas)
         .navigationTitle(connected ? tr("Settings") : tr("brand.name"))
         .onChange(of: [appearance, accent, currency]) { app.publish(force: true) }
     }
@@ -64,7 +65,7 @@ struct Settings: View {
                 }
                 if connection.legacy { Text(tr("Legacy credential")).font(.caption) }
             }
-            if !error.isEmpty { Text(error).foregroundStyle(.red) }
+            if !error.isEmpty { Text(error).foregroundStyle(JiranPalette.red) }
             Button(role: .destructive) {
                 signingOut = true
             } label: {
@@ -154,7 +155,7 @@ struct Settings: View {
             Picker(selection: $accent) {
                 ForEach(JiranAccent.allCases, id: \.rawValue) { option in
                     Label {
-                        Text(tr(option.rawValue))
+                        Text(tr(option == .jiran ? "brand.name" : option.rawValue))
                     } icon: {
                         Image(systemName: "circle.fill").foregroundStyle(option.color)
                     }.tag(option.rawValue)

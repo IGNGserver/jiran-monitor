@@ -6,29 +6,47 @@ struct Analysis: View {
     @Binding var search: String
     @State private var sort = "Tokens"
     @State private var tool = ""
+    @State private var toolbarMode = false
+    @ScaledMetric(relativeTo: .body) private var modeWidth: CGFloat = 288
     private var models: Bool { tab == "Models" }
 
     var body: some View {
         let period = app.period
         let ranking = tab == "Trend" ? nil : UsageRanking(period, models: models, tool: tool, sort: sort, search: search)
         Surface(wide: true) {
-            ScopeBar {
-                ChoicePicker(title: tr("analysis"), selection: $tab, navigation: true) {
-                    ForEach(["Tools", "Models", "Trend"], id: \.self) { Text(tr($0)).tag($0) }
-                }
-                .accessibilityIdentifier("analysis.mode")
-            } filters: {
-                if let ranking {
-                    PeriodControls {
-                        if period != .null { filters(ranking, tools: period["clients"].ranked) }
-                    }
-                } else { HistoryDeviceMenu() }
+            if toolbarMode {
+                reportFilters(ranking, period: period)
+            } else {
+                ScopeBar { modes } filters: { reportFilters(ranking, period: period) }
             }
             if let ranking {
                 Ranking(models: models, filtered: ranking)
+                    .readingSearch(text: $search, prompt: tr(models ? "Search models" : "Search tools"))
             } else { History() }
         }
-        .modifier(AnalysisSearch(tab: tab, search: $search))
+        .reportToolbarSpace($toolbarMode, pickerWidth: modeWidth)
+        .toolbar {
+            if toolbarMode {
+                ToolbarItem(placement: .principal) {
+                    modes.environment(\.inReportToolbar, true).frame(width: modeWidth)
+                }
+            }
+        }
+    }
+
+    private var modes: some View {
+        ChoicePicker(title: tr("analysis"), selection: $tab, navigation: true) {
+            ForEach(["Tools", "Models", "Trend"], id: \.self) { Text(tr($0)).tag($0) }
+        }
+        .accessibilityIdentifier("analysis.mode")
+    }
+
+    @ViewBuilder private func reportFilters(_ ranking: UsageRanking?, period: Value) -> some View {
+        if let ranking {
+            PeriodControls {
+                if period != .null { filters(ranking, tools: period["clients"].ranked) }
+            }
+        } else { HistoryDeviceMenu() }
     }
 
     @ViewBuilder private func filters(_ ranking: UsageRanking, tools: [String]) -> some View {
@@ -68,17 +86,6 @@ struct Analysis: View {
                 .accessibilityIdentifier("analysis.compare")
             }
         }
-    }
-}
-
-private struct AnalysisSearch: ViewModifier {
-    let tab: String
-    @Binding var search: String
-    func body(content: Content) -> some View {
-        if tab != "Trend" {
-            content.readingSearch(text: $search, prompt: tr(tab == "Tools" ? "Search tools" : "Search models"))
-        }
-        else { content }
     }
 }
 
@@ -124,11 +131,11 @@ struct History: View {
                     Card(tr("Archived totals"), symbol: "archivebox") {
                         Text(summary["totalTokens"].formatted + " " + tr("Tokens"))
                             .font(.title2.bold().monospacedDigit())
-                        LabeledContent(tr("Cost"),value:money(summary["totalCost"]))
+                        LabeledContent(tr("Cost")) { Text(money(summary["totalCost"])).foregroundStyle(.readingDetail) }
                         Divider()
-                        LabeledContent(tr("Active days"),value:summary["activeDays"].formatted)
-                        LabeledContent(tr("Streak"),value:summary["currentStreak"].formatted)
-                        LabeledContent(tr("Peak"),value:summary["peakDayTokens"].formatted)
+                        LabeledContent(tr("Active days")) { Text(summary["activeDays"].formatted).foregroundStyle(.readingDetail) }
+                        LabeledContent(tr("Streak")) { Text(summary["currentStreak"].formatted).foregroundStyle(.readingDetail) }
+                        LabeledContent(tr("Peak")) { Text(summary["peakDayTokens"].formatted).foregroundStyle(.readingDetail) }
                         Text(tr("History cadence")).font(.footnote).foregroundStyle(.readingDetail)
                     }
                     if !days.isEmpty {
@@ -298,7 +305,7 @@ struct Ranking: View {
 
     private func rows(_ items: [UsageRanking.Row], metric: String) -> some View {
         LazyVStack(spacing: 18) {
-            ForEach(items) { row in
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, row in
                 HStack {
                     NavigationLink(value: Route.breakdown(row.id, model: models)) {
                         VStack(alignment: .leading, spacing: 8) {
@@ -322,7 +329,7 @@ struct Ranking: View {
                             }
                             .font(.subheadline.monospacedDigit()).foregroundStyle(.readingDetail)
                             if let share = row.share {
-                                ProgressView(value: min(1, max(0, share))).accessibilityHidden(true)
+                                ProgressView(value: min(1, max(0, share))).tint(JiranPalette.rank(index)).accessibilityHidden(true)
                             }
                         }
                         .contentShape(Rectangle())
@@ -418,7 +425,7 @@ struct Breakdown: View {
                 let pairs = p["clientModels"]
                 let names = model ? pairs.ranked.filter { pairs[$0][id] != .null } : pairs[id].ranked
                 if names.isEmpty { Text(tr("No data")) }
-                ForEach(names,id:\.self) { name in
+                ForEach(Array(names.enumerated()), id: \.element) { index, name in
                     let tool = model ? name : id
                     let m = model ? id : name
                     NavigationLink(value: Route.breakdown(name, model: !model)) {
@@ -427,7 +434,7 @@ struct Breakdown: View {
                             let tokens = pairs[tool][m]
                             Text(tokens.formatted+" · "+money(p["clientModelCosts"][tool][m])).font(.caption)
                             if let total = p[model ? "models" : "clients"][id].double, total > 0, let count = tokens.double {
-                                ProgressView(value: min(1, max(0, count / total)))
+                                ProgressView(value: min(1, max(0, count / total))).tint(JiranPalette.rank(index))
                             }
                         }
                     }

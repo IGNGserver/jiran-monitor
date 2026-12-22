@@ -99,7 +99,7 @@ final class Workspace {
         return Snapshot(stats, money: money(prefs.string(forKey: "currency") ?? "USD"),
                         hide: prefs.bool(forKey: "hideCost"), now: updated,
                         minutes: prefs.object(forKey: "minutes") as? Int ?? 30,
-                        accent: prefs.string(forKey: "accent") ?? "system",
+                        accent: prefs.string(forKey: "accent") ?? "jiran",
                         appearance: prefs.string(forKey: "appearance") ?? "system",
                         serviceName: { Tool.name($0) })
     }

@@ -60,6 +60,8 @@ extension View {
         #endif
     }
 
+    // Only navigation uses the tabs role. SwiftUI draws the track and
+    // selection together, including pressed, dragged and resting states.
     @ViewBuilder func sectionPicker() -> some View {
         #if compiler(>=6.4)
         if #available(iOS 27, *) {
@@ -102,8 +104,85 @@ struct FilterLabel: View {
     }
 }
 
+// Measure the detail pane, excluding the sidebar. The toolbar keeps its
+// picker mounted when lazy rows scroll away.
+private struct ReportToolbarSpace: ViewModifier {
+    @Binding var fits: Bool
+    let pickerWidth: CGFloat
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var type
+
+    func body(content: Content) -> some View {
+        // Reserve space for the sidebar button, search and trailing actions.
+        let minimumWidth = pickerWidth + 320
+        let eligible = sizeClass == .regular && type < .xxLarge
+        content.onGeometryChange(for: Bool.self) { proxy in
+            guard #available(iOS 26, *) else { return false }
+            return eligible && proxy.size.width >= minimumWidth
+        } action: { fits = $0 }
+    }
+}
+
+extension View {
+    func reportToolbarSpace(_ fits: Binding<Bool>, pickerWidth: CGFloat) -> some View {
+        modifier(ReportToolbarSpace(fits: fits, pickerWidth: pickerWidth))
+    }
+}
+
+extension ToolbarContent {
+    // A segmented picker draws its own glass. Leading and trailing toolbar
+    // groups otherwise add a second outline around the ends of the track.
+    @ToolbarContentBuilder
+    func usePickerBackground() -> some ToolbarContent {
+        #if compiler(>=6.2)
+        if #available(iOS 26, *) {
+            sharedBackgroundVisibility(.hidden)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var inReportToolbar = false
+}
+
+#if compiler(>=6.2)
+// A plain inline Picker uses a white selection on a gray track. Give it the
+// same native toolbar context as the report filters, without a second backdrop.
+@available(iOS 26, *)
+private struct InlinePickerBar<Content: View>: UIViewRepresentable {
+    let content: Content
+
+    private func configuration(_ context: Context) -> some UIContentConfiguration {
+        UIHostingConfiguration {
+            content.disabled(!context.environment.isEnabled)
+        }
+        .margins(.all, 0)
+    }
+
+    func makeUIView(context: Context) -> UIToolbar {
+        let bar = UIToolbar()
+        let item = UIBarButtonItem(customView: configuration(context).makeContentView())
+        item.hidesSharedBackground = true
+        bar.items = [item]
+        return bar
+    }
+
+    func updateUIView(_ bar: UIToolbar, context: Context) {
+        // Preserve the bar item and picker across live updates and resizing.
+        let host = bar.items?.first?.customView as? UIContentView
+        host?.configuration = configuration(context)
+    }
+}
+#endif
+
 struct ChoicePicker<Selection: Hashable, Content: View>: View {
     @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.inReportToolbar) private var inToolbar
     let title: String
     @Binding var selection: Selection
     var navigation = false
@@ -124,10 +203,23 @@ struct ChoicePicker<Selection: Hashable, Content: View>: View {
             picker.pickerStyle(.menu).labelsHidden().accessibilityLabel(title)
         } else if type >= .xxLarge {
             LabeledContent(title) { picker.labelsHidden().pickerStyle(.menu) }
-        } else if navigation {
-            picker.sectionPicker()
         } else {
-            picker.pickerStyle(.segmented)
+            let segments = Group {
+                if navigation { picker.sectionPicker() }
+                else { picker.pickerStyle(.segmented) }
+            }
+            #if compiler(>=6.2)
+            if #available(iOS 26, *), !inToolbar {
+                GeometryReader { proxy in
+                    InlinePickerBar(content: segments.frame(width: proxy.size.width))
+                }
+                .frame(height: 52)
+            } else {
+                segments
+            }
+            #else
+            segments
+            #endif
         }
     }
 }
@@ -157,18 +249,6 @@ struct ScopeBar<Scope: View, Filters: View>: View {
     }
 }
 
-// Small data labels need more contrast than the system secondary label
-// gives them on an opaque grouped surface. Keep the system label hue.
-struct ReadingDetailStyle: ShapeStyle {
-    func resolve(in environment: EnvironmentValues) -> some ShapeStyle {
-        Color.primary.opacity(environment.colorSchemeContrast == .increased ? 1 : 0.72)
-    }
-}
-
-extension ShapeStyle where Self == ReadingDetailStyle {
-    static var readingDetail: Self { Self() }
-}
-
 // Keep reading surfaces opaque. ConcentricRectangle takes the system's
 // container corners into account without drawing a second glass layer.
 extension View {
@@ -186,6 +266,34 @@ extension View {
     }
 }
 
+enum ReportAnchor { case top }
+
+// Use the same scope and selection in both placements. Only page-level
+// choices belong in the toolbar. Chart metrics stay with their own chart.
+struct FilteredReport<Scope: View, Content: View>: View {
+    var showsScope = true
+    @ViewBuilder var scope: () -> Scope
+    @ViewBuilder var content: () -> Content
+    @ScaledMetric(relativeTo: .body) private var width: CGFloat = 400
+    @State private var fits = false
+
+    var body: some View {
+        Surface(wide: true) {
+            if showsScope && !fits { scope().readingScope() }
+            content()
+        }
+        .reportToolbarSpace($fits, pickerWidth: width)
+        .toolbar {
+            if showsScope && fits {
+                ToolbarItem(placement: .topBarLeading) {
+                    scope().environment(\.inReportToolbar, true).frame(width: width)
+                }
+                    .usePickerBackground()
+            }
+        }
+    }
+}
+
 struct Surface<Content: View>: View {
     @Environment(Workspace.self) private var app
     var wide = false
@@ -199,8 +307,9 @@ struct Surface<Content: View>: View {
                 .padding(.top, 10)
                 .padding(.bottom, 20)
                 .frame(maxWidth: .infinity)
+                .id(ReportAnchor.top)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(JiranPalette.canvas)
         .scrollDismissesKeyboard(.interactively)
         .refreshable { app.retry += 1; await app.refresh() }
     }
@@ -301,6 +410,41 @@ struct EmptyState: View {
     }
 }
 
+struct EmptyAccountFilter: View {
+    enum Reason {
+        case search, attention, disabled, low, syncIssues
+
+        var label: (title: String, symbol: String) {
+            switch self {
+            case .search: ("No matches", "magnifyingglass")
+            case .attention: ("No accounts need attention", "checkmark.circle")
+            case .syncIssues: ("No quota sync issues", "checkmark.circle")
+            case .disabled: ("No disabled accounts", "person.crop.circle.badge.minus")
+            case .low: ("No low quotas", "gauge.with.dots.needle.67percent")
+            }
+        }
+    }
+
+    let reason: Reason
+    let reset: () -> Void
+    @Environment(\.dismissSearch) private var dismissSearch
+
+    var body: some View {
+        ContentUnavailableView {
+            Label(tr(reason.label.title), systemImage: reason.label.symbol)
+        } actions: {
+            Button(tr(reason == .search ? "Clear filters" : "View all")) {
+                if reason == .search { dismissSearch() }
+                reset()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .tint(.primary)
+            .accessibilityIdentifier("accountFilters.reset")
+        }
+    }
+}
+
 struct LoadError: View {
     let message: String
     let retry: () -> Void
@@ -370,7 +514,11 @@ struct EditorForm<Content: View>: View {
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         if busy { ProgressView(tr("Loading")) }
-                        else { Button(tr("Save")) { Task { await save() } }.disabled(!canSave) }
+                        else {
+                            Button(tr("Save")) { Task { await save() } }
+                                .disabled(!canSave)
+                                .accessibilityIdentifier("editor.save")
+                        }
                     }
                 }
         }

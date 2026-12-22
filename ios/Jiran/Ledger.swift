@@ -265,7 +265,7 @@ private struct LedgerAmountField: View {
             }
             if minor.isEmpty && (!focused || !text.wrappedValue.isEmpty) {
                 Label(tr("Check payment"), systemImage: "exclamationmark.circle")
-                    .font(.footnote).foregroundStyle(.red)
+                    .font(.footnote).foregroundStyle(JiranPalette.red)
             }
         }
         .onChange(of: focused) { _, active in

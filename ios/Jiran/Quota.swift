@@ -1,30 +1,11 @@
 import SwiftUI
 
-extension Value {
-    var quotaStatus: String {
-        let status = self["status"].text
-        let label = switch status.lowercased() {
-        case "ok", "active", "success", "healthy": self["stale"].yes ? "" : tr("Quota healthy")
-        case "unauthorized": tr("Quota unauthorized")
-        case "unavailable": tr("Quota unavailable")
-        case "ratelimited", "sourceratelimited": tr("Quota rate limited")
-        case "disabled": tr("Quota disabled")
-        case "error": tr("Quota error")
-        case "pending": tr("Quota pending")
-        case "notconfigured": tr("Quota not configured")
-        case "refreshing": tr("Quota refreshing")
-        default: status
-        }
-        guard self["stale"].yes else { return label }
-        return [label, tr("Quota stale")].filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-}
-
 /// Only human-readable fields supplied by the Hub belong in account labels.
 struct QuotaIdentity {
     let name: String
     let email: String
     let plan: String
+    let alias: String
 
     init(_ provider: Value, service: String) {
         func trimmed(_ value: String) -> String {
@@ -32,46 +13,66 @@ struct QuotaIdentity {
         }
         let label = trimmed(provider.first("accountLabel", "label"))
         let login = trimmed(provider.first("accountName", "name"))
-        let address = trimmed(provider["accountEmail"].text)
-        let tier = trimmed(provider.first("planLabel", "plan", "planType"))
-        let excluded = [service, provider["provider"].text, "Antigravity Remote", tier, address,
-                        provider["accountKey"].text, provider["accountId"].text].map { $0.lowercased() }
-        let alias = excluded.contains(label.lowercased()) ? "" : label
+        let handles = [provider["accountKey"].text, provider["accountId"].text].map { trimmed($0).lowercased() }
+        func visible(_ value: String) -> String {
+            let text = trimmed(value)
+            return handles.contains(text.lowercased()) ? "" : text
+        }
+        let address = visible(provider["accountEmail"].text)
+        let tier = visible(provider.first("planLabel", "plan", "planType"))
+        let excluded = handles + [service, provider["provider"].text, "Antigravity Remote", tier, address].map { $0.lowercased() }
+        let distinctLabel = excluded.contains(label.lowercased()) ? "" : label
         let workspace = provider["workspaceKind"].text == "personal" ? tr("Personal workspace") : ""
-        let title = [login, workspace, address.isEmpty || !tier.isEmpty ? alias : ""]
+        let title = [login, workspace, address.isEmpty || !tier.isEmpty ? distinctLabel : ""]
             .first { !$0.isEmpty && !excluded.contains($0.lowercased()) } ?? ""
         name = title.isEmpty ? address : title
         email = title.isEmpty ? "" : address
-        plan = [tier, alias].first { !$0.isEmpty && $0.caseInsensitiveCompare(title) != .orderedSame &&
+        plan = [tier, distinctLabel].first { !$0.isEmpty && $0.caseInsensitiveCompare(title) != .orderedSame &&
             $0.caseInsensitiveCompare(address) != .orderedSame && !$0.contains("@") } ?? ""
+        // Older Hubs also used the label for the plan or the only visible name.
+        let repeated = [name, plan, service + " " + plan, service + " (" + plan + ")"]
+        alias = repeated.contains { $0.caseInsensitiveCompare(distinctLabel) == .orderedSame } ? "" : distinctLabel
     }
 }
 
 enum QuotaScope: String, CaseIterable {
-    case all = "All quotas", low = "Low quota", attention = "Needs attention"
+    case all = "All quotas", low = "Low quota", attention = "Quota sync issues"
 
     func includes(_ provider: Value) -> Bool {
         switch self {
         case .all: true
-        case .low: provider["windows"].rows.contains { ($0.percent ?? -1) >= 90 }
+        case .low: provider["windows"].rows.contains { ($0.percent ?? -1) > 80 }
         case .attention: provider.quotaNeedsAttention
+        }
+    }
+
+    var emptyReason: EmptyAccountFilter.Reason {
+        switch self {
+        case .all: .search
+        case .attention: .syncIssues
+        case .low: .low
         }
     }
 }
 
 extension Value {
     @MainActor var quotaIdentity: QuotaIdentity { QuotaIdentity(self, service: Tool.name(self["provider"].text)) }
+    @MainActor var quotaAccounts: [QuotaAccount] { QuotaAccount.rows(quotas) { Tool.name($0) } }
 
     @MainActor func matchesQuota(_ search: String) -> Bool {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return true }
         let identity = quotaIdentity
-        return [Tool.name(self["provider"].text), self["provider"].text, identity.name, identity.email, identity.plan]
+        return [Tool.name(self["provider"].text), self["provider"].text, identity.name, identity.alias, identity.email, identity.plan]
             .contains { $0.localizedCaseInsensitiveContains(query) }
     }
 
     var quotaWindows: [Value] {
         reportedQuotaWindows.sorted { ($0.percent ?? -1) > ($1.percent ?? -1) }
+    }
+
+    var hasQuotaReadings: Bool {
+        !reportedQuotaWindows.isEmpty || self["balance"]["amount"].decimal != nil || self["balanceUsd"].decimal != nil
     }
 
     var reportedQuotaWindows: [Value] {
@@ -91,18 +92,17 @@ struct Limits: View {
     @State private var search = ""
     @State private var scope = QuotaScope.all
     @State private var tool = ""
-    private enum Anchor { case filters }
 
     var body: some View {
-        let providers = app.stats.quotas
-        let tools = Set(providers.map { $0["provider"].text }.filter { !$0.isEmpty }).sorted()
+        let providers = app.stats.quotaAccounts
+        let tools = Set(providers.map(\.id.service).filter { !$0.isEmpty }).sorted()
         ScrollViewReader { reader in
             quotaContent(providers)
                 .onChange(of: tool) { previous, _ in
                     // A deliberate filter change should reveal the first match.
                     // A provider vanishing on refresh must not move the reader.
                     if previous.isEmpty || tools.contains(previous) {
-                        reader.scrollTo(Anchor.filters, anchor: .top)
+                        reader.scrollTo(ReportAnchor.top, anchor: .top)
                     }
                 }
         }
@@ -123,25 +123,32 @@ struct Limits: View {
         }
     }
 
-    private func quotaContent(_ providers: [Value]) -> some View {
-        let matches = providers.filter { (tool.isEmpty || $0["provider"].text == tool) && $0.matchesQuota(search) }
-        let groups = Dictionary(grouping: matches.filter(scope.includes)) { $0["provider"].text }
-        return Surface(wide: true) {
+    private func quotaContent(_ providers: [QuotaAccount]) -> some View {
+        let matches = providers.filter { (tool.isEmpty || $0.id.service == tool) && $0.provider.matchesQuota(search) }
+        let groups = Dictionary(grouping: matches.filter { scope.includes($0.provider) }, by: \.id.service)
+        return FilteredReport(showsScope: app.stats.validStats && !providers.isEmpty) {
+            ChoicePicker(title: tr("Quota"), selection: $scope, showsMenuTitle: false) {
+                ForEach(QuotaScope.allCases, id: \.self) { filter in
+                    let count = matches.filter { filter.includes($0.provider) }.count
+                    Text(tr(filter.rawValue) + " " + count.formatted()).tag(filter)
+                }
+            }
+            .accessibilityIdentifier("quota.scope")
+        } content: {
             if !app.stats.validStats {
                 if app.banner.isEmpty { ProgressView(tr("Loading")).frame(maxWidth: .infinity) }
             } else if providers.isEmpty {
                 EmptyState(symbol: "gauge.with.dots.needle.67percent", message: "No quotas")
             } else {
-                ChoicePicker(title: tr("Quota"), selection: $scope, showsMenuTitle: false) {
-                    ForEach(QuotaScope.allCases, id: \.self) { filter in
-                        Text(tr(filter.rawValue) + " " + matches.filter(filter.includes).count.formatted()).tag(filter)
-                    }
+                if scope == .all && !matches.isEmpty {
+                    QuotaSummary(accounts: matches)
                 }
-                .accessibilityIdentifier("quota.scope")
-                .readingScope()
-                .id(Anchor.filters)
                 if groups.isEmpty {
-                    EmptyState(symbol: "magnifyingglass", message: "No matches")
+                    EmptyAccountFilter(reason: search.isEmpty && tool.isEmpty ? scope.emptyReason : .search) {
+                        scope = .all
+                        tool = ""
+                        search = ""
+                    }
                 }
                 ForEach(groups.keys.sorted(), id: \.self) { name in
                     QuotaGroup(name: name, rows: groups[name] ?? [])
@@ -154,10 +161,14 @@ struct Limits: View {
                             NavigationLink(value: Route.device(device.deviceID)) {
                                 HStack {
                                     Label(device.name, systemImage: device.deviceSymbol)
+                                        .symbolRenderingMode(.monochrome)
                                     Spacer()
-                                    Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(.secondary)
-                                }.frame(minHeight: 44)
+                                    Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(.readingDetail)
+                                }
+                                .frame(minHeight: 44)
+                                .contentShape(.rect)
                             }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -181,9 +192,61 @@ struct Limits: View {
     }
 }
 
+// Filters can overlap. The summary counts each account exactly once, even
+// when a stale or failed report also contains a low reading.
+struct QuotaHealthCounts {
+    private(set) var normal = 0
+    private(set) var watch = 0
+    private(set) var stale = 0
+
+    init(_ accounts: [QuotaAccount]) {
+        for account in accounts {
+            let provider = account.provider
+            if provider["stale"].yes {
+                stale += 1
+            } else if QuotaScope.attention.includes(provider) || QuotaScope.low.includes(provider) {
+                watch += 1
+            } else {
+                normal += 1
+            }
+        }
+    }
+}
+
+private struct QuotaSummary: View {
+    let accounts: [QuotaAccount]
+    @Environment(\.dynamicTypeSize) private var type
+
+    var body: some View {
+        let counts = QuotaHealthCounts(accounts)
+        let layout = type >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+                                      : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        Card {
+            layout {
+                count("Quota normal", counts.normal, JiranPalette.healthyText)
+                Divider()
+                count("Quota watch", counts.watch, JiranPalette.warningText)
+                Divider()
+                count("Quota stale", counts.stale, .secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func count(_ key: String, _ number: Int, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(tr(key)).font(.subheadline).foregroundStyle(.readingDetail)
+            Text(number.formatted()).font(.title2.bold().monospacedDigit())
+                .foregroundStyle(number == 0 ? Color.primary : color)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 private struct QuotaGroup: View {
     let name: String
-    let rows: [Value]
+    let rows: [QuotaAccount]
     @Environment(\.dynamicTypeSize) private var type
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
     @State private var columns = QuotaColumns.stacked
@@ -205,9 +268,10 @@ private struct QuotaGroup: View {
                 QuotaColumns(width: proxy.size.width, scale: scale, accessibility: accessibility)
             } action: { columns = $0 }
             VStack(alignment: .leading, spacing: 16) {
-                ForEach(QuotaAccount.rows(rows)) { account in
+                ForEach(rows) { account in
                     Divider()
-                    QuotaRow(provider: account.provider, number: account.number, columns: columns)
+                    QuotaRow(provider: account.provider, number: account.number,
+                             duplicateNumber: account.duplicateNumber, columns: columns)
                 }
             }
         }
@@ -219,6 +283,7 @@ struct QuotaRow: View {
     var compact = false
     var showIdentity = true
     var number: Int?
+    var duplicateNumber: Int?
     @Environment(\.money) private var money
 
     var columns: QuotaColumns = .stacked
@@ -237,26 +302,31 @@ struct QuotaRow: View {
             } else if columns == .stacked {
                 VStack(alignment: .leading, spacing: 16) {
                     identity
-                    readings
+                    if provider.hasQuotaReadings { readings }
                     details
+                }
+            } else if !provider.hasQuotaReadings {
+                HStack(alignment: .top, spacing: 16) {
+                    identity.frame(maxWidth: .infinity, alignment: .leading)
+                    details.frame(width: detailsWidth, alignment: .leading)
                 }
             } else {
                 HStack(alignment: .top, spacing: columns == .spacious ? 24 : 16) {
                     VStack(alignment: .leading, spacing: 8) {
                         identity
-                        if !columns.hasDetailsColumn { details }
+                        details
                     }
-                    .frame(width: (columns == .spacious ? 240 : 182) * max(1, scale), alignment: .leading)
+                    .frame(width: (columns == .spacious ? 308 : columns == .full ? 242 : 184) * max(1, scale),
+                           alignment: .leading)
                     readings.frame(maxWidth: .infinity, alignment: .leading)
-                    if columns.hasDetailsColumn {
-                        details.frame(width: (columns == .spacious ? 186 : 146) * max(1, scale), alignment: .leading)
-                    }
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
     }
+
+    private var detailsWidth: CGFloat { (columns == .spacious ? 186 : 146) * max(1, scale) }
 
     private var readings: some View {
         let rows = QuotaComparison.rows(provider.reportedQuotaWindows)
@@ -295,22 +365,30 @@ struct QuotaRow: View {
     private var identity: some View {
         let identity = provider.quotaIdentity
         let status = provider.quotaStatus
-        let fallback = number.map { tr("Account") + " " + $0.formatted() } ?? tr("Account not reported")
+        let fallback = (duplicateNumber ?? number).map { tr("Account") + " " + $0.formatted() } ?? tr("Account not reported")
+        let suffix = duplicateNumber.map { "#" + $0.formatted() } ?? ""
+        let plan = [identity.plan, compact || !identity.name.isEmpty ? suffix : ""]
+            .filter { !$0.isEmpty }.joined(separator: " ")
         return VStack(alignment: .leading, spacing: 6) {
             if compact {
                 HStack(alignment: .firstTextBaseline) {
                     Tool(provider["provider"].text, size: 24).font(.headline)
                     Spacer(minLength: 4)
-                    if !identity.plan.isEmpty {
-                        Text(identity.plan).font(.subheadline).foregroundStyle(.readingDetail)
+                    if !plan.isEmpty {
+                        Text(plan).font(.subheadline).foregroundStyle(.readingDetail)
                     }
                 }
             }
             if !compact || !identity.name.isEmpty {
                 Label {
-                    Text(identity.name.isEmpty ? fallback : identity.name)
-                        .font(compact ? .subheadline : .headline)
-                        .textSelection(.enabled)
+                    AdaptiveRow {
+                        Text(identity.name.isEmpty ? fallback : identity.name)
+                            .font(compact ? .subheadline : .headline)
+                        if !compact && !identity.alias.isEmpty {
+                            Text(identity.alias).font(.subheadline).foregroundStyle(.readingDetail)
+                        }
+                    }
+                    .textSelection(.enabled)
                 } icon: {
                     Image(systemName: "person.crop.circle").foregroundStyle(.secondary)
                 }
@@ -323,22 +401,10 @@ struct QuotaRow: View {
             }
             if !compact || provider.quotaNeedsAttention || status != tr("Quota healthy") {
                 AdaptiveRow {
-                    if !compact && !identity.plan.isEmpty {
-                        Text(identity.plan).fontWeight(.medium)
+                    if !compact && !plan.isEmpty {
+                        Text(plan).fontWeight(.medium)
                     }
-                    if !status.isEmpty {
-                        Label {
-                            Text(status).foregroundStyle(.primary)
-                        } icon: {
-                            if provider.quotaNeedsAttention {
-                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                            } else if status == tr("Quota healthy") {
-                                Image(systemName: "checkmark.circle").foregroundStyle(.readingDetail)
-                            } else {
-                                Image(systemName: "info.circle").foregroundStyle(.secondary)
-                            }
-                        }
-                    }
+                    QuotaStatusLabel(source: provider)
                 }
                 .font(.footnote)
             }
@@ -357,22 +423,70 @@ struct QuotaRow: View {
                     Text(value).foregroundStyle(.primary)
                 }.fontWeight(.medium)
             }
-            timestamp("Credit expiry", credits["nextExpiresAt"].text)
-            timestamp("Updated", provider["updatedAt"].text)
-            if provider.quotaNeedsAttention { timestamp("Next retry", provider["nextRefreshAt"].text) }
+            QuotaTimestamp(label: "Credit expiry", value: credits["nextExpiresAt"].text, compact: columns != .stacked)
+            QuotaTimestamp(label: "Updated", value: provider["updatedAt"].text, compact: columns != .stacked)
+            if provider.quotaNeedsAttention {
+                QuotaTimestamp(label: "Next retry", value: provider["nextRefreshAt"].text, compact: columns != .stacked)
+            }
         }
         .font(.footnote.monospacedDigit())
     }
 
-    @ViewBuilder private func timestamp(_ label: String, _ value: String) -> some View {
+}
+
+struct QuotaTimestamp: View {
+    let label: String
+    let value: String
+    var compact = false
+
+    var body: some View {
         if !value.isEmpty {
-            let full = DisplayTime.local(value)
-            let short = DisplayTime.parse(value).map { DisplayTime.quotaTime($0) } ?? full
-            LabeledContent(tr(label)) {
-                Text(columns == .stacked ? full : short).foregroundStyle(.readingDetail)
+            let date = DisplayTime.parse(value)
+            let full = date?.formatted(date: .abbreviated, time: .shortened) ?? value
+            let short = date.map { DisplayTime.quotaTime($0) } ?? full
+            ViewThatFits(in: .horizontal) {
+                if !compact && full != short { line(full) }
+                line(short)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(tr(label))
+                    Text(short)
+                }
             }
             .foregroundStyle(.readingDetail)
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isStaticText)
+            .accessibilityLabel(tr(label))
             .accessibilityValue(full)
+        }
+    }
+
+    private func line(_ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(tr(label)).fixedSize()
+            if !compact { Spacer(minLength: 8) }
+            Text(text).fixedSize()
+        }
+    }
+}
+
+struct QuotaStatusLabel: View {
+    let source: Value
+
+    var body: some View {
+        let status = source.quotaStatus
+        if !status.isEmpty {
+            Label {
+                Text(status)
+            } icon: {
+                if source.quotaNeedsAttention {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(JiranPalette.warningText)
+                } else if status == tr("Quota healthy") {
+                    Image(systemName: "checkmark.circle").foregroundStyle(.readingDetail)
+                } else {
+                    Image(systemName: status == tr("Quota disabled") ? "pause.circle" : "info.circle")
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
     }
 }
@@ -384,51 +498,36 @@ private struct QuotaWindow: View {
 
     var body: some View {
         let percent = window.percent
-        let warning = (percent ?? 0) >= 90
         let title = title ?? window.quotaWindowName
         VStack(alignment: .leading, spacing: 6) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(title).fixedSize()
+                    Text(title).foregroundStyle(.readingDetail).fixedSize()
                     Spacer(minLength: 4)
                     reading.fixedSize()
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(title)
+                    Text(title).foregroundStyle(.readingDetail)
                     reading
                 }
             }
             .font(compact ? .subheadline : .body)
             if let percent, window["showMeter"] != .flag(false) {
                 // The adjacent, wrapping text supplies both the label and the spoken value.
-                Gauge(value: min(100, max(0, percent)), in: 0...100) { EmptyView() }
+                Gauge(value: quotaRemaining(percent), in: 0...100) { EmptyView() }
                     .gaugeStyle(.accessoryLinearCapacity)
-                    .tint(percent >= 100 ? Color.red : warning ? .orange : .accentColor)
+                    .tint(quotaTint(used: percent))
                     .accessibilityHidden(true)
             }
             if !compact {
-                if let limit = window["limit"].decimal {
-                    let used = window["used"].decimal ?? window["remaining"].decimal.map { limit - $0 }
-                    Text((used?.formatted() ?? "—") + " / " + limit.formatted() + " " + window["currency"].text)
+                if let limit = window["limit"].decimal, limit > 0,
+                   let available = window["remaining"].decimal ?? window["used"].decimal.map({ limit - $0 }) {
+                    Text(max(0, available).formatted() + " / " + limit.formatted() + " " + window["currency"].text)
                         .font(.footnote.monospacedDigit()).foregroundStyle(.readingDetail)
                 }
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline) {
-                        remaining.fixedSize()
-                        Spacer(minLength: 12)
-                        reset.fixedSize()
-                    }
-                    VStack(alignment: .leading, spacing: 4) { remaining; reset }
-                }
-                .font(.footnote).foregroundStyle(.readingDetail)
+                reset.font(.footnote).foregroundStyle(.readingDetail)
             }
         }.accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder private var remaining: some View {
-        if let percent = window.percent, percent < 100 {
-            Text(remainingReading(percent)).monospacedDigit()
-        }
     }
 
     @ViewBuilder private var reset: some View {
@@ -443,7 +542,7 @@ private struct QuotaWindow: View {
     private var reading: some View {
         let label: String
         if let percent = window.percent {
-            label = quotaReading(percent)
+            label = remainingReading(percent)
         } else if let remaining = window["remaining"].decimal {
             label = tr("Remaining") + " " + remaining.formatted() + " " + window["currency"].text
         } else if let used = window["used"].decimal {
@@ -451,9 +550,8 @@ private struct QuotaWindow: View {
         } else {
             label = tr("Not reported")
         }
-        // The label states exhaustion even without color. Reserve severity
-        // colors for the gauge so small percentages keep full contrast.
+        // The numeric reading remains legible independently of the gauge color.
         return Text(label).fontWeight((window.percent ?? 0) >= 100 ? .bold : .semibold)
-            .monospacedDigit().foregroundStyle(.primary)
+            .monospacedDigit().foregroundStyle(window.percent.map(quotaText) ?? .primary)
     }
 }

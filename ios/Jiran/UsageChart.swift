@@ -18,6 +18,12 @@ func usageDomain(_ values: [Decimal]) -> ClosedRange<Double> {
     return (NSDecimalNumber(decimal: low).doubleValue * 1.05)...(NSDecimalNumber(decimal: high).doubleValue * 1.05)
 }
 
+// Token counts are discrete, even on a chart whose maximum is just one.
+// Prices can be much smaller than a single unit of currency.
+func usageTicks(cost: Bool) -> AxisMarkValues {
+    cost ? .automatic(desiredCount: 3) : .automatic(minimumStride: 1.0, desiredCount: 3)
+}
+
 struct UsageChart: View {
     let bars: [UsageBar]
     let metric: String
@@ -33,11 +39,25 @@ struct UsageChart: View {
     @State private var labelWidth: CGFloat = 120
 
     var xDomain: ClosedRange<Double> { usageDomain(bars.map(\.value)) }
+    var allZero: Bool { !bars.isEmpty && bars.allSatisfy { $0.value == 0 } }
 
     var body: some View {
         if bars.isEmpty {
             Text(tr("No data")).foregroundStyle(.secondary)
-        } else if type.isAccessibilitySize {
+        } else if allZero, let summary, let first = bars.first {
+            // A reported zero is a reading. Don't rank the first device by
+            // its ID or draw a fictitious scale when there is no magnitude.
+            let value = summary == .cost ? first.reading : first.reading + " " + tr("Tokens")
+            VStack(alignment: .leading, spacing: 6) {
+                Text(value)
+                    .font(.largeTitle.bold().monospacedDigit()).fontDesign(.rounded)
+                    .fixedSize(horizontal: false, vertical: true)
+                Label(bars.count == 1 ? first.name : tr("All readings zero"), systemImage: "equal.circle")
+                    .font(.subheadline).foregroundStyle(.readingDetail)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("usage.zero")
+        } else if type.isAccessibilitySize || allZero {
             ForEach(bars) { bar in
                 if type >= .accessibility3 {
                     VStack(alignment: .leading, spacing: 4) {
@@ -96,7 +116,8 @@ struct UsageChart: View {
     }
 
     private func plot(_ slots: [UsageBar]) -> some View {
-        let ink = summary == .cost ? Color.indigo : Color.accentColor
+        let ink = summary == .cost ? JiranPalette.cost : JiranPalette.tokens
+        let labelInk = summary == .cost ? JiranPalette.warningText : JiranPalette.blue
         return Chart(Array(slots.enumerated()), id: \.element.id) { index, bar in
             BarMark(
                 xStart: .value(metric, 0.0),
@@ -120,7 +141,7 @@ struct UsageChart: View {
                             .font(sizeClass == .regular ? .subheadline : .footnote)
                             .fontWeight(.medium)
                             .underline(selected && (differentiate || contrast == .increased))
-                            .foregroundStyle(selected && contrast != .increased && !differentiate ? ink : .primary)
+                            .foregroundStyle(selected && contrast != .increased && !differentiate ? labelInk : .primary)
                             .lineLimit(2).truncationMode(.middle)
                             .multilineTextAlignment(.trailing)
                             .fixedSize(horizontal: false, vertical: true)
@@ -130,7 +151,7 @@ struct UsageChart: View {
             }
         }
         .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 3)) { tick in
+            AxisMarks(values: usageTicks(cost: summary == .cost)) { tick in
                 AxisGridLine()
                 AxisValueLabel(format: FloatingPointFormatStyle<Double>.number.notation(.compactName))
                     .font(.footnote)

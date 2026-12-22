@@ -86,6 +86,8 @@ struct More: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(JiranPalette.canvas)
     }
 }
 
@@ -137,6 +139,8 @@ struct MainNavigation: View {
     @Environment(Workspace.self) private var app
     @Environment(\.dynamicTypeSize) private var type
     @State private var navigation = NavigationState()
+    @State private var accountEditor = AccountEditor()
+    @AppStorage("accent") private var accent = "jiran"
     @AppStorage("haptics") private var haptics = "standard"
 
     private var grouped: Bool {
@@ -146,6 +150,12 @@ struct MainNavigation: View {
 
     var body: some View {
         tabs
+            .sheet(item: $accountEditor.draft) { draft in
+                AccountForm(draft: draft) {
+                    accountEditor.revision += 1
+                    await app.refresh()
+                }
+            }
             .safeAreaInset(edge: .top, spacing: 0) { ConnectionNotice() }
             .onOpenURL { navigation.open($0, grouped: grouped) }
             .sensoryFeedback(trigger:navigation.page) { _,_ in
@@ -175,6 +185,7 @@ struct MainNavigation: View {
                 }
             }
             .tabViewStyle(.sidebarAdaptable)
+            .tint(grouped && accent == JiranAccent.jiran.rawValue ? JiranPalette.sidebar : JiranAccent.resolve(accent))
             .environment(\.sidebarSelection, grouped ? $navigation.page : nil)
         } else {
             TabView(selection: $navigation.page) {
@@ -201,6 +212,7 @@ struct MainNavigation: View {
                 .navigationDestination(for: Route.self, destination: destination)
                 .navigationDestination(for: SessionLink.self) { SessionDetail(row: $0.row) }
         }
+        .tint(JiranAccent.resolve(accent))
     }
 
     @ViewBuilder private func root(_ page: Page) -> some View {
@@ -212,7 +224,7 @@ struct MainNavigation: View {
         case .limits: Limits()
         case .sessions: Sessions()
         case .projects: Projects()
-        case .accounts: Accounts()
+        case .accounts: Accounts(editor: $accountEditor)
         case .subscriptions: Subscriptions()
         case .pricing: Pricing()
         case .widgets: WidgetPreferences()

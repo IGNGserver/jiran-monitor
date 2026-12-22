@@ -39,7 +39,7 @@ struct Sessions: View {
                     PeriodControls { sortMenu }
                     if omitted || (current && results.partial) {
                         Label(tr("Partial data"), systemImage: "exclamationmark.triangle")
-                            .font(.footnote).foregroundStyle(.orange)
+                            .font(.footnote).foregroundStyle(JiranPalette.warningText)
                     }
                 }
                 .labelStyle(.titleAndIcon)
@@ -80,6 +80,8 @@ struct Sessions: View {
             }
         }
         .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(JiranPalette.canvas)
         .listSectionSpacing(10)
         .onGeometryChange(for: Bool.self) { $0.size.width >= threshold } action: { wide = $0 }
         .scrollDismissesKeyboard(.interactively)

@@ -55,10 +55,9 @@ indirect enum Value: Codable, Sendable, Equatable {
         return (self["used"].double ?? self["remaining"].double.map { limit-$0 }).map { 100*$0/limit }
     }
     var id: String { first("id","key","sessionId","model") }
-    var quotaNeedsAttention: Bool {
-        self["stale"].yes || !["", "ok", "healthy", "success", "active", "refreshing", "pending", "disabled"]
-            .contains(self["status"].text.lowercased())
-    }
+    private var reportStatus: QuotaStatus { QuotaStatus(code: self["status"].text, stale: self["stale"].yes) }
+    var quotaNeedsAttention: Bool { reportStatus.needsAttention }
+    var quotaStatus: String { reportStatus.label }
     var severity: Double {
         if quotaNeedsAttention { return 1000 }
         return self["windows"].rows.compactMap(\.percent).max() ?? -1
@@ -116,6 +115,7 @@ struct Money: Codable, Sendable {
 enum Scope: String, CaseIterable, Sendable {
     case today, yesterday, week, month, allTime, custom
     var range: Bool { self == .yesterday || self == .week || self == .custom }
+    static let presets = allCases.filter { $0 != .custom }
     static let fixed = allCases.filter { !$0.range }
 }
 struct FleetClock {
@@ -164,7 +164,7 @@ struct RangeResult {
 
 // Round the reported value, not a truncated binary approximation. Neither
 // end of the meter should be reached by rounding a nonzero remainder away.
-private func quotaPercent(_ percent: Double) -> String {
+func quotaPercent(_ percent: Double) -> String {
     if percent > 0 && percent < 0.1 {
         return "<" + 0.001.formatted(.percent.precision(.fractionLength(1)))
     }
@@ -172,12 +172,13 @@ private func quotaPercent(_ percent: Double) -> String {
     return (value / 100).formatted(.percent.precision(.fractionLength(0...1)))
 }
 
-func remainingReading(_ used: Double) -> String {
-    tr("Remaining") + " " + quotaPercent(max(0, min(100, 100 - used)))
+// The Hub and existing widget snapshots store usage. Invert it only for display.
+func quotaRemaining(_ used: Double) -> Double {
+    max(0, min(100, 100 - used))
 }
 
-func quotaReading(_ percent: Double) -> String {
-    tr(percent >= 100 ? "Exhausted" : "Used") + " " + quotaPercent(percent)
+func remainingReading(_ used: Double) -> String {
+    tr("Remaining") + " " + quotaPercent(quotaRemaining(used))
 }
 
 enum DisplayTime {

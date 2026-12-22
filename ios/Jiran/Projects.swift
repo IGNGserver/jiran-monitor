@@ -79,7 +79,7 @@ struct Projects: View {
             if period != .null {
                 if app.projectsIncomplete {
                     Label(tr("Partial data"), systemImage: "exclamationmark.triangle")
-                        .font(.footnote).foregroundStyle(.orange)
+                        .font(.footnote).foregroundStyle(JiranPalette.warningText)
                 }
                 if app.waitingForDeviceDetail {
                     if app.banner.isEmpty { ProgressView(tr("Loading")) }

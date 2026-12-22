@@ -57,17 +57,50 @@ final class QuotaComparisonTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testReadingPaletteAdaptsToAppearanceAndContrast() {
+        func luminance(_ color: UIColor, _ traits: UITraitCollection) -> CGFloat {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            XCTAssertTrue(color.resolvedColor(with: traits).getRed(&r, green: &g, blue: &b, alpha: &a))
+            func linear(_ c: CGFloat) -> CGFloat {
+                c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+        }
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            for contrast in [UIAccessibilityContrast.normal, .high] {
+                let traits = UITraitCollection { $0.userInterfaceStyle = style; $0.accessibilityContrast = contrast }
+                for color in [JiranPalette.blue, JiranPalette.healthyText, JiranPalette.warningText, JiranPalette.red] {
+                    let ink = luminance(UIColor(color), traits)
+                    let canvas = luminance(UIColor(JiranPalette.canvas), traits)
+                    let ratio = (max(ink, canvas) + 0.05) / (min(ink, canvas) + 0.05)
+                    XCTAssertGreaterThanOrEqual(ratio, 4.5)
+                }
+                let sidebar = luminance(UIColor(JiranPalette.sidebar), traits)
+                XCTAssertGreaterThanOrEqual(1.05 / (sidebar + 0.05), 4.5)
+                XCTAssertEqual(UIColor(JiranPalette.canvas).resolvedColor(with: traits),
+                               UIColor.systemGroupedBackground.resolvedColor(with: traits))
+            }
+        }
+    }
+
     func testRoundingPreservesQuotaBoundaries() {
         let window = Value.map(["remainingPercent": .number(58.0)])
         let value = window.percent ?? 0
-        XCTAssertEqual(quotaReading(value.nextDown), tr("Used") + " " + 0.42.formatted(.percent))
-        XCTAssertEqual(remainingReading(value), tr("Remaining") + " " + 0.58.formatted(.percent))
-        XCTAssertFalse(quotaReading(99.99).contains("100"))
+        XCTAssertEqual(remainingReading(value.nextDown), tr("Remaining") + " " + 0.58.formatted(.percent))
         XCTAssertFalse(remainingReading(0.01).contains("100"))
-        XCTAssertTrue(quotaReading(0.01).contains("<"))
         XCTAssertTrue(remainingReading(99.99).contains("<"))
-        XCTAssertTrue(quotaReading(100).contains(tr("Exhausted")))
-        XCTAssertTrue(quotaReading(125).contains("125"))
+        XCTAssertEqual(quotaRemaining(100), 0)
+        XCTAssertEqual(quotaRemaining(125), 0)
+        XCTAssertEqual(quotaRemaining(-1), 100)
+        XCTAssertEqual(quotaRemaining(32), 68)
+        XCTAssertEqual(quotaTint(used: 50), JiranPalette.green)
+        XCTAssertEqual(quotaTint(used: 64), JiranPalette.amber)
+        XCTAssertEqual(quotaTint(used: 80), JiranPalette.amber)
+        XCTAssertEqual(quotaTint(used: 81), JiranPalette.critical)
+        XCTAssertEqual(quotaText(used: 50), JiranPalette.healthyText)
+        XCTAssertEqual(quotaText(used: 80), JiranPalette.warningText)
+        XCTAssertEqual(quotaText(used: 81), JiranPalette.red)
     }
 
     func testAccountIdentitiesSurviveAReorderAndDisambiguateCopies() {

@@ -112,6 +112,36 @@ extension WorkspaceViewsTests {
         XCTAssertEqual(grid.days.suffix(3).map(\.tokens), [nil, 22, 0])
     }
 
+    func testActivityTilesKeepDesktopProportionsAtEveryWidth() {
+        for width: CGFloat in [230, 271, 337, 411, 492, 1024] {
+            for weeks in [1, 2, 13, 14] {
+                let geometry = ActivityGeometry(width: width, weeks: weeks)
+                XCTAssertLessThanOrEqual(geometry.width, width)
+                XCTAssertEqual(geometry.width / CGFloat(geometry.columns), geometry.height / 7)
+                XCTAssertEqual(geometry.side / geometry.pitch, 14.0 / 17, accuracy: 0.001)
+                XCTAssertLessThan(geometry.side, geometry.pitch)
+                XCTAssertGreaterThanOrEqual(geometry.columns, 13)
+            }
+        }
+    }
+
+    func testActivityPagesKeepEveryDayAndIndependentCost() throws {
+        let clock = FleetClock("Asia/Shanghai")
+        let now = try Date("2026-12-13T16:01:00Z", strategy: .iso8601)
+        let grid = ActivityGrid(days: [
+            .map(["date": .string("2026-12-13"), "cost": .number(0)]),
+            .map(["date": .string("2026-12-14"), "tokens": .number(22), "cost": .number(1.25)])
+        ], clock: clock, now: now)
+        let pages = (0...grid.lastPage).reversed().flatMap { grid.page($0) }
+        XCTAssertEqual(pages.map(\.id), grid.days.map(\.id))
+        XCTAssertEqual(grid.page(0).count, 90)
+        XCTAssertEqual(grid.page(0).last?.amount(costMetric: true), 1.25)
+        XCTAssertEqual(grid.page(0).last?.amount(costMetric: false), 22)
+        XCTAssertNil(pages.dropLast().last?.tokens)
+        XCTAssertEqual(pages.dropLast().last?.cost, 0)
+        XCTAssertNil(pages.dropLast(2).last?.cost)
+    }
+
     func testActivityColumnsStayOnMondaysThroughDaylightSaving() throws {
         let clock = FleetClock("America/Los_Angeles")
         let now = try Date("2026-11-01T16:00:00Z", strategy: .iso8601)
@@ -175,9 +205,9 @@ extension WorkspaceViewsTests {
         XCTAssertEqual(window.quotaWindowName, "Claude/GPT " + tr("window.weekly"))
         XCTAssertTrue(window.quotaNote.contains(DisplayTime.local(instant)))
         XCTAssertEqual(Value.map(["kind": .string("session")]).quotaWindowName, tr("window.session"))
-        XCTAssertTrue(quotaReading(100).contains(tr("Exhausted")))
-        XCTAssertTrue(quotaReading(99.99).contains(tr("Used")))
-        XCTAssertFalse(quotaReading(99.99).contains("100"))
+        XCTAssertTrue(remainingReading(100).contains(0.formatted(.percent)))
+        XCTAssertTrue(remainingReading(99.99).contains(tr("Remaining")))
+        XCTAssertFalse(remainingReading(99.99).contains("100"))
         let note = Value.map(["resetDescription": .string("You have hit your weekly limit, it refreshes in 6 hours, 16 minutes.")])
         XCTAssertTrue(note.quotaNote.contains(tr("Weekly limit reached")))
         XCTAssertFalse(note.quotaNote.contains("You have hit"))

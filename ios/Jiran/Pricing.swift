@@ -193,7 +193,7 @@ struct Pricing: View {
         .padding(.horizontal, 20)
         .padding(.top, 10)
         .padding(.bottom, 20)
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(JiranPalette.canvas)
         .scrollDismissesKeyboard(.interactively)
         .refreshable { app.retry += 1; await app.refresh() }
         if #available(iOS 26, *) {

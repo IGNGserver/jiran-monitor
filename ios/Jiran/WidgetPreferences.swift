@@ -22,11 +22,31 @@ struct WidgetPreferences: View {
                         .accessibilityIdentifier("widgets.hideCost")
                         Text(tr("Widget privacy")).font(.footnote).foregroundStyle(.readingDetail)
                     }
+                    Card(tr("Add to Home Screen"), symbol: "plus.rectangle.on.rectangle") {
+                        if app.widgetSync == .unavailable {
+                            Text(tr("Widget signing help")).foregroundStyle(.readingDetail)
+                            if let group = Bundle.main.object(forInfoDictionaryKey: "JiranAppGroup") as? String {
+                                Text(group).font(.footnote.monospaced()).textSelection(.enabled)
+                            }
+                        } else {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Label(tr("Widget add steps"), systemImage: "1.circle")
+                                Label(tr("Widget find app"), systemImage: "2.circle")
+                                Label(tr("Widget select size"), systemImage: "3.circle")
+                            }
+                            .font(.subheadline)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
+                            Text(tr("Widget refresh help")).font(.footnote).foregroundStyle(.readingDetail)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                     if app.widgetSync != .unavailable {
                         Card {
                             Stepper(value: $minutes, in: 15...180, step: 15) {
                                 LabeledContent(tr("Refresh"), value: Duration.seconds(minutes * 60)
                                     .formatted(.units(allowed: [.minutes], width: .wide)))
+                                .foregroundStyle(.primary, .readingDetail)
                             }
                             .accessibilityIdentifier("widgets.interval")
                             Text(tr("Widget schedule")).font(.footnote).foregroundStyle(.readingDetail)
@@ -49,7 +69,8 @@ struct WidgetPreferences: View {
                             FilterLabel(tr(kind.title), systemImage: "chevron.up.chevron.down")
                         }
                         .controlSize(.large)
-                        .filterActions()
+                        .buttonStyle(.bordered)
+                        .tint(.primary)
                         .accessibilityLabel(tr("Widget preview"))
                         .accessibilityValue(tr(kind.title))
                         .accessibilityIdentifier("widgets.kind")
@@ -72,12 +93,13 @@ struct WidgetPreferences: View {
         switch app.widgetSync {
         case .unavailable:
             SectionTitle(title: tr("Widget preview only"), symbol: "info.circle")
-            Text(tr("Widget signing help")).font(.subheadline).foregroundStyle(.readingDetail)
+            Text(tr("Widget group required")).font(.subheadline).foregroundStyle(.readingDetail)
         case .waiting:
             Label(tr("Waiting for widget data"), systemImage: "clock").foregroundStyle(.readingDetail)
         case .saved(let received):
             LabeledContent {
-                Text(received, format: .dateTime.month().day().hour().minute()).monospacedDigit()
+                Text(received, format: .dateTime.month().day().hour().minute())
+                    .monospacedDigit().foregroundStyle(.readingDetail)
             } label: {
                 Label(tr("Widget data saved"), systemImage: "checkmark.circle")
             }

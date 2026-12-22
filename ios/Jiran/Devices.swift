@@ -80,7 +80,7 @@ struct Devices: View {
         let hasDevices = app.stats.validStats && !devices.isEmpty
         ScrollViewReader { reader in
             readings(comparison, subtitle: hasDevices ? subtitle : "")
-                .onChange(of: status) { reader.scrollTo("devices.period", anchor: .top) }
+                .onChange(of: status) { reader.scrollTo(ReportAnchor.top, anchor: .top) }
         }
         .navigationTitle(tr("devices"))
         .readingSearch(text: $search, prompt: tr("Search devices"))
@@ -105,16 +105,15 @@ struct Devices: View {
     }
 
     @ViewBuilder private func readings(_ comparison: DeviceComparison, subtitle: String) -> some View {
-        let surface = Surface(wide: true) {
-            if #unavailable(iOS 26), !subtitle.isEmpty {
-                Label(subtitle, systemImage: "desktopcomputer").font(.subheadline)
-            }
+        let surface = FilteredReport {
             ChoicePicker(title: tr("Period"), selection: $scope) {
                 ForEach(Scope.fixed, id: \.self) { Text(tr($0.rawValue)).tag($0) }
             }
             .accessibilityIdentifier("devices.period")
-            .readingScope()
-            .id("devices.period")
+        } content: {
+            if #unavailable(iOS 26), !subtitle.isEmpty {
+                Label(subtitle, systemImage: "desktopcomputer").font(.subheadline)
+            }
             if !app.stats.validStats {
                 if app.banner.isEmpty { ProgressView(tr("Loading")).frame(maxWidth: .infinity) }
             } else if app.stats.devices.isEmpty {
@@ -225,7 +224,7 @@ private struct DeviceStatus: View {
             Text(tr(device.connectionLabel))
         } icon: {
             Image(systemName: device.statusSymbol)
-                .foregroundStyle(device.connectionLabel == "Online" ? Color.green : .secondary)
+                .foregroundStyle(device.connectionLabel == "Online" ? JiranPalette.healthyText : .secondary)
         }
     }
 }
@@ -321,7 +320,7 @@ struct DeviceDetail: View {
                                 .accessibilityIdentifier("device.name")
                             if !actionError.isEmpty {
                                 Label(actionError, systemImage: "exclamationmark.triangle")
-                                    .foregroundStyle(.red)
+                                    .foregroundStyle(JiranPalette.red)
                             }
                             Button(tr("Rename")) { change(false) }
                                 .buttonStyle(.bordered).controlSize(.large)

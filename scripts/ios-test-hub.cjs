@@ -4,13 +4,18 @@
 // embeds the generated port and one-run secret, never the app or extension.
 const { randomUUID } = require('node:crypto');
 const { writeFileSync } = require('node:fs');
+const { encryptCredential } = require('../src/hub/accountCrypto');
 const { createHub } = require('../src/hub/server');
 const { MemoryRepository } = require('../tests/hub/memory-repository');
 
 async function start() {
   const secret = randomUUID();
+  const accountCredentialKey = randomUUID();
   const repository = new MemoryRepository();
-  const hub = createHub({ host: '127.0.0.1', port: 0, secret, repository, fleetTimeZone: 'UTC' });
+  const hub = createHub({
+    host: '127.0.0.1', port: 0, secret, repository, fleetTimeZone: 'UTC', accountCredentialKey,
+    accountProbe: async () => { throw new Error('Provider calls are disabled in the simulator Hub'); }
+  });
   // The simulator checks that logout invalidates its session. Record this
   // final response so CI can detect a skipped test without parsing Xcode logs.
   let loggedOut = false;
@@ -24,6 +29,25 @@ async function start() {
       }
     });
   });
+  // Publish the same plan twice before the Hub can cache its first summary.
+  // Usage is deliberately in the opposite order from the two account IDs.
+  const updatedAt = new Date().toISOString();
+  const nextRefreshAt = new Date(Date.now() + 3600000).toISOString();
+  for (const [id, name, usage] of [['sample-a', 'Studio', 24], ['sample-b', 'Team', 78]]) {
+    await repository.createHubAccount({
+      id, provider: 'codex', name, label: name, enabled: true, status: 'ok',
+      updatedAt, lastSuccessAt: updatedAt, nextRefreshAt
+    }, encryptCredential({ accessToken: randomUUID() }, accountCredentialKey), {
+      provider: {
+        provider: 'codex', accountKey: id, accountEmail: id + '@example.org',
+        accountLabel: 'Plus', planLabel: 'Plus', status: 'ok', updatedAt,
+        windows: [
+          { kind: 'session', usedPercent: usage, resetsAt: new Date(Date.now() + 3600000).toISOString() },
+          { kind: 'weekly', usedPercent: 12, resetsAt: new Date(Date.now() + 3 * 86400000).toISOString() }
+        ]
+      }
+    });
+  }
   await hub.start();
   // Non-billable sample rows let the UI tests open the actual editors without
   // contacting a provider. Keep these model IDs separate from the usage data.
@@ -35,9 +59,13 @@ async function start() {
     id: 'plan', provider: 'codex', planName: 'Sample', currency: 'USD', amountMinor: 20000,
     interval: 'month', startDate: '2026-01-31', binding: { accountEmail: 'sample@example.org' }
   }], '');
-  const updatedAt = new Date().toISOString();
+  // The app may edit metadata without fetching or replacing the synthetic key.
+  await repository.createHubAccount({
+    id: 'test-account', provider: 'amp', name: 'Studio', label: 'Work',
+    enabled: true, status: 'ok', updatedAt, nextRefreshAt
+  }, encryptCredential({ apiKey: randomUUID() }, accountCredentialKey), null);
   const period = {
-    totalTokens: 321, clients: { codex: 321 }, models: { example: 321 },
+    totalTokens: 321, costUsd: 0, clients: { codex: 321 }, models: { example: 321 },
     sessions: {
       sample: {
         sessionId: 'sample', client: 'codex', totalTokens: 321, lastUsedAt: updatedAt,

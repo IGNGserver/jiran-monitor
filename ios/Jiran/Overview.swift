@@ -2,12 +2,11 @@ import SwiftUI
 import Charts
 
 struct PeriodControls<Extra: View>: View {
+    var periodInToolbar = false
     @ViewBuilder var extra: () -> Extra
     @Environment(\.dynamicTypeSize) private var type
     @Environment(Workspace.self) var app
     @State var picking = false
-    @State var start = Date.now
-    @State var end = Date.now
 
     // Measure the complete row. Preserve the period title longest, and
     // keep the selected device name while the other labels still fit.
@@ -29,6 +28,24 @@ struct PeriodControls<Extra: View>: View {
     }
 
     var body: some View {
+        Group {
+            if periodInToolbar {
+                device.filterActions()
+            } else {
+                compactFilters
+            }
+        }
+        .sheet(isPresented: $picking) { PeriodEditor(start: app.start, end: app.end) }
+        if (app.period == .null && app.banner.isEmpty) || (app.scope.range && !app.rangeError.isEmpty) {
+            LoadError(message: app.scope.range ? app.rangeError : "") { app.retry += 1 }
+        }
+        if app.scope.range && app.period["coverage"]["head"].text == "missing" {
+            Label(tr("Partial data"),systemImage:"exclamationmark.triangle")
+                .font(.footnote).foregroundStyle(JiranPalette.warningText)
+        }
+    }
+
+    private var compactFilters: some View {
         ViewThatFits(in: .horizontal) {
             filters().labelStyle(.titleAndIcon)
             filters().labelStyle(.titleOnly)
@@ -37,45 +54,24 @@ struct PeriodControls<Extra: View>: View {
             symbols
             ScrollView(.horizontal) { symbols }.scrollClipDisabled()
         }
-        .sheet(isPresented:$picking) {
-            NavigationStack {
-                Form {
-                    DatePicker(tr("From"),selection:$start,displayedComponents:.date)
-                    DatePicker(tr("To"),selection:$end,displayedComponents:.date)
-                    Text(tr("Whole calendar days")).font(.footnote)
-                }
-                .environment(\.timeZone,app.clock.calendar.timeZone)
-                .navigationTitle(tr("custom"))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement:.cancellationAction) { Button(tr("Cancel")) { picking = false } }
-                    ToolbarItem(placement:.confirmationAction) {
-                        Button(tr("Apply")) {
-                            app.start = start; app.end = end; app.scope = .custom; app.filter = ""; picking = false
-                        }.disabled(app.clock.day(start) > app.clock.day(end))
-                    }
-                }
-            }.presentationDetents([.medium,.large])
-        }
-        if (app.period == .null && app.banner.isEmpty) || (app.scope.range && !app.rangeError.isEmpty) {
-            LoadError(message: app.scope.range ? app.rangeError : "") { app.retry += 1 }
-        }
-        if app.scope.range && app.period["coverage"]["head"].text == "missing" {
-            Label(tr("Partial data"),systemImage:"exclamationmark.triangle")
-                .font(.footnote).foregroundStyle(.orange)
-        }
     }
+
     private var periodTitle: String {
         app.scope == .custom ? app.clock.day(app.start) + " – " + app.clock.day(app.end) : tr(app.scope.rawValue)
+    }
+
+    private func select(_ period: Scope) {
+        if period == .custom {
+            picking = true
+        } else {
+            app.selectPreset(period)
+        }
     }
 
     private var scope: some View {
         Menu {
             ForEach(Scope.allCases,id:\.self) { s in
-                Button(tr(s.rawValue)) {
-                    if s == .custom { start = app.start; end = app.end; picking = true }
-                    else { app.scope = s; if s.range { app.filter = "" } }
-                }
+                Button(tr(s.rawValue)) { select(s) }
             }
         } label: {
             FilterLabel(periodTitle, systemImage: "calendar")
@@ -103,10 +99,56 @@ struct PeriodControls<Extra: View>: View {
 }
 
 extension PeriodControls where Extra == EmptyView {
-    init() { self.init { EmptyView() } }
+    init(periodInToolbar: Bool = false) { self.init(periodInToolbar: periodInToolbar) { EmptyView() } }
+}
+
+private extension Workspace {
+    func selectPreset(_ period: Scope) {
+        scope = period
+        if period.range { filter = "" }
+    }
+}
+
+private struct PeriodEditor: View {
+    @Environment(Workspace.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @State var start: Date
+    @State var end: Date
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                DatePicker(tr("From"),selection:$start,displayedComponents:.date)
+                DatePicker(tr("To"),selection:$end,displayedComponents:.date)
+                Text(tr("Whole calendar days")).font(.footnote)
+            }
+            .environment(\.timeZone,app.clock.calendar.timeZone)
+            .navigationTitle(tr("custom"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(tr("Cancel")) { dismiss() }
+                        .accessibilityIdentifier("period.cancel")
+                }
+                ToolbarItem(placement:.confirmationAction) {
+                    Button(tr("Apply")) {
+                        app.start = start
+                        app.end = end
+                        app.scope = .custom
+                        app.filter = ""
+                        dismiss()
+                    }.disabled(app.clock.day(start) > app.clock.day(end))
+                }
+            }
+        }.presentationDetents([.medium,.large])
+    }
 }
 
 struct Overview: View {
+    @State private var fitsPresets = false
+    @State private var editingPeriod = false
+    @ScaledMetric(relativeTo: .body) private var presetWidth: CGFloat = 408
+
     @Environment(Workspace.self) private var app
     @Environment(\.money) private var money
     @AppStorage("limitCount") private var limitCount = 3
@@ -114,10 +156,11 @@ struct Overview: View {
     @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
+        let showPresets = fitsPresets && app.scope != .custom
         let days = app.stats.chartDays(app.stats["historyPreview"]["daily"].rows, now: app.now, received: app.updated)
-        let quotas = Array(app.stats.quotas.prefix(max(0, limitCount)))
+        let quotas = app.stats.quotaAccounts.prefix(max(0, limitCount))
         Surface(wide: true) {
-            PeriodControls()
+            PeriodControls(periodInToolbar: showPresets)
             if app.stats.validStats {
                 Card {
                     SummaryLayout {
@@ -147,8 +190,8 @@ struct Overview: View {
                             .accessibilityIdentifier("overview.quota")
                         }
                         ReadingGrid(itemCount: quotas.count, minimum: 244, spacing: 20) {
-                            ForEach(QuotaAccount.rows(quotas)) { account in
-                                QuotaRow(provider: account.provider, compact: true)
+                            ForEach(quotas) { account in
+                                QuotaRow(provider: account.provider, compact: true, duplicateNumber: account.duplicateNumber)
                             }
                         }
                     }
@@ -163,8 +206,30 @@ struct Overview: View {
                 }
             }
         }
-        #if compiler(>=6.4)
+        .reportToolbarSpace($fitsPresets, pickerWidth: presetWidth)
+        .sheet(isPresented: $editingPeriod) { PeriodEditor(start: app.start, end: app.end) }
         .toolbar {
+            if showPresets {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Picker(tr("Period"), selection: Binding(get: { app.scope }, set: app.selectPreset)) {
+                        ForEach(Scope.presets, id: \.self) { period in
+                            Text(tr(period.rawValue)).tag(period)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: presetWidth)
+                    .accessibilityIdentifier("period.scope")
+                }
+                .usePickerBackground()
+                #if compiler(>=6.2)
+                if #available(iOS 26, *) { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
+                #endif
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(tr("custom"), systemImage: "calendar") { editingPeriod = true }
+                        .accessibilityIdentifier("period.calendar")
+                }
+            }
+            #if compiler(>=6.4)
             if #available(iOS 27, *) {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -178,8 +243,8 @@ struct Overview: View {
                 }
                 .visibilityPriority(.low)
             }
+            #endif
         }
-        #endif
     }
 
     private func refresh() async {
@@ -248,7 +313,7 @@ struct Overview: View {
     private var activity: some View {
         HStack(spacing: 4) {
             Image(systemName: app.live ? "dot.radiowaves.left.and.right" : "arrow.triangle.2.circlepath")
-                .foregroundStyle(app.live ? Color.green : .orange)
+                .foregroundStyle(app.live ? JiranPalette.healthyText : JiranPalette.warningText)
             Text(tr(app.live ? "Live" : "Reconnecting"))
             if let date = app.updated { Text(date, style: .relative) }
         }
@@ -305,6 +370,7 @@ struct TrendPlot: View {
         let points = days.map { day in
             (day: day, value: cost ? money.convert(day[metric]) : day[metric].decimal)
         }
+        let amounts = points.compactMap(\.value)
         VStack(alignment: .leading, spacing: 10) {
             if compact {
                 if type >= .xxLarge {
@@ -325,7 +391,7 @@ struct TrendPlot: View {
                     if let n = point.value {
                         BarMark(x: .value(tr("Date"), point.day.dateKey),
                                 y: .value(tr(cost ? "Cost" : "Tokens"), NSDecimalNumber(decimal: n).doubleValue))
-                            .foregroundStyle(cost ? Color.indigo : Color.accentColor)
+                            .foregroundStyle(cost ? JiranPalette.cost : JiranPalette.tokens)
                             .opacity(selection == nil || selection?.dateKey == point.day.dateKey ||
                                      contrast == .increased || differentiate ? 1 : 0.55)
                             .accessibilityLabel(point.day.dateKey)
@@ -339,7 +405,7 @@ struct TrendPlot: View {
                 }
             }
             .chartXScale(domain: days.map(\.dateKey))
-            .chartYScale(domain: usageDomain(points.compactMap(\.value)))
+            .chartYScale(domain: usageDomain(amounts))
             .chartXAxis {
                 AxisMarks(preset: .aligned, values: tickDates) { tick in
                     if let date = tick.as(String.self), tickDates.contains(date) {
@@ -349,11 +415,19 @@ struct TrendPlot: View {
                 }
             }
             .chartYAxis {
-                AxisMarks(values: .automatic(desiredCount: 3)) { tick in
-                    AxisGridLine()
-                    AxisValueLabel(format: FloatingPointFormatStyle<Double>.number.notation(.compactName))
-                        .font(.footnote)
-                        .foregroundStyle(.readingDetail)
+                if amounts.contains(where: { $0 != 0 }) {
+                    AxisMarks(values: usageTicks(cost: cost)) { _ in
+                        AxisGridLine()
+                        AxisValueLabel(format: FloatingPointFormatStyle<Double>.number.notation(.compactName))
+                            .font(.footnote)
+                            .foregroundStyle(.readingDetail)
+                    }
+                } else if !amounts.isEmpty {
+                    // Keep date selection and distinguish unreported days from zero.
+                    AxisMarks(values: [0.0]) { _ in
+                        AxisGridLine()
+                        AxisValueLabel().font(.footnote).foregroundStyle(.readingDetail)
+                    }
                 }
             }
             .chartXSelection(value: inspection)
@@ -422,6 +496,7 @@ struct TrendPlot: View {
             Text(tr("Tokens")).tag(false)
             Text(tr("Cost")).tag(true)
         }
+        .accessibilityIdentifier(compact ? "overview.metric" : "history.metric")
     }
 
     private func amount(_ day: Value) -> String {

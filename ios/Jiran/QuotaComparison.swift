@@ -1,32 +1,5 @@
 import Foundation
 
-// Match views to a reporting account across streaming reorders. Repeated or
-// missing identities are still separate rows. The handle never becomes UI text.
-struct QuotaAccount: Identifiable {
-    struct ID: Hashable {
-        let service: String
-        let handle: String
-        let occurrence: Int
-    }
-
-    let id: ID
-    let number: Int?
-    let provider: Value
-
-    static func rows(_ providers: [Value]) -> [Self] {
-        var counts = [ID: Int]()
-        return providers.enumerated().map { index, provider in
-            let service = provider["provider"].text
-            let handle = provider.first("accountId", "accountKey", "accountEmail", "accountName", "accountLabel")
-            let first = ID(service: service, handle: handle, occurrence: 0)
-            let occurrence = counts[first, default: 0]
-            counts[first] = occurrence + 1
-            return Self(id: ID(service: service, handle: handle, occurrence: occurrence),
-                        number: providers.count > 1 ? index + 1 : nil, provider: provider)
-        }
-    }
-}
-
 // The Hub may interleave several model pools, or reverse the windows as
 // usage changes. Compare like periods within the same pool, in reading order.
 struct QuotaComparison {
@@ -110,6 +83,4 @@ enum QuotaColumns {
         default: self = .stacked
         }
     }
-
-    var hasDetailsColumn: Bool { self == .full || self == .spacious }
 }

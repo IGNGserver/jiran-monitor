@@ -145,6 +145,28 @@ extension PresentationTests {
         XCTAssertTrue(remainingReading(0).contains("100"))
     }
 
+    func testQuotaSummaryDistinguishesLowBalancesFromSyncIssues() {
+        func reading(_ remaining: Decimal, status: String = "ok", stale: Bool = false) -> Value {
+            .map(["status": .string(status), "stale": .flag(stale),
+                  "windows": .list([.map(["remainingPercent": .number(remaining)])])])
+        }
+        let synced = [reading(14.3), reading(19), reading(20), reading(100)]
+        XCTAssertEqual(synced.filter(QuotaScope.low.includes).count, 2)
+        XCTAssertTrue(synced.filter(QuotaScope.attention.includes).isEmpty)
+        let summary = QuotaHealthCounts(QuotaAccount.rows(synced))
+        XCTAssertEqual(summary.normal, 2)
+        XCTAssertEqual(summary.watch, 2)
+        XCTAssertEqual(summary.stale, 0)
+
+        let issues = [reading(80, status: "error"), reading(0, status: "unauthorized"),
+                      reading(5, status: "error", stale: true)]
+        XCTAssertEqual(issues.filter(QuotaScope.attention.includes).count, 3)
+        let report = QuotaHealthCounts(QuotaAccount.rows(issues))
+        XCTAssertEqual(report.normal, 0)
+        XCTAssertEqual(report.watch, 2)
+        XCTAssertEqual(report.stale, 1)
+    }
+
     func testQuotaBalanceDeduplicationKeepsOtherWindows() {
         let balance = Value.map(["amount": .number(42), "currency": .string("USD")])
         let credits = Value.map(["metric": .string("credits"), "remaining": .number(42), "currency": .string("USD")])
@@ -154,6 +176,19 @@ extension PresentationTests {
         XCTAssertEqual(provider.quotaWindows, [metered, other])
         provider["balance"] = .null
         XCTAssertEqual(provider.quotaWindows, [metered, credits, other])
+    }
+
+    func testUnavailableQuotasCollapseOnlyWhenThereIsNoReading() {
+        var provider: Value = .map(["status": .string("unavailable"), "windows": .list([])])
+        XCTAssertFalse(provider.hasQuotaReadings)
+        provider["balanceUsd"] = .number(0)
+        XCTAssertTrue(provider.hasQuotaReadings)
+        provider["balanceUsd"] = .null
+        provider["balance"] = .map(["amount": .number(0)])
+        XCTAssertTrue(provider.hasQuotaReadings)
+        provider["balance"] = .null
+        provider["windows"] = .list([.map(["usedPercent": .number(0)])])
+        XCTAssertTrue(provider.hasQuotaReadings)
     }
 }
 

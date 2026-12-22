@@ -3,6 +3,15 @@ import XCTest
 @testable import Jiran
 
 final class ManagementPresentationTests: XCTestCase {
+    func testEmptyAccountAndQuotaScopesDistinguishStatusFromSearch() {
+        XCTAssertEqual(AccountScope.all.emptyReason, .search)
+        XCTAssertEqual(QuotaScope.all.emptyReason, .search)
+        XCTAssertEqual(AccountScope.disabled.emptyReason, .disabled)
+        XCTAssertEqual(QuotaScope.low.emptyReason, .low)
+        XCTAssertEqual(AccountScope.attention.emptyReason, .attention)
+        XCTAssertEqual(QuotaScope.attention.emptyReason, .syncIssues)
+    }
+
     private let month: Value = .map(["startDate": .string("2026-01-31"), "interval": .string("month")])
 
     private func next(_ row: Value, _ today: String) -> String? {
@@ -63,6 +72,80 @@ final class ManagementPresentationTests: XCTestCase {
             XCTAssertEqual(LedgerDay.clock.day(day), value)
         }
         XCTAssertNil(next(.null, "2026-01-01"))
+    }
+
+    @MainActor
+    func testSharedLabelsPreserveDistinctNamesAcrossManagementAndQuotaSearch() {
+        let limits = Value.map(["provider": .string("codex"), "accountName": .string("Mill"),
+                                "accountEmail": .string("team@example.org"), "accountLabel": .string("Studio"),
+                                "planLabel": .string("Plus")])
+        var account = Value.map(["provider": .string("codex"), "name": .string(" Mill "), "label": .string("Studio"),
+                                 "accountEmail": .string("TEAM@example.org"), "limits": limits])
+        let identity = ManagedAccountIdentity(account)
+        XCTAssertEqual(identity.title, "Studio")
+        XCTAssertEqual(identity.details, ["Mill", "team@example.org"])
+        XCTAssertEqual(identity.plan, "Plus")
+        XCTAssertEqual(limits.quotaIdentity.alias, "Studio")
+        for query in [" mill ", "studio", "TEAM@", "plus", "Codex"] {
+            XCTAssertTrue(account.matchesManagedAccount(query), query)
+            XCTAssertTrue(limits.matchesQuota(query), query)
+        }
+        account["name"] = .string("Pilot")
+        account["limits"] = .null
+        XCTAssertTrue(account.matchesManagedAccount("pilot"))
+        XCTAssertFalse(account.matchesManagedAccount("Mill"))
+        XCTAssertNotEqual(ManagedAccountIdentity(account).summary, identity.summary)
+    }
+
+    @MainActor
+    func testIdentityDoesNotRepeatPlansOrExposeStorageHandles() {
+        let account: Value = .map([
+            "provider": .string("codex"), "name": .string("private-key"), "label": .string("Codex (Plus)"),
+            "id": .string("private-id"), "accountKey": .string("private-key"),
+            "limits": .map(["accountName": .string("private-id"), "accountId": .string("private-id"),
+                            "accountLabel": .string("PLUS"), "planLabel": .string("Plus")])
+        ])
+        let identity = ManagedAccountIdentity(account)
+        XCTAssertEqual(identity.summary, "Codex (Plus)")
+        XCTAssertTrue(identity.plan.isEmpty)
+        XCTAssertTrue(account["limits"].quotaIdentity.alias.isEmpty)
+        XCTAssertFalse(account.matchesManagedAccount("private"))
+        XCTAssertFalse(account["limits"].matchesQuota("private"))
+    }
+
+    func testAccountFiltersUseCurrentStateBeforeCachedReadings() {
+        var account = Value.map(["enabled": .flag(true), "status": .string("ok"),
+                                 "limits": .map(["status": .string("ok"), "stale": .flag(true)])])
+        XCTAssertTrue(AccountScope.attention.includes(account))
+        XCTAssertFalse(AccountScope.disabled.includes(account))
+        account["enabled"] = .flag(false)
+        XCTAssertFalse(AccountScope.attention.includes(account))
+        XCTAssertTrue(AccountScope.disabled.includes(account))
+        XCTAssertTrue(AccountScope.all.includes(account))
+        account["enabled"] = .flag(true)
+        account["limits"]["stale"] = .flag(false)
+        XCTAssertFalse(AccountScope.attention.includes(account))
+        account["status"] = .string("unauthorized")
+        XCTAssertTrue(AccountScope.attention.includes(account))
+        XCTAssertEqual(account.managedStatus.quotaStatus, tr("Quota unauthorized"))
+    }
+
+    func testMissingCredentialsAndDisabledAccountsDoNotOfferRefresh() {
+        var account = Value.map(["status": .string("ok")])
+        XCTAssertTrue(account.canRefreshAccount)
+        account["credentialConfigured"] = .flag(false)
+        XCTAssertFalse(account.canRefreshAccount)
+        XCTAssertEqual(account.managedStatus.quotaStatus, tr("Quota not configured"))
+        XCTAssertTrue(AccountScope.attention.includes(account))
+        account["enabled"] = .flag(false)
+        XCTAssertFalse(AccountScope.attention.includes(account))
+        XCTAssertTrue(AccountScope.disabled.includes(account))
+        account["credentialConfigured"] = .flag(true)
+        XCTAssertFalse(account.canRefreshAccount)
+        account["enabled"] = .null
+        account["status"] = .string("disabled")
+        XCTAssertFalse(account.canRefreshAccount)
+        XCTAssertTrue(AccountScope.disabled.includes(account))
     }
 
     @MainActor
