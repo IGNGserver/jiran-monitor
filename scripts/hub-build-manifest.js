@@ -18,7 +18,6 @@ const CORE_SOURCE_FILES = Object.freeze([
   'src/shared/reasonixSessionGuard.js',
   'src/shared/projectKey.js',
   'src/shared/syncUploadInterval.js',
-  'src/shared/subscriptionDisplay.js',
   'src/shared/currency.js',
   'src/shared/hubBuildIdentity.js',
   'src/shared/hubAuth.js',

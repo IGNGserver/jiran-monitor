@@ -50,10 +50,10 @@ test('a failed request rejects with status and payload preserved', async () => {
     })
   }));
   await assert.rejects(
-    () => transport.request('/api/subscriptions', { method: 'PUT' }),
+    () => transport.request('/api/pricing', { method: 'PUT' }),
     (error) => {
       // The shared UI branches on these exact fields for 401 re-auth and the 409
-      // subscription conflict banner.
+      // write conflict path.
       assert.equal(error.status, 409);
       assert.equal(error.code, 'stale_write');
       assert.deepEqual(error.payload, { current: {} });
@@ -241,6 +241,7 @@ test('routing is hash-based because file:// has no SPA fallback', () => {
   const transport = createIpcTransport(bridge());
   assert.equal(transport.capabilities.routing, 'hash');
   assert.equal(transport.capabilities.pwa, false);
+  assert.equal('subscriptions' in transport.capabilities, false);
   assert.equal(transport.buildRouteUrl('usage', { tab: 'models' }), '#/usage?tab=models');
   assert.equal(transport.buildRouteUrl('overview', {}), '#/');
 });

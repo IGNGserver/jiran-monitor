@@ -52,7 +52,7 @@ test('resolveStaticAsset serves the SPA shell and real assets', async () => {
   for (const route of [
     '/usage', '/management', '/settings',
     '/home', '/tool', '/tools', '/model', '/models', '/project', '/projects',
-    '/session', '/sessions', '/device', '/status', '/subscriptions', '/pricing'
+    '/session', '/sessions', '/device', '/status', '/pricing'
   ]) {
     const resolved = await resolveStaticAsset(DEFAULT_WEB_ROOT, route);
     assert.ok(resolved, `expected SPA route ${route}`);
@@ -202,7 +202,7 @@ test('hub web UI stays reachable when a secret protects the API', async () => {
   }
 });
 
-test('hub web management APIs expose subscription concurrency and pricing contracts', async () => {
+test('hub web management APIs expose pricing contracts and no subscription ledger', async () => {
   const hub = createHub({
     port: 0,
     host: '127.0.0.1',
@@ -218,26 +218,15 @@ test('hub web management APIs expose subscription concurrency and pricing contra
       authorization: 'Bearer management-secret',
       'content-type': 'application/json'
     };
-    const initial = await (await fetch(`${base}/api/subscriptions`, { headers })).json();
-    const saved = await fetch(`${base}/api/subscriptions`, {
-      method: 'PUT',
-      headers,
-      body: JSON.stringify({
-        baseUpdatedAt: initial.updatedAt,
-        subscriptions: [{ provider: 'codex', kind: 'subscription', amountMinor: 2000, currency: 'USD', startDate: '2026-08-01' }]
-      })
-    });
-    assert.equal(saved.status, 200);
-    const stored = await saved.json();
-    assert.equal(stored.subscriptions.length, 1);
-
-    const stale = await fetch(`${base}/api/subscriptions`, {
-      method: 'PUT',
-      headers,
-      body: JSON.stringify({ baseUpdatedAt: initial.updatedAt, subscriptions: [] })
-    });
-    assert.equal(stale.status, 409);
-    assert.equal((await stale.json()).error, 'stale_write');
+    for (const method of ['GET', 'PUT']) {
+      const removed = await fetch(`${base}/api/subscriptions`, {
+        method,
+        headers,
+        ...(method === 'PUT' ? { body: JSON.stringify({ subscriptions: [] }) } : {})
+      });
+      assert.equal(removed.status, 404);
+      await removed.text();
+    }
 
     const pricing = await fetch(`${base}/api/pricing/gpt-5`, {
       method: 'PUT',
@@ -251,7 +240,7 @@ test('hub web management APIs expose subscription concurrency and pricing contra
     const stats = await (await fetch(`${base}/api/stats`, { headers })).json();
     assert.equal(typeof stats.historyRevision, 'string');
     assert.equal(typeof stats.deviceHistoryRevision, 'string');
-    assert.equal(typeof stats.subscriptionsUpdatedAt, 'string');
+    assert.equal(Object.hasOwn(stats, 'subscriptionsUpdatedAt'), false);
 
     const accounts = await (await fetch(`${base}/api/accounts`, { headers })).json();
     assert.equal(accounts.ok, true);

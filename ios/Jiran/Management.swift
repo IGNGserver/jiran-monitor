@@ -201,39 +201,3 @@ struct AccountForm: View {
         } catch { self.error = error.localizedDescription }
     }
 }
-
-struct Subscriptions: View {
-    @Environment(Workspace.self) var app
-    @State var doc = Value.null
-    @State var error=""
-    @State var edit=false
-    var body: some View {
-        Surface {
-            let rows = doc["subscriptions"].rows
-            if doc == .null || !error.isEmpty { LoadError(message:error) { app.retry += 1 } }
-            else if rows.isEmpty { EmptyState(symbol: "creditcard", message: "No subscriptions") }
-            ForEach(rows,id:\.id) { s in
-                Card {
-                    Text(s.first("planName","provider")).font(.headline)
-                    let provider = s["provider"].text
-                    let currency = s["currency"].text
-                    let providerCurrency = provider + " · " + currency
-                    Text(verbatim: providerCurrency)
-                    LabeledContent(tr(s["kind"].text == "topup" ? "Total top-ups" : "Monthly"),value:s.monthly.formatted(.currency(code:currency)))
-                    Text(s.first("startDate","nextRenewalOverride","endDate")).font(.caption)
-                }
-            }
-        }
-        .navigationTitle(tr("subscriptions"))
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button(tr("Edit ledger")) { edit = true }.disabled(doc == .null)
-            }
-        }
-        .sheet(isPresented:$edit) {
-            SubscriptionEditor(source: doc, done: { await load() })
-        }
-        .task(id:String(app.retry)) { await load() }
-    }
-    func load() async { guard let hub=app.hub else{return}; do{doc=try await hub.call("subscriptions");error=""}catch{self.error=error.localizedDescription} }
-}

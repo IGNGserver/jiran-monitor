@@ -152,10 +152,10 @@ fun MoreHubScreen(
   val scrollState = rememberScrollState()
 
   val groupsContent: @Composable () -> Unit = {
-    // Group 2: 资产与订购 (Assets & Subscriptions)
+    // Group 2: 资产与账号 (Assets & Accounts)
     SettingsGroup(
-      title = "资产与订购",
-      subtitle = "托管凭据与手工订阅账本"
+      title = "资产与账号",
+      subtitle = "托管凭据与配额账号"
     ) {
       RowGroup(modifier = Modifier.padding(horizontal = Space.l)) {
         MoreNavRow(
@@ -168,19 +168,6 @@ fun MoreHubScreen(
             navController.navigate("accounts")
           }
         )
-        if (state.authorization?.capabilities?.subscriptions != false) {
-          MoreNavRow(
-            title = "订阅",
-            subtitle = "手工记账的计划价与月度折算",
-            icon = Symbols.Timeline,
-            dividerAbove = true,
-            onClick = {
-              haptics.perform(HapticEvent.Tap)
-              viewModel.refreshSubscriptions()
-              navController.navigate("subscriptions")
-            }
-          )
-        }
       }
     }
 

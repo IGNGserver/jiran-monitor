@@ -82,7 +82,6 @@ data class HubCapabilitiesDto(
   val stats: Boolean = true,
   val history: Boolean = true,
   val statsStream: Boolean = true,
-  val subscriptions: Boolean = true,
   val usageRange: Boolean = false,
   val pricing: Boolean = false,
   val deviceDelete: Boolean = false,
@@ -559,14 +558,13 @@ data class SseStatsDto(
   val at: String? = null
 )
 
-// ─── Hub-owned accounts, subscriptions and rates ────────────────────────────
+// ─── Hub-owned accounts and rates ───────────────────────────────────────────
 //
-// These three payloads are the reason the client used to be a read-only mirror:
-// quota was displayed but never managed, cost was shown only in USD, and a plan
-// ledger the Hub already stores had no surface at all.  Field names follow
-// `docs/API.md`; a credential is *never* present in a response, so no DTO here can
-// hold one — the request type below is the only place a credential exists, and it
-// is written and forgotten.
+// Managing quota accounts and reading display rates is the reason the client is
+// more than a read-only mirror: quota was displayed but never managed, and cost
+// was shown only in USD.  Field names follow `docs/API.md`; a credential is
+// *never* present in a response, so no DTO here can hold one — the request type
+// below is the only place a credential exists, and it is written and forgotten.
 
 @Serializable
 data class HubAccountDto(
@@ -644,45 +642,6 @@ data class OAuthExchangeRequestDto(
   val label: String? = null,
   /** When set, the Hub re-authorizes that account in place instead of adding one. */
   val accountId: String? = null
-)
-
-@Serializable
-data class SubscriptionDto(
-  val id: String = "",
-  val provider: String? = null,
-  val plan: String? = null,
-  val amount: Double? = null,
-  val currency: String? = null,
-  val interval: String? = null,
-  val intervalCount: Int? = null,
-  val startDate: String? = null,
-  val endDate: String? = null,
-  val nextRenewalOverride: String? = null,
-  val autoRenew: Boolean? = null,
-  val recordType: String? = null,
-  val accountEmail: String? = null,
-  val profileName: String? = null,
-  val note: String? = null
-)
-
-@Serializable
-data class SubscriptionsResponseDto(
-  val ok: Boolean = false,
-  val version: Int? = null,
-  val subscriptions: List<SubscriptionDto> = emptyList(),
-  val updatedAt: String? = null,
-  val error: String? = null
-)
-
-/**
- * Write body for the ledger.  [baseUpdatedAt] is the compare-and-swap token: the Hub
- * rejects a `PUT` whose base is not the stored `updatedAt`, so a stale edit fails
- * instead of silently overwriting someone else's change.
- */
-@Serializable
-data class SubscriptionsRequestDto(
-  val subscriptions: List<SubscriptionDto> = emptyList(),
-  val baseUpdatedAt: String? = null
 )
 
 @Serializable

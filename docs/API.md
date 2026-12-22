@@ -63,7 +63,6 @@ Example response:
     "stats": true,
     "history": true,
     "statsStream": true,
-    "subscriptions": true,
     "usageRange": true,
     "pricing": true,
     "deviceDelete": true,
@@ -482,8 +481,7 @@ every change, so a client never polls to stay live.
 
 - The first frame is `event: snapshot`, and later frames are `event: stats` with
   `{ type: "stats", reason, stats, at }`. `reason` is one of `ingest`,
-  `account-update`, `subscriptions`, `delete`, `rename`, `transfer`, or the
-  generic `update`.
+  `account-update`, `delete`, `rename`, `transfer`, or the generic `update`.
 - **`?detail=slim` opts into the `/api/stats/summary` projection instead of the
   full `/api/stats` payload.** A frame is re-sent on every ingest broadcast, so
   the full snapshot makes each device's tick cost every subscriber megabytes. The
@@ -522,25 +520,6 @@ repeat read with a matching `If-None-Match` is answered `304 Not Modified` with
 no body. This is what makes "re-ask for history when the stream's
 `historyRevision` moves" cheap for a client that has already fetched it: it
 costs a request, not a download.
-
-## `GET /api/subscriptions` / `PUT /api/subscriptions`
-
-`GET` requires the owner key and returns `{ ok, version, subscriptions, updatedAt }`: the
-manually recorded plan ledger (plan name, amount, currency, billing cadence,
-dates, and the account each record is bound to). Values are typed by the user,
-never read from a provider, and stored once per Hub rather than per device.
-
-`PUT` requires the owner key and replaces the whole ledger:
-
-```json
-{ "subscriptions": [ ... ], "baseUpdatedAt": "2026-05-18T00:00:00.000Z" }
-```
-
-`baseUpdatedAt` makes the write compare-and-swap. When it is older than the
-stored revision the Hub answers `409 {"error":"stale_write"}` with the current
-document, so two open dashboards cannot silently overwrite each other. An
-unknown currency returns `400 {"error":"bad_request"}` and an oversized body
-returns `413 {"error":"payload_too_large"}`.
 
 ## `GET /api/rates`
 

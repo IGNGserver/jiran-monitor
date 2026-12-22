@@ -36,20 +36,6 @@ final class UsageTests: XCTestCase {
 }
 
 extension UsageTests {
-    func testLedgerRetainsBindingAndValidatesDates() throws {
-        let input = Value.map(["id":.string("x"),"provider":.string("codex"),"startDate":.string("2026-02-28"),
-                               "amountMinor":.number(1234),"binding":.map(["accountKey":.string("a")])])
-        var draft = LedgerDraft(input)
-        let saved = try draft.value()
-        XCTAssertEqual(saved["binding"]["accountKey"],.string("a"))
-        XCTAssertEqual(saved["amountMinor"],.number(1234))
-        draft.start = "2026-02-29"
-        XCTAssertThrowsError(try draft.value())
-        draft.start = "2026-03-01"
-        draft.amount = "1.2"
-        XCTAssertThrowsError(try draft.value())
-    }
-
     func testPricesRequireFourNonnegativeNumbers() throws {
         var draft = PriceDraft(.null)
         draft.values = ["0.125","1","0","3,2"]

@@ -4,7 +4,6 @@ import com.igng.tokenmonitor.android.data.model.HistoryDayDto
 import com.igng.tokenmonitor.android.data.model.PeriodDto
 import com.igng.tokenmonitor.android.data.model.PeriodsDto
 import com.igng.tokenmonitor.android.data.model.StatsDto
-import com.igng.tokenmonitor.android.data.model.SubscriptionDto
 import com.igng.tokenmonitor.android.data.model.UsageRangeDto
 import com.igng.tokenmonitor.android.ui.components.heatmapWeekdayLabels
 import com.igng.tokenmonitor.android.ui.components.topShareEntries
@@ -284,29 +283,6 @@ class ScopeAndProvenanceTest {
       "one estimated member makes the summed row estimated — OR semantics, as docs/API.md states",
       other.estimated
     )
-  }
-
-  @Test
-  fun subscriptionMonthlyEquivalentKeepsTopupsUnamortised() {
-    val monthly = com.igng.tokenmonitor.android.ui.more.monthlyEquivalent(
-      listOf(
-        SubscriptionDto(id = "a", plan = "pro", amount = 120.0, currency = "USD", interval = "year"),
-        SubscriptionDto(id = "b", plan = "max", amount = 20.0, currency = "USD", interval = "month"),
-        SubscriptionDto(id = "c", plan = "topup", amount = 5.0, currency = "USD", recordType = "topup")
-      )
-    )
-    // 120/12 + 20 + 5.  The top-up is spent this month and is not divided by anything.
-    assertEquals(35.0, monthly["USD"]!!, 0.0001)
-  }
-
-  @Test
-  fun intervalCountStretchesModulelyEquivalence() {
-    val monthly = com.igng.tokenmonitor.android.ui.more.monthlyEquivalent(
-      listOf(
-        SubscriptionDto(id = "q", amount = 30.0, currency = "CNY", interval = "month", intervalCount = 3)
-      )
-    )
-    assertEquals(10.0, monthly["CNY"]!!, 0.0001)
   }
 
   @Test

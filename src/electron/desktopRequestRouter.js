@@ -136,7 +136,6 @@ function createRequestRouter(deps) {
   // view from rendering an empty state that looks like real data.
   function isHubOwned(path) {
     if (path === '/accounts' || path.startsWith('/accounts/')) return true;
-    if (path === '/subscriptions') return true;
     if (path === '/pricing' || path.startsWith('/pricing/')) return true;
     if (/^\/devices\/[^/]+(\/rename)?$/.test(path)) return true;
     return false;

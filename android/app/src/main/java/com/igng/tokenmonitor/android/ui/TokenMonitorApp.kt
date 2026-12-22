@@ -46,7 +46,6 @@ import com.igng.tokenmonitor.android.ui.components.DisplayFx
 import com.igng.tokenmonitor.android.ui.devices.DeviceDetailScreen
 import com.igng.tokenmonitor.android.ui.devices.DevicesScreen
 import com.igng.tokenmonitor.android.ui.more.AccountsScreen
-import com.igng.tokenmonitor.android.ui.more.SubscriptionsScreen
 import com.igng.tokenmonitor.android.ui.more.MoreHubScreen
 import com.igng.tokenmonitor.android.ui.more.PricingScreen
 import com.igng.tokenmonitor.android.ui.more.ProjectsScreen
@@ -322,16 +321,6 @@ private fun AppNavHost(
     composable("accounts") {
       Workspace("accounts", hubState, navController, hubViewModel) {
         AccountsScreen(
-          state = hubState,
-          viewModel = hubViewModel,
-          onBack = { navController.popBackStack() },
-          onHome = navigateHome
-        )
-      }
-    }
-    composable("subscriptions") {
-      Workspace("subscriptions", hubState, navController, hubViewModel) {
-        SubscriptionsScreen(
           state = hubState,
           viewModel = hubViewModel,
           onBack = { navController.popBackStack() },

@@ -8,7 +8,6 @@ function hubCapabilities(runtime, options = {}) {
     stats: true,
     history: true,
     statsStream: true,
-    subscriptions: true,
     usageRange: true,
     pricing: true,
     deviceDelete: true,

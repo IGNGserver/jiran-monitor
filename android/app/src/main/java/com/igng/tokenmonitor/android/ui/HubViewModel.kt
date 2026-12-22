@@ -10,8 +10,6 @@ import com.igng.tokenmonitor.android.data.model.AccountRequestDto
 import com.igng.tokenmonitor.android.data.model.HubAccountDto
 import com.igng.tokenmonitor.android.data.model.OAuthExchangeRequestDto
 import com.igng.tokenmonitor.android.data.model.OAuthStartDto
-import com.igng.tokenmonitor.android.data.model.SubscriptionDto
-import com.igng.tokenmonitor.android.data.model.SubscriptionsRequestDto
 import com.igng.tokenmonitor.android.data.model.HistoryDto
 import com.igng.tokenmonitor.android.data.model.HubAuthorizationDto
 import com.igng.tokenmonitor.android.data.model.PeriodDto
@@ -110,9 +108,6 @@ data class HubUiState(
   val accountsError: String? = null,
   /** Pending OAuth sign-in started on the Hub; the user finishes it in a browser. */
   val oauthSession: OAuthStartDto? = null,
-  val subscriptions: List<SubscriptionDto> = emptyList(),
-  val subscriptionsUpdatedAt: String? = null,
-  val subscriptionsError: String? = null,
   /** Display rates from the Hub, so a non-USD currency is the Hub's number, not ours. */
   val rates: Map<String, Double> = emptyMap(),
   val ratesDate: String? = null,
@@ -1066,41 +1061,6 @@ class HubViewModel @Inject constructor(
       )
       is HubResult.Failure -> if (isCurrent(generation)) _state.value = _state.value.copy(
         accountsError = result.error.message
-      )
-    }
-  }
-
-  // ─── Subscription ledger ────────────────────────────────────────────────────
-
-  fun refreshSubscriptions() = launchRequest { generation ->
-    when (val result = repository.subscriptions()) {
-      is HubResult.Success -> if (isCurrent(generation)) _state.value = _state.value.copy(
-        subscriptions = result.value.subscriptions,
-        subscriptionsUpdatedAt = result.value.updatedAt,
-        subscriptionsError = null
-      )
-      is HubResult.Failure -> if (isCurrent(generation)) _state.value = _state.value.copy(
-        subscriptionsError = result.error.message
-      )
-    }
-  }
-
-  /**
-   * Replace the ledger.  [HubUiState.subscriptionsUpdatedAt] is sent as the
-   * compare-and-swap base: a concurrent edit from another client fails loudly instead
-   * of being overwritten, which is the only reason the token is kept at all.
-   */
-  fun saveSubscriptions(next: List<SubscriptionDto>) = launchRequest { generation ->
-    val base = _state.value.subscriptionsUpdatedAt
-    val result = repository.putSubscriptions(SubscriptionsRequestDto(next, base))
-    when (result) {
-      is HubResult.Success -> if (isCurrent(generation)) _state.value = _state.value.copy(
-        subscriptions = result.value.subscriptions,
-        subscriptionsUpdatedAt = result.value.updatedAt,
-        subscriptionsError = null
-      )
-      is HubResult.Failure -> if (isCurrent(generation)) _state.value = _state.value.copy(
-        subscriptionsError = result.error.message
       )
     }
   }

@@ -10,7 +10,7 @@
    one grouped range scan, shared snapshot serialization, unchanged-history skips
    and timestamp-only JSON patches against the actual persisted display/raw data.
 3. **Read model/publication:** retain normalized device contributions, update only
-   the committed device, separate usage/history/limits/subscription invalidation,
+   the committed device, separate usage/history/limits invalidation,
    lazy full sessions, summary without session folding, scoped revisions and
    calendar/presence deadlines. A snapshot uses one source set and clock instant.
    Publication has one builder and one dirty marker; a completed version is
