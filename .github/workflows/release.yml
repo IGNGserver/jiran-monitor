@@ -77,8 +77,10 @@ jobs:
           ./android/gradlew --no-daemon -p android runUnitTests
 
   # Request the iOS runner while verification runs, before either desktop Mac.
-  ios:
+  ios_official:
+    name: iOS unsigned archive (official)
     needs: version
+    if: ${{ vars.FORCE_SELF_HOSTED_IOS != 'true' }}
     runs-on: macos-26
     timeout-minutes: 25
     steps:
@@ -93,6 +95,45 @@ jobs:
           name: jiran-ios
           if-no-files-found: error
           path: dist-ios/*.ipa
+
+  ios_self_hosted:
+    name: iOS unsigned archive (self-hosted macos26-dev fallback)
+    needs: [version, ios_official]
+    if: ${{ always() && !cancelled() && needs.version.result == 'success' && (vars.FORCE_SELF_HOSTED_IOS == 'true' || (needs.ios_official.result != 'success' && needs.ios_official.result != 'skipped')) }}
+    runs-on: [self-hosted, macOS, X64, ios27-sdk]
+    timeout-minutes: 25
+    steps:
+      - *tag_checkout
+      - *check_revision
+      - name: Generate iOS resources
+        run: node scripts/prepare-ios.mjs
+      - name: Build unsigned iOS archive
+        run: bash scripts/build-ios.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: jiran-ios
+          overwrite: true
+          if-no-files-found: error
+          path: dist-ios/*.ipa
+
+  ios:
+    name: iOS unsigned archive gate
+    needs: [version, ios_official, ios_self_hosted]
+    if: always() && needs.version.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require official or self-hosted iOS job to succeed
+        env:
+          OFFICIAL: ${{ needs.ios_official.result }}
+          SELF_HOSTED: ${{ needs.ios_self_hosted.result }}
+        run: |
+          if [[ "$OFFICIAL" == "success" || "$SELF_HOSTED" == "success" ]]; then
+            echo "iOS release build passed (official=$OFFICIAL, self_hosted=$SELF_HOSTED)"
+            exit 0
+          fi
+          echo "iOS release build failed (official=$OFFICIAL, self_hosted=$SELF_HOSTED)" >&2
+          exit 1
 
   headless:
     needs: [version]
