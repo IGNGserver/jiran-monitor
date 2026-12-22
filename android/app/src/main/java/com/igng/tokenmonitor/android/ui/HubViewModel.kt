@@ -3,7 +3,6 @@ package com.igng.tokenmonitor.android.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.igng.tokenmonitor.android.data.local.UserPreferencesStore
-import com.igng.tokenmonitor.android.data.model.BatchPricingResponseDto
 import com.igng.tokenmonitor.android.data.model.DeviceDto
 import com.igng.tokenmonitor.android.data.model.FleetCalendar
 import com.igng.tokenmonitor.android.data.model.AccountRequestDto
@@ -15,6 +14,7 @@ import com.igng.tokenmonitor.android.data.model.HubAuthorizationDto
 import com.igng.tokenmonitor.android.data.model.PeriodDto
 import com.igng.tokenmonitor.android.data.model.PricingDto
 import com.igng.tokenmonitor.android.data.model.PricingRequestDto
+import com.igng.tokenmonitor.android.data.model.PricingSuggestionDto
 import com.igng.tokenmonitor.android.data.model.StatsDto
 import com.igng.tokenmonitor.android.data.model.UsageRangeDto
 import com.igng.tokenmonitor.android.data.repository.HubRepository
@@ -83,11 +83,11 @@ data class HubUiState(
   val devices: List<DeviceDto> = emptyList(),
   val authorization: HubAuthorizationDto? = null,
   val pricing: List<PricingDto> = emptyList(),
+  val pricingSuggestions: List<PricingSuggestionDto> = emptyList(),
   val isLoading: Boolean = false,
   val isRefreshing: Boolean = false,
   val error: String? = null,
   val realtime: RealtimeStatus = RealtimeStatus.Disconnected,
-  val batchResult: BatchPricingResponseDto? = null,
   val analyticsPeriod: AnalyticsPeriodKind = AnalyticsPeriodKind.Today,
   val customRange: CustomRangeSelection? = null,
   val customRangeResult: UsageRangeDto? = null,
@@ -517,29 +517,63 @@ class HubViewModel @Inject constructor(
         _state.value = _state.value.copy(error = result.error.message)
       }
     }
-  }
-
-  fun savePricing(model: String, request: PricingRequestDto) = launchRequest { generation ->
-    if (_state.value.authorization?.authenticated != true) return@launchRequest
-    when (val result = repository.putPricing(model, request)) {
-      is HubResult.Success -> if (isCurrent(generation)) refreshPricing()
-      is HubResult.Failure -> if (isCurrent(generation)) _state.value = _state.value.copy(error = result.error.message)
-    }
-  }
-
-  fun fetchUpstream(model: String) = launchRequest { generation ->
-    if (_state.value.authorization?.authenticated != true) return@launchRequest
-    when (val result = repository.fetchUpstream(model)) {
-      is HubResult.Success -> if (isCurrent(generation)) refreshPricing()
-      is HubResult.Failure -> if (isCurrent(generation)) _state.value = _state.value.copy(error = result.error.message)
-    }
-  }
-
-  fun fetchAllUpstream() = launchRequest { generation ->
-    if (_state.value.authorization?.authenticated != true) return@launchRequest
-    when (val result = repository.fetchAllUpstream()) {
+    // Suggestions only assist the editor. A failure keeps the previous chips and
+    // must not erase the list or surface a pricing error on its own.
+    when (val suggestions = repository.pricingSuggestions()) {
       is HubResult.Success -> if (isCurrent(generation)) {
-        _state.value = _state.value.copy(batchResult = result.value)
+        _state.value = _state.value.copy(pricingSuggestions = suggestions.value.suggestions)
+      }
+      is HubResult.Failure -> Unit
+    }
+  }
+
+  fun savePricing(request: PricingRequestDto, previous: PricingDto? = null) = launchRequest { generation ->
+    if (_state.value.authorization?.authenticated != true) return@launchRequest
+    val prior = previous
+    val scopeChanged = prior != null && (
+      prior.model != request.model ||
+        prior.deviceId != request.deviceId ||
+        prior.client != request.client ||
+        prior.provider != request.provider
+      )
+    if (scopeChanged && prior != null) {
+      val deleted = repository.deletePricing(
+        prior.model,
+        prior.deviceId,
+        prior.client,
+        prior.provider
+      )
+      if (deleted is HubResult.Failure) {
+        if (isCurrent(generation)) _state.value = _state.value.copy(error = deleted.error.message)
+        return@launchRequest
+      }
+      if (deleted is HubResult.Success && !deleted.value.ok) {
+        if (isCurrent(generation)) _state.value = _state.value.copy(error = "删除原定价范围失败。")
+        return@launchRequest
+      }
+    }
+    if (!isCurrent(generation)) return@launchRequest
+    when (val result = repository.putPricing(request)) {
+      is HubResult.Success -> if (isCurrent(generation)) {
+        _state.value = _state.value.copy(error = null)
+        refreshPricing()
+      }
+      is HubResult.Failure -> if (isCurrent(generation)) _state.value = _state.value.copy(error = result.error.message)
+    }
+  }
+
+  fun deletePricing(pricing: PricingDto) = launchRequest { generation ->
+    if (_state.value.authorization?.authenticated != true) return@launchRequest
+    when (
+      val result = repository.deletePricing(
+        pricing.model,
+        pricing.deviceId,
+        pricing.client,
+        pricing.provider
+      )
+    ) {
+      is HubResult.Success -> if (isCurrent(generation)) {
+        _state.value = _state.value.copy(error = null)
         refreshPricing()
       }
       is HubResult.Failure -> if (isCurrent(generation)) _state.value = _state.value.copy(error = result.error.message)
@@ -595,7 +629,6 @@ class HubViewModel @Inject constructor(
     }
   }
 
-  fun clearBatchResult() { _state.value = _state.value.copy(batchResult = null) }
   fun dismissError() { _state.value = _state.value.copy(error = null) }
 
   fun setDeviceFilter(deviceId: String?) {

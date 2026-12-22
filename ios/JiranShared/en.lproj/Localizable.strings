@@ -88,7 +88,6 @@
 "Callback URL" = "Callback URL";
 "Monthly" = "Monthly";
 "Add" = "Add";
-"Refresh all" = "Refresh all";
 "Sign in again" = "Sign in again";
 "Changed on Hub. Reload before saving." = "Changed on Hub. Reload before saving.";
 "Use HTTPS or allow local HTTP" = "Use HTTPS or allow local HTTP";
@@ -163,3 +162,10 @@
 "No usage" = "No usage in this period";
 "Selected" = "Selected";
 "Not selected" = "Not selected";
+"Device" = "Device";
+"Client" = "Client";
+"Any" = "Any";
+"Scope" = "Scope";
+"Suggested values" = "Suggested values";
+"Delete pricing rule?" = "Delete pricing rule?";
+"Leave device, client or provider blank to match any." = "Leave device, client or provider blank to match any.";

@@ -9,16 +9,17 @@ import com.igng.tokenmonitor.android.data.model.LoginRequestDto
 import com.igng.tokenmonitor.android.data.model.OAuthExchangeRequestDto
 import com.igng.tokenmonitor.android.data.model.OAuthStartDto
 import com.igng.tokenmonitor.android.data.model.RatesResponseDto
-import com.igng.tokenmonitor.android.data.model.BatchPricingResponseDto
 import com.igng.tokenmonitor.android.data.model.DeviceResponseDto
 import com.igng.tokenmonitor.android.data.model.DevicesResponseDto
 import com.igng.tokenmonitor.android.data.model.HealthDto
 import com.igng.tokenmonitor.android.data.model.HubAuthorizationDto
 import com.igng.tokenmonitor.android.data.model.HistoryDto
 import com.igng.tokenmonitor.android.data.model.sanitizeForDisplay
+import com.igng.tokenmonitor.android.data.model.PricingDeleteResponseDto
 import com.igng.tokenmonitor.android.data.model.PricingListDto
 import com.igng.tokenmonitor.android.data.model.PricingRequestDto
 import com.igng.tokenmonitor.android.data.model.PricingResponseDto
+import com.igng.tokenmonitor.android.data.model.PricingSuggestionsDto
 import com.igng.tokenmonitor.android.data.model.SessionsResponseDto
 import com.igng.tokenmonitor.android.data.model.SseStatsDto
 import com.igng.tokenmonitor.android.data.model.StatsDto
@@ -254,9 +255,17 @@ class HubRepository @Inject constructor(
   ): HubResult<UsageRangeDto> =
     withConnection { apiFactory.create(it).usageRange(startDate, endDate, startHour, endHour, from, to) }
   suspend fun pricing(): HubResult<PricingListDto> = withConnection { apiFactory.create(it).pricing() }
-  suspend fun putPricing(model: String, request: PricingRequestDto): HubResult<PricingResponseDto> = withConnection { apiFactory.create(it).putPricing(model, request) }
-  suspend fun fetchUpstream(model: String): HubResult<PricingResponseDto> = withConnection { apiFactory.create(it).fetchUpstream(model) }
-  suspend fun fetchAllUpstream(): HubResult<BatchPricingResponseDto> = withConnection { apiFactory.create(it).fetchAllUpstream() }
+  suspend fun pricingSuggestions(): HubResult<PricingSuggestionsDto> =
+    withConnection { apiFactory.create(it).pricingSuggestions() }
+  suspend fun putPricing(request: PricingRequestDto): HubResult<PricingResponseDto> =
+    withConnection { apiFactory.create(it).putPricing(request) }
+  suspend fun deletePricing(
+    model: String,
+    deviceId: String = "",
+    client: String = "",
+    provider: String = ""
+  ): HubResult<PricingDeleteResponseDto> =
+    withConnection { apiFactory.create(it).deletePricing(model, deviceId, client, provider) }
 
   suspend fun rates(): HubResult<RatesResponseDto> = withConnection { apiFactory.create(it).rates() }
 
@@ -334,8 +343,8 @@ class HubRepository @Inject constructor(
     val message = when (error.code()) {
       401 -> "未授权：请重新登录或检查 Hub 密钥。"
       404 -> notFoundMessage
-        ?: "请求未完成：${error.response()?.errorBody()?.string().orEmpty().ifBlank { "模型没有可用的上游定价。" }}"
-      422 -> "请求未完成：${error.response()?.errorBody()?.string().orEmpty().ifBlank { "模型没有可用的上游定价。" }}"
+        ?: "请求未完成：${error.response()?.errorBody()?.string().orEmpty().ifBlank { "Hub 未找到请求的资源。" }}"
+      422 -> "请求未完成：${error.response()?.errorBody()?.string().orEmpty().ifBlank { "请求内容无效。" }}"
       else -> "Hub 返回 HTTP ${error.code()}。"
     }
     HubResult.Failure(HubError(message, if (error.code() == 401) HubError.Kind.Unauthorized else HubError.Kind.Api))

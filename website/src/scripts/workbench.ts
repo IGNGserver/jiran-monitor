@@ -316,7 +316,7 @@ export function initWorkbench(root: HTMLElement) {
         <div class="wb-hero-cell">
           <span class="wb-cell-k">${esc(pName)} · ${tr('等效费用', 'Cost')}</span>
           <strong class="wb-hero-mid mono">${fmtMoney(scope.totalCostUsd, state.currency)}</strong>
-          <span class="wb-cell-sub">${tr('models.dev 单价账本', 'models.dev rate ledger')}</span>
+          <span class="wb-cell-sub">${tr('手动范围单价账本', 'Scoped manual rate ledger')}</span>
         </div>
         <div class="wb-hero-cell">
           <span class="wb-cell-k">${tr('设备车队', 'Devices')}</span>
@@ -867,9 +867,17 @@ export function initWorkbench(root: HTMLElement) {
     </div>`;
 
     if (state.settingsTab === 'pricing') {
+      const wildcardTitle = tr('任意（通配）', 'Any (wildcard)');
+      const scopeChip = (value: string) =>
+        value
+          ? `<span class="wb-chip mono">${esc(value)}</span>`
+          : `<span class="wb-chip wb-chip--wildcard mono" title="${esc(wildcardTitle)}">*</span>`;
       const rows = DEMO_PRICING.map(
         (p) => `<tr>
           <td class="mono"><strong>${esc(p.model)}</strong></td>
+          <td>${scopeChip(p.deviceId)}</td>
+          <td>${scopeChip(p.client)}</td>
+          <td>${scopeChip(p.provider)}</td>
           <td class="mono">${fmtMoney(p.inputPricePerMillion, state.currency)}</td>
           <td class="mono">${fmtMoney(p.outputPricePerMillion, state.currency)}</td>
           <td class="mono">${fmtMoney(p.cacheReadPricePerMillion, state.currency)}</td>
@@ -881,14 +889,20 @@ export function initWorkbench(root: HTMLElement) {
         <div class="wb-panel">
           <div class="wb-panel-head">
             <h4>${tr('模型价格（每百万 Token）', 'Model pricing (per million tokens)')}</h4>
-            <span class="wb-privacy-tag mono">${tr('手动单价覆盖', 'Manual overrides')}</span>
+            <span class="wb-privacy-tag mono">${tr('手动范围单价', 'Scoped manual pricing')}</span>
           </div>
-          <p class="wb-panel-hint">${tr('价格单位为每百万 Token。手动价格影响新写入事件；已有快照保留当时的计费结果。', 'Prices are per million tokens. Manual values affect new ingested events; existing snapshots keep their recorded cost.')}</p>
+          <p class="wb-panel-hint">${tr(
+            '价格单位为每百万 Token。规则按「模型 + 设备 / 客户端 / 供应商」匹配，* 表示任意（通配），按从最具体到通用逐级生效；未命中时保留采集端 tokscale 成本，历史快照不会改变。',
+            'Prices are per million tokens. Rules match model plus device / client / provider, * means any (wildcard), resolved most-specific first. Unmatched events keep the collector/tokscale cost; existing snapshots stay unchanged.',
+          )}</p>
           <div class="wb-table-wrap">
             <table class="wb-table">
               <thead>
                 <tr>
                   <th>${tr('模型', 'Model')}</th>
+                  <th>${tr('设备', 'Device')}</th>
+                  <th>${tr('客户端', 'Client')}</th>
+                  <th>${tr('供应商', 'Provider')}</th>
                   <th>${tr('输入 / M', 'Input / M')}</th>
                   <th>${tr('输出 / M', 'Output / M')}</th>
                   <th>${tr('缓存读取 / M', 'Cache read / M')}</th>

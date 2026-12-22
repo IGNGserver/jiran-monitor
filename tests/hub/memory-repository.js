@@ -1,5 +1,11 @@
 'use strict';
 
+const {
+  normalizePricingScope,
+  pricingScopeKey,
+  pricingScopesFromDeviceSnapshot
+} = require('../../src/shared/pricingScope');
+
 function clone(value) {
   return value === undefined ? value : structuredClone(value);
 }
@@ -391,22 +397,81 @@ class MemoryRepository {
     return count;
   }
 
-  async getPricing(models) {
-    return new Map(models.filter(Boolean).map((model) => [model, clone(this.pricing.get(model))]).filter(([, item]) => item));
+  async getPricing(scopes) {
+    const result = new Map();
+    for (const candidate of Array.isArray(scopes) ? scopes : [scopes]) {
+      const scope = normalizePricingScope(candidate);
+      if (!scope.model) continue;
+      const key = pricingScopeKey(scope);
+      const item = this.pricing.get(key);
+      if (item && item.source === 'manual') result.set(key, clone(item));
+    }
+    return result;
   }
 
-  async listPricing() { return [...this.pricing.values()].map(clone).sort((a, b) => a.model.localeCompare(b.model)); }
+  async listPricing() {
+    return [...this.pricing.values()]
+      .filter((item) => item.source === 'manual')
+      .map(clone)
+      .sort((a, b) => (
+        a.model.localeCompare(b.model)
+        || a.deviceId.localeCompare(b.deviceId)
+        || a.client.localeCompare(b.client)
+        || a.provider.localeCompare(b.provider)
+      ));
+  }
 
-  async upsertPricing(model, prices, source) {
+  async listPricingSuggestions() {
+    const observed = new Map();
+    const add = (input) => {
+      const scope = normalizePricingScope(input);
+      if (!scope.deviceId || !scope.model) return;
+      const key = pricingScopeKey(scope);
+      if (!observed.has(key)) observed.set(key, scope);
+    };
+    for (const event of this.events) {
+      add({ deviceId: event.deviceId, client: event.client, provider: event.provider, model: event.model });
+    }
+    for (const fact of this.dailyFacts) {
+      add({ deviceId: fact.deviceId, client: fact.client, provider: fact.provider, model: fact.model });
+    }
+    for (const record of await this.listDeviceRecords()) {
+      for (const scope of pricingScopesFromDeviceSnapshot(record)) add(scope);
+    }
+    return [...observed.values()].sort((left, right) => (
+      left.deviceId.localeCompare(right.deviceId)
+      || left.client.localeCompare(right.client)
+      || left.provider.localeCompare(right.provider)
+      || left.model.localeCompare(right.model)
+    ));
+  }
+
+  async upsertPricing(scopeInput, prices, source = 'manual') {
+    const scope = normalizePricingScope(scopeInput);
+    if (!scope.model) {
+      const error = new Error('model is required');
+      error.code = 'model_required';
+      throw error;
+    }
+    const key = pricingScopeKey(scope);
     const item = {
-      id: this.pricing.get(model)?.id || this.pricing.size + 1,
-      model,
+      id: this.pricing.get(key)?.id || this.pricing.size + 1,
+      ...scope,
       ...prices,
       source,
       updatedAt: new Date().toISOString()
     };
-    this.pricing.set(model, item);
+    this.pricing.set(key, item);
     return clone(item);
+  }
+
+  async deletePricing(scopeInput) {
+    const scope = normalizePricingScope(scopeInput);
+    if (!scope.model) return false;
+    const key = pricingScopeKey(scope);
+    const existing = this.pricing.get(key);
+    if (!existing || existing.source !== 'manual') return false;
+    return this.pricing.delete(key);
   }
 
   async insertUsageEvents(deviceId, events) {

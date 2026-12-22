@@ -58,7 +58,7 @@ const zh = {
     mixBlock: {
       tag: 'Token 构成与模型对比',
       title: '拆开五维词元构成，横向对比不同模型的真实单价与缓存复用率。',
-      body: '同样消耗一千万 Token，高缓存命中的日常编码与全量重发的长上下文，实际成本可能相差数倍。计然将每次调用拆分为输入、输出、缓存读取、缓存写入与未缓存输入五项，结合 models.dev 定价（支持本地自定义覆盖）与多币种汇率，让你并排比较 2–4 款主力模型并导出 CSV 明细。',
+      body: '同样消耗一千万 Token，高缓存命中的日常编码与全量重发的长上下文，实际成本可能相差数倍。计然将每次调用拆分为输入、输出、缓存读取、缓存写入与未缓存输入五项，结合 models.dev 基准定价、Hub 手动范围单价（可按设备 / 客户端 / 供应商 / 模型覆盖新写入事件）与多币种汇率，让你并排比较 2–4 款主力模型并导出 CSV 明细。',
       alt: '五维词元拆分与三模型成本对比三维示意图',
       caption: '五维词元构成（含多层缓存读取晶片）与主力模型词元量 / 单价并排对照',
       points: [
@@ -353,7 +353,7 @@ const en: typeof zh = {
     mixBlock: {
       tag: 'Token Mix & Model Comparison',
       title: 'Break every call into five token buckets and compare real model unit costs side by side.',
-      body: 'Ten million tokens with high prompt-cache reuse cost a fraction of uncached long-context runs. Jiran splits usage into Input, Output, Cache Read, Cache Write, and Uncached Input, pairs them with models.dev pricing (plus local per-model overrides) and multi-currency rates, and lets you compare 2–4 models side by side or export CSV tables.',
+      body: 'Ten million tokens with high prompt-cache reuse cost a fraction of uncached long-context runs. Jiran splits usage into Input, Output, Cache Read, Cache Write, and Uncached Input, pairs them with models.dev baseline pricing, Hub scoped manual rates (per device / client / provider / model for new events) and multi-currency rates, and lets you compare 2–4 models side by side or export CSV tables.',
       alt: '3D model showing five-way token breakdown blocks and three side-by-side model cost columns',
       caption: 'Five-way token breakdown (with layered Cache Read wafers) beside three model volume vs. unit-cost columns',
       points: [

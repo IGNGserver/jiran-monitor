@@ -450,7 +450,9 @@ const state = {
   pricingLoading: false,
   pricingError: null,
   pricingSaving: false,
-  pricingEditModel: '',
+  pricingSuggestions: [],
+  pricingEditKey: '',
+  pricingPrefillModel: '',
   pricingDrawerOpen: false,
   accounts: null,
   accountsLoading: false,
@@ -1341,9 +1343,10 @@ function draftScopeFor(target) {
 
 function formFieldSnapshot(form) {
   const fields = {};
+  const pricingScopeForm = Boolean(form?.matches?.('[data-pricing-form]'));
   form?.querySelectorAll?.('[name]').forEach((control) => {
     const name = String(control.name || '').trim();
-    if (!name || name === 'provider' || name === 'oauthSessionId') return;
+    if (!name || name === 'oauthSessionId' || (name === 'provider' && !pricingScopeForm)) return;
     // Fluent's web components do not surface `.type`/`.value`/`.checked` the way
     // a native control does, so a switch or radio group is snapshotted by its
     // own property. Without this branch, a desktop settings draft could not
@@ -1383,10 +1386,11 @@ function restoreFormDrafts() {
   draftScopes().forEach((scope) => {
     const draft = state.formDrafts.get(draftKeyForForm(scope));
     if (!draft?.dirty || !draft.fields) return;
+    const pricingScopeForm = Boolean(scope.matches?.('[data-pricing-form]'));
     for (const control of scope.querySelectorAll('[name]')) {
       const name = String(control.name || '').trim();
       const value = draft.fields[name];
-      if (!name || !value || name === 'provider' || name === 'oauthSessionId') continue;
+      if (!name || !value || name === 'oauthSessionId' || (name === 'provider' && !pricingScopeForm)) continue;
       if (control.matches('fluent-switch, fluent-checkbox')) {
         control.checked = Boolean(value.checked);
       } else if (control.matches('fluent-radio-group')) {
@@ -1889,52 +1893,113 @@ function renderHero() {
 
 
 
+function pricingScopeKey(entry) {
+  return JSON.stringify(['model', 'deviceId', 'client', 'provider'].map((field) => String(entry?.[field] ?? '').trim()));
+}
+
+function pricingScopeFromKey(key) {
+  try {
+    const values = JSON.parse(String(key || ''));
+    if (!Array.isArray(values) || values.length !== 4) return null;
+    return {
+      model: String(values[0] ?? '').trim(),
+      deviceId: String(values[1] ?? '').trim(),
+      client: String(values[2] ?? '').trim(),
+      provider: String(values[3] ?? '').trim()
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+function pricingScopeQuery(scope) {
+  const params = new URLSearchParams();
+  for (const field of ['model', 'deviceId', 'client', 'provider']) {
+    params.set(field, String(scope?.[field] ?? '').trim());
+  }
+  return params.toString();
+}
+
 function renderPricing() {
   if (state.pricingLoading && !state.pricing) return loadingHtml();
   if (state.pricingError && !state.pricing) return managementError(tr('pricing.title'), state.pricingError, 'pricing-retry');
   const entries = Array.isArray(state.pricing) ? state.pricing : [];
   const formatPrice = (value) => new Intl.NumberFormat(state.locale, { maximumFractionDigits: 6 }).format(Number(value || 0));
+  const scopeChip = (label, value) => {
+    const text = String(value || '').trim();
+    return `<span class="pricing-scope-chip${text ? '' : ' is-any'}" data-pricing-scope="${escapeHtml(label)}"><span class="pricing-scope-label">${escapeHtml(tr(`pricing.scope.${label}`))}</span>${escapeHtml(text || tr('pricing.scope.any'))}</span>`;
+  };
   const rows = entries.length
     ? `<div class="pricing-table" role="table" aria-label="${escapeHtml(tr('pricing.title'))}">
         <div class="pricing-table-head" role="row"><span role="columnheader">${tr('pricing.model')}</span><span role="columnheader">${tr('pricing.input')}</span><span role="columnheader">${tr('pricing.output')}</span><span role="columnheader">${tr('pricing.cacheRead')}</span><span role="columnheader">${tr('pricing.cacheWrite')}</span><span role="columnheader"></span></div>
-        ${entries.map((entry) => `<div class="pricing-row" role="row">
-          <div class="pricing-model" role="cell"><strong>${escapeHtml(entry.model)}</strong><span class="row-sub">${escapeHtml(entry.source || '')}${entry.updatedAt ? ` · ${escapeHtml(entry.updatedAt)}` : ''}</span></div>
+        ${entries.map((entry) => {
+          const key = pricingScopeKey(entry);
+          const encodedKey = escapeHtml(key);
+          return `<div class="pricing-row" role="row" data-pricing-key="${encodedKey}">
+          <div class="pricing-model" role="cell">
+            <strong>${escapeHtml(entry.model)}</strong>
+            <span class="pricing-scope">${scopeChip('device', entry.deviceId)}${scopeChip('client', entry.client)}${scopeChip('provider', entry.provider)}</span>
+            <span class="row-sub">${escapeHtml(entry.source || '')}${entry.updatedAt ? ` · ${escapeHtml(entry.updatedAt)}` : ''}</span>
+          </div>
           <span class="pricing-value" role="cell" data-label="${escapeHtml(tr('pricing.input'))}">${formatPrice(entry.inputPricePerMillion)}</span>
           <span class="pricing-value" role="cell" data-label="${escapeHtml(tr('pricing.output'))}">${formatPrice(entry.outputPricePerMillion)}</span>
           <span class="pricing-value" role="cell" data-label="${escapeHtml(tr('pricing.cacheRead'))}">${formatPrice(entry.cacheReadPricePerMillion)}</span>
           <span class="pricing-value" role="cell" data-label="${escapeHtml(tr('pricing.cacheWrite'))}">${formatPrice(entry.cacheWritePricePerMillion)}</span>
-          <details class="row-action-menu" role="cell"><summary aria-haspopup="menu" aria-label="${escapeHtml(tr('actions.more'))}" data-management-focus="pricing-${escapeHtml(entry.model)}">${uiIcon('moreHorizontal')}</summary><div class="row-action-popover"><fluent-button appearance="transparent" type="button" data-pricing-edit="${escapeHtml(entry.model)}">${tr('actions.edit')}</fluent-button><fluent-button appearance="transparent" type="button" data-pricing-upstream="${escapeHtml(entry.model)}">${tr('pricing.fetch')}</fluent-button></div></details>
-        </div>`).join('')}
+          <details class="row-action-menu" role="cell"><summary aria-haspopup="menu" aria-label="${escapeHtml(tr('actions.more'))}" data-management-focus="pricing-${encodedKey}">${uiIcon('moreHorizontal')}</summary><div class="row-action-popover"><fluent-button appearance="transparent" type="button" data-pricing-edit="${encodedKey}">${tr('actions.edit')}</fluent-button><fluent-button appearance="transparent" type="button" class="danger-btn" data-pricing-delete="${encodedKey}">${tr('actions.delete')}</fluent-button></div></details>
+        </div>`;
+        }).join('')}
       </div>`
     : emptyHtml('pricing.empty');
-  const editing = entries.find((entry) => entry.model === state.pricingEditModel) || null;
+  const editing = state.pricingEditKey
+    ? entries.find((entry) => pricingScopeKey(entry) === state.pricingEditKey) || null
+    : null;
   const addAction = `<fluent-button appearance="primary" type="button" class="primary-btn" data-pricing-add>${tr('pricing.add')}</fluent-button>`;
-  const actions = `<div class="pricing-toolbar"><span class="muted tiny">${tr('pricing.hint')}</span><div class="pricing-toolbar-actions"><fluent-button appearance="transparent" type="button" class="ghost-btn" data-pricing-refresh-all>${tr('pricing.refreshAll')}</fluent-button>${addAction}</div></div>`;
+  const actions = `<div class="pricing-toolbar"><span class="muted tiny">${tr('pricing.hint')}</span><div class="pricing-toolbar-actions">${addAction}</div></div>`;
   const drawer = state.pricingDrawerOpen
     ? `<div class="drawer management-drawer" data-management-drawer="pricing" aria-hidden="false">
         <div class="drawer-backdrop" data-close-management-drawer></div>
         <aside class="drawer-panel management-drawer-panel" role="dialog" aria-modal="true" aria-labelledby="pricing-form-title" tabindex="-1">
           <header class="drawer-head"><div><h2 id="pricing-form-title">${editing ? tr('actions.edit') : tr('pricing.add')}</h2><p class="muted tiny">${tr('pricing.hint')}</p></div><fluent-button appearance="transparent" icon-only type="button" class="icon-btn" data-close-management-drawer aria-label="${tr('actions.close')}"><span class="ui-icon-slot" data-ui-icon="close"></span></fluent-button></header>
-          <div class="drawer-body">${pricingForm(editing)}</div>
+          <div class="drawer-body">${pricingForm(editing, editing ? '' : state.pricingPrefillModel)}</div>
         </aside>
       </div>`
     : '';
   return `${actions}${rows}${drawer}`;
 }
 
-function pricingForm(entry) {
-  const model = entry?.model || '';
+function pricingForm(entry, prefillModel = '') {
+  const model = entry?.model || prefillModel || '';
   const value = (field) => escapeHtml(entry?.[field] ?? '');
-  const draftKey = `pricing:${model || 'new'}`;
+  const draftKey = `pricing:${state.pricingEditKey || 'new'}`;
+  const suggestions = Array.isArray(state.pricingSuggestions) ? state.pricingSuggestions : [];
+  const suggestionsFor = (field) => {
+    const currentModel = String(model || '').trim().toLowerCase();
+    const matching = currentModel
+      ? suggestions.filter((item) => String(item?.model || '').trim().toLowerCase() === currentModel)
+      : [];
+    const source = matching.length ? matching : suggestions;
+    return [...new Set(source.map((item) => String(item?.[field] || '').trim()).filter(Boolean))].sort();
+  };
+  const datalist = (id, field) => `<datalist id="${id}">${suggestionsFor(field).map((item) => `<option value="${escapeHtml(item)}"></option>`).join('')}</datalist>`;
   return `<form class="pricing-form" data-pricing-form data-pricing-model="${escapeHtml(model)}" data-draft-key="${escapeHtml(draftKey)}">
-    <div class="pricing-form-head"><div><h3>${escapeHtml(model || tr('pricing.newModel'))}</h3><p class="muted tiny">${entry?.source ? `${escapeHtml(entry.source)} · ${escapeHtml(entry.updatedAt || '')}` : tr('pricing.formHint')}</p></div>${entry ? `<fluent-button appearance="transparent" type="button" class="ghost-btn" data-pricing-upstream="${escapeHtml(model)}">${tr('pricing.fetch')}</fluent-button>` : ''}</div>
+    <div class="pricing-form-head"><div><h3>${escapeHtml(model || tr('pricing.newModel'))}</h3><p class="muted tiny">${entry?.source ? `${escapeHtml(entry.source)} · ${escapeHtml(entry.updatedAt || '')}` : tr('pricing.hint')}</p></div></div>
     <div class="form-grid pricing-grid">
-      <label class="field${entry ? '' : ' field-wide'}"><span>${tr('pricing.model')}</span><input name="model" required value="${escapeHtml(model)}" placeholder="gpt-5"${entry ? ' readonly' : ''} /></label>
+      <label class="field${entry ? '' : ' field-wide'}"><span>${tr('pricing.model')}</span><input name="model" required list="pricing-model-suggestions" value="${escapeHtml(model)}" placeholder="gpt-5" autocomplete="off"${entry ? ' readonly' : ''} /></label>
       <label class="field"><span>${tr('pricing.input')}</span><input name="inputPricePerMillion" type="number" min="0" step="any" required value="${value('inputPricePerMillion')}" /></label>
       <label class="field"><span>${tr('pricing.output')}</span><input name="outputPricePerMillion" type="number" min="0" step="any" required value="${value('outputPricePerMillion')}" /></label>
       <label class="field"><span>${tr('pricing.cacheRead')}</span><input name="cacheReadPricePerMillion" type="number" min="0" step="any" required value="${value('cacheReadPricePerMillion')}" /></label>
       <label class="field"><span>${tr('pricing.cacheWrite')}</span><input name="cacheWritePricePerMillion" type="number" min="0" step="any" required value="${value('cacheWritePricePerMillion')}" /></label>
     </div>
+    <div class="form-grid pricing-scope-grid">
+      <label class="field"><span>${tr('pricing.scope.device')}</span><input name="deviceId" list="pricing-device-suggestions" value="${value('deviceId')}" placeholder="${escapeHtml(tr('pricing.scope.any'))}" autocomplete="off" /></label>
+      <label class="field"><span>${tr('pricing.scope.client')}</span><input name="client" list="pricing-client-suggestions" value="${value('client')}" placeholder="${escapeHtml(tr('pricing.scope.any'))}" autocomplete="off" /></label>
+      <label class="field"><span>${tr('pricing.scope.provider')}</span><input name="provider" list="pricing-provider-suggestions" value="${value('provider')}" placeholder="${escapeHtml(tr('pricing.scope.any'))}" autocomplete="off" /></label>
+    </div>
+    ${datalist('pricing-model-suggestions', 'model')}
+    ${datalist('pricing-device-suggestions', 'deviceId')}
+    ${datalist('pricing-client-suggestions', 'client')}
+    ${datalist('pricing-provider-suggestions', 'provider')}
+    <p class="muted tiny pricing-scope-hint">${escapeHtml(tr('pricing.scopeHint'))}</p>
     <div class="drawer-actions management-form-actions"><fluent-button appearance="transparent" type="button" class="ghost-btn" data-close-management-drawer>${tr('actions.cancel')}</fluent-button><fluent-button appearance="primary" type="submit" class="primary-btn"${state.pricingSaving ? ' disabled' : ''}>${state.pricingSaving ? tr('actions.saving') : tr('actions.save')}</fluent-button></div>
   </form>`;
 }
@@ -2505,9 +2570,15 @@ async function loadPricing({ force = false } = {}) {
   state.pricingError = null;
   const request = (async () => {
     try {
-      const payload = await fetchJson('/api/pricing', { secret: state.secret, signal: controller.signal });
+      const [payload, suggestionsPayload] = await Promise.all([
+        fetchJson('/api/pricing', { secret: state.secret, signal: controller.signal }),
+        fetchJson('/api/pricing/suggestions', { secret: state.secret, signal: controller.signal }).catch(() => null)
+      ]);
       if (!isCurrentManagementRequest('pricing', seq)) return state.pricing;
       state.pricing = Array.isArray(payload?.pricing) ? payload.pricing : [];
+      if (Array.isArray(suggestionsPayload?.suggestions)) {
+        state.pricingSuggestions = suggestionsPayload.suggestions;
+      }
       return state.pricing;
     } catch (error) {
       if (!isCurrentManagementRequest('pricing', seq) || isAbortError(error)) return state.pricing;
@@ -3265,7 +3336,16 @@ async function savePricingForm(form) {
   const values = new FormData(form);
   const draftKey = draftKeyForForm(form);
   const model = String(values.get('model') || '').trim();
-  if (!model) return;
+  if (!model) {
+    showToast(tr('pricing.modelRequired'));
+    return;
+  }
+  const scope = {
+    model,
+    deviceId: String(values.get('deviceId') || '').trim(),
+    client: String(values.get('client') || '').trim(),
+    provider: String(values.get('provider') || '').trim()
+  };
   const fields = ['inputPricePerMillion', 'outputPricePerMillion', 'cacheReadPricePerMillion', 'cacheWritePricePerMillion'];
   const prices = {};
   for (const field of fields) {
@@ -3279,15 +3359,27 @@ async function savePricingForm(form) {
   state.pricingSaving = true;
   render();
   try {
-    await fetchJson(`/api/pricing/${encodeURIComponent(model)}`, {
+    const previousKey = state.pricingEditKey;
+    const nextKey = pricingScopeKey(scope);
+    if (previousKey && previousKey !== nextKey) {
+      const previousScope = pricingScopeFromKey(previousKey);
+      if (previousScope?.model) {
+        await fetchJson(`/api/pricing?${pricingScopeQuery(previousScope)}`, {
+          secret: state.secret,
+          method: 'DELETE'
+        });
+      }
+    }
+    await fetchJson('/api/pricing', {
       secret: state.secret,
       method: 'PUT',
-      body: prices
+      body: { ...scope, ...prices }
     });
     await loadPricing({ force: true });
     clearFormDraft(draftKey);
     state.pricingDrawerOpen = false;
-    state.pricingEditModel = '';
+    state.pricingEditKey = '';
+    state.pricingPrefillModel = '';
     showToast(tr('toast.saved'));
   } catch (error) {
     showToast(error.message || tr('error.generic'));
@@ -3297,34 +3389,27 @@ async function savePricingForm(form) {
   }
 }
 
-async function fetchPricingUpstream(model) {
-  if (!model) return;
+async function deletePricingEntry(key) {
+  const scope = pricingScopeFromKey(key);
+  if (!scope?.model) return;
+  if (!(await confirmAction(tr('pricing.confirmDelete')))) return;
   state.pricingSaving = true;
   render();
   try {
-    await fetchJson(`/api/pricing/${encodeURIComponent(model)}/fetch-upstream`, {
+    await fetchJson(`/api/pricing?${pricingScopeQuery(scope)}`, {
       secret: state.secret,
-      method: 'POST'
+      method: 'DELETE'
     });
     await loadPricing({ force: true });
-    showToast(tr('pricing.updated'));
+    clearFormDraft(`pricing:${key}`);
+    if (state.pricingEditKey === key) {
+      state.pricingEditKey = '';
+      state.pricingPrefillModel = '';
+      state.pricingDrawerOpen = false;
+    }
+    showToast(tr('pricing.deleted'));
   } catch (error) {
-    showToast(error.message || tr('pricing.fetchFailed'));
-  } finally {
-    state.pricingSaving = false;
-    render();
-  }
-}
-
-async function fetchAllPricing() {
-  state.pricingSaving = true;
-  render();
-  try {
-    await fetchJson('/api/pricing/fetch-upstream-all', { secret: state.secret, method: 'POST' });
-    await loadPricing({ force: true });
-    showToast(tr('pricing.updated'));
-  } catch (error) {
-    showToast(error.message || tr('pricing.fetchFailed'));
+    showToast(error.message || tr('error.generic'));
   } finally {
     state.pricingSaving = false;
     render();
@@ -3661,7 +3746,7 @@ function handleRowAction({ name, value, focus }) {
     case 'account-refresh': return void refreshAccount(value);
     case 'account-toggle': return void toggleAccount(value);
     case 'account-delete': return void deleteAccount(value);
-    case 'pricing-upstream': return void fetchPricingUpstream(value);
+    case 'pricing-delete': return void deletePricingEntry(value);
     case 'delete-device':
     case 'rename-device':
       return void (name === 'delete-device' ? deleteDevice(value) : renameDevice(value)).catch(error => {
@@ -3677,7 +3762,8 @@ function handleRowAction({ name, value, focus }) {
       state.oauthSession = null;
       break;
     case 'pricing-edit':
-      state.pricingEditModel = value;
+      state.pricingEditKey = value;
+      state.pricingPrefillModel = '';
       state.pricingDrawerOpen = true;
       break;
     default: return;
@@ -4101,7 +4187,11 @@ function bindEvents() {
         savePrefs({ selectedDeviceId: state.prefs.selectedDeviceId });
       }
       if (jumpView.dataset.pricingModel) {
-        state.pricingEditModel = jumpView.dataset.pricingModel;
+        const targetModel = jumpView.dataset.pricingModel;
+        const match = (Array.isArray(state.pricing) ? state.pricing : [])
+          .find((entry) => entry.model === targetModel) || null;
+        state.pricingEditKey = match ? pricingScopeKey(match) : '';
+        state.pricingPrefillModel = match ? '' : targetModel;
         state.pricingDrawerOpen = true;
       }
       // A jump to a folded view lands on the Management page's owning section.
@@ -4242,15 +4332,11 @@ function bindEvents() {
       })();
       return;
     }
-    const pricingRefresh = event.target.closest('[data-pricing-refresh-all]');
-    if (pricingRefresh) {
-      void fetchAllPricing();
-      return;
-    }
     const pricingAdd = event.target.closest('[data-pricing-add]');
     if (pricingAdd) {
       rememberManagementOpener(pricingAdd);
-      state.pricingEditModel = '';
+      state.pricingEditKey = '';
+      state.pricingPrefillModel = '';
       state.pricingDrawerOpen = true;
       render();
       return;

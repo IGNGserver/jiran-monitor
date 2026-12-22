@@ -2,9 +2,6 @@
 
 The hub exposes a JSON HTTP API and serves a same-origin web dashboard (PWA) from the hub root (`/`). Static UI assets and `/api/health` are public; private API routes require the owner key or a device session issued from it. Remote connections use HTTPS by default. Docker Compose Hub/agent/desktop require `JIRAN_ALLOW_INSECURE_HTTP=1` for an intentional non-loopback HTTP deployment. The Android client supports the same intentional LAN/VPN plain-HTTP Hub behind an explicit opt-in: the platform permits cleartext (so the OS does not silently contradict the in-app switch), while `HubApiFactory` rejects a non-HTTPS URL unless that switch is on. User-installed CAs are trusted in debug builds only.
 
-
-For pricing refreshes, the Hub invokes `tokscale pricing <model> --json` first. If tokscale cannot complete its upstream catalog request, the Hub retries against the configured `TOKSCALE_PRICING_CATALOG_URL` (default `https://models.dev/api.json`), which is a public catalog tokscale also uses. The catalog is cached in the Hub process for six hours; the resulting `model_pricing` row remains durable.
-
 ## Authentication
 
 For the single-user deployment, configure one key:
@@ -622,11 +619,41 @@ Returns normalized records for all stored devices.
 
 ## `GET /api/pricing`
 
-Returns the currently configured model prices. Each entry has `model`, the four `*PricePerMillion` fields, `source` (`manual` or `tokscale_upstream`), and `updatedAt`.
+Requires the owner key. Returns manual pricing rules only as `{ "pricing": [...] }`; rules are scoped by the tuple `(model, deviceId, client, provider)`. Each entry has:
+
+- `id`
+- `model`
+- `deviceId`, `client`, `provider` — always present; `""` means wildcard/any
+- `inputPricePerMillion`, `outputPricePerMillion`, `cacheReadPricePerMillion`, `cacheWritePricePerMillion`
+- `source` — always `"manual"`
+- `updatedAt`
+
+Manual pricing is the only supported pricing source in the Hub: upstream pricing fetch has been removed (`src/hub/pricing-upstream.js`, `POST /api/pricing/:model/fetch-upstream`, `POST /api/pricing/fetch-upstream-all`, and `TOKSCALE_PRICING_CATALOG_URL` no longer exist; those POST routes return `404`). The web, Android and iOS clients no longer offer "Refresh all" or "Fetch upstream" actions.
+
+Rows written by older versions with `source = "tokscale_upstream"` are preserved by migration `010_scoped_model_pricing.sql` but are omitted from `GET /api/pricing` and ignored by ingest lookups; no data is deleted.
+
+## `PUT /api/pricing`
+
+Requires the owner key. Creates or replaces a scoped manual rule. Body:
+
+```json
+{
+  "model": "claude-sonnet-4-6",
+  "deviceId": "macbook",
+  "client": "claude",
+  "provider": "anthropic",
+  "inputPricePerMillion": 3,
+  "outputPricePerMillion": 15,
+  "cacheReadPricePerMillion": 0.3,
+  "cacheWritePricePerMillion": 3.75
+}
+```
+
+`model` and the four prices are required; each price must be a non-negative per-million number. `deviceId`, `client` and `provider` are optional — omitted or empty fields are stored as `""` (wildcard). Returns `{ "ok": true, "pricing": {...} }` with the stored rule.
 
 ## `PUT /api/pricing/:model`
 
-Creates or replaces manual pricing for a model. All four non-negative per-million values are required:
+Legacy form kept for global manual rules: creates or replaces the empty-scope rule `(model, "", "", "")` for a model. All four non-negative per-million values are required:
 
 ```json
 {
@@ -637,15 +664,41 @@ Creates or replaces manual pricing for a model. All four non-negative per-millio
 }
 ```
 
-## `POST /api/pricing/:model/fetch-upstream`
+## `DELETE /api/pricing`
 
-Runs `tokscale pricing <model> --json`, converts its per-token values to per-million values, and saves the result as `tokscale_upstream`. A model with no upstream pricing returns `422 pricing_not_found`; the hub never silently writes zeroes.
+Requires the owner key. Deletes the exact manual rule named by the query string:
 
-## `POST /api/pricing/fetch-upstream-all`
+```http
+DELETE /api/pricing?model=claude-sonnet-4-6&deviceId=macbook&client=claude&provider=anthropic
+```
 
-Fetches upstream pricing for every model observed in the event ledger or current device snapshots. The response lists each model with its individual success or failure result.
+Omitted or empty scope parameters match the wildcard `""` at that position. Returns `{ "ok": true, "deleted": true }` when a rule was removed and `{ "ok": true, "deleted": false }` when none matched.
 
-When an ingest event has configured pricing, the hub copies those four values, source, timestamp, and computed `costUsd` into the event row. Later changes to `model_pricing` do not alter historical events. Without a configured price, the hub uses the payload's tokscale cost delta and marks the row `pricingSource: "payload_fallback"`.
+## `GET /api/pricing/suggestions`
+
+Requires the owner key. Returns observed `(deviceId, client, provider, model)` tuples from `usage_events`, `usage_daily_facts`, and device snapshots:
+
+```json
+{
+  "suggestions": [
+    { "deviceId": "macbook", "client": "claude", "provider": "anthropic", "model": "claude-sonnet-4-6" }
+  ]
+}
+```
+
+## Ingest pricing precedence
+
+For an ingested event `(deviceId, client, provider, model)`, a missing or `NULL` provider is treated as `""`. The Hub resolves the first matching manual rule in this order:
+
+1. `(deviceId, client, provider, model)`
+2. `(deviceId, client, "", model)`
+3. `("", "", provider, model)`
+4. `("", client, "", model)`
+5. `("", "", "", model)`
+
+When a rule matches, the Hub copies its four price values, `source`, snapshot timestamp and computed `costUsd` into the event row (a manual rule records `pricingSource: "manual"`). When no rule matches, the event keeps the collector/tokscale cost from the payload and records `pricingSource: "payload_fallback"`; the Hub never silently writes a zero cost. Later changes to `model_pricing` do not alter historical events: ingest-time snapshots stay as recorded (there is no backfill or recompute).
+
+Migration `migrations/010_scoped_model_pricing.sql` adds `device_id`, `client` and `provider` (`VARCHAR`, `NOT NULL DEFAULT ''`) to `model_pricing` and replaces the unique key with `uq_model_pricing_scope` over `(model, device_id, client, provider)`. Because the full four-column width exceeds InnoDB's 3072-byte utf8mb4 index-key limit, the key covers a provider prefix (191 characters) while indexing the other columns in full. Existing rows keep their global meaning through the empty-string defaults; no data is rewritten or deleted.
 
 ## `DELETE /api/devices/:id`
 
