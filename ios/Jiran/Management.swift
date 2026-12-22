@@ -49,6 +49,29 @@ enum AccountScope: String, CaseIterable {
     }
 }
 
+// A successful account sync doesn't necessarily include a quota window.
+// Disabled or unconfigured accounts may still carry an old cached meter.
+enum AccountReading: Equatable {
+    case quota(Value)
+    case retry(String)
+    case lastSync(String)
+    case unreported
+    case none
+
+    init(_ account: Value) {
+        let limits = account["limits"]
+        if account.canRefreshAccount && limits.hasQuotaReadings {
+            self = .quota(limits)
+        } else if account.canRefreshAccount && account.managedStatus.quotaNeedsAttention && !account["nextRefreshAt"].text.isEmpty {
+            self = .retry(account["nextRefreshAt"].text)
+        } else if !account["lastSuccessAt"].text.isEmpty {
+            self = .lastSync(account["lastSuccessAt"].text)
+        } else {
+            self = account.canRefreshAccount ? .unreported : .none
+        }
+    }
+}
+
 extension Value {
     var accountEnabled: Bool {
         // On older Hubs the status can be the only indication that an account is disabled.
@@ -116,11 +139,22 @@ struct AccountEditor {
 }
 
 struct Accounts: View {
+    private enum Feedback {
+        case pending(refreshing: Bool)
+        case failed(String)
+
+        var isBusy: Bool {
+            if case .pending = self { return true }
+            return false
+        }
+    }
+
     @Environment(Workspace.self) var app
     @Binding var editor: AccountEditor
     @State var doc = Value.null
     @State var error = ""
-    @State var busy = false
+    @State private var feedback: [String: Feedback] = [:]
+    @State private var latestLoad = 0
     @State private var search = ""
     @State private var scope = AccountScope.all
     var body: some View {
@@ -134,7 +168,6 @@ struct Accounts: View {
                 }
             }
             .accessibilityIdentifier("accounts.scope")
-            .disabled(busy)
         } content: {
             if doc == .null || !error.isEmpty { LoadError(message:error) { app.retry += 1 } }
             if doc != .null && error.isEmpty && rows.isEmpty {
@@ -150,20 +183,21 @@ struct Accounts: View {
             ReadingGrid(itemCount: rows.count) {
                 ForEach(rows, id: \.id) { account in
                     accountCard(account)
+                        .disabled(feedback[account.id]?.isBusy == true)
                 }
             }
         }
-        .disabled(busy)
         .navigationTitle(tr("accounts"))
         .readingSearch(text: $search, prompt: tr("Search quota"))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { edit(nil) } label: { Label(tr("Add account"), systemImage: "plus") }
-                    .disabled(busy || doc == .null)
+                    .tint(.primary)
+                    .disabled(doc == .null)
                     .accessibilityIdentifier("accounts.add")
             }
         }
-        .task(id: [app.retry, editor.revision]) { await load() }
+        .task(id: [app.retry, editor.revision]) { await load(resetFailures: true) }
     }
 
     private func edit(_ account: Value?) {
@@ -172,51 +206,32 @@ struct Accounts: View {
 
     private func accountCard(_ account: Value) -> some View {
         let identity = ManagedAccountIdentity(account)
-        let limits = account["limits"]
         return Card {
-            VStack(alignment: .leading, spacing: 6) {
-                Toggle(isOn: Binding(get: { account.accountEnabled }, set: { value in
-                    Task { await mutate(account, "PATCH", body: .map(["enabled": .flag(value)])) }
-                })) {
-                    Text(identity.title).font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityLabel(tr("Enabled") + " " + identity.summary)
-                if !identity.details.isEmpty {
-                    ViewThatFits(in: .horizontal) {
-                        Text(identity.details.joined(separator: " · ")).fixedSize()
-                        VStack(alignment: .leading, spacing: 2) {
-                            ForEach(identity.details, id: \.self) { Text($0) }
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Toggle(isOn: Binding(get: { account.accountEnabled }, set: { value in
+                        Task { await mutate(account, "PATCH", body: .map(["enabled": .flag(value)])) }
+                    })) {
+                        Text(identity.title).font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityLabel(tr("Enabled") + " " + identity.summary)
+                    if !identity.details.isEmpty {
+                        ViewThatFits(in: .horizontal) {
+                            Text(identity.details.joined(separator: " · ")).fixedSize()
+                            VStack(alignment: .leading, spacing: 2) {
+                                ForEach(identity.details, id: \.self) { Text($0) }
+                            }
                         }
+                        .font(.subheadline).foregroundStyle(.readingDetail)
+                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     }
-                    .font(.subheadline).foregroundStyle(.readingDetail)
-                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
+                .privacySensitive()
+                serviceLine(account, plan: identity.plan)
+                reading(account)
             }
-            .privacySensitive()
-            VStack(alignment: .leading, spacing: 16) {
-                let service = AdaptiveRow {
-                    Tool(account["provider"].text, size: 20).fontWeight(.medium)
-                    if !identity.plan.isEmpty { Text(identity.plan) }
-                }
-                let status = QuotaStatusLabel(source: account.managedStatus).foregroundStyle(.readingDetail)
-                ViewThatFits(in: .horizontal) {
-                    HStack {
-                        service.fixedSize()
-                        Spacer(minLength: 12)
-                        status.fixedSize()
-                    }
-                    VStack(alignment: .leading, spacing: 6) { service; status }
-                }
-                .font(.subheadline)
-                if account.canRefreshAccount && limits.hasQuotaReadings {
-                    QuotaRow(provider: limits, compact: true, showIdentity: false)
-                } else if account.canRefreshAccount && account.managedStatus.quotaNeedsAttention && !account["nextRefreshAt"].text.isEmpty {
-                    QuotaTimestamp(label: "Next retry", value: account["nextRefreshAt"].text)
-                        .font(.footnote.monospacedDigit())
-                } else if !account["lastSuccessAt"].text.isEmpty {
-                    QuotaTimestamp(label: "Last successful sync", value: account["lastSuccessAt"].text)
-                        .font(.footnote.monospacedDigit())
-                }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            VStack(spacing: 8) {
                 Divider()
                 HStack {
                     ViewThatFits(in: .horizontal) {
@@ -228,21 +243,79 @@ struct Accounts: View {
                         Task { await mutate(account, "DELETE", suffix: action == .clear ? "/credential" : "") }
                     }
                 }
-                .controlSize(.large)
-                .buttonStyle(.bordered)
-                .tint(.primary)
+                .font(.subheadline.weight(.medium))
+                .buttonStyle(.borderless)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        }
+    }
+
+    private func serviceLine(_ account: Value, plan: String) -> some View {
+        let service = AdaptiveRow {
+            Tool(account["provider"].text, size: 20).fontWeight(.medium)
+            if !plan.isEmpty { Text(plan) }
+        }
+        let status = Group {
+            switch feedback[account.id] {
+            case .pending(let refreshing):
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text(tr(refreshing ? "Quota refreshing" : "Loading"))
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("accounts.progress")
+            case .failed(let message):
+                VStack(alignment: .leading, spacing: 4) {
+                    if account.managedStatus.quotaNeedsAttention {
+                        QuotaStatusLabel(source: account.managedStatus)
+                    }
+                    Label(message, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(JiranPalette.warningText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("accounts.actionError")
+                }
+            case nil:
+                QuotaStatusLabel(source: account.managedStatus)
+            }
+        }
+        .foregroundStyle(.readingDetail)
+        return ViewThatFits(in: .horizontal) {
+            HStack {
+                service.fixedSize()
+                Spacer(minLength: 12)
+                status.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 6) { service; status }
+        }
+        .font(.subheadline)
+    }
+
+    @ViewBuilder private func reading(_ account: Value) -> some View {
+        switch AccountReading(account) {
+        case .quota(let limits):
+            QuotaRow(provider: limits, compact: true, showIdentity: false)
+        case .retry(let value):
+            ReadingTimestamp(label: "Next retry", value: value).font(.footnote.monospacedDigit())
+        case .lastSync(let value):
+            ReadingTimestamp(label: "Last successful sync", value: value).font(.footnote.monospacedDigit())
+        case .unreported:
+            Text(tr("No quotas")).font(.subheadline).foregroundStyle(.readingDetail)
+                .accessibilityIdentifier("accounts.noQuota")
+        case .none:
+            EmptyView()
         }
     }
 
     private func actions(_ account: Value, identity: ManagedAccountIdentity) -> some View {
-        HStack {
-            Button { edit(account) } label: { Label(tr("Edit"), systemImage: "pencil") }
-                .accessibilityIdentifier("accounts.edit")
-                .accessibilityValue(identity.summary)
+        HStack(spacing: 24) {
+            Button { edit(account) } label: {
+                Label(tr("Edit"), systemImage: "pencil")
+                    .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("accounts.edit")
+            .accessibilityValue(identity.summary)
             Button { Task { await mutate(account, "POST", suffix: "/refresh") } } label: {
                 Label(tr("Refresh"), systemImage: "arrow.clockwise")
+                    .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
             }
             .disabled(!account.canRefreshAccount)
             .accessibilityIdentifier("accounts.refresh")
@@ -250,20 +323,38 @@ struct Accounts: View {
         }
     }
 
-    func load() async {
-        guard let hub=app.hub else{return}
-        do { doc = try await hub.call("accounts"); error = "" } catch { if !Task.isCancelled { self.error=error.localizedDescription } }
+    private func load(resetFailures: Bool = false) async {
+        guard let hub = app.hub else { return }
+        // Independent cards can complete out of order. Never replace a newer
+        // account list or its error with the response to an earlier read.
+        latestLoad += 1
+        let request = latestLoad
+        do {
+            let result = try await hub.call("accounts")
+            guard request == latestLoad, !Task.isCancelled else { return }
+            doc = result
+            error = ""
+            if resetFailures { feedback = feedback.filter { $0.value.isBusy } }
+        } catch {
+            if request == latestLoad && !Task.isCancelled { self.error = error.localizedDescription }
+        }
     }
-    func mutate(_ account: Value, _ method: String, suffix: String = "", body: Value? = nil) async {
-        guard let hub = app.hub, !busy else { return }
-        busy = true
-        defer { busy = false }
+
+    private func mutate(_ account: Value, _ method: String, suffix: String = "", body: Value? = nil) async {
+        let id = account.id
+        guard let hub = app.hub, feedback[id]?.isBusy != true else { return }
+        let refreshing = suffix == "/refresh"
+        feedback[id] = .pending(refreshing: refreshing)
         do {
             let path = "accounts/" + (try Hub.segment(account["id"].text)) + suffix
             _ = try await hub.call(path, method, body)
             await load()
+            feedback[id] = nil
             await app.refresh()
-        } catch { self.error = error.localizedDescription }
+        } catch {
+            let failed = tr(refreshing ? "Account refresh failed" : "Account update failed")
+            feedback[id] = Task.isCancelled ? nil : .failed(failed + " · " + error.localizedDescription)
+        }
     }
 }
 
@@ -293,8 +384,11 @@ private struct AccountMenu: View {
                 Text(summary).privacySensitive()
             }
         } label: {
-            FilterLabel(tr("More actions"), systemImage: "ellipsis").labelStyle(.iconOnly)
+            Label(tr("More actions"), systemImage: "ellipsis.circle")
+                .labelStyle(.iconOnly).font(.title3)
+                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
         }
+        .tint(.primary)
         .accessibilityIdentifier("accounts.more")
         .accessibilityValue(summary)
         .confirmationDialog(tr(pending == .clear ? "Clear credential" : "Delete account"),

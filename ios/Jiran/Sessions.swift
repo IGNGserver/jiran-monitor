@@ -94,6 +94,7 @@ struct Sessions: View {
                     Button { app.retry += 1 } label: {
                         Label(tr("Refresh sessions"), systemImage: "arrow.clockwise")
                     }
+                    .tint(.primary)
                     .accessibilityIdentifier("sessions.refresh")
                 }
             }

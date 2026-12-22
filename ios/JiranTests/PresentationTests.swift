@@ -53,12 +53,15 @@ final class PresentationTests: XCTestCase {
         XCTAssertEqual(navigation.analysis, "Trend")
 
         let quota = try XCTUnwrap(URL(string: "jiran://quota"))
+        navigation[.more].append(Page.projects)
+        navigation[.limits].append(Page.accounts)
         navigation.open(quota)
         navigation.open(quota)
-        XCTAssertEqual(navigation.page, .more)
+        XCTAssertTrue(navigation[.limits].isEmpty)
+        XCTAssertEqual(navigation.page, .limits)
         XCTAssertEqual(navigation[.more].count, 1)
         navigation.open(try XCTUnwrap(URL(string: "https://models")))
-        XCTAssertEqual(navigation.page, .more)
+        XCTAssertEqual(navigation.page, .limits)
 
         for host in ["dashboard", "today"] {
             navigation[.overview].append(Page.settings)
@@ -194,9 +197,9 @@ extension PresentationTests {
 
 extension PresentationTests {
     func testGroupedNavigationSharesAllSecondaryPagesWithMore() {
-        XCTAssertEqual(Page.phoneTabs, [.overview, .analysis, .devices, .more])
+        XCTAssertEqual(Page.phoneTabs, [.overview, .analysis, .limits, .devices, .more])
         XCTAssertEqual(PageGroup.allCases.map(\.pages), [
-            [.limits, .sessions, .projects], [.accounts, .subscriptions, .pricing], [.widgets, .settings]
+            [.sessions, .projects], [.accounts, .subscriptions, .pricing], [.widgets, .settings]
         ])
         let pages = Page.primary + PageGroup.allCases.flatMap(\.pages)
         XCTAssertEqual(Set(pages).count, 11)

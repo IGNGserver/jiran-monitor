@@ -2,7 +2,7 @@
 "overview" = "Overview";
 "analysis" = "Analysis";
 "devices" = "Devices";
-"more" = "More";
+"more" = "Manage";
 "Settings" = "Settings";
 "Retry" = "Retry";
 "Live" = "Live";
@@ -267,6 +267,8 @@
 "Quota pending" = "Pending";
 "Quota not configured" = "Not configured";
 "Quota refreshing" = "Refreshing";
+"Account refresh failed" = "Refresh failed";
+"Account update failed" = "Update failed";
 "Weekday" = "Weekday";
 "Archived totals" = "Historical totals";
 "Archived months" = "Monthly history";

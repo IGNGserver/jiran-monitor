@@ -88,6 +88,17 @@ final class UsageDetailTests: XCTestCase {
         XCTAssertEqual(usageDomain([-8, -1]), -8.4...0)
     }
 
+    func testSmallBarLabelsFollowTheCurrentScale() {
+        func label(_ value: Decimal, maximum: Decimal) -> Bool {
+            UsageBar(id: "", name: "", value: value, reading: "").needsLabel(in: usageDomain([value, maximum]))
+        }
+        XCTAssertTrue(label(321, maximum: 84_044_029))
+        XCTAssertFalse(label(321, maximum: 500))
+        XCTAssertTrue(label(0, maximum: 100))
+        XCTAssertTrue(label(-0.12, maximum: -385))
+        XCTAssertFalse(label(0.01, maximum: 0.01))
+    }
+
     @MainActor
     func testSelectionFindsTheNearestBarWithoutRelyingOnDisplayNames() {
         let low = UsageBar(id: "first", name: "Mac", value: 1, reading: "1")

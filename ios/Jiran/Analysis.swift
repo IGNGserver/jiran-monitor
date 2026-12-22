@@ -265,7 +265,7 @@ struct Ranking: View {
         let ranking = filtered ?? UsageRanking(p, models: models, tool: "", sort: "Tokens", search: "")
         if p != .null {
             if let limit {
-                Card(tr(models ? "Models" : "Tools"), symbol: models ? "cube" : "wrench.and.screwdriver") {
+                Card(tr(models ? "Models" : "Tools")) {
                     if ranking.rows.isEmpty { Text(tr("No data")).foregroundStyle(.secondary) }
                     rows(Array(ranking.rows.prefix(limit)), metric: "Tokens")
                 }
@@ -277,7 +277,7 @@ struct Ranking: View {
                     } else {
                         ReadingPair {
                             let bars = ranking.rows.compactMap { $0.bar(metric: ranking.metric, money: money) }
-                            Card(ranking.metric == "Cost" ? tr("Cost") + " · " + money.displayCode : tr(ranking.metric), symbol: "chart.bar.xaxis") {
+                            Card(ranking.metric == "Cost" ? tr("Cost") + " · " + money.displayCode : tr(ranking.metric)) {
                                 if bars.isEmpty {
                                     ContentUnavailableView(tr("Metric unavailable"), systemImage: "chart.bar",
                                         description: Text(tr("Choose another metric")))
@@ -293,7 +293,7 @@ struct Ranking: View {
                                     }
                                 }
                             }
-                            Card(tr(models ? "Models" : "Tools"), symbol: models ? "cube" : "wrench.and.screwdriver") {
+                            Card(tr(models ? "Models" : "Tools")) {
                                 rows(ranking.rows, metric: ranking.metric)
                             }
                         }

@@ -30,15 +30,16 @@ the Hub dashboard. Widgets never receive the Hub URL, credentials or session arc
 
 ## Navigation and appearance
 
-Overview, Analysis and Devices stay at the top of the iPadOS 18+ sidebar.
-Usage details groups Quota, Sessions and Projects. Hub management groups
+Overview, Analysis, Quota and Devices stay at the top of the iPadOS 18+ sidebar.
+Usage details groups Sessions and Projects. Hub management groups
 Accounts, Subscriptions and Pricing. On this device contains Widgets and
 Settings. Each destination keeps its own navigation stack. Shortcuts to
 these pages select their existing tabs. The quota widget selects Quota
 directly. The badge on Quota counts accounts in the Sync issues filter, including
 stale or failed reports. A low balance alone does not trigger a badge.
-On iPhone and iPadOS 17 the same groups appear in More alongside the three
-primary tabs. Shortcuts there push a page with a Back button.
+On iPhone and iPadOS 17 the four primary tabs are followed by Manage, which
+contains the same secondary groups. Shortcuts select primary tabs directly
+and push secondary pages with a Back button.
 
 Resize the window to read the summary and trend side by side or in a single
 column. Accessibility text sizes use one column. If the full token count
@@ -107,8 +108,10 @@ An empty Sync issues, Review, Low or Disabled filter explains which status has n
 accounts. Select View All to restore the list. When a search or tool
 filter is active, Clear Filters also resets the query and tool selection.
 
-In landscape on 11-inch and 13-inch iPads, Analysis and Devices put
+In landscape on 11-inch and 13-inch iPads, Analysis, Devices and Projects put
 the comparison chart beside the list when the available width allows.
+In Devices and Projects, the metric picker sits beside the chart title
+on wide cards and below it on narrow cards or at larger text sizes.
 Search preserves the original usage percentages. Model rankings can be
 filtered by tool. Trend has a separate device selector and uses the Hub's
 reporting dates. In Devices, filter by status or search by name, ID or
@@ -116,12 +119,16 @@ operating system. When the selected period includes prices, choose Tokens
 or Cost to rank the chart and the list together. Device costs use the
 display currency. Devices without a reported price stay at the end of
 the cost list with a dash and have no bar. A reported zero remains a
-reading. Tap a device to inspect tool status and usage by period.
+reading. The device list shows today's report time beside the operating
+system when space permits. Older reports include the date. VoiceOver
+and device details give the full date and time.
 
 The app and widgets use [Swift Charts](https://developer.apple.com/documentation/charts)
 for bars. Tap a bar in a ranked comparison to inspect its value above
 the chart. Tap the same row again to return to the leading value. A
-selection follows its category across a reorder. The activity heat map
+selection follows its category across a reorder. Short bars below one
+percent of the axis span carry a value label so that a small reading can
+be distinguished from zero. The activity heat map
 uses RectangleMark with the Hub calendar.
 The first page shows the latest 90 calendar days. Square cells use the
 desktop calendar’s 14:3 tile-to-gap ratio. On wide iPads the selector and
@@ -151,6 +158,10 @@ and pricing separately from appearance, interaction and update preferences.
 Signing out requires confirmation. Search Accounts by name, label, email,
 plan or tool. With multiple accounts, All, Review and Disabled show counts
 for the current search. Disabled accounts are excluded from Review.
+Progress and request failures appear on the account being updated.
+If the Hub provides no quota reading, the card can show a retry time,
+the last successful sync or a missing-data message. A depleted quota
+shows zero remaining.
 
 Account edits remain in memory while the sheet is open, including during
 rotation. Canceling or swiping down discards unsaved credentials and the
@@ -184,7 +195,7 @@ After the first snapshot is saved, touch and hold the Home Screen and
 choose Edit → Add Widget. Search for Jiran and choose a size. When Widgets
 shows preview only, check the App Group in both signing profiles first.
 
-Open Widgets from the sidebar, Settings or More to preview Today, Quota,
+Open Widgets from the sidebar, Settings or Manage to preview Today, Quota,
 Trend, Overview and Models. The preview starts with Overview on iPad and
 Today on iPhone. It uses the same SwiftUI content as
 the extension. WidgetKit controls Home Screen sizing and rendering. Hide

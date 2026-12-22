@@ -3,6 +3,26 @@ import XCTest
 @testable import Jiran
 
 final class ManagementPresentationTests: XCTestCase {
+    func testAccountReadingDistinguishesMissingExhaustedAndCachedQuota() {
+        var account = Value.map(["enabled": .flag(true), "status": .string("ok")])
+        XCTAssertEqual(AccountReading(account), .unreported)
+        account["lastSuccessAt"] = .string("2026-02-01T10:00:00Z")
+        XCTAssertEqual(AccountReading(account), .lastSync("2026-02-01T10:00:00Z"))
+        account["status"] = .string("rateLimited")
+        account["nextRefreshAt"] = .string("2026-02-01T10:30:00Z")
+        XCTAssertEqual(AccountReading(account), .retry("2026-02-01T10:30:00Z"))
+
+        let exhausted = Value.map(["windows": .list([.map(["usedPercent": .number(100)])])])
+        account["limits"] = exhausted
+        XCTAssertEqual(AccountReading(account), .quota(exhausted))
+        account["enabled"] = .flag(false)
+        XCTAssertEqual(AccountReading(account), .lastSync("2026-02-01T10:00:00Z"))
+        account["enabled"] = .flag(true)
+        account["credentialConfigured"] = .flag(false)
+        account["lastSuccessAt"] = .null
+        XCTAssertEqual(AccountReading(account), .none)
+    }
+
     func testEmptyAccountAndQuotaScopesDistinguishStatusFromSearch() {
         XCTAssertEqual(AccountScope.all.emptyReason, .search)
         XCTAssertEqual(QuotaScope.all.emptyReason, .search)

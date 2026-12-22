@@ -6,7 +6,7 @@ enum Page: String, Identifiable, Hashable {
     case accounts, subscriptions, pricing
     case widgets = "Widgets", settings = "Settings"
 
-    static let primary: [Page] = [.overview, .analysis, .devices]
+    static let primary: [Page] = [.overview, .analysis, .limits, .devices]
     static let phoneTabs: [Page] = primary + [.more]
     var id: String { rawValue }
 
@@ -15,7 +15,8 @@ enum Page: String, Identifiable, Hashable {
         case .overview: "house"
         case .analysis: "chart.bar"
         case .devices: "desktopcomputer"
-        case .more, .widgets: "square.grid.2x2"
+        case .more: "slider.horizontal.3"
+        case .widgets: "square.grid.2x2"
         case .limits: "gauge.with.dots.needle.67percent"
         case .sessions: "text.bubble"
         case .projects: "folder"
@@ -38,7 +39,7 @@ enum PageGroup: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var pages: [Page] {
         switch self {
-        case .usage: [.limits, .sessions, .projects]
+        case .usage: [.sessions, .projects]
         case .hub: [.accounts, .subscriptions, .pricing]
         case .local: [.widgets, .settings]
         }
@@ -46,18 +47,20 @@ enum PageGroup: String, CaseIterable, Identifiable {
 }
 
 extension EnvironmentValues {
-    @Entry var sidebarSelection: Binding<Page>?
+    @Entry var pageSelection: Binding<Page>?
+    @Entry var hasGroupedTabs = false
 }
 
-// A shortcut to a peer page selects its existing iPad tab. Detail links
-// still push onto the source stack, as do all shortcuts on iPhone.
+// Select an existing tab for peers. Secondary pages on a phone and
+// contextual details still push onto the originating stack.
 struct PageShortcut<Label: View>: View {
-    @Environment(\.sidebarSelection) private var selection
+    @Environment(\.pageSelection) private var selection
+    @Environment(\.hasGroupedTabs) private var grouped
     let page: Page
     @ViewBuilder let label: () -> Label
 
     var body: some View {
-        if let selection {
+        if let selection, grouped || Page.primary.contains(page) {
             Button { selection.wrappedValue = page } label: { label() }
         } else {
             NavigationLink(value: page, label: label)
@@ -72,7 +75,6 @@ extension Workspace {
 }
 
 struct More: View {
-    @Environment(Workspace.self) private var app
     @Environment(\.dynamicTypeSize) private var type
     var body: some View {
         List {
@@ -80,7 +82,6 @@ struct More: View {
                 Section(tr(group.rawValue)) {
                     ForEach(group.pages) { page in
                         NavigationLink(value: page) { page.label(for: type) }
-                            .badge(page == .limits ? app.quotaReviewCount : 0)
                             .accessibilityIdentifier("more." + page.rawValue)
                     }
                 }
@@ -120,7 +121,7 @@ struct NavigationState {
     mutating func open(_ url: URL, grouped: Bool = false) {
         guard url.scheme == "jiran", let host = url.host else { return }
         switch host {
-        case "quota": page = grouped ? .limits : .more
+        case "quota": page = .limits
         case "widgets": page = grouped ? .widgets : .more
         case "trend", "models":
             page = .analysis
@@ -130,7 +131,6 @@ struct NavigationState {
         default: return
         }
         paths[page] = NavigationPath()
-        if host == "quota" && !grouped { paths[page]?.append(Page.limits) }
         if host == "widgets" && !grouped { paths[page]?.append(Page.widgets) }
     }
 }
@@ -168,14 +168,14 @@ struct MainNavigation: View {
             TabView(selection: $navigation.page) {
                 ForEach(grouped ? Page.primary : Page.phoneTabs) { page in
                     Tab(value: page) { stack(page) } label: { page.label(for: type) }
-                        .accessibilityIdentifier("sidebar." + page.rawValue, isEnabled: grouped)
+                        .badge(page == .limits ? app.quotaReviewCount : 0)
+                        .accessibilityIdentifier((grouped ? "sidebar." : "tab.") + page.rawValue)
                 }
                 if grouped {
                     ForEach(PageGroup.allCases) { group in
                         TabSection {
                             ForEach(group.pages) { page in
                                 Tab(value: page) { stack(page) } label: { page.label(for: type) }
-                                    .badge(page == .limits ? app.quotaReviewCount : 0)
                                     .accessibilityIdentifier("sidebar." + page.rawValue)
                             }
                         } header: {
@@ -186,11 +186,12 @@ struct MainNavigation: View {
             }
             .tabViewStyle(.sidebarAdaptable)
             .tint(grouped && accent == JiranAccent.jiran.rawValue ? JiranPalette.sidebar : JiranAccent.resolve(accent))
-            .environment(\.sidebarSelection, grouped ? $navigation.page : nil)
         } else {
             TabView(selection: $navigation.page) {
                 ForEach(Page.phoneTabs) { page in
                     stack(page).tabItem { page.label(for: type) }.tag(page)
+                        .badge(page == .limits ? app.quotaReviewCount : 0)
+                        .accessibilityIdentifier("tab." + page.rawValue)
                 }
             }
         }
@@ -201,9 +202,10 @@ struct MainNavigation: View {
             root(page)
                 .navigationTitle(tr(page.rawValue))
                 .toolbar {
-                    if Page.phoneTabs.contains(page) {
+                    if page == .overview || page == .analysis || page == .devices {
                         ToolbarItem(placement: .primaryAction) {
                             PageShortcut(page: .settings) { Label(tr("Settings"), systemImage: "gearshape") }
+                                .tint(.primary)
                                 .accessibilityIdentifier("workspace.settings")
                         }
                     }
@@ -212,6 +214,8 @@ struct MainNavigation: View {
                 .navigationDestination(for: Route.self, destination: destination)
                 .navigationDestination(for: SessionLink.self) { SessionDetail(row: $0.row) }
         }
+        .environment(\.hasGroupedTabs, grouped)
+        .environment(\.pageSelection, $navigation.page)
         .tint(JiranAccent.resolve(accent))
     }
 

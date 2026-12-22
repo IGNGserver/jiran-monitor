@@ -108,15 +108,15 @@ struct Pricing: View {
         .readingSearch(text: $search, prompt: tr("Search models"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                priceSortMenu.disabled(busy || doc["pricing"].rows.count < 2)
+                priceSortMenu.tint(.primary).disabled(busy || doc["pricing"].rows.count < 2)
             }
             ToolbarItemGroup(placement: .primaryAction) {
                 Button { Task { await refresh(nil) } } label: {
                     Label(tr("Refresh all"), systemImage: "arrow.clockwise")
-                }.disabled(busy)
+                }.tint(.primary).disabled(busy)
                 Button { editing = PriceDraft(.null) } label: {
                     Label(tr("Add"), systemImage: "plus")
-                }.disabled(busy)
+                }.tint(.primary).disabled(busy)
             }
         }
         .sheet(item:$editing) { draft in PriceEditor(draft:draft) { await load() } }

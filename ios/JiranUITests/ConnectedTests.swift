@@ -109,6 +109,16 @@ final class ConnectedTests: XCTestCase {
         func checkMetric(_ id: String) {
             let metric = elements[id].firstMatch
             XCTAssertTrue(metric.waitForExistence(timeout: 6))
+            if pad {
+                let prefix = String(id.dropLast("metric".count))
+                let chartTitle = elements[prefix + "chartTitle"].firstMatch
+                let listTitle = elements[prefix + "listTitle"].firstMatch
+                XCTAssertTrue(chartTitle.waitForExistence(timeout: 5))
+                XCTAssertTrue(listTitle.waitForExistence(timeout: 5))
+                if listTitle.frame.minX > chartTitle.frame.maxX {
+                    XCTAssertEqual(chartTitle.frame.midY, listTitle.frame.midY, accuracy: 1, id)
+                }
+            }
             let readings = elements["usage.reading"].firstMatch
             let zero = elements["usage.zero"].firstMatch
             XCTAssertTrue(readings.waitForExistence(timeout: 5))
@@ -131,9 +141,23 @@ final class ConnectedTests: XCTestCase {
         let name = app.textFields["device.name"]
         for _ in 0..<4 where !name.exists { app.swipeUp() }
         XCTAssertEqual(name.value as? String, "test-mac")
+
+        // The keyboard can still be delivering keystrokes when typeText returns.
+        // Wait for the exact field value before moving focus or rotating the device.
+        func typeAndCheck(_ text: String, into field: XCUIElement, expected: String? = nil,
+                          file: StaticString = #filePath, line: UInt = #line) {
+            field.typeText(text)
+            let value = expected ?? text
+            let finished = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "value == %@", value), object: field
+            )
+            XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 5), .completed,
+                           "Expected \(value) in \(field.identifier)", file: file, line: line)
+        }
+
         if pad {
             name.tap()
-            name.typeText("-draft")
+            typeAndCheck("-draft", into: name, expected: "test-mac-draft")
             XCUIDevice.shared.orientation = .portrait
             XCTAssertEqual(name.value as? String, "test-mac-draft")
             XCUIDevice.shared.orientation = .landscapeLeft
@@ -175,7 +199,11 @@ final class ConnectedTests: XCTestCase {
             verifyEmptyScope("quota.scope", segment: 0.5, restored: plan)
             verifyEmptyScope("quota.scope", segment: 5.0 / 6, restored: plan)
         }
-        if !usesSidebar { back.tap() }
+        if !usesSidebar {
+            let manage = app.tabBars.buttons.element(boundBy: 4)
+            XCTAssertTrue(manage.waitForExistence(timeout: 5))
+            manage.tap()
+        }
         let projects = elements[usesSidebar ? "sidebar.Projects" : "more.Projects"].firstMatch
         XCTAssertTrue(projects.waitForExistence(timeout: 6))
         projects.tap()
@@ -285,6 +313,13 @@ final class ConnectedTests: XCTestCase {
         XCTAssertTrue(add.waitForExistence(timeout: 8))
         XCTAssertTrue(add.wait(for: \.isEnabled, toEqual: true, timeout: 8))
         checkSelection("accounts")
+        XCTAssertTrue(elements["accounts.noQuota"].firstMatch.waitForExistence(timeout: 5))
+        for id in ["accounts.edit", "accounts.refresh", "accounts.more"] {
+            let action = elements[id].firstMatch
+            XCTAssertTrue(action.waitForExistence(timeout: 5), id)
+            XCTAssertGreaterThanOrEqual(action.frame.width, 44, id)
+            XCTAssertGreaterThanOrEqual(action.frame.height, 44, id)
+        }
         if pad {
             let edit = app.buttons["accounts.edit"].firstMatch
             verifyEmptyScope("accounts.scope", segment: 0.5, restored: edit)
@@ -301,13 +336,12 @@ final class ConnectedTests: XCTestCase {
         )).firstMatch
         XCTAssertTrue(credential.waitForExistence(timeout: 5))
         accountName.tap()
-        accountName.typeText("Sample")
-        XCTAssertEqual(accountName.value as? String, "Sample")
+        typeAndCheck("Sample", into: accountName)
         let accountLabel = app.textFields["account.label"]
         if pad { accountName.typeText("\n") }
         else { accountLabel.tap() }
-        accountLabel.typeText("Work")
-        XCTAssertEqual(accountLabel.value as? String, "Work")
+        typeAndCheck("Work", into: accountLabel)
+        XCTAssertEqual(accountName.value as? String, "Sample")
         XCTAssertFalse(saveAccount.isEnabled)
         if pad {
             accountLabel.typeText("\n")

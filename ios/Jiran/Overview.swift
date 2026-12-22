@@ -176,7 +176,7 @@ struct Overview: View {
                             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
                             : AnyLayout(HStackLayout())
                         heading {
-                            SectionTitle(title: tr("Quota"), symbol: "gauge.with.dots.needle.67percent")
+                            SectionTitle(title: tr("Quota"), symbol: nil)
                             if !type.isAccessibilitySize { Spacer() }
                             PageShortcut(page: .limits) {
                                 HStack(spacing: 4) {
@@ -226,6 +226,7 @@ struct Overview: View {
                 #endif
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(tr("custom"), systemImage: "calendar") { editingPeriod = true }
+                        .tint(.primary)
                         .accessibilityIdentifier("period.calendar")
                 }
             }
@@ -239,6 +240,7 @@ struct Overview: View {
                     }
                     .keyboardShortcut("r", modifiers: .command)
                     .disabled(refreshing)
+                    .tint(.primary)
                     .accessibilityIdentifier("overview.refresh")
                 }
                 .visibilityPriority(.low)
@@ -278,7 +280,7 @@ struct Overview: View {
                     Text(tokens.count?.formatted(.number.notation(.compactName)) ?? tokens.formatted)
                         .font(.title2).minimumScaleFactor(0.8).lineLimit(1)
                 }
-                .fontWeight(.bold).monospacedDigit().fontDesign(.rounded)
+                .fontWeight(.semibold).monospacedDigit()
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(tr("Tokens") + " " + tokens.formatted)
                 .accessibilityIdentifier("overview.tokens")

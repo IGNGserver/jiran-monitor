@@ -31,8 +31,9 @@ enum JiranPalette {
     // sRGB values resolved from Jiran's macOS 27 chart roles in Aqua and
     // Dark Aqua. Navigation accents can change without recoloring readings.
     static let blue = Color(uiColor: adaptive(0x005DCB, 0x6BB2FF, highLight: 0x003E91, highDark: 0xB5DCFF))
-    // iPadOS places white text on the selected sidebar row even in Dark Mode.
-    static let sidebar = Color(uiColor: adaptive(0x0061D3, 0x1266C5, highLight: 0x003E91, highDark: 0x004FAE))
+    // In dark sidebars the tint must work as an unselected glyph on a
+    // dark surface and as the selected row's fill underneath white text.
+    static let sidebar = Color(uiColor: adaptive(0x0061D3, 0x1A73CE, highLight: 0x003E91, highDark: 0x1975D2))
     static let tokens = Color(uiColor: adaptive(0x0076DE, 0x1C9BFB, highLight: 0x004D9F, highDark: 0xA2D0F8))
     static let amber = Color(uiColor: adaptive(0xAD601B, 0xF3A96A, highLight: 0x86400B, highDark: 0xFEC283))
     static let cost = amber

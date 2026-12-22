@@ -359,11 +359,11 @@ struct SectionTitle: View {
     var body: some View {
         HStack(spacing: 8) {
             if let symbol {
-                Image(systemName: symbol).symbolRenderingMode(.hierarchical).foregroundStyle(.tint).accessibilityHidden(true)
+                Image(systemName: symbol).symbolRenderingMode(.hierarchical).foregroundStyle(.secondary).accessibilityHidden(true)
             }
             Text(title)
         }
-        .font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+        .font(.headline).accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -388,6 +388,41 @@ struct Card<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .readingSurface()
+    }
+}
+
+struct ReadingTimestamp: View {
+    let label: String
+    let value: String
+    var compact = false
+
+    var body: some View {
+        if !value.isEmpty {
+            let date = DisplayTime.parse(value)
+            let full = date?.formatted(date: .abbreviated, time: .shortened) ?? value
+            let short = date.map { DisplayTime.quotaTime($0) } ?? full
+            ViewThatFits(in: .horizontal) {
+                if !compact && full != short { line(full) }
+                line(short)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(tr(label))
+                    Text(short)
+                }
+            }
+            .foregroundStyle(.readingDetail)
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isStaticText)
+            .accessibilityLabel(tr(label))
+            .accessibilityValue(full)
+        }
+    }
+
+    private func line(_ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(tr(label)).fixedSize()
+            if !compact { Spacer(minLength: 8) }
+            Text(text).fixedSize()
+        }
     }
 }
 
@@ -533,13 +568,21 @@ struct ReadingPair<Content: View>: View {
     @Environment(\.dynamicTypeSize) private var type
     @ScaledMetric(relativeTo: .body) private var minimum: CGFloat = 344
     @State private var wide = false
-    @ViewBuilder var content: () -> Content
+    private let content: (Bool) -> Content
+
+    init(@ViewBuilder content: @escaping () -> Content) {
+        self.content = { _ in content() }
+    }
+
+    init(@ViewBuilder content: @escaping (Bool) -> Content) {
+        self.content = content
+    }
 
     var body: some View {
         let threshold = type.isAccessibilitySize ? CGFloat.infinity : 2 * max(344, minimum) + 16
         let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
                           : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
-        layout { content() }
+        layout { content(wide) }
             .frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: Bool.self) { $0.size.width >= threshold } action: { wide = $0 }
     }

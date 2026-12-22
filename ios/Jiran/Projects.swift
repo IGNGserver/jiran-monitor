@@ -90,15 +90,13 @@ struct Projects: View {
                     EmptyState(symbol: filtered ? "magnifyingglass" : "folder",
                                message: filtered ? "No matches" : "No projects")
                 } else {
-                    ReadingPair {
-                        comparison(ranking)
-                        Card(tr("Projects") + " · " + ranking.rows.count.formatted(), symbol: "folder") {
-                            LazyVStack(spacing: 0) {
-                                ForEach(ranking.rows) { row in
-                                    if row.id != ranking.rows.first?.id { Divider() }
-                                    ProjectRow(row: row, tool: tool, byCost: ranking.byCost)
-                                }
-                            }
+                    UsageComparison(title: tr("Project usage"),
+                                    listTitle: tr("Projects") + " · " + ranking.rows.count.formatted(),
+                                    bars: ranking.bars(money: money), rowCount: ranking.rows.count,
+                                    canCompareCost: ranking.canCompareCost, cost: $cost, identifier: "projects") {
+                        ForEach(ranking.rows) { row in
+                            if row.id != ranking.rows.first?.id { Divider() }
+                            ProjectRow(row: row, tool: tool, byCost: ranking.byCost)
                         }
                     }
                 }
@@ -120,31 +118,6 @@ struct Projects: View {
         .accessibilityLabel(tr("Tools"))
         .accessibilityValue(tool.isEmpty ? tr("All tools") : Tool.name(tool))
         .accessibilityIdentifier("projects.tool")
-    }
-
-    private func comparison(_ ranking: ProjectRanking) -> some View {
-        let bars = ranking.bars(money: money)
-        return Card(tr("Project usage"), symbol: "chart.bar.xaxis") {
-            if ranking.canCompareCost {
-                ChoicePicker(title: tr("Metric"), selection: $cost) {
-                    Text(tr("Tokens")).tag(false)
-                    Text(tr("Cost") + " · " + money.displayCode).tag(true)
-                }
-                .accessibilityIdentifier("projects.metric")
-            }
-            if !bars.isEmpty {
-                UsageChart(bars: Array(bars.prefix(8)), metric: tr(ranking.byCost ? "Cost" : "Tokens"),
-                           summary: ranking.byCost ? .cost : .usage)
-                if bars.count > 8 { Text(tr("First eight")).font(.footnote).foregroundStyle(.readingDetail) }
-                if bars.count < ranking.rows.count {
-                    Label(tr("Some missing readings"), systemImage: "info.circle")
-                        .font(.footnote).foregroundStyle(.readingDetail)
-                }
-            } else {
-                EmptyState(message: "Metric unavailable")
-            }
-        }
-        .accessibilityIdentifier("projects.comparison")
     }
 }
 
@@ -195,7 +168,6 @@ private struct ProjectRow: View {
                 }
             }
         }
-        .padding(.vertical, 12)
     }
 
     private func client(_ id: String) -> some View {

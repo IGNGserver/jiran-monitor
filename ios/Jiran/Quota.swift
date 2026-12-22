@@ -113,12 +113,14 @@ struct Limits: View {
         }
         .toolbar {
             if tools.count > 1 {
-                ToolbarItem(placement: .topBarTrailing) { toolMenu(tools) }
+                ToolbarItem(placement: .topBarTrailing) { toolMenu(tools).tint(.primary) }
             }
             ToolbarItem(placement: .primaryAction) {
                 PageShortcut(page: .accounts) {
                     Label(tr("Manage accounts"), systemImage: "person.2")
-                }.accessibilityIdentifier("quota.accounts")
+                }
+                .tint(.primary)
+                .accessibilityIdentifier("quota.accounts")
             }
         }
     }
@@ -423,50 +425,15 @@ struct QuotaRow: View {
                     Text(value).foregroundStyle(.primary)
                 }.fontWeight(.medium)
             }
-            QuotaTimestamp(label: "Credit expiry", value: credits["nextExpiresAt"].text, compact: columns != .stacked)
-            QuotaTimestamp(label: "Updated", value: provider["updatedAt"].text, compact: columns != .stacked)
+            ReadingTimestamp(label: "Credit expiry", value: credits["nextExpiresAt"].text, compact: columns != .stacked)
+            ReadingTimestamp(label: "Updated", value: provider["updatedAt"].text, compact: columns != .stacked)
             if provider.quotaNeedsAttention {
-                QuotaTimestamp(label: "Next retry", value: provider["nextRefreshAt"].text, compact: columns != .stacked)
+                ReadingTimestamp(label: "Next retry", value: provider["nextRefreshAt"].text, compact: columns != .stacked)
             }
         }
         .font(.footnote.monospacedDigit())
     }
 
-}
-
-struct QuotaTimestamp: View {
-    let label: String
-    let value: String
-    var compact = false
-
-    var body: some View {
-        if !value.isEmpty {
-            let date = DisplayTime.parse(value)
-            let full = date?.formatted(date: .abbreviated, time: .shortened) ?? value
-            let short = date.map { DisplayTime.quotaTime($0) } ?? full
-            ViewThatFits(in: .horizontal) {
-                if !compact && full != short { line(full) }
-                line(short)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(tr(label))
-                    Text(short)
-                }
-            }
-            .foregroundStyle(.readingDetail)
-            .accessibilityElement(children: .ignore)
-            .accessibilityAddTraits(.isStaticText)
-            .accessibilityLabel(tr(label))
-            .accessibilityValue(full)
-        }
-    }
-
-    private func line(_ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(tr(label)).fixedSize()
-            if !compact { Spacer(minLength: 8) }
-            Text(text).fixedSize()
-        }
-    }
 }
 
 struct QuotaStatusLabel: View {

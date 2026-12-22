@@ -78,6 +78,10 @@ final class QuotaComparisonTests: XCTestCase {
                 }
                 let sidebar = luminance(UIColor(JiranPalette.sidebar), traits)
                 XCTAssertGreaterThanOrEqual(1.05 / (sidebar + 0.05), 4.5)
+                if style == .dark {
+                    let surface = luminance(.secondarySystemBackground, traits)
+                    XCTAssertGreaterThanOrEqual((sidebar + 0.05) / (surface + 0.05), 3)
+                }
                 XCTAssertEqual(UIColor(JiranPalette.canvas).resolvedColor(with: traits),
                                UIColor.systemGroupedBackground.resolvedColor(with: traits))
             }

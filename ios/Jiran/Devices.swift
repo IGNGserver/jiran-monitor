@@ -98,6 +98,7 @@ struct Devices: View {
                         Label(tr("Status"), systemImage: status.isEmpty ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
                     }
                     .accessibilityValue(tr(status.isEmpty ? "All devices" : status))
+                    .tint(.primary)
                     .accessibilityIdentifier("devices.status")
                 }
             }
@@ -121,21 +122,18 @@ struct Devices: View {
             } else if comparison.devices.isEmpty {
                 EmptyState(symbol: "magnifyingglass", message: "No matches")
             } else {
-                ReadingPair {
-                    chart(comparison)
-                    Card(tr("Device list"), symbol: "desktopcomputer") {
-                        LazyVStack(spacing: 0) {
-                            ForEach(comparison.devices, id: \.deviceID) { device in
-                                if device.deviceID != comparison.devices.first?.deviceID { Divider() }
-                                NavigationLink(value: Route.device(device.deviceID)) {
-                                    DeviceRow(device: device, scope: scope,
-                                              showID: comparison.duplicateNames.contains(device.name),
-                                              byCost: comparison.byCost)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityIdentifier("device." + device.deviceID)
-                            }
+                UsageComparison(title: tr("Device usage"), listTitle: tr("Device list"),
+                                bars: comparison.bars, rowCount: comparison.devices.count,
+                                canCompareCost: comparison.canCompareCost, cost: $cost, identifier: "devices") {
+                    ForEach(comparison.devices, id: \.deviceID) { device in
+                        if device.deviceID != comparison.devices.first?.deviceID { Divider() }
+                        NavigationLink(value: Route.device(device.deviceID)) {
+                            DeviceRow(device: device, scope: scope,
+                                      showID: comparison.duplicateNames.contains(device.name),
+                                      byCost: comparison.byCost)
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("device." + device.deviceID)
                     }
                 }
             }
@@ -144,31 +142,6 @@ struct Devices: View {
             surface.navigationSubtitle(Text(subtitle))
         } else {
             surface
-        }
-    }
-
-    private func chart(_ comparison: DeviceComparison) -> some View {
-        Card(tr("Device usage"), symbol: "chart.bar.xaxis") {
-            if comparison.canCompareCost {
-                ChoicePicker(title: tr("Metric"), selection: $cost) {
-                    Text(tr("Tokens")).tag(false)
-                    Text(tr("Cost") + " · " + money.displayCode).tag(true)
-                }
-                .accessibilityIdentifier("devices.metric")
-            }
-            if comparison.bars.isEmpty {
-                Text(tr("Metric unavailable")).foregroundStyle(.readingDetail)
-            } else {
-                UsageChart(bars: Array(comparison.bars.prefix(8)), metric: tr(comparison.byCost ? "Cost" : "Tokens"),
-                           summary: comparison.byCost ? .cost : .usage)
-                if comparison.bars.count > 8 {
-                    Text(tr("First eight")).font(.footnote).foregroundStyle(.readingDetail)
-                }
-                if comparison.bars.count < comparison.devices.count {
-                    Label(tr("Some missing readings"), systemImage: "info.circle")
-                        .font(.footnote).foregroundStyle(.readingDetail)
-                }
-            }
         }
     }
 }
@@ -191,11 +164,7 @@ private struct DeviceRow: View {
             if showID {
                 Text(device.deviceID).font(.caption.monospaced()).foregroundStyle(.readingDetail)
             }
-            AdaptiveRow {
-                DeviceStatus(device: device)
-                if !device.systemDescription.isEmpty { Text(device.systemDescription).foregroundStyle(.readingDetail) }
-            }
-            .font(.subheadline)
+            metadata
             let tokens = period["totalTokens"].formatted + " " + tr("Tokens")
             let price = money(period["costUsd"])
             LabeledContent {
@@ -204,16 +173,33 @@ private struct DeviceRow: View {
                 Text(byCost ? price : tokens).fontWeight(.medium)
             }
             .font(.subheadline.monospacedDigit())
-            let updated = device.first("receivedAt", "updatedAt")
-            if !updated.isEmpty {
-                Label(tr("Last report") + " · " + DisplayTime.local(updated), systemImage: "clock")
-                    .font(.footnote).foregroundStyle(.readingDetail)
-            }
             if period["estimated"].yes { Text(tr("Estimated")).font(.caption).foregroundStyle(.readingDetail) }
         }
-        .padding(.vertical, 14)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var metadata: some View {
+        let status = AdaptiveRow {
+            DeviceStatus(device: device)
+            if !device.systemDescription.isEmpty { Text(device.systemDescription).foregroundStyle(.readingDetail) }
+        }
+        .font(.subheadline)
+        let updated = device.first("receivedAt", "updatedAt")
+        if updated.isEmpty {
+            status
+        } else {
+            let time = ReadingTimestamp(label: "Last report", value: updated, compact: true)
+                .font(.footnote.monospacedDigit())
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    status.fixedSize()
+                    Spacer(minLength: 12)
+                    time.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 6) { status; time }
+            }
+        }
     }
 }
 
