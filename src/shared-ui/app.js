@@ -1,6 +1,10 @@
 import { monitorActions } from './core/monitorActions.js';
 import { buildTrace, localEvidence } from './core/modelTrace.js';
 import { bindModelEvidence } from './core/modelEvidenceActions.js';
+import {
+  createFingerprintState,
+  createModelFingerprintController
+} from './core/modelFingerprintActions.js';
 import { presentation, bindWorkspaceActions, renderPage, publishControl } from './core/presentation.js';
 import { createWorkspaceActions, rowCommand } from './core/workspaceActions.js';
 import { setupBrowserPwa } from './core/browserPwa.js';
@@ -42,6 +46,7 @@ import {
   readFlag,
   readRoute,
   revokeSession,
+  routeUrl,
   savePrefs,
   saveSecret,
   secretIsRemembered,
@@ -78,7 +83,12 @@ import {
   appUpdateToastText,
   readDesktopSettingsPatch
 } from './views/settingsDesktop.js';
-import { managementSections, normalizeManagementSection, renderSettingsPage } from './views/settings.js';
+import {
+  isKnownManagementSection,
+  managementSections,
+  normalizeManagementSection,
+  renderSettingsPage
+} from './views/settings.js';
 import { submitTransfer } from './views/transfer.js';
 import {
   renderTrends,
@@ -258,9 +268,18 @@ function routeFromLocation() {
     usageTab: ['tools', 'models', 'projects', 'sessions'].includes(params.get('tab'))
       ? params.get('tab')
       : target.usageTab,
-    managementSection: managementSections().includes(params.get('section'))
+    // Accept every known section id here, not only the ones visible before
+    // authentication: `/settings?section=model-fingerprints` must survive a
+    // reload and be normalized again once the Hub capabilities arrive.
+    managementSection: isKnownManagementSection(params.get('section'))
       ? params.get('section')
       : target.managementSection,
+    fingerprintRunId: /^[a-f0-9-]{1,64}$/i.test(String(params.get('run') || ''))
+      ? String(params.get('run')).toLowerCase()
+      : '',
+    fingerprintAlertId: /^[a-f0-9-]{1,64}$/i.test(String(params.get('alert') || ''))
+      ? String(params.get('alert')).toLowerCase()
+      : '',
     limitTab: params.get('tab') === 'health' || target.limitTab ? 'health' : 'limits',
     selectedModelId: String(params.get('model') || '').slice(0, 512),
     selectedSessionId: String(params.get('session') || '').slice(0, 512),
@@ -293,6 +312,10 @@ function syncUrlForView(viewId, { replace = false, tab = '' } = {}) {
     // desktop host has no routed sections, so it writes no `section` param.
     if (viewId === 'settings' && managementSections().includes(state?.prefs?.managementSection)) {
       params.set('section', state.prefs.managementSection);
+      const fingerprintRun = state?.modelFingerprints?.runDetailId;
+      if (state.prefs.managementSection === 'model-fingerprints' && fingerprintRun) params.set('run', fingerprintRun);
+      const fingerprintAlert = state?.modelFingerprints?.alertDetailId;
+      if (state.prefs.managementSection === 'model-fingerprints' && fingerprintAlert) params.set('alert', fingerprintAlert);
     }
     // Analysis routes carry object/filter identity only — never credentials,
     // account ids or raw session content. They are valid on both path and hash hosts.
@@ -417,7 +440,7 @@ const state = {
     analysisModel: initialRoute.analysisModel || storedPrefs.analysisModel || '',
     analysisProject: initialRoute.analysisProject || storedPrefs.analysisProject || '',
     modelQuery: initialRoute.modelQuery || storedPrefs.modelQuery || '',
-    managementSection: normalizeManagementSection(initialRoute.managementSection),
+    managementSection: initialRoute.managementSection || normalizeManagementSection(''),
     limitTab: initialRoute.limitTab || 'limits'
   },
   secret: '',
@@ -521,7 +544,8 @@ const state = {
   desktopAppUpdate: null,
   desktopSyncHealth: null,
   desktopConnectionError: null,
-  desktopSnapshotMeta: null
+  desktopSnapshotMeta: null,
+  modelFingerprints: createFingerprintState()
 };
 
 const EMPTY_STATS_MODEL = Object.freeze({
@@ -536,6 +560,15 @@ function tr(key, params) {
 }
 
 const statsDetails = createDetailCache((path, options) => fetchJson(path, { ...options, secret: state.secret }));
+
+// Foreground Model Fingerprint controller. Created during boot (after the view
+// context is configured) so navigation, visibility and connection resets all
+// share one generation counter.
+let fingerprints = null;
+let pendingFingerprintRoute = {
+  runId: initialRoute.fingerprintRunId || '',
+  alertId: initialRoute.fingerprintAlertId || ''
+};
 
 function viewStats() {
   const spec = detailRequest(state.stats, state.prefs);
@@ -1331,17 +1364,23 @@ function draftKeyForForm(container) {
  * greppable.
  */
 function draftScopes(root = els.content) {
-  return [...root.querySelectorAll('[data-draft-key]')];
+  return [...root.querySelectorAll('[data-draft-key]')]
+    .filter((scope) => !scope.matches?.('[data-model-fingerprint-form], [data-model-fingerprint-sheet]'));
 }
 
 /** The draft scope a control belongs to, if any. */
 function draftScopeFor(target) {
+  if (target?.closest?.('[data-model-fingerprint-form], [data-fingerprint-secret]')) return null;
   return target?.closest?.('[data-draft-key]') || null;
 }
 
 function formFieldSnapshot(form) {
   const fields = {};
   form?.querySelectorAll?.('[name]').forEach((control) => {
+    // Model Fingerprint forms (and their write-only API key) never enter the
+    // generic draft snapshot: the secret is transient DOM state only.
+    if (control.matches?.('[data-fingerprint-secret]')
+      || control.closest?.('[data-model-fingerprint-form]')) return;
     const name = String(control.name || '').trim();
     if (!name || name === 'provider' || name === 'oauthSessionId') return;
     // Fluent's web components do not surface `.type`/`.value`/`.checked` the way
@@ -1364,7 +1403,7 @@ function formFieldSnapshot(form) {
 }
 
 function rememberFormDraft(target) {
-  if (target?.closest?.('[data-model-evidence-form], [data-monitor-field]')) return;
+  if (target?.closest?.('[data-model-evidence-form], [data-monitor-field], [data-model-fingerprint-form], [data-fingerprint-secret]')) return;
   const form = draftScopeFor(target);
   const key = draftKeyForForm(form);
   if (!form || !key) return;
@@ -1381,9 +1420,11 @@ function clearFormDraft(key) {
 
 function restoreFormDrafts() {
   draftScopes().forEach((scope) => {
+    if (scope.closest?.('[data-model-fingerprint-form], [data-fingerprint-sheet]')) return;
     const draft = state.formDrafts.get(draftKeyForForm(scope));
     if (!draft?.dirty || !draft.fields) return;
     for (const control of scope.querySelectorAll('[name]')) {
+      if (control.matches?.('[data-fingerprint-secret]')) continue;
       const name = String(control.name || '').trim();
       const value = draft.fields[name];
       if (!name || !value || name === 'provider' || name === 'oauthSessionId') continue;
@@ -1481,6 +1522,7 @@ function describeFormControl(element) {
 }
 
 function describeActiveElement(element) {
+  if (element?.matches?.('[data-fingerprint-secret]')) return null;
   const selection = element?.control || element;
   if (!element || element === document.body || element === document.documentElement) return null;
   const selectionSnapshot = {
@@ -2012,6 +2054,7 @@ async function signOutFromHub() {
   state.secret = '';
   state.session = null;
   state.sessions = null;
+  fingerprints?.reset();
   if (state.stopStream) state.stopStream();
   state.stopStream = null;
   setStreamStatus('offline');
@@ -2112,12 +2155,14 @@ function hasOpenTransientInteraction() {
   if (content.querySelector('#analysis-filter-panel:popover-open')) return true;
   if (content.querySelector('dialog.usage-detail-pane[open]')) return true;
   if (content.querySelector('[data-model-evidence-form]')) return true;
+  if (content.querySelector('[data-model-fingerprint-form], [data-model-fingerprint-sheet]')) return true;
   if (content.querySelector('fluent-dropdown fluent-listbox:popover-open')) return true;
   if (content.querySelector('.management-drawer:not(.hidden)')) return true;
   // Only the scope the focused control belongs to counts: a draft abandoned by
   // clicking elsewhere must not suppress updates for the rest of the session.
   const active = document?.activeElement;
   if (active?.closest) {
+    if (active.closest('[data-model-fingerprint-form], [data-fingerprint-secret]')) return true;
     if (active.closest('[data-hub-secret-input]') && state.hubSecretDraft) return true;
     const scope = active.closest('[data-draft-key]');
     const key = String(scope?.dataset?.draftKey || '').trim();
@@ -2868,11 +2913,52 @@ async function loadSessions() {
   }
 }
 
+function reconcileManagementSection() {
+  const normalized = normalizeManagementSection(state.prefs.managementSection);
+  if (state.prefs.managementSection === normalized) return false;
+  state.prefs.managementSection = normalized;
+  savePrefs({ managementSection: normalized });
+  if (state.prefs.view === 'settings') syncUrlForView('settings', { replace: true });
+  return true;
+}
+
+function syncFingerprints() {
+  reconcileManagementSection();
+  fingerprints?.sync();
+}
+
+// Desktop connection changes (mode / Hub URL / credential) can change the
+// authorized capability projection. Re-read it from the main process and fail
+// closed for the Model Fingerprint section if it is absent.
+async function refreshAuthorizationAfterConnectionChange() {
+  try {
+    const payload = await fetchJson('/api/capabilities');
+    if (payload && typeof payload === 'object') {
+      const base = state.authorization && typeof state.authorization === 'object' ? state.authorization : {};
+      state.authorization = {
+        ...base,
+        ...payload,
+        capabilities: { ...(payload.capabilities && typeof payload.capabilities === 'object' ? payload.capabilities : {}) }
+      };
+    }
+  } catch (_) {
+    if (state.authorization && typeof state.authorization === 'object') {
+      state.authorization = { ...state.authorization, capabilities: {} };
+    }
+  }
+  fingerprints?.reset();
+  syncFingerprints();
+  render({ quiet: true });
+}
+
 async function bootstrapAuthorized() {
   markLoadingStage('authorized');
   showAuth(false);
   state.loading = true;
   state.error = null;
+  reconcileManagementSection();
+  fingerprints?.reset();
+  fingerprints?.sync();
   render();
   await refreshStats();
   // The stats snapshot is the required boot dependency. Establish the stream
@@ -2884,6 +2970,13 @@ async function bootstrapAuthorized() {
   void loadVisibleDocuments().then(() => {
     if (state.stats) render({ quiet: true });
   });
+  if (pendingFingerprintRoute && (pendingFingerprintRoute.runId || pendingFingerprintRoute.alertId)) {
+    const route = pendingFingerprintRoute;
+    pendingFingerprintRoute = { runId: '', alertId: '' };
+    if (state.prefs.view === 'settings' && state.prefs.managementSection === 'model-fingerprints') {
+      fingerprints?.openRoute?.(route);
+    }
+  }
 }
 
 function loadVisibleDocuments() {
@@ -3549,6 +3642,7 @@ function switchView(viewId, { updateHistory = true, replace = false, tab = '', s
     managementSection: state.prefs.managementSection,
     limitTab: state.prefs.limitTab
   });
+  syncFingerprints();
   if (updateHistory) {
     syncUrlForView(validView, {
       replace: replace || !changed,
@@ -3599,6 +3693,9 @@ async function refreshWorkspace() {
     const caps = state.authorization?.capabilities || state.health?.capabilities || {};
     const hubManagement = managementSections().length > 0;
     const owner = state.authorization?.authenticated === true;
+    if (state.prefs.view === 'settings' && state.prefs.managementSection === 'model-fingerprints') {
+      refreshTasks.push(fingerprints?.refreshAll?.());
+    }
     if (hubManagement) {
       const onSettings = state.prefs.view === 'settings';
       if (caps.pricing !== false && owner && (state.pricing || (onSettings && state.prefs.managementSection === 'consumption'))) {
@@ -3791,7 +3888,7 @@ function isEditableSetting(name) {
   return name === 'hubUrl' || name === 'deviceId';
 }
 
-const monitor = monitorActions(state, { render, selectRecord, showToast });
+const monitor = monitorActions(state, { render, selectRecord, showToast, switchView });
 const workspace = createWorkspaceActions({
   state, savePrefs, render, animateDataUpdate, ensureHistory, switchView,
   deviceIdFromOptionValue, periodTabs, presetRangeWindow, fleetTimeZone,
@@ -3837,6 +3934,7 @@ bindWorkspaceActions({
     render({ quiet: true });
   },
   desktopAction: (name, value) => runDesktopAction(name, null, value),
+  fingerprints: (...args) => fingerprints?.command(...args),
   ...workspace, selectListRow, handleRowAction, openComparison, clearComparison, toggleComparison,
   clearFilters, applyFilters, saveFilters, deleteFilters,
   setSort, setTrend, selectProvider, saveSetting,
@@ -3874,12 +3972,15 @@ function bindEvents() {
     queueMicrotask(renderDeferred);
   }, true);
   window.addEventListener('popstate', () => {
-      const route = routeFromLocation();
-      switchView(route.view, {
-        updateHistory: false,
-        tab: route.usageTab || route.limitTab,
-        section: route.managementSection || ''
-      });
+    const route = routeFromLocation();
+    switchView(route.view, {
+      updateHistory: false,
+      tab: route.usageTab || route.limitTab,
+      section: route.managementSection || ''
+    });
+    if (route.view === 'settings' && route.managementSection === 'model-fingerprints') {
+      fingerprints?.openRoute?.({ runId: route.fingerprintRunId || '', alertId: route.fingerprintAlertId || '', replace: true });
+    }
   });
 
   els.primaryNav.addEventListener('click', (event) => {
@@ -3955,6 +4056,7 @@ function bindEvents() {
   state.modelEvidenceAvailable = isCapable('modelEvidence');
   if (state.modelEvidenceAvailable) monitor.bind(els.content);
   state.cancelEvidence = bindModelEvidence(els.content, writeHtmlIfChanged, renderDeferred, monitor);
+  fingerprints?.bind(els.content);
   els.content.addEventListener('click', (event) => {
     // Desktop-only settings actions (folder picker, export, update check).
     const desktopAction = event.target.closest('[data-desktop-action]');
@@ -4317,10 +4419,22 @@ function bindEvents() {
   // the URL in step, so a refresh or a bookmark returns to the same section.
   els.content.addEventListener('settings-section-change', (event) => {
     const section = String(event.detail?.section || '');
-    if (!managementSections().includes(section)) return;
+    if (!managementSections().includes(section)) {
+      // Desktop device groups (Display/Behaviour/Connection) have no route.
+      // Drop the routed Model Fingerprint marker so a quiet refresh does not
+      // pull the rail back to it while the user reads a device group.
+      if (isCapable('desktopSettings') && section && state.prefs.managementSection) {
+        state.prefs.managementSection = '';
+        savePrefs({ managementSection: '' });
+        syncUrlForView('settings', { replace: true });
+        fingerprints?.sync();
+      }
+      return;
+    }
     state.prefs.managementSection = section;
     savePrefs({ managementSection: section });
     syncUrlForView('settings', { replace: true });
+    syncFingerprints();
   });
 
   els.content.addEventListener('change', (event) => {
@@ -4886,6 +5000,7 @@ async function runDesktopAction(action, element, suppliedValue) {
           state.desktopSettings = await desktop.getSettings();
           state.hubSecretDraft = '';
           if (input) input.value = '';
+          void refreshAuthorizationAfterConnectionChange();
           render();
           showToast(tr('toast.saved'));
         } catch (error) {
@@ -4900,6 +5015,7 @@ async function runDesktopAction(action, element, suppliedValue) {
           state.hubSecretDraft = '';
           const input = element?.closest('[data-desktop-settings]')?.querySelector('[data-hub-secret-input]');
           if (input) input.value = '';
+          void refreshAuthorizationAfterConnectionChange();
           render();
           showToast(tr('toast.saved'));
         } catch (error) {
@@ -4962,8 +5078,27 @@ async function init() {
     managementError,
     renderCompletenessNotice,
     renderHistoryScopeNotice,
-    renderTokenMix
+    renderTokenMix,
+    routeUrl
   }, { requiredHelpers: VIEW_HELPER_NAMES });
+  fingerprints = createModelFingerprintController({
+    state,
+    render,
+    showToast,
+    confirm: confirmAction,
+    onCapabilities: () => {
+      const changed = reconcileManagementSection();
+      if (changed && state.prefs.view === 'settings') {
+        syncUrlForView('settings', { replace: true });
+        render({ quiet: true });
+      }
+    },
+    syncRoute: () => {
+      if (state.prefs.view === 'settings' && state.prefs.managementSection === 'model-fingerprints') {
+        syncUrlForView('settings', { replace: true });
+      }
+    }
+  });
   const loadedPrefs = await loadPrefs();
   if (loadedPrefs && typeof loadedPrefs === 'object') {
     Object.assign(state.prefs, loadedPrefs);
@@ -4991,10 +5126,13 @@ async function init() {
   if (isCapable('desktopSettings')) {
     const desktop = getTransport().desktop;
     desktop?.onSettingsPush?.((next) => {
+      const previousConnection = `${state.desktopSettings?.hubMode || ''}|${state.desktopSettings?.hubUrl || ''}|${state.desktopSettings?.hubSecretConfigured === true}`;
       const stalePush = pendingThemeSeq > 0 && pendingThemePref && next?.theme !== pendingThemePref;
       state.desktopSettings = stalePush
         ? { ...(next || {}), theme: pendingThemePref }
         : (next || {});
+      const nextConnection = `${state.desktopSettings.hubMode || ''}|${state.desktopSettings.hubUrl || ''}|${state.desktopSettings.hubSecretConfigured === true}`;
+      const connectionChanged = previousConnection !== nextConnection;
       if (state.desktopSettings.hubMode !== 'local' || !state.monitor) void monitor.poll();
       syncFluentMotion(state.desktopSettings.reduceMotion || 'system');
       adoptDesktopPrefs(next);
@@ -5002,6 +5140,7 @@ async function init() {
       // treat it as data so it cannot close a dropdown the user has open.
       render({ quiet: true });
       syncDesktopSettingsControls();
+      if (connectionChanged) void refreshAuthorizationAfterConnectionChange();
     });
     desktop?.onOpenSettings?.(() => switchView('settings'));
     desktop?.onOpenView?.((view) => switchView(normalizeViewId(view)));

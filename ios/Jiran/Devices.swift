@@ -2,6 +2,7 @@ import SwiftUI
 import Charts
 
 struct More: View {
+    @Environment(Workspace.self) var app
     var body: some View {
         List {
             Section {
@@ -10,6 +11,11 @@ struct More: View {
                 link(.projects, "Projects", "folder")
             }
             Section {
+                if app.fingerprints.supported {
+                    link(.fingerprints, "Model fingerprints", "point.3.connected.trianglepath.dotted")
+                        .badge(app.fingerprints.pending)
+                        .accessibilityIdentifier("more.fingerprints")
+                }
                 link(.accounts, "accounts", "person.2")
                 link(.pricing, "pricing", "tag")
             }

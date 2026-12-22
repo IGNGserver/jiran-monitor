@@ -34,6 +34,7 @@ const { createMySqlPool, createRepository } = require('./repository');
 const { poolMetrics, retryTransient } = require('./databaseConfig');
 const { createCatalogPricingLookup, pricingNotFound } = require('./pricing-upstream');
 const { calculateUsageEventDeltas, summarizeSessions, usageCandidates } = require('./usage-events');
+const { createFingerprints } = require('./fingerprints/routes');
 const { createHubAccountService } = require('./accountService');
 const { createOAuthSessionManager } = require('./oauthService');
 const { createOutboundFetch, resetOutboundFetchCache } = require('../shared/outboundFetch');
@@ -414,6 +415,8 @@ function createHub({
   accountProbe,
   oauthFetch: injectedOAuthFetch = null,
   updateService = null,
+  // Injectable fingerprint service for tests/repositories without a MySQL pool.
+  fingerprints: injectedFingerprints = null,
   // The one calendar the fleet buckets usage days into (IANA name). Unset keeps
   // every device on its own OS zone, which is the pre-fleet behaviour; when set,
   // the Hub advertises it to devices and uses it for its own clock fallbacks.
@@ -502,6 +505,14 @@ function createHub({
       }
     })
     : null;
+  const fingerprints = injectedFingerprints || (auth.configured
+    ? createFingerprints({
+      pool: activePool,
+      transaction: store.transaction,
+      env: process.env,
+      logger
+    })
+    : null);
   const oauthManager = createOAuthSessionManager();
   const usageAnalytics = createUsageAnalyticsService({ store, fleetTimeZone: resolvedFleetTimeZone });
   const capabilities = Object.freeze({
@@ -1749,6 +1760,15 @@ function createHub({
     };
     const secureRequest = () => requestIsSecure(req, tlsOptions, isTrustProxy);
 
+    if (url.pathname.startsWith('/api/model-fingerprints/')) {
+      if (!auth.configured) {
+        return sendJson(res, 403, { error: 'owner_auth_required', code: 'owner_auth_required' });
+      }
+      if (!authorize(AUTHENTICATED_SCOPE)) return;
+      if (!fingerprints) return sendJson(res, 404, { error: 'not_found', code: 'not_found' });
+      return fingerprints.route(req, res, url, secureRequest());
+    }
+
     if (req.method === 'POST' && url.pathname === '/api/auth/login') {
       if (!sessionService) {
         return sendJson(res, 501, {
@@ -1876,7 +1896,8 @@ function createHub({
       if (!result) return;
       return sendJson(res, 200, {
          apiVersion: HUB_API_VERSION,
-         capabilities,
+         capabilities: fingerprints && auth.configured && secureRequest()
+           ? { ...capabilities, hubModelFingerprints: true, modelFingerprintVersion: 1 } : capabilities,
          authenticated: true
       }, { 'x-jiran-accept-ingest-encoding': 'gzip' });
     }
@@ -2493,6 +2514,7 @@ function createHub({
       const onListening = () => {
         server.off('error', onError);
         accountService?.start();
+        fingerprints?.start();
         resolve();
       };
       server.once('error', onError);
@@ -2507,6 +2529,7 @@ function createHub({
     boundaryTimer = null;
     await publisher.close();
     jsonResponses.clear();
+    await fingerprints?.stop();
     await accountService?.stop();
     // Proxy dispatchers may outlive individual responses. Drain them briefly,
     // then destroy an uncooperative agent instead of hanging process shutdown.

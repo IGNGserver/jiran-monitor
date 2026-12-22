@@ -101,6 +101,17 @@ page lists signed-in devices and can revoke one or all of them. Changing
 `JIRAN_SECRET` invalidates every session and, unless
 `JIRAN_HUB_CREDENTIAL_KEY` is set, the account-encryption key.
 
+Hub model fingerprint profiles are off by default. Set `JIRAN_FP_ENABLED=1`
+and a dedicated `JIRAN_FP_KEY` (32 bytes as 64 hex characters or canonical
+base64) to enable them. The fingerprint keyring is separate from the owner
+secret and the account-credential keyring; rotating it keeps older key material
+in `JIRAN_FP_PREVIOUS_KEYS` (JSON array) until bindings have been rewrapped.
+Private/LAN HTTP or custom-port gateways require either
+`JIRAN_FP_LAN_BASES` (comma-separated canonical base URLs or origins) or the
+explicit per-profile private-network opt-in. See
+[Model records and model fingerprints](MODEL_EVIDENCE.md) for the full contract,
+retention windows and alert behavior.
+
 Antigravity (`agy`) accounts can be added with the OAuth wizard instead of pasting
 an endpoint and CSRF token: the Hub generates a Google consent link and the user
 pastes back the authorization code Google displays on its page. That code — not
@@ -122,6 +133,10 @@ JIRAN_LIMITS_ENABLED=        # legacy compatibility; device quota probing is rem
 JIRAN_LIMIT_PROVIDERS=       # legacy compatibility; Hub accounts select providers
 JIRAN_HUB_CREDENTIAL_KEY=    # optional current account-encryption override; normally leave empty
 JIRAN_HUB_PREVIOUS_CREDENTIAL_KEYS=[] # JSON array retained temporarily during key rotation
+JIRAN_FP_ENABLED=0           # enable Hub model fingerprint profiles (off by default)
+JIRAN_FP_KEY=                # dedicated 32-byte fingerprint keyring material
+JIRAN_FP_PREVIOUS_KEYS=[]    # JSON array retained temporarily during fingerprint key rotation
+JIRAN_FP_LAN_BASES=          # comma-separated private/LAN base URLs or origins allowlist
 JIRAN_SESSION_IDLE_DAYS=0    # 0 = never expire; >0 = sliding idle expiry in days
 JIRAN_QODER_TRANSCRIPTS_DIR=    # optional direct override for the international Qoder JSONL transcripts
 JIRAN_QODER_MAIN_DB_PATH=       # optional direct override for the international Qoder main.sqlite store

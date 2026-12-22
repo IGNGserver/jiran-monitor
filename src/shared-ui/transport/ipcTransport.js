@@ -31,6 +31,7 @@ function createIpcTransport(bridge, hooks = {}) {
     if (info?.code) error.code = info.code;
     if (info?.status != null) error.status = info.status;
     if (info?.payload !== undefined) error.payload = info.payload;
+    if (info?.retryAfterSeconds != null) error.retryAfterSeconds = Number(info.retryAfterSeconds) || 0;
     return error;
   }
 

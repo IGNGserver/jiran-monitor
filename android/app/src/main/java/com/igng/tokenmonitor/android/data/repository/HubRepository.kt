@@ -12,6 +12,27 @@ import com.igng.tokenmonitor.android.data.model.RatesResponseDto
 import com.igng.tokenmonitor.android.data.model.BatchPricingResponseDto
 import com.igng.tokenmonitor.android.data.model.DeviceResponseDto
 import com.igng.tokenmonitor.android.data.model.DevicesResponseDto
+import com.igng.tokenmonitor.android.data.model.FingerprintAckRequestDto
+import com.igng.tokenmonitor.android.data.model.FingerprintActionResponseDto
+import com.igng.tokenmonitor.android.data.model.FingerprintAlertAckResponseDto
+import com.igng.tokenmonitor.android.data.model.FingerprintAlertListDto
+import com.igng.tokenmonitor.android.data.model.FingerprintAlertResponseDto
+import com.igng.tokenmonitor.android.data.model.FingerprintHoldResponseDto
+import com.igng.tokenmonitor.android.data.model.FingerprintOptionsDto
+import com.igng.tokenmonitor.android.data.model.FingerprintProfileCreateRequestDto
+import com.igng.tokenmonitor.android.data.model.FingerprintProfileListDto
+import com.igng.tokenmonitor.android.data.model.FingerprintProfilePatchRequestDto
+import com.igng.tokenmonitor.android.data.model.FingerprintProfileResponseDto
+import com.igng.tokenmonitor.android.data.model.FingerprintReferenceRequestDto
+import com.igng.tokenmonitor.android.data.model.FingerprintReferenceResponseDto
+import com.igng.tokenmonitor.android.data.model.FingerprintReviewHoldRequestDto
+import com.igng.tokenmonitor.android.data.model.FingerprintRunEnqueueResponseDto
+import com.igng.tokenmonitor.android.data.model.FingerprintRunListDto
+import com.igng.tokenmonitor.android.data.model.FingerprintRunRequestDto
+import com.igng.tokenmonitor.android.data.model.FingerprintRunResponseDto
+import com.igng.tokenmonitor.android.data.model.FingerprintScheduleRequestDto
+import com.igng.tokenmonitor.android.data.model.FingerprintScheduleResponseDto
+import com.igng.tokenmonitor.android.data.model.FingerprintStatusDto
 import com.igng.tokenmonitor.android.data.model.HealthDto
 import com.igng.tokenmonitor.android.data.model.HubAuthorizationDto
 import com.igng.tokenmonitor.android.data.model.HistoryDto
@@ -35,6 +56,9 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
 import okhttp3.Response
 import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
@@ -53,8 +77,92 @@ class SseAuthorizationException : IOException("SSE unauthorized; update the Hub 
  */
 data class HistoryFetch(val document: HistoryDto?, val etag: String?)
 
-data class HubError(val message: String, val kind: Kind) {
+data class HubError(
+  val message: String,
+  val kind: Kind,
+  /** Stable Hub error code when the server answered with the typed JSON shape. */
+  val code: String? = null,
+  /** Retry delay in seconds from JSON `retryAfterSeconds` or the `Retry-After` header. */
+  val retryAfterSeconds: Int? = null
+) {
   enum class Kind { NotConfigured, Unauthorized, Network, MalformedResponse, Api }
+}
+
+internal data class HubErrorDetails(
+  val code: String? = null,
+  val retryAfterSeconds: Int? = null
+)
+
+private val hubErrorCodePattern = Regex("^[a-z][a-z0-9_]{0,47}$")
+
+/**
+ * Reads only the allowlisted-shaped `code` / `error` and retry delay from a Hub
+ * error response. Free text and submitted values never reach the UI. JSON
+ * `retryAfterSeconds` wins; the HTTP `Retry-After` header is the fallback.
+ */
+internal fun parseHubErrorDetails(body: String?, retryAfterHeader: String?): HubErrorDetails {
+  var code: String? = null
+  var retryAfter: Int? = null
+  if (!body.isNullOrBlank()) {
+    val objectValue = runCatching { Json.parseToJsonElement(body) }.getOrNull() as? JsonObject
+    if (objectValue != null) {
+      val codePrimitive = (objectValue["code"] ?: objectValue["error"]) as? JsonPrimitive
+      val candidate = codePrimitive?.takeIf { it.isString }?.content?.trim()
+      if (candidate != null && hubErrorCodePattern.matches(candidate)) code = candidate
+      val retryPrimitive = objectValue["retryAfterSeconds"] as? JsonPrimitive
+      retryAfter = retryPrimitive?.let { it.intOrNull ?: it.content.trim().toIntOrNull() }
+        ?.takeIf { it >= 0 }
+    }
+  }
+  if (retryAfter == null) {
+    retryAfter = retryAfterHeader?.trim()?.toIntOrNull()?.takeIf { it >= 0 }
+  }
+  return HubErrorDetails(code = code, retryAfterSeconds = retryAfter)
+}
+
+internal fun fingerprintErrorKind(status: Int): HubError.Kind =
+  if (status == 401) HubError.Kind.Unauthorized else HubError.Kind.Api
+
+/**
+ * Maps typed Hub codes to safe, fixed user-facing messages. Only the code and
+ * retry delay from the response are interpolated, never a response body or key.
+ */
+internal fun fingerprintErrorMessage(status: Int, code: String?, retryAfterSeconds: Int?): String {
+  val wait = retryAfterSeconds?.takeIf { it > 0 }?.let { "请在 $it 秒后重试。" }.orEmpty()
+  return when (code) {
+    "stale_revision" -> "配置已被其他设备修改，请刷新后重试。"
+    "profile_exists" -> "该配置 ID 已存在，请刷新列表后重试。"
+    "already_active" -> "已有检查正在进行，可在配置卡片或运行历史中查看进度。"
+    "operation_conflict" -> "该操作 ID 与已有请求冲突，请重新发起。"
+    "invalid_plan" -> "计划版本已变化，请刷新配置并重新确认。"
+    "hold_active" -> "来源冷却限制仍在生效，暂时不能复核解除。"
+    "invalid_reference" -> "所选运行不满足引用条件，请重新选择两次符合条件的已完成手动对比检查。"
+    "invalid_recipe" -> "当前协议不支持所选参数预设或输出上限。"
+    "replacement_required" -> "更改地址或协议需要重新输入 API Key。"
+    "unsupported_auth" -> "当前 Hub 仅支持 API Key 认证。"
+    "secure_hub_required" -> "模型指纹要求通过 HTTPS 连接 Hub。"
+    "route_cooldown" -> "该线路仍在冷却中，${wait.ifEmpty { "请稍后重试。" }}"
+    "budget_exhausted" -> "已超出 24 小时请求或输出预算上限，${wait.ifEmpty { "请稍后重试。" }}"
+    "manual_limit" -> "手动检查发起过于频繁，${wait.ifEmpty { "请稍后重试。" }}"
+    "rate_limited" -> "请求过于频繁，${wait.ifEmpty { "请稍后重试。" }}"
+    "worker_paused" -> "Hub 已暂停自动执行，阅读、删除与清除凭据仍可用。"
+    "keyring_unavailable" -> "Hub 密钥环不可用，暂时无法保存或使用凭据。"
+    "queue_full" -> "Hub 检查队列已满，${wait.ifEmpty { "请稍后重试。" }}"
+    "storage_unavailable" -> "Hub 存储暂时不可用，请稍后重试。"
+    "fingerprint_unavailable" -> "当前 Hub 暂时无法提供模型指纹，其他功能不受影响。"
+    "not_found" -> "请求的配置、运行或提醒已不存在，请刷新列表。"
+    "invalid_fields" -> "提交内容包含 Hub 不接受的字段。"
+    "invalid_body", "invalid_query", "invalid_limit", "invalid_date", "invalid_cursor", "duplicate_query" ->
+      "请求参数无效，请刷新后重试。"
+    else -> when {
+      status == 401 -> "未授权：请重新登录或检查 Hub 密钥。"
+      status == 403 -> "没有权限或连接不符合安全要求。"
+      status == 404 -> "请求的配置、运行或提醒已不存在，请刷新列表。"
+      status == 429 -> "请求过于频繁，${wait.ifEmpty { "请稍后重试。" }}"
+      status == 503 -> "Hub 暂时不可用，${wait.ifEmpty { "请稍后重试。" }}"
+      else -> "Hub 返回 HTTP $status。"
+    }
+  }
 }
 
 private inline fun <T, R> HubResult<T>.mapSuccess(transform: (T) -> R): HubResult<R> = when (this) {
@@ -232,11 +340,21 @@ class HubRepository @Inject constructor(
         etag = response.headers()["etag"]
       ))
     } catch (error: HttpException) {
+      val response = error.response()
+      val body = runCatching { response?.errorBody()?.string() }.getOrNull()
+      val details = parseHubErrorDetails(body, response?.headers()?.get("Retry-After"))
       val message = when (error.code()) {
         401 -> "未授权：请重新登录或检查 Hub 密钥。"
         else -> "Hub 返回 HTTP ${error.code()}。"
       }
-      HubResult.Failure(HubError(message, if (error.code() == 401) HubError.Kind.Unauthorized else HubError.Kind.Api))
+      HubResult.Failure(
+        HubError(
+          message = message,
+          kind = if (error.code() == 401) HubError.Kind.Unauthorized else HubError.Kind.Api,
+          code = details.code,
+          retryAfterSeconds = details.retryAfterSeconds
+        )
+      )
     } catch (_: SerializationException) {
       HubResult.Failure(HubError("Hub 返回的数据格式无法解析，请确认客户端与 Hub 版本兼容。", HubError.Kind.MalformedResponse))
     } catch (error: IOException) {
@@ -281,6 +399,159 @@ class HubRepository @Inject constructor(
   suspend fun deleteDevice(id: String): HubResult<DevicesResponseDto> =
     withConnection { apiFactory.create(it).deleteDevice(id) }
 
+  // ─── Hub model fingerprints (`/api/model-fingerprints`) ───────────────────
+
+  suspend fun fingerprintOptions(): HubResult<FingerprintOptionsDto> =
+    withConnection(fingerprintSafe = true) { apiFactory.create(it).fingerprintOptions() }
+
+  suspend fun fingerprintStatus(since: String? = null): HubResult<FingerprintStatusDto> =
+    withConnection(fingerprintSafe = true) { apiFactory.create(it).fingerprintStatus(since) }
+
+  suspend fun fingerprintProfiles(
+    limit: Int? = null,
+    cursor: String? = null
+  ): HubResult<FingerprintProfileListDto> =
+    withConnection(fingerprintSafe = true) {
+      apiFactory.create(it).fingerprintProfiles(limit = limit, cursor = cursor)
+    }
+
+  suspend fun fingerprintProfile(id: String): HubResult<FingerprintProfileResponseDto> =
+    withConnection(fingerprintSafe = true, notFoundMessage = "该模型指纹配置已不存在，请刷新列表。") {
+      apiFactory.create(it).fingerprintProfile(id)
+    }
+
+  suspend fun createFingerprintProfile(
+    request: FingerprintProfileCreateRequestDto
+  ): HubResult<FingerprintProfileResponseDto> =
+    withConnection(fingerprintSafe = true) { apiFactory.create(it).createFingerprintProfile(request) }
+
+  suspend fun patchFingerprintProfile(
+    id: String,
+    request: FingerprintProfilePatchRequestDto
+  ): HubResult<FingerprintProfileResponseDto> =
+    withConnection(fingerprintSafe = true, notFoundMessage = "该模型指纹配置已不存在，请刷新列表。") {
+      apiFactory.create(it).patchFingerprintProfile(id, request)
+    }
+
+  suspend fun deleteFingerprintProfile(
+    id: String,
+    baseRevision: Long
+  ): HubResult<FingerprintActionResponseDto> =
+    withConnection(fingerprintSafe = true, notFoundMessage = "该模型指纹配置已不存在。") {
+      apiFactory.create(it).deleteFingerprintProfile(id, baseRevision)
+    }
+
+  suspend fun clearFingerprintCredential(
+    id: String,
+    baseRevision: Long
+  ): HubResult<FingerprintProfileResponseDto> =
+    withConnection(fingerprintSafe = true, notFoundMessage = "该模型指纹配置已不存在，请刷新列表。") {
+      apiFactory.create(it).clearFingerprintCredential(id, baseRevision)
+    }
+
+  suspend fun putFingerprintSchedule(
+    id: String,
+    request: FingerprintScheduleRequestDto
+  ): HubResult<FingerprintScheduleResponseDto> =
+    withConnection(fingerprintSafe = true, notFoundMessage = "该模型指纹配置已不存在，请刷新列表。") {
+      apiFactory.create(it).putFingerprintSchedule(id, request)
+    }
+
+  suspend fun putFingerprintReference(
+    id: String,
+    request: FingerprintReferenceRequestDto
+  ): HubResult<FingerprintReferenceResponseDto> =
+    withConnection(fingerprintSafe = true, notFoundMessage = "该模型指纹配置已不存在，请刷新列表。") {
+      apiFactory.create(it).putFingerprintReference(id, request)
+    }
+
+  suspend fun runFingerprint(
+    id: String,
+    request: FingerprintRunRequestDto
+  ): HubResult<FingerprintRunEnqueueResponseDto> =
+    withConnection(fingerprintSafe = true, notFoundMessage = "该模型指纹配置已不存在，请刷新列表。") {
+      apiFactory.create(it).enqueueFingerprintRun(id, request)
+    }
+
+  suspend fun reviewFingerprintHold(
+    id: String,
+    request: FingerprintReviewHoldRequestDto
+  ): HubResult<FingerprintHoldResponseDto> =
+    withConnection(fingerprintSafe = true, notFoundMessage = "该模型指纹配置已不存在，请刷新列表。") {
+      apiFactory.create(it).reviewFingerprintHold(id, request)
+    }
+
+  suspend fun fingerprintRuns(
+    profileId: String? = null,
+    source: String? = null,
+    state: String? = null,
+    identity: String? = null,
+    behavior: String? = null,
+    operationId: String? = null,
+    from: String? = null,
+    to: String? = null,
+    cursor: String? = null,
+    limit: Int? = null
+  ): HubResult<FingerprintRunListDto> = withConnection(fingerprintSafe = true) {
+    apiFactory.create(it).fingerprintRuns(
+      profileId = profileId,
+      source = source,
+      state = state,
+      identity = identity,
+      behavior = behavior,
+      operationId = operationId,
+      from = from,
+      to = to,
+      cursor = cursor,
+      limit = limit
+    )
+  }
+
+  suspend fun fingerprintRun(id: String): HubResult<FingerprintRunResponseDto> =
+    withConnection(fingerprintSafe = true, notFoundMessage = "该检查记录不存在或已过期。") {
+      apiFactory.create(it).fingerprintRun(id)
+    }
+
+  suspend fun cancelFingerprintRun(id: String): HubResult<FingerprintActionResponseDto> =
+    withConnection(fingerprintSafe = true, notFoundMessage = "该检查记录不存在或已过期。") {
+      apiFactory.create(it).cancelFingerprintRun(id, emptyMap())
+    }
+
+  suspend fun fingerprintAlerts(
+    state: String? = null,
+    severity: String? = null,
+    profileId: String? = null,
+    family: String? = null,
+    from: String? = null,
+    to: String? = null,
+    cursor: String? = null,
+    limit: Int? = null
+  ): HubResult<FingerprintAlertListDto> = withConnection(fingerprintSafe = true) {
+    apiFactory.create(it).fingerprintAlerts(
+      state = state,
+      severity = severity,
+      profileId = profileId,
+      family = family,
+      from = from,
+      to = to,
+      cursor = cursor,
+      limit = limit
+    )
+  }
+
+  suspend fun fingerprintAlert(id: String): HubResult<FingerprintAlertResponseDto> =
+    withConnection(fingerprintSafe = true, notFoundMessage = "该提醒不存在或已过期。") {
+      apiFactory.create(it).fingerprintAlert(id)
+    }
+
+  suspend fun ackFingerprintAlert(
+    id: String,
+    request: FingerprintAckRequestDto
+  ): HubResult<FingerprintAlertAckResponseDto> =
+    withConnection(fingerprintSafe = true, notFoundMessage = "该提醒不存在或已过期。") {
+      apiFactory.create(it).ackFingerprintAlert(id, request)
+    }
+
   fun statsEvents(): Flow<SseStatsDto> = callbackFlow {
     val config = withContext(Dispatchers.IO) { connection() }
     if (!config.isComplete) {
@@ -312,6 +583,7 @@ class HubRepository @Inject constructor(
 
   private suspend fun <T> withConnection(
     notFoundMessage: String? = null,
+    fingerprintSafe: Boolean = false,
     call: suspend (ConnectionConfig) -> T
   ): HubResult<T> {
     val config = try {
@@ -321,8 +593,13 @@ class HubRepository @Inject constructor(
     } catch (_: Exception) {
       return HubResult.Failure(HubError("无法读取本机连接设置，请重新保存连接信息。", HubError.Kind.Api))
     }
-    return if (!config.isComplete) HubResult.Failure(HubError("请先在设置中保存 Hub 地址和密钥。", HubError.Kind.NotConfigured))
-    else safeCall(notFoundMessage) { call(config) }
+    return if (!config.isComplete) {
+      HubResult.Failure(HubError("请先在设置中保存 Hub 地址和密钥。", HubError.Kind.NotConfigured))
+    } else if (fingerprintSafe) {
+      fingerprintSafeCall(notFoundMessage) { call(config) }
+    } else {
+      safeCall(notFoundMessage) { call(config) }
+    }
   }
 
   private suspend fun <T> safeCall(
@@ -331,14 +608,59 @@ class HubRepository @Inject constructor(
   ): HubResult<T> = try {
     HubResult.Success(call())
   } catch (error: HttpException) {
+    val response = error.response()
+    val body = runCatching { response?.errorBody()?.string() }.getOrNull()
+    val details = parseHubErrorDetails(body, response?.headers()?.get("Retry-After"))
     val message = when (error.code()) {
       401 -> "未授权：请重新登录或检查 Hub 密钥。"
       404 -> notFoundMessage
-        ?: "请求未完成：${error.response()?.errorBody()?.string().orEmpty().ifBlank { "模型没有可用的上游定价。" }}"
-      422 -> "请求未完成：${error.response()?.errorBody()?.string().orEmpty().ifBlank { "模型没有可用的上游定价。" }}"
+        ?: "请求未完成：${body.orEmpty().ifBlank { "模型没有可用的上游定价。" }}"
+      422 -> "请求未完成：${body.orEmpty().ifBlank { "模型没有可用的上游定价。" }}"
       else -> "Hub 返回 HTTP ${error.code()}。"
     }
-    HubResult.Failure(HubError(message, if (error.code() == 401) HubError.Kind.Unauthorized else HubError.Kind.Api))
+    HubResult.Failure(
+      HubError(
+        message = message,
+        kind = if (error.code() == 401) HubError.Kind.Unauthorized else HubError.Kind.Api,
+        code = details.code,
+        retryAfterSeconds = details.retryAfterSeconds
+      )
+    )
+  } catch (_: SerializationException) {
+    HubResult.Failure(HubError("Hub 返回的数据格式无法解析，请确认客户端与 Hub 版本兼容。", HubError.Kind.MalformedResponse))
+  } catch (error: IOException) {
+    HubResult.Failure(HubError("无法连接 Hub：${error.message ?: "网络不可用"}", HubError.Kind.Network))
+  } catch (error: IllegalArgumentException) {
+    HubResult.Failure(HubError(error.message ?: "Hub 地址无效。", HubError.Kind.Api))
+  }
+
+  /**
+   * Fingerprint-specific error handling: only typed codes, status and the retry
+   * delay are surfaced; no response text or credential is ever included.
+   */
+  private suspend fun <T> fingerprintSafeCall(
+    notFoundMessage: String? = null,
+    call: suspend () -> T
+  ): HubResult<T> = try {
+    HubResult.Success(call())
+  } catch (error: HttpException) {
+    val response = error.response()
+    val body = runCatching { response?.errorBody()?.string() }.getOrNull()
+    val details = parseHubErrorDetails(body, response?.headers()?.get("Retry-After"))
+    val status = error.code()
+    val message = if (status == 404 && notFoundMessage != null) {
+      notFoundMessage
+    } else {
+      fingerprintErrorMessage(status, details.code, details.retryAfterSeconds)
+    }
+    HubResult.Failure(
+      HubError(
+        message = message,
+        kind = fingerprintErrorKind(status),
+        code = details.code,
+        retryAfterSeconds = details.retryAfterSeconds
+      )
+    )
   } catch (_: SerializationException) {
     HubResult.Failure(HubError("Hub 返回的数据格式无法解析，请确认客户端与 Hub 版本兼容。", HubError.Kind.MalformedResponse))
   } catch (error: IOException) {

@@ -9,14 +9,14 @@ Jiran makes network requests only for documented or user-enabled features:
 - Packaged builds check GitHub Releases for updates.
 - The exchange-rate lookup fetches its public data source.
 - Quota accounts you add to the Hub contact their provider when the Hub refreshes them. A credential you pasted or an OAuth sign-in you completed is sent only to that provider; the desktop app itself does not probe provider accounts or upload local credentials.
-- [Optional model fingerprint checks](#optional-model-fingerprint-checks) contact the endpoint you specify.
+- [Hub model fingerprints](#optional-model-fingerprint-checks) let your Hub contact the endpoint you configure.
 - Multi-device sync sends data to the hub URL configured by the operator.
 
 These requests are processed under the privacy policy of the service receiving them, including the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) for update checks. Review the applicable provider's privacy policy before enabling a provider-backed integration.
 
 ## Optional model fingerprint checks
 
-In desktop local mode, a background worker reads changed Claude Code, Codex and OpenCode sessions to index model metadata locally. This defaults on and can be disabled. The in-memory index excludes conversation text. Manual tests and separately authorized automatic checks send built-in tasks, the selected model, parameters and an optional key to your chosen endpoint. They may incur charges. Automatic checks can run while minimized. The key stays in memory for the authorized operation. Local files hold preferences, confirmed aliases, a history cutoff, hashed route scheduling timestamps and up to 200 retained test summaries including model names, host, times, token statistics, response hashes and comparison results. Clear history in Settings. Original transcripts and the scheduling cooldown remain. See [model fingerprint checks](MODEL_EVIDENCE.md).
+In desktop local mode, a background worker reads changed Claude Code, Codex and OpenCode sessions to index model metadata locally. This defaults on and can be disabled. The in-memory index excludes conversation text and makes no network requests; legacy desktop-local active probes are retired. Active checks are Hub Model Fingerprint profiles: the Hub stores the encrypted API key (dedicated fingerprint keyring), sends only built-in tasks, the selected model and bounded parameters to the endpoint you configure, and runs manually or on an explicitly authorized schedule while clients are closed. They may incur charges. The key is never returned to clients or written to logs; client input is cleared after submit/navigation/background/error. The Hub stores bounded run/incident/audit projections and encrypted bindings, not raw prompts, replies or provider error bodies; retention is described with the profile and inbox. Local desktop files hold preferences, aliases, a clear cutoff and legacy history summaries (no raw replies or keys). Original transcripts remain. See [model records and model fingerprints](MODEL_EVIDENCE.md).
 
 ## Multi-device sync
 

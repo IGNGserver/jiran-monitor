@@ -3,7 +3,7 @@ import SwiftUI
 enum Route: Hashable {
     case settings, widgets, devices, limits, comparison
     case device(String), breakdown(String, model: Bool)
-    case accounts, pricing, projects
+    case accounts, pricing, projects, fingerprints
     case sessions(model: String = "", client: String = "", project: String = "")
 }
 
@@ -30,6 +30,11 @@ struct NavigationState {
         guard url.scheme == "jiran", let host = url.host else { return }
         switch host {
         case "quota": page = .more
+        case "fingerprints":
+            page = .more
+            paths[page] = NavigationPath()
+            paths[page]?.append(Route.fingerprints)
+            return
         case "trend", "models":
             page = .analysis
             analysis = host == "models" ? "Models" : "Trend"
@@ -107,6 +112,7 @@ struct MainNavigation: View {
         case .projects: Projects()
         case .accounts: Accounts()
         case .pricing: Pricing()
+        case .fingerprints: FingerprintManager()
         }
     }
 }

@@ -86,25 +86,40 @@ function previousCredentialKeysFromEnv(env = process.env) {
 }
 
 function encryptCredential(value, material) {
+  const options = arguments[2] && typeof arguments[2] === 'object' ? arguments[2] : {};
+  const aad = normalizeAad(options.aad);
   const key = requireKey(material);
   const iv = crypto.randomBytes(AES_GCM_IV_BYTES);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  if (aad) cipher.setAAD(aad);
   const plaintext = Buffer.from(JSON.stringify(value), 'utf8');
   const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
   const tag = cipher.getAuthTag();
-  return {
+  const envelope = {
     version: CREDENTIAL_ENVELOPE_VERSION,
     keyVersion: keyVersion(key),
     iv: iv.toString('base64'),
     tag: tag.toString('base64'),
     ciphertext: ciphertext.toString('base64')
   };
+  if (aad) {
+    envelope.aadVersion = 1;
+    envelope.aad = aadDigest(aad);
+  }
+  return envelope;
 }
 
-function decryptCredential(envelope, material, previousMaterials = []) {
+function decryptCredential(envelope, material, previousMaterials = [], options = {}) {
   if (!envelope || Number(envelope.version) !== CREDENTIAL_ENVELOPE_VERSION) {
     const error = new Error('Unsupported Hub credential envelope');
     error.code = 'credential_envelope_unsupported';
+    throw error;
+  }
+  const aad = normalizeAad(options && typeof options === 'object' ? options.aad : null);
+  const bound = Number(envelope.aadVersion) === 1;
+  if (bound !== Boolean(aad) || (bound && (typeof envelope.aad !== 'string' || envelope.aad !== aadDigest(aad)))) {
+    const error = new Error('Hub credential envelope binding mismatch');
+    error.code = 'credential_envelope_binding_mismatch';
     throw error;
   }
   const keyring = createCredentialKeyring(material, previousMaterials);
@@ -131,6 +146,7 @@ function decryptCredential(envelope, material, previousMaterials = []) {
   for (const entry of candidates) {
     try {
       const decipher = crypto.createDecipheriv('aes-256-gcm', entry.key, iv);
+      if (aad) decipher.setAAD(aad);
       decipher.setAuthTag(tag);
       const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
       return JSON.parse(plaintext.toString('utf8'));
@@ -144,6 +160,17 @@ function decryptCredential(envelope, material, previousMaterials = []) {
 function credentialNeedsReencryption(envelope, material) {
   const current = requireKey(material);
   return String(envelope?.keyVersion || '') !== keyVersion(current);
+}
+
+function normalizeAad(value) {
+  if (value === undefined || value === null) return null;
+  if (Buffer.isBuffer(value)) return value.length ? value : null;
+  const text = String(value);
+  return text ? Buffer.from(text, 'utf8') : null;
+}
+
+function aadDigest(aad) {
+  return crypto.createHash('sha256').update(aad).digest('base64');
 }
 
 module.exports = {

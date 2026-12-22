@@ -1,3 +1,5 @@
+import { MODEL_FINGERPRINT_MESSAGES } from './i18nModelFingerprints.js';
+
 const ANALYSIS_ZH_CN = {
   'data.unavailable': '当前数据源不提供此指标', 'analysis.title': '分析范围', 'analysis.filters': '筛选',
   'analysis.client': '客户端', 'analysis.clients': '客户端', 'analysis.model': '模型', 'analysis.project': '项目',
@@ -3308,6 +3310,7 @@ const BROWSER_PWA_MESSAGES = {
   }
 };
 for (const [locale, messages] of Object.entries(BROWSER_PWA_MESSAGES)) Object.assign(MESSAGES[locale], messages);
+for (const [locale, messages] of Object.entries(MODEL_FINGERPRINT_MESSAGES)) Object.assign(MESSAGES[locale], messages);
 export const SUPPORTED_LOCALES = Object.keys(MESSAGES);
 
 // Per-locale key lists, so a test can catch a string that only exists in English

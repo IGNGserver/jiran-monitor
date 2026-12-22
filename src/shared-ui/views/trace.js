@@ -120,14 +120,13 @@ export function monitorTools(model = '') {
   if (!data) return '';
   const relevant = row => !model || row.model === model;
   const runs = data.runs.filter(relevant);
-  return `<div class="trace-controls" data-evidence-model="${esc(model)}">
-    ${data.jobs.filter(relevant).map(job => `<div>${esc(routeText(job))} ${button('stop', label('stop'), job.route)}</div>`).join('')}
+  return `<div class="trace-controls" data-evidence-model="${esc(model)}" data-evidence-retired>
+    <p class="row-sub" role="note">${esc(label('retired'))}</p>
     <div class="page-commands">
-      ${data.enabled ? `<fluent-button appearance="transparent" type="button" data-evidence-open="auto">${esc(label('auto'))}</fluent-button>` : ''}
-      <fluent-button appearance="transparent" type="button" data-evidence-open="manual">${esc(label('start'))}</fluent-button>
+      <fluent-button appearance="transparent" type="button" class="ghost-btn" data-trace="settings">${esc(tr('nav.settings'))}</fluent-button>
       ${!model ? button('clear', label('clear')) : ''}
     </div>
-    <div data-evidence-editor aria-live="polite"></div>
+    <p class="row-sub">${esc(label('connectHub'))}</p>
     ${runs.length ? `<details data-row-key="trace-runs"><summary>${esc(label('history'))} · ${runs.length}</summary>
       <div class="model-evidence-list" tabindex="0">${runs.map(run => `<div>${esc(routeText(run))}</div>`).join('')}</div></details>` : ''}
     ${!model ? data.aliases.map(alias => `<div>${esc(join(...alias))}${button('alias', label('undo'), alias)}</div>`).join('') : ''}

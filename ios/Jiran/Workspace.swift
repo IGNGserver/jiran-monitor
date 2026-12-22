@@ -5,6 +5,7 @@ import Observation
 @MainActor @Observable
 final class Workspace {
     var hub = Connection.read().map(Hub.init)
+    var fingerprints = FingerprintFeed()
     var stats = Value.null
     var scope = Scope.today
     var start = Date.now
@@ -42,6 +43,8 @@ final class Workspace {
     func replace(_ next: Hub?) async throws {
         if let next { try next.connection.save() } else { try Connection.remove() }
         let old = hub
+        fingerprints.invalidate()
+        fingerprints = FingerprintFeed()
         generation = UUID()
         revision += 1
         stats = .null

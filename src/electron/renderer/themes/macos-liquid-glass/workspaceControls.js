@@ -5,8 +5,7 @@ import { tr } from '../../../../shared-ui/core/viewContext.js';
 const fields = [
   'input[data-model-search]', 'input[data-usage-search]',
   '[data-desktop-group="connection"] fluent-text-input',
-  '[data-desktop-group="connection"] fluent-button[data-desktop-action]',
-  '[data-model-evidence-form] input', '[data-evidence-run]', '[data-evidence-cancel]'
+  '[data-desktop-group="connection"] fluent-button[data-desktop-action]'
 ].join(',');
 const tables = '.model-workspace-table, .model-compare-table, .trends-breakdown-table, .mac-chart-details table';
 const text = element => element?.textContent.trim() || '';
@@ -97,10 +96,7 @@ function route(entry, type, value) {
     return;
   }
   if (item.kind === 'button') {
-    if (type === 'click') {
-      if (node.matches('[data-evidence-run]')) node.closest('form')?.requestSubmit();
-      else node.click();
-    }
+    if (type === 'click') node.click();
     return;
   }
   if (type === 'input') {
@@ -120,7 +116,6 @@ export function installWorkspaceControls(bridge, available, own) {
   const root = document.documentElement;
   const cache = new WeakMap();
   const sized = new Set();
-  const invalid = new WeakSet();
   function restoreSize(wrapper) {
     wrapper.removeAttribute('data-table-viewport');
     wrapper.style.removeProperty('--mac-table-height');
@@ -185,7 +180,7 @@ export function installWorkspaceControls(bridge, available, own) {
         ? document.querySelector('.topbar')?.getBoundingClientRect().bottom || 0 : 0);
       const bottom = Math.min(innerHeight, viewport.bottom);
       for (const node of candidates) {
-        if (invalid.has(node) || (drawer && !drawer.contains(node))) continue;
+        if (drawer && !drawer.contains(node)) continue;
         // A closed details subtree can still report its last layout rectangle.
         if (node.closest('details:not([open])') || !node.checkVisibility({ visibilityProperty: true })) continue;
         if (node.parentElement.closest('[inert], [hidden], .hidden, [aria-hidden=true]') ||
@@ -220,8 +215,7 @@ export function installWorkspaceControls(bridge, available, own) {
           if (item.kind === 'secure' && node.value && !previous) continue;
           if (item.kind === 'secure') item.reset = !node.value && previous?.hasDraft === true;
           if (document.activeElement === node) {
-            if (!node.closest('[data-model-evidence-form]')) continue;
-            item.focus = true;
+            continue;
           }
           projection = { item };
         } else if (!projection) {
@@ -284,17 +278,6 @@ export function installWorkspaceControls(bridge, available, own) {
       schedule();
     }
   }));
-  // Allow the browser to focus and explain invalid required/range fields.
-  function onInvalid({ target }) {
-    if (!target.matches('[data-model-evidence-form] input[data-workspace-native]')) return;
-    invalid.add(target);
-    sync();
-  }
-  function onInput({ target }) {
-    if (invalid.has(target) && target.validity.valid) invalid.delete(target);
-  }
-  content.addEventListener('invalid', onInvalid, true);
-  content.addEventListener('input', onInput);
   const changes = new MutationObserver(records => {
     for (const record of records) {
       const table = record.target.closest?.('table');
@@ -321,8 +304,6 @@ export function installWorkspaceControls(bridge, available, own) {
     document.removeEventListener('toggle', schedule, true);
     document.removeEventListener('transitionend', schedule, true);
     document.removeEventListener('transitioncancel', schedule, true);
-    content.removeEventListener('invalid', onInvalid, true);
-    content.removeEventListener('input', onInput);
     content.removeEventListener('focusout', schedule);
     for (const wrapper of sized) restoreSize(wrapper);
     if (active.size) bridge.setWorkspaceControls(null);

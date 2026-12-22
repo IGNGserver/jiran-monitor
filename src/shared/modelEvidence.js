@@ -1,8 +1,12 @@
 'use strict';
 
-// Model evidence is deliberately independent from the usage collector. The
-// collector reports what a client recorded. This module handles an authorized
-// audit of an endpoint and keeps raw responses out of the result.
+// Local model evidence helpers only. Active paid endpoint checks are retired
+// from the desktop app: Hub Model Fingerprint profiles own any request that may
+// incur charges. This module keeps only the pure normalization/feature helpers
+// used by local trace analysis (sessionDetail) and compatibility; it contains
+// no network path.
+// Model evidence stays independent from the usage collector: the collector
+// reports what a client recorded, never an endpoint observation.
 
 const MODEL_EVIDENCE_VERSION = 2;
 const DEFAULT_PROBE_COUNT = 12;
@@ -50,47 +54,6 @@ function chooseProbes(count = DEFAULT_PROBE_COUNT, seed = 1) {
     [rows[i], rows[j]] = [rows[j], rows[i]];
   }
   return Array.from({ length: size }, (_, i) => rows[i % rows.length]);
-}
-
-function responseText(body) {
-  const choice = body?.choices?.[0];
-  const content = choice?.message?.content ?? choice?.text ?? body?.content?.[0]?.text ?? '';
-  if (Array.isArray(content)) return content.map(item => item?.text || '').join('').trim();
-  return typeof content === 'string' ? content.trim() : '';
-}
-
-function responseUsage(body) {
-  const usage = body?.usage || {};
-  const measured = n => Number.isFinite(n) && n >= 0 ? n : null;
-  return {
-    input: measured(usage.prompt_tokens ?? usage.input_tokens),
-    output: measured(usage.completion_tokens ?? usage.output_tokens),
-    reasoning: measured(usage.completion_tokens_details?.reasoning_tokens ?? usage.reasoning_tokens),
-    cacheRead: measured(usage.prompt_tokens_details?.cached_tokens ?? usage.cache_read_input_tokens)
-  };
-}
-
-function headerValue(headers, name) {
-  if (!headers) return '';
-  if (typeof headers.get === 'function') return String(headers.get(name) || '');
-  const lower = name.toLowerCase();
-  return String(Object.entries(headers).find(([key]) => key.toLowerCase() === lower)?.[1] || '');
-}
-
-function normalizeSample({ probe, body, headers, elapsedMs, error } = {}) {
-  const usage = responseUsage(body);
-  return {
-    probeId: probe?.id || '',
-    locale: probe?.locale || '',
-    responseHash: error ? '' : stableResponseHash(responseText(body)),
-    model: String(body?.model || '').trim(),
-    requestId: headerValue(headers, 'request-id') || headerValue(headers, 'x-request-id'),
-    provider: headerValue(headers, 'x-provider') || headerValue(headers, 'openrouter-provider'),
-    systemFingerprint: String(body?.system_fingerprint || '').trim(),
-    usage,
-    elapsedMs: Math.max(0, Math.round(finiteNumber(elapsedMs))),
-    error: error || ''
-  };
 }
 
 // A small deterministic hash is enough for grouping probe outputs. It is not
@@ -179,90 +142,6 @@ function compareFingerprint(observed, reference) {
   return { verdict, comparable, responseDistance, tokenDistance };
 }
 
-function summarizeAudit(samples, { claimedModel = '', reference = null } = {}) {
-  const successful = samples.filter(sample => !sample.error && sample.responseHash);
-  const models = [...new Set(successful.map(sample => sample.model).filter(Boolean))];
-  const features = fingerprintFeatures(samples);
-  const compared = compareFingerprint(features, reference);
-  const metadataMatch = models.some(model => model !== claimedModel) ? false
-    : successful.length && successful.every(sample => sample.model) ? true : null;
-  let verdict = compared.verdict;
-  if (!successful.length) verdict = 'failed';
-  else if (metadataMatch === false) verdict = 'metadata_mismatch';
-  else if (successful.length !== samples.length) verdict = 'inconclusive';
-  else if (!reference && metadataMatch) verdict = 'metadata_match';
-  return {
-    ...compared, behavior: compared.verdict, verdict, version: MODEL_EVIDENCE_VERSION,
-    claimedModel, observedModels: models, sampleCount: samples.length,
-    successfulCount: successful.length, metadataMatch, features,
-    referenceUsed: Boolean(reference)
-  };
-}
-
-async function readProbeBody(response) {
-  const maxBytes = 256 * 1024;
-  if (!response.body) return response.json();
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of response.body) {
-    size += chunk.length;
-    if (size > maxBytes) throw new Error('Probe response too large');
-    chunks.push(chunk);
-  }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
-}
-
-async function runModelFingerprintAudit({ baseUrl, apiKey = '', model, probeCount = DEFAULT_PROBE_COUNT, reference = null, fetchImpl = globalThis.fetch, signal } = {}) {
-  const endpoint = normalizeBaseUrl(baseUrl);
-  const claimedModel = String(model || '').trim();
-  if (!endpoint || !claimedModel || claimedModel.length > 200 || (apiKey && claimedModel.includes(apiKey))) {
-    throw Object.assign(new Error('Invalid audit settings'), { code: 'invalid_audit' });
-  }
-  const probes = chooseProbes(probeCount);
-  // Reserve four paired repeats in the normal 12-request budget to measure
-  // within-run variability separately from change between runs.
-  if (probes.length === 12) probes.splice(8, 4, ...probes.slice(0, 4));
-  const samples = [];
-  for (const probe of probes) {
-    signal?.throwIfAborted();
-    const started = Date.now();
-    const timeout = AbortSignal.timeout(15000);
-    try {
-      const response = await fetchImpl(endpoint + '/chat/completions', {
-        method: 'POST', redirect: 'error', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-        headers: { 'content-type': 'application/json', ...(apiKey ? { authorization: 'Bearer ' + apiKey } : {}) },
-        body: JSON.stringify({ model: claimedModel, messages: [{ role: 'user', content: probe.prompt }], max_tokens: 2, temperature: 0 })
-      });
-      if (!response.ok) {
-        await response.body?.cancel();
-        samples.push(normalizeSample({ probe, error: 'HTTP ' + response.status }));
-        break;
-      }
-      const body = await readProbeBody(response);
-      if (!responseText(body)) {
-        samples.push(normalizeSample({ probe, error: 'empty_response' }));
-        break;
-      }
-      const sample = normalizeSample({ probe, body, headers: response.headers, elapsedMs: Date.now() - started });
-      for (const key of ['model', 'requestId', 'provider', 'systemFingerprint']) {
-        sample[key] = apiKey && sample[key].includes(apiKey) ? '' : sample[key].slice(0, 200);
-      }
-      samples.push(sample);
-    } catch {
-      signal?.throwIfAborted();
-      samples.push(normalizeSample({ probe, error: timeout.aborted ? 'timeout' : 'request_failed' }));
-      break;
-    }
-  }
-  signal?.throwIfAborted();
-  const host = new URL(endpoint).host;
-  return {
-    audit: summarizeAudit(samples, { claimedModel, reference }), samples,
-    createdAt: new Date().toISOString(), endpoint: apiKey && host.includes(apiKey) ? '' : host,
-    probeCount: probes.length
-  };
-}
-
 module.exports = {
   MODEL_EVIDENCE_VERSION,
   MIN_COMPARABLE,
@@ -272,8 +151,5 @@ module.exports = {
   fingerprintFeatures,
   normalizeBaseUrl,
   normalizeCallEvidence,
-  normalizeSample,
-  runModelFingerprintAudit,
-  stableResponseHash,
-  summarizeAudit
+  stableResponseHash
 };

@@ -1,6 +1,7 @@
 package com.igng.tokenmonitor.android.data.model
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 @Serializable
@@ -112,7 +113,14 @@ data class HubCapabilitiesDto(
    */
   val hubAccounts: Boolean? = true,
   /** Revocable device-session login (`/api/auth/login`). */
-  val sessionAuth: Boolean = false
+  val sessionAuth: Boolean = false,
+  /**
+   * Hub model fingerprint routes (`/api/model-fingerprints`). Absence means
+   * unsupported: older Hubs omit the flag and keep working normally.
+   */
+  val hubModelFingerprints: Boolean = false,
+  /** Major fingerprint contract version; only version 1 is supported here. */
+  val modelFingerprintVersion: Int? = null
 )
 
 @Serializable
@@ -650,4 +658,441 @@ data class RatesResponseDto(
   val rates: Map<String, Double> = emptyMap(),
   val date: String? = null,
   val source: String? = null
+)
+
+// ─── Hub model fingerprints (`/api/model-fingerprints`) ─────────────────────
+//
+// Wire names follow FINGERPRINT_API_CONTRACT.md. Revisions are JSON numbers and
+// are modeled as Long. Write-only credentials exist only on request DTOs: no
+// response DTO has a key field, and request DTOs override `toString()` so a
+// stray log line cannot print one.
+
+@Serializable
+data class FingerprintRecipeDto(
+  val id: String = "identity_v1",
+  val preset: String = "standard",
+  val outputCap: Int = 128
+)
+
+@Serializable
+data class FingerprintLimitsDto(
+  val maxProfiles: Int = 50,
+  val maxEnabledSchedules: Int = 20,
+  val maxQueuedRuns: Int = 20,
+  val maxActiveRuns: Int = 2,
+  val maxActivePerOrigin: Int = 1,
+  val maxActivePerProfile: Int = 1,
+  val manualAdmissionsPerMinute: Int = 4,
+  val routeCooldownSeconds: Int = 60,
+  val manualSuppressionSeconds: Int = 900,
+  val windowHours: Int = 24,
+  val requestsPerHub: Int = 96,
+  val outputUnitsPerHub: Int = 49152,
+  val requestsPerOrigin: Int = 48,
+  val requestsPerRoute: Int = 32,
+  val maxBatchRequests: Int = 8,
+  val maxBatchOutputUnits: Int = 16384
+)
+
+@Serializable
+data class FingerprintDestinationsDto(
+  val publicHttpsOnly: Boolean = true,
+  val thirdPartyPorts: Boolean = false,
+  val allowPrivateNetworkOptIn: Boolean = true,
+  val lanAllowlistConfigured: Boolean = false
+)
+
+@Serializable
+data class FingerprintExecutionDto(
+  val state: String = "blocked",
+  val blockedReason: String? = null,
+  val dispatchEnabled: Boolean = false,
+  val workerReady: Boolean = false,
+  val keyringReady: Boolean = false
+)
+
+@Serializable
+data class FingerprintOptionsDto(
+  val version: Int = 1,
+  val protocols: List<String> = emptyList(),
+  val protocolPaths: Map<String, String> = emptyMap(),
+  val recipes: List<String> = emptyList(),
+  val recipeRequests: Map<String, Int> = emptyMap(),
+  val presets: List<String> = emptyList(),
+  val defaultOutputCaps: Map<String, Int> = emptyMap(),
+  val outputCaps: List<Int> = emptyList(),
+  val intervalsMinutes: List<Int> = emptyList(),
+  val authKinds: List<String> = emptyList(),
+  val limits: FingerprintLimitsDto = FingerprintLimitsDto(),
+  val destinations: FingerprintDestinationsDto = FingerprintDestinationsDto(),
+  val execution: FingerprintExecutionDto = FingerprintExecutionDto(),
+  val ready: Boolean = false,
+  val asOf: String? = null
+)
+
+typealias FingerprintOptionsResponseDto = FingerprintOptionsDto
+
+@Serializable
+data class FingerprintScheduleDto(
+  val enabled: Boolean = false,
+  val intervalMinutes: Int? = null,
+  val nextSlotAt: String? = null,
+  val dueAt: String? = null,
+  val consentAt: String? = null,
+  val blockedUntil: String? = null,
+  val pauseReason: String? = null,
+  val lastSkip: String? = null
+)
+
+@Serializable
+data class FingerprintObservedModelDto(
+  val model: String = "",
+  val count: Int = 0
+)
+
+@Serializable
+data class FingerprintRunSummaryDto(
+  val runId: String? = null,
+  val at: String? = null,
+  val outcome: String? = null,
+  val identity: String? = null,
+  val behavior: String? = null,
+  val observed: List<FingerprintObservedModelDto> = emptyList(),
+  val valid: Int = 0,
+  val planned: Int = 0,
+  val reasonCodes: List<String> = emptyList()
+)
+
+@Serializable
+data class FingerprintProfileDto(
+  val id: String = "",
+  val name: String = "",
+  val baseUrl: String = "",
+  val protocol: String = "",
+  val requestedModel: String = "",
+  val expectedModel: String = "",
+  val acceptedAliases: List<String> = emptyList(),
+  val recipe: FingerprintRecipeDto = FingerprintRecipeDto(),
+  val authKind: String = "api_key",
+  val credentialConfigured: Boolean = false,
+  val allowPrivateNetwork: Boolean = false,
+  val configRevision: Long = 0,
+  val evidenceRevision: Long = 0,
+  val bindingRevision: Long = 0,
+  val planVersion: String = "",
+  val schedulePlans: Map<String, String> = emptyMap(),
+  val referenceId: String? = null,
+  val schedule: FingerprintScheduleDto = FingerprintScheduleDto(),
+  val manualCheckReady: Boolean = false,
+  val scheduleBlockedReason: String? = null,
+  val failureStreak: Int = 0,
+  val lastRunId: String? = null,
+  val lastGoodAt: String? = null,
+  val last: FingerprintRunSummaryDto? = null,
+  val lastGood: FingerprintRunSummaryDto? = null,
+  val activeRunId: String? = null,
+  val createdAt: String? = null
+)
+
+@Serializable
+data class FingerprintReferenceDto(
+  val id: String = "",
+  val createdAt: String? = null,
+  val sourceRunIds: List<String> = emptyList(),
+  val recipeVersion: String? = null,
+  val evaluatorVersion: String? = null,
+  val choices: JsonElement? = null
+)
+
+@Serializable
+data class FingerprintCostBoundsDto(
+  val requests: Int = 0,
+  val maxOutputUnits: Int = 0
+)
+
+@Serializable
+data class FingerprintUsageDto(
+  val input: Long? = null,
+  val output: Long? = null,
+  val reasoning: Long? = null
+)
+
+@Serializable
+data class FingerprintRunDto(
+  val id: String = "",
+  val profileId: String = "",
+  val state: String = "",
+  val source: String = "",
+  val operationId: String? = null,
+  val planned: Int = 0,
+  val sent: Int = 0,
+  val valid: Int = 0,
+  val outcome: String? = null,
+  val identity: String? = null,
+  val behavior: String? = null,
+  val changed: Int? = null,
+  val comparable: Int? = null,
+  val observed: List<FingerprintObservedModelDto> = emptyList(),
+  val reasonCodes: List<String> = emptyList(),
+  val errorCode: String? = null,
+  val referenceId: String? = null,
+  val requestedModel: String = "",
+  val expectedModel: String = "",
+  val acceptedAliases: List<String> = emptyList(),
+  val protocol: String = "",
+  val recipe: FingerprintRecipeDto = FingerprintRecipeDto(),
+  val configRevision: Long = 0,
+  val evidenceRevision: Long = 0,
+  val bindingRevision: Long = 0,
+  val planVersion: String = "",
+  val host: String = "",
+  val queuedAt: String? = null,
+  val startedAt: String? = null,
+  val finishedAt: String? = null,
+  val retryAt: String? = null,
+  val costBounds: FingerprintCostBoundsDto = FingerprintCostBoundsDto(),
+  val usage: FingerprintUsageDto? = null
+)
+
+@Serializable
+data class FingerprintSampleDto(
+  val ordinal: Int = 0,
+  val taskId: String? = null,
+  val state: String? = null,
+  val model: String? = null,
+  val choice: String? = null,
+  val finishReason: String? = null,
+  val outcome: String? = null,
+  val errorCode: String? = null,
+  val inputUnits: Long? = null,
+  val outputUnits: Long? = null,
+  val reasoningUnits: Long? = null,
+  val elapsedMs: Long? = null,
+  val sentAt: String? = null
+)
+
+@Serializable
+data class FingerprintRunResponseDto(
+  val run: FingerprintRunDto? = null,
+  val samples: List<FingerprintSampleDto> = emptyList(),
+  val samplesExpired: Boolean = false,
+  val asOf: String? = null
+)
+
+typealias FingerprintRunDetailDto = FingerprintRunResponseDto
+
+@Serializable
+data class FingerprintRunListDto(
+  val items: List<FingerprintRunDto> = emptyList(),
+  val nextCursor: String? = null,
+  val asOf: String? = null
+)
+
+@Serializable
+data class FingerprintAlertDto(
+  val id: String = "",
+  val profileId: String = "",
+  val profileName: String? = null,
+  val family: String = "",
+  val cause: String = "",
+  val state: String = "",
+  val severity: String = "",
+  val revision: Long = 0,
+  val occurrences: Int = 0,
+  val firstSeen: String? = null,
+  val lastSeen: String? = null,
+  val firstRunId: String? = null,
+  val lastRunId: String? = null,
+  val runIds: List<String> = emptyList(),
+  val acknowledgedAt: String? = null,
+  val resolvedAt: String? = null,
+  val resolution: String? = null,
+  val summary: JsonObject? = null,
+  val suggestedAction: String? = null
+)
+
+@Serializable
+data class FingerprintAlertListDto(
+  val items: List<FingerprintAlertDto> = emptyList(),
+  val nextCursor: String? = null,
+  val asOf: String? = null
+)
+
+@Serializable
+data class FingerprintAlertResponseDto(
+  val alert: FingerprintAlertDto? = null,
+  val asOf: String? = null
+)
+
+@Serializable
+data class FingerprintAlertAckResponseDto(
+  val alert: FingerprintAlertDto? = null,
+  val asOf: String? = null
+)
+
+@Serializable
+data class FingerprintStatusDto(
+  val revision: String = "",
+  val asOf: String? = null,
+  val executionState: String = "",
+  val blockedReason: String? = null,
+  val ready: Boolean = false,
+  val workerReady: Boolean = false,
+  val dispatchEnabled: Boolean = false,
+  val keyringReady: Boolean = false,
+  val openCount: Int = 0,
+  val unacknowledgedCount: Int = 0,
+  val acknowledgedCount: Int = 0,
+  val highestSeverity: String? = null,
+  val activeRunCount: Int = 0,
+  val nextDueAt: String? = null,
+  val recentIncidentIds: List<String> = emptyList(),
+  val unchanged: Boolean = false
+)
+
+@Serializable
+data class FingerprintInvalidatedDto(
+  val evidence: Boolean = false,
+  val reference: Boolean = false,
+  val schedule: Boolean = false
+)
+
+@Serializable
+data class FingerprintProfileResponseDto(
+  val profile: FingerprintProfileDto? = null,
+  val invalidated: FingerprintInvalidatedDto? = null,
+  val asOf: String? = null
+)
+
+@Serializable
+data class FingerprintProfileListDto(
+  val items: List<FingerprintProfileDto> = emptyList(),
+  val nextCursor: String? = null,
+  val asOf: String? = null
+)
+
+@Serializable
+data class FingerprintScheduleResponseDto(
+  val profile: FingerprintProfileDto? = null,
+  val serverTime: String? = null,
+  val asOf: String? = null
+)
+
+@Serializable
+data class FingerprintReferenceResponseDto(
+  val profile: FingerprintProfileDto? = null,
+  val reference: FingerprintReferenceDto? = null,
+  val asOf: String? = null
+)
+
+@Serializable
+data class FingerprintOriginHoldDto(
+  val blockedUntil: String? = null,
+  val reviewRequired: Boolean = false
+)
+
+@Serializable
+data class FingerprintHoldResponseDto(
+  val profile: FingerprintProfileDto? = null,
+  val hold: FingerprintOriginHoldDto? = null,
+  val asOf: String? = null
+)
+
+@Serializable
+data class FingerprintRunEnqueueResponseDto(
+  val runId: String = "",
+  val state: String = "",
+  val planned: Int = 0,
+  val queuedAt: String? = null,
+  val statusPath: String? = null,
+  val duplicate: Boolean = false,
+  val asOf: String? = null
+)
+
+@Serializable
+data class FingerprintActionResponseDto(
+  val id: String = "",
+  val state: String? = null,
+  val cancelRequested: Boolean? = null,
+  val deletedAt: String? = null,
+  val asOf: String? = null
+)
+
+@Serializable
+data class FingerprintCredentialDto(
+  val kind: String = "api_key",
+  val apiKey: String
+) {
+  override fun toString(): String = "FingerprintCredentialDto(kind=$kind, apiKey=***)"
+}
+
+@Serializable
+data class FingerprintProfileCreateRequestDto(
+  val profileId: String,
+  val name: String,
+  val baseUrl: String,
+  val protocol: String,
+  val requestedModel: String,
+  val expectedModel: String,
+  val acceptedAliases: List<String>? = null,
+  val recipe: FingerprintRecipeDto? = null,
+  val allowPrivateNetwork: Boolean? = null,
+  val credential: FingerprintCredentialDto
+) {
+  override fun toString(): String =
+    "FingerprintProfileCreateRequestDto(profileId=$profileId, name=$name, baseUrl=$baseUrl, " +
+      "protocol=$protocol, requestedModel=$requestedModel, expectedModel=$expectedModel, " +
+      "acceptedAliases=$acceptedAliases, recipe=$recipe, allowPrivateNetwork=$allowPrivateNetwork, " +
+      "credential=***)"
+}
+
+@Serializable
+data class FingerprintProfilePatchRequestDto(
+  val baseRevision: Long,
+  val name: String? = null,
+  val baseUrl: String? = null,
+  val protocol: String? = null,
+  val requestedModel: String? = null,
+  val expectedModel: String? = null,
+  val acceptedAliases: List<String>? = null,
+  val recipe: FingerprintRecipeDto? = null,
+  val allowPrivateNetwork: Boolean? = null,
+  val replaceCredential: FingerprintCredentialDto? = null
+) {
+  override fun toString(): String =
+    "FingerprintProfilePatchRequestDto(baseRevision=$baseRevision, name=$name, baseUrl=$baseUrl, " +
+      "protocol=$protocol, requestedModel=$requestedModel, expectedModel=$expectedModel, " +
+      "acceptedAliases=$acceptedAliases, recipe=$recipe, allowPrivateNetwork=$allowPrivateNetwork, " +
+      "replaceCredential=${if (replaceCredential != null) "***" else "null"})"
+}
+
+@Serializable
+data class FingerprintScheduleRequestDto(
+  val baseRevision: Long,
+  val enabled: Boolean,
+  val intervalMinutes: Int? = null,
+  val acceptedPlanVersion: String? = null
+)
+
+@Serializable
+data class FingerprintRunRequestDto(
+  val operationId: String,
+  val baseRevision: Long,
+  val acceptedPlanVersion: String
+)
+
+@Serializable
+data class FingerprintReferenceRequestDto(
+  val baseRevision: Long,
+  val runIds: List<String>
+)
+
+@Serializable
+data class FingerprintAckRequestDto(
+  val baseRevision: Long
+)
+
+@Serializable
+data class FingerprintReviewHoldRequestDto(
+  val baseRevision: Long
 )

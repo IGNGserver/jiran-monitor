@@ -1,0 +1,626 @@
+'use strict';
+
+// Model Fingerprint Web/shared UI contract:
+//  - capability gating/deep links (settings section covered in managementPage)
+//  - write-only API key: never in state, drafts, render snapshots or HTML
+//  - foreground controller: capabilities-first, single-flight, stale discard,
+//    background cancellation, idempotent run command with no automatic retry
+//  - schedule consent bodies and alert acknowledgement revision
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+const {
+  createFingerprintState,
+  createModelFingerprintController,
+  supportsFingerprints,
+  validateFingerprintFields,
+  buildProfileCreatePayload,
+  fingerprintRunPlan,
+  schedulePlanPreview,
+  operationPreview,
+  generateOperationId,
+  referenceEligibleRuns,
+  normalizeFingerprintOptions,
+  profileScheduleState
+} = require('../../src/shared-ui/core/modelFingerprintActions.js');
+const { configureViewContext } = require('../../src/shared-ui/core/viewContext.js');
+const { t, MESSAGE_KEYS, SUPPORTED_LOCALES } = require('../../src/shared-ui/core/i18n.js');
+const { renderModelFingerprintSection } = require('../../src/shared-ui/views/modelFingerprints.js');
+
+const ROOT = path.join(__dirname, '..', '..');
+const APP_SOURCE = fs.readFileSync(path.join(ROOT, 'src/shared-ui/app.js'), 'utf8');
+
+const OPTIONS = {
+  version: 1,
+  protocols: ['openai_chat', 'openai_responses', 'anthropic_messages'],
+  protocolPaths: { openai_chat: '/chat/completions', openai_responses: '/responses', anthropic_messages: '/messages' },
+  recipes: ['identity_v1', 'comparison_v1'],
+  recipeRequests: { identity_v1: 1, comparison_v1: 8 },
+  presets: ['standard', 'reasoning', 'legacy'],
+  defaultOutputCaps: { standard: 128, reasoning: 512, legacy: 128 },
+  outputCaps: [128, 512, 2048],
+  intervalsMinutes: [360, 720, 1440, 10080],
+  authKinds: ['api_key'],
+  limits: { requestsPerHub: 96, outputUnitsPerHub: 49152, maxActiveRuns: 2 },
+  execution: { state: 'ready', dispatchEnabled: true, workerReady: true, keyringReady: true },
+  ready: true,
+  asOf: '2026-12-22T00:00:00.000Z'
+};
+
+function profile(overrides = {}) {
+  return {
+    id: '11111111-1111-4111-8111-111111111111',
+    name: 'Primary route',
+    baseUrl: 'https://gateway.example/v1',
+    protocol: 'openai_responses',
+    requestedModel: 'chat-default',
+    expectedModel: 'atlas-3',
+    acceptedAliases: ['atlas-3-2026-10'],
+    recipe: { id: 'identity_v1', preset: 'standard', outputCap: 128 },
+    authKind: 'api_key',
+    credentialConfigured: true,
+    allowPrivateNetwork: false,
+    configRevision: 2,
+    evidenceRevision: 1,
+    bindingRevision: 1,
+    planVersion: 'plan-1',
+    schedulePlans: { 360: 'plan-360', 720: 'plan-720', 1440: 'plan-1440', 10080: 'plan-10080' },
+    referenceId: null,
+    schedule: { enabled: false, intervalMinutes: null, nextSlotAt: null, dueAt: null, consentAt: null, blockedUntil: null, pauseReason: null, lastSkip: null },
+    manualCheckReady: true,
+    scheduleBlockedReason: null,
+    failureStreak: 0,
+    lastRunId: null,
+    lastGoodAt: null,
+    last: {
+      runId: 'r1', at: '2026-12-21T08:55:00.000Z', outcome: 'ok', identity: 'unexpected',
+      behavior: 'not_requested', observed: [{ model: 'atlas-2', count: 1 }], valid: 1, planned: 1,
+      reasonCodes: ['reported_label_outside_expected_set']
+    },
+    lastGood: null,
+    activeRunId: null,
+    createdAt: '2026-12-20T00:00:00.000Z',
+    ...overrides
+  };
+}
+
+const ALERT = {
+  id: '22222222-2222-4222-8222-222222222222',
+  profileId: '11111111-1111-4111-8111-111111111111',
+  profileName: 'Primary route',
+  family: 'identity',
+  cause: 'unexpected_identity',
+  state: 'open',
+  severity: 'warning',
+  revision: 4,
+  occurrences: 1,
+  firstSeen: '2026-12-21T09:00:00.000Z',
+  lastSeen: '2026-12-21T09:00:00.000Z',
+  firstRunId: 'r1',
+  lastRunId: 'r1',
+  runIds: ['r1'],
+  acknowledgedAt: null,
+  resolvedAt: null,
+  resolution: null,
+  summary: { reasonCodes: ['reported_label_outside_expected_set'], planned: 1, valid: 1 },
+  suggestedAction: 'review_alias'
+};
+
+const flush = async (ticks = 6) => {
+  for (let i = 0; i < ticks; i++) await new Promise((resolve) => setImmediate(resolve));
+};
+
+async function waitFor(check, { attempts = 80 } = {}) {
+  for (let i = 0; i < attempts; i++) {
+    if (check()) return true;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  return Boolean(check());
+}
+
+test('pure helpers: capability gate, validation, payloads, plans, ids and eligibility', () => {
+  assert.equal(supportsFingerprints({ hubModelFingerprints: true, modelFingerprintVersion: 1 }), true);
+  assert.equal(supportsFingerprints({ hubModelFingerprints: true }), false);
+  assert.equal(supportsFingerprints({ hubModelFingerprints: true, modelFingerprintVersion: 2 }), false);
+  assert.equal(supportsFingerprints(null), false);
+
+  const fields = {
+    name: 'Primary route', protocol: 'openai_chat', baseUrl: 'https://gateway.example/v1',
+    requestedModel: 'chat-default', expectedModel: 'atlas-3', acceptedAliases: 'atlas-3-2026-10, atlas-3-2026-11',
+    allowPrivateNetwork: false, recipeId: 'identity_v1', preset: 'standard', outputCap: 128
+  };
+  assert.deepEqual(validateFingerprintFields(fields, OPTIONS, { mode: 'create', apiKey: 'sk-test-key' }), { ok: true, errors: {} });
+  assert.equal(validateFingerprintFields(fields, OPTIONS, { mode: 'create', apiKey: '' }).errors.apiKey, 'api_key_required');
+  assert.equal(validateFingerprintFields({ ...fields, baseUrl: 'http://gateway.example/v1' }, OPTIONS, { mode: 'create', apiKey: 'k' }).errors.baseUrl, 'private_network_required');
+  assert.equal(validateFingerprintFields({ ...fields, baseUrl: 'http://127.0.0.1:8080/v1', allowPrivateNetwork: true }, OPTIONS, { mode: 'create', apiKey: 'k' }).ok, true);
+  // Operator allowlists authorize private/HTTP bases without the per-profile opt-in.
+  const allowlistedOptions = { ...OPTIONS, destinations: { ...OPTIONS.destinations, lanAllowlistConfigured: true } };
+  assert.equal(validateFingerprintFields({ ...fields, baseUrl: 'http://127.0.0.1:8080/v1', allowPrivateNetwork: false }, allowlistedOptions, { mode: 'create', apiKey: 'k' }).ok, true);
+  assert.equal(validateFingerprintFields({ ...fields, baseUrl: 'http://10.0.0.5/v1', allowPrivateNetwork: false }, allowlistedOptions, { mode: 'create', apiKey: 'k' }).ok, true);
+  assert.equal(validateFingerprintFields({ ...fields, baseUrl: 'http://127.0.0.1:8080/v1', allowPrivateNetwork: false }, OPTIONS, { mode: 'create', apiKey: 'k' }).errors.baseUrl, 'private_network_required');
+  assert.equal(validateFingerprintFields({ ...fields, baseUrl: 'https://gateway.example/v1/chat/completions' }, OPTIONS, { mode: 'create', apiKey: 'k' }).errors.baseUrl, 'base_url_includes_path');
+  assert.equal(validateFingerprintFields({ ...fields, baseUrl: 'https://u:p@gateway.example/v1' }, OPTIONS, { mode: 'create', apiKey: 'k' }).errors.baseUrl, 'base_url_invalid');
+  assert.equal(validateFingerprintFields({ ...fields, protocol: 'anthropic_messages', preset: 'legacy' }, OPTIONS, { mode: 'create', apiKey: 'k' }).errors.preset, 'legacy_protocol');
+  assert.equal(validateFingerprintFields({ ...fields, acceptedAliases: 'a,b,c,d,e,f,g,h,i,j,k' }, OPTIONS, { mode: 'create', apiKey: 'k' }).errors.acceptedAliases, 'aliases_limit');
+  assert.equal(validateFingerprintFields({ ...fields, acceptedAliases: 'a,a' }, OPTIONS, { mode: 'create', apiKey: 'k' }).errors.acceptedAliases, 'aliases_duplicate');
+  assert.equal(validateFingerprintFields({ ...fields, outputCap: 999 }, OPTIONS, { mode: 'create', apiKey: 'k' }).errors.outputCap, 'cap_invalid');
+  assert.equal(validateFingerprintFields({ ...fields, expectedModel: '' }, OPTIONS, { mode: 'create', apiKey: 'k' }).errors.expectedModel, 'expected_model_invalid');
+  assert.equal(validateFingerprintFields(fields, OPTIONS, { mode: 'create', apiKey: 'sk test' }).errors.apiKey, 'api_key_invalid');
+  assert.equal(validateFingerprintFields(fields, OPTIONS, {
+    mode: 'edit', credentialMode: 'keep', credentialConfigured: true, apiKey: '', original: profile({ protocol: 'openai_chat' })
+  }).ok, true);
+  assert.equal(validateFingerprintFields({ ...fields, baseUrl: 'https://other.example/v1' }, OPTIONS, {
+    mode: 'edit', credentialMode: 'keep', credentialConfigured: true, apiKey: '', original: profile()
+  }).errors.credentialMode, 'credential_required');
+
+  const payload = buildProfileCreatePayload(fields, 'sk-test-key', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', OPTIONS);
+  assert.equal(payload.profileId, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+  assert.deepEqual(payload.acceptedAliases, ['atlas-3-2026-10', 'atlas-3-2026-11']);
+  assert.deepEqual(payload.credential, { kind: 'api_key', apiKey: 'sk-test-key' });
+  assert.deepEqual(payload.recipe, { id: 'identity_v1', preset: 'standard', outputCap: 128 });
+
+  assert.deepEqual(fingerprintRunPlan(profile(), OPTIONS), { recipeId: 'identity_v1', preset: 'standard', outputCap: 128, requests: 1, outputUnits: 128 });
+  const comparison = fingerprintRunPlan(profile({ recipe: { id: 'comparison_v1', preset: 'reasoning', outputCap: 512 } }), OPTIONS);
+  assert.deepEqual([comparison.requests, comparison.outputUnits], [8, 4096]);
+  const daily = schedulePlanPreview(profile({ recipe: { id: 'comparison_v1', preset: 'reasoning', outputCap: 512 } }), 360, OPTIONS);
+  assert.equal(daily.planVersion, 'plan-360');
+  assert.equal(daily.requestsPerDay, 32);
+  assert.equal(daily.outputUnitsPerDay, 16384);
+  assert.equal(operationPreview('https://gateway.example/v1/', 'openai_responses', OPTIONS.protocolPaths), 'https://gateway.example/v1/responses');
+  const opId = generateOperationId();
+  assert.match(opId, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+  assert.equal(opId, opId.toLowerCase());
+  assert.equal(profileScheduleState(profile({ schedule: { enabled: true, nextSlotAt: '2026-12-23T00:00:00.000Z' } })).key, 'enabled');
+  assert.equal(profileScheduleState(profile({ scheduleBlockedReason: 'missing_credential' })).key, 'blocked');
+  assert.equal(profileScheduleState(profile({ schedule: { enabled: false, pauseReason: 'operator' } })).key, 'paused');
+  assert.equal(referenceEligibleRuns([
+    { id: 'a', source: 'manual', state: 'completed', outcome: 'ok', recipe: { id: 'comparison_v1' }, identity: 'expected', valid: 8, planned: 8 },
+    { id: 'b', source: 'scheduled', state: 'completed', outcome: 'ok', recipe: { id: 'comparison_v1' }, identity: 'expected', valid: 8, planned: 8 },
+    { id: 'c', source: 'manual', state: 'completed', outcome: 'partial', recipe: { id: 'comparison_v1' }, identity: 'expected', valid: 7, planned: 8 }
+  ]).map((run) => run.id).join(','), 'a');
+  assert.deepEqual(normalizeFingerprintOptions(null).protocols, ['openai_chat', 'openai_responses', 'anthropic_messages']);
+});
+
+test('every backend fingerprint error code is localized in every locale; unknown codes stay generic', () => {
+  const codes = [
+    'invalid_revision', 'invalid_fields', 'invalid_operation', 'invalid_recipe', 'invalid_credential',
+    'invalid_endpoint', 'invalid_profile', 'invalid_name', 'invalid_model', 'invalid_aliases',
+    'invalid_reference', 'unsupported_auth', 'credential_in_profile', 'payload_too_large',
+    'unsupported_encoding', 'secure_hub_required', 'owner_auth_required', 'query_credential_forbidden',
+    'rate_limited', 'worker_paused', 'keyring_unavailable', 'binding_unavailable', 'queue_full',
+    'storage_unavailable', 'fingerprint_unavailable', 'profile_limit', 'schedule_limit', 'hold_missing',
+    'invalid_cursor', 'invalid_query', 'invalid_date', 'duplicate_query', 'json_required',
+    'invalid_body', 'not_found', 'profile_missing'
+  ];
+  for (const locale of SUPPORTED_LOCALES) {
+    for (const code of codes) {
+      const key = `fingerprints.error.${code}`;
+      assert.ok(MESSAGE_KEYS[locale].includes(key), `${locale} missing ${key}`);
+      const text = t(locale, key);
+      assert.notEqual(text, key, `${locale} ${key} must be translated`);
+      assert.ok(text.length > 0);
+    }
+  }
+  assert.equal(t('en', 'fingerprints.error.generic'), 'The Hub could not complete this request.');
+});
+
+test('secret input is excluded from drafts, render snapshots and HTML', () => {
+  const snapshotSource = APP_SOURCE.slice(
+    APP_SOURCE.indexOf('function formFieldSnapshot('),
+    APP_SOURCE.indexOf('function rememberFormDraft(')
+  );
+  const form = { querySelectorAll: () => [
+    { name: 'name', value: 'Primary route', matches: () => false, closest: (selector) => (selector.includes('fingerprint') ? {} : null) },
+    { name: 'apiKey', value: 'sk-super-secret', matches: (selector) => selector === '[data-fingerprint-secret]', closest: () => null },
+    { name: 'apiKey', value: 'sk-super-secret', matches: () => false, closest: () => ({}) }
+  ] };
+  const context = {};
+  vm.createContext(context);
+  vm.runInContext(`${snapshotSource}\nthis.formFieldSnapshot = formFieldSnapshot;`, context);
+  assert.equal(JSON.stringify(context.formFieldSnapshot(form)), '{}');
+
+  const transientSource = APP_SOURCE.slice(
+    APP_SOURCE.indexOf('function hasOpenTransientInteraction('),
+    APP_SOURCE.indexOf('function renderDeferred(')
+  );
+  const transientContext = {
+    state: { searchComposing: false, formDrafts: new Map(), hubSecretDraft: '' },
+    els: {
+      app: { hasAttribute: () => false },
+      content: {
+        querySelector: (selector) => (selector.includes('[data-model-fingerprint-form]') ? {} : null)
+      }
+    },
+    document: { activeElement: null }
+  };
+  vm.createContext(transientContext);
+  vm.runInContext(`${transientSource}\nthis.hasOpenTransientInteraction = hasOpenTransientInteraction;`, transientContext);
+  assert.equal(transientContext.hasOpenTransientInteraction(), true);
+  assert.match(APP_SOURCE, /rememberFormDraft[\s\S]{0,200}data-model-fingerprint-form/);
+  assert.match(APP_SOURCE, /isKnownManagementSection\(params\.get\('section'\)\)/);
+  assert.match(APP_SOURCE, /initialRoute\.managementSection \|\| normalizeManagementSection\(''\)/);
+});
+
+test('renderer shows lists, form preview, confirm and schedules without ever serializing an API key', () => {
+  const state = {
+    locale: 'en',
+    prefs: { settings: {} },
+    modelFingerprints: {
+      ...createFingerprintState(),
+      options: normalizeFingerprintOptions(OPTIONS),
+      profiles: [profile()],
+      alerts: [ALERT],
+      status: { revision: '7', unacknowledgedCount: 1, highestSeverity: 'warning' },
+      tab: 'profiles',
+      lastUpdatedAt: Date.parse('2026-12-22T00:00:00.000Z')
+    }
+  };
+  configureViewContext({
+    state,
+    tr: (key, params) => t('en', key, params),
+    escapeHtml: (value) => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;'),
+    routeUrl: (view, params) => `/${view}?${new URLSearchParams(params).toString()}`
+  });
+  let html = renderModelFingerprintSection();
+  assert.match(html, /Primary route/);
+  assert.match(html, /Requested/);
+  assert.match(html, /Expected/);
+  assert.match(html, /Reported/);
+  assert.match(html, /atlas-2/);
+  assert.match(html, /Unexpected reported name/);
+  assert.match(html, /data-fp-action="run-now"/);
+  assert.match(html, /data-fp-action="view-history"/);
+  assert.match(html, /1 needs attention/);
+  assert.match(html, /New profile/);
+
+  state.modelFingerprints.form = {
+    mode: 'create', profileId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', credentialMode: 'replace',
+    fields: {
+      name: 'New route', protocol: 'openai_responses', baseUrl: 'https://gateway.example/v1',
+      requestedModel: 'chat-default', expectedModel: 'atlas-3', acceptedAliases: '',
+      allowPrivateNetwork: false, recipeId: 'comparison_v1', preset: 'reasoning', outputCap: 512
+    },
+    errors: { baseUrl: 'private_network_required' }, errorCode: 'invalid_body', saving: false
+  };
+  html = renderModelFingerprintSection();
+  assert.match(html, /Saving makes no requests\./);
+  assert.match(html, /data-model-fingerprint-form/);
+  assert.match(html, /https:\/\/gateway\.example\/v1\/responses/);
+  assert.match(html, /8 request\(s\) per run · up to 4096 output units/);
+  assert.match(html, /Allow private or non-HTTPS destinations/);
+  assert.match(html, /type="password"[^>]*data-fingerprint-secret/);
+  assert.doesNotMatch(html, /value="sk-/, 'API key value must never be rendered');
+  assert.match(html, /Opt in to private\/non-HTTPS destinations/);
+  assert.match(html, /The submitted fields are invalid\./);
+  state.modelFingerprints.form.errorCode = 'mystery_backend_code';
+  const unknownErrorHtml = renderModelFingerprintSection();
+  assert.match(unknownErrorHtml, /The Hub could not complete this request\./);
+  assert.doesNotMatch(unknownErrorHtml, /fingerprints\.error\.mystery_backend_code/);
+  state.modelFingerprints.form.errorCode = 'invalid_body';
+  assert.match(html, /Send chat-default\. Expect atlas-3\./);
+
+  state.modelFingerprints.form = null;
+  state.modelFingerprints.runConfirm = {
+    profileId: profile().id, profileName: 'Primary route', host: 'gateway.example', expectedModel: 'atlas-3',
+    plan: { recipeId: 'comparison_v1', preset: 'reasoning', outputCap: 512, requests: 8, outputUnits: 4096 },
+    changed: true, extraReview: true, chargeChecked: false, extraChecked: false, submitting: false, errorCode: null
+  };
+  html = renderModelFingerprintSection();
+  assert.match(html, /8 request\(s\) · up to 4096 output units · may incur charges/);
+  assert.match(html, /Review it carefully before paying/);
+  assert.match(html, /data-fp-confirm-charge/);
+  assert.match(html, /data-fp-confirm-extra/);
+  assert.match(html, /data-fp-run-submit disabled/);
+
+  state.modelFingerprints.runConfirm = null;
+  state.modelFingerprints.scheduleSheet = {
+    profileId: profile().id, enabling: true, currentEnabled: false, intervalMinutes: 360, saving: false, errorCode: null
+  };
+  html = renderModelFingerprintSection();
+  assert.match(html, /The Hub keeps running when this app is closed\./);
+  assert.match(html, /in-app inbox/);
+  assert.match(html, /up to 96 requests and 49152 output units/);
+  assert.match(html, /plan-360/);
+  assert.match(html, /Dec \d+, 2026/);
+  assert.match(html, /UTC/);
+
+  state.modelFingerprints.scheduleSheet = null;
+  state.modelFingerprints.tab = 'alerts';
+  state.modelFingerprints.alertDetailId = '';
+  html = renderModelFingerprintSection();
+  assert.match(html, /Needs attention/);
+  assert.match(html, /Acknowledged/);
+  assert.match(html, /Resolved/);
+  assert.match(html, /unexpected_identity/);
+  assert.match(html, /data-fp-action="ack-alert"/);
+  assert.match(html, /no external notifications/i);
+
+  state.modelFingerprints.tab = 'history';
+  state.modelFingerprints.runDetailId = '33333333-3333-4333-8333-333333333333';
+  state.modelFingerprints.runDetail = {
+    run: {
+      id: '33333333-3333-4333-8333-333333333333', profileId: profile().id, state: 'completed', source: 'manual',
+      outcome: 'ok', identity: 'unexpected', behavior: 'not_requested', planned: 1, sent: 1, valid: 1,
+      observed: [{ model: 'atlas-2', count: 1 }], reasonCodes: ['reported_label_outside_expected_set'],
+      requestedModel: 'chat-default', expectedModel: 'atlas-3', acceptedAliases: [],
+      protocol: 'openai_responses', recipe: { id: 'identity_v1', preset: 'standard', outputCap: 128 },
+      configRevision: 2, evidenceRevision: 1, bindingRevision: 1, planVersion: 'plan-1', host: 'gateway.example',
+      queuedAt: '2026-12-22T00:00:00.000Z', startedAt: '2026-12-22T00:00:01.000Z', finishedAt: '2026-12-22T00:00:02.000Z',
+      costBounds: { requests: 1, maxOutputUnits: 128 }, usage: { input: null, output: 12, reasoning: null },
+      referenceId: null, changed: null, comparable: null
+    },
+    samples: [{ ordinal: 0, taskId: 'identity', state: 'completed', model: 'atlas-2', choice: null, finishReason: 'stop', outcome: 'ok', errorCode: null, inputUnits: 8, outputUnits: 2, reasoningUnits: null, elapsedMs: 120, sentAt: '2026-12-22T00:00:01.000Z' }],
+    samplesExpired: true, asOf: '2026-12-22T00:00:02.000Z'
+  };
+  html = renderModelFingerprintSection();
+  assert.match(html, /Run detail/);
+  assert.match(html, /Stable link to this run/);
+  assert.match(html, /\/settings\?section=model-fingerprints&amp;run=33333333-3333-4333-8333-333333333333/);
+  assert.match(html, /Detailed samples for this run have expired/);
+  assert.match(html, /atlas-2/);
+  assert.match(html, /reported_label_outside_expected_set/);
+});
+
+function controllerFixture({ request, document: doc, profileOverrides = {} } = {}) {
+  const state = {
+    locale: 'en',
+    secret: '',
+    prefs: { view: 'settings', managementSection: 'model-fingerprints' },
+    authorization: { authenticated: true, capabilities: { hubModelFingerprints: true, modelFingerprintVersion: 1 } },
+    modelFingerprints: createFingerprintState()
+  };
+  const renders = [];
+  const toasts = [];
+  const requests = [];
+  const controller = createModelFingerprintController({
+    state,
+    render: (options) => renders.push(options || {}),
+    showToast: (message) => toasts.push(message),
+    confirm: async () => true,
+    request: async (path, options = {}) => {
+      requests.push({ path, method: options.method || 'GET', body: options.body, signal: options.signal });
+      return request(path, options, requests);
+    },
+    document: doc
+  });
+  return { state, controller, renders, toasts, requests, profiles: [profile(profileOverrides)] };
+}
+
+test('controller fetches capabilities first, uses single-flight and discards stale replies after reset', async () => {
+  let releaseProfiles;
+  const profilesDeferred = new Promise((resolve) => { releaseProfiles = resolve; });
+  const profile = { ...providerProfile() };
+  let blockProfiles = false;
+  const ctx = controllerFixture({
+    request: async (path) => {
+      if (path === '/api/capabilities') return { authenticated: true, capabilities: { hubModelFingerprints: true, modelFingerprintVersion: 1 } };
+      if (path.endsWith('/options')) return OPTIONS;
+      if (path.includes('/status')) return { revision: '1', unacknowledgedCount: 0, highestSeverity: null, activeRunCount: 0, ready: true };
+      if (path.endsWith('/profiles')) return blockProfiles ? profilesDeferred : { items: [profile] };
+      if (path.includes('/alerts')) return { items: [] };
+      if (path.includes('/runs')) return { items: [] };
+      return {};
+    }
+  });
+  try {
+    ctx.controller.sync();
+    ctx.controller.sync();
+    await waitFor(() => ctx.state.modelFingerprints.profiles.length === 1);
+    const capabilityCalls = ctx.requests.filter((entry) => entry.path === '/api/capabilities');
+    assert.equal(capabilityCalls.length, 1, 'activation fetches capabilities once');
+    const paths = ctx.requests.map((entry) => entry.path);
+    assert.equal(paths[0], '/api/capabilities');
+    assert.ok(paths.some((path) => path.endsWith('/options')));
+    assert.ok(paths.some((path) => path.includes('/status')));
+    assert.ok(paths.some((path) => path.endsWith('/profiles')));
+    assert.ok(ctx.renders.some((options) => options.quiet === true), 'data-driven updates use quiet renders');
+    assert.equal(ctx.state.modelFingerprints.active, true);
+
+    // A stale profile reply after reset must be discarded.
+    ctx.controller.reset();
+    blockProfiles = true;
+    ctx.state.prefs.view = 'settings';
+    ctx.state.prefs.managementSection = 'model-fingerprints';
+    ctx.controller.sync();
+    await waitFor(() => ctx.requests.some((entry) => entry.path.endsWith('/profiles') && entry.signal));
+    ctx.controller.reset();
+    releaseProfiles({ items: [profile] });
+    await flush();
+    assert.deepEqual(ctx.state.modelFingerprints.profiles, []);
+    assert.equal(ctx.state.modelFingerprints.active, false);
+  } finally {
+    ctx.controller.reset();
+  }
+});
+
+function providerProfile(overrides = {}) {
+  return profile(overrides);
+}
+
+test('create/edit keep the API key transient and never store it in state, including errors', async () => {
+  let mode = 'ok';
+  const posts = [];
+  const ctx = controllerFixture({
+    request: async (path, options) => {
+      if (path === '/api/capabilities') return { authenticated: true, capabilities: { hubModelFingerprints: true, modelFingerprintVersion: 1 } };
+      if (path.endsWith('/options')) return OPTIONS;
+      if (path.includes('/status')) return { revision: '1', unacknowledgedCount: 0, highestSeverity: null, ready: true };
+      if (path.endsWith('/profiles') && (options.method || 'GET') === 'GET') return { items: [profile()] };
+      if (path.includes('/alerts')) return { items: [] };
+      if (path.includes('/runs')) return { items: [] };
+      if (path.endsWith('/profiles') && options.method === 'POST') {
+        posts.push(options.body);
+        if (mode === 'stale') throw Object.assign(new Error('stale_revision'), { status: 409, payload: { error: 'stale_revision', code: 'stale_revision' } });
+        const { credential, ...rest } = options.body;
+        assert.equal(credential.apiKey, 'sk-transient-secret-123');
+        return { profile: { ...profile(), ...rest, credentialConfigured: true, planVersion: 'plan-2', schedulePlans: { 360: 'p2-360' } } };
+      }
+      return {};
+    }
+  });
+  try {
+    ctx.controller.sync();
+    await waitFor(() => ctx.state.modelFingerprints.profiles.length === 1);
+    ctx.controller.command('new-profile');
+    const form = ctx.state.modelFingerprints.form;
+    assert.ok(form && form.mode === 'create');
+    ctx.controller.command('set-form-field', 'name', 'Edge route');
+    ctx.controller.command('set-form-field', 'baseUrl', 'https://gateway.example/v1');
+    ctx.controller.command('set-form-field', 'requestedModel', 'chat-default');
+    assert.equal(ctx.state.modelFingerprints.form.fields.expectedModel, 'chat-default', 'expected mirrors requested until edited');
+    ctx.controller.command('set-form-field', 'expectedModel', 'atlas-3');
+    ctx.controller.command('set-form-field', 'requestedModel', 'chat-default-2');
+    assert.equal(ctx.state.modelFingerprints.form.fields.expectedModel, 'atlas-3', 'expected stops mirroring once edited');
+    await ctx.controller.command('submit-form-with-secret', 'sk-transient-secret-123');
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0].name, 'Edge route');
+    assert.deepEqual(posts[0].credential, { kind: 'api_key', apiKey: 'sk-transient-secret-123' });
+    assert.equal(ctx.state.modelFingerprints.form, null);
+    assert.doesNotMatch(JSON.stringify(ctx.state), /sk-transient-secret-123/);
+
+    // Error path: the key was already cleared and never enters form state.
+    mode = 'stale';
+    ctx.controller.command('new-profile');
+    ctx.controller.command('set-form-field', 'name', 'Second route');
+    ctx.controller.command('set-form-field', 'baseUrl', 'https://gateway.example/v1');
+    ctx.controller.command('set-form-field', 'requestedModel', 'chat-default');
+    await ctx.controller.command('submit-form-with-secret', 'sk-transient-secret-123');
+    assert.equal(posts.length, 2);
+    assert.equal(ctx.state.modelFingerprints.form.errorCode, 'stale_revision');
+    assert.equal(ctx.state.modelFingerprints.form.fields.name, 'Second route');
+    assert.doesNotMatch(JSON.stringify(ctx.state), /sk-transient-secret-123/);
+  } finally {
+    ctx.controller.reset();
+  }
+});
+
+test('run now requires explicit confirmation, sends one idempotent command and never auto-retries ambiguity', async () => {
+  const runPosts = [];
+  const ctx = controllerFixture({
+    request: async (path, options) => {
+      if (path === '/api/capabilities') return { authenticated: true, capabilities: { hubModelFingerprints: true, modelFingerprintVersion: 1 } };
+      if (path.endsWith('/options')) return OPTIONS;
+      if (path.includes('/status')) return { revision: '1', unacknowledgedCount: 0, highestSeverity: null, ready: true };
+      if (path.endsWith('/profiles') && (options.method || 'GET') === 'GET') return { items: [profile({ schedule: { enabled: true, intervalMinutes: 1440, nextSlotAt: '2026-12-23T00:00:00.000Z' }, schedulePlans: { 360: 'plan-360', 1440: 'plan-1440' } })] };
+      if (path.includes('/alerts')) return { items: [ALERT] };
+      if (path.endsWith('/runs') && options.method === 'POST') {
+        runPosts.push(options.body);
+        const error = new TypeError('network down');
+        throw error;
+      }
+      if (path.includes('/runs')) return { items: [] };
+      if (path.includes('/schedule')) return { profile: profile() };
+      if (path.includes('/ack')) return { alert: { ...ALERT, state: 'acknowledged' } };
+      return {};
+    }
+  });
+  try {
+    ctx.controller.sync();
+    await waitFor(() => ctx.state.modelFingerprints.profiles.length === 1 && ctx.state.modelFingerprints.alerts.length === 1);
+    // Navigating away (deactivation) never acknowledges an alert.
+    assert.equal(ctx.requests.some((entry) => entry.path.includes('/ack')), false);
+    ctx.state.prefs.view = 'overview';
+    ctx.controller.sync();
+    assert.equal(ctx.requests.some((entry) => entry.path.includes('/ack')), false);
+    assert.equal(ctx.state.modelFingerprints.form, null);
+    ctx.state.prefs.view = 'settings';
+    ctx.state.prefs.managementSection = 'model-fingerprints';
+    ctx.controller.sync();
+    await waitFor(() => ctx.state.modelFingerprints.active && ctx.state.modelFingerprints.profiles.length === 1);
+
+    ctx.controller.command('run-now', { profileId: profile().id });
+    assert.ok(ctx.state.modelFingerprints.runConfirm);
+    ctx.controller.command('set-run-confirm', 'charge', true);
+    const pending = ctx.controller.command('confirm-run');
+    await pending;
+    await flush(10);
+    assert.equal(runPosts.length, 1, 'ambiguous response is not retried automatically');
+    assert.match(runPosts[0].operationId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    assert.equal(runPosts[0].baseRevision, 2);
+    assert.equal(runPosts[0].acceptedPlanVersion, 'plan-1');
+    assert.equal(ctx.state.modelFingerprints.ambiguousRun.operationId, runPosts[0].operationId);
+    assert.equal(ctx.state.modelFingerprints.runConfirm.errorCode, 'network_error');
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(runPosts.length, 1, 'nothing retried after waiting');
+
+    // Schedule: disabling sends only baseRevision + enabled:false; enabling
+    // requires the interval plan version supplied by the profile.
+    ctx.controller.command('open-schedule', { profileId: profile().id });
+    ctx.controller.command('set-schedule-enable', false);
+    await ctx.controller.command('save-schedule');
+    ctx.controller.command('open-schedule', { profileId: profile().id });
+    ctx.controller.command('set-schedule-enable', true);
+    ctx.controller.command('set-schedule-interval', '360');
+    await ctx.controller.command('save-schedule');
+    const scheduleCalls = ctx.requests.filter((entry) => entry.path.includes('/schedule'));
+    assert.equal(scheduleCalls.length, 2);
+    assert.deepEqual(scheduleCalls[0].body, { baseRevision: 2, enabled: false });
+    assert.deepEqual(scheduleCalls[1].body, {
+      baseRevision: 2, enabled: true, intervalMinutes: 360, acceptedPlanVersion: 'plan-360'
+    });
+
+    // Acknowledgement uses the incident revision as baseRevision.
+    assert.equal(ctx.requests.some((entry) => entry.path.includes('/ack')), false);
+    await ctx.controller.command('ack-alert', { alertId: ALERT.id });
+    const ack = ctx.requests.find((entry) => entry.path.includes('/ack'));
+    assert.equal(ack.method, 'POST');
+    assert.deepEqual(ack.body, { baseRevision: 4 });
+  } finally {
+    ctx.controller.reset();
+  }
+});
+
+test('background visibilitychange aborts in-flight work and resume refreshes fresh capabilities', async () => {
+  const listeners = new Map();
+  let abortSeen = false;
+  let release;
+  const doc = {
+    hidden: false,
+    addEventListener: (type, fn) => listeners.set(type, fn),
+    removeEventListener: (type) => listeners.delete(type),
+    querySelectorAll: () => []
+  };
+  const ctx = controllerFixture({
+    document: doc,
+    request: async (path, options) => {
+      if (path === '/api/capabilities') return { authenticated: true, capabilities: { hubModelFingerprints: true, modelFingerprintVersion: 1 } };
+      if (path.endsWith('/options')) return OPTIONS;
+      if (path.includes('/status')) return { revision: '1', unacknowledgedCount: 0, highestSeverity: null, ready: true };
+      if (path.endsWith('/profiles')) return { items: [profile()] };
+      if (path.includes('/alerts')) return { items: [] };
+      if (path.includes('/runs/')) {
+        return new Promise((resolve, reject) => {
+          release = resolve;
+          options.signal?.addEventListener('abort', () => {
+            abortSeen = true;
+            reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+          });
+        });
+      }
+      return { items: [] };
+    }
+  });
+  const root = { addEventListener() {}, removeEventListener() {} };
+  try {
+    ctx.controller.bind(root);
+    ctx.controller.sync();
+    await waitFor(() => ctx.state.modelFingerprints.active && ctx.state.modelFingerprints.profiles.length === 1);
+    const before = ctx.requests.filter((entry) => entry.path === '/api/capabilities').length;
+    const detail = ctx.controller.loadRunDetail('33333333-3333-4333-8333-333333333333');
+    await flush(2);
+    doc.hidden = true;
+    listeners.get('visibilitychange')?.();
+    assert.equal(abortSeen, true, 'background cancels in-flight requests');
+    release?.({ run: { id: '33333333-3333-4333-8333-333333333333', state: 'queued' }, samples: [] });
+    await detail;
+    doc.hidden = false;
+    listeners.get('visibilitychange')?.();
+    await waitFor(() => ctx.requests.filter((entry) => entry.path === '/api/capabilities').length > before);
+    assert.ok(ctx.requests.filter((entry) => entry.path === '/api/capabilities').length > before, 'resume re-fetches capabilities');
+  } finally {
+    ctx.controller.reset();
+  }
+});

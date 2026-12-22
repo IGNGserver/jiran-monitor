@@ -57,13 +57,17 @@ function loadView({
     `)
     .replace(/^import \{ renderDesktopSettings \} from '\.\/settingsDesktop\.js';/m, "const renderDesktopSettings = () => '<desktop-settings></desktop-settings>';")
     .replace(/^import \{ renderTransferPanel \} from '\.\/transfer\.js';/m, "const renderTransferPanel = () => '<transfer-panel></transfer-panel>';")
-    .replace(/^import \{ renderAccounts \} from '\.\/accounts\.js';/m, "const renderAccounts = () => '<accounts-body></accounts-body>';");
+    .replace(/^import \{ renderAccounts \} from '\.\/accounts\.js';/m, "const renderAccounts = () => '<accounts-body></accounts-body>';")
+    .replace(/^import \{ renderModelFingerprintSection \} from '\.\/modelFingerprints\.js';/m,
+      "const renderModelFingerprintSection = () => '<fingerprints-body></fingerprints-body>';")
+    .replace(/^import \{ supportsFingerprints \} from '\.\.\/core\/modelFingerprintActions\.js';/m,
+      'const supportsFingerprints = (caps) => Boolean(caps && caps.hubModelFingerprints === true && caps.modelFingerprintVersion === 1);');
   const factory = new Function(`${source.replace(/^export /gm, '')}
-    return { renderSettingsPage };`);
+    return { renderSettingsPage, managementSections, normalizeManagementSection, isKnownManagementSection };`);
   return factory();
 }
 
-const sectionIds = (html) => [...html.matchAll(/data-settings-section="([a-z]+)"/g)].map(([, id]) => id);
+const sectionIds = (html) => [...html.matchAll(/data-settings-section="([a-z-]+)"/g)].map(([, id]) => id);
 
 test('the owner sees accounts, consumption, preferences and advanced', () => {
   const { renderSettingsPage } = loadView();
@@ -149,10 +153,66 @@ test('the stored section marks exactly one section active', () => {
   // page would always open on the first section.
   const { renderSettingsPage } = loadView({ prefs: { managementSection: 'consumption' } });
   const html = renderSettingsPage({ consumption: '<consumption-body></consumption-body>' });
-  const active = [...html.matchAll(/data-settings-section="([a-z]+)"( data-settings-active)?/g)]
+  const active = [...html.matchAll(/data-settings-section="([a-z-]+)"( data-settings-active)?/g)]
     .filter(([, , marker]) => marker)
     .map(([, id]) => id);
   assert.deepEqual(active, ['consumption']);
+});
+
+test('the Model Fingerprint section is gated on the versioned Hub capability', () => {
+  const capable = { hubAccounts: true, subscriptions: true, pricing: true, hubModelFingerprints: true, modelFingerprintVersion: 1 };
+  const { renderSettingsPage, managementSections, normalizeManagementSection } = loadView({
+    capabilities: capable,
+    prefs: { managementSection: 'model-fingerprints' }
+  });
+  assert.ok(managementSections().includes('model-fingerprints'));
+  assert.equal(normalizeManagementSection('model-fingerprints'), 'model-fingerprints');
+  const html = renderSettingsPage({ consumption: '<consumption-body></consumption-body>' });
+  assert.deepEqual(sectionIds(html), ['accounts', 'consumption', 'preferences', 'model-fingerprints', 'advanced']);
+  assert.match(html, /<fingerprints-body><\/fingerprints-body>/);
+  const active = [...html.matchAll(/data-settings-section="([a-z-]+)"( data-settings-active)?/g)]
+    .filter(([, , marker]) => marker)
+    .map(([, id]) => id);
+  assert.deepEqual(active, ['model-fingerprints']);
+});
+
+test('an older or unknown Hub version hides Model Fingerprint instead of advertising it', () => {
+  for (const capabilities of [
+    { hubAccounts: true, subscriptions: true, pricing: true },
+    { hubAccounts: true, hubModelFingerprints: true, modelFingerprintVersion: 2 },
+    { hubAccounts: true, hubModelFingerprints: 'true', modelFingerprintVersion: 1 }
+  ]) {
+    const { renderSettingsPage, managementSections, normalizeManagementSection } = loadView({ capabilities });
+    assert.ok(!managementSections().includes('model-fingerprints'));
+    const html = renderSettingsPage();
+    assert.doesNotMatch(html, /data-settings-section="model-fingerprints"/);
+    assert.equal(normalizeManagementSection('model-fingerprints'), 'accounts');
+  }
+});
+
+test('connected desktop exposes the Model Fingerprint section and deep-link seed independent of web sections', () => {
+  const capable = { hubModelFingerprints: true, modelFingerprintVersion: 1 };
+  const { renderSettingsPage, managementSections, normalizeManagementSection, isKnownManagementSection } = loadView({
+    desktop: true,
+    capabilities: capable,
+    prefs: { managementSection: 'model-fingerprints' }
+  });
+  assert.deepEqual(managementSections(), ['model-fingerprints']);
+  assert.equal(normalizeManagementSection('model-fingerprints'), 'model-fingerprints');
+  assert.equal(normalizeManagementSection('accounts'), 'model-fingerprints');
+  assert.ok(isKnownManagementSection('model-fingerprints'));
+  const html = renderSettingsPage();
+  assert.deepEqual(sectionIds(html), ['model-fingerprints']);
+  assert.match(html, /<desktop-settings><\/desktop-settings>/);
+  assert.match(html, /data-settings-section="model-fingerprints" data-settings-active/);
+});
+
+test('desktop hides the Model Fingerprint section when the Hub does not advertise it', () => {
+  const { renderSettingsPage, managementSections } = loadView({ desktop: true, capabilities: { hubAccounts: true } });
+  assert.deepEqual(managementSections(), []);
+  const html = renderSettingsPage();
+  assert.deepEqual(sectionIds(html), []);
+  assert.match(html, /<desktop-settings><\/desktop-settings>/);
 });
 
 test('both hosts read the appearance options from one table', () => {

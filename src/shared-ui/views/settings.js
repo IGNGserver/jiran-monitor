@@ -33,6 +33,8 @@ import {
 import { renderDesktopSettings } from './settingsDesktop.js';
 import { renderTransferPanel } from './transfer.js';
 import { renderAccounts } from './accounts.js';
+import { renderModelFingerprintSection } from './modelFingerprints.js';
+import { supportsFingerprints } from '../core/modelFingerprintActions.js';
 
 function section(id, title, body, { active = false } = {}) {
   return `<section class="panel settings-section" data-settings-section="${escapeHtml(id)}"${active ? ' data-settings-active' : ''}>
@@ -48,10 +50,29 @@ function section(id, title, body, { active = false } = {}) {
 // it, and a view that links to a section asks it, so a jump can never land on a
 // section that is not there.
 const WEB_MANAGEMENT_SECTIONS = Object.freeze(['accounts', 'consumption', 'preferences', 'advanced']);
+const WEB_FINGERPRINT_SECTIONS = Object.freeze(['accounts', 'consumption', 'preferences', 'model-fingerprints', 'advanced']);
+const DESKTOP_FINGERPRINT_SECTIONS = Object.freeze(['model-fingerprints']);
 const DESKTOP_MANAGEMENT_SECTIONS = Object.freeze([]);
+// Every routed section id, independent of the current capability so a deep link
+// survives the reload that precedes authentication. Visibility still comes from
+// managementSections() alone.
+const KNOWN_MANAGEMENT_SECTIONS = Object.freeze([
+  'accounts', 'consumption', 'preferences', 'model-fingerprints', 'advanced'
+]);
+
+function modelFingerprintsCapable() {
+  return supportsFingerprints(appState()?.authorization?.capabilities);
+}
+
+export function isKnownManagementSection(id) {
+  return KNOWN_MANAGEMENT_SECTIONS.includes(id);
+}
 
 export function managementSections() {
-  return isCapable('desktopSettings') ? DESKTOP_MANAGEMENT_SECTIONS : WEB_MANAGEMENT_SECTIONS;
+  if (isCapable('desktopSettings')) {
+    return modelFingerprintsCapable() ? DESKTOP_FINGERPRINT_SECTIONS : DESKTOP_MANAGEMENT_SECTIONS;
+  }
+  return modelFingerprintsCapable() ? WEB_FINGERPRINT_SECTIONS : WEB_MANAGEMENT_SECTIONS;
 }
 
 export function canRenderManagementSection(id) {
@@ -61,6 +82,13 @@ export function canRenderManagementSection(id) {
 /** A section this host can actually render; anything else (an old bookmark, a
  *  persisted pref from another host) falls back to that host's first section. */
 export function normalizeManagementSection(value) {
+  const sections = managementSections();
+  return sections.includes(value) ? value : (sections[0] || '');
+}
+
+/** Normalize only to a section this host could ever render (pre-auth route seed). */
+export function normalizeKnownManagementSection(value) {
+  if (isKnownManagementSection(value)) return value;
   const sections = managementSections();
   return sections.includes(value) ? value : (sections[0] || '');
 }
@@ -163,17 +191,23 @@ export function renderSettingsPage({ consumption = '' } = {}) {
   const accountsVisible = canRenderManagementSection('accounts') && capabilities.hubAccounts !== false;
   const consumptionVisible = canRenderManagementSection('consumption')
     && capabilities.pricing !== false && owner;
+  const fingerprintsVisible = canRenderManagementSection('model-fingerprints');
   const currentSection = appState().prefs.managementSection || 'accounts';
   // The active marker is a web-host routing concern. On desktop the rail also
   // owns the device groups (显示/行为/连接) that have no route, so it keeps
   // remembering the last clicked section instead.
-  const active = (id) => (!desktopHost && currentSection === id ? { active: true } : {});
+  // Model Fingerprint is the one routed desktop section; the other device
+  // groups have no URL and keep remembering the last clicked section.
+  const active = (id) => ((!desktopHost || id === 'model-fingerprints') && currentSection === id ? { active: true } : {});
   return `${pageIntro(desktopHost ? tr('settings.desktopDescription') : tr('page.settings.description'))}
     <div class="settings-layout">
       ${accountsVisible ? section('accounts', tr('management.section.accounts'), renderAccounts(), active('accounts')) : ''}
       ${consumptionVisible && consumption ? section('consumption', tr('management.section.consumption'), consumption, active('consumption')) : ''}
       ${canRenderManagementSection('preferences')
         ? renderPreferences({ active: active('preferences').active === true })
+        : ''}
+      ${fingerprintsVisible
+        ? section('model-fingerprints', tr('management.section.modelFingerprints'), renderModelFingerprintSection(), active('model-fingerprints'))
         : ''}
       ${desktopHost
         ? `<div class="settings-desktop-stack" data-desktop-settings data-draft-key="desktop-settings">${renderDesktopSettings(appState().desktopSettings || {}, appState().desktopInfo || {})}</div>`
