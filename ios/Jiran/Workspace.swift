@@ -9,7 +9,10 @@ final class Workspace {
     var scope = Scope.today
     var start = Date.now
     var end = Date.now
-    var filter = ""
+    var filter = "" {
+        didSet { if filter != oldValue { historyDevice = filter } }
+    }
+    var historyDevice = ""
     var detail = Value.null
     var result: RangeResult?
     var rangeError = ""
@@ -21,6 +24,10 @@ final class Workspace {
     var rates = Value.null
     var comparison = [String]()
     private var revision = 0
+    enum WidgetSync: Equatable {
+        case unavailable, waiting, saved(Date), failed
+    }
+    private(set) var widgetSync: WidgetSync = Snapshot.file == nil ? .unavailable : .waiting
     private var lastWidget = Date.distantPast
     private var lastRate = Date.distantPast
     var retry = 0
@@ -34,7 +41,7 @@ final class Workspace {
         let source = filter.isEmpty ? stats : (detail.deviceID == filter ? detail : device)
         return source["periods"][scope.rawValue]
     }
-    var historyKey: String {
+    func historyKey(for filter: String) -> String {
         filter + "|" + stats.first(filter.isEmpty ? "historyRevision" : "deviceHistoryRevision","updatedAt")
     }
     func money(_ code: String) -> Money { Money(code:code,rate:rates[code].decimal) }
@@ -53,12 +60,16 @@ final class Workspace {
         live = false
         result = nil
         filter = ""
+        historyDevice = ""
         comparison = []
         scope = .today
         rangeError = ""
         banner = ""
-        Snapshot.clear()
-        WidgetCenter.shared.reloadAllTimelines()
+        if widgetSync != .unavailable {
+            Snapshot.clear()
+            widgetSync = .waiting
+            WidgetCenter.shared.reloadAllTimelines()
+        }
         hub = next
         if let old, !old.connection.legacy, old.connection.token != next?.connection.token {
             Task { _ = try? await old.call("auth/session","DELETE") }
@@ -72,33 +83,58 @@ final class Workspace {
         updated = .now
         now = .now
         if !filter.isEmpty && device == .null { filter = "" }
+        if !historyDevice.isEmpty && !stats.devices.contains(where: { $0.deviceID == historyDevice }) {
+            historyDevice = ""
+        }
         banner = ""
         if streaming { live = true }
-        publish()
+        publish(force: !streaming)
     }
-    func publish(force: Bool = false) {
-        guard stats.validStats else {
-            if force { Snapshot.clear(); WidgetCenter.shared.reloadAllTimelines() }
+
+    // Content follows the last accepted frame, including when only preferences
+    // or exchange rates change. A local preview also works without an App Group.
+    func widgetSnapshot() -> Snapshot? {
+        guard stats.validStats, let updated else { return nil }
+        let prefs = UserDefaults.standard
+        return Snapshot(stats, money: money(prefs.string(forKey: "currency") ?? "USD"),
+                        hide: prefs.bool(forKey: "hideCost"), now: updated,
+                        minutes: prefs.object(forKey: "minutes") as? Int ?? 30,
+                        accent: prefs.string(forKey: "accent") ?? "jiran",
+                        appearance: prefs.string(forKey: "appearance") ?? "system",
+                        serviceName: { Tool.name($0) })
+    }
+
+    func publish(force: Bool = false, hideCostChanged: Bool = false) {
+        guard widgetSync != .unavailable else { return }
+        guard force || Date.now.timeIntervalSince(lastWidget) > 30 else { return }
+        guard let snapshot = widgetSnapshot() else {
+            if hideCostChanged {
+                Snapshot.clear()
+                widgetSync = .waiting
+                WidgetCenter.shared.reloadAllTimelines()
+            }
             return
         }
-        guard force || Date.now.timeIntervalSince(lastWidget) > 30 else { return }
-        let prefs = UserDefaults.standard
-        let snapshot = Snapshot(stats,money:money(prefs.string(forKey:"currency") ?? "USD"),
-            hide:prefs.bool(forKey:"hideCost"),minutes:prefs.object(forKey:"minutes") as? Int ?? 30,
-            accent:prefs.string(forKey:"accent") ?? "system",appearance:prefs.string(forKey:"appearance") ?? "system")
         do {
             try snapshot.save()
             lastWidget = .now
+            widgetSync = .saved(snapshot.timestamp)
             WidgetCenter.shared.reloadAllTimelines()
-        } catch { if force { Snapshot.clear(); WidgetCenter.shared.reloadAllTimelines() } }
+        } catch {
+            widgetSync = .failed
+            if hideCostChanged {
+                Snapshot.clear()
+                WidgetCenter.shared.reloadAllTimelines()
+            }
+        }
     }
+
     func refresh() async {
         guard let hub else { return }
         let id = generation, before = revision
         do {
             let doc = try await hub.summary()
             if before == revision { accept(doc,id,streaming:false) }
-            if generation == id { publish(force:true) }
         } catch { if id == generation && !Task.isCancelled && before == revision { banner = error.localizedDescription } }
     }
     func refreshRates() async {

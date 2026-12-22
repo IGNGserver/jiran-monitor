@@ -4,188 +4,266 @@ struct Sessions: View {
     var model = ""
     var client = ""
     var project = ""
-    @Environment(Workspace.self) var app
-    @Environment(\.money) var money
-    @State var search = ""
-    @State var rows: [Value] = []
-    @State var cursor = ""
-    @State var total = 0
-    @State var error = ""
-    @State var loading = false
-    @State var identity = ""
-    @State var page = ""
-    @State var sort = "lastUsedAt"
-    var missingRange: Bool { app.scope.range && app.period != .null && app.period["sessions"] == .null }
-    var omitted: Bool {
-        let counts = app.stats["sessionDetailsOmitted"]
+    @Environment(Workspace.self) private var app
+    @Environment(\.dynamicTypeSize) private var type
+    @ScaledMetric(relativeTo: .body) private var wideWidth: CGFloat = 760
+    @State private var wide = false
+    @State private var search = ""
+    @State private var sort = "lastUsedAt"
+    @State private var results = SessionResults()
+    @State private var completed: SessionRequest?
+    @State private var nextPage = 0
+    @State private var error = ""
+    @State private var loading = false
+
+    private var query: SessionQuery {
+        SessionQuery(scope: app.scope, dates: app.query, device: app.filter, model: model, client: client,
+                     project: project, search: search.trimmingCharacters(in: .whitespacesAndNewlines), sort: sort)
+    }
+
+    private var omitted: Bool {
+        let counts = (app.filter.isEmpty ? app.stats : app.device)["sessionDetailsOmitted"]
         return counts.yes || (counts[app.scope.rawValue].count ?? 0) > 0
     }
-    var advanced: Bool { app.stats["capabilities"]["sessionQuery"].yes }
-    var key: String {
-        [app.rangeKey,app.filter,app.stats["sessionRevision"][app.scope.rawValue].text,
-         String(advanced),sort,model,client,project,search].joined(separator:"|")
-    }
+
     var body: some View {
-        Surface {
-            PeriodControls()
-            Picker(tr("Sort by"),selection:$sort) {
-                ForEach(["lastUsedAt","totalTokens","costUsd","client"],id:\.self) { Text(tr($0)).tag($0) }
-            }
-            if omitted { Text(tr("Partial data")) }
-            if missingRange { Text(tr("Range details unavailable")) }
-            if loading || !error.isEmpty { LoadError(message:error) { app.retry += 1 } }
-            if !rows.isEmpty {
-                Text("\(rows.count) / \(total)").font(.caption).foregroundStyle(.secondary)
-            } else if identity == key && !loading && error.isEmpty && !missingRange && app.period != .null {
-                EmptyState(symbol: "text.bubble", message: search.isEmpty ? "No sessions" : "No matches")
-            }
-            ForEach(rows,id:\.sessionKey) { row in
-                NavigationLink(value: SessionLink(row: row)) {
-                    Card {
-                        Tool(row["client"].text)
-                        Text(row.first("projectLabel","projectId","sessionId","key")).lineLimit(2)
-                        LabeledContent(row["totalTokens"].formatted+" tokens",value:money(row["costUsd"]))
-                        Text(row.name+" "+row.first("lastUsedAt","startedAt")).font(.caption).foregroundStyle(.secondary)
+        let threshold = type.isAccessibilitySize ? CGFloat.infinity : max(760, wideWidth)
+        let latest = SessionRequest(app: app, query: query, nextPage: nextPage)
+        let request = latest?.preservingPages(after: completed, paginated: results.paginated)
+        let current = completed?.query == query
+        let missingRange = app.scope.range && app.period != .null && app.period["sessions"] == .null
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 12) {
+                    context
+                    PeriodControls { sortMenu }
+                    if omitted || (current && results.partial) {
+                        Label(tr("Partial data"), systemImage: "exclamationmark.triangle")
+                            .font(.footnote).foregroundStyle(JiranPalette.warningText)
                     }
-                }.buttonStyle(.plain)
+                }
+                .labelStyle(.titleAndIcon)
+                // Keep symbols and the controls' glass inside the grouped row's rounded corners.
+                .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
+                .listRowBackground(Color.clear)
             }
-            if !cursor.isEmpty { Button(tr("Load more")) { page = cursor }.buttonStyle(.bordered).disabled(loading) }
+
+            if missingRange {
+                EmptyState(symbol: "calendar", message: "Range details unavailable")
+            } else if !error.isEmpty {
+                LoadError(message: error) { app.retry += 1 }
+            } else if current && results.rows.isEmpty && !loading {
+                EmptyState(symbol: query.search.isEmpty ? "text.bubble" : "magnifyingglass",
+                           message: query.search.isEmpty ? "No sessions" : "No matches")
+            } else if (!current || results.rows.isEmpty) && app.period != .null && app.banner.isEmpty {
+                ProgressView(tr("Loading")).frame(maxWidth: .infinity)
+            }
+            if current && !results.rows.isEmpty {
+                Section {
+                    ForEach(results.rows, id: \.sessionKey) { row in
+                        NavigationLink(value: SessionLink(row: row)) {
+                            SessionRow(row: row, wide: wide)
+                        }
+                        .accessibilityIdentifier("sessions.row")
+                    }
+                    if !results.cursor.isEmpty {
+                        Button(tr("Load more")) { nextPage += 1 }
+                            .disabled(loading)
+                            .accessibilityIdentifier("sessions.next")
+                    }
+                } header: {
+                    HStack {
+                        Text(tr("Sessions") + " · " + countLabel)
+                        if loading { ProgressView().controlSize(.small) }
+                    }
+                }
+            }
         }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(JiranPalette.canvas)
+        .listSectionSpacing(10)
+        .onGeometryChange(for: Bool.self) { $0.size.width >= threshold } action: { wide = $0 }
+        .scrollDismissesKeyboard(.interactively)
+        .refreshable { app.retry += 1; await app.refresh() }
         .navigationTitle(tr("Sessions"))
-        .searchable(text: $search, prompt: Text(tr("Search")))
-        .task(id:[key,page,String(app.period["sessions"].dict.count),String(app.stats.validStats)]) { await load() }
-    }
-    func load() async {
-        guard let hub = app.hub,app.stats.validStats else { return }
-        let current = key, requested = page
-        if identity != current {
-            identity = current
-            rows = []; total = 0; cursor = ""
-            if !page.isEmpty { page = ""; return }
+        .readingSearch(text: $search, prompt: tr("Search sessions"))
+        .toolbar {
+            if latest?.revision != request?.revision {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { app.retry += 1 } label: {
+                        Label(tr("Refresh sessions"), systemImage: "arrow.clockwise")
+                    }
+                    .tint(.primary)
+                    .accessibilityIdentifier("sessions.refresh")
+                }
+            }
         }
-        loading = true; error = ""
+        .task(id: request) { await load(request) }
+    }
+
+    private var countLabel: String {
+        let shown = results.rows.count.formatted()
+        return results.rows.count < results.total ? shown + " / " + results.total.formatted() : shown
+    }
+
+    @ViewBuilder private var context: some View {
+        if !project.isEmpty || !client.isEmpty || !model.isEmpty {
+            AdaptiveRow {
+                if !project.isEmpty { Label(project, systemImage: "folder").privacySensitive() }
+                if !client.isEmpty { Tool(client) }
+                if !model.isEmpty { Label(model, systemImage: "cube") }
+            }
+            .font(.headline)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("sessions.context")
+        }
+    }
+
+    private var sortMenu: some View {
+        Menu {
+            Picker(tr("Sort by"), selection: $sort) {
+                ForEach(["lastUsedAt", "totalTokens", "costUsd", "client"], id: \.self) { Text(tr($0)).tag($0) }
+            }
+        } label: {
+            FilterLabel(tr(sort), systemImage: "arrow.up.arrow.down")
+        }
+        .accessibilityLabel(tr("Sort by"))
+        .accessibilityValue(tr(sort))
+        .accessibilityIdentifier("sessions.sort")
+    }
+
+    private func load(_ request: SessionRequest?) async {
+        guard let request, let hub = app.hub else {
+            loading = false
+            error = ""
+            return
+        }
+        let sameQuery = completed?.query == request.query
+        let append = sameQuery && completed?.nextPage != request.nextPage && !results.cursor.isEmpty
+        if completed == request && error.isEmpty {
+            loading = false
+            return
+        }
+        loading = true
+        error = ""
         defer { if !Task.isCancelled { loading = false } }
         do {
-            if !search.isEmpty { try await Task.sleep(for:.milliseconds(300)) }
-            let local = app.scope.range || !app.stats["capabilities"]["sessionList"].yes || (!advanced && !app.filter.isEmpty)
-            let doc: Value
-            if local {
-                let sessions = app.period["sessions"].dict
-                let list = sessions.map { k,v in var row = v; row["key"] = .string(k); return row }
-                    .sorted { $0["lastUsedAt"].text > $1["lastUsedAt"].text }
-                doc = .map(["sessions":.list(list)])
-            } else {
-                var query = ["period":app.scope.rawValue]
-                if advanced {
-                    let args = ["model":model,"client":client,"project":project,"deviceId":app.filter,"q":search,"cursor":page,"limit":"100"]
-                    query["sort"] = sort
-                    query["order"] = sort == "client" ? "asc" : "desc"
-                    query.merge(args.filter { !$0.value.isEmpty }) { $1 }
-                }
-                doc = try await hub.call("sessions",query:query)
-            }
+            if !sameQuery && !request.query.search.isEmpty { try await Task.sleep(for: .milliseconds(300)) }
+            let next = try await request.load(hub: hub, previous: results, append: append)
             try Task.checkCancellation()
-            guard current == key, page == requested else { return }
-            let list = doc["sessions"].rows
-            let filtered = advanced && !local ? list : list.filter { r in
-                let fields = [r.name,r.sessionKey,r["client"].text,r["projectLabel"].text,r["sessionId"].text]+Array(r["models"].dict.keys)
-                return (model.isEmpty || r["models"][model] != .null) && (client.isEmpty || r["client"].text == client) &&
-                (project.isEmpty || project == r["projectId"].text || project == r["projectLabel"].text) &&
-                (search.isEmpty || fields.joined(separator:" ").localizedCaseInsensitiveContains(search))
-            }
-            if local || !advanced {
-                rows = filtered.sorted { left,right in
-                    switch sort {
-                    case "client": return left["client"].text < right["client"].text
-                    case "lastUsedAt": return left.first("lastUsedAt","startedAt") > right.first("lastUsedAt","startedAt")
-                    default: return (left[sort].decimal ?? 0) > (right[sort].decimal ?? 0)
-                    }
-                }
-            } else if page.isEmpty { rows = filtered }
-            else {
-                var seen = Set(rows.map(\.sessionKey))
-                rows += filtered.filter { seen.insert($0.sessionKey).inserted }
-            }
-            cursor = doc["nextCursor"].text
-            total = Int(doc["total"].count ?? Int64(rows.count))
-        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+            guard query == request.query else { return }
+            results = next
+            completed = request
+        } catch {
+            if !Task.isCancelled && query == request.query { self.error = error.localizedDescription }
+        }
     }
 }
 
-extension Value { var sessionKey: String { first("key","sessionId") } }
+private struct SessionRow: View {
+    let row: Value
+    let wide: Bool
+    @Environment(\.money) private var money
+    @Environment(\.dynamicTypeSize) private var type
+
+    private var tool: some View { Tool(row["client"].text).font(.headline) }
+    private var project: some View {
+        Text(row.sessionTitle).lineLimit(type.isAccessibilitySize ? nil : 2).truncationMode(.middle).privacySensitive()
+    }
+    private var device: some View {
+        Text(row.name.isEmpty ? tr("Not reported") : row.name)
+            .font(.subheadline).foregroundStyle(.readingDetail).lineLimit(type.isAccessibilitySize ? nil : 2)
+    }
+    private var time: some View {
+        Text(DisplayTime.local(row.first("lastUsedAt", "startedAt")))
+            .font(.footnote).foregroundStyle(.readingDetail)
+    }
+    private var tokens: some View {
+        Text(row["totalTokens"].formatted + " " + tr("Tokens")).font(.body.weight(.semibold)).monospacedDigit()
+    }
+    private var cost: some View {
+        Text(money(row["costUsd"])).font(.subheadline.monospacedDigit()).foregroundStyle(.readingDetail)
+    }
+
+    var body: some View {
+        Group {
+            if type.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 6) {
+                    tool; project; tokens; cost; device; time
+                }
+            } else if wide {
+                HStack(spacing: 16) {
+                    VStack(alignment: .leading, spacing: 5) { tool; device }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 5) { project.font(.headline); time }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .trailing, spacing: 5) { tokens; cost }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack { tool; Spacer(); cost }
+                    project.font(.subheadline)
+                    tokens
+                    ViewThatFits(in: .horizontal) {
+                        HStack { device.fixedSize(); Spacer(); time.fixedSize() }
+                        VStack(alignment: .leading, spacing: 4) { device; time }
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 5)
+    }
+}
 
 struct SessionDetail: View {
     let row: Value
-    @Environment(\.money) var money
+    @Environment(\.money) private var money
+
     var body: some View {
-        Surface {
-            Card(row.name) {
-                Tool(row["client"].text)
-                Text(row.first("sessionId","key")).textSelection(.enabled)
-                Text(row.first("projectLabel","projectId"))
-                Text(row["startedAt"].text+" – "+row["lastUsedAt"].text).font(.caption)
-                LabeledContent(tr("Cost"),value:money(row["costUsd"]))
-                ForEach(["totalTokens","messageCount","inputTokens","outputTokens","cacheReadTokens","cacheWriteTokens","reasoningTokens"],id:\.self) { key in
-                    LabeledContent(tr(key),value:row[key].formatted)
-                }
-                if let n = row["credits"].decimal { LabeledContent("Credits",value:n.formatted()) }
-            }
-            Card(tr("Models")) {
-                ForEach(row["models"].ranked,id:\.self) { id in
-                    NavigationLink(value: Route.breakdown(id, model: true)) {
-                        LabeledContent(id,value:row["models"][id].formatted+" · "+money(row["modelCosts"][id]))
+        Surface(wide: true) {
+            ReadingPair {
+                VStack(spacing: 16) {
+                    Card {
+                        Tool(row["client"].text, size: 30).font(.title3.bold())
+                        Text(row["totalTokens"].formatted + " " + tr("Tokens"))
+                            .font(.title.bold().monospacedDigit()).fontDesign(.rounded)
+                        LabeledContent(tr("Cost"), value: money(row["costUsd"]))
+                        if let n = row["credits"].decimal { LabeledContent(tr("Credits"), value: n.formatted()) }
+                        Divider()
+                        let name = row.first("projectLabel", "projectId")
+                        if !name.isEmpty { Label(name, systemImage: "folder").privacySensitive() }
+                        if !row.name.isEmpty { Label(row.name, systemImage: "desktopcomputer") }
+                        LabeledContent(tr("Started"), value: DisplayTime.local(row["startedAt"].text))
+                        LabeledContent(tr("lastUsedAt"), value: DisplayTime.local(row["lastUsedAt"].text))
+                        LabeledContent(tr("messageCount"), value: row["messageCount"].formatted)
+                    }
+                    Card(tr("Session ID"), symbol: "text.bubble") {
+                        Text(row.first("sessionId", "key")).font(.callout.monospaced()).textSelection(.enabled).privacySensitive()
                     }
                 }
-            }
-        }.navigationTitle(tr("Sessions"))
-    }
-}
-
-struct Projects: View {
-    @Environment(Workspace.self) var app
-    @Environment(\.money) var money
-    @State var search = ""
-    @State var tool = ""
-    var body: some View {
-        let projects = app.period["projects"].dict
-        let matches = projects.keys.filter { key in
-            guard let project = projects[key] else { return false }
-            let name = project["label"].text.isEmpty ? key : project["label"].text
-            return (search.isEmpty || name.localizedCaseInsensitiveContains(search))
-                && (tool.isEmpty || project["clients"][tool] != .null)
-        }.sorted { (projects[$0]?["tokens"].count ?? 0) > (projects[$1]?["tokens"].count ?? 0) }
-        Surface(wide: true) {
-            PeriodControls()
-            Picker(tr("Tools"),selection:$tool) {
-                Text(tr("All")).tag("")
-                ForEach(app.period["clients"].ranked,id:\.self) { Text(Tool.name($0)).tag($0) }
-            }
-            let omitted = app.stats["periodProjectsOmitted"]
-            if app.stats["projectsIncomplete"].yes || omitted.yes || (omitted[app.scope.rawValue].count ?? 0) > 0 {
-                Text(tr("Partial data"))
-            }
-            if matches.isEmpty && app.period != .null {
-                if app.scope.range && app.period["projects"] == .null {
-                    EmptyState(symbol: "calendar", message: "Range details unavailable")
-                } else {
-                    EmptyState(symbol: "folder", message: projects.isEmpty ? "No projects" : "No matches")
-                }
-            }
-            ReadingGrid {
-                ForEach(matches, id: \.self) { key in
-                    let p = projects[key] ?? .null
-                    let name = p["label"].text.isEmpty ? key : p["label"].text
-                    Card(name) {
-                        LabeledContent(p["tokens"].formatted+" tokens",value:money(p["costUsd"]))
-                        ForEach(p["clients"].ranked,id:\.self) { id in
-                            LabeledContent(Tool.name(id),value:p["clients"][id].formatted)
+                VStack(spacing: 16) {
+                    Card(tr("Usage details"), symbol: "chart.pie") {
+                        ForEach(["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "reasoningTokens"], id: \.self) { key in
+                            LabeledContent(tr(key), value: row[key].formatted)
                         }
-                        NavigationLink(tr("Sessions"), value: Route.sessions(project: name))
+                    }
+                    Card(tr("Models"), symbol: "cube") {
+                        let models = row["models"].ranked
+                        if models.isEmpty { Text(tr("Not reported")).foregroundStyle(.readingDetail) }
+                        ForEach(models, id: \.self) { id in
+                            NavigationLink(value: Route.breakdown(id, model: true)) {
+                                LabeledContent(id, value: row["models"][id].formatted + " · " + money(row["modelCosts"][id]))
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }
+                        }
                     }
                 }
             }
         }
-        .navigationTitle(tr("Projects"))
-        .searchable(text: $search, prompt: Text(tr("Search")))
+        .navigationTitle(tr("Session details"))
+        .accessibilityIdentifier("sessions.detail")
     }
 }

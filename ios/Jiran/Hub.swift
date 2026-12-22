@@ -90,7 +90,11 @@ struct Hub: Sendable {
                  query: [String:String] = [:]) throws -> URLRequest {
         guard var url = URLComponents(url:connection.base,resolvingAgainstBaseURL:false) else { throw Failure.invalid }
         url.percentEncodedPath += "api/" + path
-        if !query.isEmpty { url.queryItems = query.sorted { $0.key < $1.key }.map { URLQueryItem(name:$0.key,value:$0.value) } }
+        if !query.isEmpty {
+            url.queryItems = query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
+            // URLSearchParams decodes a literal plus as a space (e.g. a project named C++).
+            url.percentEncodedQuery = url.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        }
         guard let target = url.url else { throw Failure.invalid }
         var r = URLRequest(url:target,timeoutInterval:25)
         r.httpMethod = method

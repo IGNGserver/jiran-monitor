@@ -2,7 +2,12 @@ import SwiftUI
 
 struct Tool: View {
     let id: String
-    init(_ id: String) { self.id = id }
+    @Environment(\.dynamicTypeSize) private var type
+    @ScaledMetric private var size: CGFloat
+    init(_ id: String, size: CGFloat = 22) {
+        self.id = id
+        _size = ScaledMetric(wrappedValue: size, relativeTo: .body)
+    }
     static let branding: [String:[String:String]] = {
         guard let url = Bundle.main.url(forResource:"Branding",withExtension:"json"),
               let data = try? Data(contentsOf:url) else { return [:] }
@@ -11,8 +16,8 @@ struct Tool: View {
     static func name(_ id: String) -> String { branding[id]?["label"] ?? id }
     var body: some View {
         HStack {
-            if Self.branding[id] != nil {
-                Image("client-"+id).resizable().scaledToFit().frame(width:22,height:22).accessibilityHidden(true)
+            if !type.isAccessibilitySize, Self.branding[id] != nil {
+                Image("client-"+id).resizable().scaledToFit().frame(width: size, height: size).accessibilityHidden(true)
             }
             Text(Self.name(id))
         }

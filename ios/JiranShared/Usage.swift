@@ -54,11 +54,12 @@ indirect enum Value: Codable, Sendable, Equatable {
         guard let limit = self["limit"].double, limit > 0 else { return nil }
         return (self["used"].double ?? self["remaining"].double.map { limit-$0 }).map { 100*$0/limit }
     }
-    var account: String { first("accountLabel","accountName","accountEmail","accountKey","label","name","id") }
     var id: String { first("id","key","sessionId","model") }
+    private var reportStatus: QuotaStatus { QuotaStatus(code: self["status"].text, stale: self["stale"].yes) }
+    var quotaNeedsAttention: Bool { reportStatus.needsAttention }
+    var quotaStatus: String { reportStatus.label }
     var severity: Double {
-        let health = self["status"].text
-        if !["","ok","healthy","success","active"].contains(health) { return 1000 }
+        if quotaNeedsAttention { return 1000 }
         return self["windows"].rows.compactMap(\.percent).max() ?? -1
     }
     var quotas: [Value] {
@@ -84,17 +85,24 @@ indirect enum Value: Codable, Sendable, Equatable {
 struct Money: Codable, Sendable {
     var code = "USD"
     var rate: Decimal? = nil
+    private var converted: Bool { code != "USD" && (rate ?? 0) > 0 }
+    var displayCode: String { converted ? code : "USD" }
+    func convert(_ value: Value) -> Decimal? {
+        value.decimal.map { $0 * (converted ? (rate ?? 1) : 1) }
+    }
     func callAsFunction(_ value: Value) -> String {
-        guard let amount = value.decimal else { return "—" }
-        let converted = code != "USD" && (rate ?? 0) > 0
-        let n = amount * (converted ? (rate ?? 1) : 1)
-        return n.formatted(.currency(code: converted ? code : "USD").precision(.fractionLength(2...6)))
+        guard let n = convert(value) else { return "—" }
+        let digits = abs(n) >= 0.1 ? 2 : abs(n) >= 0.01 ? 4 : 6
+        let style = Decimal.FormatStyle.Currency(code: displayCode).precision(.fractionLength(2...digits))
+        if n > 0 && n < 0.000001 { return "<" + Decimal(0.000001).formatted(style) }
+        return n.formatted(style)
     }
 }
 
 enum Scope: String, CaseIterable, Sendable {
     case today, yesterday, week, month, allTime, custom
     var range: Bool { self == .yesterday || self == .week || self == .custom }
+    static let presets = allCases.filter { $0 != .custom }
     static let fixed = allCases.filter { !$0.range }
 }
 struct FleetClock {
@@ -138,5 +146,104 @@ struct RangeResult {
         guard scope == selection, query == current, selection.range else { return .null }
         for field in ["startDate","endDate"] where !value[field].text.isEmpty && value[field].text != current[field] { return .null }
         return value
+    }
+}
+
+// Round the reported value, not a truncated binary approximation. Neither
+// end of the meter should be reached by rounding a nonzero remainder away.
+func quotaPercent(_ percent: Double) -> String {
+    if percent > 0 && percent < 0.1 {
+        return "<" + 0.001.formatted(.percent.precision(.fractionLength(1)))
+    }
+    let value = percent < 100 ? min(99.9, percent) : percent
+    return (value / 100).formatted(.percent.precision(.fractionLength(0...1)))
+}
+
+// The Hub and existing widget snapshots store usage. Invert it only for display.
+func quotaRemaining(_ used: Double) -> Double {
+    max(0, min(100, 100 - used))
+}
+
+func remainingReading(_ used: Double) -> String {
+    tr("Remaining") + " " + quotaPercent(quotaRemaining(used))
+}
+
+enum DisplayTime {
+    static func parse(_ value: String) -> Date? {
+        (try? Date(value, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+            ?? (try? Date(value, strategy: .iso8601))
+    }
+
+    static func quotaTime(_ date: Date, now: Date = .now) -> String {
+        let calendar = Calendar.current
+        if calendar.isDate(date, inSameDayAs: now) {
+            return date.formatted(date: .omitted, time: .shortened)
+        }
+        if calendar.isDate(date, equalTo: now, toGranularity: .year) {
+            return date.formatted(.dateTime.month().day().hour().minute())
+        }
+        return date.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    static func local(_ value: String) -> String {
+        guard let date = parse(value) else { return value.isEmpty ? "—" : value }
+        return date.formatted(date: .abbreviated, time: .shortened)
+    }
+}
+
+extension Value {
+    // Use the Hub day of the received frame, never the selected ranking period.
+    // After midnight, wait for a new frame before attributing usage to the new day.
+    func chartDays(_ archived: [Value], device: String = "", now: Date, received: Date?) -> [Value] {
+        let clock = FleetClock(self["fleetTimeZone"].text)
+        let key = clock.day(now)
+        guard let received, clock.day(received) == key else { return archived }
+        let source = device.isEmpty ? self : devices.first { $0.deviceID == device } ?? .null
+        let today = source["periods"]["today"]
+        let reportedDay = source["periodWindows"]["today"]["key"].text.prefix(10)
+        guard today["totalTokens"].decimal != nil, reportedDay.isEmpty || reportedDay == key else { return archived }
+        var days = archived
+        let index = days.lastIndex { $0["date"].text == key }
+        var row = index.map { days[$0] } ?? .map(["date": .string(key)])
+        row["tokens"] = today["totalTokens"]
+        row["cost"] = today["costUsd"]
+        if let index { days[index] = row }
+        else { days.insert(row, at: days.firstIndex { $0["date"].text > key } ?? days.endIndex) }
+        return days
+    }
+
+    var quotaWindowName: String {
+        let label = first("label", "kind").trimmingCharacters(in: .whitespacesAndNewlines)
+        if label.lowercased() == "balance" { return tr("Balance") }
+        if label.lowercased() == "credits" { return tr("Credits") }
+        for suffix in ["weekly", "monthly", "daily", "session", "5-hour", "5h", "named"] {
+            if label.lowercased() == suffix || label.lowercased().hasSuffix(" " + suffix) {
+                let prefix = String(label.dropLast(suffix.count))
+                return prefix + tr("window." + (suffix == "5h" ? "5-hour" : suffix))
+            }
+        }
+        return label.isEmpty ? tr("Quota") : label
+    }
+
+    var quotaNote: String {
+        if let date = DisplayTime.parse(self["resetsAt"].text) {
+            return tr("Resets") + " · " + date.formatted(date: .abbreviated, time: .shortened)
+        }
+        let message = first("resetDescription", "detail")
+        if DisplayTime.parse(message) != nil { return tr("Resets") + " · " + DisplayTime.local(message) }
+        let lower = message.lowercased()
+        if lower.contains("5-hour limit does not currently apply") { return tr("Five hour limit inactive") }
+        if lower.contains("weekly limit") && (lower.contains("refresh") || lower.contains("reset")) {
+            let label = lower.contains("hit your weekly limit") ? tr("Weekly limit reached") : tr("Weekly reset")
+            let parts = lower.matches(of: #/([0-9]+)\s+(day|hour|minute|second)s?/#)
+            let units = ["day": 86400, "hour": 3600, "minute": 60, "second": 1]
+            let seconds = parts.reduce(0) { sum, match in
+                sum + min(366, Int(match.1) ?? 0) * (units[String(match.2)] ?? 0)
+            }
+            guard seconds > 0 else { return label }
+            return label + " · " + tr("Reset in") + " " + Duration.seconds(seconds)
+                .formatted(.units(allowed: [.days, .hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
+        }
+        return message
     }
 }

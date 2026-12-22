@@ -1,63 +1,156 @@
 import SwiftUI
-import Charts
 
 struct Analysis: View {
+    @Environment(Workspace.self) private var app
     @Binding var tab: String
     @Binding var search: String
+    @State private var sort = "Tokens"
+    @State private var tool = ""
+    @State private var toolbarMode = false
+    @ScaledMetric(relativeTo: .body) private var modeWidth: CGFloat = 288
+    private var models: Bool { tab == "Models" }
+
     var body: some View {
+        let period = app.period
+        let ranking = tab == "Trend" ? nil : UsageRanking(period, models: models, tool: tool, sort: sort, search: search)
         Surface(wide: true) {
-            PeriodControls()
-            ChoicePicker(title: tr("analysis"), selection: $tab, navigation: true) {
-                ForEach(["Tools","Models","Trend"],id:\.self) { Text(tr($0)).tag($0) }
-            }
-            .accessibilityIdentifier("analysis.mode")
-            if tab == "Trend" {
-                History()
+            if toolbarMode {
+                reportFilters(ranking, period: period)
             } else {
-                Ranking(models:tab == "Models",search:search)
+                ScopeBar { modes } filters: { reportFilters(ranking, period: period) }
+            }
+            if let ranking {
+                Ranking(models: models, filtered: ranking)
+                    .readingSearch(text: $search, prompt: tr(models ? "Search models" : "Search tools"))
+            } else { History() }
+        }
+        .reportToolbarSpace($toolbarMode, pickerWidth: modeWidth)
+        .toolbar {
+            if toolbarMode {
+                ToolbarItem(placement: .principal) {
+                    modes.environment(\.inReportToolbar, true).frame(width: modeWidth)
+                }
             }
         }
-        .modifier(AnalysisSearch(enabled: tab != "Trend", search: $search))
+    }
+
+    private var modes: some View {
+        ChoicePicker(title: tr("analysis"), selection: $tab, navigation: true) {
+            ForEach(["Tools", "Models", "Trend"], id: \.self) { Text(tr($0)).tag($0) }
+        }
+        .accessibilityIdentifier("analysis.mode")
+    }
+
+    @ViewBuilder private func reportFilters(_ ranking: UsageRanking?, period: Value) -> some View {
+        if let ranking {
+            PeriodControls {
+                if period != .null { filters(ranking, tools: period["clients"].ranked) }
+            }
+        } else { HistoryDeviceMenu() }
+    }
+
+    @ViewBuilder private func filters(_ ranking: UsageRanking, tools: [String]) -> some View {
+        Menu {
+            Picker(tr("Sort by"), selection: Binding(get: { ranking.sort }, set: { sort = $0 })) {
+                ForEach(ranking.options, id: \.self) { Text(tr($0)).tag($0) }
+            }
+        } label: {
+            FilterLabel(tr(ranking.sort), systemImage: "arrow.up.arrow.down")
+        }
+        .accessibilityLabel(tr("Sort by"))
+        .accessibilityValue(tr(ranking.sort))
+        .accessibilityIdentifier("analysis.sort")
+        if models {
+            Menu {
+                Picker(tr("Tools"), selection: $tool) {
+                    Text(tr("All tools")).tag("")
+                    ForEach(tools, id: \.self) { Text(Tool.name($0)).tag($0) }
+                }
+            } label: {
+                FilterLabel(ranking.tool.isEmpty ? tr("All tools") : Tool.name(ranking.tool),
+                      systemImage: "line.3.horizontal.decrease")
+            }
+            .accessibilityLabel(tr("Tools"))
+            .accessibilityValue(ranking.tool.isEmpty ? tr("All tools") : Tool.name(ranking.tool))
+            .accessibilityIdentifier("analysis.tool")
+            .onChange(of: tool) {
+                if !tool.isEmpty && ["Input", "Output"].contains(sort) { sort = "Tokens" }
+            }
+            .onChange(of: tools, initial: true) { _, available in
+                if !available.contains(tool) { tool = "" }
+            }
+            if !app.comparison.isEmpty {
+                NavigationLink(value: Route.comparison) {
+                    FilterLabel(tr("Compare") + " (\(app.comparison.count)/4)", systemImage: "chart.bar.xaxis")
+                }
+                .accessibilityIdentifier("analysis.compare")
+            }
+        }
     }
 }
 
-private struct AnalysisSearch: ViewModifier {
-    let enabled: Bool
-    @Binding var search: String
-    func body(content: Content) -> some View {
-        if enabled { content.searchable(text: $search, prompt: Text(tr("Search"))) }
-        else { content }
+// Historical data has its own device query. Calendar range filters apply only
+// to rankings and must not disable this choice or change the global period.
+private struct HistoryDeviceMenu: View {
+    @Environment(Workspace.self) private var app
+    var body: some View {
+        @Bindable var vm = app
+        Menu {
+            Picker(tr("devices"), selection: $vm.historyDevice) {
+                Text(tr("All devices")).tag("")
+                ForEach(app.stats.devices, id: \.deviceID) { Text($0.name).tag($0.deviceID) }
+            }
+        } label: {
+            FilterLabel(app.stats.devices.first { $0.deviceID == app.historyDevice }?.name ?? tr("All devices"),
+                        systemImage: "desktopcomputer")
+        }
+        .controlSize(.large)
+        .filterActions()
+        .accessibilityIdentifier("history.device")
     }
 }
 
 struct History: View {
+    var showCost = false
+    var useHistoryDevice = true
     @Environment(Workspace.self) var app
     @Environment(\.money) var money
     @State var history = Value.null
     @State var owner = ""
     @State var etag: String?
     @State var error = ""
-    @State var selected = ""
     var body: some View {
-        let saved = owner == app.filter ? history : .null
-        let days = saved["daily"].rows
+        let filter = useHistoryDevice ? app.historyDevice : app.filter
+        let saved = owner == filter ? history : .null
+        let days = app.stats.chartDays(saved["daily"].rows, device: filter, now: app.now, received: app.updated)
         let summary = saved["summary"]
         Group {
             if saved == .null || !error.isEmpty { LoadError(message:error) { app.retry += 1 } }
             if saved != .null {
-                ReadingGrid {
-                    Card(tr("History")) {
-                        LabeledContent(tr("Tokens"),value:summary["totalTokens"].formatted)
-                        LabeledContent(tr("Cost"),value:money(summary["totalCost"]))
-                        LabeledContent(tr("Active days"),value:summary["activeDays"].formatted)
-                        LabeledContent(tr("Streak"),value:summary["currentStreak"].formatted)
-                        LabeledContent(tr("Peak"),value:summary["peakDayTokens"].formatted)
+                ReadingPair {
+                    Card(tr("Archived totals"), symbol: "archivebox") {
+                        Text(summary["totalTokens"].formatted + " " + tr("Tokens"))
+                            .font(.title2.bold().monospacedDigit())
+                        LabeledContent(tr("Cost")) { Text(money(summary["totalCost"])).foregroundStyle(.readingDetail) }
+                        Divider()
+                        LabeledContent(tr("Active days")) { Text(summary["activeDays"].formatted).foregroundStyle(.readingDetail) }
+                        LabeledContent(tr("Streak")) { Text(summary["currentStreak"].formatted).foregroundStyle(.readingDetail) }
+                        LabeledContent(tr("Peak")) { Text(summary["peakDayTokens"].formatted).foregroundStyle(.readingDetail) }
+                        Text(tr("History cadence")).font(.footnote).foregroundStyle(.readingDetail)
                     }
-                    Trend(days:days)
+                    if !days.isEmpty {
+                        Card(tr("Trend"), symbol: "chart.xyaxis.line") {
+                            TrendPlot(days: days, compact: false, showCost: showCost)
+                        }
+                    }
                 }
-                if !days.isEmpty { heatmap(days) }
+                if !days.isEmpty {
+                    Card(tr("Activity"), symbol: "calendar") {
+                        ActivityChart(days: days, clock: app.clock, now: app.now).id(filter)
+                    }
+                }
                 if !saved["monthly"].rows.isEmpty {
-                    Card(tr("Monthly")) {
+                    Card(tr("Archived months"), symbol: "calendar.badge.clock") {
                         ForEach(saved["monthly"].rows.reversed(),id:\.monthKey) { d in
                             LabeledContent(d.monthKey,value:d["tokens"].formatted+" · "+money(d["cost"]))
                         }
@@ -66,9 +159,8 @@ struct History: View {
                     EmptyState(symbol: "calendar", message: "No history")
                 }
             }
-        }.task(id:app.historyKey+String(app.retry)) {
+        }.task(id: [app.historyKey(for: filter), String(app.retry)]) {
             guard let hub = app.hub else { return }
-            let filter = app.filter
             error = ""
             do {
                 var request = try hub.request("history",query:filter.isEmpty ? [:] : ["deviceId":filter])
@@ -79,34 +171,8 @@ struct History: View {
             } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
     }
-    func heatmap(_ days: [Value]) -> some View {
-        let index = Dictionary(days.map { ($0.dateKey,$0) },uniquingKeysWith:{ _,n in n })
-        let peak = max(1,days.compactMap { $0["tokens"].double }.max() ?? 1)
-        let clock = app.clock
-        let date = app.now
-        let offset = (clock.calendar.component(.weekday,from:date)+5)%7
-        return Card(tr("Activity")) {
-            ScrollView(.horizontal) {
-                LazyHGrid(rows:Array(repeating:GridItem(.fixed(28),spacing:2),count:7),spacing:3) {
-                    ForEach((-(52*7+offset))...0,id:\.self) { delta in
-                        let key = clock.day(clock.calendar.date(byAdding:.day,value:delta,to:date)!)
-                        let n = index[key]?["tokens"] ?? .null
-                        Button { selected = key } label: {
-                            RoundedRectangle(cornerRadius:3)
-                                .fill(n == .null ? Color.secondary.opacity(0.12) : Color.accentColor.opacity(0.15+0.85*sqrt(max(0,n.double ?? 0)/peak)))
-                                .frame(width: 26, height: 26)
-                                .overlay {
-                                    if selected == key { RoundedRectangle(cornerRadius: 3).strokeBorder(.primary, lineWidth: 2) }
-                                }
-                                .padding(2).contentShape(Rectangle())
-                        }.buttonStyle(.plain).accessibilityLabel(key+" "+n.formatted)
-                    }
-                }
-            }.defaultScrollAnchor(.trailing)
-            if !selected.isEmpty { LabeledContent(selected,value:index[selected]?["tokens"].formatted ?? "—") }
-        }
-    }
 }
+
 extension Value {
     var monthKey: String { self["month"].text }
     func mix(_ model:String) -> [Value] {
@@ -117,94 +183,163 @@ extension Value {
         return [complete && counts.count == 3 && n >= 0 ? .number(n) : .null] + other
     }
 }
+// Keep ordering, chart and detail values on the same measurement. Unknown
+// components belong at the end of the list and never produce a zero bar.
+struct UsageRanking {
+    struct Row: Identifiable {
+        let id: String
+        let name: String
+        let tokens: Value
+        let cost: Value
+        let reading: Value
+        let share: Double?
+
+        func bar(metric: String, money: Money) -> UsageBar? {
+            let amount = metric == "Cost" ? money.convert(reading) : reading.decimal
+            guard let amount else { return nil }
+            return UsageBar(id: id, name: name, value: amount,
+                            reading: metric == "Cost" ? money(reading) : reading.formatted)
+        }
+    }
+
+    let rows: [Row]
+    let searching: Bool
+    let metric: String
+    let sort: String
+    let tool: String
+    let options: [String]
+
+    @MainActor
+    init(_ period: Value, models: Bool, tool requested: String, sort order: String, search: String) {
+        let filter = models && !requested.isEmpty && period["clients"][requested] != .null ? requested : ""
+        let options = models && filter.isEmpty ? ["Tokens","Cost","Input","Output","Name"] : ["Tokens","Cost","Name"]
+        let sort = options.contains(order) ? order : "Tokens"
+        let metric = sort == "Name" ? "Tokens" : sort
+        self.tool = filter
+        self.sort = sort
+        self.metric = metric
+        self.options = options
+        let values = filter.isEmpty ? period[models ? "models" : "clients"] : period["clientModels"][filter]
+        let costs = filter.isEmpty ? period[models ? "modelCosts" : "clientCosts"] : period["clientModelCosts"][filter]
+        let denominator = filter.isEmpty ? period["totalTokens"] : period["clients"][filter]
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        searching = !query.isEmpty
+        var matches = [Row]()
+        for (id, tokens) in values.dict {
+            let name = models ? id : Tool.name(id)
+            guard query.isEmpty || name.localizedCaseInsensitiveContains(query) ||
+                    id.localizedCaseInsensitiveContains(query) else { continue }
+            let value: Value = switch metric {
+            case "Cost": costs[id]
+            case "Input": period.mix(id)[0]
+            case "Output": period["modelOutputs"][id]
+            default: tokens
+            }
+            var share: Double?
+            if metric == "Tokens", let total = denominator.double, total > 0, let used = tokens.double {
+                share = used / total
+            }
+            matches.append(Row(id: id, name: name, tokens: tokens, cost: costs[id], reading: value, share: share))
+        }
+        rows = matches.sorted { a, b in
+            if sort != "Name", a.reading.decimal != b.reading.decimal {
+                guard let left = a.reading.decimal else { return false }
+                guard let right = b.reading.decimal else { return true }
+                return left > right
+            }
+            let result = a.name.localizedStandardCompare(b.name)
+            return result == .orderedSame ? a.id < b.id : result == .orderedAscending
+        }
+    }
+}
+
 struct Ranking: View {
-    @Environment(Workspace.self) var app
-    @Environment(\.money) var money
+    @Environment(Workspace.self) private var app
+    @Environment(\.money) private var money
     let models: Bool
     var limit: Int? = nil
-    var search = ""
-    @State var sort = "Tokens"
-    @State var tool = ""
+    var filtered: UsageRanking?
+
     var body: some View {
         let p = app.period
-        let scoped = models && !tool.isEmpty && p["clients"][tool] != .null
-        let values = scoped ? p["clientModels"][tool] : p[models ? "models" : "clients"]
-        let costs = scoped ? p["clientModelCosts"][tool] : p[models ? "modelCosts" : "clientCosts"]
-        let denominator = scoped ? p["clients"][tool] : p["totalTokens"]
-        let names = sorted(values,costs,p)
-        let shown = Array(names.prefix(limit ?? names.count))
+        let ranking = filtered ?? UsageRanking(p, models: models, tool: "", sort: "Tokens", search: "")
         if p != .null {
-            Card(tr(models ? "Models" : "Tools")) {
-                if limit == nil {
-                    AdaptiveRow {
-                        Picker(tr("Sort"),selection:$sort) {
-                            ForEach(models && !scoped ? ["Tokens","Cost","Input","Output","Name"] : ["Tokens","Cost","Name"],id:\.self) { Text(tr($0)).tag($0) }
-                        }
-                        if models {
-                            Picker(tr("Tools"),selection:$tool) {
-                                Text(tr("All")).tag("")
-                                ForEach(p["clients"].ranked,id:\.self) { Text(Tool.name($0)).tag($0) }
-                            }.onChange(of:tool) {
-                                if sort == "Input" || sort == "Output" { sort = "Tokens" }
-                            }.onChange(of:p["clients"].ranked) { _,available in
-                                if !available.contains(tool) { tool = "" }
-                            }
-                        }
-                    }
-                    if models && !app.comparison.isEmpty {
-                        NavigationLink(tr("Compare")+" (\(app.comparison.count)/4)", value: Route.comparison)
-                    }
+            if let limit {
+                Card(tr(models ? "Models" : "Tools")) {
+                    if ranking.rows.isEmpty { Text(tr("No data")).foregroundStyle(.secondary) }
+                    rows(Array(ranking.rows.prefix(limit)), metric: "Tokens")
                 }
-                if names.isEmpty {
-                    if limit == nil {
-                        EmptyState(symbol: search.isEmpty ? "chart.bar" : "magnifyingglass",
-                                   message: search.isEmpty ? "No data" : "No matches")
-                    } else { Text(tr("No data")).foregroundStyle(.secondary) }
-                }
-                else {
-                    if limit == nil {
-                        let top = Array(shown.prefix(8))
-                        Chart(top, id: \.self) { name in
-                            BarMark(x: .value(tr("Tokens"), values[name].double ?? 0),
-                                    y: .value(tr(models ? "Models" : "Tools"), models ? name : Tool.name(name)))
-                                .cornerRadius(4)
-                        }
-                        .frame(height: CGFloat(top.count) * 44)
-                        Divider()
-                    }
-                }
-                LazyVStack(spacing:16) {
-                    ForEach(shown,id:\.self) { id in
-                        HStack {
-                            NavigationLink(value: Route.breakdown(id, model: models)) {
-                                VStack(alignment:.leading,spacing:6) {
-                                    if models { Text(id) } else { Tool(id) }
-                                    LabeledContent(values[id].formatted, value: money(costs[id]))
-                                        .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
-                                    if let total = denominator.double,total > 0,let part = values[id].double {
-                                        ProgressView(value:min(1,max(0,part/total))) {
-                                            Text((part/total).formatted(.percent.precision(.fractionLength(1)))).font(.caption2)
-                                        }
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    if ranking.rows.isEmpty {
+                        EmptyState(symbol: ranking.searching ? "magnifyingglass" : "chart.bar",
+                                   message: ranking.searching ? "No matches" : "No data")
+                    } else {
+                        ReadingPair {
+                            let bars = ranking.rows.compactMap { $0.bar(metric: ranking.metric, money: money) }
+                            Card(ranking.metric == "Cost" ? tr("Cost") + " · " + money.displayCode : tr(ranking.metric)) {
+                                if bars.isEmpty {
+                                    ContentUnavailableView(tr("Metric unavailable"), systemImage: "chart.bar",
+                                        description: Text(tr("Choose another metric")))
+                                } else {
+                                    UsageChart(bars: Array(bars.prefix(8)), metric: tr(ranking.metric),
+                                               summary: ranking.sort == "Name" ? nil : ranking.metric == "Cost" ? .cost : .usage)
+                                    if bars.count > 8 {
+                                        Text(tr("First eight")).font(.footnote).foregroundStyle(.readingDetail)
+                                    }
+                                    if bars.count < ranking.rows.count {
+                                        Label(tr("Some missing readings"), systemImage: "info.circle")
+                                            .font(.footnote).foregroundStyle(.readingDetail)
                                     }
                                 }
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("ranking." + id)
-                            if models && limit == nil { CompareButton(id:id) }
+                            Card(tr(models ? "Models" : "Tools")) {
+                                rows(ranking.rows, metric: ranking.metric)
+                            }
                         }
                     }
                 }
             }
         }
     }
-    func sorted(_ values: Value,_ costs: Value,_ p: Value) -> [String] {
-        let names = values.ranked.filter { name in
-            search.isEmpty || name.localizedCaseInsensitiveContains(search) || (!models && Tool.name(name).localizedCaseInsensitiveContains(search))
+
+    private func rows(_ items: [UsageRanking.Row], metric: String) -> some View {
+        LazyVStack(spacing: 18) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, row in
+                HStack {
+                    NavigationLink(value: Route.breakdown(row.id, model: models)) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                if models { Text(row.name).font(.headline) } else { Tool(row.id).font(.headline) }
+                                Spacer()
+                                if let share = row.share {
+                                    Text(share.formatted(.percent.precision(.fractionLength(1))))
+                                        .font(.subheadline.monospacedDigit()).foregroundStyle(.readingDetail)
+                                }
+                                if limit == nil {
+                                    Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(.secondary)
+                                }
+                            }
+                            if metric == "Input" || metric == "Output" {
+                                LabeledContent(tr(metric), value: row.reading.decimal == nil ? tr("Not reported") : row.reading.formatted)
+                                    .font(.subheadline.weight(.medium).monospacedDigit())
+                            }
+                            LabeledContent(row.tokens.formatted + " " + tr("Tokens")) {
+                                Text(money(row.cost)).foregroundStyle(.readingDetail)
+                            }
+                            .font(.subheadline.monospacedDigit()).foregroundStyle(.readingDetail)
+                            if let share = row.share {
+                                ProgressView(value: min(1, max(0, share))).tint(JiranPalette.rank(index)).accessibilityHidden(true)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("ranking." + row.id)
+                    if models && limit == nil { CompareButton(id: row.id) }
+                }
+            }
         }
-        if sort == "Name" { return names.sorted() }
-        if sort == "Tokens" { return names }
-        func metric(_ id: String) -> Decimal { (sort == "Cost" ? costs[id] : p.mix(id)[sort == "Input" ? 0 : 1]).decimal ?? -1 }
-        return names.sorted { metric($0) > metric($1) }
     }
 }
 
@@ -232,11 +367,11 @@ struct ModelComparison: View {
                 EmptyState(symbol: "chart.bar", message: "No data")
             } else {
                 Card(tr("Compare")) {
-                    Chart(app.comparison,id:\.self) { id in
-                        if let n = app.period["models"][id].double {
-                            BarMark(x:.value("Tokens",n),y:.value(tr("Models"),id))
-                        }
-                    }.frame(height:160)
+                    UsageChart(bars: app.comparison.compactMap { id in
+                        let value = app.period["models"][id]
+                        guard let n = value.decimal else { return nil }
+                        return UsageBar(id: id, name: id, value: n, reading: value.formatted)
+                    }, metric: tr("Tokens"))
                     Button(tr("Clear")) { app.comparison = [] }
                 }
             }
@@ -257,7 +392,8 @@ struct ModelCard: View {
             LabeledContent(tr("Tokens"),value:p["models"][id].formatted)
             LabeledContent(tr("Cost"),value:money(p["modelCosts"][id]))
             ForEach(Array(p.mix(id).enumerated()),id:\.offset) { i,n in
-                LabeledContent(tr(["Input","Output","Cache read","Cache write"][i]),value:n.formatted)
+                LabeledContent(tr(["Input","Output","Cache read","Cache write"][i]),
+                               value: n.decimal == nil ? tr("Not reported") : n.formatted)
             }
         }
     }
@@ -289,7 +425,7 @@ struct Breakdown: View {
                 let pairs = p["clientModels"]
                 let names = model ? pairs.ranked.filter { pairs[$0][id] != .null } : pairs[id].ranked
                 if names.isEmpty { Text(tr("No data")) }
-                ForEach(names,id:\.self) { name in
+                ForEach(Array(names.enumerated()), id: \.element) { index, name in
                     let tool = model ? name : id
                     let m = model ? id : name
                     NavigationLink(value: Route.breakdown(name, model: !model)) {
@@ -297,8 +433,8 @@ struct Breakdown: View {
                             Text(model ? Tool.name(name) : name)
                             let tokens = pairs[tool][m]
                             Text(tokens.formatted+" · "+money(p["clientModelCosts"][tool][m])).font(.caption)
-                            if let total = p[model ? "models" : "clients"][id].double,total > 0 {
-                                ProgressView(value:min(1,max(0,(tokens.double ?? 0)/total)))
+                            if let total = p[model ? "models" : "clients"][id].double, total > 0, let count = tokens.double {
+                                ProgressView(value: min(1, max(0, count / total))).tint(JiranPalette.rank(index))
                             }
                         }
                     }

@@ -160,22 +160,23 @@ struct UpdateCard: View {
     @Environment(Updater.self) var updater
     var body: some View {
         @Bindable var model = updater
-        VStack(alignment:.leading,spacing:12) {
+        Group {
             ChoicePicker(title: tr("Channel"), selection: $model.channel) {
                 Text(tr("Stable")).tag("stable")
                 Text(tr("Preview")).tag("preview")
             }
-            Text(updater.current).font(.caption)
-            AdaptiveRow {
-                Text(updater.state.isEmpty ? tr("Not checked") : updater.state)
+            LabeledContent(tr("Current version"), value: updater.current)
+            LabeledContent {
                 if updater.loading { ProgressView() }
-                Button(tr("Check")) { Task { await updater.check(manual:true) } }
+                else { Text(updater.state.isEmpty ? tr("Not checked") : updater.state) }
+            } label: {
+                Button(tr("Check")) { Task { await updater.check(manual: true) } }
             }
             if let file = updater.file {
                 ShareLink(item:file) { Label(tr("Share IPA"),systemImage:"square.and.arrow.up") }
             } else if let release = updater.release {
                 Button(tr("Download")+" "+release.version) { Task { await updater.download() } }
             }
-        }.disabled(updater.loading).buttonStyle(.borderless)
+        }.disabled(updater.loading)
     }
 }

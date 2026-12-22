@@ -15,6 +15,11 @@ final class UsageTests: XCTestCase {
         XCTAssertEqual(Snapshot(fleet,money:Money(),hide:false).online,2)
     }
 
+    func testCalendarEditorIsNotAPreset() {
+        XCTAssertEqual(Scope.presets, [.today, .yesterday, .week, .month, .allTime])
+        XCTAssertEqual(Scope.fixed, [.today, .month, .allTime])
+    }
+
     func testMondayWeekBounds() {
         let zone = FleetClock("UTC")
         let c = zone.calendar
@@ -36,17 +41,219 @@ final class UsageTests: XCTestCase {
 }
 
 extension UsageTests {
-    func testPricesRequireFourNonnegativeNumbers() throws {
-        var draft = PriceDraft(.null)
-        draft.values = ["0.125","1","0","3,2"]
-        let prices = try draft.payload()
-        XCTAssertEqual(prices.dict.count,4)
-        XCTAssertEqual(prices["cacheWritePricePerMillion"],.number(3.2))
-        draft.values[0] = "-1"
-        XCTAssertThrowsError(try draft.payload())
-        draft.values[0] = "3abc"
-        XCTAssertThrowsError(try draft.payload())
+    @MainActor
+    func testAccountSaveRequiresInputOnlyForNewAccountsAndUsesActiveFields() {
+        let draft = AccountDraft(existing: nil, supported: ["amp", "codex"])
+        XCTAssertFalse(draft.canSave)
+        draft.fields = ["apiKey": "  \n", "refreshToken": "other provider"]
+        XCTAssertTrue(draft.enteredCredentials.isEmpty)
+        XCTAssertFalse(draft.canSave)
+        draft.fields["apiKey"] = " example "
+        XCTAssertTrue(draft.canSave)
+        XCTAssertEqual(draft.enteredCredentials, ["apiKey": " example "])
+
+        draft.provider = "codex"
+        XCTAssertFalse(draft.canSave)
+        draft.oauth = .map(["sessionId": .string("sample")])
+        draft.callback = "  "
+        XCTAssertFalse(draft.canSave)
+        draft.callback = "https://example.org/callback"
+        XCTAssertTrue(draft.canSave)
+
+        let existing = Value.map(["id": .string("sample"), "provider": .string("codex"),
+                                  "name": .string("Studio"), "label": .string("Personal")])
+        let rename = AccountDraft(existing: existing, supported: ["codex"])
+        XCTAssertFalse(rename.canSave)
+        rename.name = "Office"
+        XCTAssertTrue(rename.canSave)
+        XCTAssertEqual(rename.saveBody, ["name": .string("Office")])
+        XCTAssertEqual(rename.label, "Personal")
+        XCTAssertTrue(rename.enteredCredentials.isEmpty)
+        let edit = AccountDraft(existing: existing, supported: ["codex"])
+        edit.label = "Work"
+        XCTAssertTrue(edit.canSave)
+        XCTAssertEqual(edit.saveBody, ["label": .string("Work")])
+        XCTAssertEqual(edit.name, "Studio")
+        XCTAssertTrue(edit.enteredCredentials.isEmpty)
+        edit.fields = ["refreshToken": "demo", "accessToken": " ", "apiKey": "inactive"]
+        XCTAssertEqual(edit.enteredCredentials, ["refreshToken": "demo"])
+        XCTAssertEqual(edit.saveBody, ["label": .string("Work"), "credential": .map(["refreshToken": .string("demo")])])
     }
+
+    @MainActor
+    func testAccountEditPreservesUnchangedFieldsAndAllowsExplicitClearing() {
+        let account: Value = .map(["id": .string("sample"), "provider": .string("codex"),
+                                   "name": .string("Studio"), "label": .string("Work"), "enabled": .flag(false)])
+        let draft = AccountDraft(existing: account, supported: ["codex"])
+        draft.fields["accessToken"] = "  "
+        XCTAssertNil(draft.saveBody)
+        draft.name = "Studio "
+        XCTAssertFalse(draft.canSave)
+        draft.label = ""
+        XCTAssertEqual(draft.saveBody, ["label": .string("")])
+        draft.enabled = true
+        XCTAssertEqual(draft.saveBody, ["enabled": .flag(true), "label": .string("")])
+        draft.label = "Work"
+        XCTAssertEqual(draft.saveBody, ["enabled": .flag(true)])
+        draft.enabled = false
+        XCTAssertNil(draft.saveBody)
+        draft.fields["accessToken"] = " demo "
+        XCTAssertEqual(draft.saveBody, ["credential": .map(["accessToken": .string(" demo ")])])
+    }
+
+    @MainActor
+    func testAccountCreationAndAuthorizationKeepTheirOwnRequestFields() {
+        let fresh = AccountDraft(existing: nil, supported: ["codex"])
+        fresh.name = "New"
+        fresh.label = "Work"
+        XCTAssertNil(fresh.saveBody)
+        fresh.fields["accessToken"] = "example"
+        XCTAssertEqual(fresh.saveBody, ["provider": .string("codex"), "name": .string("New"),
+                                        "label": .string("Work"), "credential": .map(["accessToken": .string("example")])])
+        let existing = AccountDraft(existing: .map(["id": .string("one"), "provider": .string("codex"),
+                                                    "name": .string("Saved"), "enabled": .flag(false)]), supported: [])
+        for draft in [fresh, existing] {
+            draft.oauth = .map(["sessionId": .string("test")])
+            draft.callback = "  "
+            XCTAssertNil(draft.saveBody)
+            draft.callback = " https://example.org/callback "
+            var expected: [String: Value] = ["sessionId": .string("test"), "redirectUrl": .string("https://example.org/callback"),
+                                              "name": .string(draft.name), "label": .string(draft.label)]
+            if draft === existing { expected["accountId"] = .string("one") }
+            XCTAssertEqual(draft.saveBody, expected)
+        }
+    }
+
+    @MainActor
+    func testAccountCredentialFieldsAreLocalizedAndRejectBlankInput() {
+        let providers = ["claude", "codex", "opencode", "commandcode", "cursor", "ollama",
+                         "qoder", "qodercn", "antigravity", "kimi", "grok", "kiro", "copilot",
+                         "mimo", "zai", "zaiteam", "volcengine", "thirdparty", "amp"]
+        let draft = AccountDraft(existing: nil, supported: providers)
+        draft.name = "Studio"
+        draft.label = "Work"
+        var tested = Set<String>()
+        for provider in providers {
+            draft.provider = provider
+            XCTAssertFalse(draft.canSave, provider)
+            for key in draft.formFields {
+                XCTAssertFalse(tr(key).isEmpty, key)
+                XCTAssertNotEqual(tr(key), key, provider)
+                for blank in ["", " \t\n", "\u{3000}"] {
+                    draft.fields[key] = blank
+                    XCTAssertTrue(draft.enteredCredentials.isEmpty, "\(provider).\(key)")
+                    XCTAssertFalse(draft.canSave, "\(provider).\(key)")
+                }
+                tested.insert(key)
+            }
+        }
+        XCTAssertEqual(tested, ["apiKey", "accessToken", "refreshToken", "cookie", "site", "csrfToken",
+                                "endpoint", "webAccessToken", "enterpriseHost", "serviceToken", "userId",
+                                "region", "org", "project", "accessKeyId", "secretAccessKey", "adapter", "baseUrl"])
+    }
+
+    @MainActor
+    func testManagedAccountOmitsOnlyRepeatedPlanSuffixes() {
+        let account = Value.map(["limits": .map(["provider": .string("codex"), "plan": .string("plus")])])
+        XCTAssertEqual(account.planLabel(beside: "Codex (Plus)"), "")
+        XCTAssertEqual(account.planLabel(beside: "Codex（PLUS） "), "")
+        XCTAssertEqual(account.planLabel(beside: "Plus"), "")
+        XCTAssertEqual(account.planLabel(beside: "Plus Studio"), "plus")
+        XCTAssertEqual(account.planLabel(beside: "Codex (Team)"), "plus")
+    }
+
+    @MainActor
+    func testAccountDraftLoadsOnlyTheEditableIdentityAndKeepsItsProvider() {
+        let account: Value = .map([
+            "id": .string("sample"), "name": .string("Work"), "label": .string("Studio"),
+            "limits": .map(["accountEmail": .string("studio@example.org")]), "credentialConfigured": .flag(false),
+            "provider": .string("codex"), "enabled": .flag(false), "credential": .map(["apiKey": .string("ignored")])
+        ])
+        let editing = AccountDraft(existing: account, supported: ["claude", "claude"])
+        XCTAssertEqual(editing.accountID, .string("sample"))
+        XCTAssertEqual(editing.providers, ["claude", "codex"])
+        XCTAssertEqual(editing.provider, "codex")
+        XCTAssertEqual(editing.name, "Work")
+        XCTAssertEqual(editing.label, "Studio")
+        XCTAssertEqual(editing.email, "studio@example.org")
+        XCTAssertTrue(editing.missingCredentials)
+        XCTAssertTrue(editing.supportsOAuth)
+        XCTAssertFalse(editing.enabled)
+        XCTAssertTrue(editing.fields.isEmpty)
+        let fresh = AccountDraft(existing: nil, supported: ["claude"])
+        XCTAssertNotEqual(fresh.id, editing.id)
+        XCTAssertNil(fresh.accountID)
+        XCTAssertTrue(fresh.email.isEmpty)
+        XCTAssertFalse(fresh.supportsOAuth)
+        XCTAssertFalse(fresh.missingCredentials)
+        XCTAssertTrue(fresh.name.isEmpty)
+        XCTAssertTrue(fresh.label.isEmpty)
+        XCTAssertTrue(fresh.enabled)
+    }
+
+    @MainActor
+    func testAccountEditorRetainsLiveDraftAndClearsOnlyDepartingInput() {
+        var editor = AccountEditor()
+        let first = AccountDraft(existing: nil, supported: ["codex"])
+        let next = AccountDraft(existing: nil, supported: ["amp"])
+        editor.draft = first
+        first.fields["accessToken"] = "sample"
+        first.callback = "https://example.org/callback"
+        editor.draft = first
+        XCTAssertTrue(first.canSave)
+        XCTAssertFalse(first.callback.isEmpty)
+        next.fields["apiKey"] = "sample"
+        editor.draft = next
+        XCTAssertTrue(first.fields.isEmpty)
+        XCTAssertTrue(first.callback.isEmpty)
+        XCTAssertTrue(next.canSave)
+        editor.draft = nil
+        XCTAssertTrue(next.fields.isEmpty)
+        XCTAssertFalse(next.canSave)
+    }
+
+    @MainActor
+    func testClearingAccountInputDropsCredentialsAndCallbackButKeepsIdentity() {
+        let draft = AccountDraft(existing: nil, supported: ["codex"])
+        draft.name = "Studio"
+        draft.label = "Personal"
+        draft.fields = ["accessToken": "example", "refreshToken": "another"]
+        XCTAssertTrue(draft.canSave)
+        draft.clearCredentialInput()
+        XCTAssertTrue(draft.fields.isEmpty)
+        XCTAssertNil(draft.saveBody)
+        draft.oauth = .map(["sessionId": .string("sample")])
+        draft.callback = "https://example.org/callback"
+        XCTAssertTrue(draft.canSave)
+        draft.clearCredentialInput()
+        XCTAssertTrue(draft.callback.isEmpty)
+        XCTAssertNil(draft.saveBody)
+        XCTAssertEqual(draft.name, "Studio")
+        XCTAssertEqual(draft.label, "Personal")
+    }
+
+    @MainActor
+    func testAccountDraftClearsProviderSpecificInputOnlyOnProviderChange() {
+        let draft = AccountDraft(existing: nil, supported: ["codex", "cursor"])
+        draft.name = "Studio"
+        draft.label = "Work"
+        draft.fields = ["accessToken": "draft"]
+        draft.callback = "sample"
+        draft.oauth = .map(["sessionId": .string("sample")])
+        draft.error = "message"
+        draft.provider = "codex"
+        XCTAssertEqual(draft.fields["accessToken"], "draft")
+        XCTAssertEqual(draft.callback, "sample")
+        draft.provider = "cursor"
+        XCTAssertEqual(draft.formFields, ["cookie"])
+        XCTAssertEqual(draft.name, "Studio")
+        XCTAssertEqual(draft.label, "Work")
+        XCTAssertTrue(draft.fields.isEmpty)
+        XCTAssertTrue(draft.callback.isEmpty)
+        XCTAssertEqual(draft.oauth, .null)
+        XCTAssertTrue(draft.error.isEmpty)
+    }
+
     func testPriceDraftPreservesOriginalScopeForEdits() {
         let row = Value.map(["model":.string("gpt-5"),"deviceId":.string("dev-a"),
             "client":.string("codex"),"provider":.string("openai")])
@@ -59,6 +266,27 @@ extension UsageTests {
         XCTAssertEqual(PriceDraft.query(row), draft.original?.query ?? [:])
         draft.model = "  gpt-5  "
         XCTAssertEqual(draft.scope.model, "gpt-5")
+    }
+
+    func testPriceRowsDistinguishScopesForTheSameModel() {
+        let a = PriceRow(source: .map(["model": .string("demo"), "client": .string("codex")]))
+        let b = PriceRow(source: .map(["model": .string("demo"), "provider": .string("codex")]))
+        XCTAssertNotEqual(a.id, b.id)
+        XCTAssertTrue(a.matches("CODEX"))
+        XCTAssertTrue(b.matches("demo"))
+        XCTAssertFalse(b.matches("other"))
+    }
+
+    func testPricesRequireFourNonnegativeNumbers() throws {
+        var draft = PriceDraft(.null)
+        draft.values = ["0.125","1","0","3,2"]
+        let prices = try draft.payload()
+        XCTAssertEqual(prices.dict.count,4)
+        XCTAssertEqual(prices["cacheWritePricePerMillion"],.number(3.2))
+        draft.values[0] = "-1"
+        XCTAssertThrowsError(try draft.payload())
+        draft.values[0] = "3abc"
+        XCTAssertThrowsError(try draft.payload())
     }
 }
 
