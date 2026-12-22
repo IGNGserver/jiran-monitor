@@ -28,6 +28,17 @@ function auth(label = null) {
   };
 }
 
+test('a pending lookup respects cancellation and the connection deadline before dispatch', async () => {
+  const resolve = () => new Promise(() => {});
+  const controller = new AbortController();
+  const transport = () => assert.fail('unexpected dispatch');
+  const pending = invoke(profile(), 0, auth(), { resolve }, controller.signal, transport);
+  controller.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+  await assert.rejects(invoke(profile(), 0, auth(), { resolve, connectTimeoutMs: 5 }, undefined, transport),
+    { code: 'dns_failure' });
+});
+
 test('protocol catalog exposes three launch adapters and a bounded comparison manifest', () => {
   assert.deepEqual(Object.keys(PROTOCOLS), ['openai_chat', 'openai_responses', 'anthropic_messages']);
   assert.deepEqual(paths, {

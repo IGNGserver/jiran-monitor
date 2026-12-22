@@ -487,3 +487,13 @@
 "No alerts need attention." = "No alerts need attention.";
 "No acknowledged alerts." = "No acknowledged alerts.";
 "No resolved alerts." = "No resolved alerts.";
+"fp.hold_missing" = "There is no provider hold for this origin.";
+"fp.missing_credential" = "Add an API key before running checks.";
+"fp.invalid_name" = "Enter a valid profile name.";
+"fp.invalid_protocol" = "Select a supported protocol.";
+"fp.invalid_model" = "Enter a valid model identifier.";
+"fp.invalid_aliases" = "Enter valid model aliases.";
+"fp.invalid_revision" = "Refresh before saving changes.";
+"fp.payload_too_large" = "The submitted data exceeds the Hub limit.";
+"After the provider deadline, this allows checks to resume for profiles sharing this origin." = "After the provider deadline, this allows checks to resume for profiles sharing this origin.";
+"Hold reviewed." = "Hold reviewed.";

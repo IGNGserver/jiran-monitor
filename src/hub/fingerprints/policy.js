@@ -246,13 +246,26 @@ function isPublicUnicast(address) {
   return true;
 }
 
-async function resolveAddresses(host, resolve) {
+async function resolveAddresses(host, resolve, { signal, connectTimeoutMs = LIMITS.connectTimeoutMs }) {
+  // dns.lookup does not consume AbortSignal. Bound the wait before a socket
+  // exists, including profile validation and worker shutdown.
+  signal?.throwIfAborted();
+  let timer, onAbort;
   let records;
   try {
-    const result = await resolve(host, { all: true, verbatim: true });
+    const deadline = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('lookup timed out')), connectTimeoutMs);
+      onAbort = () => reject(signal.reason);
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
+    const result = await Promise.race([resolve(host, { all: true, verbatim: true }), deadline]);
     records = Array.isArray(result) ? result : [result];
   } catch {
+    signal?.throwIfAborted();
     check(false, 'dns_failure');
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
   }
   const normalized = (records || []).filter(Boolean)
     .map(item => typeof item === 'string'
@@ -284,7 +297,7 @@ async function destination(base, allowlist, options = {}) {
   }
   const records = isLiteral
     ? [{ address: host, family: isIP(host) }]
-    : await resolveAddresses(host, resolve);
+    : await resolveAddresses(host, resolve, config);
   const addresses = records.map(record => record.address);
   if (lan) {
     const privateRecords = addresses.filter(address => isPrivateAddress(address));

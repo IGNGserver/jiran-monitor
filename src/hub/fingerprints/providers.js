@@ -323,6 +323,8 @@ async function invoke(p, ordinal, auth, options = {}, signal, transport = exchan
   signalToUse.throwIfAborted();
   const target = await destination(p.baseUrl, options?.allowlist, {
     resolve: options?.resolve,
+    signal: signalToUse,
+    connectTimeoutMs: options?.connectTimeoutMs,
     allowPrivate: p.allowPrivateNetwork === true
   });
   signalToUse.throwIfAborted();

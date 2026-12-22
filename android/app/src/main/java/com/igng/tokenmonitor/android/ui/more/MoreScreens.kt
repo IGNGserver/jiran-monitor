@@ -174,19 +174,19 @@ fun MoreHubScreen(
         )
         if (showFingerprints) {
           val pendingAlerts = state.fingerprints.status?.unacknowledgedCount ?: 0
+          val subtitle = stringResource(R.string.fingerprints_subtitle)
           MoreNavRow(
-            title = "模型指纹",
+            title = stringResource(R.string.fingerprints_title),
             subtitle = if (pendingAlerts > 0) {
-              "检查服务实际返回的模型身份与行为变化 · $pendingAlerts 条提醒待关注"
+              "$subtitle · $pendingAlerts 条提醒待关注"
             } else {
-              "检查服务实际返回的模型身份与行为变化"
+              subtitle
             },
             icon = Symbols.Compare,
             dividerAbove = true,
             onClick = {
               haptics.perform(HapticEvent.Tap)
-              viewModel.setFingerprintFeatureVisible(true)
-              navController.navigate("fingerprints")
+              navController.navigate("fingerprints") { launchSingleTop = true }
             }
           )
         }

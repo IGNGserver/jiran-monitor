@@ -230,7 +230,11 @@ test('MySQL fingerprint store reads and writes use bound parameters and map proj
       runId: 'run-2', originKey: 'o', routeKey: 'r', reservedAt: 1000,
       requestCount: 1, outputCeiling: 128, inputBytes: 10, manual: true
     });
-    assert.equal((await tx.listReservationsSince(1))[0].originKey, 'origin');
+    const [reservation] = await tx.listReservationsSince(1);
+    assert.equal(reservation.originKey, 'origin');
+    assert.equal(reservation.manual, true);
+    assert.match(mysql.calls.find(call => call.sql.includes('INSERT INTO hub_fp_reservations')).sql,
+      /input_bytes,\s*`manual`\)/);
     assert.equal((await tx.getHold('origin')).originKey, 'origin');
     await tx.upsertHold({ originKey: 'origin', blockedUntil: 3000, reason: 'provider_rate_limited', reviewRequired: true });
     assert.equal(await tx.clearHoldReview('origin'), true);

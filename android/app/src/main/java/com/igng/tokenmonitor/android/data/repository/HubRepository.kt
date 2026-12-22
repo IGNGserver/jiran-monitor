@@ -262,7 +262,12 @@ class HubRepository @Inject constructor(
       capabilities = authorization.capabilities
     )
   }
-  suspend fun capabilities(): HubResult<HubAuthorizationDto> = withConnection { apiFactory.create(it).capabilities() }
+  suspend fun capabilities(): HubResult<HubAuthorizationDto> = withConnection { config ->
+    val auth = apiFactory.create(config).capabilities()
+    if (apiFactory.supportsFingerprints(config)) auth else auth.copy(
+      capabilities = auth.capabilities.copy(hubModelFingerprints = false, modelFingerprintVersion = null)
+    )
+  }
 
   /**
    * The Hub's Android release check. A 404 is not "no update": it means the Hub
@@ -402,35 +407,35 @@ class HubRepository @Inject constructor(
   // ─── Hub model fingerprints (`/api/model-fingerprints`) ───────────────────
 
   suspend fun fingerprintOptions(): HubResult<FingerprintOptionsDto> =
-    withConnection(fingerprintSafe = true) { apiFactory.create(it).fingerprintOptions() }
+    withConnection(fingerprintSafe = true) { apiFactory.fingerprints(it).fingerprintOptions() }
 
   suspend fun fingerprintStatus(since: String? = null): HubResult<FingerprintStatusDto> =
-    withConnection(fingerprintSafe = true) { apiFactory.create(it).fingerprintStatus(since) }
+    withConnection(fingerprintSafe = true) { apiFactory.fingerprints(it).fingerprintStatus(since) }
 
   suspend fun fingerprintProfiles(
     limit: Int? = null,
     cursor: String? = null
   ): HubResult<FingerprintProfileListDto> =
     withConnection(fingerprintSafe = true) {
-      apiFactory.create(it).fingerprintProfiles(limit = limit, cursor = cursor)
+      apiFactory.fingerprints(it).fingerprintProfiles(limit = limit, cursor = cursor)
     }
 
   suspend fun fingerprintProfile(id: String): HubResult<FingerprintProfileResponseDto> =
     withConnection(fingerprintSafe = true, notFoundMessage = "该模型指纹配置已不存在，请刷新列表。") {
-      apiFactory.create(it).fingerprintProfile(id)
+      apiFactory.fingerprints(it).fingerprintProfile(id)
     }
 
   suspend fun createFingerprintProfile(
     request: FingerprintProfileCreateRequestDto
   ): HubResult<FingerprintProfileResponseDto> =
-    withConnection(fingerprintSafe = true) { apiFactory.create(it).createFingerprintProfile(request) }
+    withConnection(fingerprintSafe = true) { apiFactory.fingerprints(it).createFingerprintProfile(request) }
 
   suspend fun patchFingerprintProfile(
     id: String,
     request: FingerprintProfilePatchRequestDto
   ): HubResult<FingerprintProfileResponseDto> =
     withConnection(fingerprintSafe = true, notFoundMessage = "该模型指纹配置已不存在，请刷新列表。") {
-      apiFactory.create(it).patchFingerprintProfile(id, request)
+      apiFactory.fingerprints(it).patchFingerprintProfile(id, request)
     }
 
   suspend fun deleteFingerprintProfile(
@@ -438,7 +443,7 @@ class HubRepository @Inject constructor(
     baseRevision: Long
   ): HubResult<FingerprintActionResponseDto> =
     withConnection(fingerprintSafe = true, notFoundMessage = "该模型指纹配置已不存在。") {
-      apiFactory.create(it).deleteFingerprintProfile(id, baseRevision)
+      apiFactory.fingerprints(it).deleteFingerprintProfile(id, baseRevision)
     }
 
   suspend fun clearFingerprintCredential(
@@ -446,7 +451,7 @@ class HubRepository @Inject constructor(
     baseRevision: Long
   ): HubResult<FingerprintProfileResponseDto> =
     withConnection(fingerprintSafe = true, notFoundMessage = "该模型指纹配置已不存在，请刷新列表。") {
-      apiFactory.create(it).clearFingerprintCredential(id, baseRevision)
+      apiFactory.fingerprints(it).clearFingerprintCredential(id, baseRevision)
     }
 
   suspend fun putFingerprintSchedule(
@@ -454,7 +459,7 @@ class HubRepository @Inject constructor(
     request: FingerprintScheduleRequestDto
   ): HubResult<FingerprintScheduleResponseDto> =
     withConnection(fingerprintSafe = true, notFoundMessage = "该模型指纹配置已不存在，请刷新列表。") {
-      apiFactory.create(it).putFingerprintSchedule(id, request)
+      apiFactory.fingerprints(it).putFingerprintSchedule(id, request)
     }
 
   suspend fun putFingerprintReference(
@@ -462,7 +467,7 @@ class HubRepository @Inject constructor(
     request: FingerprintReferenceRequestDto
   ): HubResult<FingerprintReferenceResponseDto> =
     withConnection(fingerprintSafe = true, notFoundMessage = "该模型指纹配置已不存在，请刷新列表。") {
-      apiFactory.create(it).putFingerprintReference(id, request)
+      apiFactory.fingerprints(it).putFingerprintReference(id, request)
     }
 
   suspend fun runFingerprint(
@@ -470,7 +475,7 @@ class HubRepository @Inject constructor(
     request: FingerprintRunRequestDto
   ): HubResult<FingerprintRunEnqueueResponseDto> =
     withConnection(fingerprintSafe = true, notFoundMessage = "该模型指纹配置已不存在，请刷新列表。") {
-      apiFactory.create(it).enqueueFingerprintRun(id, request)
+      apiFactory.fingerprints(it).enqueueFingerprintRun(id, request)
     }
 
   suspend fun reviewFingerprintHold(
@@ -478,7 +483,7 @@ class HubRepository @Inject constructor(
     request: FingerprintReviewHoldRequestDto
   ): HubResult<FingerprintHoldResponseDto> =
     withConnection(fingerprintSafe = true, notFoundMessage = "该模型指纹配置已不存在，请刷新列表。") {
-      apiFactory.create(it).reviewFingerprintHold(id, request)
+      apiFactory.fingerprints(it).reviewFingerprintHold(id, request)
     }
 
   suspend fun fingerprintRuns(
@@ -493,7 +498,7 @@ class HubRepository @Inject constructor(
     cursor: String? = null,
     limit: Int? = null
   ): HubResult<FingerprintRunListDto> = withConnection(fingerprintSafe = true) {
-    apiFactory.create(it).fingerprintRuns(
+    apiFactory.fingerprints(it).fingerprintRuns(
       profileId = profileId,
       source = source,
       state = state,
@@ -509,12 +514,12 @@ class HubRepository @Inject constructor(
 
   suspend fun fingerprintRun(id: String): HubResult<FingerprintRunResponseDto> =
     withConnection(fingerprintSafe = true, notFoundMessage = "该检查记录不存在或已过期。") {
-      apiFactory.create(it).fingerprintRun(id)
+      apiFactory.fingerprints(it).fingerprintRun(id)
     }
 
   suspend fun cancelFingerprintRun(id: String): HubResult<FingerprintActionResponseDto> =
     withConnection(fingerprintSafe = true, notFoundMessage = "该检查记录不存在或已过期。") {
-      apiFactory.create(it).cancelFingerprintRun(id, emptyMap())
+      apiFactory.fingerprints(it).cancelFingerprintRun(id, emptyMap())
     }
 
   suspend fun fingerprintAlerts(
@@ -527,7 +532,7 @@ class HubRepository @Inject constructor(
     cursor: String? = null,
     limit: Int? = null
   ): HubResult<FingerprintAlertListDto> = withConnection(fingerprintSafe = true) {
-    apiFactory.create(it).fingerprintAlerts(
+    apiFactory.fingerprints(it).fingerprintAlerts(
       state = state,
       severity = severity,
       profileId = profileId,
@@ -541,7 +546,7 @@ class HubRepository @Inject constructor(
 
   suspend fun fingerprintAlert(id: String): HubResult<FingerprintAlertResponseDto> =
     withConnection(fingerprintSafe = true, notFoundMessage = "该提醒不存在或已过期。") {
-      apiFactory.create(it).fingerprintAlert(id)
+      apiFactory.fingerprints(it).fingerprintAlert(id)
     }
 
   suspend fun ackFingerprintAlert(
@@ -549,7 +554,7 @@ class HubRepository @Inject constructor(
     request: FingerprintAckRequestDto
   ): HubResult<FingerprintAlertAckResponseDto> =
     withConnection(fingerprintSafe = true, notFoundMessage = "该提醒不存在或已过期。") {
-      apiFactory.create(it).ackFingerprintAlert(id, request)
+      apiFactory.fingerprints(it).ackFingerprintAlert(id, request)
     }
 
   fun statsEvents(): Flow<SseStatsDto> = callbackFlow {
@@ -663,8 +668,8 @@ class HubRepository @Inject constructor(
     )
   } catch (_: SerializationException) {
     HubResult.Failure(HubError("Hub 返回的数据格式无法解析，请确认客户端与 Hub 版本兼容。", HubError.Kind.MalformedResponse))
-  } catch (error: IOException) {
-    HubResult.Failure(HubError("无法连接 Hub：${error.message ?: "网络不可用"}", HubError.Kind.Network))
+  } catch (_: IOException) {
+    HubResult.Failure(HubError("无法连接 Hub，请检查网络后重试。", HubError.Kind.Network))
   } catch (error: IllegalArgumentException) {
     HubResult.Failure(HubError(error.message ?: "Hub 地址无效。", HubError.Kind.Api))
   }

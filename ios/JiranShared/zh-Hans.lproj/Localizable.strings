@@ -487,3 +487,13 @@
 "No alerts need attention." = "没有需要关注的告警。";
 "No acknowledged alerts." = "没有已确认的告警。";
 "No resolved alerts." = "没有已解决的告警。";
+"fp.hold_missing" = "该来源没有服务方冷却限制。";
+"fp.missing_credential" = "请先添加 API 密钥再运行检查。";
+"fp.invalid_name" = "请输入有效的配置名称。";
+"fp.invalid_protocol" = "请选择支持的协议。";
+"fp.invalid_model" = "请输入有效的模型标识符。";
+"fp.invalid_aliases" = "请输入有效的模型别名。";
+"fp.invalid_revision" = "请刷新后再保存更改。";
+"fp.payload_too_large" = "提交的数据超出中枢限制。";
+"After the provider deadline, this allows checks to resume for profiles sharing this origin." = "服务方冷却期结束后，复核将允许同一来源的配置恢复检查。";
+"Hold reviewed." = "已复核冷却限制。";

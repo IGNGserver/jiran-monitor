@@ -34,6 +34,26 @@ class FingerprintRepositoryTest {
     server.shutdown()
   }
 
+  @Test fun fingerprintManagementRequiresHttpsEvenWhenLegacyHttpIsAllowed() = runBlocking {
+    val config = ConnectionConfig(server.url("/").toString(), "fixture", allowInsecureHttp = true)
+    val client = HubRepository(FakeConnectionStorage(config), HubApiFactory(json), json)
+    server.enqueue(MockResponse().setBody(
+      """{"authenticated":true,"capabilities":{"hubModelFingerprints":true,"modelFingerprintVersion":1}}"""
+    ))
+    val auth = client.capabilities()
+    assertTrue(auth is HubResult.Success && !auth.value.capabilities.hubModelFingerprints)
+    server.enqueue(MockResponse().setBody("{}"))
+    assertTrue(client.fingerprintOptions() is HubResult.Failure)
+    assertEquals(1, server.requestCount)
+  }
+
+  @Test fun fingerprintCallsDoNotFollowRedirects() = runBlocking {
+    server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/redirect"))
+    server.enqueue(MockResponse().setBody("{}"))
+    assertTrue(repository.fingerprintOptions() is HubResult.Failure)
+    assertEquals(1, server.requestCount)
+  }
+
   @Test fun optionsRequiresBearerAndDecodesContractFields() = runBlocking {
     server.enqueue(
       MockResponse().setResponseCode(200).setBody(

@@ -454,6 +454,8 @@ async function handle(store, options, method, path, params, body) {
     only(body, ['operationId', 'acceptedPlanVersion', 'baseRevision']);
     check(options.ring, 'keyring_unavailable', 503);
     const result = await store.write(tx => admit(tx, id, body));
+    // Commit the actionable alert before returning the admission error.
+    check(!result.reviewRequired, 'hold_active', 409);
     options.worker?.wake();
     return result;
   }

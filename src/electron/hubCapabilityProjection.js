@@ -6,7 +6,7 @@
 // Fingerprint feature gate cannot rely on cached stats or a public health
 // snapshot. This helper fetches the authenticated upstream projection once per
 // connection generation, shares one in-flight request, invalidates on Hub
-// changes and fails closed. Only the two public capability booleans are
+// changes and fails closed. Only the feature flag and version are
 // projected; provider choices, keyring/spend and incident data never cross.
 
 function createHubCapabilityProjection({ getConnection, fetchImpl, timeoutMs = 15000, fetchBuffered }) {
@@ -28,7 +28,7 @@ function createHubCapabilityProjection({ getConnection, fetchImpl, timeoutMs = 1
 
   function connectionKey() {
     const connection = typeof getConnection === 'function' ? getConnection() : null;
-    if (!connection || !connection.url || !connection.secret) return '';
+    if (!connection?.secret || !/^https:\/\//i.test(connection.url)) return '';
     return `${connection.url}|${connection.secret}`;
   }
 
@@ -41,10 +41,11 @@ function createHubCapabilityProjection({ getConnection, fetchImpl, timeoutMs = 1
   async function refresh() {
     const key = connectionKey();
     if (!key) {
-      projection = { key: '', supported: false };
+      invalidate();
       return { supported: false };
     }
-    if (inflight) return inflight.promise;
+    if (inflight?.key === key) return inflight.promise;
+    if (inflight) invalidate();
     const connection = getConnection();
     const currentGeneration = generation;
     const promise = (async () => {
@@ -58,7 +59,7 @@ function createHubCapabilityProjection({ getConnection, fetchImpl, timeoutMs = 1
         if (response && response.ok) {
           const body = await response.json().catch(() => ({}));
           const caps = body && body.capabilities && typeof body.capabilities === 'object' ? body.capabilities : {};
-          supported = caps.hubModelFingerprints === true && caps.modelFingerprintVersion === 1;
+          supported = body?.authenticated === true && caps.hubModelFingerprints === true && caps.modelFingerprintVersion === 1;
         }
       } catch {
         supported = false;
@@ -66,7 +67,7 @@ function createHubCapabilityProjection({ getConnection, fetchImpl, timeoutMs = 1
       if (currentGeneration === generation && connectionKey() === key) {
         projection = { key, supported };
       }
-      return currentGeneration === generation ? projection : { key: '', supported: false };
+      return { supported: currentGeneration === generation && advertised() };
     })();
     inflight = { key, promise };
     try {
@@ -79,11 +80,11 @@ function createHubCapabilityProjection({ getConnection, fetchImpl, timeoutMs = 1
   async function ensureFresh() {
     const key = connectionKey();
     if (!key) {
-      projection = { key: '', supported: false };
-      return projection;
+      invalidate();
+      return { supported: false };
     }
-    if (inflight) return inflight.promise;
-    if (projection.key === key && projection.supported) return projection;
+    if (inflight?.key === key) return inflight.promise;
+    if (projection.key === key && projection.supported) return { supported: true };
     return refresh();
   }
 
@@ -93,12 +94,10 @@ function createHubCapabilityProjection({ getConnection, fetchImpl, timeoutMs = 1
   }
 
   return {
-    key: connectionKey,
     invalidate,
     refresh,
     ensureFresh,
-    advertised,
-    get projection() { return projection; }
+    advertised
   };
 }
 

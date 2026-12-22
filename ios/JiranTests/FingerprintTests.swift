@@ -55,6 +55,9 @@ final class FingerprintTests: XCTestCase {
             "https://gateway.example/v1#frag",
             "https://gateway.example/v1/../v2",
             "https://gateway.example/v1/chat/completions",
+            "https://gateway.example/v1/completions",
+            "https://gateway.example/chat",
+            "https://gateway.example:65536/v1",
             "https://gateway.example/v1/responses",
             "ftp://gateway.example/v1",
             "https://gateway.example/v1/%2e%2e",
@@ -65,6 +68,7 @@ final class FingerprintTests: XCTestCase {
         XCTAssertTrue(FingerprintBaseURL.isValid("http://127.0.0.1:8080/v1"))
         XCTAssertTrue(FingerprintBaseURL.needsPrivateOptIn("http://127.0.0.1:8080/v1"))
         XCTAssertTrue(FingerprintBaseURL.needsPrivateOptIn("https://gateway.local/v1"))
+        XCTAssertTrue(FingerprintBaseURL.needsPrivateOptIn("https://[::1]/v1"))
         XCTAssertFalse(FingerprintBaseURL.needsPrivateOptIn("https://gateway.example/v1"))
     }
 
@@ -101,6 +105,8 @@ final class FingerprintTests: XCTestCase {
         XCTAssertFalse(FingerprintIdentifier.isValid("sk-test"))
         XCTAssertFalse(FingerprintIdentifier.isValid(""))
         XCTAssertFalse(FingerprintIdentifier.isValid("-leading"))
+        XCTAssertFalse(FingerprintIdentifier.isValid("https://example.org"))
+        XCTAssertFalse(FingerprintName.isValid(String(repeating: "🌐", count: 41)))
     }
 
     func testPresetRulesAndProtocolNormalization() {
@@ -177,7 +183,7 @@ final class FingerprintTests: XCTestCase {
 
         // A string revision from a malformed source is normalized to a JSON number.
         source["configRevision"] = .string("4")
-        var stringRevision = FingerprintDraft(source)
+        let stringRevision = FingerprintDraft(source)
         XCTAssertEqual(stringRevision.payload(secret: "")["baseRevision"], .number(4))
 
         draft.baseUrl = "https://gateway.example/v2"
@@ -259,6 +265,8 @@ final class FingerprintTests: XCTestCase {
     func testIssueClassificationAndAuthFailures() {
         XCTAssertFalse(FingerprintFeed.isAmbiguous(FingerprintIssue(code: .invalidPlan, status: 409)))
         XCTAssertFalse(FingerprintFeed.isAmbiguous(Failure.http(429, 60)))
+        XCTAssertTrue(FingerprintFeed.isAmbiguous(FingerprintIssue(code: .fingerprintUnavailable, status: 503)))
+        XCTAssertTrue(FingerprintFeed.isAmbiguous(FingerprintIssue(code: .storageUnavailable, status: 503)))
         XCTAssertTrue(FingerprintFeed.isAmbiguous(Failure.http(502, 0)))
         XCTAssertTrue(FingerprintFeed.isAmbiguous(Failure.http(504, 0)))
         XCTAssertTrue(FingerprintFeed.isAmbiguous(Failure.invalid))
@@ -321,6 +329,9 @@ final class FingerprintTests: XCTestCase {
         var wrongVersion = doc
         wrongVersion["capabilities"]["modelFingerprintVersion"] = .number(2)
         XCTAssertFalse(FingerprintFeed.advertised(wrongVersion))
+        var fractionalVersion = doc
+        fractionalVersion["capabilities"]["modelFingerprintVersion"] = .number(1.5)
+        XCTAssertFalse(FingerprintFeed.advertised(fractionalVersion))
         var stringVersion = doc
         stringVersion["capabilities"]["modelFingerprintVersion"] = .string("1")
         XCTAssertFalse(FingerprintFeed.advertised(stringVersion))
@@ -340,6 +351,7 @@ final class FingerprintTests: XCTestCase {
         XCTAssertEqual(FingerprintCadence.nextBackoff(previous: 120, retryAfter: 0), 240)
         XCTAssertEqual(FingerprintCadence.nextBackoff(previous: 240, retryAfter: 0), 300)
         XCTAssertEqual(FingerprintCadence.nextBackoff(previous: 300, retryAfter: 0), 300)
+        XCTAssertEqual(FingerprintCadence.nextBackoff(previous: Int.max, retryAfter: 0), 300)
         XCTAssertEqual(FingerprintCadence.nextBackoff(previous: 15, retryAfter: 90), 90)
         XCTAssertEqual(FingerprintCadence.nextBackoff(previous: 0, retryAfter: 1000), 1000)
 
@@ -428,6 +440,9 @@ final class FingerprintTests: XCTestCase {
                                  "workerReady": .flag(true), "dispatchEnabled": .flag(true),
                                  "keyringReady": .flag(true)])
         XCTAssertNil(FingerprintPresentation.workerBanner(status: ready, options: .null))
+        let prior: Value = .map(["execution": .map(["state": .string("paused"),
+                                                     "blockedReason": .string("worker_unavailable")])])
+        XCTAssertNil(FingerprintPresentation.workerBanner(status: ready, options: prior))
         var paused = ready
         paused["executionState"] = .string("paused")
         XCTAssertNotNil(FingerprintPresentation.workerBanner(status: paused, options: .null))
@@ -448,12 +463,24 @@ final class FingerprintTests: XCTestCase {
                        tr("Run a successful manual check with the current settings first."))
     }
 
+    func testPaidActionsRequireTheProfileAndPlanThatWereReviewed() {
+        let reviewed = profileValue()
+        var current = reviewed
+        current["manualCheckReady"] = .flag(false)
+        XCTAssertTrue(FingerprintJSON.matchesReviewedProfile(reviewed, current: current))
+        XCTAssertFalse(FingerprintJSON.matchesReviewedProfile(reviewed, current: .null))
+        XCTAssertFalse(FingerprintJSON.matchesReviewedProfile(reviewed, current: profileValue(configRevision: .number(2))))
+        current["planVersion"] = .string("plan-v2")
+        XCTAssertFalse(FingerprintJSON.matchesReviewedProfile(reviewed, current: current))
+    }
+
     func testReferenceCandidateAndIncidentCounts() {
         let candidate: Value = .map([
             "state": .string("completed"),
             "source": .string("manual"),
             "recipe": .map(["id": .string("comparison_v1")]),
             "eligible": .flag(true),
+            "outcome": .string("ok"),
             "identity": .string("expected")
         ])
         XCTAssertTrue(FingerprintPresentation.isReferenceCandidate(candidate))
@@ -469,13 +496,41 @@ final class FingerprintTests: XCTestCase {
         var fallback = candidate
         fallback["eligible"] = .null
         fallback["identity"] = .string("accepted_alias")
+        XCTAssertFalse(FingerprintPresentation.isReferenceCandidate(fallback))
+        fallback["eligible"] = .flag(true)
         XCTAssertTrue(FingerprintPresentation.isReferenceCandidate(fallback))
+        fallback["outcome"] = .string("failed")
+        XCTAssertFalse(FingerprintPresentation.isReferenceCandidate(fallback))
 
         let profile = profileValue()
         XCTAssertEqual(FingerprintPresentation.openIncidentCount(profile, fallback: [profile.id: 2]), 2)
         var explicit = profile
         explicit["openIncidentCount"] = .number(1)
         XCTAssertEqual(FingerprintPresentation.openIncidentCount(explicit, fallback: [profile.id: 2]), 1)
+    }
+
+    func testReferenceSelectionExcludesRunsFromBeforeReferenceRetirement() {
+        var current = profileValue()
+        current["evidenceRevision"] = .number(3)
+        var run = current
+        XCTAssertTrue(FingerprintPresentation.matchesReferenceLineage(run, profile: current))
+        run["evidenceRevision"] = .number(1)
+        XCTAssertFalse(FingerprintPresentation.matchesReferenceLineage(run, profile: current))
+        run["evidenceRevision"] = .number(3)
+        run["referenceId"] = .string(FingerprintID.fresh())
+        XCTAssertFalse(FingerprintPresentation.matchesReferenceLineage(run, profile: current))
+    }
+
+    func testUUIDPathMatchesLiteralHubRoutes() throws {
+        let hub = try Hub(connection: Connection("https://example.org", token: "", http: false))
+        let id = FingerprintID.fresh()
+        for resource in ["profiles", "runs", "alerts"] {
+            let path = "model-fingerprints/" + resource + "/" + (try FingerprintID.segment(id))
+            let url = try XCTUnwrap(hub.request(path).url)
+            XCTAssertEqual(url.path(percentEncoded: true), "/api/model-fingerprints/" + resource + "/" + id)
+        }
+        XCTAssertThrowsError(try FingerprintID.segment(id + "\n"))
+        XCTAssertThrowsError(try FingerprintID.segment("bogus"))
     }
 
     func testIdentifierAndTimeFormatting() {

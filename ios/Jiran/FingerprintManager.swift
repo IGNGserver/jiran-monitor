@@ -91,16 +91,18 @@ struct FingerprintManager: View {
     var body: some View {
         Surface(wide: true) {
             header
-            ChoicePicker(title: tr("Sections"), selection: $tab) {
-                ForEach(FingerprintTab.allCases) { item in
-                    Text(tabTitle(item)).tag(item)
+            if feed.supported {
+                ChoicePicker(title: tr("Sections"), selection: $tab) {
+                    ForEach(FingerprintTab.allCases) { item in
+                        Text(tabTitle(item)).tag(item)
+                    }
                 }
-            }
-            .accessibilityIdentifier("fingerprints.tabs")
-            switch tab {
-            case .profiles: profilesSection
-            case .runs: runsSection
-            case .alerts: alertsSection
+                .accessibilityIdentifier("fingerprints.tabs")
+                switch tab {
+                case .profiles: profilesSection
+                case .runs: runsSection
+                case .alerts: alertsSection
+                }
             }
         }
         .navigationTitle(tr("Model fingerprints"))
@@ -581,8 +583,9 @@ struct FingerprintProfileCard: View {
                 Menu {
                     Button(tr("Reference")) { onReference() }
                     Button(tr("Clear credential"), role: .destructive) { onClearCredential() }
-                        .disabled(!configured)
+                        .disabled(!configured || feed.stale || feed.busy)
                     Button(tr("Delete"), role: .destructive) { onDelete() }
+                        .disabled(feed.stale || feed.busy)
                 } label: {
                     Label(tr("More actions"), systemImage: "ellipsis.circle")
                 }

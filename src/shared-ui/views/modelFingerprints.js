@@ -676,6 +676,8 @@ function renderAlertDetail(mf) {
         <div><dt>${esc(tr('fingerprints.alert.suggested'))}</dt><dd>${esc(label(SUGGESTED_KEYS[alert.suggestedAction] || 'fingerprints.suggested.none', alert.suggestedAction || ''))}</dd></div>
       </dl>
       ${runIds.length ? `<div class="fp-alert-runs"><span class="row-sub">${esc(tr('fingerprints.alert.supportingRuns'))}</span>${runIds.map((runId) => `<fluent-button appearance="transparent" type="button" class="ghost-btn" data-fp-action="open-run" data-run-id="${escapeAttr(runId)}"><code>${esc(runId)}</code></fluent-button>`).join('')}</div>` : ''}
+      ${alert.suggestedAction === 'review_hold' && alert.state !== 'resolved' && mf.profiles.some(profile => profile.id === alert.profileId)
+        ? `<fluent-button appearance="secondary" type="button" data-fp-action="review-hold" data-alert-id="${escapeAttr(alert.id)}">${esc(tr('fingerprints.suggested.reviewHold'))}</fluent-button>` : ''}
       ${alert.state === 'open' ? `<div class="fp-alert-actions"><fluent-button appearance="primary" type="button" class="primary-btn" data-fp-action="ack-alert" data-alert-id="${escapeAttr(alert.id)}">${esc(tr('fingerprints.alert.acknowledge'))}</fluent-button></div>` : ''}
     </article>`;
 }
@@ -876,7 +878,7 @@ function renderRunConfirmSheet(mf) {
 function renderScheduleSheet(mf) {
   const sheet = mf.scheduleSheet;
   if (!sheet) return '';
-  const profile = (mf.profiles || []).find((entry) => entry.id === sheet.profileId);
+  const profile = sheet.profile || (mf.profiles || []).find((entry) => entry.id === sheet.profileId);
   if (!profile) return '';
   const options = normalizeFingerprintOptions(mf.options);
   const interval = Number(sheet.intervalMinutes) || 1440;
@@ -971,7 +973,7 @@ export function renderModelFingerprintSection() {
   if (!mf) return `<p class="muted">${esc(tr('loading'))}</p>`;
   const options = normalizeFingerprintOptions(mf.options);
   const capabilitiesError = mf.errors.capabilities
-    ? errorBanner(mf.errors.capabilities, 'retry-options')
+    ? errorBanner(mf.errors.capabilities, 'refresh-fingerprints')
     : '';
   let panel;
   if (mf.tab === 'history') panel = renderHistoryPanel(mf);

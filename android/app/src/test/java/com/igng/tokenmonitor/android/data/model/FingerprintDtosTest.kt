@@ -2,6 +2,7 @@ package com.igng.tokenmonitor.android.data.model
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -187,6 +188,8 @@ class FingerprintDtosTest {
 
     assertTrue(encoded.contains("\"profileId\""))
     assertTrue(encoded.contains("\"credential\""))
+    assertEquals("api_key", json.parseToJsonElement(encoded).jsonObject
+      .getValue("credential").jsonObject.getValue("kind").jsonPrimitive.content)
     assertFalse(encoded.contains("acceptedAliases"))
     assertFalse(encoded.contains("\"recipe\""))
     assertFalse(encoded.contains("allowPrivateNetwork"))
@@ -201,6 +204,8 @@ class FingerprintDtosTest {
     val encoded = json.encodeToString(FingerprintProfilePatchRequestDto.serializer(), patch)
     assertTrue(encoded.contains("\"baseRevision\":4"))
     assertTrue(encoded.contains("\"replaceCredential\""))
+    assertEquals("api_key", json.parseToJsonElement(encoded).jsonObject
+      .getValue("replaceCredential").jsonObject.getValue("kind").jsonPrimitive.content)
     assertFalse(encoded.contains("\"name\""))
     assertFalse(encoded.contains("\"baseUrl\""))
 
@@ -212,6 +217,17 @@ class FingerprintDtosTest {
     val explicitEncoded = json.encodeToString(FingerprintProfilePatchRequestDto.serializer(), explicit)
     assertTrue(explicitEncoded.contains("\"acceptedAliases\":[]"))
     assertTrue(explicitEncoded.contains("\"allowPrivateNetwork\":false"))
+  }
+
+  @Test
+  fun defaultRecipeIsCompleteOnCreateAndWhenRevertingAPatch() {
+    val recipe = FingerprintRecipeDto()
+    val expected = Json.parseToJsonElement("""{"id":"identity_v1","preset":"standard","outputCap":128}""")
+    val encoded = json.encodeToString(FingerprintRecipeDto.serializer(), recipe)
+    assertEquals(expected, Json.parseToJsonElement(encoded))
+    val patch = FingerprintProfilePatchRequestDto(baseRevision = 4, recipe = recipe)
+    val body = json.encodeToString(FingerprintProfilePatchRequestDto.serializer(), patch)
+    assertEquals(expected, Json.parseToJsonElement(body).jsonObject["recipe"])
   }
 
   @Test

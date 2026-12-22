@@ -22,6 +22,14 @@ struct FingerprintIssue: LocalizedError, Equatable, Sendable {
         case secureHubRequired = "secure_hub_required"
         case ownerAuthRequired = "owner_auth_required"
         case holdActive = "hold_active"
+        case holdMissing = "hold_missing"
+        case missingCredential = "missing_credential"
+        case invalidName = "invalid_name"
+        case invalidProtocol = "invalid_protocol"
+        case invalidModel = "invalid_model"
+        case invalidAliases = "invalid_aliases"
+        case invalidRevision = "invalid_revision"
+        case payloadTooLarge = "payload_too_large"
         case invalidFields = "invalid_fields"
         case invalidCredential = "invalid_credential"
         case credentialInProfile = "credential_in_profile"
@@ -141,7 +149,7 @@ enum FingerprintCadence {
     }
 
     static func nextBackoff(previous: Int, retryAfter: Int) -> Int {
-        let base = previous <= 0 ? 15 : min(previous * 2, maxBackoffSeconds)
+        let base = previous <= 0 ? 15 : min(previous, maxBackoffSeconds / 2) * 2
         return max(base, retryAfter)
     }
 
@@ -202,6 +210,8 @@ final class FingerprintFeed {
     func suspend() {
         ticket += 1
         epoch += 1
+        runsToken += 1
+        alertsToken += 1
         activeRefresh = UUID()
         refreshTask?.cancel()
         refreshTask = nil
@@ -257,7 +267,7 @@ final class FingerprintFeed {
     nonisolated static func advertised(_ doc: Value) -> Bool {
         let capabilities = doc["capabilities"]
         return doc["authenticated"].yes && capabilities["hubModelFingerprints"].yes &&
-            capabilities["modelFingerprintVersion"].count == 1
+            capabilities["modelFingerprintVersion"] == .number(1)
     }
 
     nonisolated static func describe(_ error: Error) -> String {
@@ -267,7 +277,10 @@ final class FingerprintFeed {
     }
 
     nonisolated static func isAmbiguous(_ error: Error) -> Bool {
-        if error is CancellationError || error is FingerprintIssue { return false }
+        if error is CancellationError { return false }
+        if let issue = error as? FingerprintIssue {
+            return issue.code == .fingerprintUnavailable || issue.code == .storageUnavailable
+        }
         if let failure = error as? Failure {
             switch failure {
             case .http(let code, _): return code >= 500 || code == 408
@@ -285,14 +298,18 @@ final class FingerprintFeed {
         return false
     }
 
-    private nonisolated static func retrySeconds(_ error: Error) -> Int {
+    nonisolated static func retrySeconds(_ error: Error) -> Int {
         if let issue = error as? FingerprintIssue, let seconds = issue.retryAfterSeconds { return seconds }
         if case Failure.http(_, let wait) = error { return wait }
         return 0
     }
 
     func follow(_ hub: Hub) async {
-        guard hub.canManageFingerprints, !invalid else { return }
+        guard !invalid, !Task.isCancelled else { return }
+        guard hub.canManageFingerprints else {
+            discovered = true
+            return
+        }
         connection = hub
         var first = true
         var backoff = 0
@@ -314,7 +331,9 @@ final class FingerprintFeed {
         }
     }
 
+    @discardableResult
     func refresh(discover: Bool = false, forceLists: Bool = false) async -> Int {
+        guard !Task.isCancelled else { return 0 }
         if let existing = refreshTask {
             if forceLists || discover {
                 ticket += 1
@@ -342,7 +361,7 @@ final class FingerprintFeed {
     private func executeRefresh(hub: Hub, discover: Bool, forceLists: Bool) async -> Int {
         ticket += 1
         let currentTicket = ticket
-        if visible { loadingLists = true }
+        loadingLists = visible
         do {
             if discover || !supported {
                 let capabilities = try await hub.call("capabilities")
@@ -373,10 +392,9 @@ final class FingerprintFeed {
             status = current
             lastStatusAt = .now
             let nextRevision = current["revision"].text
-            if !nextRevision.isEmpty { revision = nextRevision }
             let needsLists = FingerprintCadence.shouldRefreshLists(
                 visible: visible, discover: discover, unchanged: unchanged,
-                force: forceLists, loaded: listsLoaded)
+                force: forceLists || stale, loaded: listsLoaded)
             if needsLists {
                 if visible { loadingLists = true }
                 async let profilePages = loadAllProfiles(hub)
@@ -405,6 +423,9 @@ final class FingerprintFeed {
                 alertsToken += 1
             }
             guard currentTicket == ticket, !invalid, !Task.isCancelled else { return 0 }
+            // Commit the cursor only once all requested pages are installed. Otherwise a
+            // failed fetch can be followed by "unchanged" with stale rows still visible.
+            if !nextRevision.isEmpty { revision = nextRevision }
             stale = false
             refreshError = ""
             retryAfterSeconds = 0
@@ -477,8 +498,9 @@ final class FingerprintFeed {
     }
 
     func updateRunFilter(_ filter: FingerprintRunFilter) async {
-        guard filter != runsFilter else { return }
+        guard !Task.isCancelled, filter != runsFilter else { return }
         runsFilter = filter
+        runs = []
         runsNextCursor = nil
         runsToken += 1
         guard visible, connection != nil, supported, !invalid else { return }
@@ -487,8 +509,9 @@ final class FingerprintFeed {
     }
 
     func updateAlertFilter(_ filter: FingerprintAlertFilter) async {
-        guard filter != alertsFilter else { return }
+        guard !Task.isCancelled, filter != alertsFilter else { return }
         alertsFilter = filter
+        alerts = []
         alertsNextCursor = nil
         alertsToken += 1
         guard visible, connection != nil, supported, !invalid else { return }
@@ -549,28 +572,28 @@ final class FingerprintFeed {
     }
 
     func detail(_ id: String) async throws -> Value {
-        guard let hub = connection, supported, !invalid, FingerprintID.isValid(id) else {
+        guard let hub = connection, supported, !invalid else {
             throw Failure.invalid
         }
-        let result = try await hub.fingerprint("runs/" + (try Hub.segment(id)))
+        let result = try await hub.fingerprint("runs/" + (try FingerprintID.segment(id)))
         guard !invalid, result["run"].id == id else { throw Failure.invalid }
         return result
     }
 
     func alertDetail(_ id: String) async throws -> Value {
-        guard let hub = connection, supported, !invalid, FingerprintID.isValid(id) else {
+        guard let hub = connection, supported, !invalid else {
             throw Failure.invalid
         }
-        let result = try await hub.fingerprint("alerts/" + (try Hub.segment(id)))
+        let result = try await hub.fingerprint("alerts/" + (try FingerprintID.segment(id)))
         guard !invalid, result["alert"].id == id else { throw Failure.invalid }
         return result
     }
 
     func fetchProfile(_ id: String) async throws -> Value {
-        guard let hub = connection, supported, !invalid, FingerprintID.isValid(id) else {
+        guard let hub = connection, supported, !invalid else {
             throw Failure.invalid
         }
-        let doc = try await hub.fingerprint("profiles/" + (try Hub.segment(id)))
+        let doc = try await hub.fingerprint("profiles/" + (try FingerprintID.segment(id)))
         guard !invalid, doc["profile"].id == id else { throw Failure.invalid }
         return doc["profile"]
     }
@@ -628,9 +651,14 @@ final class FingerprintFeed {
         let write = Task { try await hub.fingerprint(path, method, body, query: query) }
         currentWrite = write
         let result = await write.result
-        currentWrite = nil
-        busy = false
+        // A suspended operation must never clear a newer write after foregrounding.
         if epoch != startEpoch || invalid { throw CancellationError() }
+        defer {
+            if epoch == startEpoch {
+                currentWrite = nil
+                busy = false
+            }
+        }
         invalidateReads()
         switch result {
         case .success(let document):
@@ -661,45 +689,40 @@ final class FingerprintFeed {
 
     func runNow(_ profile: Value, operationId: String) async throws -> Value {
         let id = profile.id
-        guard FingerprintID.isValid(id), FingerprintID.isValid(operationId) else { throw Failure.invalid }
+        guard FingerprintID.isValid(operationId) else { throw Failure.invalid }
         let body = Value.map([
             "operationId": .string(operationId),
             "baseRevision": FingerprintJSON.baseRevision(profile),
             "acceptedPlanVersion": .string(profile["planVersion"].text)
         ])
-        return try await perform("profiles/" + (try Hub.segment(id)) + "/runs", "POST", body)
+        return try await perform("profiles/" + (try FingerprintID.segment(id)) + "/runs", "POST", body)
     }
 
     func cancelRun(_ id: String) async throws -> Value {
-        guard FingerprintID.isValid(id) else { throw Failure.invalid }
-        return try await perform("runs/" + (try Hub.segment(id)) + "/cancel", "POST", .map([:]))
+        return try await perform("runs/" + (try FingerprintID.segment(id)) + "/cancel", "POST", .map([:]))
     }
 
     func acknowledge(_ alert: Value) async throws -> Value {
         let id = alert.id
-        guard FingerprintID.isValid(id) else { throw Failure.invalid }
         let body = Value.map(["baseRevision": FingerprintJSON.integerValue(alert["revision"]) ?? .number(0)])
-        return try await perform("alerts/" + (try Hub.segment(id)) + "/ack", "POST", body)
+        return try await perform("alerts/" + (try FingerprintID.segment(id)) + "/ack", "POST", body)
     }
 
     func clearCredential(_ profile: Value) async throws -> Value {
         let id = profile.id
-        guard FingerprintID.isValid(id) else { throw Failure.invalid }
         let query = ["baseRevision": FingerprintJSON.revisionText(profile["configRevision"])]
-        return try await perform("profiles/" + (try Hub.segment(id)) + "/credential", "DELETE", query: query)
+        return try await perform("profiles/" + (try FingerprintID.segment(id)) + "/credential", "DELETE", query: query)
     }
 
     func deleteProfile(_ profile: Value) async throws -> Value {
         let id = profile.id
-        guard FingerprintID.isValid(id) else { throw Failure.invalid }
         let query = ["baseRevision": FingerprintJSON.revisionText(profile["configRevision"])]
-        return try await perform("profiles/" + (try Hub.segment(id)), "DELETE", query: query)
+        return try await perform("profiles/" + (try FingerprintID.segment(id)), "DELETE", query: query)
     }
 
     func setSchedule(_ profile: Value, enabled: Bool, intervalMinutes: Int? = nil,
                      acceptedPlanVersion: String? = nil) async throws -> Value {
         let id = profile.id
-        guard FingerprintID.isValid(id) else { throw Failure.invalid }
         var body: [String: Value] = [
             "baseRevision": FingerprintJSON.baseRevision(profile),
             "enabled": .flag(enabled)
@@ -711,24 +734,23 @@ final class FingerprintFeed {
             body["intervalMinutes"] = .number(Decimal(intervalMinutes))
             body["acceptedPlanVersion"] = .string(acceptedPlanVersion)
         }
-        return try await perform("profiles/" + (try Hub.segment(id)) + "/schedule", "PUT", .map(body))
+        return try await perform("profiles/" + (try FingerprintID.segment(id)) + "/schedule", "PUT", .map(body))
     }
 
     func setReference(_ profile: Value, runIds: [String]) async throws -> Value {
         let id = profile.id
-        guard FingerprintID.isValid(id), runIds.allSatisfy(FingerprintID.isValid) else { throw Failure.invalid }
+        guard runIds.allSatisfy(FingerprintID.isValid) else { throw Failure.invalid }
         let body = Value.map([
             "baseRevision": FingerprintJSON.baseRevision(profile),
             "runIds": .list(runIds.map(Value.string))
         ])
-        return try await perform("profiles/" + (try Hub.segment(id)) + "/reference", "PUT", body)
+        return try await perform("profiles/" + (try FingerprintID.segment(id)) + "/reference", "PUT", body)
     }
 
     func reviewHold(_ profile: Value) async throws -> Value {
         let id = profile.id
-        guard FingerprintID.isValid(id) else { throw Failure.invalid }
         let body = Value.map(["baseRevision": FingerprintJSON.baseRevision(profile)])
-        return try await perform("profiles/" + (try Hub.segment(id)) + "/review-hold", "POST", body)
+        return try await perform("profiles/" + (try FingerprintID.segment(id)) + "/review-hold", "POST", body)
     }
 
     func openIncidentCount(_ profile: Value) -> Int {

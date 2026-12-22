@@ -177,10 +177,18 @@ test('pure helpers: capability gate, validation, payloads, plans, ids and eligib
   assert.equal(profileScheduleState(profile({ scheduleBlockedReason: 'missing_credential' })).key, 'blocked');
   assert.equal(profileScheduleState(profile({ schedule: { enabled: false, pauseReason: 'operator' } })).key, 'paused');
   assert.equal(referenceEligibleRuns([
-    { id: 'a', source: 'manual', state: 'completed', outcome: 'ok', recipe: { id: 'comparison_v1' }, identity: 'expected', valid: 8, planned: 8 },
+    { id: 'a', source: 'manual', state: 'completed', outcome: 'ok', recipe: { id: 'comparison_v1' }, identity: 'expected', valid: 8, planned: 8, eligible: true },
     { id: 'b', source: 'scheduled', state: 'completed', outcome: 'ok', recipe: { id: 'comparison_v1' }, identity: 'expected', valid: 8, planned: 8 },
     { id: 'c', source: 'manual', state: 'completed', outcome: 'partial', recipe: { id: 'comparison_v1' }, identity: 'expected', valid: 7, planned: 8 }
   ]).map((run) => run.id).join(','), 'a');
+  const candidate = {
+    source: 'manual', state: 'completed', outcome: 'ok', recipe: { id: 'comparison_v1' },
+    identity: 'expected', valid: 8, planned: 8, eligible: true, planVersion: 'plan-1', evidenceRevision: 1
+  };
+  assert.deepEqual(referenceEligibleRuns([
+    candidate, { ...candidate, eligible: false }, { ...candidate, eligible: undefined },
+    { ...candidate, evidenceRevision: 2 }, { ...candidate, planVersion: 'old' }, { ...candidate, referenceId: 'old' }
+  ], profile()), [candidate]);
   assert.deepEqual(normalizeFingerprintOptions(null).protocols, ['openai_chat', 'openai_responses', 'anthropic_messages']);
 });
 
@@ -241,7 +249,28 @@ test('secret input is excluded from drafts, render snapshots and HTML', () => {
   assert.equal(transientContext.hasOpenTransientInteraction(), true);
   assert.match(APP_SOURCE, /rememberFormDraft[\s\S]{0,200}data-model-fingerprint-form/);
   assert.match(APP_SOURCE, /isKnownManagementSection\(params\.get\('section'\)\)/);
-  assert.match(APP_SOURCE, /initialRoute\.managementSection \|\| normalizeManagementSection\(''\)/);
+});
+
+test('boot seeds routes before view context setup and a saved section cannot override a deep link', async () => {
+  const initialize = APP_SOURCE.slice(APP_SOURCE.indexOf('const state = {'), APP_SOURCE.indexOf('const EMPTY_STATS_MODEL'));
+  const mergePrefs = APP_SOURCE.slice(APP_SOURCE.indexOf('const loadedPrefs = await loadPrefs()'), APP_SOURCE.indexOf('const loadedSecret = await loadSecret()'));
+  for (const section of ['', 'model-fingerprints']) {
+    const prefs = await vm.runInNewContext(`(async () => {
+      ${initialize}
+      ${mergePrefs}
+      return state.prefs;
+    })()`, {
+      initialRoute: { view: 'settings', managementSection: section },
+      storedPrefs: {},
+      presentation: () => ({}),
+      readFlag: () => '',
+      createFingerprintState,
+      loadPrefs: async () => ({ view: 'devices', managementSection: 'accounts', currency: 'CNY' })
+    });
+    assert.equal(prefs.view, 'settings');
+    assert.equal(prefs.managementSection, section || 'accounts');
+    assert.equal(prefs.currency, 'CNY');
+  }
 });
 
 test('renderer shows lists, form preview, confirm and schedules without ever serializing an API key', () => {
@@ -337,6 +366,11 @@ test('renderer shows lists, form preview, confirm and schedules without ever ser
   assert.match(html, /unexpected_identity/);
   assert.match(html, /data-fp-action="ack-alert"/);
   assert.match(html, /no external notifications/i);
+  state.modelFingerprints.alertDetailId = ALERT.id;
+  state.modelFingerprints.alertDetail = { ...ALERT, suggestedAction: 'review_hold' };
+  assert.match(renderModelFingerprintSection(), /data-fp-action="review-hold"/);
+  state.modelFingerprints.alertDetail.state = 'resolved';
+  assert.doesNotMatch(renderModelFingerprintSection(), /data-fp-action="review-hold"/);
 
   state.modelFingerprints.tab = 'history';
   state.modelFingerprints.runDetailId = '33333333-3333-4333-8333-333333333333';
@@ -364,7 +398,7 @@ test('renderer shows lists, form preview, confirm and schedules without ever ser
   assert.match(html, /reported_label_outside_expected_set/);
 });
 
-function controllerFixture({ request, document: doc, profileOverrides = {} } = {}) {
+function controllerFixture({ request, document: doc, profileOverrides = {}, confirm = async () => true } = {}) {
   const state = {
     locale: 'en',
     secret: '',
@@ -379,7 +413,7 @@ function controllerFixture({ request, document: doc, profileOverrides = {} } = {
     state,
     render: (options) => renders.push(options || {}),
     showToast: (message) => toasts.push(message),
-    confirm: async () => true,
+    confirm,
     request: async (path, options = {}) => {
       requests.push({ path, method: options.method || 'GET', body: options.body, signal: options.signal });
       return request(path, options, requests);
@@ -399,7 +433,7 @@ test('controller fetches capabilities first, uses single-flight and discards sta
       if (path === '/api/capabilities') return { authenticated: true, capabilities: { hubModelFingerprints: true, modelFingerprintVersion: 1 } };
       if (path.endsWith('/options')) return OPTIONS;
       if (path.includes('/status')) return { revision: '1', unacknowledgedCount: 0, highestSeverity: null, activeRunCount: 0, ready: true };
-      if (path.endsWith('/profiles')) return blockProfiles ? profilesDeferred : { items: [profile] };
+      if (path.endsWith('/profiles?limit=100')) return blockProfiles ? profilesDeferred : { items: [profile] };
       if (path.includes('/alerts')) return { items: [] };
       if (path.includes('/runs')) return { items: [] };
       return {};
@@ -415,7 +449,7 @@ test('controller fetches capabilities first, uses single-flight and discards sta
     assert.equal(paths[0], '/api/capabilities');
     assert.ok(paths.some((path) => path.endsWith('/options')));
     assert.ok(paths.some((path) => path.includes('/status')));
-    assert.ok(paths.some((path) => path.endsWith('/profiles')));
+    assert.ok(paths.some((path) => path.endsWith('/profiles?limit=100')));
     assert.ok(ctx.renders.some((options) => options.quiet === true), 'data-driven updates use quiet renders');
     assert.equal(ctx.state.modelFingerprints.active, true);
 
@@ -425,7 +459,7 @@ test('controller fetches capabilities first, uses single-flight and discards sta
     ctx.state.prefs.view = 'settings';
     ctx.state.prefs.managementSection = 'model-fingerprints';
     ctx.controller.sync();
-    await waitFor(() => ctx.requests.some((entry) => entry.path.endsWith('/profiles') && entry.signal));
+    await waitFor(() => ctx.requests.some((entry) => entry.path.endsWith('/profiles?limit=100') && entry.signal));
     ctx.controller.reset();
     releaseProfiles({ items: [profile] });
     await flush();
@@ -440,6 +474,83 @@ function providerProfile(overrides = {}) {
   return profile(overrides);
 }
 
+test('polling preserves the revision and plan the user saw when editing, running and scheduling', async () => {
+  const ctx = controllerFixture({ request: async () => ({}) });
+  const state = ctx.state.modelFingerprints;
+  const replacement = profile({ configRevision: 3, planVersion: 'plan-2', schedulePlans: { 1440: 'new-plan' } });
+  for (const action of ['edit-profile', 'run-now', 'open-schedule']) {
+    state.profiles = [profile()];
+    await ctx.controller.command(action, { profileId: profile().id });
+    state.profiles = [replacement];
+    if (action === 'edit-profile') {
+      ctx.controller.command('set-form-field', 'requestedModel', 'other-model');
+      await ctx.controller.command('submit-form');
+      assert.equal(ctx.requests.at(-1).method, 'PATCH');
+      assert.equal(ctx.requests.at(-1).body.expectedModel, 'atlas-3');
+    } else if (action === 'run-now') {
+      ctx.controller.command('set-run-confirm', 'charge', true);
+      await ctx.controller.command('confirm-run');
+      assert.equal(ctx.requests.at(-1).body.acceptedPlanVersion, 'plan-1');
+    } else {
+      ctx.controller.command('set-schedule-enable', true);
+      await ctx.controller.command('save-schedule');
+      assert.equal(ctx.requests.at(-1).body.acceptedPlanVersion, 'plan-1440');
+    }
+    assert.equal(ctx.requests.at(-1).body.baseRevision, 2);
+  }
+});
+
+test('an alert link selects Alerts and reviewing a hold requires a separate confirmation', async () => {
+  let accept = false;
+  const ctx = controllerFixture({
+    confirm: async () => accept,
+    request: async (path) => {
+      if (path.endsWith('/review-hold')) throw Object.assign(new Error(), { status: 409, code: 'hold_active', retryAfterSeconds: 30 });
+      return { alert: { ...ALERT, suggestedAction: 'review_hold', state: 'acknowledged' } };
+    }
+  });
+  ctx.state.modelFingerprints.profiles = [profile()];
+  await ctx.controller.openRoute({ alertId: ALERT.id });
+  assert.equal(ctx.state.modelFingerprints.tab, 'alerts');
+  await ctx.controller.command('review-hold', { alertId: ALERT.id });
+  assert.equal(ctx.requests.length, 1);
+  accept = true;
+  await ctx.controller.command('review-hold', { alertId: ALERT.id });
+  assert.equal(ctx.requests.length, 2);
+  assert.equal(ctx.requests[1].method, 'POST');
+  assert.equal(ctx.requests[1].path, `/api/model-fingerprints/profiles/${ALERT.profileId}/review-hold`);
+  assert.deepEqual(ctx.requests[1].body, { baseRevision: 2 });
+  assert.match(ctx.toasts.at(-1), /30/);
+});
+
+test('a hidden WinUI controller refreshes the visible native workspace on re-entry after cancelled reads', async () => {
+  let reads = 0;
+  const ctx = controllerFixture({
+    document: { hidden: true },
+    request: async (path, { signal }) => {
+      if (path === '/api/capabilities') return ctx.state.authorization;
+      if (path.endsWith('/profiles?limit=100') && ++reads === 1) {
+        return new Promise((resolve) => signal.addEventListener('abort', () => resolve({ items: [] })));
+      }
+      if (path.endsWith('/profiles?limit=100')) return { items: [profile()] };
+      return {};
+    }
+  });
+  try {
+    ctx.state.presentation = { backgroundController: true };
+    ctx.controller.sync();
+    await waitFor(() => reads === 1);
+    ctx.state.prefs.view = 'devices';
+    ctx.controller.sync();
+    ctx.state.prefs.view = 'settings';
+    ctx.controller.sync();
+    await waitFor(() => ctx.state.modelFingerprints.profiles.length === 1);
+    assert.equal(reads, 2);
+  } finally {
+    ctx.controller.reset();
+  }
+});
+
 test('create/edit keep the API key transient and never store it in state, including errors', async () => {
   let mode = 'ok';
   const posts = [];
@@ -448,7 +559,7 @@ test('create/edit keep the API key transient and never store it in state, includ
       if (path === '/api/capabilities') return { authenticated: true, capabilities: { hubModelFingerprints: true, modelFingerprintVersion: 1 } };
       if (path.endsWith('/options')) return OPTIONS;
       if (path.includes('/status')) return { revision: '1', unacknowledgedCount: 0, highestSeverity: null, ready: true };
-      if (path.endsWith('/profiles') && (options.method || 'GET') === 'GET') return { items: [profile()] };
+      if (path.endsWith('/profiles?limit=100') && (options.method || 'GET') === 'GET') return { items: [profile()] };
       if (path.includes('/alerts')) return { items: [] };
       if (path.includes('/runs')) return { items: [] };
       if (path.endsWith('/profiles') && options.method === 'POST') {
@@ -504,7 +615,7 @@ test('run now requires explicit confirmation, sends one idempotent command and n
       if (path === '/api/capabilities') return { authenticated: true, capabilities: { hubModelFingerprints: true, modelFingerprintVersion: 1 } };
       if (path.endsWith('/options')) return OPTIONS;
       if (path.includes('/status')) return { revision: '1', unacknowledgedCount: 0, highestSeverity: null, ready: true };
-      if (path.endsWith('/profiles') && (options.method || 'GET') === 'GET') return { items: [profile({ schedule: { enabled: true, intervalMinutes: 1440, nextSlotAt: '2026-12-23T00:00:00.000Z' }, schedulePlans: { 360: 'plan-360', 1440: 'plan-1440' } })] };
+      if (path.endsWith('/profiles?limit=100') && (options.method || 'GET') === 'GET') return { items: [profile({ schedule: { enabled: true, intervalMinutes: 1440, nextSlotAt: '2026-12-23T00:00:00.000Z' }, schedulePlans: { 360: 'plan-360', 1440: 'plan-1440' } })] };
       if (path.includes('/alerts')) return { items: [ALERT] };
       if (path.endsWith('/runs') && options.method === 'POST') {
         runPosts.push(options.body);
@@ -589,7 +700,7 @@ test('background visibilitychange aborts in-flight work and resume refreshes fre
       if (path === '/api/capabilities') return { authenticated: true, capabilities: { hubModelFingerprints: true, modelFingerprintVersion: 1 } };
       if (path.endsWith('/options')) return OPTIONS;
       if (path.includes('/status')) return { revision: '1', unacknowledgedCount: 0, highestSeverity: null, ready: true };
-      if (path.endsWith('/profiles')) return { items: [profile()] };
+      if (path.endsWith('/profiles?limit=100')) return { items: [profile()] };
       if (path.includes('/alerts')) return { items: [] };
       if (path.includes('/runs/')) {
         return new Promise((resolve, reject) => {

@@ -181,7 +181,7 @@ function renderStaticUiIcons() {
 // provider accounts and the pricing page are sections inside it
 // rather than separate views, so they are no longer in this list. Which sections
 // the page shows is the page's own decision per host (`managementSections()` in
-// views/settings.js); the desktop host renders none of the Hub sections.
+// views/settings.js). Desktop can expose the authenticated fingerprint section.
 const VIEWS = [
   { id: 'overview', icon: 'home' },
   { id: 'usage', icon: 'usage' },
@@ -309,7 +309,7 @@ function syncUrlForView(viewId, { replace = false, tab = '' } = {}) {
     }
     // The consolidated page keeps its section in the URL so a bookmark or a
     // hand-off lands on 账号 / 消费 / 偏好 / 高级 rather than the first section. The
-    // desktop host has no routed sections, so it writes no `section` param.
+    // desktop host writes a section only for a routed Hub page.
     if (viewId === 'settings' && managementSections().includes(state?.prefs?.managementSection)) {
       params.set('section', state.prefs.managementSection);
       const fingerprintRun = state?.modelFingerprints?.runDetailId;
@@ -440,7 +440,9 @@ const state = {
     analysisModel: initialRoute.analysisModel || storedPrefs.analysisModel || '',
     analysisProject: initialRoute.analysisProject || storedPrefs.analysisProject || '',
     modelQuery: initialRoute.modelQuery || storedPrefs.modelQuery || '',
-    managementSection: initialRoute.managementSection || normalizeManagementSection(''),
+    // View helpers require the context installed by init(). Normalize against
+    // the authorized sections in bootstrapAuthorized, after loading prefs.
+    managementSection: initialRoute.managementSection || '',
     limitTab: initialRoute.limitTab || 'limits'
   },
   secret: '',
@@ -5101,7 +5103,6 @@ async function init() {
   });
   const loadedPrefs = await loadPrefs();
   if (loadedPrefs && typeof loadedPrefs === 'object') {
-    Object.assign(state.prefs, loadedPrefs);
     const routeView = initialRoute.view || viewFromLocation();
     const prefsPatch = { ...loadedPrefs };
     if (routeView) delete prefsPatch.view;

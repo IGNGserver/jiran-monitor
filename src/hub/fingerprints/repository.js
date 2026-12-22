@@ -490,10 +490,21 @@ function createMysqlFingerprintStore({ pool, transaction }) {
           ]);
         },
         async claimRun(id, leaseId, leaseMs) {
-          const result = await execute(`UPDATE hub_fp_runs
-            SET state='running', lease_id=?, lease_until=?, started_at=COALESCE(started_at, ?)
-            WHERE id=? AND state='queued' AND active_profile_id IS NOT NULL`,
-          [leaseId, date(nowMs + leaseMs), date(nowMs), id]);
+          // The control row serializes this check and the claim across workers.
+          // Count leases until the expiry sweep finalizes their runs.
+          const running = await execute(`SELECT b.origin_key=c.origin_key AS same_origin
+            FROM hub_fp_runs r JOIN hub_fp_reservations b ON b.run_id=r.id
+            JOIN hub_fp_reservations c ON c.run_id=?
+            WHERE r.state='running' AND r.active_profile_id IS NOT NULL`, [id]);
+          if (running.length >= LIMITS.maxActiveRuns
+            || running.filter(row => row.same_origin).length >= LIMITS.maxActivePerOrigin) return false;
+          // The expiry sweep is bounded and may have run before a lock wait.
+          const result = await execute(`UPDATE hub_fp_runs r JOIN hub_fp_reservations b ON b.run_id=r.id
+            SET r.state='running', r.lease_id=?, r.lease_until=DATE_ADD(UTC_TIMESTAMP(3), INTERVAL ? MICROSECOND),
+              r.started_at=COALESCE(r.started_at, UTC_TIMESTAMP(3))
+            WHERE r.id=? AND r.state='queued' AND r.active_profile_id IS NOT NULL
+              AND r.queued_at>=DATE_SUB(UTC_TIMESTAMP(3), INTERVAL ? MICROSECOND)`,
+          [leaseId, leaseMs * 1000, id, LIMITS.queueTtlMs * 1000]);
           return Number(result?.affectedRows || 0) === 1;
         },
         async getLiveRun(id, leaseId) {
@@ -621,7 +632,7 @@ function createMysqlFingerprintStore({ pool, transaction }) {
         },
         async insertReservation(reservation) {
           await execute(`INSERT INTO hub_fp_reservations(run_id, origin_key, route_key, reserved_at,
-            request_count, output_ceiling, input_bytes, manual) VALUES(?,?,?,?,?,?,?,?)`, [
+            request_count, output_ceiling, input_bytes, \`manual\`) VALUES(?,?,?,?,?,?,?,?)`, [
             reservation.runId, reservation.originKey, reservation.routeKey, date(reservation.reservedAt),
             reservation.requestCount, reservation.outputCeiling, reservation.inputBytes || 0,
             reservation.manual ? 1 : 0

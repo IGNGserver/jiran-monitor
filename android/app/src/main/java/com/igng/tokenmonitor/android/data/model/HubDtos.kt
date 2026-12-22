@@ -1,5 +1,7 @@
 package com.igng.tokenmonitor.android.data.model
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -667,11 +669,14 @@ data class RatesResponseDto(
 // response DTO has a key field, and request DTOs override `toString()` so a
 // stray log line cannot print one.
 
+// PATCH merges a partial recipe into the saved recipe. Always send explicit
+// defaults so changing a comparison back to an identity check takes effect.
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class FingerprintRecipeDto(
-  val id: String = "identity_v1",
-  val preset: String = "standard",
-  val outputCap: Int = 128
+  @EncodeDefault val id: String = "identity_v1",
+  @EncodeDefault val preset: String = "standard",
+  @EncodeDefault val outputCap: Int = 128
 )
 
 @Serializable
@@ -830,6 +835,7 @@ data class FingerprintRunDto(
   val outcome: String? = null,
   val identity: String? = null,
   val behavior: String? = null,
+  val eligible: Boolean = false,
   val changed: Int? = null,
   val comparable: Int? = null,
   val observed: List<FingerprintObservedModelDto> = emptyList(),
@@ -1020,7 +1026,7 @@ data class FingerprintActionResponseDto(
 
 @Serializable
 data class FingerprintCredentialDto(
-  val kind: String = "api_key",
+  val kind: String,
   val apiKey: String
 ) {
   override fun toString(): String = "FingerprintCredentialDto(kind=$kind, apiKey=***)"

@@ -189,9 +189,20 @@ extension Hub {
         guard !query.values.contains(where: { $0.contains(connection.token) }) else { throw Failure.invalid }
         let req = try request("model-fingerprints/" + path, method, body, query: query)
         guard let url = req.url, !url.absoluteString.contains(connection.token) else { throw Failure.invalid }
-        let (data, response) = try await Self.session.data(for: req)
-        guard data.count <= Self.fingerprintResponseLimit else { throw Failure.invalid }
-        do { _ = try Self.check(response) }
+        let (bytes, response) = try await Self.session.bytes(for: req)
+        guard let http = response as? HTTPURLResponse else { throw Failure.invalid }
+        let success = (200...299).contains(http.statusCode)
+        let limit = success ? Self.fingerprintResponseLimit : FingerprintIssue.maxBodyBytes
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < limit else {
+                bytes.task.cancel()
+                _ = try Self.check(http)
+                throw Failure.invalid
+            }
+            data.append(byte)
+        }
+        do { _ = try Self.check(http) }
         catch Failure.http(let code, let wait) {
             if let issue = FingerprintIssue.parse(status: code, data: data, headerRetryAfter: wait) {
                 throw issue

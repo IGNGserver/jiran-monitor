@@ -18,7 +18,8 @@ function swiftFiles(dir) {
   });
 }
 const allSwift = [...swiftFiles('ios/Jiran'), ...swiftFiles('ios/JiranShared')];
-const source = allSwift.map((file) => readFileSync(file, 'utf8')).join('\n');
+const checkedFiles = new Set([...required, ...allSwift, ...swiftFiles('ios/JiranWidgets')]);
+const source = [...checkedFiles].map((file) => readFileSync(file, 'utf8')).join('\n');
 if (/JIRAN_SECRET|TOKEN_MONITOR_SECRET|Bearer\s+[A-Za-z0-9_]/.test(source)) throw new Error('iOS source contains a credential');
 
 const fingerprintSource = ['FingerprintEditor.swift', 'FingerprintFeed.swift', 'FingerprintManager.swift',

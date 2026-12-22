@@ -110,6 +110,7 @@ data class FingerprintEditorState(
 
 data class FingerprintScheduleDialogState(
   val profileId: String = "",
+  val baseRevision: Long,
   val enabled: Boolean = false,
   val intervalMinutes: Int = 1440,
   val busy: Boolean = false,
@@ -137,6 +138,7 @@ data class FingerprintRunConfirmationState(
 data class FingerprintUiState(
   val supported: Boolean = false,
   val status: FingerprintStatusDto? = null,
+  val statusStale: Boolean = false,
   val options: FingerprintOptionsDto? = null,
   val profiles: List<FingerprintProfileDto> = emptyList(),
   val selectedProfileId: String? = null,
@@ -178,6 +180,22 @@ data class FingerprintUiState(
   val lastLoadedAt: String? = null
 ) {
   val alertFilter: FingerprintAlertQuery get() = alertQuery
+  // Lists and status load independently. A successful page cannot clear a failed status check.
+  val executionReady: Boolean get() = supported && !statusStale && status?.ready == true
+
+  fun afterBackground(): FingerprintUiState = copy(
+    stale = true,
+    statusStale = true,
+    optionsLoading = false,
+    statusLoading = false,
+    profilesLoading = false,
+    profileLoadingId = null,
+    runsLoading = false,
+    runDetailLoading = false,
+    alertsLoading = false,
+    alertLoadingId = null,
+    inputClearEpoch = inputClearEpoch + 1
+  )
 
   fun profile(id: String?): FingerprintProfileDto? =
     id?.let { target -> profiles.firstOrNull { it.id == target } }
@@ -373,7 +391,7 @@ fun validateFingerprintApiKey(apiKey: String): String? {
   val key = apiKey.trim()
   if (key.isEmpty()) return "请填写 API Key。"
   if (key.length > 4096) return "API Key 过长。"
-  if (key.any { it.isWhitespace() || it.isISOControl() }) return "API Key 不能包含空白或控制字符。"
+  if (key.any { it !in '!'..'~' }) return "API Key 只能包含非空白的可见 ASCII 字符。"
   return null
 }
 
@@ -393,7 +411,20 @@ fun validateFingerprintDraft(
   if (base.any { it.isWhitespace() || it.isISOControl() }) return "API 基址不能包含空白或控制字符。"
   if (base.contains('?') || base.contains('#')) return "API 基址不能包含查询串或片段。"
   val lower = base.lowercase(Locale.US)
-  if (!lower.startsWith("https://") && !draft.allowPrivateNetwork) {
+  if (!lower.startsWith("https://") && !lower.startsWith("http://")) {
+    return "API 基址必须以 HTTPS 或 HTTP 开头。"
+  }
+  val uri = runCatching { URI(base) }.getOrNull()
+  val path = uri?.rawPath.orEmpty()
+  val segments = path.removePrefix("/").removeSuffix("/").lowercase(Locale.US)
+  if (base.length > 512 || uri == null || uri.host.isNullOrBlank() || uri.host.orEmpty().endsWith('.') ||
+    uri.userInfo != null || uri.port == 0 || uri.port > 65535 || path.length > 256 ||
+    path.contains("//") || segments.split('/').any { it == "." || it == ".." || !it.matches(Regex("[a-z0-9._-]*")) } ||
+    segments == "chat" || segments.substringAfterLast('/') in setOf("completions", "messages", "responses")) {
+    return "请填写不含凭据和操作路径的有效 API 基址。"
+  }
+  if (lower.startsWith("http://") && !draft.allowPrivateNetwork &&
+    options?.destinations?.lanAllowlistConfigured != true) {
     return "公共地址必须使用 HTTPS；如为私有网络网关，请显式勾选允许私有网络。"
   }
   if (draft.allowPrivateNetwork && options?.destinations?.allowPrivateNetworkOptIn == false) {
@@ -416,8 +447,11 @@ fun validateFingerprintDraft(
   }
   val aliases = splitFingerprintAliases(draft.aliasesText)
   if (aliases.size > 10) return "别名最多 10 个不同的精确标识。"
-  if (aliases.any { it.length > 160 || it.any { ch -> ch.isWhitespace() || ch.isISOControl() } }) {
-    return "别名必须是单个精确标识，且不超过 160 字。"
+  val identifier = Regex("[A-Za-z0-9][A-Za-z0-9._:/+-]{0,159}")
+  if ((aliases + draft.requestedModel.trim() + draft.expectedModel.trim()).any {
+      !identifier.matches(it) || it.contains("://")
+    }) {
+    return "请求模型、预期模型和别名必须是单个精确标识，且不超过 160 字。"
   }
   val key = apiKey?.trim().orEmpty()
   val keyRequired = editingProfile == null || fingerprintDestinationChanged(editingProfile, draft)
@@ -506,7 +540,7 @@ fun fingerprintScheduleCost(
   intervalMinutes: Int
 ): FingerprintScheduleCost {
   val plan = fingerprintPlan(options, recipe)
-  val runsPerDay = if (intervalMinutes > 0) 1440.0 / intervalMinutes else 0.0
+  val runsPerDay = if (intervalMinutes > 0) kotlin.math.ceil(1440.0 / intervalMinutes) else 0.0
   return FingerprintScheduleCost(
     callsPerRun = plan.requests,
     unitsPerRun = plan.maxOutputUnits,
@@ -769,8 +803,9 @@ fun fingerprintEligibleReferenceRuns(
       run.state == "completed" &&
       run.recipe.id == "comparison_v1" &&
       (run.identity == "expected" || run.identity == "accepted_alias") &&
-      (run.outcome == null || run.outcome == "ok") &&
-      (profile.planVersion.isBlank() || run.planVersion.isBlank() || run.planVersion == profile.planVersion) &&
+      run.outcome == "ok" && run.eligible &&
+      run.evidenceRevision == profile.evidenceRevision &&
+      profile.planVersion.isNotBlank() && run.planVersion == profile.planVersion &&
       run.referenceId == profile.referenceId
   }
   .distinctBy { it.id }

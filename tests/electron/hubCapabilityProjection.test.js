@@ -33,7 +33,7 @@ test('authorized capability projection is fresh, authenticated, redirect-safe an
   });
   assert.equal(projection.advertised(), false, 'not advertised before an authenticated fetch');
   const result = await projection.ensureFresh();
-  assert.equal(result.supported, true);
+  assert.deepEqual(result, { supported: true });
   assert.equal(projection.advertised(), true);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, 'https://hub.example/api/capabilities');
@@ -73,7 +73,7 @@ test('the renderer projection adds only the two booleans and never exposes extra
 
 test('unsupported versions and failed reads fail closed, and connection changes invalidate', async () => {
   let connection = { url: 'https://hub.example', secret: 'a' };
-  let body = { capabilities: { hubModelFingerprints: true, modelFingerprintVersion: 2 } };
+  let body = { authenticated: true, capabilities: { hubModelFingerprints: true, modelFingerprintVersion: 2 } };
   let ok = true;
   let failure = false;
   const calls = [];
@@ -87,10 +87,13 @@ test('unsupported versions and failed reads fail closed, and connection changes 
   });
   await projection.ensureFresh();
   assert.equal(projection.advertised(), false, 'unknown major version is unsupported');
-  body = { capabilities: { hubModelFingerprints: 'true', modelFingerprintVersion: 1 } };
+  body = { authenticated: true, capabilities: { hubModelFingerprints: 'true', modelFingerprintVersion: 1 } };
   await projection.ensureFresh();
   assert.equal(projection.advertised(), false, 'non-boolean advertisement is unsupported');
-  body = { capabilities: { hubModelFingerprints: true, modelFingerprintVersion: 1 } };
+  body = { authenticated: false, capabilities: { hubModelFingerprints: true, modelFingerprintVersion: 1 } };
+  await projection.ensureFresh();
+  assert.equal(projection.advertised(), false, 'require an authenticated response');
+  body.authenticated = true;
   ok = false;
   await projection.ensureFresh();
   assert.equal(projection.advertised(), false, 'HTTP failure fails closed');
@@ -109,6 +112,10 @@ test('unsupported versions and failed reads fail closed, and connection changes 
   assert.equal(calls.length, before + 1);
   assert.equal(calls.at(-1).headers.authorization, 'Bearer b');
   assert.equal(projection.advertised(), true);
+  connection.url = 'http://hub.example';
+  await projection.ensureFresh();
+  assert.equal(calls.length, before + 1, 'legacy HTTP opt-in does not apply to fingerprint capabilities');
+  assert.equal(projection.advertised(), false);
 });
 
 test('concurrent reads share one request and invalidation discards late replies', async () => {
@@ -120,7 +127,7 @@ test('concurrent reads share one request and invalidation discards late replies'
     fetchImpl: () => {
       calls += 1;
       return new Promise((resolve) => {
-        release = () => resolve(response({ capabilities: { hubModelFingerprints: true, modelFingerprintVersion: 1 } }));
+        release = () => resolve(response({ authenticated: true, capabilities: { hubModelFingerprints: true, modelFingerprintVersion: 1 } }));
       });
     }
   });

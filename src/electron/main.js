@@ -3868,6 +3868,9 @@ async function requestHubRoute(path, options = {}) {
     throw Object.assign(new Error('Hub client mode required'), { code: 'not_supported' });
   }
   if (!config.url) throw Object.assign(new Error('Hub is not configured'), { code: 'hub_not_configured' });
+  if (fingerprintPath && !/^https:\/\//i.test(config.url)) {
+    throw Object.assign(new Error('HTTPS required for Model Fingerprints'), { code: 'secure_hub_required' });
+  }
   const needsSecret = method !== 'GET' || normalizedPath.startsWith('/api/accounts') || normalizedPath.startsWith('/api/pricing') || fingerprintPath;
   if (needsSecret && !config.secret) {
     throw Object.assign(new Error('Hub secret is not configured'), { code: 'hub_secret_not_configured' });
@@ -4821,6 +4824,7 @@ app.whenReady().then(() => {
           name: error?.name || 'Error',
           code: error?.code || null,
           status: Number.isInteger(Number(error?.status)) ? Number(error.status) : null,
+          retryAfterSeconds: error?.retryAfterSeconds ?? null,
           payload: error?.payload ?? null
         }
       };

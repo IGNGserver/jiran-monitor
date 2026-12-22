@@ -2,6 +2,7 @@
 
 package com.igng.tokenmonitor.android.ui.more
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -91,12 +92,7 @@ fun FingerprintsScreen(
   val fingerprint = state.fingerprints
   val supported = fingerprintCapabilitySupported(state.authorization)
   LaunchedEffect(supported) {
-    if (supported) {
-      viewModel.setFingerprintFeatureVisible(true)
-      viewModel.ensureFingerprintLoaded()
-    } else {
-      viewModel.setFingerprintFeatureVisible(false)
-    }
+    viewModel.setFingerprintFeatureVisible(supported)
   }
   DisposableEffect(Unit) {
     onDispose {
@@ -114,13 +110,14 @@ fun FingerprintsScreen(
   )
   val subtitle = when {
     !supported -> "当前 Hub 未启用 v1 模型指纹"
-    fingerprint.stale -> "数据可能已过期 · ${fingerprint.status?.let { fingerprintExecutionStateLabel(it.executionState) } ?: "等待状态"}"
+    fingerprint.stale || fingerprint.statusStale -> "数据可能已过期 · ${fingerprint.status?.let { fingerprintExecutionStateLabel(it.executionState) } ?: "等待状态"}"
     else -> stringResource(R.string.fingerprints_subtitle)
   }
   val title = if (viewingRun) "检查详情" else stringResource(R.string.fingerprints_title)
   val handleBack: () -> Unit = {
     if (viewingRun) viewModel.selectFingerprintRun(null) else onBack()
   }
+  BackHandler(enabled = viewingRun, onBack = handleBack)
   val refreshAllFingerprintViews: () -> Unit = {
     haptics.perform(HapticEvent.Refresh)
     if (supported) refreshFingerprintViews(viewModel, fingerprint.selectedRunId)
@@ -154,9 +151,9 @@ fun FingerprintsScreen(
       } else if (viewingRun) {
         item(key = "fingerprints-run-detail") {
           FingerprintRunDetail(
-            state = state,
             fingerprint = fingerprint,
             viewModel = viewModel,
+            onOpenHistory = { tab = 1; viewModel.selectFingerprintRun(null) },
             onOpenAlerts = { tab = 2; viewModel.selectFingerprintRun(null) },
             onOpenReference = { referenceProfileId = it }
           )
@@ -228,7 +225,6 @@ fun FingerprintsScreen(
         }
         when (tab) {
           0 -> fingerprintProfileItems(
-            state = state,
             fingerprint = fingerprint,
             viewModel = viewModel,
             onOpenTab = { tab = it },
@@ -307,11 +303,10 @@ fun FingerprintsScreen(
       inputClearEpoch = fingerprint.inputClearEpoch,
       onDismiss = viewModel::closeFingerprintEditor,
       onUpdateDraft = viewModel::updateFingerprintDraft,
-      onClearCredential = editingProfile?.takeIf { it.credentialConfigured && editor.profileId != null }?.let { profile ->
-        {
-          viewModel.clearFingerprintCredential(profile.id, profile.configRevision)
-        }
-      },
+      onClearCredential = editingProfile?.takeIf { it.credentialConfigured && it.configRevision == editor.baseRevision }
+        ?.let { profile ->
+          { viewModel.clearFingerprintCredential(profile.id, profile.configRevision) }
+        },
       onSave = { draft, apiKey ->
         val editingId = editor.profileId
         if (editingId == null) {
@@ -342,6 +337,7 @@ fun FingerprintsScreen(
     FingerprintRunConfirmationDialog(
       confirmation = confirmation,
       profile = profile,
+      ready = fingerprint.executionReady,
       onDismiss = viewModel::dismissFingerprintRunConfirmation,
       onConfirm = viewModel::confirmFingerprintRun
     )
@@ -353,6 +349,7 @@ fun FingerprintsScreen(
     FingerprintScheduleDialog(
       dialog = dialog,
       profile = profile,
+      ready = fingerprint.executionReady,
       options = fingerprint.options,
       onDismiss = viewModel::closeFingerprintScheduleDialog,
       onToggle = viewModel::setFingerprintScheduleDialogEnabled,
@@ -366,7 +363,7 @@ fun FingerprintsScreen(
         } else null
       },
       onQuickRun = profile?.let { target ->
-        if (target.activeRunId == null) {
+        if (target.activeRunId == null && target.credentialConfigured && fingerprint.executionReady) {
           {
             viewModel.closeFingerprintScheduleDialog()
             viewModel.openFingerprintRunConfirmation(target.id)
@@ -381,21 +378,22 @@ fun FingerprintsScreen(
   }
   if (referenceProfile != null) {
     val targetProfile = referenceProfile
+    val candidateFilter = FingerprintRunFilter(
+      profileId = targetProfile.id,
+      source = "manual",
+      state = "completed"
+    )
+    val filtered = fingerprint.runFilter == candidateFilter
     FingerprintReferenceDialog(
       profile = targetProfile,
       runs = fingerprint.runs,
       runsLoading = fingerprint.runsLoading,
       busy = targetProfile.id in fingerprint.mutatingProfileIds,
       onDismiss = { referenceProfileId = null },
-      onLoadCandidates = {
-        viewModel.setFingerprintRunFilter(
-          FingerprintRunFilter(
-            profileId = targetProfile.id,
-            source = "manual",
-            state = "completed"
-          )
-        )
-      },
+      onLoadCandidates = if (filtered && fingerprint.runsNextCursor == null) null else ({
+        if (filtered) viewModel.loadFingerprintRuns(append = true)
+        else viewModel.setFingerprintRunFilter(candidateFilter)
+      }),
       onPin = { runIds ->
         viewModel.pinFingerprintReference(
           targetProfile.id,
@@ -421,7 +419,6 @@ private fun refreshFingerprintViews(viewModel: HubViewModel, selectedRunId: Stri
 private fun FingerprintStatusCard(fingerprint: FingerprintUiState) {
   val colors = MaterialTheme.colorScheme
   val status = fingerprint.status
-  val execution = fingerprint.options?.execution
   AppCard {
     SectionHeader(
       title = "Hub 状态",
@@ -438,7 +435,7 @@ private fun FingerprintStatusCard(fingerprint: FingerprintUiState) {
       )
     } else {
       Spacer(Modifier.height(Space.s))
-      val blockedReason = status.blockedReason ?: execution?.blockedReason
+      val blockedReason = status.blockedReason
       if (!blockedReason.isNullOrBlank()) {
         Text(
           fingerprintExecutionBlockedReasonLabel(blockedReason),
@@ -460,7 +457,7 @@ private fun FingerprintStatusCard(fingerprint: FingerprintUiState) {
       )
       FingerprintFieldRow(
         "提醒",
-        "待关注 ${status.openCount} · 未确认 ${status.unacknowledgedCount} · 已确认 ${status.acknowledgedCount}"
+        "待关注 ${status.unacknowledgedCount} · 已确认 ${status.acknowledgedCount}"
       )
       if (status.activeRunCount > 0) {
         FingerprintFieldRow("活动检查", "${status.activeRunCount} 个")
@@ -468,7 +465,7 @@ private fun FingerprintStatusCard(fingerprint: FingerprintUiState) {
       status.nextDueAt?.let { FingerprintFieldRow("下次定时", fingerprintNextSlotText(it)) }
       status.highestSeverity?.let { FingerprintFieldRow("最高级别", fingerprintSeverityLabel(it)) }
       val loadedAt = status.asOf ?: fingerprint.lastLoadedAt
-      if (fingerprint.stale) {
+      if (fingerprint.stale || fingerprint.statusStale) {
         Text(
           "数据可能已过期${loadedAt?.let { "（上次读取 ${formatIsoCompact(it)}）" } ?: ""}",
           style = MaterialTheme.typography.labelSmall,
@@ -533,7 +530,6 @@ private fun FingerprintFieldRow(label: String, value: String) {
 }
 
 private fun LazyListScope.fingerprintProfileItems(
-  state: HubUiState,
   fingerprint: FingerprintUiState,
   viewModel: HubViewModel,
   onOpenTab: (Int) -> Unit,
@@ -555,7 +551,10 @@ private fun LazyListScope.fingerprintProfileItems(
       if (alertsToReview > 0) {
         ActionButton(
           label = "查看 $alertsToReview 条提醒",
-          onClick = { onOpenTab(2) },
+          onClick = {
+            viewModel.setFingerprintAlertQuery(FingerprintAlertQuery())
+            onOpenTab(2)
+          },
           variant = ActionStyle.Outline
         )
       }
@@ -590,7 +589,7 @@ private fun LazyListScope.fingerprintProfileItems(
     itemsIndexed(fingerprint.profiles, key = { _, profile -> profile.id }) { _, profile ->
       FingerprintProfileCard(
         profile = profile,
-        options = fingerprint.options,
+        ready = fingerprint.executionReady,
         openAlertCount = fingerprint.alerts.count { alert ->
           alert.profileId == profile.id && alert.state == "open"
         },
@@ -612,7 +611,7 @@ private fun LazyListScope.fingerprintProfileItems(
 @Composable
 private fun FingerprintProfileCard(
   profile: FingerprintProfileDto,
-  options: FingerprintOptionsDto?,
+  ready: Boolean,
   openAlertCount: Int,
   busy: Boolean,
   onEdit: () -> Unit,
@@ -627,7 +626,7 @@ private fun FingerprintProfileCard(
 ) {
   val colors = MaterialTheme.colorScheme
   val haptics = rememberAppHaptics()
-  var confirmAction by remember(profile.id) { mutableStateOf<String?>(null) }
+  var confirmAction by remember(profile.id, profile.configRevision) { mutableStateOf<String?>(null) }
   Column {
     AppCard {
       Row(verticalAlignment = Alignment.CenterVertically) {
@@ -682,7 +681,7 @@ private fun FingerprintProfileCard(
       FingerprintFieldRow(
         "定时",
         if (profile.schedule.enabled) {
-          "${fingerprintIntervalLabel(profile.schedule.intervalMinutes)} · 下次 ${fingerprintNextSlotText(profile.schedule.nextSlotAt)}"
+          "${fingerprintIntervalLabel(profile.schedule.intervalMinutes)} · 下次 ${fingerprintNextSlotText(profile.schedule.dueAt ?: profile.schedule.nextSlotAt)}"
         } else {
           "未开启"
         }
@@ -717,7 +716,7 @@ private fun FingerprintProfileCard(
       }
       if (openAlertCount > 0) {
         Text(
-          "该配置有 $openAlertCount 条待关注提醒",
+          "已读取的提醒中有 $openAlertCount 条待关注",
           style = MaterialTheme.typography.labelSmall,
           color = colors.error
         )
@@ -760,7 +759,7 @@ private fun FingerprintProfileCard(
             haptics.perform(HapticEvent.Confirm)
             if (activeRunId != null) onOpenRun(activeRunId) else onRunNow()
           },
-          enabled = !busy,
+          enabled = !busy && (activeRunId != null || (ready && profile.credentialConfigured)),
           variant = ActionStyle.Filled
         )
         ActionButton(
@@ -984,9 +983,9 @@ private fun FingerprintRunRow(
 
 @Composable
 private fun FingerprintRunDetail(
-  state: HubUiState,
   fingerprint: FingerprintUiState,
   viewModel: HubViewModel,
+  onOpenHistory: () -> Unit,
   onOpenAlerts: () -> Unit,
   onOpenReference: (String) -> Unit
 ) {
@@ -1016,8 +1015,8 @@ private fun FingerprintRunDetail(
     return
   }
   val run: FingerprintRunDto = loadedRun
-  val profileName = fingerprint.profiles.firstOrNull { it.id == run.profileId }?.name
-    ?: run.profileId.take(8)
+  val profile = fingerprint.profile(run.profileId)
+  val profileName = profile?.name ?: run.profileId.take(8)
   val active = fingerprintRunIsActive(run.state)
   val cancelling = run.id in fingerprint.cancellingRunIds
   val errorMessage = fingerprint.error
@@ -1115,12 +1114,13 @@ private fun FingerprintRunDetail(
       ) {
         ActionButton(
           label = "返回运行历史",
-          onClick = { viewModel.selectFingerprintRun(null) },
+          onClick = onOpenHistory,
           variant = ActionStyle.Quiet
         )
         ActionButton(
           label = "编辑配置",
           onClick = { viewModel.openFingerprintEditor(run.profileId) },
+          enabled = profile != null,
           variant = ActionStyle.Outline
         )
         ActionButton(
@@ -1128,7 +1128,7 @@ private fun FingerprintRunDetail(
           onClick = onOpenAlerts,
           variant = ActionStyle.Quiet
         )
-        if (run.recipe.id == "comparison_v1") {
+        if (profile != null && run.recipe.id == "comparison_v1") {
           ActionButton(
             label = "管理引用",
             onClick = { onOpenReference(run.profileId) },
@@ -1136,7 +1136,7 @@ private fun FingerprintRunDetail(
           )
         }
       }
-      if (errorMessage != null && detail == null) {
+      if (errorMessage != null) {
         Spacer(Modifier.height(Space.s))
         Text(errorMessage, style = MaterialTheme.typography.bodySmall, color = colors.error)
       }
@@ -1147,7 +1147,9 @@ private fun FingerprintRunDetail(
         subtitle = if (detail?.samplesExpired == true) "明细已过期" else "共 ${detail?.samples?.size ?: 0} 条"
       )
       Spacer(Modifier.height(Space.s))
-      if (detail == null) {
+      if (detail == null && !fingerprint.runDetailLoading) {
+        ActionButton(label = "重新读取样本", onClick = { viewModel.loadFingerprintRun(run.id) })
+      } else if (detail == null) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
           Busy(size = 16.dp, strokeWidth = 2.dp)
           Text("正在读取样本…", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
@@ -1465,6 +1467,7 @@ private fun FingerprintEditorDialog(
   // instance state, ViewModel state, or a serialized draft.
   var apiKey by remember(editor.profileId, editor.pendingProfileId) { mutableStateOf("") }
   var localError by remember(editor.profileId, editor.pendingProfileId) { mutableStateOf<String?>(null) }
+  var confirmClear by remember(editor.pendingProfileId, editor.baseRevision) { mutableStateOf(false) }
   LaunchedEffect(inputClearEpoch) {
     apiKey = ""
     localError = null
@@ -1476,6 +1479,7 @@ private fun FingerprintEditorDialog(
     }
   }
   val draft = editor.draft
+  val outdated = editor.profileId != null && editor.baseRevision != editingProfile?.configRevision
   val destinationChanged = editingProfile?.let { fingerprintDestinationChanged(it, draft) } ?: false
   val secretRequired = editingProfile == null || destinationChanged
   val recipe = fingerprintRecipeFromDraft(draft)
@@ -1495,15 +1499,16 @@ private fun FingerprintEditorDialog(
   val message = editor.error ?: localError
   FormDialog(
     onDismissRequest = onDismiss,
-    title = if (editingProfile == null) "新建模型指纹配置" else "编辑模型指纹配置",
+    title = if (editor.profileId == null) "新建模型指纹配置" else "编辑模型指纹配置",
     subtitle = "保存不会发起生成请求；只有手动确认或单独启用定时才会产生请求。",
-    confirmText = if (editor.busy) "正在保存…" else if (editingProfile == null) "保存" else "保存修改",
-    onConfirm = if (editor.busy) {
+    confirmText = if (editor.busy) "正在保存…" else if (editor.profileId == null) "保存" else "保存修改",
+    onConfirm = if (editor.busy || outdated) {
       null
     } else {
       {
         val error = validateFingerprintDraft(draft, options, editingProfile, apiKey)
         if (error != null) {
+          apiKey = ""
           localError = error
         } else {
           localError = null
@@ -1516,6 +1521,9 @@ private fun FingerprintEditorDialog(
     dismissText = "取消"
   ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.m)) {
+      if (outdated) {
+        Text("配置已更新或删除，请关闭后重新打开。", color = colors.error)
+      }
       if (message != null) {
         Text(message, style = MaterialTheme.typography.bodySmall, color = colors.error)
       }
@@ -1532,6 +1540,7 @@ private fun FingerprintEditorDialog(
         selectedIndex = protocolIndex,
         onSelect = { index ->
           protocols.getOrNull(index)?.let { next ->
+            if (next != draft.protocol) apiKey = ""
             onUpdateDraft { it.withProtocol(next) }
           }
         },
@@ -1539,7 +1548,10 @@ private fun FingerprintEditorDialog(
       )
       FormField(
         value = draft.baseUrl,
-        onValueChange = { value -> onUpdateDraft { it.withBaseUrl(value) } },
+        onValueChange = { value ->
+          if (value != draft.baseUrl) apiKey = ""
+          onUpdateDraft { it.withBaseUrl(value) }
+        },
         label = "API 基址（包含路径前缀）",
         placeholder = "https://gateway.example/v1",
         keyboardType = KeyboardType.Uri,
@@ -1559,7 +1571,7 @@ private fun FingerprintEditorDialog(
       )
       if (draft.allowPrivateNetwork) {
         Text(
-          "警告：勾选后 Hub 可向私网或 HTTP 网关发送凭据。云元数据地址始终被拒绝；LAN 基址还需要 Hub 运维白名单（JIRAN_FP_LAN_BASES）。",
+          "警告：勾选后 Hub 可向私网或 HTTP 网关发送凭据。未勾选时，仅允许 Hub 白名单中的私网目标。云元数据地址始终被拒绝。",
           style = MaterialTheme.typography.labelSmall,
           color = colors.warning
         )
@@ -1602,11 +1614,15 @@ private fun FingerprintEditorDialog(
             color = colors.warning
           )
         }
-        if (existing.credentialConfigured && onClearCredential != null) {
+        if (onClearCredential != null) {
           ActionButton(
-            label = "清除已保存凭据",
+            label = if (confirmClear) "确认清除凭据并暂停定时" else "清除已保存凭据",
             onClick = {
-              onClearCredential?.invoke()
+              if (confirmClear) {
+                apiKey = ""
+                onClearCredential()
+              }
+              confirmClear = !confirmClear
             },
             variant = ActionStyle.Quiet,
             enabled = !editor.busy
@@ -1688,6 +1704,7 @@ private fun FingerprintEditorDialog(
 private fun FingerprintRunConfirmationDialog(
   confirmation: FingerprintRunConfirmationState,
   profile: FingerprintProfileDto?,
+  ready: Boolean,
   onDismiss: () -> Unit,
   onConfirm: () -> Unit
 ) {
@@ -1698,16 +1715,20 @@ private fun FingerprintRunConfirmationDialog(
     confirmation.retryAfterSeconds?.takeIf { it > 0 }?.let { "建议等待：$it 秒" }
   ).joinToString(" · ")
   val activeRun = profile?.activeRunId
+  val outdated = profile == null || profile.configRevision != confirmation.baseRevision ||
+    profile.planVersion != confirmation.acceptedPlanVersion
   FormDialog(
     onDismissRequest = onDismiss,
     title = "确认立即检查",
     subtitle = profile?.let { "${it.name} · ${fingerprintHost(it.baseUrl)}" } ?: confirmation.profileId,
     confirmText = if (confirmation.busy) "正在提交…" else "确认发起",
-    onConfirm = if (confirmation.busy || activeRun != null) null else onConfirm,
+    onConfirm = if (confirmation.busy || outdated || !ready || activeRun != null) null else onConfirm,
     dismissText = "取消"
   ) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
       Text(confirmation.planSummary(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+      if (outdated) Text("配置已更新或删除，请关闭后重新确认。", color = colors.error)
+      else if (!ready) Text("Hub 状态未就绪，请刷新后重试。", color = colors.warning)
       Text(
         "可能产生费用：确认后 Hub 才会创建本次检查，取消或关闭窗口不会发起请求。",
         style = MaterialTheme.typography.bodySmall,
@@ -1735,7 +1756,7 @@ private fun FingerprintRunConfirmationDialog(
       }
       if (confirmation.duplicate) {
         Text(
-          "Hub 报告已有活动检查；已刷新配置并连接到当前任务。",
+          "Hub 报告已有活动检查，请关闭此窗口并查看进度。",
           style = MaterialTheme.typography.bodySmall,
           color = colors.warning
         )
@@ -1754,6 +1775,7 @@ private fun FingerprintRunConfirmationDialog(
 private fun FingerprintScheduleDialog(
   dialog: FingerprintScheduleDialogState,
   profile: FingerprintProfileDto?,
+  ready: Boolean,
   options: FingerprintOptionsDto?,
   onDismiss: () -> Unit,
   onToggle: (Boolean) -> Unit,
@@ -1769,6 +1791,10 @@ private fun FingerprintScheduleDialog(
   val cost = fingerprintScheduleCost(options, recipe, dialog.intervalMinutes)
   val currentlyEnabled = profile?.schedule?.enabled == true
   val blockedReason = profile?.scheduleBlockedReason
+  val outdated = profile?.configRevision != dialog.baseRevision
+  val cannotEnable = dialog.enabled && (!ready || blockedReason != null || profile == null ||
+    profile.activeRunId != null || !profile.manualCheckReady ||
+    profile.schedulePlans[dialog.intervalMinutes.toString()].isNullOrBlank())
   val errorMessage = dialog.error
   val errorDetails = listOfNotNull(
     dialog.errorCode?.let { "错误代码：$it" },
@@ -1785,10 +1811,13 @@ private fun FingerprintScheduleDialog(
     title = "定时检查",
     subtitle = profile?.let { "${it.name} · ${fingerprintHost(it.baseUrl)}" } ?: dialog.profileId,
     confirmText = confirmLabel,
-    onConfirm = if (dialog.busy) null else onConfirm,
+    onConfirm = if (dialog.busy || outdated || cannotEnable) null else onConfirm,
     dismissText = "关闭"
   ) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+      if (outdated) Text("配置已更新或删除，请关闭后重新确认。", color = colors.error)
+      else if (dialog.enabled && !ready) Text("Hub 状态未就绪，请刷新后重试。", color = colors.warning)
+      else if (dialog.enabled && profile?.activeRunId != null) Text("请等待当前检查结束再启用定时。", color = colors.warning)
       SwitchRow(
         checked = dialog.enabled,
         onCheckedChange = onToggle,
@@ -1806,8 +1835,8 @@ private fun FingerprintScheduleDialog(
         scrollable = intervals.size > 4
       )
       FingerprintFieldRow(
-        "下次运行",
-        fingerprintNextSlotText(profile?.schedule?.nextSlotAt)
+        "当前计划下次运行",
+        fingerprintNextSlotText(profile?.schedule?.dueAt ?: profile?.schedule?.nextSlotAt)
       )
       Text(
         "最坏情况：${cost.summary()}",
@@ -1815,7 +1844,7 @@ private fun FingerprintScheduleDialog(
         color = colors.onSurfaceVariant
       )
       Text(
-        "应用关闭后 Hub 仍会按计划运行；定时授权独立于保存配置与手动检查授权。",
+        "可能产生费用。应用关闭后 Hub 仍会按计划运行，定时与手动检查共用 24 小时预算。",
         style = MaterialTheme.typography.bodySmall,
         color = colors.onSurfaceVariant
       )
@@ -1886,12 +1915,12 @@ private fun FingerprintReferenceDialog(
   runsLoading: Boolean,
   busy: Boolean,
   onDismiss: () -> Unit,
-  onLoadCandidates: () -> Unit,
+  onLoadCandidates: (() -> Unit)?,
   onPin: (List<String>) -> Unit
 ) {
   val colors = MaterialTheme.colorScheme
-  var firstId by rememberSaveable(profile.id) { mutableStateOf<String?>(null) }
-  var secondId by rememberSaveable(profile.id) { mutableStateOf<String?>(null) }
+  var firstId by rememberSaveable(profile.id, profile.evidenceRevision) { mutableStateOf<String?>(null) }
+  var secondId by rememberSaveable(profile.id, profile.evidenceRevision) { mutableStateOf<String?>(null) }
   val candidates = fingerprintEligibleReferenceRuns(runs, profile)
   val selectedIds = listOfNotNull(firstId, secondId).filter { id ->
     candidates.any { it.id == id }
@@ -1939,12 +1968,6 @@ private fun FingerprintReferenceDialog(
           style = MaterialTheme.typography.bodySmall,
           color = colors.warning
         )
-        ActionButton(
-          label = "加载该配置的已完成手动历史",
-          onClick = onLoadCandidates,
-          variant = ActionStyle.Subtle,
-          enabled = !busy
-        )
       } else {
         candidates.forEachIndexed { index, run ->
           val checked = run.id == firstId || run.id == secondId
@@ -1959,16 +1982,22 @@ private fun FingerprintReferenceDialog(
                 firstId = null
               } else if (run.id == secondId) {
                 secondId = null
-              } else if (firstId == null) {
+              } else if (firstId !in selectedIds) {
                 firstId = run.id
-              } else if (secondId == null) {
-                secondId = run.id
               } else {
                 secondId = run.id
               }
             }
           )
         }
+      }
+      if (!runsLoading && onLoadCandidates != null) {
+        ActionButton(
+          label = "加载该配置的已完成手动历史",
+          onClick = onLoadCandidates,
+          variant = ActionStyle.Subtle,
+          enabled = !busy
+        )
       }
     }
   }

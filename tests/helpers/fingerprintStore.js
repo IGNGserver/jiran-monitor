@@ -229,7 +229,12 @@ function createMemoryFingerprintStore(options = {}) {
       },
       async claimRun(id, leaseId, leaseMs) {
         const row = draft.runs.get(id);
-        if (!row || row.state !== 'queued' || !row.activeProfileId) return false;
+        const origin = draft.reservations.get(id)?.originKey;
+        if (!row || row.state !== 'queued' || !row.activeProfileId || !origin
+          || row.queuedAt < at - LIMITS.queueTtlMs) return false;
+        const running = [...draft.runs.values()].filter(run => run.state === 'running' && run.activeProfileId);
+        if (running.length >= LIMITS.maxActiveRuns
+          || running.filter(run => draft.reservations.get(run.id)?.originKey === origin).length >= LIMITS.maxActivePerOrigin) return false;
         row.state = 'running';
         row.leaseId = leaseId;
         row.leaseUntil = at + leaseMs;

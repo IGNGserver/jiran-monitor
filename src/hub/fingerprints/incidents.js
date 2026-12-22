@@ -72,7 +72,8 @@ async function applyIncident(db, p, family, update, runId = null) {
     return;
   }
   const escalated = existing.severity !== 'high' && severity === 'high';
-  const materiallyChanged = existing.cause !== cause || escalated;
+  const materiallyChanged = existing.cause !== cause || escalated
+    || (summary.reviewRequired && !existing.summary?.reviewRequired);
   const nextSeverity = existing.severity === 'high' ? 'high' : severity;
   const reopen = materiallyChanged;
   await db.updateIncident(existing.id, {

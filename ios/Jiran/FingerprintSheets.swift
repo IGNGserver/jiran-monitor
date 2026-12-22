@@ -29,12 +29,13 @@ struct FingerprintRunPlanSheet: View {
     }
     private var requiresReview: Bool { isComparison || planChanged }
     private var liveProfile: Value {
-        feed.profiles.first { $0.id == profile.id } ?? profile
+        feed.profiles.first { $0.id == profile.id } ?? .null
     }
+    private var outdated: Bool { !FingerprintJSON.matchesReviewedProfile(profile, current: liveProfile) }
     private var activeRunId: String { liveProfile["activeRunId"].text }
     private var configured: Bool { profile["credentialConfigured"].yes }
     private var canRun: Bool {
-        feed.ready && configured && planChecked && !running && !feed.busy && activeRunId.isEmpty &&
+        feed.ready && configured && !outdated && planChecked && !running && !feed.busy && activeRunId.isEmpty &&
             (!requiresReview || reviewed)
     }
     private var destination: String? {
@@ -112,7 +113,10 @@ struct FingerprintRunPlanSheet: View {
                 }
             }
         }
-        if !configured {
+        if outdated {
+            Label(tr("Changed on Hub. Reload before saving."), systemImage: "exclamationmark.triangle")
+                .foregroundStyle(.orange)
+        } else if !configured {
             Label(tr("Add an API key before running checks."), systemImage: "key")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -188,7 +192,10 @@ struct FingerprintRunPlanSheet: View {
                 operationId = nil
             } catch {
                 if Task.isCancelled { return }
-                if let issue = error as? FingerprintIssue {
+                if error is CancellationError || FingerprintFeed.isAmbiguous(error) {
+                    ambiguous = true
+                    self.error = tr("Outcome unknown. Check the run by operation before trying again.")
+                } else if let issue = error as? FingerprintIssue {
                     operationId = nil
                     if issue.code == .alreadyActive, let runId = issue.runId {
                         acceptedRunId = runId
@@ -196,9 +203,6 @@ struct FingerprintRunPlanSheet: View {
                     } else {
                         self.error = issue.localizedDescription
                     }
-                } else if FingerprintFeed.isAmbiguous(error) {
-                    ambiguous = true
-                    self.error = tr("Outcome unknown. Check the run by operation before trying again.")
                 } else {
                     operationId = nil
                     self.error = FingerprintFeed.describe(error)
@@ -230,7 +234,7 @@ struct FingerprintRunPlanSheet: View {
             defer { running = false }
             do {
                 let rows = try await feed.reconcileRun(operationId: operation)
-                if let row = rows.first(where: { $0["profileId"].text == profile.id }) ?? rows.first {
+                if let row = rows.first(where: { $0["profileId"].text == profile.id && $0["operationId"].text == operation }) {
                     acceptedRunId = row.id
                     operationId = nil
                     ambiguous = false
@@ -272,6 +276,7 @@ struct FingerprintRunDetailSheet: View {
 struct FingerprintRunDetailBody: View {
     let feed: FingerprintFeed
     let runId: String
+    @Environment(\.scenePhase) private var phase
     @State private var detail = Value.null
     @State private var error = ""
     @State private var cancelling = false
@@ -311,7 +316,9 @@ struct FingerprintRunDetailBody: View {
                     .accessibilityIdentifier("fp.run.error")
             }
         }
-        .task(id: runId) { await poll() }
+        .task(id: phase == .active && feed.supported ? runId : nil) {
+            if phase == .active && feed.supported { await poll() }
+        }
         .sheet(isPresented: $showReference) {
             if FingerprintID.isValid(profileId) {
                 FingerprintReferenceSheet(feed: feed, profileId: profileId)
@@ -494,11 +501,13 @@ struct FingerprintRunDetailBody: View {
     private func poll() async {
         let started = Date.now
         var wasActive = false
+        var backoff = 0
         while !Task.isCancelled {
             do {
                 let doc = try await feed.detail(runId)
                 guard !Task.isCancelled else { return }
                 detail = doc
+                backoff = 0
                 error = ""
                 let currentState = doc["run"]["state"].text
                 if !["queued", "running"].contains(currentState) {
@@ -510,11 +519,13 @@ struct FingerprintRunDetailBody: View {
                 wasActive = true
             } catch {
                 if Task.isCancelled { return }
-                if self.error.isEmpty {
-                    self.error = FingerprintFeed.describe(error)
+                self.error = FingerprintFeed.describe(error)
+                if FingerprintFeed.isAuthFailure(error) || (error as? FingerprintIssue)?.code == .notFound {
+                    return
                 }
+                backoff = FingerprintCadence.nextBackoff(previous: backoff, retryAfter: FingerprintFeed.retrySeconds(error))
             }
-            let interval = FingerprintCadence.runDetailInterval(elapsed: Date.now.timeIntervalSince(started))
+            let interval = max(TimeInterval(backoff), FingerprintCadence.runDetailInterval(elapsed: Date.now.timeIntervalSince(started)))
             try? await Task.sleep(for: .seconds(interval))
         }
     }
@@ -552,7 +563,7 @@ struct FingerprintScheduleSheet: View {
     let feed: FingerprintFeed
     let profileId: String
     @Environment(\.dismiss) private var dismiss
-    @State private var loaded = Value.null
+    @State private var reviewedProfile = Value.null
     @State private var wantEnabled = false
     @State private var initialized = false
     @State private var interval = 1440
@@ -562,8 +573,9 @@ struct FingerprintScheduleSheet: View {
     @State private var serverTime = ""
 
     private var profile: Value {
-        feed.profiles.first { $0.id == profileId } ?? loaded
+        feed.profiles.first { $0.id == profileId } ?? (feed.listsLoaded ? .null : reviewedProfile)
     }
+    private var outdated: Bool { !FingerprintJSON.matchesReviewedProfile(reviewedProfile, current: profile) }
     private var schedule: Value { profile["schedule"] }
     private var enabled: Bool { schedule["enabled"].yes }
     private var blockedReason: String { profile["scheduleBlockedReason"].text }
@@ -586,11 +598,12 @@ struct FingerprintScheduleSheet: View {
     }
     private var nextDate: Date? { FingerprintSchedule.nextDate(profile) }
     private var canEnable: Bool {
-        blockedReason.isEmpty && !manualBlocked && acceptedPlan != nil &&
+        initialized && !outdated && profile["activeRunId"].text.isEmpty &&
+            blockedReason.isEmpty && !manualBlocked && feed.ready && acceptedPlan != nil &&
             !busy && !feed.busy && feed.supported && !feed.stale
     }
     private var canPause: Bool {
-        enabled && !busy && !feed.busy && feed.supported && !feed.stale
+        initialized && !outdated && enabled && !busy && !feed.busy && feed.supported && !feed.stale
     }
 
     var body: some View {
@@ -610,7 +623,10 @@ struct FingerprintScheduleSheet: View {
                     Text(tr("The Hub keeps running when this app is closed."))
                 }
 
-                if !blockedReason.isEmpty || manualBlocked {
+                if initialized && outdated {
+                    Label(tr("Changed on Hub. Reload before saving."), systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                } else if !blockedReason.isEmpty || manualBlocked {
                     Section {
                         Label(FingerprintPresentation.repairHint(
                             blockedReason.isEmpty ? "manual_check_required" : blockedReason),
@@ -810,12 +826,13 @@ struct FingerprintScheduleSheet: View {
     private func load() async {
         if profile == .null {
             do {
-                loaded = try await feed.fetchProfile(profileId)
+                reviewedProfile = try await feed.fetchProfile(profileId)
             } catch {
                 if !Task.isCancelled { self.error = FingerprintFeed.describe(error) }
             }
         }
         guard !initialized, profile != .null else { return }
+        reviewedProfile = profile
         initialized = true
         wantEnabled = profile["schedule"]["enabled"].yes
         let saved = Int(profile["schedule"]["intervalMinutes"].count ?? 1440)
@@ -831,8 +848,9 @@ struct FingerprintScheduleSheet: View {
         serverTime = ""
         defer { busy = false }
         do {
-            let doc = try await feed.setSchedule(profile, enabled: true,
+            let doc = try await feed.setSchedule(reviewedProfile, enabled: true,
                                                  intervalMinutes: interval, acceptedPlanVersion: plan)
+            reviewedProfile = doc["profile"]
             serverTime = doc["serverTime"].text
             wantEnabled = true
             notice = tr("Schedule enabled.")
@@ -850,7 +868,8 @@ struct FingerprintScheduleSheet: View {
         serverTime = ""
         defer { busy = false }
         do {
-            let doc = try await feed.setSchedule(profile, enabled: false)
+            let doc = try await feed.setSchedule(reviewedProfile, enabled: false)
+            reviewedProfile = doc["profile"]
             serverTime = doc["serverTime"].text
             wantEnabled = false
             notice = tr("Schedule paused.")
@@ -1005,31 +1024,22 @@ struct FingerprintReferenceSheet: View {
             async let listed = feed.referenceCandidates(profileId: profileId)
             let (current, rows) = try await (profileValue, listed)
             profile = current
-            let planVersion = current["planVersion"].text
-            let lineage = current["referenceId"].text
-            candidates = rows.filter {
-                $0["planVersion"].text == planVersion && $0["referenceId"].text == lineage
-            }
+            candidates = rows.filter { FingerprintPresentation.matchesReferenceLineage($0, profile: current) }
             selected = selected.filter { id in candidates.contains { $0.id == id } }
         } catch {
             if !Task.isCancelled { self.error = FingerprintFeed.describe(error) }
         }
     }
 
-    private func currentProfile() -> Value? {
-        if let latest = feed.profiles.first(where: { $0.id == profileId }) { return latest }
-        return profile == .null ? nil : profile
-    }
-
     @MainActor
     private func pin() async {
-        guard selected.count == 2, let current = currentProfile() else { return }
+        guard canPin else { return }
         busy = true
         error = ""
         notice = ""
         defer { busy = false }
         do {
-            let doc = try await feed.setReference(current, runIds: Array(selected))
+            let doc = try await feed.setReference(profile, runIds: Array(selected))
             if doc["profile"] != .null { profile = doc["profile"] }
             reference = doc["reference"]
             selected = []
@@ -1042,13 +1052,13 @@ struct FingerprintReferenceSheet: View {
 
     @MainActor
     private func retire() async {
-        guard let current = currentProfile() else { return }
+        guard canRetire else { return }
         busy = true
         error = ""
         notice = ""
         defer { busy = false }
         do {
-            let doc = try await feed.setReference(current, runIds: [])
+            let doc = try await feed.setReference(profile, runIds: [])
             if doc["profile"] != .null { profile = doc["profile"] }
             reference = doc["reference"]
             selected = []
@@ -1068,6 +1078,8 @@ struct FingerprintAlertDetailSheet: View {
     @State private var error = ""
     @State private var busy = false
     @State private var notice = ""
+
+    @State private var reviewed = false
 
     private var current: Value { detail == .null ? alert : detail["alert"] }
 
@@ -1134,6 +1146,19 @@ struct FingerprintAlertDetailSheet: View {
                             .foregroundStyle(.orange)
                     }
                 }
+                if current["suggestedAction"].text == "review_hold", !reviewed,
+                   let profile = feed.profiles.first(where: { $0.id == current["profileId"].text }) {
+                    Section {
+                        LabeledContent(tr("API base"), value: profile["baseUrl"].text)
+                        Button(tr("Review hold")) {
+                            Task { await reviewHold(profile) }
+                        }
+                        .disabled(busy || feed.busy || feed.stale)
+                        .accessibilityIdentifier("fp.alertDetail.reviewHold")
+                    } footer: {
+                        Text(tr("After the provider deadline, this allows checks to resume for profiles sharing this origin."))
+                    }
+                }
                 if current["state"].text == "open" {
                     Section {
                         Button(tr("Acknowledge")) {
@@ -1161,8 +1186,27 @@ struct FingerprintAlertDetailSheet: View {
     @MainActor
     private func load() async {
         do {
-            detail = try await feed.alertDetail(alert.id)
-            error = ""
+            let result = try await feed.alertDetail(alert.id)
+            if detail == .null && !busy {
+                detail = result
+                error = ""
+            }
+        } catch {
+            if !Task.isCancelled { self.error = FingerprintFeed.describe(error) }
+        }
+    }
+
+    @MainActor
+    private func reviewHold(_ profile: Value) async {
+        guard !busy, !feed.busy, !feed.stale else { return }
+        busy = true
+        error = ""
+        notice = ""
+        defer { busy = false }
+        do {
+            _ = try await feed.reviewHold(profile)
+            reviewed = true
+            notice = tr("Hold reviewed.")
         } catch {
             if !Task.isCancelled { self.error = FingerprintFeed.describe(error) }
         }
@@ -1178,7 +1222,7 @@ struct FingerprintAlertDetailSheet: View {
         do {
             let doc = try await feed.acknowledge(current)
             if doc["alert"] != .null { detail = doc }
-            notice = tr("Alert acknowledged.")
+            notice = current["state"].text == "resolved" ? tr("Resolved") : tr("Alert acknowledged.")
         } catch {
             if !Task.isCancelled { self.error = FingerprintFeed.describe(error) }
         }

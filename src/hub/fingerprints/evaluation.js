@@ -160,7 +160,7 @@ function advanceStreak(streak, key, active, now, windowMs = 0) {
     streak[key] = { count: 1, first: now, last: now };
     return { count: 1, confirmed: false };
   }
-  const confirmed = windowMs > 0 && now - previous.last >= windowMs;
+  const confirmed = windowMs > 0 && now - previous.first >= windowMs;
   previous.count += 1;
   previous.last = now;
   return { count: previous.count, confirmed };
@@ -217,7 +217,11 @@ function transition(runtime, result, now, options = {}) {
   }
 
   // Credential / destination / configuration hard failures.
-  if (hard) {
+  if (ok) {
+    for (const family of ['credential', 'destination', 'configuration']) {
+      levels[family] = { level: 'resolve' };
+    }
+  } else if (hard) {
     if (['provider_auth_failed', 'binding_unavailable', 'keyring_unavailable'].includes(outcome)) {
       levels.credential = { level: 'high', cause: outcome };
     } else if (['unsafe_endpoint', 'redirect_blocked'].includes(outcome)) {
@@ -260,7 +264,9 @@ function transition(runtime, result, now, options = {}) {
   } else if (availabilityFailure) {
     const paused = Boolean(runtime.pauseReason);
     if (paused) levels.availability = { level: 'high', cause: outcome };
-    else if (availabilityStreak.count >= 2) levels.availability = { level: 'warning', cause: outcome };
+    else if (availabilityStreak.count >= 2 || options.reviewRequired) {
+      levels.availability = { level: 'warning', cause: outcome };
+    }
   }
 
   // Evidence coverage causes.

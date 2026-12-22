@@ -250,6 +250,7 @@ class HubViewModel @Inject constructor(
   private var fingerprintAlertJob: Job? = null
   private var fingerprintStatusPollJob: Job? = null
   private var fingerprintActiveRunPollJob: Job? = null
+  private var polledFingerprintRunId: String? = null
   private val fingerprintWriteJobs = mutableSetOf<Job>()
   private val fingerprintGuard = FingerprintRequestGuard()
   private var fingerprintForeground = true
@@ -897,8 +898,8 @@ class HubViewModel @Inject constructor(
         if (fingerprintFeatureVisible) {
           ensureFingerprintLoaded()
           val current = _state.value.fingerprints
-          val active = current.activeRunId
-            ?: current.selectedRun()?.id?.takeIf { fingerprintRunIsActive(current.selectedRun()?.state) }
+          val active = current.selectedRun()?.takeIf { fingerprintRunIsActive(it.state) }?.id
+            ?: current.activeRunId
           if (active != null) startFingerprintActiveRunPolling(active)
         }
       }
@@ -907,7 +908,10 @@ class HubViewModel @Inject constructor(
       sseJob = null
       fingerprintForeground = false
       cancelFingerprintReads()
-      _state.value = _state.value.copy(realtime = RealtimeStatus.Disconnected)
+      _state.value = _state.value.copy(
+        realtime = RealtimeStatus.Disconnected,
+        fingerprints = _state.value.fingerprints.afterBackground()
+      )
     }
   }
 
@@ -1062,6 +1066,7 @@ class HubViewModel @Inject constructor(
   }
 
   private fun ensureFingerprintSupported(): Boolean {
+    if (!fingerprintForeground) return false
     if (fingerprintCapabilityEnabled()) {
       if (!_state.value.fingerprints.supported) {
         _state.value = _state.value.copy(
@@ -1092,15 +1097,17 @@ class HubViewModel @Inject constructor(
         state.runs.isNotEmpty() || state.alerts.isNotEmpty()
     )
 
-  /** Called by the feature screen; loads first pages and starts the foreground pollers. */
-  fun ensureFingerprintLoaded() {
+  /** Status can advance while another screen is visible. Revalidate cached lists on entry. */
+  private fun ensureFingerprintLoaded() {
     if (!ensureFingerprintSupported()) return
     val current = _state.value.fingerprints
-    if (current.options == null) loadFingerprintOptions()
-    if (current.status == null) refreshFingerprintStatus()
-    if (current.profiles.isEmpty() && !current.profilesLoading) loadFingerprintProfiles()
-    if (current.runs.isEmpty() && !current.runsLoading) loadFingerprintRuns(append = false)
-    if (current.alerts.isEmpty() && !current.alertsLoading) loadFingerprintAlerts(append = false)
+    loadFingerprintOptions()
+    refreshFingerprintStatus()
+    loadFingerprintProfiles()
+    loadFingerprintRuns(append = false)
+    loadFingerprintAlerts(append = false)
+    current.selectedRunId?.let(::loadFingerprintRun)
+    current.selectedAlertId?.let(::loadFingerprintAlert)
     startFingerprintStatusPolling()
   }
 
@@ -1115,8 +1122,8 @@ class HubViewModel @Inject constructor(
     ensureFingerprintLoaded()
     startFingerprintStatusPolling()
     val current = _state.value.fingerprints
-    val active = current.activeRunId
-      ?: current.selectedRun()?.id?.takeIf { fingerprintRunIsActive(current.selectedRun()?.state) }
+    val active = current.selectedRun()?.takeIf { fingerprintRunIsActive(it.state) }?.id
+      ?: current.activeRunId
     if (active != null) startFingerprintActiveRunPolling(active)
   }
 
@@ -1149,8 +1156,13 @@ class HubViewModel @Inject constructor(
   }
 
   private fun startFingerprintActiveRunPolling(runId: String) {
-    if (!fingerprintForeground || !fingerprintCapabilityEnabled()) return
-    if (fingerprintActiveRunPollJob?.isActive == true) return
+    if (!fingerprintForeground || !fingerprintFeatureVisible || !fingerprintCapabilityEnabled()) return
+    // Two profiles may be running. Give the open detail priority over list refreshes.
+    if (fingerprintActiveRunPollJob?.isActive == true) {
+      if (polledFingerprintRunId == runId || _state.value.fingerprints.selectedRunId != runId) return
+      fingerprintActiveRunPollJob?.cancel()
+    }
+    polledFingerprintRunId = runId
     val generation = connectionGeneration
     val startedAtMs = System.currentTimeMillis()
     fingerprintActiveRunPollJob = viewModelScope.launch {
@@ -1199,7 +1211,7 @@ class HubViewModel @Inject constructor(
           }
           is HubResult.Failure -> {
             if (result.error.kind == HubError.Kind.Unauthorized || result.error.code == "not_found") break
-            delay(fingerprintBackoffMs(1, result.error.retryAfterSeconds).coerceAtMost(15_000L))
+            delay(fingerprintBackoffMs(1, result.error.retryAfterSeconds))
           }
         }
       }
@@ -1268,6 +1280,7 @@ class HubViewModel @Inject constructor(
             fingerprints = state.copy(
               status = merged,
               statusLoading = false,
+              statusStale = false,
               stale = false,
               error = null,
               errorCode = null,
@@ -1286,6 +1299,7 @@ class HubViewModel @Inject constructor(
           _state.value = _state.value.copy(
             fingerprints = state.copy(
               statusLoading = false,
+              statusStale = true,
               stale = state.stale || state.status != null || state.profiles.isNotEmpty() ||
                 state.alerts.isNotEmpty(),
               error = result.error.message,
@@ -1462,8 +1476,8 @@ class HubViewModel @Inject constructor(
       fingerprints = current.copy(
         runFilter = nextFilter,
         runsLoading = true,
-        runs = if (append) current.runs else emptyList(),
-        runsNextCursor = if (append) current.runsNextCursor else null
+        runs = if (nextFilter == current.runFilter) current.runs else emptyList(),
+        runsNextCursor = if (nextFilter == current.runFilter) current.runsNextCursor else null
       )
     )
     fingerprintRunsJob = viewModelScope.launch {
@@ -1622,8 +1636,8 @@ class HubViewModel @Inject constructor(
       fingerprints = current.copy(
         alertQuery = nextQuery,
         alertsLoading = true,
-        alerts = if (append) current.alerts else emptyList(),
-        alertsNextCursor = if (append) current.alertsNextCursor else null
+        alerts = if (nextQuery == current.alertQuery) current.alerts else emptyList(),
+        alertsNextCursor = if (nextQuery == current.alertQuery) current.alertsNextCursor else null
       )
     )
     fingerprintAlertsJob = viewModelScope.launch {
@@ -1716,7 +1730,7 @@ class HubViewModel @Inject constructor(
             fingerprints = state.copy(
               selectedAlertId = alert?.id ?: id,
               selectedAlert = alert ?: state.selectedAlert,
-              alerts = if (alert != null) upsertFingerprintAlert(state.alerts, alert) else state.alerts,
+              alerts = state.alerts.map { if (it.id == id && alert != null) alert else it },
               alertLoadingId = null,
               stale = false,
               error = null,
@@ -1758,6 +1772,7 @@ class HubViewModel @Inject constructor(
     val profile = profileId?.let { id ->
       current.profile(id) ?: current.selectedProfile?.takeIf { it.id == id }
     }
+    if (profileId != null && profile == null) return
     val editingId = profile?.id
     val draft = if (profile != null) fingerprintDraftFromProfile(profile) else newFingerprintDraft(current.options)
     _state.value = _state.value.copy(
@@ -1775,6 +1790,7 @@ class HubViewModel @Inject constructor(
 
   fun closeFingerprintEditor() {
     val current = _state.value.fingerprints
+    if (current.editor?.busy == true) return
     _state.value = _state.value.copy(
       fingerprints = current.copy(editor = null, inputClearEpoch = current.inputClearEpoch + 1)
     )
@@ -1783,6 +1799,7 @@ class HubViewModel @Inject constructor(
   fun updateFingerprintDraft(transform: (FingerprintProfileDraft) -> FingerprintProfileDraft) {
     val current = _state.value.fingerprints
     val editor = current.editor ?: return
+    if (editor.busy) return
     _state.value = _state.value.copy(
       fingerprints = current.copy(
         editor = editor.copy(
@@ -2081,6 +2098,11 @@ class HubViewModel @Inject constructor(
                 state.selectedProfile
               },
               mutatingProfileIds = state.mutatingProfileIds - id,
+              editor = state.editor?.let { editor ->
+                if (editor.profileId == id && profile != null) editor.copy(baseRevision = profile.configRevision)
+                else editor
+              },
+              inputClearEpoch = state.inputClearEpoch + 1,
               busy = false,
               stale = false,
               error = null,
@@ -2108,21 +2130,19 @@ class HubViewModel @Inject constructor(
     }
   }
 
-  fun setFingerprintSchedule(
+  private fun setFingerprintSchedule(
     id: String,
     baseRevision: Long,
     enabled: Boolean,
-    intervalMinutes: Int? = null,
-    acceptedPlanVersion: String? = null
+    intervalMinutes: Int? = null
   ) {
     if (!ensureFingerprintSupported()) return
     val current = _state.value.fingerprints
     if (id in current.mutatingProfileIds) return
     val profile = current.profile(id) ?: current.selectedProfile?.takeIf { it.id == id }
     val effectiveInterval = intervalMinutes ?: profile?.schedule?.intervalMinutes ?: 1440
-    val planVersion = acceptedPlanVersion ?: if (enabled) {
+    val planVersion = if (enabled) {
       profile?.schedulePlans?.get(effectiveInterval.toString())?.takeIf { it.isNotBlank() }
-        ?: profile?.planVersion?.takeIf { it.isNotBlank() }
     } else {
       null
     }
@@ -2227,6 +2247,7 @@ class HubViewModel @Inject constructor(
       fingerprints = current.copy(
         scheduleDialog = FingerprintScheduleDialogState(
           profileId = profile.id,
+          baseRevision = profile.configRevision,
           enabled = profile.schedule.enabled,
           intervalMinutes = existing
         )
@@ -2275,13 +2296,12 @@ class HubViewModel @Inject constructor(
   fun confirmFingerprintSchedule() {
     val current = _state.value.fingerprints
     val dialog = current.scheduleDialog ?: return
-    if (dialog.busy) return
-    val profile = current.profile(dialog.profileId)
-      ?: current.selectedProfile?.takeIf { it.id == dialog.profileId }
-      ?: return
+    val profile = current.profile(dialog.profileId) ?: return
+    if (dialog.busy || profile.configRevision != dialog.baseRevision) return
+    if (dialog.enabled && (!current.executionReady || !profile.manualCheckReady || profile.activeRunId != null)) return
     setFingerprintSchedule(
-      id = profile.id,
-      baseRevision = profile.configRevision,
+      id = dialog.profileId,
+      baseRevision = dialog.baseRevision,
       enabled = dialog.enabled,
       intervalMinutes = if (dialog.enabled) dialog.intervalMinutes else null
     )
@@ -2339,7 +2359,10 @@ class HubViewModel @Inject constructor(
   fun confirmFingerprintRun() {
     val current = _state.value.fingerprints
     val confirmation = current.runConfirmation ?: return
-    if (confirmation.busy) return
+    val profile = current.profile(confirmation.profileId) ?: return
+    if (confirmation.busy || !current.executionReady || !profile.credentialConfigured ||
+      profile.activeRunId != null || profile.configRevision != confirmation.baseRevision ||
+      profile.planVersion != confirmation.acceptedPlanVersion) return
     runFingerprint(
       id = confirmation.profileId,
       baseRevision = confirmation.baseRevision,
@@ -2348,11 +2371,11 @@ class HubViewModel @Inject constructor(
     )
   }
 
-  fun runFingerprint(
+  private fun runFingerprint(
     id: String,
     baseRevision: Long,
     acceptedPlanVersion: String,
-    operationId: String = UUID.randomUUID().toString().lowercase()
+    operationId: String
   ) {
     if (!ensureFingerprintSupported()) return
     val current = _state.value.fingerprints
@@ -2500,7 +2523,7 @@ class HubViewModel @Inject constructor(
             )
           )
           if (state.selectedRunId == id) loadFingerprintRun(id)
-          if (state.activeRunId == id && !stillActive) {
+          if (polledFingerprintRunId == id && !stillActive) {
             fingerprintActiveRunPollJob?.cancel()
             fingerprintActiveRunPollJob = null
           }

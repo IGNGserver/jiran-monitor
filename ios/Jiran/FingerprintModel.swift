@@ -18,12 +18,25 @@ enum FingerprintJSON {
     static func baseRevision(_ source: Value) -> Value {
         integerValue(source["configRevision"]) ?? .number(0)
     }
+
+    static func matchesReviewedProfile(_ reviewed: Value, current: Value) -> Bool {
+        guard let revision = reviewed["configRevision"].count, !reviewed.id.isEmpty,
+              !reviewed["planVersion"].text.isEmpty else { return false }
+        return reviewed.id == current.id && current["configRevision"].count == revision &&
+            reviewed["planVersion"].text == current["planVersion"].text
+    }
 }
 
 enum FingerprintID {
     static func isValid(_ raw: String) -> Bool {
-        raw.range(of: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        raw.utf8.count == 36 && raw.range(of: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
                   options: .regularExpression) != nil
+    }
+
+    // Hub.segment escapes '-' as %2D. Fingerprint routes accept literal UUIDs only.
+    static func segment(_ raw: String) throws -> String {
+        guard isValid(raw) else { throw Failure.invalid }
+        return raw
     }
 
     static func fresh() -> String { UUID().uuidString.lowercased() }
@@ -38,7 +51,7 @@ enum FingerprintIdentifier {
         let allowed = raw.allSatisfy { ch in
             ch.isASCII && (ch.isLetter || ch.isNumber || "_:./+-".contains(ch))
         }
-        guard allowed else { return false }
+        guard allowed, !raw.contains("://") else { return false }
         let lower = raw.lowercased()
         return !secretPrefixes.contains { lower.hasPrefix($0) }
     }
@@ -56,7 +69,7 @@ enum FingerprintCredential {
 enum FingerprintName {
     static func isValid(_ raw: String) -> Bool {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed.count <= 80 else { return false }
+        guard !trimmed.isEmpty, trimmed.utf16.count <= 80 else { return false }
         return !trimmed.unicodeScalars.contains { scalar in
             scalar.value < 0x20 || scalar.value == 0x7f ||
                 scalar.value == 0x3c || scalar.value == 0x3e || scalar.value == 0x40
@@ -82,7 +95,7 @@ enum FingerprintBaseURL {
               let host = parts.host, !host.isEmpty,
               parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
               !parts.percentEncodedPath.contains("%"),
-              !host.hasSuffix("."), parts.port != 0,
+              !host.hasSuffix("."), (1...65535).contains(parts.port ?? 443), parts.path.count <= 256,
               !parts.path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }),
               !endsWithOperationPath(parts.path) else { return false }
         return true
@@ -93,8 +106,7 @@ enum FingerprintBaseURL {
         guard !trimmed.isEmpty else { return false }
         let parts = trimmed.split(separator: "/").map(String.init)
         guard let last = parts.last else { return false }
-        if ["responses", "messages"].contains(last) { return true }
-        return parts.count >= 2 && parts.suffix(2) == ["chat", "completions"]
+        return parts == ["chat"] || ["responses", "messages", "completions"].contains(last)
     }
 
     static func resolved(base: String, path: String) -> String? {
@@ -106,7 +118,7 @@ enum FingerprintBaseURL {
     static func needsPrivateOptIn(_ raw: String) -> Bool {
         let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let parts = URLComponents(string: value), let scheme = parts.scheme?.lowercased(),
-              let host = parts.host?.lowercased() else { return false }
+              let host = parts.host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]")) else { return false }
         if scheme != "https" { return true }
         if let port = parts.port, port != 443 { return true }
         if host == "localhost" || host.hasSuffix(".local") || host.hasSuffix(".internal") { return true }
@@ -524,6 +536,7 @@ enum FingerprintPresentation {
         case "failed": tr("Failed")
         case "cancelled": tr("Cancelled")
         case "interrupted": tr("Interrupted")
+        case "dispatched": tr("Sent")
         default: raw.isEmpty ? tr("Unknown") : raw
         }
     }
@@ -571,7 +584,7 @@ enum FingerprintPresentation {
         case "unsafe_endpoint": tr("Unsafe destination")
         case "binding_unavailable": tr("Credential binding unavailable")
         case "keyring_unavailable": tr("Credential keyring unavailable")
-        default: raw
+        default: FingerprintIssue.Code(rawValue: raw).map { tr("fp." + $0.rawValue) } ?? raw
         }
     }
 
@@ -697,7 +710,9 @@ enum FingerprintPresentation {
         guard status != .null else { return nil }
         let execution = options["execution"]
         let state = status["executionState"].text.isEmpty ? execution["state"].text : status["executionState"].text
-        let reasonRaw = status["blockedReason"].text.isEmpty ? execution["blockedReason"].text : status["blockedReason"].text
+        // A live status clears the blocker even if options was fetched while paused.
+        let reasonRaw = status["executionState"].text.isEmpty
+            ? execution["blockedReason"].text : status["blockedReason"].text
         let keyringBlocked = status["keyringReady"] == .flag(false) || state == "keyring_unavailable"
         let dispatchBlocked = status["dispatchEnabled"] == .flag(false) || state == "dispatch_disabled"
         let workerBlocked = status["workerReady"] == .flag(false) || state == "worker_unavailable"
@@ -731,10 +746,17 @@ enum FingerprintPresentation {
 
     static func isReferenceCandidate(_ run: Value) -> Bool {
         guard run["state"].text == "completed", run["source"].text == "manual",
-              run["recipe"]["id"].text == FingerprintRecipe.comparison else { return false }
-        if run["eligible"] != .null { return run["eligible"].yes }
+              run["recipe"]["id"].text == FingerprintRecipe.comparison,
+              run["outcome"].text == "ok", run["eligible"].yes else { return false }
         let identity = run["identity"].text
         return identity == "expected" || identity == "accepted_alias"
+    }
+
+    static func matchesReferenceLineage(_ run: Value, profile: Value) -> Bool {
+        guard let revision = profile["evidenceRevision"].count, !profile["planVersion"].text.isEmpty else { return false }
+        return run["evidenceRevision"].count == revision &&
+            run["planVersion"].text == profile["planVersion"].text &&
+            run["referenceId"].text == profile["referenceId"].text
     }
 
     static func openIncidentCount(_ profile: Value, fallback: [String: Int]) -> Int {

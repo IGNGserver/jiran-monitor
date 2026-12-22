@@ -9,7 +9,7 @@ const { invoke, build, RECIPES, TASK_MANIFEST_VERSION } = require('./providers')
 const {
   evaluate, transition, EVALUATOR_VERSION
 } = require('./evaluation');
-const { applyIncident } = require('./incidents');
+const { activeKey, applyIncident } = require('./incidents');
 
 const minute = 60000;
 const iso = value => (value === null || value === undefined ? null : new Date(Number(value)).toISOString());
@@ -149,8 +149,13 @@ async function admit(db, id, manual = null) {
       await db.saveProfile(p, runtime, null);
       return undefined;
     }
-    slotAt = runtime.slot || runtime.due;
-    const next = nextSlot(p, runtime, now);
+    // After downtime, consume only the latest slot whose jitter has elapsed.
+    // A grid boundary can already be past while its dispatch is still ahead.
+    const anchor = runtime.slot || runtime.due;
+    const period = runtime.intervalMinutes * minute;
+    slotAt = anchor + Math.floor((now - anchor) / period) * period;
+    if (slotAt > anchor && slotAt + jitterMs(p, slotAt, period) > now) slotAt -= period;
+    const next = nextSlot(p, runtime, slotAt);
     runtime.slot = next.slot;
     runtime.due = next.due;
     scheduleAdvanced = true;
@@ -203,6 +208,18 @@ async function admit(db, id, manual = null) {
   } else if (hold > now) {
     reason = 'route_cooldown';
     details = { retryAfterSeconds: Math.max(1, Math.ceil((hold - now) / 1000)) };
+  } else if (holdRow?.reviewRequired) {
+    // The original profile may be gone. Keep review reachable without billing a run.
+    const alert = await db.getActiveIncident(activeKey(p, 'availability'));
+    if (!alert?.summary?.reviewRequired) {
+      await applyIncident(db, p, 'availability', {
+        level: 'warning', cause: 'provider_rate_limited', summary: { reviewRequired: true }
+      });
+    }
+    if (creatingManual) return { reviewRequired: true };
+    runtime.lastSkip = 'hold_active';
+    await db.saveProfile(p, runtime, runtime.due ?? null);
+    return undefined;
   } else if (creatingManual && rows.filter(row => row.manual && now - row.reservedAt < minute).length >= LIMITS.manualAdmissionsPerMinute) {
     reason = 'manual_limit';
     const recent = rows.filter(row => row.manual && now - row.reservedAt < minute)
@@ -372,7 +389,7 @@ async function finish(db, row, error = null, delay = 0, options = {}) {
     usage,
     ...(delay > 0 ? { retryDelayMs: delay, reviewRequired } : {})
   };
-  const levels = transition(runtime, result, now, { holdUntil });
+  const levels = transition(runtime, result, now, { holdUntil, reviewRequired });
   for (const [family, update] of Object.entries(levels)) {
     await applyIncident(db, p, family, {
       ...update,
@@ -497,8 +514,9 @@ function worker(store, options = {}) {
               return null;
             }
             const hold = await tx.getHold(originKey(p));
-            if (hold && hold.blockedUntil > tx.now) {
-              await finish(tx, live, 'provider_rate_limited', hold.blockedUntil - tx.now);
+            if (hold && (hold.blockedUntil > tx.now || hold.reviewRequired)) {
+              await finish(tx, live, 'provider_rate_limited', Math.max(0, hold.blockedUntil - tx.now),
+                { reviewRequired: hold.reviewRequired });
               return null;
             }
             const binding = await tx.getBinding(p.id);

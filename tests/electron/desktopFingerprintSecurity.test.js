@@ -27,14 +27,14 @@ test('main proxy requires the Hub credential for Model Fingerprint GETs too and 
   assert.match(route, /error\.retryAfterSeconds/);
 });
 
-function loadRequestHubRoute({ hubMode = 'client', secret = '' } = {}) {
+function loadRequestHubRoute({ hubMode = 'client', secret = '', hubUrl = 'https://hub.example' } = {}) {
   const source = MAIN.slice(MAIN.indexOf('async function requestHubRoute('), MAIN.indexOf('// Validate a newly entered Hub secret'));
   const calls = [];
   let nextResponse = { ok: true, status: 200, body: { ok: true }, headers: {} };
   const context = {
     settings: { hubMode },
     HUB_REQUEST_TIMEOUT_MS: 15000,
-    effectiveHubConfig: () => ({ url: 'https://hub.example', secret }),
+    effectiveHubConfig: () => ({ url: hubUrl, secret }),
     fetchBufferedWithTimeout: async (_fetch, url, options, timeout) => {
       calls.push({ url, options, timeout });
       const body = nextResponse.body;
@@ -103,6 +103,10 @@ test('requestHubRoute refuses the fingerprint namespace outside client mode befo
     (error) => error.code === 'not_supported'
   );
   assert.deepEqual(local.calls, []);
+  const http = loadRequestHubRoute({ hubUrl: 'http://hub.example', secret: 'unused' });
+  await assert.rejects(() => http.route('/api/model-fingerprints/profiles', { method: 'POST', body: {} }),
+    (error) => error.code === 'secure_hub_required');
+  assert.deepEqual(http.calls, []);
 });
 
 test('direct IPC checks client mode and JSON bodies for the fingerprint namespace', () => {

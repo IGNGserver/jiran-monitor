@@ -11,7 +11,7 @@ const {
 const { hydrateProfile } = require('./repository');
 const { reference, EVALUATOR_VERSION } = require('./evaluation');
 const { cancel, nextSlot, originKey, iso } = require('./jobs');
-const { resolveProfileIncidents } = require('./incidents');
+const { activeKey, resolveProfileIncidents } = require('./incidents');
 
 const intervals = INTERVALS;
 const fields = ['name', 'baseUrl', 'protocol', 'requestedModel', 'expectedModel', 'acceptedAliases', 'recipe', 'allowPrivateNetwork'];
@@ -516,6 +516,13 @@ async function mutate(store, options, method, id, action, body) {
         });
       }
       await tx.clearHoldReview(origin);
+      // Resolve review actions on all routes sharing this origin.
+      for (const profile of await tx.listProfiles()) {
+        const { p: peer } = hydrateProfile(profile);
+        if (originKey(peer) !== origin) continue;
+        const alert = await tx.getActiveIncident(activeKey(peer, 'availability'));
+        if (alert?.summary?.reviewRequired) await tx.resolveIncident(alert.id, 'review_cleared');
+      }
       await tx.audit({ action: 'review_hold', profileId: id, configRevision: p.configRevision, reason: 'review_cleared' });
       p.configRevision = Number(p.configRevision) + 1;
       await tx.saveProfile(p, runtime, runtime.due ?? null);

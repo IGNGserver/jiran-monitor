@@ -73,6 +73,7 @@ class FingerprintUiModelTest {
     sent = 8,
     valid = 8,
     outcome = "ok",
+    eligible = true,
     identity = "accepted_alias",
     behavior = "consistent",
     recipe = FingerprintRecipeDto("comparison_v1", "standard", 128),
@@ -147,6 +148,18 @@ class FingerprintUiModelTest {
   }
 
   @Test
+  fun paidActionsWaitForFreshHubStatusEvenWhenOptionsAdvertiseReadiness() {
+    val state = FingerprintUiState(supported = true, options = options)
+    assertFalse(state.executionReady)
+    assertFalse(state.copy(status = FingerprintStatusDto(ready = false)).executionReady)
+    val ready = state.copy(status = FingerprintStatusDto(ready = true))
+    assertTrue(ready.executionReady)
+    assertFalse(ready.afterBackground().executionReady)
+    assertFalse(ready.afterBackground().copy(stale = false).executionReady)
+    assertFalse(ready.copy(supported = false).executionReady)
+  }
+
+  @Test
   fun protocolChangeResetsLegacyPresetOutsideOpenAiChat() {
     val legacy = FingerprintProfileDraft(protocol = "openai_chat", preset = "legacy")
     assertEquals("standard", legacy.withProtocol("openai_responses").preset)
@@ -188,6 +201,9 @@ class FingerprintUiModelTest {
     val noPrivate = options.copy(
       destinations = options.destinations.copy(allowPrivateNetworkOptIn = false)
     )
+    val allowlisted = options.copy(destinations = options.destinations.copy(lanAllowlistConfigured = true))
+    assertNull(validateFingerprintDraft(http, allowlisted, null, "fixture"))
+    assertTrue(validateFingerprintDraft(http.copy(baseUrl = "ftp://example.test"), allowlisted, null, "fixture") != null)
     assertTrue(
       validateFingerprintDraft(http.copy(allowPrivateNetwork = true), noPrivate, null, "sk-test")
         .orEmpty()
@@ -210,6 +226,10 @@ class FingerprintUiModelTest {
     val unchanged = fingerprintDraftFromProfile(existing)
     assertFalse(fingerprintDestinationChanged(existing, unchanged))
     assertNull(validateFingerprintDraft(unchanged, options, existing, null))
+    for (suffix in listOf("/chat/completions", "/responses", "/../base", "//v1", "/messages")) {
+      assertTrue(validateFingerprintDraft(draft.withBaseUrl(draft.baseUrl + suffix), options, null, "fixture") != null)
+    }
+    assertTrue(validateFingerprintDraft(unchanged.withExpectedModel("bad model"), options, existing, null) != null)
 
     val tooManyAliases = draft.copy(aliasesText = (1..11).joinToString(",") { "alias-$it" })
     assertTrue(validateFingerprintDraft(tooManyAliases, options, null, "sk-test").orEmpty().contains("10"))
@@ -273,6 +293,10 @@ class FingerprintUiModelTest {
     val dailyComparison = fingerprintScheduleCost(options, comparison, 1440)
     assertEquals(8.0, dailyComparison.callsPerDay, 0.001)
     assertEquals(4096.0, dailyComparison.unitsPerDay, 0.001)
+    // Weekly checks still cost a whole run on the day they execute.
+    val weekly = fingerprintScheduleCost(options, comparison, 10080)
+    assertEquals(8.0, weekly.callsPerDay, 0.001)
+    assertEquals(4096.0, weekly.unitsPerDay, 0.001)
 
     // The six-hour comparison example from the plan spans 32 calls per day.
     val sixHourComparison = fingerprintScheduleCost(options, comparison, 360)
@@ -423,7 +447,10 @@ class FingerprintUiModelTest {
     )
 
     val candidates = fingerprintEligibleReferenceRuns(
-      listOf(first, second, scheduled, failed, unexpected, wrongProfile, identityOnly),
+      listOf(first, second, scheduled, failed, unexpected, wrongProfile, identityOnly,
+        first.copy(id = "not-eligible", eligible = false),
+        first.copy(id = "expired-revision", evidenceRevision = 1),
+        first.copy(id = "missing-plan", planVersion = "")),
       target
     )
     assertEquals(listOf("run-a", "run-b"), candidates.map { it.id })
@@ -440,6 +467,21 @@ class FingerprintUiModelTest {
       listOf("run-i"),
       fingerprintEligibleReferenceRuns(listOf(otherLineage, sameLineage), pinned).map { it.id }
     )
+  }
+
+  @Test
+  fun backgroundClearsLoadingFlagsWithoutDroppingDraftOrInFlightWrites() {
+    val current = FingerprintUiState(
+      profilesLoading = true, runsLoading = true, alertsLoading = true,
+      runDetailLoading = true, selectedRunId = "r", inputClearEpoch = 5,
+      busy = true, editor = FingerprintEditorState(pendingProfileId = "p")
+    )
+    val resumed = current.afterBackground()
+    assertFalse(resumed.profilesLoading || resumed.runsLoading || resumed.alertsLoading || resumed.runDetailLoading)
+    assertEquals(6, resumed.inputClearEpoch)
+    assertTrue(resumed.busy)
+    assertEquals("r", resumed.selectedRunId)
+    assertEquals(current.editor, resumed.editor)
   }
 
   @Test

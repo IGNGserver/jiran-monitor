@@ -26,6 +26,7 @@ class HubApiFactory private constructor(
   private data class CachedClients(
     val config: ConnectionConfig,
     val api: HubApi,
+    val fingerprintApi: HubApi,
     val streamClient: OkHttpClient
   )
 
@@ -40,12 +41,16 @@ class HubApiFactory private constructor(
       cached?.takeIf { it.config == config } ?: run {
         val baseUrl = checkedUrl(config.hubUrl, config.allowInsecureHttp)
         val restClient = client(config)
+        val retrofit = Retrofit.Builder()
+          .baseUrl(baseUrl)
+          .client(restClient)
+          .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+          .build()
         val value = CachedClients(
           config,
-          Retrofit.Builder()
-            .baseUrl(baseUrl)
-            .client(restClient)
-            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+          retrofit.create(HubApi::class.java),
+          retrofit.newBuilder()
+            .client(restClient.newBuilder().followRedirects(false).build())
             .build()
             .create(HubApi::class.java),
           // Hub heartbeats arrive every 15s. A finite idle read deadline detects
@@ -60,6 +65,15 @@ class HubApiFactory private constructor(
   }
 
   fun create(config: ConnectionConfig): HubApi = clients(config).api
+
+  // The legacy HTTP preference never applies to fingerprint management.
+  internal fun supportsFingerprints(config: ConnectionConfig): Boolean =
+    globalAllowInsecureHttp || normalizeUrl(config.hubUrl).startsWith("https://", ignoreCase = true)
+
+  internal fun fingerprints(config: ConnectionConfig): HubApi {
+    require(supportsFingerprints(config)) { "模型指纹要求通过 HTTPS 连接 Hub。" }
+    return clients(config).fingerprintApi
+  }
 
   fun eventSource(config: ConnectionConfig, request: Request, listener: EventSourceListener): EventSource =
     EventSources.createFactory(clients(config).streamClient).newEventSource(request, listener)

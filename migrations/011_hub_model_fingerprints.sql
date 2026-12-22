@@ -139,7 +139,7 @@ CREATE TABLE IF NOT EXISTS hub_fp_reservations (
   request_count SMALLINT UNSIGNED NOT NULL,
   output_ceiling INT UNSIGNED NOT NULL,
   input_bytes INT UNSIGNED NOT NULL DEFAULT 0,
-  manual BOOLEAN NOT NULL,
+  `manual` BOOLEAN NOT NULL,
   KEY fp_window (reserved_at),
   KEY fp_route (route_key, reserved_at),
   KEY fp_origin (origin_key, reserved_at)

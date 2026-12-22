@@ -41,6 +41,8 @@ test('fingerprint schema keeps identity keys binary, timestamps UTC millisecond 
   assert.match(sql, /feed_rev BIGINT UNSIGNED NOT NULL DEFAULT 1/);
   assert.match(sql, /dispatch_enabled BOOLEAN NOT NULL DEFAULT TRUE/);
   assert.match(sql, /review_required BOOLEAN NOT NULL DEFAULT FALSE/);
+  // MANUAL is reserved on earlier MySQL 8.4 patch releases.
+  assert.match(sql, /`manual` BOOLEAN NOT NULL/);
   assert.match(sql, /KEY fp_queue \(state, queued_at, id\)/);
   assert.match(sql, /KEY fp_lease \(state, lease_until\)/);
   assert.match(sql, /KEY fp_window \(reserved_at\)/);

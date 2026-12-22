@@ -229,12 +229,61 @@ test('provider 429 applies shared origin holds, escalates review and can be revi
     baseRevision: latest.configRevision
   }), error => error.code === 'hold_active' && error.status === 409 && error.details.retryAfterSeconds > 0);
   ctx.advance(25 * 60 * 60 * 1000 + 1000);
+  const peer = await ctx.createProfile({ requestedModel: 'other-route' });
+  await assert.rejects(() => ctx.run(profile), { code: 'hold_active', status: 409 });
+  await assert.rejects(() => ctx.run(peer), { code: 'hold_active', status: 409 });
+  assert.equal(ctx.calls.length, 2);
+  assert.equal((await ctx.call('GET', 'alerts', {}, { state: 'open' })).items.length, 2);
   const reviewed = await ctx.call('POST', `profiles/${profile.id}/review-hold`, {
     baseRevision: latest.configRevision
   });
   assert.equal(reviewed.hold.reviewRequired, false);
   assert.equal(reviewed.profile.credentialConfigured, true);
+  assert.equal((await ctx.call('GET', 'alerts', {}, { state: 'open' })).items.length, 0);
+  await ctx.run(peer);
+  await ctx.pump();
+  assert.equal(ctx.calls.length, 3);
   assert.ok(second.runId);
+});
+
+test('a first long 429 requires review even after a later scheduled slot falls due', async t => {
+  const ctx = harnessWithTransport(t);
+  const profile = await ctx.createProfile();
+  await ctx.run(profile);
+  await ctx.pump();
+  const { profile: enabled } = await ctx.call('PUT', `profiles/${profile.id}/schedule`, {
+    baseRevision: profile.configRevision, enabled: true, intervalMinutes: 360,
+    acceptedPlanVersion: profile.schedulePlans[360]
+  });
+  ctx.advance(61000);
+  ctx.failNext = Object.assign(new Error('long hold'), {
+    safe: true, code: 'provider_rate_limited', status: 429,
+    details: { delay: 25 * 3600000, reviewRequired: true }
+  });
+  await ctx.run(enabled);
+  await ctx.pump();
+  assert.equal((await ctx.call('GET', 'alerts')).items[0].suggestedAction, 'review_hold');
+  const { schedule } = (await ctx.call('GET', `profiles/${profile.id}`)).profile;
+  ctx.advance(Date.parse(schedule.dueAt) - ctx.clock);
+  await ctx.pump();
+  assert.equal(ctx.calls.length, 2);
+  assert.equal((await ctx.call('GET', `profiles/${profile.id}`)).profile.schedule.lastSkip, 'hold_active');
+});
+
+test('intermediate readings preserve confirmation windows and successful calls retire hard errors', () => {
+  const runtime = {};
+  const anomaly = { outcome: 'ok', identity: 'unexpected', behavior: 'drift_candidate', reasonCodes: [] };
+  for (const minute of [0, 10]) {
+    const result = transition(runtime, anomaly, minute * 60000);
+    assert.equal(result.identity.level, 'warning');
+    assert.equal(result.behavior, undefined);
+  }
+  const confirmed = transition(runtime, anomaly, 20 * 60000);
+  assert.equal(confirmed.identity.level, 'high');
+  assert.equal(confirmed.behavior.level, 'warning');
+  for (const family of ['credential', 'configuration', 'destination']) {
+    assert.equal(confirmed[family].level, 'resolve');
+  }
 });
 
 test('transport backoff, pause after five failures and repeated insufficient output stay typed', () => {

@@ -133,7 +133,7 @@ function fingerprintSettings(state, page, bind) {
 
   if (mf.scheduleSheet) {
     const sheet = mf.scheduleSheet;
-    const profile = profiles.find(entry => entry.id === sheet.profileId);
+    const profile = sheet.profile || profiles.find(entry => entry.id === sheet.profileId);
     if (profile) {
       const preview = schedulePlanPreview(profile, sheet.intervalMinutes, options);
       const planVersion = preview.planVersion;
@@ -272,6 +272,8 @@ function fingerprintSettings(state, page, bind) {
 
   const alertRows = (Array.isArray(mf.alerts) ? mf.alerts : []).map(alert => {
     const runId = alert.lastRunId || alert.firstRunId || (Array.isArray(alert.runIds) ? alert.runIds[0] : '');
+    const review = alert.suggestedAction === 'review_hold' && alert.state !== 'resolved'
+      && profiles.some(profile => profile.id === alert.profileId);
     return {
       title: `${alert.severity || 'warning'} · ${alert.cause || ''}`,
       note: [
@@ -279,8 +281,10 @@ function fingerprintSettings(state, page, bind) {
         alertLabel(alert.state),
         tr('fingerprints.alert.occurrences', { count: Number(alert.occurrences) || 1 })
       ].filter(Boolean).join(' · '),
-      ...(alert.state === 'open' || runId ? {
+      ...(alert.state === 'open' || runId || review ? {
         menu: [
+          ...(review ? [{ title: tr('fingerprints.suggested.reviewHold'),
+            key: bind('fingerprints', ['review-hold', { alertId: alert.id }], () => true) }] : []),
           ...(alert.state === 'open' ? [{ title: tr('fingerprints.alert.acknowledge'),
             key: bind('fingerprints', ['ack-alert', { alertId: alert.id }], () => true) }] : []),
           ...(runId ? [{ title: tr('fingerprints.alert.viewRun'),

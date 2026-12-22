@@ -5,6 +5,7 @@ const test = require('node:test');
 const crypto = require('node:crypto');
 const { createHarness, successResponse } = require('../helpers/fingerprintTestKit');
 const { TASKS } = require('../../src/hub/fingerprints/providers');
+const { LIMITS } = require('../../src/hub/fingerprints/policy');
 
 const PROFILE = '11111111-1111-4111-8111-111111111111';
 
@@ -378,4 +379,78 @@ test('schedule requires manual check, persists cadence, skips missed slots and r
   assert.equal(disabled.profile.schedule.dueAt, null);
   assert.equal(disabled.profile.schedule.intervalMinutes, null);
   assert.equal((await ctx.call('GET', 'runs', {}, { source: 'scheduled' })).items.length, 1);
+});
+
+test('after downtime the latest jittered slot runs at most once without skipping a pending slot', async t => {
+  const ctx = createHarness(t);
+  const profile = await ctx.createProfile();
+  await ctx.run(profile);
+  await ctx.pump();
+  const intervalMinutes = 360;
+  const period = intervalMinutes * 60_000;
+  const enabled = await ctx.call('PUT', `profiles/${profile.id}/schedule`, {
+    baseRevision: profile.configRevision, enabled: true, intervalMinutes,
+    acceptedPlanVersion: profile.schedulePlans[intervalMinutes]
+  });
+  const firstSlot = Date.parse(enabled.profile.schedule.nextSlotAt);
+  const restartSlot = firstSlot + 3 * period;
+  ctx.advance(restartSlot - ctx.clock + 11 * 60_000);
+  await ctx.pump();
+  await ctx.pump();
+  const scheduledSlots = () => [...ctx.store.state.runs.values()]
+    .filter(run => run.source === 'scheduled').map(run => run.slotAt);
+  assert.deepEqual(scheduledSlots(), [restartSlot]);
+
+  // Restart exactly at a later grid boundary, before its positive jitter.
+  const pendingSlot = restartSlot + 2 * period;
+  ctx.advance(pendingSlot - ctx.clock);
+  await ctx.pump();
+  assert.deepEqual(scheduledSlots(), [restartSlot]);
+  const { schedule } = (await ctx.call('GET', `profiles/${profile.id}`)).profile;
+  assert.equal(schedule.lastSkip, 'missed_slot');
+  assert.equal(Date.parse(schedule.nextSlotAt), pendingSlot);
+  assert.ok(Date.parse(schedule.dueAt) > ctx.clock);
+  ctx.advance(Date.parse(schedule.dueAt) - ctx.clock);
+  await ctx.pump();
+  assert.deepEqual(scheduledSlots(), [restartSlot, pendingSlot]);
+});
+
+test('workers sharing storage enforce both origin and Hub limits when claiming queued runs', async t => {
+  const ctx = createHarness(t, {
+    start: false, resolve: async () => [{ address: '93.184.216.34', family: 4 }]
+  });
+  const enqueue = async (host, requestedModel) => {
+    const profile = await ctx.createProfile({ baseUrl: `https://${host}.example/v1`, requestedModel });
+    return (await ctx.run(profile)).runId;
+  };
+  const first = await enqueue('one', 'first');
+  const same = await enqueue('one', 'second');
+  const other = await enqueue('two', 'third');
+  const excess = await enqueue('three', 'fourth');
+  const claim = id => ctx.store.write(tx => tx.claimRun(id, crypto.randomUUID(), LIMITS.leaseMs));
+  assert.deepEqual(await Promise.all([claim(first), claim(same), claim(other), claim(excess)]),
+    [true, false, true, false]);
+  assert.equal((await ctx.store.getRun(same)).state, 'queued');
+  assert.equal((await ctx.store.getRun(excess)).state, 'queued');
+  await ctx.call('POST', `runs/${first}/cancel`);
+  assert.equal(await claim(same), true);
+});
+
+test('a queued run expiring between the sweep and claim never dispatches', async t => {
+  const ctx = createHarness(t, { start: false });
+  const run = await ctx.run(await ctx.createProfile());
+  const listExpired = ctx.store.listExpiredRuns;
+  ctx.store.listExpiredRuns = async (...args) => {
+    const ids = await listExpired(...args);
+    ctx.advance(LIMITS.queueTtlMs + 1);
+    ctx.store.listExpiredRuns = listExpired;
+    return ids;
+  };
+  ctx.service.start();
+  await ctx.service.worker.drain();
+  assert.equal(ctx.calls.length, 0);
+  assert.equal((await ctx.store.getRun(run.runId)).state, 'queued');
+  await ctx.pump();
+  assert.equal((await ctx.store.getRun(run.runId)).outcome, 'queue_expired');
+  assert.equal(ctx.calls.length, 0);
 });
