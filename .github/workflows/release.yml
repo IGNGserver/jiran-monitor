@@ -82,7 +82,7 @@ jobs:
     needs: version
     if: ${{ vars.FORCE_SELF_HOSTED_IOS != 'true' }}
     runs-on: macos-26
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - *tag_checkout
       - *check_revision
@@ -101,7 +101,7 @@ jobs:
     needs: [version, ios_official]
     if: ${{ always() && !cancelled() && needs.version.result == 'success' && (vars.FORCE_SELF_HOSTED_IOS == 'true' || (needs.ios_official.result != 'success' && needs.ios_official.result != 'skipped')) }}
     runs-on: [self-hosted, macOS, X64, ios27-sdk]
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - *tag_checkout
       - *check_revision
