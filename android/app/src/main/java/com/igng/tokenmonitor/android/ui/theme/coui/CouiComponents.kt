@@ -513,7 +513,8 @@ internal object CouiComponents : MaterialComponents() {
         ),
         cursorBrush = SolidColor(if (isError) coui.error else coui.primary),
         keyboardOptions = KeyboardOptions(
-          keyboardType = if (isPassword) KeyboardType.Password else keyboardType
+          keyboardType = if (isPassword) KeyboardType.Password else keyboardType,
+          autoCorrectEnabled = if (isPassword) false else null
         ),
         visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
         decorationBox = { innerTextField ->

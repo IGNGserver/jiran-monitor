@@ -1200,7 +1200,8 @@ fun SettingsScreen(
   hubRates: Map<String, Double> = emptyMap(),
   hubRatesDate: String? = null,
   updateViewModel: UpdateViewModel,
-  preferencesViewModel: PreferencesViewModel = hiltViewModel()
+  preferencesViewModel: PreferencesViewModel = hiltViewModel(),
+  initialTab: Int = 0
 ) {
   val coui = LocalCouiColors.current
   if (state.loading) {
@@ -1226,13 +1227,12 @@ fun SettingsScreen(
   val prefs by preferencesViewModel.preferences.collectAsStateWithLifecycle()
   val updateState by updateViewModel.state.collectAsStateWithLifecycle()
   val haptics = rememberAppHaptics()
-  var settingsTab by rememberSaveable { mutableStateOf(0) }
+  val settingsTabs = listOf("外观", "交互与连接", "版本与更新")
+  var settingsTab by rememberSaveable { mutableStateOf(initialTab.coerceIn(0, settingsTabs.lastIndex)) }
   val pageScrolls = listOf(rememberScrollState(), rememberScrollState(), rememberScrollState())
   val scrollState = pageScrolls[settingsTab]
   val scrolled = rememberScrolledFlag(scrollState)
   var confirmingClearConnection by rememberSaveable { mutableStateOf(false) }
-
-  val settingsTabs = listOf("外观", "交互与连接", "版本与更新")
   val renderSettingsBody: @Composable (PaddingValues?) -> Unit = { innerPadding ->
     Column(
       if (innerPadding != null) {
@@ -1492,7 +1492,7 @@ fun SettingsScreen(
           AppCard {
             SectionHeader(
               title = "触感反馈",
-              subtitle = "标准：按钮轻触；增强：切换、成功、错误等使用不同震动模式。"
+              subtitle = "开启后，按钮、切换、成功、错误与刷新会提供增强震动反馈。"
             )
             Spacer(Modifier.height(Space.s))
             Text("动态效果", style = MaterialTheme.typography.titleMediumEmphasized)
@@ -1502,22 +1502,26 @@ fun SettingsScreen(
               { preferencesViewModel.setReduceMotionMode(ReduceMotionMode.entries[it]) }
             )
             Spacer(Modifier.height(Space.m))
-            val hapticsModes = HapticsMode.entries
-            OptionGroup(
-              options = hapticsModes.map { it.labelZh },
-              selectedIndex = hapticsModes.indexOf(prefs.hapticsMode).coerceAtLeast(0),
-              onSelect = { index ->
-                val mode = hapticsModes[index]
-                preferencesViewModel.setHapticsMode(mode)
-                if (mode != HapticsMode.Off) {
-                  haptics.perform(
-                    if (mode == HapticsMode.Enhanced) HapticEvent.Confirm else HapticEvent.Tap,
-                    forceMode = mode
-                  )
-                }
-              }
+            val hapticsEnabled = prefs.hapticsMode != HapticsMode.Off
+            DataRow(
+              primary = "触感震动",
+              secondary = "切换、成功、错误等使用增强震动模式。",
+              trailing = {
+                SwitchRow(
+                  checked = hapticsEnabled,
+                  onCheckedChange = { enabled ->
+                    val mode = if (enabled) HapticsMode.Enhanced else HapticsMode.Off
+                    preferencesViewModel.setHapticsMode(mode)
+                    if (enabled) {
+                      haptics.perform(HapticEvent.Confirm, forceMode = mode)
+                    }
+                  },
+                  label = "触感震动"
+                )
+              },
+              contentPadding = 0.dp
             )
-            if (prefs.hapticsMode == HapticsMode.Enhanced) {
+            if (hapticsEnabled) {
               Spacer(Modifier.height(Space.m))
               FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(Space.s),
@@ -1561,7 +1565,7 @@ fun SettingsScreen(
               value = state.secret,
               onValueChange = viewModel::updateSecret,
               label = "共享密钥",
-              isPassword = state.secret.isNotEmpty(),
+              isPassword = true,
               supportingText = if (state.connectedWithSession) {
                 "此设备已使用独立会话登录；共享密钥未保存在本机。重新输入可换发新会话。"
               } else {

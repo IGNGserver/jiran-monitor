@@ -976,7 +976,8 @@ internal fun CouiKitFormField(
         minLines = 1,
         maxLines = if (singleLine) 1 else 6,
         keyboardOptions = KeyboardOptions(
-          keyboardType = if (isPassword) KeyboardType.Password else keyboardType
+          keyboardType = if (isPassword) KeyboardType.Password else keyboardType,
+          autoCorrectEnabled = if (isPassword) false else null
         ),
         visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
         dark = coui.isDark,
