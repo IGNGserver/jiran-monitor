@@ -240,7 +240,7 @@ private fun AppNavHost(
           onOpenAnalytics = { selectDestination(Destinations.all.first { it.route == "analytics" }) },
           onOpenTrends = { navController.navigate("analytics/trends") },
           onOpenDevices = { selectDestination(Destinations.all.first { it.route == "devices" }) },
-          onOpenSettings = { navController.navigate("settings") },
+          onOpenSettings = { navController.navigate("settings/connection") },
           onSelectPeriod = hubViewModel::setAnalyticsPeriod,
           onOpenLimits = { navController.navigate("status") },
           onOpenClient = { id -> navController.navigate("client/${Uri.encode(id)}?fleet=true") },
@@ -360,6 +360,25 @@ private fun AppNavHost(
           hubRates = hubState.rates,
           hubRatesDate = hubState.ratesDate,
           updateViewModel = updateViewModel,
+          onHome = navigateHome,
+          onBack = {
+            if (!navController.popBackStack()) {
+              navController.navigate("overview") { launchSingleTop = true }
+            }
+          }
+        )
+      }
+    }
+    composable("settings/connection") {
+      Workspace("settings", hubState, navController, hubViewModel) {
+        SettingsScreen(
+          state = connectionState,
+          viewModel = connectionViewModel,
+          restartRealtime = hubViewModel::onConnectionChanged,
+          hubRates = hubState.rates,
+          hubRatesDate = hubState.ratesDate,
+          updateViewModel = updateViewModel,
+          initialTab = 1,
           onHome = navigateHome,
           onBack = {
             if (!navController.popBackStack()) {

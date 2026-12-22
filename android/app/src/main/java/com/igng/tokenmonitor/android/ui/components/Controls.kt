@@ -87,7 +87,7 @@ internal open class MaterialComponents {
       label = label.takeIf { it.isNotBlank() }?.let { { Text(it) } }, singleLine = singleLine, isError = errorText != null,
       supportingText = message?.let { { Text(it) } }, placeholder = placeholder?.let { { Text(it) } },
       shape = MaterialTheme.shapes.medium,
-      keyboardOptions = KeyboardOptions(keyboardType = if (isPassword) KeyboardType.Password else keyboardType),
+      keyboardOptions = KeyboardOptions(keyboardType = if (isPassword) KeyboardType.Password else keyboardType, autoCorrectEnabled = if (isPassword) false else null),
       visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
       trailingIcon = if (clearable && enabled && !readOnly && value.isNotEmpty()) {
         { IconAction(Symbols.Dismiss, "清空", { onValueChange("") }) }

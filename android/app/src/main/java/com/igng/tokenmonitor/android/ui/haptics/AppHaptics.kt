@@ -24,7 +24,7 @@ enum class HapticEvent {
   Confirm
 }
 
-val LocalHapticsMode = staticCompositionLocalOf { HapticsMode.Standard }
+val LocalHapticsMode = staticCompositionLocalOf { HapticsMode.Enhanced }
 
 class AppHaptics(
   private val context: Context,
@@ -53,11 +53,7 @@ class AppHaptics(
       return
     }
 
-    val effect = when (mode) {
-      HapticsMode.Off -> return
-      HapticsMode.Standard -> standardEffect(event)
-      HapticsMode.Enhanced -> enhancedEffect(event, vibrator)
-    }
+    val effect = enhancedEffect(event, vibrator)
     runCatching { vibrator.vibrate(effect) }
   }
 
