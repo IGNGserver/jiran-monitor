@@ -16,6 +16,7 @@ const {
   canonicalWatchFilePath,
   canonicalWatchPath,
   clientsForWatchPath,
+  createWatchPathMatcher,
   isQoderSelfWatchEvent,
   resolveWatchUsePolling,
   watchPollingEnvOverride,
@@ -4081,6 +4082,8 @@ function startCollector(options) {
     const usePolling = watchUsePolling || watchDescriptorFallback;
     try {
       const ignored = watchIgnoreMatcher(clients, qoderSourceOptions);
+      const matchAttribution = createWatchPathMatcher(attributionRootsByClient);
+      const matchSyncSource = createWatchPathMatcher(sourceSyncRootsByClient);
       const watcher = chokidar.watch(dirs, watcherOptions(usePolling, ignored));
       watcher.on('all', (event, filePath) => {
         // The quit path leaves the watcher open (see stop), so events can still
@@ -4100,7 +4103,7 @@ function startCollector(options) {
             ? activityRevision
             : Math.max(pendingActivityRevision, activityRevision);
         }
-        const eventClients = clientsForWatchPath(filePath, attributionRootsByClient);
+        const eventClients = matchAttribution(filePath);
         if (
           reasonixNativeSessionCache
           && isReasonixNativeSessionSidecar(filePath)
@@ -4113,7 +4116,7 @@ function startCollector(options) {
         ) {
           reasonixNativeSessionCache.invalidate(filePath);
         }
-        for (const client of clientsForWatchPath(filePath, sourceSyncRootsByClient)) {
+        for (const client of matchSyncSource(filePath)) {
           sourceSyncQueue.record(client);
         }
         if (watchTriggersCollection) {

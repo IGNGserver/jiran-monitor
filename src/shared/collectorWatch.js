@@ -4,17 +4,32 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { QODER_SITE_BY_CLIENT_ID } = require('./qoderCnUsage');
 
+// Canonical roots are stable for the lifetime of a watcher. Resolve them once
+// when it is installed, including the separator so sibling names never match.
+function createWatchPathMatcher(rootsByClient) {
+  const entries = Object.entries(rootsByClient || {}).map(([client, roots]) => ({
+    client,
+    paths: roots.map((root) => {
+      const exact = path.resolve(root);
+      return { exact, prefix: exact + path.sep };
+    })
+  }));
+  return (filePath) => {
+    if (!filePath || !entries.length) return [];
+    const resolved = path.resolve(filePath);
+    const matched = [];
+    for (const { client, paths } of entries) {
+      if (paths.some(({ exact, prefix }) => resolved === exact || resolved.startsWith(prefix))) {
+        matched.push(client);
+      }
+    }
+    return matched;
+  };
+}
+
 function clientsForWatchPath(filePath, rootsByClient) {
   if (!filePath) return [];
-  const resolved = path.resolve(filePath);
-  const matched = [];
-  for (const [client, roots] of Object.entries(rootsByClient || {})) {
-    if (roots.some((root) => {
-      const resolvedRoot = path.resolve(root);
-      return resolved === resolvedRoot || resolved.startsWith(resolvedRoot + path.sep);
-    })) matched.push(client);
-  }
-  return matched;
+  return createWatchPathMatcher(rootsByClient)(filePath);
 }
 
 // Escape hatch for filesystems that never deliver native events — network
@@ -109,6 +124,7 @@ module.exports = {
   canonicalWatchFilePath,
   canonicalWatchPath,
   clientsForWatchPath,
+  createWatchPathMatcher,
   isQoderSelfWatchEvent,
   resolveWatchUsePolling,
   watchPollingEnvOverride,
