@@ -456,3 +456,22 @@ test('ingest keeps every manual price when one batch exceeds the shared cache', 
     assert.equal(event.costUsd, Number(event.model.slice('model-'.length)) + 1);
   }
 });
+
+test('an in-flight read cannot refill the pricing cache after a price change', async () => {
+  const { createEventPricing } = require('../../src/hub/eventPricing');
+  let reads = 0;
+  const pricing = createEventPricing({
+    async getPricing(scopes) {
+      const price = ++reads;
+      await Promise.resolve();
+      return new Map(scopes.map((scope) => [pricingScopeKey(scope), priceSet(price)]));
+    }
+  });
+  const events = [{ model: 'model', inputTokens: 1_000_000 }];
+  const initial = pricing.priceEvents('dev', events);
+  pricing.clearPricingCache();
+  assert.equal((await initial)[0].costUsd, 1);
+  assert.equal((await pricing.priceEvents('dev', events))[0].costUsd, 2);
+  assert.equal((await pricing.priceEvents('dev', events))[0].costUsd, 2);
+  assert.equal(reads, 2);
+});
