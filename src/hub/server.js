@@ -606,27 +606,27 @@ function createHub({
     }
     if (wanted.size === 0) return new Map();
     const now = Date.now();
+    // Keep this batch independent of eviction, including hits that may be
+    // evicted while we wait for the missing scopes.
+    const result = new Map();
     const missing = [];
     for (const [key, scope] of wanted) {
       const entry = pricingCache.get(key);
       if (!entry || now - entry.at > PRICING_CACHE_TTL_MS) missing.push({ key, scope });
+      else if (entry.value) result.set(key, entry.value);
     }
     if (missing.length > 0) {
       const rows = await store.getPricing(missing.map((entry) => entry.scope), executor);
       for (const { key } of missing) {
-        // Insertion order doubles as LRU once the cap is reached.
+        const value = rows.get(key) || null;
+        if (value) result.set(key, value);
         pricingCache.delete(key);
-        pricingCache.set(key, { value: rows.get(key) || null, at: now });
+        pricingCache.set(key, { value, at: now });
         if (pricingCache.size > PRICING_CACHE_LIMIT) {
           const oldest = pricingCache.keys().next().value;
           if (oldest !== undefined) pricingCache.delete(oldest);
         }
       }
-    }
-    const result = new Map();
-    for (const key of wanted.keys()) {
-      const value = pricingCache.get(key)?.value;
-      if (value) result.set(key, value);
     }
     return result;
   }
