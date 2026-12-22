@@ -65,6 +65,12 @@ contextBridge.exposeInMainWorld('tokenMonitor', {
   hasSecret: async () => false, readFlag: () => null, writeFlag() {},
   onStatsPush: noop, onStreamStatus: noop, onFilterSelection: noop,
   onWindowRefresh: noop, onDeviceMenuTracking: noop, onSystemAppearance: noop,
+  setDataMenu: state => ipcRenderer.send('smoke:dataMenu', state),
+  onDataCommand: callback => {
+    const listener = (_, ...args) => callback(...args);
+    ipcRenderer.on('smoke:dataCommand', listener);
+    return () => ipcRenderer.removeListener('smoke:dataCommand', listener);
+  },
   onToolbarAction: callback => {
     const listener = (_, slot, value) => callback(slot, value);
     ipcRenderer.on('smoke:action', listener);
