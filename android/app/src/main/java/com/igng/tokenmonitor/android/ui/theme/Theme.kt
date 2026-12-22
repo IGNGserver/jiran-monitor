@@ -9,11 +9,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import com.igng.tokenmonitor.android.data.local.*
-import com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors
-import com.igng.tokenmonitor.android.ui.theme.coui.LocalIsCouiStyle
-import com.igng.tokenmonitor.android.ui.theme.coui.couiColorsForSeed
-import com.igng.tokenmonitor.android.ui.theme.coui.couiTypography
-import com.igng.tokenmonitor.android.ui.theme.coui.toMaterialColorScheme
 
 val LocalDarkTheme = staticCompositionLocalOf { false }
 
@@ -26,10 +21,9 @@ internal fun appScheme(context: Context, seed: ThemeSeedId, dark: Boolean): Colo
 fun themeSeedSwatch(id: ThemeSeedId): Color {
   val context = LocalContext.current
   val dark = LocalDarkTheme.current
-  val isCoui = LocalIsCouiStyle.current
-  return remember(id, dark, isCoui, context, LocalConfiguration.current) {
-    if (isCoui) couiColorsForSeed(context, id, dark).primary
-    else appScheme(context, id, dark).primary
+  val style = LocalComponentStyle.current
+  return remember(id, dark, style, context, LocalConfiguration.current) {
+    style.presentation.environment(context, id, dark).scheme.primary
   }
 }
 
@@ -67,42 +61,21 @@ fun JiranTheme(
   val context = LocalContext.current
   val config = LocalConfiguration.current
   val resolvedStyle = componentStyles.resolve(componentStyleId)
-  val isCoui = resolvedStyle.id == COUI_STYLE_ID
-  val couiColors = remember(isCoui, themeSeed, dark, config, context) {
-    if (isCoui) couiColorsForSeed(context, themeSeed, dark) else null
-  }
-  val scheme = remember(couiColors, themeSeed, dark, config, context) {
-    couiColors?.toMaterialColorScheme() ?: appScheme(context, themeSeed, dark)
+  val environment = remember(resolvedStyle, themeSeed, dark, config, context) {
+    resolvedStyle.presentation.environment(context, themeSeed, dark)
   }
   val enabled = rememberMotionEnabled(motion)
+  // Keep the live activity content (including its NavController) across provider changes.
+  val root = remember { movableContentOf<@Composable () -> Unit> { body -> ProvideAmbientMotion(body) } }
   CompositionLocalProvider(
-    LocalComponentStyle provides resolvedStyle,
-    LocalCouiColors provides couiColors,
-    LocalIsCouiStyle provides isCoui,
     LocalDarkTheme provides dark,
     LocalMotionEnabled provides enabled
   ) {
-    if (isCoui && couiColors != null) {
-      val couiType = remember { couiTypography() }
-      MaterialExpressiveTheme(
-        colorScheme = scheme,
-        motionScheme = if (enabled) MotionScheme.expressive() else MotionScheme.standard(),
-        typography = couiType
-      ) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-          com.igng.tokenmonitor.android.ui.theme.coui.CouiKitThemeProvider(couiColors) {
-            ProvideAmbientMotion(content)
-          }
-        } else {
-          ProvideAmbientMotion(content)
+    key(resolvedStyle.id) {
+      environment.provide(enabled) {
+        CompositionLocalProvider(LocalComponentStyle provides resolvedStyle) {
+          root(content)
         }
-      }
-    } else {
-      MaterialExpressiveTheme(
-        colorScheme = scheme,
-        motionScheme = if (enabled) MotionScheme.expressive() else MotionScheme.standard()
-      ) {
-        ProvideAmbientMotion(content)
       }
     }
   }

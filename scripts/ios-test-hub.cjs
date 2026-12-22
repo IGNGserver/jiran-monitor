@@ -51,14 +51,10 @@ async function start() {
   await hub.start();
   // Non-billable sample rows let the UI tests open the actual editors without
   // contacting a provider. Keep these model IDs separate from the usage data.
-  await repository.upsertPricing('Sample Model', {
+  await repository.upsertPricing({ model: 'Sample Model' }, {
     inputPricePerMillion: 1.25, outputPricePerMillion: 10,
     cacheReadPricePerMillion: 0.125, cacheWritePricePerMillion: 0.2
   }, 'manual');
-  await hub.setSubscriptions([{
-    id: 'plan', provider: 'codex', planName: 'Sample', currency: 'USD', amountMinor: 20000,
-    interval: 'month', startDate: '2026-01-31', binding: { accountEmail: 'sample@example.org' }
-  }], '');
   // The app may edit metadata without fetching or replacing the synthetic key.
   await repository.createHubAccount({
     id: 'test-account', provider: 'amp', name: 'Studio', label: 'Work',

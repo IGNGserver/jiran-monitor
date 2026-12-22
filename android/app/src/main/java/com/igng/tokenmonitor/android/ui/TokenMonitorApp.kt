@@ -2,20 +2,16 @@
 
 package com.igng.tokenmonitor.android.ui
 
+import android.net.Uri
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.animation.*
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.tween
-import com.igng.tokenmonitor.android.ui.theme.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -26,9 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -37,12 +31,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import android.net.Uri
 import com.igng.tokenmonitor.android.ui.analytics.AnalyticsScreen
 import com.igng.tokenmonitor.android.ui.analytics.ClientDetailScreen
 import com.igng.tokenmonitor.android.ui.analytics.ModelCompareScreen
@@ -52,7 +46,6 @@ import com.igng.tokenmonitor.android.ui.components.DisplayFx
 import com.igng.tokenmonitor.android.ui.devices.DeviceDetailScreen
 import com.igng.tokenmonitor.android.ui.devices.DevicesScreen
 import com.igng.tokenmonitor.android.ui.more.AccountsScreen
-import com.igng.tokenmonitor.android.ui.more.SubscriptionsScreen
 import com.igng.tokenmonitor.android.ui.more.MoreHubScreen
 import com.igng.tokenmonitor.android.ui.more.PricingScreen
 import com.igng.tokenmonitor.android.ui.more.ProjectsScreen
@@ -66,11 +59,9 @@ import com.igng.tokenmonitor.android.ui.update.launchApkInstaller
 import com.igng.tokenmonitor.android.ui.widgets.WidgetsScreen
 import com.igng.tokenmonitor.android.widget.WidgetRefreshScheduler
 import com.igng.tokenmonitor.android.widget.WidgetRenderer
-import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import com.igng.tokenmonitor.android.ui.core.LateralArrival
 import com.igng.tokenmonitor.android.ui.core.NavMotion
+import com.igng.tokenmonitor.android.ui.theme.LocalComponentStyle
 import com.igng.tokenmonitor.android.ui.theme.motionEnabled
 
 @Composable
@@ -174,43 +165,21 @@ fun TokenMonitorApp(
     }
   }
 
-  val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
+  val presentation = LocalComponentStyle.current.presentation
   val displayFx = remember(prefs.currency, hubState.rates) {
     DisplayFx(currency = prefs.currency.code, rates = hubState.rates)
   }
   CompositionLocalProvider(LocalDisplayFx provides displayFx) {
     val screen: @Composable (@Composable () -> Unit) -> Unit = { body ->
       Scaffold(
-        containerColor = coui?.pageBackground ?: colors.surface,
+        containerColor = colors.surface,
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
-        snackbarHost = {
-          if (coui != null) {
-            val bottomClearance = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiBottomClearance.current
-            val navInset = if (bottomClearance <= 0.dp) Modifier.navigationBarsPadding() else Modifier
-            SnackbarHost(
-              hostState = snackbarHost,
-              modifier = Modifier
-                .then(navInset)
-                .padding(start = 16.dp, end = 16.dp, bottom = bottomClearance + 12.dp)
-            ) { data ->
-              Snackbar(
-                snackbarData = data,
-                shape = CircleShape,
-                containerColor = if (coui.isDark) Color(0xFF2C2C2E) else Color(0xFF242426),
-                contentColor = Color.White,
-                actionColor = coui.primaryText,
-                dismissActionContentColor = Color.White.copy(alpha = 0.72f)
-              )
-            }
-          } else {
-            SnackbarHost(snackbarHost)
-          }
-        }
+        snackbarHost = { presentation.snackbar(snackbarHost) }
       ) { padding -> Box(Modifier.fillMaxSize().padding(padding)) { body() } }
     }
     when {
       connectionState.loading -> Box(
-        Modifier.fillMaxSize().background(coui?.pageBackground ?: colors.background),
+        Modifier.fillMaxSize().background(colors.background),
         contentAlignment = Alignment.Center
       ) {
         com.igng.tokenmonitor.android.ui.components.Busy()
@@ -246,65 +215,21 @@ private fun AppNavHost(
   // Read the flag here: the transition lambdas below are not composable scope,
   // so a CompositionLocal cannot be read from inside them.
   val motion = motionEnabled()
-  val isCoui = com.igng.tokenmonitor.android.ui.theme.coui.LocalIsCouiStyle.current
-  val couiEase = remember { CubicBezierEasing(0.2f, 0f, 0f, 1f) }
-  val scheme = MaterialTheme.motionScheme
-  val effect = scheme.fastEffectsSpec<Float>()
-  val move = scheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
-  // The bar's order is the direction policy's input, so it is taken from the one
-  // place that declares the bar rather than from a Set whose iteration order is
-  // not part of its contract.
-  val tabRoutes = remember { Destinations.all.map { it.route } }
+  val transitions = LocalComponentStyle.current.presentation.transitions()
+  fun AnimatedContentTransitionScope<NavBackStackEntry>.arrival(): LateralArrival? {
+    val from = initialState.destination.route
+    val to = targetState.destination.route
+    val routes = Destinations.routes
+    return if (NavMotion.isTabSwitch(from, to, routes)) NavMotion.tabArrival(from, to, routes) else null
+  }
   NavHost(
     navController = navController,
     startDestination = "overview",
     modifier = modifier,
-    enterTransition = {
-      val from = initialState.destination.route
-      val to = targetState.destination.route
-      when {
-        !motion -> EnterTransition.None
-        isCoui && NavMotion.isTabSwitch(from, to, tabRoutes) -> fadeIn(tween(180))
-        isCoui -> slideInHorizontally(tween(340, easing = couiEase)) { it }
-        NavMotion.isTabSwitch(from, to, tabRoutes) ->
-          slideIntoContainer(NavMotion.tabArrival(from, to, tabRoutes).toSlideDirection(), move, initialOffset = { it / 10 }) + fadeIn(effect)
-        else -> fadeIn(effect) + slideInVertically(move) { it / 14 }
-      }
-    },
-    exitTransition = {
-      val from = initialState.destination.route
-      val to = targetState.destination.route
-      when {
-        !motion -> ExitTransition.None
-        isCoui && NavMotion.isTabSwitch(from, to, tabRoutes) -> fadeOut(tween(140))
-        isCoui -> slideOutHorizontally(tween(340, easing = couiEase)) { -it / 4 } +
-          fadeOut(tween(260, easing = couiEase), targetAlpha = 0.85f)
-        else -> fadeOut(effect)
-      }
-    },
-    popEnterTransition = {
-      val from = initialState.destination.route
-      val to = targetState.destination.route
-      when {
-        !motion -> EnterTransition.None
-        isCoui && NavMotion.isTabSwitch(from, to, tabRoutes) -> fadeIn(tween(180))
-        isCoui -> slideInHorizontally(tween(320, easing = couiEase)) { -it / 4 } +
-          fadeIn(tween(240, easing = couiEase), initialAlpha = 0.85f)
-        NavMotion.isTabSwitch(from, to, tabRoutes) ->
-          slideIntoContainer(NavMotion.tabArrival(from, to, tabRoutes).toSlideDirection(), move, initialOffset = { it / 10 }) + fadeIn(effect)
-        else -> fadeIn(effect)
-      }
-    },
-    popExitTransition = {
-      val from = initialState.destination.route
-      val to = targetState.destination.route
-      when {
-        !motion -> ExitTransition.None
-        isCoui && NavMotion.isTabSwitch(from, to, tabRoutes) -> fadeOut(tween(140))
-        isCoui -> slideOutHorizontally(tween(320, easing = couiEase)) { it }
-        else -> fadeOut(effect)
-      }
-    }
+    enterTransition = { if (motion) transitions.enter(this, arrival(), false) else EnterTransition.None },
+    exitTransition = { if (motion) transitions.exit(arrival() != null, false) else ExitTransition.None },
+    popEnterTransition = { if (motion) transitions.enter(this, arrival(), true) else EnterTransition.None },
+    popExitTransition = { if (motion) transitions.exit(arrival() != null, true) else ExitTransition.None }
   ) {
     composable("overview") {
       Workspace("overview", hubState, navController, hubViewModel) {
@@ -314,7 +239,7 @@ private fun AppNavHost(
           onOpenAnalytics = { selectDestination(Destinations.all.first { it.route == "analytics" }) },
           onOpenTrends = { navController.navigate("analytics/trends") },
           onOpenDevices = { selectDestination(Destinations.all.first { it.route == "devices" }) },
-          onOpenSettings = { navController.navigate("settings") },
+          onOpenSettings = { navController.navigate("settings/connection") },
           onSelectPeriod = hubViewModel::setAnalyticsPeriod,
           onOpenLimits = { navController.navigate("status") },
           onOpenClient = { id -> navController.navigate("client/${Uri.encode(id)}?fleet=true") },
@@ -403,16 +328,6 @@ private fun AppNavHost(
         )
       }
     }
-    composable("subscriptions") {
-      Workspace("subscriptions", hubState, navController, hubViewModel) {
-        SubscriptionsScreen(
-          state = hubState,
-          viewModel = hubViewModel,
-          onBack = { navController.popBackStack() },
-          onHome = navigateHome
-        )
-      }
-    }
     composable("pricing") {
       Workspace("pricing", hubState, navController, hubViewModel) {
         PricingScreen(
@@ -434,6 +349,25 @@ private fun AppNavHost(
           hubRates = hubState.rates,
           hubRatesDate = hubState.ratesDate,
           updateViewModel = updateViewModel,
+          onHome = navigateHome,
+          onBack = {
+            if (!navController.popBackStack()) {
+              navController.navigate("overview") { launchSingleTop = true }
+            }
+          }
+        )
+      }
+    }
+    composable("settings/connection") {
+      Workspace("settings", hubState, navController, hubViewModel) {
+        SettingsScreen(
+          state = connectionState,
+          viewModel = connectionViewModel,
+          restartRealtime = hubViewModel::onConnectionChanged,
+          hubRates = hubState.rates,
+          hubRatesDate = hubState.ratesDate,
+          updateViewModel = updateViewModel,
+          initialTab = 1,
           onHome = navigateHome,
           onBack = {
             if (!navController.popBackStack()) {
@@ -563,13 +497,3 @@ private val WIDGET_DESTINATIONS = setOf(
   "settings",
   "widgets"
 )
-
-/**
- * Maps the bar's direction policy onto the transition's own side vocabulary.  The
- * policy is plain Kotlin (and JVM-tested) in `ui/core/NavMotion.kt`; this is the one
- * place it becomes a Compose slide direction, so the two cannot drift apart.
- */
-private fun LateralArrival.toSlideDirection(): SlideDirection = when (this) {
-  LateralArrival.FromStart -> SlideDirection.Start
-  LateralArrival.FromEnd -> SlideDirection.End
-}

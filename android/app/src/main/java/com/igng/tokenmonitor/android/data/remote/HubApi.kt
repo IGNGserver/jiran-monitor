@@ -4,22 +4,21 @@ import com.igng.tokenmonitor.android.data.model.AccountRequestDto
 import com.igng.tokenmonitor.android.data.model.AccountsResponseDto
 import com.igng.tokenmonitor.android.data.model.AppUpdateDto
 import com.igng.tokenmonitor.android.data.model.AuthSessionResponseDto
-import com.igng.tokenmonitor.android.data.model.BatchPricingResponseDto
 import com.igng.tokenmonitor.android.data.model.LoginRequestDto
 import com.igng.tokenmonitor.android.data.model.LoginResponseDto
 import com.igng.tokenmonitor.android.data.model.OAuthExchangeRequestDto
 import com.igng.tokenmonitor.android.data.model.OAuthStartDto
 import com.igng.tokenmonitor.android.data.model.RatesResponseDto
-import com.igng.tokenmonitor.android.data.model.SubscriptionsRequestDto
-import com.igng.tokenmonitor.android.data.model.SubscriptionsResponseDto
 import com.igng.tokenmonitor.android.data.model.DevicesResponseDto
 import com.igng.tokenmonitor.android.data.model.DeviceResponseDto
 import com.igng.tokenmonitor.android.data.model.HealthDto
 import com.igng.tokenmonitor.android.data.model.HubAuthorizationDto
 import com.igng.tokenmonitor.android.data.model.HistoryDto
+import com.igng.tokenmonitor.android.data.model.PricingDeleteResponseDto
 import com.igng.tokenmonitor.android.data.model.PricingListDto
 import com.igng.tokenmonitor.android.data.model.PricingRequestDto
 import com.igng.tokenmonitor.android.data.model.PricingResponseDto
+import com.igng.tokenmonitor.android.data.model.PricingSuggestionsDto
 import com.igng.tokenmonitor.android.data.model.SessionsResponseDto
 import com.igng.tokenmonitor.android.data.model.StatsDto
 import com.igng.tokenmonitor.android.data.model.UsageRangeDto
@@ -92,9 +91,14 @@ interface HubApi {
     @Query("to") to: String? = null
   ): UsageRangeDto
   @GET("api/pricing") suspend fun pricing(): PricingListDto
-  @PUT("api/pricing/{model}") suspend fun putPricing(@Path("model") model: String, @Body request: PricingRequestDto): PricingResponseDto
-  @POST("api/pricing/{model}/fetch-upstream") suspend fun fetchUpstream(@Path("model") model: String): PricingResponseDto
-  @POST("api/pricing/fetch-upstream-all") suspend fun fetchAllUpstream(): BatchPricingResponseDto
+  @GET("api/pricing/suggestions") suspend fun pricingSuggestions(): PricingSuggestionsDto
+  @PUT("api/pricing") suspend fun putPricing(@Body request: PricingRequestDto): PricingResponseDto
+  @DELETE("api/pricing") suspend fun deletePricing(
+    @Query("model") model: String,
+    @Query("deviceId") deviceId: String = "",
+    @Query("client") client: String = "",
+    @Query("provider") provider: String = ""
+  ): PricingDeleteResponseDto
 
   @GET("api/rates") suspend fun rates(): RatesResponseDto
 
@@ -111,11 +115,6 @@ interface HubApi {
   @POST("api/accounts/oauth/exchange") suspend fun exchangeOAuth(
     @Body request: OAuthExchangeRequestDto
   ): AccountsResponseDto
-
-  @GET("api/subscriptions") suspend fun subscriptions(): SubscriptionsResponseDto
-  @PUT("api/subscriptions") suspend fun putSubscriptions(
-    @Body request: SubscriptionsRequestDto
-  ): SubscriptionsResponseDto
 
   @POST("api/devices/{id}/rename") suspend fun renameDevice(
     @Path("id") id: String,

@@ -3,7 +3,7 @@ import SwiftUI
 enum Page: String, Identifiable, Hashable {
     case overview, analysis, devices, more
     case limits = "Quota", sessions = "Sessions", projects = "Projects"
-    case accounts, subscriptions, pricing
+    case accounts, pricing
     case widgets = "Widgets", settings = "Settings"
 
     static let primary: [Page] = [.overview, .analysis, .limits, .devices]
@@ -21,7 +21,6 @@ enum Page: String, Identifiable, Hashable {
         case .sessions: "text.bubble"
         case .projects: "folder"
         case .accounts: "person.2"
-        case .subscriptions: "creditcard"
         case .pricing: "tag"
         case .settings: "gearshape"
         }
@@ -40,7 +39,7 @@ enum PageGroup: String, CaseIterable, Identifiable {
     var pages: [Page] {
         switch self {
         case .usage: [.sessions, .projects]
-        case .hub: [.accounts, .subscriptions, .pricing]
+        case .hub: [.accounts, .pricing]
         case .local: [.widgets, .settings]
         }
     }
@@ -229,7 +228,6 @@ struct MainNavigation: View {
         case .sessions: Sessions()
         case .projects: Projects()
         case .accounts: Accounts(editor: $accountEditor)
-        case .subscriptions: Subscriptions()
         case .pricing: Pricing()
         case .widgets: WidgetPreferences()
         case .settings: Settings()

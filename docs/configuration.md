@@ -26,7 +26,7 @@ so a persisted or `JIRAN_CLIENTS`-style subset is ignored and removed.
 
 Open **Settings** from the sidebar or the app menu. The desktop app and the Hub
 web dashboard share one interface, but the Management page is not the same page
-on both: the Hub holds the credential and the shared ledger, so 账号 / 消费 / 偏好
+on both: the Hub holds the credential, quota accounts and shared pricing, so 账号 / 消费 / 偏好
 (and 高级 for the owner) are Hub-web sections, and the desktop page carries only
 the three device groups.
 
@@ -43,7 +43,7 @@ Hub web dashboard only:
 | Section | What it controls |
 |---|---|
 | Preferences | Interface language, theme, and display currency for that browser and Hub connection, the home-screen limit-account count, and the Hub key. |
-| Accounts / Consumption | Hub-owned quota accounts (including OAuth sign-in), subscriptions, and model pricing. |
+| Accounts / Consumption | Hub-owned quota accounts (including OAuth sign-in) and scoped manual model pricing. |
 | Advanced | Device data transfer: move one device's ledger, sessions, periods, and history onto another device on the same Hub. Owner-only. |
 
 The settings document carries only keys something can still change: the form

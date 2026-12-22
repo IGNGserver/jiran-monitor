@@ -618,7 +618,14 @@ function releaseHasPlatformAssets(release, { platform = process.platform, arch =
     && asset.browser_download_url.startsWith(`https://github.com/${GITHUB_REPO}/releases/download/${encodeURIComponent(release.tag)}/`));
   const has = (name, checksum = false) => uploaded.some((asset) => asset.name === name && (!checksum || /^sha256:[a-f0-9]{64}$/i.test(asset.digest || '')));
   const version = release.version || parseTag(release.tag);
-  if (platform === 'win32') return arch === 'x64' && has('latest.yml') && has(`Jiran-Setup-${version}.exe`, true);
+  if (platform === 'win32') {
+    if (!has('latest.yml')) return false;
+    if (arch === 'x64') {
+      return has(`Jiran-Setup-${version}-x64.exe`, true) || has(`Jiran-Setup-${version}.exe`, true);
+    }
+    if (arch === 'arm64') return has(`Jiran-Setup-${version}-arm64.exe`, true);
+    return false;
+  }
   if (platform === 'darwin') return ['arm64', 'x64'].includes(arch) && has('latest-mac.yml') && has(`Jiran-${version}-${arch}.zip`, true);
   if (platform === 'linux') return arch === 'x64' && has('latest-linux.yml') && has(`Jiran-${version}.${env.APPIMAGE || packageType !== 'deb' ? 'AppImage' : 'deb'}`, true);
   return false;

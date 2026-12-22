@@ -23,7 +23,7 @@ Electron, Compose Hub and the PWA use the same shared renderer, Fluent Web Compo
 
 ## Preserved contracts
 
-All eight destinations, legacy route aliases, tool/model/project/session breakdowns, history scope and completeness, quota health and account operations, subscriptions/pricing, desktop collection/export/appearance/device/sync/advanced configuration remain reachable. Data shapes, permission checks, credentials, transport and collector cadence are unchanged. UI charts are domain-specific components; statuses retain textual labels and numeric values.
+All eight destinations, legacy route aliases, tool/model/project/session breakdowns, history scope and completeness, quota health and account operations, model pricing, desktop collection/export/appearance/device/sync/advanced configuration remain reachable. Data shapes, permission checks, credentials, transport and collector cadence are unchanged. UI charts are domain-specific components; statuses retain textual labels and numeric values.
 
 ## Acceptance
 

@@ -21,7 +21,7 @@ const viewPath = path.join(__dirname, '..', '..', 'src', 'shared-ui', 'views', '
 function loadView({
   desktop = false,
   authenticated = true,
-  capabilities = { hubAccounts: true, subscriptions: true, pricing: true },
+  capabilities = { hubAccounts: true, pricing: true },
   prefs = {},
   sessions = null,
   session = null,
@@ -29,7 +29,7 @@ function loadView({
 } = {}) {
   installDom(globalThis);
   const state = {
-    prefs: { managementSection: 'accounts', managementTab: 'subscriptions', ...prefs },
+    prefs: { managementSection: 'accounts', ...prefs },
     secret: '',
     authorization: { authenticated, capabilities },
     sessions,
@@ -74,25 +74,26 @@ test('the owner sees accounts, consumption, preferences and advanced', () => {
   assert.match(html, /<transfer-panel><\/transfer-panel>/);
 });
 
-test('an unauthenticated reader keeps the same sections but loses advanced', () => {
-  // Transfer is a Hub-web owner-only mutation, so the section must not exist for
-  // a reader; accounts and preferences are still theirs.
+test('an unauthenticated reader loses consumption and advanced', () => {
+  // Pricing and transfer are owner-only Hub-web surfaces, so neither section
+  // exists for an unauthenticated reader; accounts and preferences remain.
   const { renderSettingsPage } = loadView({ authenticated: false });
   const html = renderSettingsPage({ consumption: '<consumption-body></consumption-body>' });
-  assert.deepEqual(sectionIds(html), ['accounts', 'consumption', 'preferences']);
+  assert.deepEqual(sectionIds(html), ['accounts', 'preferences']);
   assert.doesNotMatch(html, /<transfer-panel>/);
+  assert.doesNotMatch(html, /<consumption-body>/);
 });
 
 test('a Hub without accounts hides the accounts section', () => {
-  const { renderSettingsPage } = loadView({ capabilities: { hubAccounts: false, subscriptions: true, pricing: true } });
+  const { renderSettingsPage } = loadView({ capabilities: { hubAccounts: false, pricing: true } });
   const html = renderSettingsPage({ consumption: '<consumption-body></consumption-body>' });
   assert.deepEqual(sectionIds(html), ['consumption', 'preferences', 'advanced']);
 });
 
-test('a Hub without subscriptions or pricing hides the consumption section', () => {
-  const { renderSettingsPage } = loadView({ authenticated: false, capabilities: { hubAccounts: true, subscriptions: false, pricing: false } });
-  const html = renderSettingsPage();
-  assert.deepEqual(sectionIds(html), ['accounts', 'preferences']);
+test('a Hub without pricing hides the consumption section', () => {
+  const { renderSettingsPage } = loadView({ capabilities: { hubAccounts: true, pricing: false } });
+  const html = renderSettingsPage({ consumption: '<consumption-body></consumption-body>' });
+  assert.deepEqual(sectionIds(html), ['accounts', 'preferences', 'advanced']);
 });
 
 test('the desktop host renders its device groups and no Hub section', () => {
@@ -116,7 +117,7 @@ test('the desktop host renders its device groups and no Hub section', () => {
 
 test('the Hub preferences section lists and revokes signed-in devices', () => {
   const { renderSettingsPage } = loadView({
-    capabilities: { hubAccounts: true, subscriptions: true, pricing: true, sessionAuth: true },
+    capabilities: { hubAccounts: true, pricing: true, sessionAuth: true },
     session: { id: 'session-1' },
     sessions: [
       { id: 'session-1', deviceName: 'MacBook', platform: 'desktop', lastSeenAt: '2026-10-22T10:00:00.000Z', current: true },
@@ -135,7 +136,7 @@ test('the Hub preferences section lists and revokes signed-in devices', () => {
 test('the desktop host never renders the Hub device-session list', () => {
   const { renderSettingsPage } = loadView({
     desktop: true,
-    capabilities: { hubAccounts: true, subscriptions: true, pricing: true, sessionAuth: true },
+    capabilities: { hubAccounts: true, pricing: true, sessionAuth: true },
     sessions: [{ id: 'session-1', deviceName: 'MacBook', platform: 'desktop' }]
   });
   const html = renderSettingsPage();

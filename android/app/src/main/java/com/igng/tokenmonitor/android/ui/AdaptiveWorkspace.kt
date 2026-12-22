@@ -60,15 +60,12 @@ internal fun AdaptiveNavigation(route: String?, select: (Destination) -> Unit, c
     else -> NavigationSuiteType.WideNavigationRailCollapsed
   }
   val feedback = rememberAppHaptics()
-  val isCoui = com.igng.tokenmonitor.android.ui.theme.coui.LocalIsCouiStyle.current
+  val compact = LocalComponentStyle.current.presentation.compactNavigation
+  // The navigation chrome may change while the destination and its drafts stay live.
+  val destination = remember { movableContentOf<@Composable () -> Unit> { body -> body() } }
   CompositionLocalProvider(LocalPolicy provides policy) {
-    if (isCoui && (nav == NavigationSuiteType.ShortNavigationBarCompact || nav == NavigationSuiteType.None)) {
-      com.igng.tokenmonitor.android.ui.theme.coui.CouiFloatingNavigationScaffold(
-        currentRoute = route,
-        showBottomBar = nav == NavigationSuiteType.ShortNavigationBarCompact,
-        onSelect = select,
-        content = content
-      )
+    if (compact != null && (nav == NavigationSuiteType.ShortNavigationBarCompact || nav == NavigationSuiteType.None)) {
+      compact(route, nav == NavigationSuiteType.ShortNavigationBarCompact, select) { destination(content) }
     } else {
       NavigationSuiteScaffold(
         navigationSuiteType = nav,
@@ -87,14 +84,14 @@ internal fun AdaptiveNavigation(route: String?, select: (Destination) -> Unit, c
           }
         }
       ) {
-        Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) { content() }
+        Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) { destination(content) }
       }
     }
   }
 }
 
 private val detailRoutes = setOf("client", "model", "device", "session", "models", "accounts",
-  "subscriptions", "settings", "widgets", "pricing", "quota")
+  "settings", "widgets", "pricing", "quota")
 
 /** The primary pane always owns the destination, including when a second pane disappears. */
 @Composable
@@ -195,7 +192,7 @@ private fun CompanionPane(kind: String, state: HubUiState, nav: NavHostControlle
   when (kind) {
     "device" -> DevicesScreen(state.devices, nav, state.isLoading, nav.currentBackStackEntry?.arguments?.getString("id"))
     "session" -> SessionLinks(state, nav)
-    "settings", "widgets", "accounts", "subscriptions", "pricing" -> MoreHubScreen(nav, state, vm)
+    "settings", "widgets", "accounts", "pricing" -> MoreHubScreen(nav, state, vm)
     else -> ContextPanel(kind, state, nav, vm)
   }
 }

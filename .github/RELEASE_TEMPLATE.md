@@ -15,7 +15,7 @@
 
 **macOS：** 应用已使用 Developer ID 签名并通过 Apple 公证。打开 `.dmg`，然后把 Jiran 拖到 Applications。
 
-**Windows：** 安装版和便携版均已签名（[查看验证方法]({{repositoryUrl}}/blob/main/docs/code-signing.md#verify-a-download)）。
+**Windows：** x64 与 ARM64 的安装版和便携版均已签名，请按系统架构选择 `Jiran-Setup-{{version}}-x64.exe` 或 `Jiran-Setup-{{version}}-arm64.exe`（[查看验证方法]({{repositoryUrl}}/blob/main/docs/code-signing.md#verify-a-download)）。
 
 **Linux AppImage：** 先给执行权限，然后运行：
 

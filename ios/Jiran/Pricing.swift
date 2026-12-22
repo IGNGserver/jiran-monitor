@@ -1,17 +1,53 @@
 import SwiftUI
 
 struct PriceDraft: Identifiable {
+    struct Scope: Equatable {
+        let model: String
+        let deviceId: String
+        let client: String
+        let provider: String
+
+        var trimmed: Scope {
+            Scope(model: model.trimmingCharacters(in:.whitespacesAndNewlines),
+                  deviceId: deviceId.trimmingCharacters(in:.whitespacesAndNewlines),
+                  client: client.trimmingCharacters(in:.whitespacesAndNewlines),
+                  provider: provider.trimmingCharacters(in:.whitespacesAndNewlines))
+        }
+        var query: [String:String] {
+            ["model": model, "deviceId": deviceId, "client": client, "provider": provider]
+        }
+    }
     static let fields = ["inputPricePerMillion","outputPricePerMillion","cacheReadPricePerMillion","cacheWritePricePerMillion"]
     static let labels = ["Input","Output","Cache read","Cache write"]
     let id = UUID()
     var model: String
+    var deviceId: String
+    var client: String
+    var provider: String
     var values: [String]
     let creating: Bool
+    let original: Scope?
 
     init(_ row: Value) {
-        model = row["model"].text
-        creating = model.isEmpty
+        let loadedModel = row["model"].text
+        let loadedDevice = row["deviceId"].text
+        let loadedClient = row["client"].text
+        let loadedProvider = row["provider"].text
+        model = loadedModel
+        deviceId = loadedDevice
+        client = loadedClient
+        provider = loadedProvider
+        creating = loadedModel.isEmpty
         values = Self.fields.map { row[$0].decimal?.description ?? "0" }
+        original = loadedModel.isEmpty ? nil : Scope(model: loadedModel, deviceId: loadedDevice,
+                                                     client: loadedClient, provider: loadedProvider)
+    }
+    var scope: Scope {
+        Scope(model: model, deviceId: deviceId, client: client, provider: provider).trimmed
+    }
+    static func query(_ row: Value) -> [String:String] {
+        Scope(model: row["model"].text, deviceId: row["deviceId"].text,
+              client: row["client"].text, provider: row["provider"].text).query
     }
 
     // Suppress floating-point tails from upstream rate calculations in
@@ -34,7 +70,10 @@ struct PriceDraft: Identifiable {
 
 struct PriceRow: Identifiable {
     let source: Value
-    var id: String { source.id }
+    var id: [String] { ["model", "deviceId", "client", "provider"].map { source[$0].text } }
+    func matches(_ query: String) -> Bool {
+        query.isEmpty || id.contains { $0.localizedCaseInsensitiveContains(query) }
+    }
     var model: String { source["model"].text }
     var input: Decimal? { source[PriceDraft.fields[0]].decimal }
     var output: Decimal? { source[PriceDraft.fields[1]].decimal }
@@ -78,14 +117,16 @@ struct Pricing: View {
     @ScaledMetric(relativeTo: .body) private var tableMinimum: CGFloat = 788
     @State private var order: [KeyPathComparator<PriceRow>] = []
     @State private var doc = Value.null
+    @State private var suggestions: [Value] = []
     @State private var search = ""
     @State private var error = ""
     @State private var editing: PriceDraft?
+    @State private var deleting: Value?
     @State private var busy = false
     var body: some View {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let matches = doc["pricing"].rows.map(PriceRow.init)
-            .filter { query.isEmpty || $0.model.localizedCaseInsensitiveContains(query) }
+            .filter { $0.matches(query) }
         let rows = order.isEmpty ? matches : matches.sorted(using: order)
         GeometryReader { geometry in
             if sizeClass == .regular && !type.isAccessibilitySize &&
@@ -111,16 +152,20 @@ struct Pricing: View {
                 priceSortMenu.tint(.primary).disabled(busy || doc["pricing"].rows.count < 2)
             }
             ToolbarItemGroup(placement: .primaryAction) {
-                Button { Task { await refresh(nil) } } label: {
-                    Label(tr("Refresh all"), systemImage: "arrow.clockwise")
-                }.tint(.primary).disabled(busy)
                 Button { editing = PriceDraft(.null) } label: {
                     Label(tr("Add"), systemImage: "plus")
                 }.tint(.primary).disabled(busy)
             }
         }
-        .sheet(item:$editing) { draft in PriceEditor(draft:draft) { await load() } }
-        .task(id:app.retry) { await load() }
+        .confirmationDialog(tr("Delete pricing rule?"),
+            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+            titleVisibility: .visible, presenting: deleting) { row in
+                Button(ruleLabel(row), role: .destructive) { Task { await remove(row) } }
+            }
+        .sheet(item: $editing) { draft in
+            PriceEditor(draft: draft, suggestions: suggestions) { await load() }
+        }
+        .task(id: app.retry) { await load() }
     }
 
     private var priceSortMenu: some View {
@@ -160,7 +205,7 @@ struct Pricing: View {
     @ViewBuilder private func priceTable(_ rows: [PriceRow]) -> some View {
         let table = Table(rows, sortOrder: $order) {
             TableColumn(tr("Model"), value: \.model) { row in
-                Text(row.model).font(.body.weight(.medium)).lineLimit(nil)
+                Text(ruleLabel(row.source)).font(.body.weight(.medium)).lineLimit(nil)
                     .textSelection(.enabled).padding(.vertical, 8)
             }
             .width(min: 162, ideal: 256)
@@ -228,14 +273,17 @@ struct Pricing: View {
             Label(tr("Edit"), systemImage: "pencil")
         }
         .accessibilityIdentifier("pricing.edit." + row.model)
-        Button { Task { await refresh(row.model) } } label: {
-            Label(tr("Refresh"), systemImage: "arrow.clockwise")
+        Button(role: .destructive) { deleting = row.source } label: {
+            Label(tr("Delete"), systemImage: "trash")
         }
         .disabled(busy)
     }
 
     private func priceCard(_ row: PriceRow) -> some View {
         Card(row.model) {
+            LabeledContent(tr("Device"), value: scopeValue(row.source["deviceId"].text))
+            LabeledContent(tr("Client"), value: scopeValue(row.source["client"].text))
+            LabeledContent(tr("Provider"), value: scopeValue(row.source["provider"].text))
             Text(tr("USD per million tokens")).font(.subheadline).foregroundStyle(.readingDetail)
             VStack(spacing: 10) {
                 ForEach(PriceDraft.fields.indices, id: \.self) { i in
@@ -251,44 +299,83 @@ struct Pricing: View {
 
     func load() async {
         guard let hub = app.hub else { return }
-        do { doc = try await hub.call("pricing"); error = "" }
-        catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        do {
+            doc = try await hub.call("pricing")
+            error = ""
+        } catch {
+            if !Task.isCancelled { self.error = error.localizedDescription }
+            return
+        }
+        if let result = try? await hub.call("pricing/suggestions") {
+            suggestions = result["suggestions"].rows
+        } else {
+            suggestions = []
+        }
     }
-    func refresh(_ model: String?) async {
+    func remove(_ row: Value) async {
         guard let hub = app.hub, !busy else { return }
         busy = true
         defer { busy = false }
         do {
-            let path = try model.map { "pricing/" + (try Hub.segment($0)) + "/fetch-upstream" } ?? "pricing/fetch-upstream-all"
-            let result = try await hub.call(path,"POST")
+            _ = try await hub.call("pricing", "DELETE", nil, query: PriceDraft.query(row))
             await load()
-            error = result["results"].rows.filter { !$0["ok"].yes }.map { $0["model"].text+" "+$0.first("message","error") }.joined(separator:"\n")
-        } catch { self.error = error.localizedDescription }
+        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+    }
+    private func scopeValue(_ value: String) -> String {
+        value.isEmpty ? tr("Any") : value
+    }
+    private func ruleLabel(_ row: Value) -> String {
+        let model = row["model"].text
+        let values = [("deviceId", "Device"), ("client", "Client"), ("provider", "Provider")].compactMap { key, label -> String? in
+            let value = row[key].text
+            return value.isEmpty ? nil : tr(label) + " " + value
+        }
+        return values.isEmpty ? model + " · " + tr("Any") : model + " · " + values.joined(separator: " · ")
     }
 }
 
 private struct PriceEditor: View {
     @State var draft: PriceDraft
+    let suggestions: [Value]
     let done: () async -> Void
     @Environment(Workspace.self) var app
     @Environment(\.dismiss) var dismiss
     @State var error = ""
     @State var busy = false
-    init(draft: PriceDraft, done: @escaping () async -> Void) {
+    init(draft: PriceDraft, suggestions: [Value], done: @escaping () async -> Void) {
         self.draft = draft
+        self.suggestions = suggestions
         self.done = done
     }
 
     var body: some View {
         EditorForm(title: tr("pricing"), busy: busy, error: error, save: save) {
-            LabeledContent(tr("Model")) {
+            Section {
                 TextField(tr("Model"), text: $draft.model)
-                    .disabled(!draft.creating).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .multilineTextAlignment(.trailing)
                     .accessibilityIdentifier("pricing.model")
+                    .disabled(!draft.creating)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                if draft.creating {
+                    suggestionsView("model") { draft.model = $0 }
+                }
+            } header: {
+                Text(tr("Model"))
+            }
+            Section {
+                LabeledContent(tr("Device")) { scopeField($draft.deviceId) }
+                suggestionsView("deviceId") { draft.deviceId = $0 }
+                LabeledContent(tr("Client")) { scopeField($draft.client) }
+                suggestionsView("client") { draft.client = $0 }
+                LabeledContent(tr("Provider")) { scopeField($draft.provider) }
+                suggestionsView("provider") { draft.provider = $0 }
+            } header: {
+                Text(tr("Scope"))
+            } footer: {
+                Text(tr("Leave device, client or provider blank to match any."))
             }
             Section(tr("USD per million tokens")) {
-                ForEach(PriceDraft.fields.indices,id:\.self) { i in
+                ForEach(PriceDraft.fields.indices, id: \.self) { i in
                     LabeledContent(tr(PriceDraft.labels[i])) {
                         TextField("0",text:$draft.values[i]).keyboardType(.decimalPad)
                             .multilineTextAlignment(.trailing).monospacedDigit()
@@ -298,13 +385,66 @@ private struct PriceEditor: View {
         }
     }
 
+    private func scopeField(_ text: Binding<String>) -> some View {
+        TextField(tr("Any"), text: text)
+            .multilineTextAlignment(.trailing)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+    }
+
+    @ViewBuilder private func suggestionsView(_ field: String, select: @escaping (String) -> Void) -> some View {
+        let values = chipValues(for: field)
+        if !values.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(tr("Suggested values")).font(.caption).foregroundStyle(.secondary)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(values, id: \.self) { value in
+                            Button(value) { select(value) }
+                                .buttonStyle(.bordered)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(tr("Suggested values"))
+        }
+    }
+
+    private var matchingSuggestions: [Value] {
+        let typed = draft.model.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !typed.isEmpty else { return suggestions }
+        let matches = suggestions.filter { $0["model"].text.localizedCaseInsensitiveContains(typed) }
+        return matches.isEmpty ? suggestions : matches
+    }
+
+    private func chipValues(for field: String) -> [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for row in matchingSuggestions {
+            let value = row[field].text.trimmingCharacters(in:.whitespacesAndNewlines)
+            if !value.isEmpty, seen.insert(value).inserted { result.append(value) }
+        }
+        return result
+    }
+
     func save() async {
         guard let hub = app.hub, !busy else { return }
         busy = true
         defer { busy = false }
         do {
-            let model = try Hub.segment(draft.model.trimmingCharacters(in:.whitespacesAndNewlines))
-            _ = try await hub.call("pricing/"+model,"PUT",draft.payload())
+            let scope = draft.scope
+            guard !scope.model.isEmpty else { throw Failure.invalid }
+            var body = try draft.payload().dict
+            body["model"] = .string(scope.model)
+            body["deviceId"] = .string(scope.deviceId)
+            body["client"] = .string(scope.client)
+            body["provider"] = .string(scope.provider)
+            if let original = draft.original, original.trimmed != scope {
+                _ = try await hub.call("pricing", "DELETE", nil, query: original.query)
+            }
+            _ = try await hub.call("pricing", "PUT", .map(body))
             await done()
             dismiss()
         } catch Failure.invalid { error = tr("Check model and prices") }

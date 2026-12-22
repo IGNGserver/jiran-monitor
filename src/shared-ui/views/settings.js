@@ -1,10 +1,9 @@
 // Management page: the single Administration destination.
 //
 // On the Hub this is one page consolidating three destinations that used to be
-// separate views: 账号 (provider accounts), 消费 (subscriptions + pricing,
-// supplied by app.js because those renderers share its ledger state) and the
-// browser preferences. A web admin additionally gets 高级 (device data
-// transfer).
+// separate views: 账号 (provider accounts), 消费 (model pricing, supplied by
+// app.js because its renderer shares the app's ledger state) and the browser
+// preferences. A web admin additionally gets 高级 (device data transfer).
 //
 // The desktop host renders none of those sections. Accounts, the ledger and
 // browser preferences are Hub surfaces — credentials and shared records live on
@@ -152,7 +151,7 @@ function renderPreferences({ active = false } = {}) {
 /**
  * @param {object} [sections]
  * @param {string} [sections.consumption]  The 消费 section body, rendered by app.js
- *        because its subscriptions/pricing renderers share app state.
+ *        because its pricing renderer shares app state.
  */
 export function renderSettingsPage({ consumption = '' } = {}) {
   const desktopHost = isCapable('desktopSettings');
@@ -163,7 +162,7 @@ export function renderSettingsPage({ consumption = '' } = {}) {
   // client-mode desktop showing a Hub it does not administer.
   const accountsVisible = canRenderManagementSection('accounts') && capabilities.hubAccounts !== false;
   const consumptionVisible = canRenderManagementSection('consumption')
-    && (capabilities.subscriptions !== false || (capabilities.pricing !== false && owner));
+    && capabilities.pricing !== false && owner;
   const currentSection = appState().prefs.managementSection || 'accounts';
   // The active marker is a web-host routing concern. On desktop the rail also
   // owns the device groups (显示/行为/连接) that have no route, so it keeps

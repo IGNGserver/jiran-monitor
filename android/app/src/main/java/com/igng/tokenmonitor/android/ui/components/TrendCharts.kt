@@ -92,6 +92,11 @@ fun DailyTrendChart(
   useLine: Boolean = false
 ) {
   if (days.isEmpty()) return
+  val render = LocalComponentStyle.current.presentation.dailyTrend
+  if (render != null) {
+    render(days, metric, modifier)
+    return
+  }
   when (metric) {
     TrendMetric.Dual -> DualMetricDailyChart(days, modifier)
     TrendMetric.ActiveTime -> SingleMetricDailyChart(days, TrendMetric.ActiveTime, modifier, useLine = true)

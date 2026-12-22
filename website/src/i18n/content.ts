@@ -58,7 +58,7 @@ const zh = {
     mixBlock: {
       tag: 'Token 构成与模型对比',
       title: '拆开五维词元构成，横向对比不同模型的真实单价与缓存复用率。',
-      body: '同样消耗一千万 Token，高缓存命中的日常编码与全量重发的长上下文，实际成本可能相差数倍。计然将每次调用拆分为输入、输出、缓存读取、缓存写入与未缓存输入五项，结合 models.dev 定价（支持本地自定义覆盖）与多币种汇率，让你并排比较 2–4 款主力模型并导出 CSV 明细。',
+      body: '同样消耗一千万 Token，高缓存命中的日常编码与全量重发的长上下文，实际成本可能相差数倍。计然将每次调用拆分为输入、输出、缓存读取、缓存写入与未缓存输入五项，结合 models.dev 基准定价、Hub 手动范围单价（可按设备 / 客户端 / 供应商 / 模型覆盖新写入事件）与多币种汇率，让你并排比较 2–4 款主力模型并导出 CSV 明细。',
       alt: '五维词元拆分与三模型成本对比三维示意图',
       caption: '五维词元构成（含多层缓存读取晶片）与主力模型词元量 / 单价并排对照',
       points: [
@@ -69,13 +69,13 @@ const zh = {
     },
     quotaBlock: {
       tag: '订阅配额与独立积分',
-      title: '盯紧 5 小时与周限额重置倒计时，套餐月费与原生 Credits 分开算清。',
-      body: '写代码最怕写到一半撞上 5 小时滚动限额。计然集中轮询 Claude、Codex、Cursor、Copilot、OpenRouter 等 26 家订阅与 API 余量，按 50% / 20% 阈值直观预警；同时让你把固定包月订阅费摆在 API 等效花费旁边核对性价比。以原生积分计费的工具（如 Qoder）单独保留精确 Credits 读数，绝不混入 Token 总数或虚构美元金额。',
+      title: '盯紧 5 小时与周限额重置倒计时，额度窗口与原生 Credits 分开算清。',
+      body: '写代码最怕写到一半撞上 5 小时滚动限额。计然集中轮询 Claude、Codex、Cursor、Copilot、OpenRouter 等 26 家订阅与 API 余量，按 50% / 20% 阈值直观预警。以原生积分计费的工具（如 Qoder）单独保留精确 Credits 读数，绝不混入 Token 总数或虚构美元金额。',
       alt: '双窗口配额环与独立原生积分三维示意图',
-      caption: '左：周限额与 5 小时滚动窗口双环（周一至周日刻度） · 右：独立核算的原生 Credits 与月费对照',
+      caption: '左：周限额与 5 小时滚动窗口双环（周一至周日刻度） · 右：独立核算的原生 Credits 读数',
       points: [
         { k: '26 家配额集中看板', v: '支持应用内 Codex / Antigravity OAuth 登录及 API Key 轮询', tone: 'cyan' as PointTone },
-        { k: '套餐月费对照', v: '固定包月支出与 API 等效消耗同屏对比 · 支持 USD / CNY / TWD / HKD', tone: 'brass' as PointTone },
+        { k: 'Hub 统一探测', v: '凭据加密保存在 Hub，只在 Hub 刷新并下发归一化额度快照', tone: 'brass' as PointTone },
         { k: '原生 Credits 独立分账', v: 'Qoder 等原生积分单独展示，不污染 Token 与货币总额', tone: 'brass' as PointTone },
       ],
     },
@@ -224,12 +224,14 @@ const zh = {
       },
       win: {
         label: 'Windows',
-        badge: 'Windows 10/11 x64 · SignPath 代码签名',
+        badge: 'Windows 10/11 x64 + ARM64 · SignPath 代码签名',
         items: [
-          { asset: 'winSetup' as const, title: 'Windows 安装版 (Setup .exe)', sub: '标准安装向导 · 支持开机自启、系统托盘常驻与应用内更新' },
-          { asset: 'winPortable' as const, title: 'Windows 便携版 (.exe)', sub: '单文件免安装，下载即可直接运行' },
+          { asset: 'winSetup' as const, title: 'Windows x64 安装版 (Setup .exe)', sub: '适用于 Intel / AMD x64 电脑 · 标准安装向导，支持开机自启、系统托盘常驻与应用内更新' },
+          { asset: 'winPortable' as const, title: 'Windows x64 便携版 (.exe)', sub: 'x64 单文件免安装，下载即可直接运行' },
+          { asset: 'winArm64Setup' as const, title: 'Windows ARM64 安装版 (Setup .exe)', sub: '适用于骁龙等 ARM64 电脑 · 标准安装向导，支持开机自启、系统托盘常驻与应用内更新' },
+          { asset: 'winArm64Portable' as const, title: 'Windows ARM64 便携版 (.exe)', sub: 'ARM64 单文件免安装，下载即可直接运行' },
         ],
-        note: '由 SignPath Foundation 提供开源代码签名，支持自动扫描运行中 WSL 发行版内的文件账本。',
+        note: '由 SignPath Foundation 提供开源代码签名。请选择与电脑架构一致的安装包；支持自动扫描运行中 WSL 发行版内的文件账本。',
       },
       linux: {
         label: 'Linux',
@@ -351,7 +353,7 @@ const en: typeof zh = {
     mixBlock: {
       tag: 'Token Mix & Model Comparison',
       title: 'Break every call into five token buckets and compare real model unit costs side by side.',
-      body: 'Ten million tokens with high prompt-cache reuse cost a fraction of uncached long-context runs. Jiran splits usage into Input, Output, Cache Read, Cache Write, and Uncached Input, pairs them with models.dev pricing (plus local per-model overrides) and multi-currency rates, and lets you compare 2–4 models side by side or export CSV tables.',
+      body: 'Ten million tokens with high prompt-cache reuse cost a fraction of uncached long-context runs. Jiran splits usage into Input, Output, Cache Read, Cache Write, and Uncached Input, pairs them with models.dev baseline pricing, Hub scoped manual rates (per device / client / provider / model for new events) and multi-currency rates, and lets you compare 2–4 models side by side or export CSV tables.',
       alt: '3D model showing five-way token breakdown blocks and three side-by-side model cost columns',
       caption: 'Five-way token breakdown (with layered Cache Read wafers) beside three model volume vs. unit-cost columns',
       points: [
@@ -362,13 +364,13 @@ const en: typeof zh = {
     },
     quotaBlock: {
       tag: 'Plan Quotas & Isolated Credits',
-      title: 'Stay ahead of 5-hour and weekly resets while keeping monthly plans and native Credits cleanly separated.',
-      body: 'Hitting a surprise 5-hour rate limit mid-refactor kills momentum. Jiran polls 26 subscription and API quotas — including Claude, Codex, Cursor, Copilot, and OpenRouter — with clear 50% / 20% warning thresholds, and places fixed monthly subscriptions right next to API-equivalent spend. Credit-billed tools like Qoder stay in their own exact Credits meter without distorting token or USD totals.',
+      title: 'Stay ahead of 5-hour and weekly resets while keeping every quota window and native Credits clearly separated.',
+      body: 'Hitting a surprise 5-hour rate limit mid-refactor kills momentum. Jiran polls 26 subscription and API quotas — including Claude, Codex, Cursor, Copilot, and OpenRouter — with clear 50% / 20% warning thresholds. Credit-billed tools like Qoder stay in their own exact Credits meter without distorting token or USD totals.',
       alt: '3D model of a dual-window quota ring next to physically separated native Credits tiles',
-      caption: 'Left: weekly & 5-hour rolling quota rings with Mon–Sun ticks · Right: separate native Credits & plan-vs-API blocks',
+      caption: 'Left: weekly & 5-hour rolling quota rings with Mon–Sun ticks · Right: separate native Credits readout',
       points: [
         { k: '26 Quota Trackers', v: 'In-app Codex / Antigravity OAuth sign-in & API key polling', tone: 'cyan' as PointTone },
-        { k: 'Plan vs. API Spend', v: 'Audit monthly subscriptions beside API-equivalent usage in USD / CNY / TWD / HKD', tone: 'brass' as PointTone },
+        { k: 'Hub-Managed Probes', v: 'Credentials stay encrypted on your Hub; one normalized quota snapshot reaches every client', tone: 'brass' as PointTone },
         { k: 'Separate Native Credits', v: 'Qoder Credits stay isolated from token counts and USD totals', tone: 'brass' as PointTone },
       ],
     },
@@ -517,12 +519,14 @@ const en: typeof zh = {
       },
       win: {
         label: 'Windows',
-        badge: 'Windows 10/11 x64 · SignPath Code Signed',
+        badge: 'Windows 10/11 x64 + ARM64 · SignPath Code Signed',
         items: [
-          { asset: 'winSetup' as const, title: 'Windows Installer (Setup .exe)', sub: 'Standard NSIS installer · Startup launch, tray icon & in-app updates' },
-          { asset: 'winPortable' as const, title: 'Windows Portable (.exe)', sub: 'Single-file executable, no installation needed' },
+          { asset: 'winSetup' as const, title: 'Windows x64 Installer (Setup .exe)', sub: 'For Intel / AMD x64 PCs · Standard NSIS installer with startup launch, tray icon & in-app updates' },
+          { asset: 'winPortable' as const, title: 'Windows x64 Portable (.exe)', sub: 'Single-file x64 executable, no installation needed' },
+          { asset: 'winArm64Setup' as const, title: 'Windows ARM64 Installer (Setup .exe)', sub: 'For Snapdragon and other ARM64 PCs · Standard NSIS installer with startup launch, tray icon & in-app updates' },
+          { asset: 'winArm64Portable' as const, title: 'Windows ARM64 Portable (.exe)', sub: 'Single-file ARM64 executable, no installation needed' },
         ],
-        note: 'Code signing provided by SignPath Foundation. Automatically reads file-based ledgers inside running WSL distros.',
+        note: 'Code signing provided by SignPath Foundation. Pick the build that matches your PC architecture. Automatically reads file-based ledgers inside running WSL distros.',
       },
       linux: {
         label: 'Linux',

@@ -2,7 +2,11 @@
 
 const mysql = require('mysql2/promise');
 const { isDeepStrictEqual } = require('node:util');
-const { emptySubscriptionDocument } = require('../shared/subscriptionDisplay');
+const {
+  normalizePricingScope,
+  pricingScopeKey,
+  pricingScopesFromDeviceSnapshot
+} = require('../shared/pricingScope');
 const {
   describeDatabaseTarget,
   poolOptionsFromConfig,
@@ -144,24 +148,21 @@ function iso(value) {
   return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString();
 }
 
-function subscriptionDocumentRow(row) {
-  if (!row) return emptySubscriptionDocument();
-  return {
-    version: 1,
-    updatedAt: row.updated_at ? iso(row.updated_at) : '',
-    subscriptions: parseJson(row.subscriptions, []) || []
-  };
-}
-
 function number(value) {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
 function pricingRow(row) {
+  const scope = normalizePricingScope({
+    model: row.model,
+    deviceId: row.device_id,
+    client: row.client,
+    provider: row.provider
+  });
   return {
     id: Number(row.id),
-    model: row.model,
+    ...scope,
     inputPricePerMillion: Number(row.input_price_per_million),
     outputPricePerMillion: Number(row.output_price_per_million),
     cacheReadPricePerMillion: Number(row.cache_read_price_per_million),
@@ -525,20 +526,68 @@ function createRepository(pool) {
     return Number(rows[0]?.count || 0);
   }
 
-  async function getPricing(models, executor = pool) {
-    const ids = [...new Set(models.map((model) => String(model || '').trim()).filter(Boolean))];
-    if (ids.length === 0) return new Map();
-    const placeholders = ids.map(() => '?').join(', ');
-    const [rows] = await executor.execute(`SELECT * FROM model_pricing WHERE model IN (${placeholders})`, ids);
-    return new Map(rows.map((row) => {
+  function addPricingSuggestion(observed, input) {
+    const scope = normalizePricingScope(input);
+    if (!scope.deviceId || !scope.model) return;
+    const key = pricingScopeKey(scope);
+    if (!observed.has(key)) observed.set(key, scope);
+  }
+
+  async function getPricing(scopes, executor = pool) {
+    const wanted = new Map();
+    for (const candidate of Array.isArray(scopes) ? scopes : [scopes]) {
+      const scope = normalizePricingScope(candidate);
+      if (!scope.model) continue;
+      wanted.set(pricingScopeKey(scope), scope);
+    }
+    if (wanted.size === 0) return new Map();
+    const models = [...new Set([...wanted.values()].map((scope) => scope.model))];
+    const placeholders = models.map(() => '?').join(', ');
+    const [rows] = await executor.execute(`SELECT * FROM model_pricing WHERE model IN (${placeholders}) AND source = 'manual'`, models);
+    const result = new Map();
+    for (const row of rows) {
       const item = pricingRow(row);
-      return [item.model, item];
-    }));
+      const key = pricingScopeKey(item);
+      if (wanted.has(key)) result.set(key, item);
+    }
+    return result;
   }
 
   async function listPricing(executor = pool) {
-    const [rows] = await executor.query('SELECT * FROM model_pricing ORDER BY model');
+    const [rows] = await executor.query(
+      "SELECT * FROM model_pricing WHERE source = 'manual' ORDER BY model, device_id, client, provider"
+    );
     return rows.map(pricingRow);
+  }
+
+  async function listPricingSuggestions(executor = pool) {
+    const [rows] = await executor.query(`SELECT device_id, client, COALESCE(provider, '') AS provider, model
+      FROM usage_events
+      WHERE device_id IS NOT NULL AND device_id <> ''
+      UNION
+      SELECT device_id, client, provider, model
+      FROM usage_daily_facts
+      WHERE device_id <> ''`);
+    const observed = new Map();
+    for (const row of rows) {
+      addPricingSuggestion(observed, {
+        deviceId: row.device_id,
+        client: row.client,
+        provider: row.provider,
+        model: row.model
+      });
+    }
+    for (const record of await listDeviceRecords(executor)) {
+      for (const scope of pricingScopesFromDeviceSnapshot(record)) {
+        addPricingSuggestion(observed, scope);
+      }
+    }
+    return [...observed.values()].sort((left, right) => (
+      left.deviceId.localeCompare(right.deviceId)
+      || left.client.localeCompare(right.client)
+      || left.provider.localeCompare(right.provider)
+      || left.model.localeCompare(right.model)
+    ));
   }
 
   async function listHubAccounts(executor = pool) {
@@ -805,58 +854,49 @@ function createRepository(pool) {
     return Number(result.affectedRows || 0);
   }
 
-  async function getSubscriptions(executor = pool) {
-    const [rows] = await executor.query('SELECT updated_at, subscriptions FROM hub_subscriptions WHERE id = 1');
-    return subscriptionDocumentRow(rows[0]);
-  }
-
-  async function setSubscriptions(document, baseUpdatedAt) {
-    return transaction(async (connection) => {
-      const [rows] = await connection.query('SELECT updated_at, subscriptions FROM hub_subscriptions WHERE id = 1 FOR UPDATE');
-      const current = subscriptionDocumentRow(rows[0]);
-      if (current.updatedAt !== String(baseUpdatedAt || '')) {
-        const error = new Error('stale_write');
-        error.code = 'stale_write';
-        error.current = current;
-        throw error;
-      }
-      const updatedAt = document.updatedAt ? date(document.updatedAt) : null;
-      const values = [updatedAt, JSON.stringify(document.subscriptions || [])];
-      if (rows.length === 0) {
-        await connection.execute(
-          'INSERT INTO hub_subscriptions (id, updated_at, subscriptions) VALUES (1, ?, ?)',
-          values
-        );
-      } else {
-        await connection.execute(
-          'UPDATE hub_subscriptions SET updated_at = ?, subscriptions = ? WHERE id = 1',
-          values
-        );
-      }
-      return document;
-    });
-  }
-
-  async function upsertPricing(model, prices, source, executor = pool) {
-    const modelId = String(model || '').trim();
+  async function upsertPricing(scopeInput, prices, source = 'manual', executor = pool) {
+    const scope = normalizePricingScope(scopeInput);
+    if (!scope.model) {
+      const error = new Error('model is required');
+      error.code = 'model_required';
+      throw error;
+    }
     await executor.execute(`INSERT INTO model_pricing (
-      model, input_price_per_million, output_price_per_million,
+      model, device_id, client, provider,
+      input_price_per_million, output_price_per_million,
       cache_read_price_per_million, cache_write_price_per_million, source
-    ) VALUES (?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON DUPLICATE KEY UPDATE
       input_price_per_million = VALUES(input_price_per_million),
       output_price_per_million = VALUES(output_price_per_million),
       cache_read_price_per_million = VALUES(cache_read_price_per_million),
       cache_write_price_per_million = VALUES(cache_write_price_per_million), source = VALUES(source),
       updated_at = CURRENT_TIMESTAMP(3)`, [
-      modelId,
+      scope.model,
+      scope.deviceId,
+      scope.client,
+      scope.provider,
       prices.inputPricePerMillion,
       prices.outputPricePerMillion,
       prices.cacheReadPricePerMillion,
       prices.cacheWritePricePerMillion,
       source
     ]);
-    return (await getPricing([modelId], executor)).get(modelId);
+    const [rows] = await executor.execute(
+      'SELECT * FROM model_pricing WHERE model = ? AND device_id = ? AND client = ? AND provider = ?',
+      [scope.model, scope.deviceId, scope.client, scope.provider]
+    );
+    return rows.length ? pricingRow(rows[0]) : null;
+  }
+
+  async function deletePricing(scopeInput, executor = pool) {
+    const scope = normalizePricingScope(scopeInput);
+    if (!scope.model) return false;
+    const [result] = await executor.execute(
+      "DELETE FROM model_pricing WHERE model = ? AND device_id = ? AND client = ? AND provider = ? AND source = 'manual'",
+      [scope.model, scope.deviceId, scope.client, scope.provider]
+    );
+    return Number(result?.affectedRows || 0) > 0;
   }
 
   async function insertUsageEvents(deviceId, events, executor = pool) {
@@ -1319,6 +1359,7 @@ function createRepository(pool) {
     countDevices,
     createHubSession,
     deleteDevice,
+    deletePricing,
     getDeviceRecord,
     getActiveDeviceRecord,
     getHubAccount,
@@ -1327,7 +1368,6 @@ function createRepository(pool) {
     getHubAccountSnapshot,
     getIngestBaseline,
     getPricing,
-    getSubscriptions,
     insertUsageEvents,
     replaceUsageDailyFacts,
     queryUsageDailyFacts,
@@ -1343,6 +1383,7 @@ function createRepository(pool) {
     loadActiveHubSessions,
     listKnownModels,
     listPricing,
+    listPricingSuggestions,
     lockAndLoadIngestState,
     lockDevice,
     mergeDeviceSessions,
@@ -1356,7 +1397,6 @@ function createRepository(pool) {
     saveHubAccountSnapshot,
     saveDevice,
     saveIngestBaseline,
-    setSubscriptions,
     touchHubSession,
     transaction,
     updateHubAccount,

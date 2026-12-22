@@ -58,13 +58,31 @@ jobs:
             node-version: '24'
           - os: windows-latest
             node-version: '24'
+            arch: x64
+          # Exercise the native ARM64 WinUI helper and host-arch prebuilts on the
+          # same ARM64 Windows runner family the release workflow builds on.
+          - os: windows-11-arm
+            node-version: '24'
+            arch: arm64
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
+      - name: Install Windows dependencies for the target CPU
+        if: matrix.os == 'windows-latest' || matrix.os == 'windows-11-arm'
+        run: npm ci --cpu="${{ matrix.arch }}"
       - run: npm ci
+        if: matrix.os != 'windows-latest' && matrix.os != 'windows-11-arm'
+      # The windows-11-arm image defaults to Pacific time while the other
+      # runners use UTC; the date-window tests compare local calendar days.
+      - name: Normalize the Windows ARM64 clock to UTC
+        if: matrix.os == 'windows-11-arm'
+        shell: pwsh
+        run: |
+          tzutil /s "UTC"
+          (Get-TimeZone).Id
       - name: Exercise AppKit and the Liquid Glass fallback in Electron
         if: matrix.os == 'macos-26'
         run: |
@@ -80,9 +98,11 @@ jobs:
           retention-days: 3
           if-no-files-found: warn
       - name: Build and verify WinUI with the Electron controller
-        if: matrix.os == 'windows-latest'
+        if: matrix.os == 'windows-latest' || matrix.os == 'windows-11-arm'
         run: |
-          node scripts/build-winui.js
+          node scripts/build-winui.js --arch ${{ matrix.arch }}
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/verify-windows-arch.js --winui build/native/winui/Jiran.Mica.exe --arch ${{ matrix.arch }}
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:WINUI_SCREENSHOTS = "$env:RUNNER_TEMP/winui-screens"
           node scripts/browser/winui-smoke.js
@@ -91,10 +111,10 @@ jobs:
           node scripts/browser/native-theme-smoke.js
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Save native UI review screenshots
-        if: always() && matrix.os == 'windows-latest'
+        if: always() && (matrix.os == 'windows-latest' || matrix.os == 'windows-11-arm')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: winui-screens
+          name: winui-screens-${{ matrix.arch }}
           path: ${{ runner.temp }}/winui-screens/*.png
           retention-days: 3
           if-no-files-found: ignore
@@ -181,7 +201,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Generate ephemeral stack secrets
@@ -269,12 +289,12 @@ jobs:
   # context means renaming a matrix entry or adding a job cannot silently drop
   # the gate; every job above must succeed (`skipped` is tolerated because an
   # event may legitimately leave a job unrun).
-  ios:
-    name: ios
+  ios_official:
+    name: ios (official)
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') }}
+    if: ${{ !cancelled() && vars.FORCE_SELF_HOSTED_IOS != 'true' && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') }}
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -307,6 +327,66 @@ jobs:
           path: dist-ios/*.ipa
           if-no-files-found: error
           retention-days: 7
+
+  ios_self_hosted:
+    name: ios (self-hosted macos26-dev fallback)
+    needs: [changes, ios_official]
+    if: ${{ always() && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') && (vars.FORCE_SELF_HOSTED_IOS == 'true' || (needs.ios_official.result != 'success' && needs.ios_official.result != 'skipped')) }}
+    runs-on: [self-hosted, macOS, X64, ios27-sdk]
+    timeout-minutes: 25
+    # Uses default /Applications/Xcode.app (Xcode 26.6 + iOS 26.5 Universal Simulator) for x86_64 simulator tests.
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --omit=dev --ignore-scripts
+      - name: Generate iOS resources
+        run: node scripts/prepare-ios.mjs
+      - name: Run iOS tests
+        run: |
+          set -euo pipefail
+          fixture=ios/JiranTests/Loopback.json
+          node scripts/ios-test-hub.cjs "$fixture" "$RUNNER_TEMP/ios-hub-complete" &
+          hub_pid=$!
+          trap 'kill "$hub_pid" || true; rm -f "$fixture"' EXIT
+          for _ in {1..50}; do
+            test ! -s "$fixture" || break
+            sleep 0.2
+          done
+          test -s "$fixture"
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for runtime,devices in sorted(json.load(sys.stdin)["devices"].items(),reverse=True) if ".iOS-" in runtime for d in devices if d["name"].startswith("iPhone")))')
+          xcodebuild -project ios/Jiran.xcodeproj -scheme Jiran -configuration Debug -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO test
+          test -s "$RUNNER_TEMP/ios-hub-complete"
+      - name: Verify iPhone archive and embedded widget
+        run: bash scripts/build-ios.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: jiran-ios-unsigned
+          path: dist-ios/*.ipa
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7
+
+  ios:
+    name: ios
+    needs: [changes, ios_official, ios_self_hosted]
+    if: ${{ always() && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require official or self-hosted iOS job to succeed
+        env:
+          OFFICIAL: ${{ needs.ios_official.result }}
+          SELF_HOSTED: ${{ needs.ios_self_hosted.result }}
+        run: |
+          if [[ "$OFFICIAL" == "success" || "$SELF_HOSTED" == "success" ]]; then
+            echo "iOS check passed (official=$OFFICIAL, self_hosted=$SELF_HOSTED)"
+            exit 0
+          fi
+          echo "iOS check failed (official=$OFFICIAL, self_hosted=$SELF_HOSTED)" >&2
+          exit 1
 
   docs-check:
     name: docs-check

@@ -27,7 +27,7 @@ import java.util.WeakHashMap
  * 宿主通过 Modifier.windowInsetsPadding 消费，可用于页面容器或底部组件。
  * Activity 在使用期间采用 adjustResize，同窗最后一个使用者退出时恢复原调整位和根 View 的滚动容器标记。
  * Compose Dialog 自行管理窗口模式，页面使用该弹窗收到的 IME Insets。
- * 宿主使用边到边布局，导航栏由宿主另行处理。无法取得所属窗口时抛出 IllegalStateException。
+ * 宿主使用边到边布局，导航栏由宿主另行处理。无法取得所属窗口时跳过窗口调整。
  */
 @Composable
 fun rememberCouiImeInsets(): WindowInsets {
@@ -45,7 +45,7 @@ internal fun ConfigureCouiImeWindow() {
         if (generateSequence(view) { it.parent as? View }.any { it is DialogWindowProvider }) return@remember null
         var context = view.context
         while (context is ContextWrapper && context !is Activity) context = context.baseContext
-        checkNotNull((context as? Activity)?.window) { "IME 避让需要 Activity 或 Compose Dialog 窗口" }
+        (context as? Activity)?.window
     } ?: return
     DisposableEffect(window) {
         val decorView = window.decorView

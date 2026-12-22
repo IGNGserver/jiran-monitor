@@ -23,27 +23,36 @@ final class HubTests: XCTestCase {
         let projects = ProjectRanking(stats["periods"]["today"], tool: "codex", search: "", cost: false)
         let project = try XCTUnwrap(projects.rows.first)
         XCTAssertEqual(project.name, "C++ Demo")
-        let query = SessionQuery(scope: .today, client: "codex", project: project.name, search: "C++")
-        let matching = try await hub.call("sessions", query: query.parameters(cursor: ""))
+        let sessionQuery = SessionQuery(scope: .today, client: "codex", project: project.name, search: "C++")
+        let matching = try await hub.call("sessions", query: sessionQuery.parameters(cursor: ""))
         XCTAssertEqual(matching["sessions"].rows.map(\.sessionTitle), ["C++ Demo"])
         let detail = try await hub.call("devices/test-mac")
         XCTAssertEqual(detail["device"].deviceID,"test-mac")
         try await verifyAccountEdits(hub)
-        let model = try Hub.segment("example/demo")
-        let price = try PriceDraft(.null).payload()
-        _ = try await hub.call("pricing/"+model,"PUT",price)
+        let model = "example/demo"
+        var draft = PriceDraft(.null)
+        draft.model = model
+        draft.deviceId = "test-mac"
+        draft.client = "codex"
+        draft.provider = "openai"
+        draft.values = ["1.25","10","0.125","0"]
+        var body = try draft.payload().dict
+        for key in ["model","deviceId","client","provider"] { body[key] = .string(draft.scope.query[key] ?? "") }
+        _ = try await hub.call("pricing","PUT",.map(body))
         let prices = try await hub.call("pricing")
-        XCTAssertTrue(prices["pricing"].rows.contains { $0["model"].text == "example/demo" })
-        let ledger = try await hub.call("subscriptions")
-        let row = try LedgerDraft(.map(["provider":.string("codex"),"startDate":.string("2026-03-01")])).value()
-        let body = Value.map(["subscriptions":.list([row]),"baseUpdatedAt":ledger["updatedAt"]])
-        _ = try await hub.call("subscriptions","PUT",body)
-        let saved = try await hub.call("subscriptions")
-        XCTAssertEqual(saved["subscriptions"].rows.first?["provider"].text,"codex")
-        do {
-            _ = try await hub.call("subscriptions","PUT",body)
-            XCTFail("Stale ledger accepted")
-        } catch Failure.http(409,_) {}
+        XCTAssertTrue(prices["pricing"].rows.contains {
+            $0["model"].text == model && $0["deviceId"].text == "test-mac" &&
+            $0["client"].text == "codex" && $0["provider"].text == "openai" &&
+            $0["inputPricePerMillion"] == .number(1.25)
+        })
+        let query = ["model": model, "deviceId": "test-mac", "client": "codex", "provider": "openai"]
+        let deleted = try await hub.call("pricing","DELETE",nil,query:query)
+        XCTAssertTrue(deleted["deleted"].yes)
+        let remaining = try await hub.call("pricing")
+        XCTAssertFalse(remaining["pricing"].rows.contains {
+            $0["model"].text == model && $0["deviceId"].text == "test-mac" &&
+            $0["client"].text == "codex" && $0["provider"].text == "openai"
+        })
         _ = try await hub.call("devices/test-mac/rename","POST",.map(["deviceId":.string("renamed")]))
         let renamed = try await hub.summary()
         XCTAssertEqual(renamed.devices.first?.deviceID,"renamed")

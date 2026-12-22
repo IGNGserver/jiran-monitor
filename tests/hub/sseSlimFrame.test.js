@@ -139,7 +139,7 @@ test('the SSE snapshot frame is the first-paint shape when detail=slim is reques
     // ...but the invalidation tokens needed to re-fetch what is missing survive.
     assert.equal(typeof stats.historyRevision, 'string');
     assert.equal(typeof stats.deviceHistoryRevision, 'string');
-    assert.equal(typeof stats.subscriptionsUpdatedAt, 'string');
+    assert.equal(Object.hasOwn(stats, 'subscriptionsUpdatedAt'), false);
   } finally {
     controller.abort();
     await hub.stop();

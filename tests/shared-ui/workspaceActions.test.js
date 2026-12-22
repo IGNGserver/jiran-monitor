@@ -69,13 +69,17 @@ test('row commands capture stable values and return focus to the visible menu tr
     getAttribute: () => 'id'
   };
   for (const name of ['account-refresh', 'account-toggle', 'account-edit', 'account-delete',
-    'rename-device', 'delete-device', 'subscription-edit', 'subscription-delete', 'pricing-edit', 'pricing-upstream']) {
+    'rename-device', 'delete-device', 'pricing-edit', 'pricing-delete']) {
     button.attribute = 'data-' + name;
     assert.deepEqual(rowCommand(button), { name, value: 'id', focus });
   }
   button.disabled = true;
   assert.equal(rowCommand(button), null);
   button.disabled = false;
+  for (const removed of ['pricing-upstream', 'subscription-edit', 'subscription-delete']) {
+    button.attribute = 'data-' + removed;
+    assert.equal(rowCommand(button), null);
+  }
   button.attribute = 'data-unknown';
   assert.equal(rowCommand(button), null);
 });

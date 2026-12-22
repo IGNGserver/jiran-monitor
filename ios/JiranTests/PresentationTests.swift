@@ -199,10 +199,10 @@ extension PresentationTests {
     func testGroupedNavigationSharesAllSecondaryPagesWithMore() {
         XCTAssertEqual(Page.phoneTabs, [.overview, .analysis, .limits, .devices, .more])
         XCTAssertEqual(PageGroup.allCases.map(\.pages), [
-            [.sessions, .projects], [.accounts, .subscriptions, .pricing], [.widgets, .settings]
+            [.sessions, .projects], [.accounts, .pricing], [.widgets, .settings]
         ])
         let pages = Page.primary + PageGroup.allCases.flatMap(\.pages)
-        XCTAssertEqual(Set(pages).count, 11)
+        XCTAssertEqual(Set(pages).count, pages.count)
         XCTAssertFalse(pages.contains(.more))
     }
 

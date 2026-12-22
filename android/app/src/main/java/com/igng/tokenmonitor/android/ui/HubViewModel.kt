@@ -3,20 +3,18 @@ package com.igng.tokenmonitor.android.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.igng.tokenmonitor.android.data.local.UserPreferencesStore
-import com.igng.tokenmonitor.android.data.model.BatchPricingResponseDto
 import com.igng.tokenmonitor.android.data.model.DeviceDto
 import com.igng.tokenmonitor.android.data.model.FleetCalendar
 import com.igng.tokenmonitor.android.data.model.AccountRequestDto
 import com.igng.tokenmonitor.android.data.model.HubAccountDto
 import com.igng.tokenmonitor.android.data.model.OAuthExchangeRequestDto
 import com.igng.tokenmonitor.android.data.model.OAuthStartDto
-import com.igng.tokenmonitor.android.data.model.SubscriptionDto
-import com.igng.tokenmonitor.android.data.model.SubscriptionsRequestDto
 import com.igng.tokenmonitor.android.data.model.HistoryDto
 import com.igng.tokenmonitor.android.data.model.HubAuthorizationDto
 import com.igng.tokenmonitor.android.data.model.PeriodDto
 import com.igng.tokenmonitor.android.data.model.PricingDto
 import com.igng.tokenmonitor.android.data.model.PricingRequestDto
+import com.igng.tokenmonitor.android.data.model.PricingSuggestionDto
 import com.igng.tokenmonitor.android.data.model.StatsDto
 import com.igng.tokenmonitor.android.data.model.UsageRangeDto
 import com.igng.tokenmonitor.android.data.repository.HubRepository
@@ -85,11 +83,11 @@ data class HubUiState(
   val devices: List<DeviceDto> = emptyList(),
   val authorization: HubAuthorizationDto? = null,
   val pricing: List<PricingDto> = emptyList(),
+  val pricingSuggestions: List<PricingSuggestionDto> = emptyList(),
   val isLoading: Boolean = false,
   val isRefreshing: Boolean = false,
   val error: String? = null,
   val realtime: RealtimeStatus = RealtimeStatus.Disconnected,
-  val batchResult: BatchPricingResponseDto? = null,
   val analyticsPeriod: AnalyticsPeriodKind = AnalyticsPeriodKind.Today,
   val customRange: CustomRangeSelection? = null,
   val customRangeResult: UsageRangeDto? = null,
@@ -110,9 +108,6 @@ data class HubUiState(
   val accountsError: String? = null,
   /** Pending OAuth sign-in started on the Hub; the user finishes it in a browser. */
   val oauthSession: OAuthStartDto? = null,
-  val subscriptions: List<SubscriptionDto> = emptyList(),
-  val subscriptionsUpdatedAt: String? = null,
-  val subscriptionsError: String? = null,
   /** Display rates from the Hub, so a non-USD currency is the Hub's number, not ours. */
   val rates: Map<String, Double> = emptyMap(),
   val ratesDate: String? = null,
@@ -522,29 +517,63 @@ class HubViewModel @Inject constructor(
         _state.value = _state.value.copy(error = result.error.message)
       }
     }
-  }
-
-  fun savePricing(model: String, request: PricingRequestDto) = launchRequest { generation ->
-    if (_state.value.authorization?.authenticated != true) return@launchRequest
-    when (val result = repository.putPricing(model, request)) {
-      is HubResult.Success -> if (isCurrent(generation)) refreshPricing()
-      is HubResult.Failure -> if (isCurrent(generation)) _state.value = _state.value.copy(error = result.error.message)
-    }
-  }
-
-  fun fetchUpstream(model: String) = launchRequest { generation ->
-    if (_state.value.authorization?.authenticated != true) return@launchRequest
-    when (val result = repository.fetchUpstream(model)) {
-      is HubResult.Success -> if (isCurrent(generation)) refreshPricing()
-      is HubResult.Failure -> if (isCurrent(generation)) _state.value = _state.value.copy(error = result.error.message)
-    }
-  }
-
-  fun fetchAllUpstream() = launchRequest { generation ->
-    if (_state.value.authorization?.authenticated != true) return@launchRequest
-    when (val result = repository.fetchAllUpstream()) {
+    // Suggestions only assist the editor. A failure keeps the previous chips and
+    // must not erase the list or surface a pricing error on its own.
+    when (val suggestions = repository.pricingSuggestions()) {
       is HubResult.Success -> if (isCurrent(generation)) {
-        _state.value = _state.value.copy(batchResult = result.value)
+        _state.value = _state.value.copy(pricingSuggestions = suggestions.value.suggestions)
+      }
+      is HubResult.Failure -> Unit
+    }
+  }
+
+  fun savePricing(request: PricingRequestDto, previous: PricingDto? = null) = launchRequest { generation ->
+    if (_state.value.authorization?.authenticated != true) return@launchRequest
+    val prior = previous
+    val scopeChanged = prior != null && (
+      prior.model != request.model ||
+        prior.deviceId != request.deviceId ||
+        prior.client != request.client ||
+        prior.provider != request.provider
+      )
+    if (scopeChanged && prior != null) {
+      val deleted = repository.deletePricing(
+        prior.model,
+        prior.deviceId,
+        prior.client,
+        prior.provider
+      )
+      if (deleted is HubResult.Failure) {
+        if (isCurrent(generation)) _state.value = _state.value.copy(error = deleted.error.message)
+        return@launchRequest
+      }
+      if (deleted is HubResult.Success && !deleted.value.ok) {
+        if (isCurrent(generation)) _state.value = _state.value.copy(error = "删除原定价范围失败。")
+        return@launchRequest
+      }
+    }
+    if (!isCurrent(generation)) return@launchRequest
+    when (val result = repository.putPricing(request)) {
+      is HubResult.Success -> if (isCurrent(generation)) {
+        _state.value = _state.value.copy(error = null)
+        refreshPricing()
+      }
+      is HubResult.Failure -> if (isCurrent(generation)) _state.value = _state.value.copy(error = result.error.message)
+    }
+  }
+
+  fun deletePricing(pricing: PricingDto) = launchRequest { generation ->
+    if (_state.value.authorization?.authenticated != true) return@launchRequest
+    when (
+      val result = repository.deletePricing(
+        pricing.model,
+        pricing.deviceId,
+        pricing.client,
+        pricing.provider
+      )
+    ) {
+      is HubResult.Success -> if (isCurrent(generation)) {
+        _state.value = _state.value.copy(error = null)
         refreshPricing()
       }
       is HubResult.Failure -> if (isCurrent(generation)) _state.value = _state.value.copy(error = result.error.message)
@@ -600,7 +629,6 @@ class HubViewModel @Inject constructor(
     }
   }
 
-  fun clearBatchResult() { _state.value = _state.value.copy(batchResult = null) }
   fun dismissError() { _state.value = _state.value.copy(error = null) }
 
   fun setDeviceFilter(deviceId: String?) {
@@ -1066,41 +1094,6 @@ class HubViewModel @Inject constructor(
       )
       is HubResult.Failure -> if (isCurrent(generation)) _state.value = _state.value.copy(
         accountsError = result.error.message
-      )
-    }
-  }
-
-  // ─── Subscription ledger ────────────────────────────────────────────────────
-
-  fun refreshSubscriptions() = launchRequest { generation ->
-    when (val result = repository.subscriptions()) {
-      is HubResult.Success -> if (isCurrent(generation)) _state.value = _state.value.copy(
-        subscriptions = result.value.subscriptions,
-        subscriptionsUpdatedAt = result.value.updatedAt,
-        subscriptionsError = null
-      )
-      is HubResult.Failure -> if (isCurrent(generation)) _state.value = _state.value.copy(
-        subscriptionsError = result.error.message
-      )
-    }
-  }
-
-  /**
-   * Replace the ledger.  [HubUiState.subscriptionsUpdatedAt] is sent as the
-   * compare-and-swap base: a concurrent edit from another client fails loudly instead
-   * of being overwritten, which is the only reason the token is kept at all.
-   */
-  fun saveSubscriptions(next: List<SubscriptionDto>) = launchRequest { generation ->
-    val base = _state.value.subscriptionsUpdatedAt
-    val result = repository.putSubscriptions(SubscriptionsRequestDto(next, base))
-    when (result) {
-      is HubResult.Success -> if (isCurrent(generation)) _state.value = _state.value.copy(
-        subscriptions = result.value.subscriptions,
-        subscriptionsUpdatedAt = result.value.updatedAt,
-        subscriptionsError = null
-      )
-      is HubResult.Failure -> if (isCurrent(generation)) _state.value = _state.value.copy(
-        subscriptionsError = result.error.message
       )
     }
   }

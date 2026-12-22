@@ -125,6 +125,8 @@ const {
   restoreMacosMinimizeBacking,
   macosLiquidGlassSupported
 } = require('./macosGlassNative');
+const { clearWorkspaceControls, syncWorkspaceControls } = require('./macosWorkspaceControls');
+const { clearMacosOverview, syncMacosOverview } = require('./macosOverview');
 const { configureLinuxDisplayBackend } = require('./linuxDisplay');
 const { migrateLegacyUserData } = require('./userDataMigration');
 const { migrateLegacySharedData } = require('../shared/sharedDataMigration');
@@ -3462,6 +3464,17 @@ function createWindow(boundsOverride, options = {}) {
     }
   });
   mainWindow = win;
+  if (process.platform === 'darwin') {
+    const clearNativeContent = () => {
+      clearWorkspaceControls(win);
+      clearMacosOverview(win);
+    };
+    win.once('closed', clearNativeContent);
+    win.webContents.on('render-process-gone', clearNativeContent);
+    win.webContents.on('did-start-navigation', details => {
+      if (details.isMainFrame && !details.isSameDocument) clearNativeContent();
+    });
+  }
   const targetBounds = typeof bounds.x === 'number'
     ? {
       x: Math.round(bounds.x),
@@ -3794,7 +3807,6 @@ function localCapabilitiesForRenderer() {
       sessionList: true,
       history: true,
       statsStream: clientMode,
-      subscriptions: clientMode && hubCaps.subscriptions !== false,
       usageRange: !clientMode || hubCaps.usageRange !== false,
       pricing: clientMode && hubCaps.pricing !== false,
       deviceDelete: clientMode && hubCaps.deviceDelete !== false,
@@ -3812,14 +3824,14 @@ function localCapabilitiesForRenderer() {
 }
 
 // Proxies a Hub-owned route through this process, which owns the secret. Used
-// for accounts/subscriptions/pricing and the device rename/delete actions; the
-// shared UI reaches them by the same path it uses in the browser.
+// for accounts/pricing and the device rename/delete actions; the shared UI
+// reaches them by the same path it uses in the browser.
 async function requestHubRoute(path, options = {}) {
   const config = effectiveHubConfig();
   if (!config.url) throw Object.assign(new Error('Hub is not configured'), { code: 'hub_not_configured' });
   const method = String(options.method || 'GET').toUpperCase();
   const normalizedPath = path.startsWith('/api') ? path : `/api${path.startsWith('/') ? '' : '/'}${path}`;
-  const needsSecret = method !== 'GET' || normalizedPath.startsWith('/api/accounts') || normalizedPath.startsWith('/api/subscriptions') || normalizedPath.startsWith('/api/pricing');
+  const needsSecret = method !== 'GET' || normalizedPath.startsWith('/api/accounts') || normalizedPath.startsWith('/api/pricing');
   if (needsSecret && !config.secret) {
     throw Object.assign(new Error('Hub secret is not configured'), { code: 'hub_secret_not_configured' });
   }
@@ -4566,6 +4578,7 @@ app.whenReady().then(() => {
     if (process.platform === 'darwin' && appearance().profile(settings.windowSurface).nativeToolbar) {
       // Detach floating AppKit toolbar controls before the curtain covers the
       // retiring window so native glass views do not linger over the transition.
+      clearWorkspaceControls(win);
       try { syncMacosToolbar(win, {}, () => {}, () => {}); } catch (_) {}
     }
     return { ok: true };
@@ -4611,6 +4624,28 @@ app.whenReady().then(() => {
         && event.senderFrame === win.webContents.mainFrame) win.winUI.publish(frame);
   });
   ipcMain.handle('window:glassToolbar', (event, layouts) => handleGlassToolbar(event, layouts));
+  ipcMain.on('window:overview', (event, request) => {
+    const win = mainWindow;
+    if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents
+      || event.senderFrame !== win.webContents.mainFrame || !appearance().profile(settings.windowSurface).nativeToolbar) {
+      event.returnValue = false;
+      return;
+    }
+    if (pendingSurfaceTransition?.retiringWebContentsId === event.sender.id) request = null;
+    event.returnValue = syncMacosOverview(win, request, macosControlZoom(win),
+      (revision, index) => win.webContents.send('window:overviewAction', revision, index));
+  });
+  ipcMain.on('window:workspaceControls', (event, request) => {
+    const win = mainWindow;
+    if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents
+      || event.senderFrame !== win.webContents.mainFrame || !appearance().profile(settings.windowSurface).nativeToolbar) {
+      event.returnValue = false;
+      return;
+    }
+    if (pendingSurfaceTransition?.retiringWebContentsId === event.sender.id) request = null;
+    event.returnValue = syncWorkspaceControls(win, request, macosControlZoom(win),
+      (id, type, value) => win.webContents.send('window:workspaceControlsAction', id, type, value));
+  });
   ipcMain.on('window:glassToolbarSync', (event, layouts) => {
     event.returnValue = handleGlassToolbar(event, layouts);
   });

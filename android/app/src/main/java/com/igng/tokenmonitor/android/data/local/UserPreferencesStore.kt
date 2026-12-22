@@ -51,12 +51,11 @@ enum class ReduceMotionMode(val storageKey: String, val labelZh: String) {
 
 enum class HapticsMode(val storageKey: String, val labelZh: String) {
   Off("off", "关闭"),
-  Standard("standard", "标准"),
-  Enhanced("enhanced", "增强");
+  Enhanced("enhanced", "开启");
 
   companion object {
     fun fromStorage(value: String?): HapticsMode =
-      entries.firstOrNull { it.storageKey == value } ?: Standard
+      if (value == Off.storageKey) Off else Enhanced
   }
 }
 
@@ -84,7 +83,7 @@ data class UserPreferences(
   val themeSeed: ThemeSeedId = ThemeSeedId.System,
   val currency: DisplayCurrency = DisplayCurrency.Usd,
   val themeMode: ThemeMode = ThemeMode.System,
-  val hapticsMode: HapticsMode = HapticsMode.Standard,
+  val hapticsMode: HapticsMode = HapticsMode.Enhanced,
   val reduceMotionMode: ReduceMotionMode = ReduceMotionMode.System,
   /** Null is the Hub-wide cross-surface analytics filter. */
   val deviceFilter: String? = null,
@@ -115,7 +114,7 @@ class UserPreferencesStore @Inject constructor(
     themeSeed = ThemeSeedId.fromStorage(prefs.getString(KEY_THEME_SEED, ThemeSeedId.System.storageKey)),
     currency = DisplayCurrency.fromStorage(prefs.getString(KEY_CURRENCY, DisplayCurrency.Usd.storageKey)),
     themeMode = ThemeMode.fromStorage(prefs.getString(KEY_THEME_MODE, ThemeMode.System.storageKey)),
-    hapticsMode = HapticsMode.fromStorage(prefs.getString(KEY_HAPTICS, HapticsMode.Standard.storageKey)),
+    hapticsMode = HapticsMode.fromStorage(prefs.getString(KEY_HAPTICS, HapticsMode.Enhanced.storageKey)),
     reduceMotionMode = ReduceMotionMode.fromStorage(prefs.getString(KEY_REDUCE_MOTION, ReduceMotionMode.System.storageKey)),
     deviceFilter = prefs.getString(KEY_DEVICE_FILTER, null)?.takeIf { it.isNotBlank() },
     homeLimitAccountCount = clampHomeLimitAccountCount(prefs.getInt(KEY_HOME_LIMIT_ACCOUNT_COUNT, 3)),

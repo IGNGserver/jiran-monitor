@@ -67,7 +67,6 @@ test('hub web app wires status, heatmap, and active-days controls', () => {
   assert.match(app, /homeLimitAccountCount/);
   assert.match(app, /limitRemainingTone/);
   assert.match(app, /projects\.incomplete|sessions\.truncated/);
-  assert.match(app, /id: 'subscriptions'/);
   assert.match(app, /id: 'pricing'/);
   assert.match(app, /function renderAccounts/);
   assert.match(app, /data-account-form/);
@@ -76,16 +75,25 @@ test('hub web app wires status, heatmap, and active-days controls', () => {
   assert.match(app, /data-account-delete/);
   assert.match(app, /data-account-provider-select/);
   assert.match(app, /<fluent-option value=/);
-  assert.doesNotMatch(app, /<option(?:\s|>)/);
+  // Fluent dropdowns own the provider picker; the pricing form's datalist
+  // suggestions are the only native <option> use and keep free-text input.
+  assert.doesNotMatch(app, /<select(?:\s|>)/);
   assert.match(app, /data-account-provider-input/);
   assert.doesNotMatch(app, /data-account-provider-menu|accountProviderMenuOpen/);
   assert.doesNotMatch(app, /<select name="provider"/);
   assert.match(app, /historyRevision|deviceHistoryRevision/);
-  assert.match(app, /data-subscription-form/);
-  assert.match(app, /data-topup-ledger/);
-  assert.match(app, /subscriptionTopUpRowHtml/);
-  assert.match(app, /const canManage = state\.authorization\?\.authenticated === true/);
+  assert.doesNotMatch(app, /data-subscription-form|data-topup-ledger|subscriptionTopUpRowHtml|renderSubscriptions/);
   assert.match(app, /data-pricing-form/);
+  assert.match(app, /data-pricing-delete/);
+  assert.match(app, /pricing-scope-chip/);
+  assert.match(app, /data-pricing-scope/);
+  assert.match(app, /data-pricing-edit/);
+  assert.match(app, /pricing-device-suggestions/);
+  assert.match(app, /pricing-client-suggestions/);
+  assert.match(app, /pricing-provider-suggestions/);
+  assert.match(app, /\/api\/pricing\/suggestions/);
+  assert.match(app, /method: 'DELETE'/);
+  assert.doesNotMatch(app, /\/api\/pricing\/fetch-upstream|fetch-upstream-all|data-pricing-upstream|data-pricing-refresh-all|fetchPricingUpstream|fetchAllPricing/);
   assert.match(app, /captureRenderState\(/);
   assert.match(app, /restoreRenderState\(/);
   assert.match(app, /new AbortController\(/);
@@ -113,7 +121,7 @@ test('hub web navigation exposes the new page model and compatibility routes', (
   assert.match(app, /section\('consumption'/);
   assert.match(app, /data-settings-section="preferences"/);
   assert.match(app, /section\('advanced'/);
-  assert.match(app, /data-management-tab/);
+  assert.doesNotMatch(app, /data-management-tab|\/subscriptions/);
   assert.match(app, /usage\.customRangeGlobal/);
   assert.match(app, /\['7', '30', '90', '365', 'all'\]/);
 });

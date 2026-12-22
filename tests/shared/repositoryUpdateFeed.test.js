@@ -65,9 +65,57 @@ test('platform selection requires installer and metadata from the same tagged re
   const tag = 'v1.5.0';
   const release = { tag, assets: ['latest.yml', 'Jiran-Setup-1.5.0.exe'].map((name) => ({ name, state: 'uploaded', size: 100, digest: 'sha256:' + 'a'.repeat(64), browser_download_url: `https://github.com/IGNGserver/jiran-monitor/releases/download/${tag}/${name}` })) };
   assert.equal(releaseHasPlatformAssets(release, { platform: 'win32', arch: 'x64' }), true);
-  assert.equal(releaseHasPlatformAssets(release, { platform: 'win32', arch: 'arm64' }), false, 'Windows packages are x64 only');
+  assert.equal(releaseHasPlatformAssets(release, { platform: 'win32', arch: 'arm64' }), false, 'legacy bare installer is x64 only');
+  assert.equal(releaseHasPlatformAssets(release, { platform: 'win32', arch: 'ia32' }), false);
   assert.equal(releaseHasPlatformAssets({ ...release, assets: release.assets.slice(0, 1) }, { platform: 'win32', arch: 'x64' }), false);
   assert.equal(releaseHasPlatformAssets({ ...release, tag: 'v1.4.0' }, { platform: 'win32', arch: 'x64' }), false);
+});
+
+test('Windows x64 and ARM64 assets are selected per architecture', () => {
+  const tag = 'v1.5.0';
+  const asset = (name) => ({ name, state: 'uploaded', size: 100, digest: 'sha256:' + 'a'.repeat(64), browser_download_url: `https://github.com/IGNGserver/jiran-monitor/releases/download/${tag}/${name}` });
+  const feed = asset('latest.yml');
+  const x64Setup = asset('Jiran-Setup-1.5.0-x64.exe');
+  const arm64Setup = asset('Jiran-Setup-1.5.0-arm64.exe');
+
+  const arm64Only = { tag, assets: [feed, arm64Setup] };
+  assert.equal(releaseHasPlatformAssets(arm64Only, { platform: 'win32', arch: 'arm64' }), true);
+  assert.equal(releaseHasPlatformAssets(arm64Only, { platform: 'win32', arch: 'x64' }), false, 'ARM64 installer is not an x64 install');
+
+  const x64Only = { tag, assets: [feed, x64Setup] };
+  assert.equal(releaseHasPlatformAssets(x64Only, { platform: 'win32', arch: 'x64' }), true);
+  assert.equal(releaseHasPlatformAssets(x64Only, { platform: 'win32', arch: 'arm64' }), false, 'x64 installer is not an ARM64 install');
+
+  const both = { tag, assets: [feed, x64Setup, arm64Setup] };
+  assert.equal(releaseHasPlatformAssets(both, { platform: 'win32', arch: 'x64' }), true);
+  assert.equal(releaseHasPlatformAssets(both, { platform: 'win32', arch: 'arm64' }), true);
+  assert.equal(releaseHasPlatformAssets(both, { platform: 'win32', arch: 'ia32' }), false);
+
+  assert.equal(releaseHasPlatformAssets({ tag, assets: [x64Setup, arm64Setup] }, { platform: 'win32', arch: 'x64' }), false, 'latest.yml is required');
+  assert.equal(releaseHasPlatformAssets({ tag, assets: [x64Setup, arm64Setup] }, { platform: 'win32', arch: 'arm64' }), false, 'latest.yml is required');
+  assert.equal(releaseHasPlatformAssets({ tag, assets: [feed, { ...arm64Setup, digest: '' }] }, { platform: 'win32', arch: 'arm64' }), false, 'missing checksum is not eligible');
+});
+
+test('feed check offers a multi-arch Windows release to both x64 and ARM64 clients', async () => {
+  const tag = 'v1.5.0';
+  const release = {
+    tag_name: tag,
+    html_url: 'https://github.com/IGNGserver/jiran-monitor/releases/tag/' + tag,
+    prerelease: true,
+    assets: ['latest.yml', 'Jiran-Setup-1.5.0-x64.exe', 'Jiran-Setup-1.5.0-arm64.exe'].map((name) => ({
+      name, state: 'uploaded', size: 100, digest: 'sha256:' + 'a'.repeat(64),
+      browser_download_url: `https://github.com/IGNGserver/jiran-monitor/releases/download/${tag}/${name}`
+    }))
+  };
+  const feedClient = { load: async () => ({ payload: { ...payload, releases: [release] } }) };
+  for (const arch of ['x64', 'arm64']) {
+    const result = await checkLatestRelease('1.0.0', 'preview', {
+      feedClient, platformOptions: { platform: 'win32', arch }
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.newer, true, `${arch} should receive the update`);
+    assert.equal(result.latest?.version, '1.5.0');
+  }
 });
 
 test('legacy revisions use the released project ordering and never offer lower revisions', () => {

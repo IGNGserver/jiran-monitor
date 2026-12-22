@@ -12,7 +12,7 @@ if (!process.versions.electron) {
   const { spawnSync } = require('node:child_process');
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'jiran-theme-smoke-'));
   try {
-    const result = spawnSync(require('electron'), [__filename, temp], { stdio: 'inherit', timeout: 60000 });
+    const result = spawnSync(require('electron'), [__filename, temp], { stdio: 'inherit', timeout: process.env.JIRAN_OVERVIEW_TEST ? 150000 : 60000 });
     if (result.error) throw result.error;
     process.exitCode = result.status ?? 1;
   } finally {
@@ -115,6 +115,13 @@ async function checkSidebarToggle(win, { glass }) {
       await waitFor(win, "innerWidth === 780 && document.querySelector('.main > .topbar') && document.querySelector('#navigationPane').inert");
       win.webContents.send('smoke:action', 'sidebarCommand', true);
       await waitFor(win, "document.querySelector('.main').inert && document.getElementById('navigationPane').hasAttribute('aria-modal')");
+      // Reverse a dismissal while the compact drawer's scrim can still be
+      // visible. The menu command must work even as native slots are hidden.
+      await read("Promise.all(document.querySelector('#navScrim').getAnimations().map(a => a.finished.catch(() => {})))");
+      win.webContents.send('smoke:action', 'sidebarCommand', false);
+      await waitFor(win, "!document.querySelector('.main').inert && document.querySelector('#navigationPane').inert");
+      win.webContents.send('smoke:action', 'sidebarCommand', true);
+      await waitFor(win, "document.querySelector('.main').inert && document.getElementById('navigationPane').hasAttribute('aria-modal')");
       win.webContents.send('smoke:action', 'sidebarCommand', false);
       await waitFor(win, "!document.querySelector('.main').inert && document.querySelector('#navigationPane').inert");
       win.setContentSize(1180, 780);
@@ -181,7 +188,7 @@ async function checkGlassNavigationFocus(win) {
   await waitFor(win, "innerWidth === 1180 && document.activeElement.id === 'nav-overview'");
 }
 
-async function checkOverviewSegments(win, read, width) {
+async function checkOverviewSegments(win, read, width, moves) {
   // The native host's identity includes the measured slot size. Even
   // fractional changes can round to a different point at another zoom.
   const frames = () => read(`['activeDaysWindow', 'heatmapMetric'].map(name => {
@@ -195,6 +202,34 @@ async function checkOverviewSegments(win, read, width) {
     plot.dataset.smokeRetained = 'yes';
     return document.querySelector('.main').scrollTop;
   })()`);
+  // Use the same two AppKit controls as the user drags down and back.
+  // Keep both slots visible and verify the last move reached the native
+  // bridge, including when the scroll settles on its original position.
+  moves.length = 0;
+  const stable = await read(`(async () => {
+    const main = document.querySelector('.main');
+    const start = main.scrollTop;
+    const groups = ['activeDaysWindow', 'heatmapMetric'].map(name => document.querySelector('[name=' + name + ']'));
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    for (const offset of [4, 9.5, 15, 12, 6.5, 2, 0]) {
+      main.scrollTop = start - offset;
+      await frame();
+      if (!groups.every(group => group.isConnected && group.inert)) return false;
+    }
+    await frame();
+    return true;
+  })()`);
+  assert.ok(stable, 'scrolling must not drop a visible AppKit owner');
+  for (let attempt = 0; attempt < 40; attempt++) {
+    if (moves.length >= 2 && initial.every(([slot, , , y]) => moves.at(-1)[slot]?.y === y)) break;
+    await delay(25);
+  }
+  assert.ok(moves.length >= 2, 'both scroll directions reached AppKit at ' + width);
+  for (const [slot, , , y] of initial) {
+    assert.equal(moves.at(-1)[slot]?.y, y, slot + ' returned to its anchor');
+    assert.ok(moves.some(move => move[slot]?.y > y), slot + ' followed the reading pane');
+  }
+  assert.deepEqual(await frames(), initial);
   for (const [slot, value] of [['activity', 'year'], ['heatmap', 'tokens'], ['heatmap', 'cost'],
     ['activity', 'all'], ['heatmap', 'tokens'], ['heatmap', 'cost']]) {
     win.webContents.send('smoke:action', slot, value);
@@ -208,7 +243,7 @@ async function checkOverviewSegments(win, read, width) {
   assert.equal(await read("document.querySelector('.main').scrollTop"), anchor);
 }
 
-async function checkGlassLayout(win) {
+async function checkGlassLayout(win, moves) {
   const read = expression => win.webContents.executeJavaScript(expression);
   // A short window used to remove entire destinations from Overview.
   for (const [width, height] of [[1180, 620], [520, 670]]) {
@@ -260,7 +295,7 @@ async function checkGlassLayout(win) {
       const group = row.querySelector('fluent-radio-group').getBoundingClientRect();
       return label.right <= group.left || label.bottom <= group.top;
     })`), 'each period or metric stays with its own label');
-    await checkOverviewSegments(win, read, width);
+    await checkOverviewSegments(win, read, width, moves);
     await read("document.querySelector('.main').scrollTop = 0");
   }
   await waitFor(win, "document.getElementById('compactPeriod').inert");
@@ -685,8 +720,9 @@ async function run() {
   if (process.env.JIRAN_GLASS_RENDERER_SMOKE === '1') return checkGlassRenderer();
   if (process.platform !== 'darwin') await checkClassicDevices();
   if (process.platform === 'win32' && process.env.WINUI_SMOKE_ONLY === '1') return checkWinUI();
+  const benchmark = process.env.JIRAN_OVERVIEW_TEST;
   const platform = process.platform;
-  const osRelease = os.release();
+  const osRelease = benchmark && process.env.JIRAN_OVERVIEW_GEN === '26' ? '25.6.0' : os.release();
   const macosGen = macosLiquidGlassGeneration({ platform, osRelease });
   const liquidSupported = platform === 'darwin' && mac.macosLiquidGlassSupported();
   if (macosGen) assert.ok(liquidSupported, 'AppKit glass support');
@@ -696,21 +732,39 @@ async function run() {
   const appearance = windowAppearance({ platform, osRelease, liquidSupported });
   for (const id of appearance.options) {
     const profile = appearance.profile(id);
-    if (profile.nativeWorkspace) continue;
+    if (profile.nativeWorkspace || (benchmark && !profile.nativeToolbar)) continue;
     const win = new BrowserWindow({
       width: 1180, height: 780, show: false,
       ...(profile.design === 'macos' ? { transparent: true, titleBarStyle: 'hiddenInset', visualEffectState: 'followWindow' } : {}),
       ...(profile.backgroundMaterial ? { backgroundMaterial: profile.backgroundMaterial } : {}),
       webPreferences: {
         preload: path.join(__dirname, 'theme-smoke-preload.js'), backgroundThrottling: false,
-        additionalArguments: profile.nativeToolbar ? ['--glass-workspace-sample'] : []
+        additionalArguments: profile.nativeToolbar ? ['--glass-workspace-sample', ...(benchmark ? ['--overview-sample', '--device-workspace-sample'] : [])] : []
       }
     });
     let toolbarState, sidebarState;
+    const overview = require('../../src/electron/macosOverview');
+    const workspaceControls = require('../../src/electron/macosWorkspaceControls');
+    const onControls = (event, request) => {
+      event.returnValue = benchmark === 'native' && workspaceControls.syncWorkspaceControls(win, request, 1,
+        (...args) => win.webContents.send('smoke:control', ...args));
+    };
+    if (benchmark) ipcMain.on('smoke:controls', onControls);
+    let overviewColors;
+    const onOverview = (event, request) => {
+      check(event);
+      if (request?.model) overviewColors = request.model.colors;
+      event.returnValue = benchmark === 'native' && overview.syncMacosOverview(win, request, 1,
+        (id, index) => win.webContents.send('smoke:overviewAction', id, index));
+    };
+    if (benchmark) ipcMain.on('smoke:overview', onOverview);
+    const moves = [];
     const check = event => assert.equal(event.sender, win.webContents);
     ipcMain.handle('smoke:info', event => {
       check(event);
-      return { platform, macosGen, effectiveWindowSurface: id, windowSurfaces: appearance.options, windowSurfaceLabels: appearance.labels };
+      const systemAppearance = profile.nativeToolbar ? { active: true, macColors: mac.loadMacosGlassApi()?.readColors() } : undefined;
+      return { platform, macosGen, effectiveWindowSurface: id, windowSurfaces: appearance.options,
+        windowSurfaceLabels: appearance.labels, systemAppearance };
     });
     ipcMain.handle('smoke:sidebar', (event, sidebar) => {
       check(event);
@@ -723,6 +777,10 @@ async function run() {
       check(event);
       assert.ok(profile.nativeToolbar);
       const attached = mac.syncMacosToolbar(win, layouts, () => {}, () => {});
+      if (layouts.positions) {
+        if (attached === true) moves.push(layouts.positions);
+        return attached;
+      }
       toolbarState = { slots: Object.keys(layouts), attached };
       return attached;
     };
@@ -742,10 +800,16 @@ async function run() {
       }
       if (profile.nativeToolbar) {
         await waitFor(win, "document.querySelector('#periodTabs').inert");
+        if (benchmark) {
+          const inset = await win.webContents.executeJavaScript("document.querySelector('#navigationPane').getBoundingClientRect().x");
+          assert.equal(inset, macosGen === '26' ? 8 : 0);
+          await require('./macos-overview-benchmark')(win, benchmark, moves, waitFor, () => overviewColors);
+          continue;
+        }
         await checkGlassSidebar(win, macosGen);
         await checkGlassSyncDisclosure(win);
         await checkGlassNavigationFocus(win);
-        await checkGlassLayout(win);
+        await checkGlassLayout(win, moves);
         await checkGlassLists(win);
         win.webContents.send('smoke:action', 'periods', 'month');
         await waitFor(win, "document.querySelector('#periodTabs').value === 'month'");
@@ -788,8 +852,12 @@ async function run() {
         // Retire the renderer before removing its IPC handlers. A resize or
         // media preference change can still have a toolbar request queued.
         if (!win.isDestroyed()) await win.loadURL('about:blank');
+        workspaceControls.clearWorkspaceControls(win);
+        overview.clearMacosOverview(win);
         mac.clearMacosGlass(win);
       }
+      if (benchmark) ipcMain.removeListener('smoke:controls', onControls);
+      if (benchmark) ipcMain.removeListener('smoke:overview', onOverview);
       win.destroy();
       ipcMain.removeListener('smoke:toolbarSync', handleToolbarSync);
       for (const name of ['info', 'sidebar', 'toolbar']) ipcMain.removeHandler('smoke:' + name);

@@ -29,8 +29,8 @@ function stepBody(name) {
 
 const RETRY_STEPS = [
   { step: 'Build platform artifacts', command: 'npm run ${{ matrix.dist_script }}' },
-  { step: 'Build unpacked Windows application', command: 'npm run dist:win:dir' },
-  { step: 'Package Windows application', command: 'npm run dist:win:prepackaged' }
+  { step: 'Build unpacked Windows application', command: 'npm run ${{ matrix.dir_script }}' },
+  { step: 'Package Windows application', command: 'npm run ${{ matrix.prepackaged_script }}' }
 ];
 
 test('every electron-builder step retries the GitHub asset download', () => {
@@ -43,6 +43,40 @@ test('every electron-builder step retries the GitHub asset download', () => {
       `${step} must retry: these downloads are unauthenticated and time out`
     );
     assert.match(body, /::error::/, `${step} must still fail the job once the retries are spent`);
+  }
+});
+
+test('Windows x64 and ARM64 matrix jobs cover every build and packaging script', () => {
+  const { jobs } = require('js-yaml').load(workflow);
+  const expected = {
+    windows: {
+      os: 'windows-latest',
+      arch: 'x64',
+      dist_script: 'dist:win',
+      dir_script: 'dist:win:dir',
+      prepackaged_script: 'dist:win:prepackaged',
+      unpacked_dir: 'dist/win-unpacked',
+      artifact_name: 'jiran-windows'
+    },
+    'windows-arm64': {
+      os: 'windows-11-arm',
+      arch: 'arm64',
+      dist_script: 'dist:win:arm64',
+      dir_script: 'dist:win:arm64:dir',
+      prepackaged_script: 'dist:win:arm64:prepackaged',
+      unpacked_dir: 'dist/win-arm64-unpacked',
+      artifact_name: 'jiran-windows-arm64'
+    }
+  };
+  for (const [jobName, values] of Object.entries(expected)) {
+    const job = jobs[jobName];
+    assert.ok(job, `missing ${jobName} job`);
+    assert.equal(job['runs-on'], '${{ matrix.os }}');
+    const [entry] = job.strategy.matrix.include;
+    assert.equal(job.strategy.matrix.include.length, 1);
+    for (const [key, value] of Object.entries(values)) {
+      assert.equal(entry[key], value, `${jobName}.${key}`);
+    }
   }
 });
 

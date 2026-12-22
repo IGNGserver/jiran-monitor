@@ -54,17 +54,26 @@ test('Hub-owned resources are proxied with method and query preserved', async ()
   const { instance, calls } = router();
   await instance.route('/api/accounts');
   await instance.route('/api/accounts/abc-1', { method: 'PATCH', body: { name: 'x' } });
-  await instance.route('/api/subscriptions', { method: 'PUT', body: { subscriptions: [] } });
   await instance.route('/api/pricing/gpt-5', { method: 'PUT', body: {} });
   await instance.route('/api/devices/dev-1/rename', { method: 'POST', body: { deviceId: 'd2' } });
 
   assert.deepEqual(calls.map((c) => `${c.options.method} ${c.path}`), [
     'GET /api/accounts',
     'PATCH /api/accounts/abc-1',
-    'PUT /api/subscriptions',
     'PUT /api/pricing/gpt-5',
     'POST /api/devices/dev-1/rename'
   ]);
+});
+
+test('the removed subscription ledger is not proxied by the desktop router', async () => {
+  const { instance, calls } = router();
+  for (const method of ['GET', 'PUT']) {
+    await assert.rejects(
+      () => instance.route('/api/subscriptions', { method, body: method === 'PUT' ? { subscriptions: [] } : undefined }),
+      (error) => error.code === 'not_supported'
+    );
+  }
+  assert.deepEqual(calls, []);
 });
 
 test('a custom range query is converted into the date+hour parts the collector wants', async () => {

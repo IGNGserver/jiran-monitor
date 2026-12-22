@@ -11,6 +11,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -49,12 +51,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -70,10 +75,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
-import com.igng.tokenmonitor.android.R
+import com.igng.tokenmonitor.android.data.local.HapticsMode
 import com.igng.tokenmonitor.android.ui.LocalPaneCount
+import com.igng.tokenmonitor.android.ui.haptics.LocalHapticsMode
+import com.igng.tokenmonitor.android.ui.theme.motionEnabled
+import com.igng.tokenmonitor.android.ui.components.ActionButton
 import com.igng.tokenmonitor.android.ui.components.ActionStyle
-import com.igng.tokenmonitor.android.ui.components.Symbols
+import com.igng.tokenmonitor.android.ui.components.IconAction
 import com.itos.coui.backdrop.CouiBackdrop
 import com.itos.coui.backdrop.ProvideCouiBackdrop
 import com.itos.coui.backdrop.couiBackdrop
@@ -100,6 +108,7 @@ import com.itos.coui.menu.Menu as KitMenu
 import com.itos.coui.menu.ProvideCouiMenuBackdrop
 import com.itos.coui.menu.rememberCouiWindowBackdrop
 import com.itos.coui.picker.CalendarPicker as KitCalendarPicker
+import com.itos.coui.picker.CouiCalendarDefaults
 import com.itos.coui.progressbar.ProgressBar as KitProgressBar
 import com.itos.coui.radiobutton.RadioButton as KitRadioButton
 import com.itos.coui.search.SearchBar as KitSearchBar
@@ -125,7 +134,6 @@ import com.itos.coui.topappbar.CouiTopAppBarButtonDefaults
 import com.itos.coui.topappbar.CouiTopAppBarDefaults
 import com.itos.coui.topappbar.ProvideCouiTopAppBarBlur
 import com.itos.coui.topappbar.TopAppBarButton as KitTopAppBarButton
-import com.itos.coui.topappbar.TopAppBarButtonGroup as KitTopAppBarButtonGroup
 import com.itos.coui.topappbar.TopAppBarSurface as KitTopAppBarSurface
 import java.time.LocalDate
 
@@ -196,11 +204,11 @@ internal fun CouiKitThemeProvider(
     val opaqueDarkCard = Color(CouiSpecs.DARK_CARD_BG).compositeOver(Color(CouiSpecs.DARK_PAGE_BG))
     CouiColorScheme(
       accent = coui.primary,
-      onAccent = Color.White,
+      onAccent = coui.onPrimary,
       surface = base.surface,
       container = base.container,
-      onSurface = base.onSurface,
-      onSurfaceVariant = base.onSurfaceVariant,
+      onSurface = coui.labelPrimary,
+      onSurfaceVariant = coui.labelSecondary,
       outlineVariant = base.outlineVariant,
       accentOnSurface = coui.primaryText,
       checkboxAccent = coui.primary,
@@ -287,7 +295,7 @@ internal fun CouiKitHeaderBackdropWrapper(
   }
 }
 
-/** Exact `COUI-Demo` (`DemoSettingsPage`) floating toolbar button material & shadow. */
+/** Use the kit's toolbar material and shadow for floating actions. */
 @RequiresApi(34)
 @Composable
 internal fun couiDemoToolbarStyle(coui: CouiColors): CouiToolbarStyle {
@@ -349,7 +357,7 @@ internal fun CouiKitButton(
     ActionStyle.Quiet -> CouiButtonStyle.Transparent
   }
   val colors = when (variant) {
-    ActionStyle.Filled -> CouiButtonDefaults.primaryColors(coui.primary)
+    ActionStyle.Filled -> CouiButtonDefaults.primaryColors(coui.primary).copy(content = coui.onPrimary)
     ActionStyle.Subtle, ActionStyle.Outline -> CouiButtonDefaults.secondaryColors(coui.isDark)
     ActionStyle.Quiet -> CouiButtonDefaults.transparentColors(coui.isDark).copy(
       content = coui.primaryText
@@ -357,12 +365,12 @@ internal fun CouiKitButton(
   }
   val padding = when (variant) {
     ActionStyle.Quiet -> PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-    else -> PaddingValues(horizontal = 18.dp, vertical = 4.dp)
+    else -> CouiButtonDefaults.contentPadding
   }
   val showContour = variant != ActionStyle.Quiet && LocalCouiContourGlowEnabled.current
   CompositionLocalProvider(LocalCouiContourGlowEnabled provides showContour) {
     KitButton(
-      modifier = modifier.then(if (filledWidth) Modifier.fillMaxWidth() else Modifier),
+      modifier = modifier.heightIn(min = 48.dp).then(if (filledWidth) Modifier.fillMaxWidth() else Modifier),
       onClick = onClick,
       enabled = enabled,
       dark = coui.isDark,
@@ -387,7 +395,7 @@ internal fun CouiKitButton(
             fontWeight = FontWeight.Medium
           ),
           color = if (enabled) colors.content else colors.disabledContent,
-          maxLines = 1,
+          maxLines = 2,
           overflow = TextOverflow.Ellipsis
         )
       } else {
@@ -395,7 +403,7 @@ internal fun CouiKitButton(
           text = label,
           kind = CouiTextKind.Button,
           color = if (enabled) colors.content else colors.disabledContent,
-          maxLines = 1,
+          maxLines = 2,
           overflow = TextOverflow.Ellipsis
         )
       }
@@ -415,6 +423,14 @@ internal fun CouiKitCircleIconButton(
   size: Dp = 40.dp,
   modifier: Modifier = Modifier
 ) {
+  if (!motionEnabled()) {
+    IconAction(
+      icon, contentDescription, onClick,
+      modifier = modifier.background(if (active) coui.primaryContainer else coui.container8, CouiCapsuleShape),
+      enabled = enabled, tint = if (active) coui.primaryText else coui.labelPrimary, iconSize = 19.dp
+    )
+    return
+  }
   val baseColors = CouiButtonDefaults.secondaryColors(coui.isDark)
   val colors = if (active) {
     baseColors.copy(surface = coui.primaryContainer, content = coui.primaryText)
@@ -422,7 +438,7 @@ internal fun CouiKitCircleIconButton(
     baseColors
   }
   KitButton(
-    modifier = modifier.size(size),
+    modifier = modifier.minimumInteractiveComponentSize().size(size),
     onClick = onClick,
     enabled = enabled,
     dark = coui.isDark,
@@ -450,9 +466,14 @@ internal fun CouiKitCircleGlyphButton(
   size: Dp = 36.dp,
   modifier: Modifier = Modifier
 ) {
+  if (!motionEnabled()) {
+    ActionButton(glyph, onClick, modifier, ActionStyle.Subtle, enabled, contentDescription = contentDescription)
+    return
+  }
   val colors = CouiButtonDefaults.secondaryColors(coui.isDark)
   KitButton(
     modifier = modifier
+      .minimumInteractiveComponentSize()
       .size(size)
       .semantics { this.contentDescription = contentDescription },
     onClick = onClick,
@@ -486,6 +507,7 @@ internal fun CouiKitSwitch(
     onCheckedChange = onCheckedChange,
     dark = dark,
     enabled = enabled,
+    hapticFeedbackEnabled = LocalHapticsMode.current != HapticsMode.Off,
     onDragCheckedChange = onDragCheckedChange
   )
 }
@@ -518,6 +540,17 @@ internal fun CouiKitCheckbox(
   )
 }
 
+// The kit reads Compose haptics for scrubbing, but calls View directly for its switch.
+private object SilentHaptics : HapticFeedback {
+  override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
+}
+
+@Composable
+private fun WithKitHaptics(content: @Composable () -> Unit) {
+  val feedback = if (LocalHapticsMode.current == HapticsMode.Off) SilentHaptics else LocalHapticFeedback.current
+  CompositionLocalProvider(LocalHapticFeedback provides feedback, content = content)
+}
+
 @RequiresApi(31)
 @Composable
 internal fun CouiKitSegmentedControl(
@@ -527,15 +560,18 @@ internal fun CouiKitSegmentedControl(
   dark: Boolean,
   modifier: Modifier = Modifier
 ) {
-  if (options.isEmpty()) return
-  val safeIndex = selectedIndex.coerceIn(0, options.lastIndex)
-  KitSegmentedControl(
-    modifier = modifier.fillMaxWidth(),
-    labels = options,
-    selectedIndex = safeIndex,
-    onSelected = { idx -> if (idx != selectedIndex) onSelect(idx) },
-    dark = dark
-  )
+  if (selectedIndex !in options.indices) return
+  WithKitHaptics {
+    KitSegmentedControl(
+      modifier = modifier.fillMaxWidth().heightIn(min = 48.dp),
+      labels = options,
+      selectedIndex = selectedIndex,
+      onSelected = { idx -> if (idx != selectedIndex) onSelect(idx) },
+      // Moving across a reporting period must not start an intermediate range request.
+      commitOnRelease = true,
+      dark = dark
+    )
+  }
 }
 
 @RequiresApi(34)
@@ -832,10 +868,9 @@ internal fun <T> CouiKitMenu(
       offset = DpOffset(0.dp, 4.dp)
     )
   }
-  if (disableBackdrop) {
-    ProvideCouiMenuBackdrop(backdrop = null, content = menu)
-  } else {
-    menu()
+  WithKitHaptics {
+    if (disableBackdrop) ProvideCouiMenuBackdrop(backdrop = null, content = menu)
+    else menu()
   }
 }
 
@@ -873,95 +908,10 @@ internal fun CouiKitDetailBar(
             LocalCouiInTopAppBar provides true,
             LocalCouiInToolbarSurface provides true
           ) {
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .then(if (fullBleedTop) Modifier.statusBarsPadding() else Modifier)
-              .heightIn(min = CouiTopAppBarDefaults.height + 4.dp)
-              .padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-          ) {
-            if (onBack != null) {
-              val rendered = Build.VERSION.SDK_INT >= 34 && CouiKitTopBarOrbButton(
-                icon = Symbols.Back,
-                contentDescription = stringResource(R.string.back),
-                onClick = onBack,
-                coui = coui
-              )
-              if (!rendered) {
-                CouiKitCircleIconButton(
-                  icon = Symbols.Back,
-                  contentDescription = stringResource(R.string.back),
-                  onClick = onBack,
-                  coui = coui
-                )
-              }
-            } else {
-              Spacer(Modifier.width(8.dp))
-            }
-            Column(
-              modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 4.dp)
-            ) {
-              KitText(
-                text = title,
-                kind = CouiTextKind.TopBar,
-                color = coui.labelPrimary,
-                modifier = Modifier.semantics { heading() },
-                textAlign = TextAlign.Start,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-              )
-              if (!subtitle.isNullOrBlank()) {
-                Text(
-                  text = subtitle,
-                  style = MaterialTheme.typography.bodySmall,
-                  color = coui.labelSecondary,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
-                )
-              }
-            }
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(0.dp)
-            ) {
-              if (Build.VERSION.SDK_INT >= 34) {
-                KitTopAppBarButtonGroup {
-                  actions()
-                  if (onHome != null) {
-                    val rendered = CouiKitTopBarOrbButton(
-                      icon = Symbols.Home,
-                      contentDescription = stringResource(R.string.back_overview),
-                      onClick = onHome,
-                      coui = coui
-                    )
-                    if (!rendered) {
-                      CouiKitCircleIconButton(
-                        icon = Symbols.Home,
-                        contentDescription = stringResource(R.string.back_overview),
-                        onClick = onHome,
-                        coui = coui
-                      )
-                    }
-                  }
-                }
-              } else {
-                actions()
-                if (onHome != null) {
-                  CouiKitCircleIconButton(
-                    icon = Symbols.Home,
-                    contentDescription = stringResource(R.string.back_overview),
-                    onClick = onHome,
-                    coui = coui
-                  )
-                }
-              }
+            Box(if (fullBleedTop) Modifier.statusBarsPadding() else Modifier) {
+              CouiDetailContent(title, subtitle, coui, onBack, onHome, actions)
             }
           }
-        }
         }
       }
       if (isScrolled) {
@@ -1008,13 +958,17 @@ internal fun CouiKitFormField(
     Box(
       modifier = Modifier
         .fillMaxWidth()
-        .heightIn(min = if (isSearch) 42.dp else 48.dp)
+        .heightIn(min = 48.dp)
         .clip(shape)
         .background(bg, shape),
       contentAlignment = Alignment.CenterStart
     ) {
       KitTextField(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
+          if (label.isNotBlank()) contentDescription = label
+          else if (!placeholder.isNullOrBlank()) contentDescription = placeholder
+          if (!errorText.isNullOrBlank()) error(errorText)
+        },
         value = value,
         onValueChange = onValueChange,
         enabled = enabled,
@@ -1022,7 +976,8 @@ internal fun CouiKitFormField(
         minLines = 1,
         maxLines = if (singleLine) 1 else 6,
         keyboardOptions = KeyboardOptions(
-          keyboardType = if (isPassword) KeyboardType.Password else keyboardType
+          keyboardType = if (isPassword) KeyboardType.Password else keyboardType,
+          autoCorrectEnabled = if (isPassword) false else null
         ),
         visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
         dark = coui.isDark,
@@ -1088,7 +1043,8 @@ internal fun CouiKitDialog(
           text = confirmText,
           onClick = { onConfirm?.invoke() },
           enabled = onConfirm != null,
-          style = CouiDialogActionStyle.Primary
+          style = CouiDialogActionStyle.Primary,
+          colors = CouiDialogDefaults.primaryActionColors(coui.primary).copy(content = coui.onPrimary)
         )
       )
     }
@@ -1124,10 +1080,7 @@ internal fun CouiKitDialog(
   return true
 }
 
-/**
- * Native COUI 17 date-time range picker dialog backed by frosted `Dialog`, `CalendarPicker`,
- * `SegmentedControl`, and `Menu` (zero Material `AssistChip` / `DateRangePicker` / `DropdownMenu`).
- */
+/** Jiran's range editor combines the kit calendar with two independent hour menus. */
 @RequiresApi(31)
 @Composable
 internal fun CouiKitDateTimeRangeDialog(
@@ -1186,49 +1139,87 @@ internal fun CouiKitDateTimeRangeDialog(
         }
       }
       Spacer(Modifier.height(2.dp))
-      CouiKitSegmentedControl(
-        options = listOf("开始 $from", "结束 $to"),
+      CouiComponents.OptionGroup(
+        options = listOf("开始日期", "结束日期"),
         selectedIndex = editingEnd,
         onSelect = { editingEnd = it },
-        dark = coui.isDark
-      )
-      KitCalendarPicker(
         modifier = Modifier.fillMaxWidth(),
-        value = activeDate.coerceIn(minDate, maxDate),
-        onValueChange = { picked ->
-          if (editingEnd == 0) {
-            from = picked
-            if (to < picked) to = picked
-          } else {
-            to = picked
+        scrollable = false
+      )
+      Text(
+        text = if (editingEnd == 0) "开始日期 $from" else "结束日期 $to",
+        color = coui.labelPrimary,
+        style = MaterialTheme.typography.titleMedium
+      )
+      val pickDate: (LocalDate) -> Unit = { picked ->
+        if (editingEnd == 0) {
+          from = picked
+          if (to < picked) to = picked
+        } else {
+          to = picked
+        }
+      }
+      BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val date = activeDate.coerceIn(minDate, maxDate)
+        // The kit's month wheel calls View.performHapticFeedback directly. Menus respect WithKitHaptics.
+        val allowWheel = LocalHapticsMode.current != HapticsMode.Off && motionEnabled()
+        if (allowWheel && canFitCalendar(maxWidth.value, LocalDensity.current.fontScale)) {
+          KitCalendarPicker(
+            modifier = Modifier.fillMaxWidth(),
+            value = date,
+            onValueChange = pickDate,
+            dark = coui.isDark,
+            accent = coui.primaryText,
+            colors = CouiCalendarDefaults.colors(coui.isDark).copy(
+              weekday = coui.labelSecondary,
+              onAccent = if (coui.isDark) Color.Black else Color.White
+            ),
+            minDate = minDate,
+            maxDate = maxDate,
+            today = today
+          )
+        } else {
+          val parts = remember(date, minDate, maxDate) { CouiDateOptions(date, minDate, maxDate) }
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            CouiValueMenuButton(
+              "${date.year} 年", date.year, parts.years.map { it to "$it 年" },
+              coui, { pickDate(parts.year(it)) }, Modifier.fillMaxWidth()
+            )
+            CouiValueMenuButton(
+              "${date.monthValue} 月", date.monthValue, parts.months.map { it to "$it 月" },
+              coui, { pickDate(parts.month(it)) }, Modifier.fillMaxWidth()
+            )
+            CouiValueMenuButton(
+              "${date.dayOfMonth} 日", date.dayOfMonth, parts.days.map { it to "$it 日" },
+              coui, { pickDate(parts.day(it)) }, Modifier.fillMaxWidth()
+            )
           }
-        },
-        dark = coui.isDark,
-        accent = coui.primary,
-        minDate = minDate,
-        maxDate = maxDate,
-        today = today
-      )
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-      ) {
-        CouiHourMenuButton(
-          label = "开始 %02d:00".format(startHour),
-          selected = startHour,
-          options = hourOptions,
-          coui = coui,
-          onSelect = { startHour = it },
-          modifier = Modifier.weight(1f)
-        )
-        CouiHourMenuButton(
-          label = "结束 %02d:00".format(endHour),
-          selected = endHour,
-          options = hourOptions,
-          coui = coui,
-          onSelect = { endHour = it },
-          modifier = Modifier.weight(1f)
-        )
+        }
+      }
+      BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stack = maxWidth < 260.dp || LocalDensity.current.fontScale > 1.2f
+        val width = if (stack) maxWidth else (maxWidth - 10.dp) / 2
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          CouiValueMenuButton(
+            label = "开始 %02d:00".format(startHour),
+            selected = startHour,
+            options = hourOptions,
+            coui = coui,
+            onSelect = { startHour = it },
+            modifier = Modifier.width(width)
+          )
+          CouiValueMenuButton(
+            label = "结束 %02d:00".format(endHour),
+            selected = endHour,
+            options = hourOptions,
+            coui = coui,
+            onSelect = { endHour = it },
+            modifier = Modifier.width(width)
+          )
+        }
       }
       Text(
         text = if (valid) "$from 至 $to · 含结束小时" else "请选择有效的起止时间",
@@ -1242,7 +1233,7 @@ internal fun CouiKitDateTimeRangeDialog(
 
 @RequiresApi(31)
 @Composable
-private fun CouiHourMenuButton(
+private fun CouiValueMenuButton(
   label: String,
   selected: Int,
   options: List<Pair<Int, String>>,
@@ -1252,15 +1243,7 @@ private fun CouiHourMenuButton(
 ) {
   var open by rememberSaveable { mutableStateOf(false) }
   Box(modifier = modifier) {
-    CouiKitButton(
-      label = label,
-      onClick = { open = true },
-      variant = ActionStyle.Subtle,
-      enabled = true,
-      filledWidth = true,
-      leadingIcon = null,
-      coui = coui
-    )
+    ActionButton(label, onClick = { open = true }, variant = ActionStyle.Subtle, filledWidth = true)
     // Inside a Dialog window, disable cross-window backdrop reuse (COUI-Kit contract).
     CouiKitMenu(
       expanded = open,

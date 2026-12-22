@@ -808,7 +808,7 @@ fluent-listbox[popover]:popover-open {
 .pricing-form { background: transparent; }
 .pricing-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .pricing-grid .field:first-child { grid-column: 1 / -1; }
-.subscription-summary, .account-summary { margin-bottom: 14px; }
+.account-summary { margin-bottom: 14px; }
 
 .account-management-row .client-icon {
   width: 28px;
@@ -970,34 +970,6 @@ fluent-listbox[popover]:popover-open {
   flex-wrap: wrap;
   gap: 10px;
 }
-.topup-ledger {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.topup-ledger-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-.topup-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
-  align-items: end;
-  gap: 10px;
-  padding: 10px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--bg-soft);
-}
-.topup-row .field { min-width: 0; }
-.topup-remove { white-space: nowrap; }
-@media (max-width: 620px) {
-  .topup-row { grid-template-columns: 1fr 1fr; }
-  .topup-remove { grid-column: 1 / -1; justify-self: start; }
-}
-
 .popover {
   position: fixed;
   inset: 0;
@@ -1774,7 +1746,7 @@ fluent-badge.badge { border-radius: var(--borderRadiusMedium); font-size: var(--
   .period-tabs { flex: 1; }
   .hero { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .hero-card { padding: 12px 16px; }
-  .grid-2, .grid-3, .limit-windows, .pricing-grid, .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .grid-2, .grid-3, .limit-windows, .pricing-grid, .pricing-scope-grid, .form-grid { grid-template-columns: minmax(0, 1fr); }
   .overview-health, .overview-breakdowns { grid-template-columns: minmax(0, 1fr); }
   .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .settings-section-nav { position: static; display: flex; overflow-x: auto; gap: 8px; padding-bottom: 4px; }
@@ -2144,6 +2116,27 @@ html:not([data-motion="full"]) fluent-spinner { --duration: 0s; opacity: 0.72; }
 .pricing-row { position: relative; padding: 12px 10px; border-bottom: 1px solid var(--line); }
 .pricing-model { display: grid; gap: 2px; min-width: 0; }
 .pricing-model strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pricing-scope { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.pricing-scope-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-soft);
+  color: var(--text);
+  font-size: 10px;
+  line-height: 1.5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pricing-scope-chip.is-any { color: var(--muted); }
+.pricing-scope-label { color: var(--muted); font-size: 9px; letter-spacing: .04em; text-transform: uppercase; }
+.pricing-scope-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pricing-scope-hint { margin: -4px 0 0; }
 .pricing-value { font-variant-numeric: tabular-nums; font-size: 12px; text-align: right; }
 .account-list-head, .account-row {
   display: grid;
@@ -2390,10 +2383,8 @@ html:not([data-motion="full"]) fluent-spinner { --duration: 0s; opacity: 0.72; }
   .account-primary-action { min-width: 0; padding-inline: 8px; }
   .management-drawer .drawer-head { padding-inline: 16px; }
   .management-drawer .drawer-body { padding-inline: 16px; }
-  .management-drawer .form-grid, .management-drawer .pricing-grid { grid-template-columns: minmax(0, 1fr); }
+  .management-drawer .form-grid, .management-drawer .pricing-grid, .management-drawer .pricing-scope-grid { grid-template-columns: minmax(0, 1fr); }
   .field-wide { grid-column: auto; }
-  .topup-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .topup-remove { grid-column: 1 / -1; justify-self: end; }
 
   /* Mobile Bottom Sheet transformations for Drawers and Modals */
   .drawer-panel, .management-drawer .drawer-panel {

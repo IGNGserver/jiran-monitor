@@ -118,12 +118,6 @@ extension Value {
         return fields.contains { $0.localizedCaseInsensitiveContains(query) }
     }
 
-    func matchesSubscription(_ search: String) -> Bool {
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        if query.isEmpty { return true }
-        return [self["provider"].text, Tool.name(self["provider"].text), self["planName"].text,
-                self["currency"].text, subscriptionAccount].contains { $0.localizedCaseInsensitiveContains(query) }
-    }
 }
 
 // Present the editor above the adaptive tabs. Reparenting the sidebar can
@@ -640,96 +634,5 @@ struct AccountForm: View {
             await done()
             dismiss()
         } catch { draft.error = error.localizedDescription }
-    }
-}
-
-struct Subscriptions: View {
-    @Environment(Workspace.self) var app
-    @State var doc = Value.null
-    @State var error=""
-    @State var edit=false
-    @State private var search = ""
-    var body: some View {
-        let today = app.clock.day(app.now)
-        Surface(wide: true) {
-            let ledger = doc["subscriptions"].rows
-            let rows = ledger.filter { $0.matchesSubscription(search) }
-            if doc == .null || !error.isEmpty { LoadError(message:error) { app.retry += 1 } }
-            else if ledger.isEmpty { EmptyState(symbol: "creditcard", message: "No subscriptions") }
-            else if rows.isEmpty { EmptyState(symbol: "magnifyingglass", message: "No matches") }
-            ReadingGrid(itemCount: rows.count) {
-                ForEach(rows, id: \.id) { subscription in
-                    SubscriptionCard(row: subscription, today: today)
-                }
-            }
-        }
-        .navigationTitle(tr("subscriptions"))
-        .readingSearch(text: $search, prompt: tr("Search subscriptions"))
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button(tr("Edit ledger")) { edit = true }.disabled(doc == .null)
-                    .accessibilityIdentifier("subscriptions.edit")
-            }
-        }
-        .sheet(isPresented:$edit) {
-            SubscriptionEditor(source: doc, done: { await load() })
-        }
-        .task(id:String(app.retry)) { await load() }
-    }
-    func load() async { guard let hub=app.hub else{return}; do{doc=try await hub.call("subscriptions");error=""}catch{self.error=error.localizedDescription} }
-}
-
-private struct SubscriptionCard: View {
-    let row: Value
-    let today: String
-
-    var body: some View {
-        let provider = row["provider"].text
-        let plan = row["planName"].text
-        let currency = row["currency"].text
-        let account = row.subscriptionAccount
-        let prepaid = row["kind"].text == "topup"
-        let schedule = SubscriptionSchedule(row, today: today)
-        Card {
-            VStack(alignment: .leading, spacing: 6) {
-                AdaptiveRow {
-                    Tool(provider, size: 24).font(.headline)
-                    if !plan.isEmpty && plan != Tool.name(provider) {
-                        Text(plan).font(.subheadline.weight(.medium)).foregroundStyle(.readingDetail)
-                    }
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isHeader)
-                if !account.isEmpty {
-                    Text(account).font(.subheadline).foregroundStyle(.readingDetail)
-                        .textSelection(.enabled).privacySensitive()
-                }
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(tr(prepaid ? "Total top-ups" : "Monthly") + " · " + currency)
-                    .font(.subheadline).foregroundStyle(.readingDetail)
-                Text(row.monthly.formatted(.currency(code: currency)))
-                    .font(.title2.bold().monospacedDigit()).fontDesign(.rounded)
-            }
-            .accessibilityElement(children: .combine)
-            if schedule.start != nil || schedule.renewal != nil || schedule.end != nil || schedule.latestTopUp != nil {
-                Divider()
-                VStack(spacing: 8) {
-                    if let day = schedule.start { dateRow("Started", day) }
-                    if let day = schedule.renewal { dateRow("Next renewal", day) }
-                    if let day = schedule.end { dateRow("Subscription end", day) }
-                    if let day = schedule.latestTopUp { dateRow("Latest top-up", day) }
-                }
-                .font(.subheadline.monospacedDigit())
-                .environment(\.calendar, LedgerDay.clock.calendar)
-                .environment(\.timeZone, LedgerDay.clock.calendar.timeZone)
-            }
-        }
-    }
-
-    private func dateRow(_ title: String, _ day: Date) -> some View {
-        LabeledContent(tr(title)) {
-            Text(day, style: .date).foregroundStyle(.primary)
-        }
     }
 }

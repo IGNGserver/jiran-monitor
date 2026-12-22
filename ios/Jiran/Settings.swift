@@ -89,9 +89,6 @@ struct Settings: View {
             PageShortcut(page: .accounts) {
                 Label(tr("accounts"), systemImage: "person.2")
             }.accessibilityIdentifier("settings.accounts")
-            PageShortcut(page: .subscriptions) {
-                Label(tr("subscriptions"), systemImage: "creditcard")
-            }.accessibilityIdentifier("settings.subscriptions")
             PageShortcut(page: .pricing) {
                 Label(tr("pricing"), systemImage: "tag")
             }.accessibilityIdentifier("settings.pricing")

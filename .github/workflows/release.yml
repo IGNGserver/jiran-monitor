@@ -77,10 +77,12 @@ jobs:
           ./android/gradlew --no-daemon -p android runUnitTests
 
   # Request the iOS runner while verification runs, before either desktop Mac.
-  ios:
+  ios_official:
+    name: iOS unsigned archive (official)
     needs: version
+    if: ${{ vars.FORCE_SELF_HOSTED_IOS != 'true' }}
     runs-on: macos-26
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - *tag_checkout
       - *check_revision
@@ -93,6 +95,45 @@ jobs:
           name: jiran-ios
           if-no-files-found: error
           path: dist-ios/*.ipa
+
+  ios_self_hosted:
+    name: iOS unsigned archive (self-hosted macos26-dev fallback)
+    needs: [version, ios_official]
+    if: ${{ always() && !cancelled() && needs.version.result == 'success' && (vars.FORCE_SELF_HOSTED_IOS == 'true' || (needs.ios_official.result != 'success' && needs.ios_official.result != 'skipped')) }}
+    runs-on: [self-hosted, macOS, X64, ios27-sdk]
+    timeout-minutes: 15
+    steps:
+      - *tag_checkout
+      - *check_revision
+      - name: Generate iOS resources
+        run: node scripts/prepare-ios.mjs
+      - name: Build unsigned iOS archive
+        run: bash scripts/build-ios.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: jiran-ios
+          overwrite: true
+          if-no-files-found: error
+          path: dist-ios/*.ipa
+
+  ios:
+    name: iOS unsigned archive gate
+    needs: [version, ios_official, ios_self_hosted]
+    if: always() && needs.version.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require official or self-hosted iOS job to succeed
+        env:
+          OFFICIAL: ${{ needs.ios_official.result }}
+          SELF_HOSTED: ${{ needs.ios_self_hosted.result }}
+        run: |
+          if [[ "$OFFICIAL" == "success" || "$SELF_HOSTED" == "success" ]]; then
+            echo "iOS release build passed (official=$OFFICIAL, self_hosted=$SELF_HOSTED)"
+            exit 0
+          fi
+          echo "iOS release build failed (official=$OFFICIAL, self_hosted=$SELF_HOSTED)" >&2
+          exit 1
 
   headless:
     needs: [version]
@@ -158,8 +199,13 @@ jobs:
       - name: Install macOS dependencies for the target CPU
         if: matrix.target == 'mac'
         run: npm ci --cpu="${{ matrix.arch }}" --ignore-scripts
+      # Keep the optional Koffi and tokscale payloads matched to the Windows
+      # job's target CPU too, so app.asar.unpacked never carries the wrong arch.
+      - name: Install Windows dependencies for the target CPU
+        if: matrix.target == 'win'
+        run: npm ci --cpu="${{ matrix.arch }}" --ignore-scripts
       - run: npm ci
-        if: matrix.target != 'mac'
+        if: matrix.target != 'mac' && matrix.target != 'win'
       - name: Platform evidence
         run: node -p "process.platform + '-' + process.arch"
       - name: Select Linux Electron runtime
@@ -304,7 +350,7 @@ jobs:
         shell: pwsh
         run: |
           for ($attempt = 1; $attempt -le 5; $attempt++) {
-            npm run dist:win:dir
+            npm run ${{ matrix.dir_script }}
             if ($LASTEXITCODE -eq 0) { exit 0 }
             Write-Host "::warning::build attempt $attempt failed; retrying in $($attempt * 30)s"
             if (Test-Path dist) { Remove-Item -Recurse -Force dist }
@@ -312,11 +358,18 @@ jobs:
           }
           Write-Host "::error::build failed after 5 attempts"
           exit 1
+      # electron-builder packages the target architecture's Electron runtime and
+      # optional prebuilts; prove the app, WinUI helper, Koffi and Tokscale PE
+      # headers all match the job's target architecture before signing.
+      - name: Verify Windows binary architectures
+        if: matrix.target == 'win'
+        shell: bash
+        run: node scripts/verify-windows-arch.js "${{ matrix.unpacked_dir }}" --arch "${{ matrix.arch }}"
       # --prepackaged deliberately skips electron-builder's afterPack hooks, so
       # preserve the same updater config that a normal NSIS build would embed.
       - name: Write Windows updater configuration
         if: matrix.target == 'win'
-        run: node scripts/signpath-windows-artifacts.js write-update-config dist/win-unpacked
+        run: node scripts/signpath-windows-artifacts.js write-update-config ${{ matrix.unpacked_dir }}
       - name: Detect SignPath configuration
         if: matrix.target == 'win'
         id: signpath
@@ -338,7 +391,7 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/signpath-windows-artifacts.js prepare-application \
-            dist/win-unpacked "$RUNNER_TEMP/signpath-application-input" >> "$GITHUB_OUTPUT"
+            ${{ matrix.unpacked_dir }} "$RUNNER_TEMP/signpath-application-input" >> "$GITHUB_OUTPUT"
       - name: Upload unsigned Windows application
         if: steps.signpath.outputs.enabled == 'true'
         id: upload-unsigned-win-app
@@ -371,12 +424,12 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/signpath-windows-artifacts.js apply-application \
-            dist/win-unpacked dist/signpath-application-output
+            ${{ matrix.unpacked_dir }} dist/signpath-application-output
       - name: Verify Windows application Authenticode signature
         if: steps.signpath.outputs.enabled == 'true'
         shell: pwsh
         run: |
-          $application = Get-Item -LiteralPath (Join-Path 'dist/win-unpacked' '${{ steps.prepare-unsigned-win-app.outputs.application }}') -ErrorAction Stop
+          $application = Get-Item -LiteralPath (Join-Path '${{ matrix.unpacked_dir }}' '${{ steps.prepare-unsigned-win-app.outputs.application }}') -ErrorAction Stop
           $signature = Get-AuthenticodeSignature -FilePath $application.FullName
           $subject = $signature.SignerCertificate.Subject
           Write-Output "$($application.Name) — Status: $($signature.Status), Signer: $subject"
@@ -392,12 +445,12 @@ jobs:
       - name: Package Windows application
         if: matrix.target == 'win'
         # NSIS and winCodeSign are the downloads this step needs. It must NOT clear
-        # dist/: --prepackaged consumes the signed dist/win-unpacked produced above,
-        # so a retry only re-runs the packaging.
+        # dist/: --prepackaged consumes the signed unpacked application produced
+        # above, so a retry only re-runs the packaging.
         shell: pwsh
         run: |
           for ($attempt = 1; $attempt -le 5; $attempt++) {
-            npm run dist:win:prepackaged
+            npm run ${{ matrix.prepackaged_script }}
             if ($LASTEXITCODE -eq 0) { exit 0 }
             Write-Host "::warning::packaging attempt $attempt failed; retrying in $($attempt * 30)s"
             Start-Sleep -Seconds ($attempt * 30)
@@ -414,7 +467,7 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/signpath-windows-artifacts.js prepare-artifacts \
-            dist "$RUNNER_TEMP/signpath-artifact-input" >> "$GITHUB_OUTPUT"
+            dist "$RUNNER_TEMP/signpath-artifact-input" --arch "${{ matrix.arch }}" >> "$GITHUB_OUTPUT"
       - name: Upload unsigned Windows artifacts
         if: steps.signpath.outputs.enabled == 'true'
         id: upload-unsigned-win
@@ -444,6 +497,7 @@ jobs:
           output-artifact-directory: dist/signpath-artifact-output
           parameters: |
             version: ${{ toJSON(steps.prepare-unsigned-win.outputs.version) }}
+            arch: ${{ toJSON(matrix.arch) }}
       # electron-builder hashes latest.yml and builds the .blockmap before this
       # signing step runs, so both are stale once the signed exe replaces the
       # unsigned one; this rewrites latest.yml's sha512/size and rebuilds the
@@ -454,7 +508,7 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/signpath-windows-artifacts.js apply-artifacts \
-            dist dist/signpath-artifact-output
+            dist dist/signpath-artifact-output --arch "${{ matrix.arch }}"
       # SignPath's action succeeding only means it accepted and returned a file —
       # confirm the file it gave back is actually validly signed by the expected
       # certificate before it ships.
@@ -521,8 +575,35 @@ jobs:
         include:
           - os: windows-latest
             target: win
+            arch: x64
             dist_script: dist:win
+            dir_script: dist:win:dir
+            prepackaged_script: dist:win:prepackaged
+            unpacked_dir: dist/win-unpacked
             artifact_name: jiran-windows
+            artifact_path: |
+              dist/*.exe
+              dist/latest.yml
+              dist/*.blockmap
+    runs-on: ${{ matrix.os }}
+    permissions:
+      actions: read
+      contents: read
+    steps: *desktop_steps
+
+  windows-arm64:
+    needs: [version]
+    strategy:
+      matrix:
+        include:
+          - os: windows-11-arm
+            target: win
+            arch: arm64
+            dist_script: dist:win:arm64
+            dir_script: dist:win:arm64:dir
+            prepackaged_script: dist:win:arm64:prepackaged
+            unpacked_dir: dist/win-arm64-unpacked
+            artifact_name: jiran-windows-arm64
             artifact_path: |
               dist/*.exe
               dist/latest.yml
@@ -800,6 +881,15 @@ jobs:
     concurrency: *release_writes
     steps: *publish_steps
 
+  publish-windows-arm64:
+    needs: [version, verify, windows-arm64]
+    runs-on: ubuntu-latest
+    env:
+      PLATFORM: windows-arm64
+    permissions: *publish_permissions
+    concurrency: *release_writes
+    steps: *publish_steps
+
   publish-linux:
     needs: [version, verify, linux]
     runs-on: ubuntu-latest
@@ -838,8 +928,8 @@ jobs:
 
   release:
     needs: [version, hub-image, compose-smoke,
-            publish-ios, publish-android, publish-headless, publish-windows, publish-linux,
-            publish-mac-arm64, publish-mac-x64, publish-hub-compose]
+            publish-ios, publish-android, publish-headless, publish-windows, publish-windows-arm64,
+            publish-linux, publish-mac-arm64, publish-mac-x64, publish-hub-compose]
     concurrency: *release_writes
     runs-on: ubuntu-latest
     permissions:
@@ -852,11 +942,16 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --ignore-scripts
-      - name: Download Windows artifacts
+      - name: Download Windows x64 artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: jiran-windows
-          path: artifacts
+          path: artifacts/jiran-windows
+      - name: Download Windows arm64 artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: jiran-windows-arm64
+          path: artifacts/jiran-windows-arm64
       - name: Download Linux artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -883,6 +978,18 @@ jobs:
             artifacts/jiran-mac-arm64/latest-mac.yml \
             artifacts/jiran-mac-x64/latest-mac.yml
           node scripts/verify-updater-artifact-names.js artifacts
+      - name: Merge Windows updater metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          find artifacts/jiran-windows artifacts/jiran-windows-arm64 -type f \
+            \( -name '*.exe' -o -name '*.blockmap' \) -exec cp {} artifacts/ \;
+          node scripts/merge-win-updater-metadata.js \
+            artifacts/latest.yml \
+            artifacts/jiran-windows/latest.yml \
+            artifacts/jiran-windows-arm64/latest.yml
+          node scripts/verify-updater-artifact-names.js artifacts --windows-multiarch
       - name: Verify the full release and publish updater files
         id: complete
         env:

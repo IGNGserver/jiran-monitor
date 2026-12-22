@@ -32,7 +32,7 @@ the Hub dashboard. Widgets never receive the Hub URL, credentials or session arc
 
 Overview, Analysis, Quota and Devices stay at the top of the iPadOS 18+ sidebar.
 Usage details groups Sessions and Projects. Hub management groups
-Accounts, Subscriptions and Pricing. On this device contains Widgets and
+Accounts and Pricing. On this device contains Widgets and
 Settings. Each destination keeps its own navigation stack. Shortcuts to
 these pages select their existing tabs. The quota widget selects Quota
 directly. The badge on Quota counts accounts in the Sync issues filter, including
@@ -153,7 +153,7 @@ After loading another page, a new Hub revision makes a Refresh button available
 instead of discarding the additional rows. Some Hubs omit the session archive
 for calendar ranges.
 
-Settings groups the Hub connection, account management, subscriptions
+Settings groups the Hub connection, account management
 and pricing separately from appearance, interaction and update preferences.
 Signing out requires confirmation. Search Accounts by name, label, email,
 plan or tool. With multiple accounts, All, Review and Disabled show counts
@@ -171,20 +171,8 @@ flow. Ordinary edits send only the changed fields. If another device disables
 an account, renaming it here leaves it disabled. You can clear a label by
 deleting its text. Blank credential fields retain their saved values.
 
-Search Subscriptions by the bound profile, email,
-plan, tool or currency. Editing the ledger always opens all records, even
-when search narrows the displayed subscriptions.
-
-Subscription cards distinguish monthly cost from cumulative prepaid
-top-ups. A plan uses the Hub calendar day and the original start date to
-project the next renewal. A future manual override takes precedence until
-it passes. A plan with automatic renewal off shows its end date. A prepaid
-account shows its most recent top-up. Pick dates from the system calendar
-and enter amounts in the displayed currency with up to two decimal places.
-The Hub still receives integer hundredths.
-
 On a wide iPad, Pricing uses a SwiftUI table. Tap a column heading to sort
-by model or numeric price. Open the row menu to edit or refresh a model.
+by model or numeric price. Open the row menu to edit or delete a manual price rule. Rules can target a device, client or provider.
 Narrow windows and accessibility sizes show cards with the same actions.
 The Sort menu shares the table order and can restore the original order
 from the Hub. Search and sorting persist when the layout changes.

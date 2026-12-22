@@ -79,8 +79,7 @@ export function createWorkspaceActions({
 // leave the entire menu with its HTML presenter.
 const rowCommands = [
   'account-refresh', 'account-toggle', 'account-edit', 'account-delete',
-  'delete-device', 'rename-device', 'subscription-edit', 'subscription-delete',
-  'pricing-edit', 'pricing-upstream'
+  'delete-device', 'rename-device', 'pricing-edit', 'pricing-delete'
 ];
 const rowSelector = rowCommands.map(name => '[data-' + name + ']').join(',');
 

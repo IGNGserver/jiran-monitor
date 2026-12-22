@@ -254,18 +254,27 @@ extension UsageTests {
         XCTAssertTrue(draft.error.isEmpty)
     }
 
-    func testLedgerRetainsBindingAndValidatesDates() throws {
-        let input = Value.map(["id":.string("x"),"provider":.string("codex"),"startDate":.string("2026-02-28"),
-                               "amountMinor":.number(1234),"binding":.map(["accountKey":.string("a")])])
-        var draft = LedgerDraft(input)
-        let saved = try draft.value()
-        XCTAssertEqual(saved["binding"]["accountKey"],.string("a"))
-        XCTAssertEqual(saved["amountMinor"],.number(1234))
-        draft.start = "2026-02-29"
-        XCTAssertThrowsError(try draft.value())
-        draft.start = "2026-03-01"
-        draft.amount = "1.2"
-        XCTAssertThrowsError(try draft.value())
+    func testPriceDraftPreservesOriginalScopeForEdits() {
+        let row = Value.map(["model":.string("gpt-5"),"deviceId":.string("dev-a"),
+            "client":.string("codex"),"provider":.string("openai")])
+        var draft = PriceDraft(row)
+        XCTAssertFalse(draft.creating)
+        XCTAssertEqual(draft.original?.query ?? [:], ["model":"gpt-5","deviceId":"dev-a","client":"codex","provider":"openai"])
+        XCTAssertEqual(draft.original?.trimmed, draft.scope)
+        draft.deviceId = "dev-b"
+        XCTAssertNotEqual(draft.original?.trimmed, draft.scope)
+        XCTAssertEqual(PriceDraft.query(row), draft.original?.query ?? [:])
+        draft.model = "  gpt-5  "
+        XCTAssertEqual(draft.scope.model, "gpt-5")
+    }
+
+    func testPriceRowsDistinguishScopesForTheSameModel() {
+        let a = PriceRow(source: .map(["model": .string("demo"), "client": .string("codex")]))
+        let b = PriceRow(source: .map(["model": .string("demo"), "provider": .string("codex")]))
+        XCTAssertNotEqual(a.id, b.id)
+        XCTAssertTrue(a.matches("CODEX"))
+        XCTAssertTrue(b.matches("demo"))
+        XCTAssertFalse(b.matches("other"))
     }
 
     func testPricesRequireFourNonnegativeNumbers() throws {

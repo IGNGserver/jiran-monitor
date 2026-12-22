@@ -134,8 +134,15 @@ async function appImageBlockMapSize(local, size) {
 // installer with a later build's hash or differential map.
 async function prepareUpdates(api, assets, dir, version) {
   const yaml = require('js-yaml');
+  // Each Windows build job generates its own latest.yml; the release feed lists
+  // both NSIS installers (x64 first, then arm64) while the portables stay
+  // download-only assets. Derive the installers from the platform groups rather
+  // than fixed indexes so row ordering in RELEASE_ARTIFACTS cannot change the
+  // primary fallback or the required set.
+  const windowsInstallers = ['windows', 'windows-arm64']
+    .map(platform => platformFiles(platform, version)[0]);
   const feeds = {
-    'latest.yml': platformFiles('windows', version),
+    'latest.yml': [...platformFiles('windows', version), ...platformFiles('windows-arm64', version)],
     'latest-linux.yml': platformFiles('linux', version),
     'latest-mac.yml': [...platformFiles('mac-arm64', version), ...platformFiles('mac-x64', version)]
   };
@@ -146,11 +153,16 @@ async function prepareUpdates(api, assets, dir, version) {
     const published = assets.get(feed);
     if (published) await api.download(published, file);
     const doc = yaml.load(fs.readFileSync(file, 'utf8'), { schema: yaml.JSON_SCHEMA });
-    const required = feed === 'latest-mac.yml' ? names : [names[0]];
+    const required = feed === 'latest-mac.yml' ? names
+      : feed === 'latest.yml' ? windowsInstallers
+      : [names[0]];
     const urls = doc.files.map(row => row.url);
-    const primary = feed === 'latest-mac.yml' ? names[1] : names[0];
+    const primary = feed === 'latest-mac.yml' ? names[1]
+      : feed === 'latest.yml' ? windowsInstallers[0]
+      : names[0];
     if (doc.version !== version || doc.path !== primary || new Set(urls).size !== urls.length
-        || urls.some(name => !names.includes(name)) || required.some(name => !urls.includes(name))) {
+        || urls.some(name => !names.includes(name)) || required.some(name => !urls.includes(name))
+        || (feed === 'latest.yml' && urls.length !== required.length)) {
       throw new Error(`Invalid updater matrix: ${feed}`);
     }
     let changed = false;
@@ -159,7 +171,7 @@ async function prepareUpdates(api, assets, dir, version) {
       const asset = assets.get(name);
       const map = name + '.blockmap';
       const hasMap = fs.existsSync(path.join(dir, map));
-      if (!hasMap && (feed === 'latest-mac.yml' || name === primary && feed === 'latest.yml')) {
+      if (!hasMap && (feed === 'latest-mac.yml' || (feed === 'latest.yml' && required.includes(name)))) {
         throw new Error(`Missing blockmap: ${map}`);
       }
       if (hasMap) maps.push(map);
