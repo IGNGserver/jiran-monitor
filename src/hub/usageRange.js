@@ -232,6 +232,11 @@ function createUsageRangeService({ store, getStats, getHistory, resolvedFleetTim
     if (!period || number(period.totalTokens) <= 0) return empty;
     return { ...periodToUsageRangePayload(period), source };
   }
+  // A range cache was evaluated and rejected: the ledger is append-only, but a
+  // repository can be written outside this process (a test, a migration script,
+  // a manual correction), and a cached answer would then claim to be the range
+  // total while the source of truth disagrees. The window is a user action, not
+  // a hot path; correctness wins over one saved query.
   async function getUsageRange(query = {}) {
     const params = query && typeof query === 'object' && !Array.isArray(query)
       ? query
