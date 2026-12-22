@@ -8,6 +8,7 @@ import {
   DAILY_SERIES_14D,
   DEMO_DEVICES,
   DEMO_MODELS,
+  DEMO_PRICING,
   DEMO_PROJECTS,
   DEMO_QUOTAS,
   DEMO_SESSIONS,
@@ -43,7 +44,7 @@ interface WorkbenchState {
   heatmapMetric: 'tokens' | 'cost';
   trendMetric: 'tokens' | 'cost';
   trendGroup: 'tool' | 'model';
-  settingsTab: 'consumption' | 'accounts' | 'sessions';
+  settingsTab: 'pricing' | 'accounts' | 'sessions';
   liveBonusTokens: number;
   queuedBonusTokens: number;
   interacting: boolean;
@@ -93,7 +94,7 @@ export function initWorkbench(root: HTMLElement) {
     heatmapMetric: 'tokens',
     trendMetric: 'tokens',
     trendGroup: 'tool',
-    settingsTab: 'consumption',
+    settingsTab: 'pricing',
     liveBonusTokens: 0,
     queuedBonusTokens: 0,
     interacting: false,
@@ -860,38 +861,42 @@ export function initWorkbench(root: HTMLElement) {
 
   function renderSettings(): string {
     const nav = `<div class="wb-subtabs">
-      <button type="button" class="wb-subtab ${state.settingsTab === 'consumption' ? 'is-active' : ''}" data-wb-stab="consumption">${tr('消费 · 订阅与单价对账', 'Consumption · Subscriptions & Pricing')}</button>
+      <button type="button" class="wb-subtab ${state.settingsTab === 'pricing' ? 'is-active' : ''}" data-wb-stab="pricing">${tr('定价 · 模型单价表', 'Pricing · Model rates')}</button>
       <button type="button" class="wb-subtab ${state.settingsTab === 'accounts' ? 'is-active' : ''}" data-wb-stab="accounts">${tr('账号 · AES-256-GCM 凭据', 'Accounts · AES-256-GCM Vault')}</button>
       <button type="button" class="wb-subtab ${state.settingsTab === 'sessions' ? 'is-active' : ''}" data-wb-stab="sessions">${tr('偏好 · jrs_ 设备会话', 'Preferences · jrs_ Device Sessions')}</button>
     </div>`;
 
-    if (state.settingsTab === 'consumption') {
+    if (state.settingsTab === 'pricing') {
+      const rows = DEMO_PRICING.map(
+        (p) => `<tr>
+          <td class="mono"><strong>${esc(p.model)}</strong></td>
+          <td class="mono">${fmtMoney(p.inputPricePerMillion, state.currency)}</td>
+          <td class="mono">${fmtMoney(p.outputPricePerMillion, state.currency)}</td>
+          <td class="mono">${fmtMoney(p.cacheReadPricePerMillion, state.currency)}</td>
+          <td class="mono">${fmtMoney(p.cacheWritePricePerMillion, state.currency)}</td>
+          <td>${esc(zh ? p.sourceZh : p.sourceEn)} · <span class="mono">${esc(zh ? p.updatedZh : p.updatedEn)}</span></td>
+        </tr>`,
+      ).join('');
       return `${nav}
         <div class="wb-panel">
           <div class="wb-panel-head">
-            <h4>${tr('固定套餐支出 vs 实际模型等效 API 消耗', 'Recurring subscription spend vs API-equivalent consumption')}</h4>
-            <span class="mono wb-tone--good">${tr('月度净节省 +$358.40', 'Net plan leverage +$358.40/mo')}</span>
+            <h4>${tr('模型价格（每百万 Token）', 'Model pricing (per million tokens)')}</h4>
+            <span class="wb-privacy-tag mono">${tr('手动单价覆盖', 'Manual overrides')}</span>
           </div>
-          <div class="wb-dual-kpis mono">
-            <div><span>${tr('月度固定订阅折算', 'Monthly subscriptions')}</span><strong>${fmtMoney(260, state.currency)}/mo</strong></div>
-            <div><span>${tr('本月 API 等效消耗', 'Month API-equiv usage')}</span><strong>${fmtMoney(618.4, state.currency)}</strong></div>
-            <div><span>${tr('API 储值余额池', 'Prepaid API balances')}</span><strong>${fmtMoney(86.2, state.currency)}</strong></div>
-          </div>
+          <p class="wb-panel-hint">${tr('价格单位为每百万 Token。手动价格影响新写入事件；已有快照保留当时的计费结果。', 'Prices are per million tokens. Manual values affect new ingested events; existing snapshots keep their recorded cost.')}</p>
           <div class="wb-table-wrap">
             <table class="wb-table">
               <thead>
                 <tr>
-                  <th>${tr('服务商套餐', 'Plan / Top-up')}</th>
-                  <th>${tr('周期', 'Cycle')}</th>
-                  <th>${tr('月度折算', 'Monthly Equiv')}</th>
-                  <th>${tr('下次续费', 'Next Renewal')}</th>
+                  <th>${tr('模型', 'Model')}</th>
+                  <th>${tr('输入 / M', 'Input / M')}</th>
+                  <th>${tr('输出 / M', 'Output / M')}</th>
+                  <th>${tr('缓存读取 / M', 'Cache read / M')}</th>
+                  <th>${tr('缓存写入 / M', 'Cache write / M')}</th>
+                  <th>${tr('来源', 'Source')}</th>
                 </tr>
               </thead>
-              <tbody>
-                <tr><td>Claude Max 20x</td><td>Monthly</td><td class="mono">${fmtMoney(200, state.currency)}</td><td class="mono">2026-12-01</td></tr>
-                <tr><td>ChatGPT Pro / Codex</td><td>Monthly (Shared)</td><td class="mono">${fmtMoney(40, state.currency)}</td><td class="mono">2026-11-24</td></tr>
-                <tr><td>Cursor Pro</td><td>Monthly</td><td class="mono">${fmtMoney(20, state.currency)}</td><td class="mono">2026-11-18</td></tr>
-              </tbody>
+              <tbody>${rows}</tbody>
             </table>
           </div>
         </div>`;

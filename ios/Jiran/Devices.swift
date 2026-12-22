@@ -11,7 +11,6 @@ struct More: View {
             }
             Section {
                 link(.accounts, "accounts", "person.2")
-                link(.subscriptions, "subscriptions", "creditcard")
                 link(.pricing, "pricing", "tag")
             }
             Section {

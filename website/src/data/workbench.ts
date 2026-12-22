@@ -125,6 +125,18 @@ export interface DemoQuotaCard {
   windows: DemoQuotaWindow[];
 }
 
+export interface DemoPricingRow {
+  model: string;
+  inputPricePerMillion: number;
+  outputPricePerMillion: number;
+  cacheReadPricePerMillion: number;
+  cacheWritePricePerMillion: number;
+  sourceZh: string;
+  sourceEn: string;
+  updatedZh: string;
+  updatedEn: string;
+}
+
 export const USD_TO_CNY = 7.24;
 
 export const PERIOD_META: Record<
@@ -561,7 +573,7 @@ export const DEMO_QUOTAS: DemoQuotaCard[] = [
     id: 'q-cursor',
     provider: 'Cursor',
     iconSlug: 'cursor',
-    planZh: 'Pro · 月度订阅 ($20/月)',
+    planZh: 'Pro · 月度套餐 ($20/月)',
     planEn: 'Pro · Monthly ($20/mo)',
     authZh: 'Hub 加密凭据',
     authEn: 'Hub encrypted session',
@@ -740,8 +752,8 @@ export const DEMO_QUOTAS: DemoQuotaCard[] = [
         remainPct: 76,
         valueTextZh: '$48.60 / $64.00',
         valueTextEn: '$48.60 / $64.00',
-        resetZh: '储值账本已关联',
-        resetEn: 'Linked to top-up ledger',
+        resetZh: '无固定重置周期',
+        resetEn: 'No reset window',
       },
     ],
   },
@@ -769,6 +781,64 @@ export const DEMO_QUOTAS: DemoQuotaCard[] = [
         resetEn: 'Refresh in Management → Accounts',
       },
     ],
+  },
+];
+
+export const DEMO_PRICING: DemoPricingRow[] = [
+  {
+    model: 'claude-opus-4-6',
+    inputPricePerMillion: 15,
+    outputPricePerMillion: 75,
+    cacheReadPricePerMillion: 1.5,
+    cacheWritePricePerMillion: 18.75,
+    sourceZh: '手动',
+    sourceEn: 'Manual',
+    updatedZh: '今天 09:20',
+    updatedEn: 'Today 09:20',
+  },
+  {
+    model: 'claude-sonnet-4-6',
+    inputPricePerMillion: 3,
+    outputPricePerMillion: 15,
+    cacheReadPricePerMillion: 0.3,
+    cacheWritePricePerMillion: 3.75,
+    sourceZh: '手动',
+    sourceEn: 'Manual',
+    updatedZh: '今天 09:18',
+    updatedEn: 'Today 09:18',
+  },
+  {
+    model: 'gpt-5.4',
+    inputPricePerMillion: 2.5,
+    outputPricePerMillion: 10,
+    cacheReadPricePerMillion: 0.25,
+    cacheWritePricePerMillion: 2.5,
+    sourceZh: '手动',
+    sourceEn: 'Manual',
+    updatedZh: '昨天 18:42',
+    updatedEn: 'Yesterday 18:42',
+  },
+  {
+    model: 'gemini-3.1-pro',
+    inputPricePerMillion: 1.25,
+    outputPricePerMillion: 10,
+    cacheReadPricePerMillion: 0.31,
+    cacheWritePricePerMillion: 1.25,
+    sourceZh: '手动',
+    sourceEn: 'Manual',
+    updatedZh: '昨天 18:40',
+    updatedEn: 'Yesterday 18:40',
+  },
+  {
+    model: 'deepseek-v3.2',
+    inputPricePerMillion: 0.27,
+    outputPricePerMillion: 1.1,
+    cacheReadPricePerMillion: 0.07,
+    cacheWritePricePerMillion: 0,
+    sourceZh: '手动',
+    sourceEn: 'Manual',
+    updatedZh: '昨天 18:36',
+    updatedEn: 'Yesterday 18:36',
   },
 ];
 

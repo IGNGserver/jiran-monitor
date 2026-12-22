@@ -68,7 +68,6 @@ function createIpcTransport(bridge, hooks = {}) {
       desktopSettings: true,
       themeEditor: true,
       accounts: true,
-      subscriptions: true,
       pricing: true,
       modelEvidence: true
     },

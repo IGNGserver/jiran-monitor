@@ -3807,7 +3807,6 @@ function localCapabilitiesForRenderer() {
       sessionList: true,
       history: true,
       statsStream: clientMode,
-      subscriptions: clientMode && hubCaps.subscriptions !== false,
       usageRange: !clientMode || hubCaps.usageRange !== false,
       pricing: clientMode && hubCaps.pricing !== false,
       deviceDelete: clientMode && hubCaps.deviceDelete !== false,
@@ -3825,14 +3824,14 @@ function localCapabilitiesForRenderer() {
 }
 
 // Proxies a Hub-owned route through this process, which owns the secret. Used
-// for accounts/subscriptions/pricing and the device rename/delete actions; the
-// shared UI reaches them by the same path it uses in the browser.
+// for accounts/pricing and the device rename/delete actions; the shared UI
+// reaches them by the same path it uses in the browser.
 async function requestHubRoute(path, options = {}) {
   const config = effectiveHubConfig();
   if (!config.url) throw Object.assign(new Error('Hub is not configured'), { code: 'hub_not_configured' });
   const method = String(options.method || 'GET').toUpperCase();
   const normalizedPath = path.startsWith('/api') ? path : `/api${path.startsWith('/') ? '' : '/'}${path}`;
-  const needsSecret = method !== 'GET' || normalizedPath.startsWith('/api/accounts') || normalizedPath.startsWith('/api/subscriptions') || normalizedPath.startsWith('/api/pricing');
+  const needsSecret = method !== 'GET' || normalizedPath.startsWith('/api/accounts') || normalizedPath.startsWith('/api/pricing');
   if (needsSecret && !config.secret) {
     throw Object.assign(new Error('Hub secret is not configured'), { code: 'hub_secret_not_configured' });
   }

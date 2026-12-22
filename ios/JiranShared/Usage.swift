@@ -79,19 +79,6 @@ indirect enum Value: Codable, Sendable, Equatable {
     var deviceID: String { self["deviceId"].text }
     var name: String { first("hostname","deviceName","deviceId") }
     var validStats: Bool { self["periods"]["today"]["totalTokens"].count != nil }
-    var amount: Decimal? { self["amountMinor"].decimal.map { $0/100 } ?? self["amount"].decimal }
-    var monthly: Decimal {
-        if self["kind"].text == "topup" {
-            return self["topUps"].rows.compactMap(\.amount).reduce(0,+)
-        }
-        let charge = (amount ?? 0) / max(1,self["intervalCount"].decimal ?? 1)
-        switch self["interval"].text {
-        case "year","annual": return charge/12
-        case "quarter": return charge/3
-        case "week": return charge*52/12
-        default: return charge
-        }
-    }
 }
 
 struct Money: Codable, Sendable {

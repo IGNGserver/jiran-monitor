@@ -10,8 +10,6 @@ import com.igng.tokenmonitor.android.data.model.LoginResponseDto
 import com.igng.tokenmonitor.android.data.model.OAuthExchangeRequestDto
 import com.igng.tokenmonitor.android.data.model.OAuthStartDto
 import com.igng.tokenmonitor.android.data.model.RatesResponseDto
-import com.igng.tokenmonitor.android.data.model.SubscriptionsRequestDto
-import com.igng.tokenmonitor.android.data.model.SubscriptionsResponseDto
 import com.igng.tokenmonitor.android.data.model.DevicesResponseDto
 import com.igng.tokenmonitor.android.data.model.DeviceResponseDto
 import com.igng.tokenmonitor.android.data.model.HealthDto
@@ -111,11 +109,6 @@ interface HubApi {
   @POST("api/accounts/oauth/exchange") suspend fun exchangeOAuth(
     @Body request: OAuthExchangeRequestDto
   ): AccountsResponseDto
-
-  @GET("api/subscriptions") suspend fun subscriptions(): SubscriptionsResponseDto
-  @PUT("api/subscriptions") suspend fun putSubscriptions(
-    @Body request: SubscriptionsRequestDto
-  ): SubscriptionsResponseDto
 
   @POST("api/devices/{id}/rename") suspend fun renameDevice(
     @Path("id") id: String,

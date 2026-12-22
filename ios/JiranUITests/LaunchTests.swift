@@ -29,6 +29,13 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 12))
         if !field.isHittable { app.swipeUp() }
         field.tap()
+        let focusedField = app.textFields.matching(
+            NSPredicate(format: "identifier == %@ AND hasKeyboardFocus == true", "hub.address")
+        ).firstMatch
+        if !focusedField.waitForExistence(timeout: 3) {
+            field.tap()
+            XCTAssertTrue(focusedField.waitForExistence(timeout: 5))
+        }
         let draft = "https://example.invalid"
         field.typeText(draft)
         device.orientation = .landscapeLeft

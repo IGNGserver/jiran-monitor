@@ -429,7 +429,6 @@ export function createHttpTransport(options = {}) {
       desktopSettings: false,
       themeEditor: false,
       accounts: true,
-      subscriptions: true,
       pricing: true
     },
     request,

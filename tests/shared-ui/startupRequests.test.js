@@ -10,14 +10,17 @@ const source = fs.readFileSync(path.resolve(__dirname, '../../src/shared-ui/app.
 function bootContext(prefs = {}, desktop = false) {
   const requests = [];
   const context = {
-    state: { prefs: { view: 'overview', ...prefs }, health: {} },
+    state: {
+      prefs: { view: 'overview', ...prefs },
+      health: {},
+      authorization: { authenticated: true, capabilities: {} }
+    },
     markLoadingStage() {}, showAuth() {}, render() {}, connectStream() {},
     refreshStats: async () => { requests.push('stats'); },
     fetchJson: async (path) => { requests.push(path); return { authenticated: true, capabilities: {} }; },
     managementSections: () => desktop ? [] : ['accounts', 'consumption'],
     ensureHistory: async () => requests.push('history'),
     loadAccounts: async () => requests.push('accounts'),
-    loadSubscriptions: async () => requests.push('subscriptions'),
     loadPricing: async () => requests.push('pricing'),
     isCapable: () => desktop, saveSecret: async () => {}, testSecret: async () => ({}),
     els: { authError: { classList: { add() {}, remove() {} } }, secretInput: {}, settingsSecret: {} }
@@ -34,7 +37,7 @@ test('authorization downloads one stats document and does not prefetch managemen
 });
 
 test('boot loads only the selected management document and no invisible desktop ledger', async () => {
-  const web = bootContext({ view: 'settings', managementSection: 'consumption', managementTab: 'pricing' });
+  const web = bootContext({ view: 'settings', managementSection: 'consumption' });
   await web.context.bootstrapAuthorized();
   assert.deepEqual(web.requests, ['stats', 'pricing']);
   const desktop = bootContext({ view: 'settings', managementSection: 'accounts' }, true);

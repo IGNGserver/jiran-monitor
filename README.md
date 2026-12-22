@@ -47,9 +47,9 @@ already lives — your own disk:
   credits. Quota probing belongs to the Hub: it refreshes the accounts configured there and
   publishes one sanitized snapshot to every connected device. A device running in local-only
   mode therefore has no quota source, and its Limits page is empty by design.
-- **What am I paying for it?** A hand-kept subscription ledger sits beside the model price
-  list, so a plan's tooltip can report what it costs, when it renews, and what this month's
-  usage would have cost at API prices.
+- **What am I paying for it?** A model price list turns tokens into cost across tools,
+  models and sessions; `models.dev` prices cover common models, and manual per-model
+  overrides on the Hub keep new usage at your real API prices.
 
 ## Four surfaces, one product
 
@@ -59,7 +59,7 @@ already lives — your own disk:
 | **Hub** — Docker Compose + MySQL | ingest, aggregation, SSE, and the same dashboard as a web app / installable PWA | — |
 | **Headless agent** — `src/agent` | the collector with no GUI, for servers and WSL distros | yes |
 | **Android client** — Kotlin / Compose | reads the fleet and the quotas on a phone; it collects nothing and posts nothing | yes |
-| **iOS and iPadOS client** — SwiftUI | shows usage, quotas and trends, manages Hub accounts, subscriptions and pricing, and includes five widgets | yes |
+| **iOS and iPadOS client** — SwiftUI | shows usage, quotas and trends, manages Hub accounts and pricing, and includes five widgets | yes |
 
 The desktop app and the Hub dashboard render the *same* interface from `src/shared-ui/`, so a
 screen you arranged once behaves the same in both. The only call each host makes differently —
@@ -70,8 +70,8 @@ shared views.
 Inside the app there are six destinations: **Overview** (today at a glance), **Usage** (the
 period tabs and every breakdown), **Devices**, **Limits**, **Trends** (heatmap, streaks,
 stacked per-tool / per-model history), and **Management**, the configuration page: this device's
-groups on the desktop, and on the Hub's web dashboard also the quota accounts, the subscription
-and pricing ledger, and the browser preferences.
+groups on the desktop, and on the Hub's web dashboard also the quota accounts, the model
+pricing list, and the browser preferences.
 
 ## Honest about what is measured
 
@@ -242,7 +242,7 @@ Details: [docs/privacy.md](docs/privacy.md).
   and motion; **Behaviour** covers launch at login, start hidden, closing to the tray and
   updates; **Hub connection** switches the device between local-only and a Hub. The Hub
   dashboard's Management page adds the **Accounts**, **Consumption** and **Preferences** sections
-  on top: quota accounts, subscriptions and pricing are Hub surfaces, so the desktop app has no
+  on top: quota accounts and model pricing are Hub surfaces, so the desktop app has no
   section for them. What gets *collected* is not configurable: the tracked set, cadence, history
   and session archive are fixed by `src/shared/collectorConfig.js`.
 - **Agent and Hub** — a `.env` file at the project root (copy `.env.example`), with precedence

@@ -14,12 +14,6 @@ const {
   summarizeStats
 } = require('../shared/usage');
 const { normalizeLimitsSummary } = require('../shared/limits');
-const {
-  emptySubscriptionDocument,
-  isStaleSubscriptionWrite,
-  subscriptionDocument
-} = require('../shared/subscriptionDisplay');
-const { CURRENCY_CODES, normalizeCurrency } = require('../shared/currency');
 const { currentHubBuild } = require('../shared/hubBuildIdentity');
 const { createJsonResponseCache, readJsonBody, sendBuffer, sendJson, sendNotModifiedIfFresh, sendText, startResponseTiming } = require('../shared/http');
 const {
@@ -533,9 +527,6 @@ function createHub({
     throw error;
   }
   let statsCache = null;
-  let subscriptionsCache = emptySubscriptionDocument();
-  let subscriptionsLoaded = false;
-  let subscriptionsInFlight = null;
   let limitsCache = null;
   let limitsCacheGeneration = -1;
   let limitsInFlight = null;
@@ -619,18 +610,6 @@ function createHub({
     if (limits) { limitsGeneration++; limitsCache = null; }
   }
 
-  async function getSubscriptions({ fresh = false } = {}) {
-    if (subscriptionsLoaded && !fresh) return subscriptionsCache;
-    if (!subscriptionsInFlight) {
-      subscriptionsInFlight = Promise.resolve().then(async () => {
-        if (typeof store.getSubscriptions === 'function') subscriptionsCache = await store.getSubscriptions();
-        subscriptionsLoaded = true;
-        return subscriptionsCache;
-      }).finally(() => { subscriptionsInFlight = null; });
-    }
-    return subscriptionsInFlight;
-  }
-
   async function getLimits(minimumGeneration = limitsGeneration) {
     if (!accountService) return normalizeLimitsSummary({});
     if (limitsCache && limitsCacheGeneration >= minimumGeneration) return limitsCache;
@@ -646,8 +625,8 @@ function createHub({
   }
 
   async function computeStatsBundle(summary = false) {
-    const [{ stats, history }, centralLimits, subscriptions] = await Promise.all([
-      fleet.snapshot({ summary }), getLimits(), getSubscriptions()
+    const [{ stats, history }, centralLimits] = await Promise.all([
+      fleet.snapshot({ summary }), getLimits()
     ]);
     for (const device of stats.devices) delete device.limits;
     stats.limits = centralLimits;
@@ -656,7 +635,6 @@ function createHub({
     stats.historyPreview = history.preview;
     stats.historyRevision = history.revision;
     stats.deviceHistoryRevision = history.deviceRevision;
-    stats.subscriptionsUpdatedAt = subscriptions.updatedAt || '';
     stats.apiVersion = HUB_API_VERSION;
     stats.capabilities = capabilities;
     // The fleet calendar is part of the read contract: clients compute their
@@ -716,42 +694,6 @@ function createHub({
 
   async function getHistory(deviceId = '') {
     return (await fleet.history(String(deviceId || '').trim())).document;
-  }
-
-  async function setSubscriptions(subscriptions, baseUpdatedAt) {
-    if (!Array.isArray(subscriptions)) {
-      const error = new Error('subscriptions must be an array');
-      error.code = 'bad_subscriptions';
-      throw error;
-    }
-    const current = await getSubscriptions({ fresh: true });
-    if (isStaleSubscriptionWrite(current, baseUpdatedAt)) {
-      const error = new Error('stale_write');
-      error.code = 'stale_write';
-      error.current = current;
-      throw error;
-    }
-    const unsupported = subscriptions.find(
-      (entry) => entry?.currency && !CURRENCY_CODES.includes(String(entry.currency).trim().toUpperCase())
-    );
-    if (unsupported) {
-      const error = new Error(`unsupported currency: ${String(unsupported.currency).trim().toUpperCase()}`);
-      error.code = 'bad_subscriptions';
-      throw error;
-    }
-    const next = subscriptionDocument(subscriptions, {
-      previousUpdatedAt: current.updatedAt,
-      currencyApi: { normalizeCurrency }
-    });
-    if (typeof store.setSubscriptions === 'function') {
-      await store.setSubscriptions(next, current.updatedAt);
-    }
-    subscriptionsCache = next;
-    // stats.subscriptionsUpdatedAt is part of the stats payload, so it has to be
-    // rebuilt rather than served from the coalescing cache.
-    invalidateStatsCache({ fleet: false });
-    await broadcastStats('subscriptions');
-    return subscriptionsCache;
   }
 
   // The Hub's calendar: the configured fleet zone when one is set, otherwise
@@ -1980,7 +1922,6 @@ function createHub({
         '/api/sessions',
         '/api/devices',
         '/api/history',
-        '/api/subscriptions',
         '/api/usage/analytics',
         '/api/usage/range',
         '/api/pricing',
@@ -2056,39 +1997,6 @@ function createHub({
       const etag = `"hist-${revision}${deviceId ? `-${encodeURIComponent(deviceId)}` : ''}"`;
       if (sendNotModifiedIfFresh(req, res, etag)) return;
       return jsonResponses.send(res, 200, document, { etag });
-    }
-    if (req.method === 'GET' && url.pathname === '/api/subscriptions') {
-      return sendJson(res, 200, { ok: true, ...(await getSubscriptions()) });
-    }
-    if (req.method === 'PUT' && url.pathname === '/api/subscriptions') {
-      const owner = authorize(AUTHENTICATED_SCOPE);
-      if (!owner) return;
-      try {
-        const payload = await readJsonBody(req);
-        const stored = await setSubscriptions(payload?.subscriptions, payload?.baseUpdatedAt);
-        audit(owner.principal, 'subscriptions.replace');
-        return sendJson(res, 200, { ok: true, ...stored });
-      } catch (error) {
-        const bodyError = sendRequestBodyError(res, error);
-        if (bodyError) return bodyError;
-        if (error.code === 'stale_write') return sendJson(res, 409, { error: 'stale_write', ...error.current });
-        if (error.code === 'bad_subscriptions') return sendJson(res, 400, { error: 'bad_request', message: error.message });
-        if (error.code === 'payload_too_large') {
-          res.shouldKeepAlive = false;
-          return sendJson(res, 413, { error: 'payload_too_large', message: error.message }, { connection: 'close' });
-        }
-        // Storage-side failures are ours, not the caller's: answer 5xx so the agent
-        // retries, and keep internal text out of the response.
-        if (error.code === 'ER_CON_COUNT_ERROR' || error.code === 'POOL_ENQUEUELIMIT' || error.code === 'PROTOCOL_CONNECTION_LOST') {
-          res.shouldKeepAlive = false;
-          return sendJson(res, 503, { error: 'hub_busy', message: 'Hub database pool is saturated; retry shortly.' }, { connection: 'close' });
-        }
-        if (/^(ER_|PROTOCOL_|ECONN|ETIMEDOUT|ENOTFOUND)/.test(String(error.code || ''))) {
-          logger.error?.(error);
-          return sendJson(res, 503, { error: 'hub_storage_unavailable', message: 'Hub storage is temporarily unavailable.' });
-        }
-        return sendJson(res, 400, { error: 'bad_request', message: errorMessageForApi(error) });
-      }
     }
     if (req.method === 'GET' && url.pathname === '/api/usage/analytics') {
       try {
@@ -2638,14 +2546,12 @@ function createHub({
     getStats,
     getStatsSummary,
     getHistory,
-    getSubscriptions,
     getUsageRange,
     ingest,
     renameDevice,
     deleteDevice,
     onStats,
     setPricing,
-    setSubscriptions,
     fetchUpstreamPricing,
     fetchAllUpstreamPricing,
     accountService,

@@ -116,7 +116,6 @@ const UI_ICON_PATHS = Object.freeze({
   accounts: '<circle cx="12" cy="8" r="3"/><path d="M5 20a7 7 0 0 1 14 0"/>',
   status: '<circle cx="12" cy="12" r="8"/><path d="m8.5 12 2.2 2.2 4.8-5"/>',
   trends: '<path d="M4 17 9 12l3 3 7-8"/><path d="M15 7h4v4"/>',
-  subscriptions: '<path d="M5 7h14M5 12h14M5 17h8"/><path d="M17 16v4M15 18h4"/>',
   pricing: '<path d="M6 4h12M6 20h12M8 4c0 4 8 4 8 8s-8 4-8 8"/><path d="M16 4c0 4-8 4-8 8s8 4 8 8"/>',
   management: '<path d="M4 7h16M4 12h16M4 17h10"/><path d="M17 15v6M14 18h6"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
@@ -169,7 +168,7 @@ function renderStaticUiIcons() {
 }
 
 // The Administration group has one destination: `settings`, labelled 管理. The
-// provider accounts and the subscriptions/pricing pages are sections inside it
+// provider accounts and the pricing page are sections inside it
 // rather than separate views, so they are no longer in this list. Which sections
 // the page shows is the page's own decision per host (`managementSections()` in
 // views/settings.js); the desktop host renders none of the Hub sections.
@@ -201,7 +200,6 @@ const LEGACY_VIEWS = [
   { id: 'project', icon: 'project' },
   { id: 'session', icon: 'session' },
   { id: 'status', icon: 'status' },
-  { id: 'subscriptions', icon: 'subscriptions' },
   { id: 'pricing', icon: 'pricing' }
 ];
 
@@ -234,8 +232,7 @@ const LEGACY_ROUTE_ALIASES = Object.freeze({
   '/sessions': { view: 'usage', usageTab: 'sessions' },
   '/device': { view: 'devices' },
   '/status': { view: 'limits', limitTab: 'health' },
-  '/subscriptions': { view: 'settings', managementSection: 'consumption', managementTab: 'subscriptions' },
-  '/pricing': { view: 'settings', managementSection: 'consumption', managementTab: 'pricing' },
+  '/pricing': { view: 'settings', managementSection: 'consumption' },
   '/accounts': { view: 'settings', managementSection: 'accounts' }
 });
 
@@ -261,9 +258,6 @@ function routeFromLocation() {
     usageTab: ['tools', 'models', 'projects', 'sessions'].includes(params.get('tab'))
       ? params.get('tab')
       : target.usageTab,
-    managementTab: ['subscriptions', 'pricing'].includes(params.get('tab'))
-      ? params.get('tab')
-      : target.managementTab,
     managementSection: managementSections().includes(params.get('section'))
       ? params.get('section')
       : target.managementSection,
@@ -287,13 +281,10 @@ function syncUrlForView(viewId, { replace = false, tab = '' } = {}) {
     const params = new URLSearchParams();
     const nextTab = tab || (viewId === 'usage'
       ? state?.prefs?.usageTab
-      : viewId === 'settings'
-        ? state?.prefs?.managementTab
-        : viewId === 'limits'
-          ? (state?.prefs?.limitTab === 'health' ? 'health' : '')
-          : '');
+      : viewId === 'limits'
+        ? (state?.prefs?.limitTab === 'health' ? 'health' : '')
+        : '');
     if (nextTab && ((viewId === 'usage' && ['tools', 'models', 'projects', 'sessions'].includes(nextTab))
-      || (viewId === 'settings' && ['subscriptions', 'pricing'].includes(nextTab))
       || (viewId === 'limits' && nextTab === 'health'))) {
       params.set('tab', nextTab);
     }
@@ -426,7 +417,6 @@ const state = {
     analysisModel: initialRoute.analysisModel || storedPrefs.analysisModel || '',
     analysisProject: initialRoute.analysisProject || storedPrefs.analysisProject || '',
     modelQuery: initialRoute.modelQuery || storedPrefs.modelQuery || '',
-    managementTab: initialRoute.managementTab || 'subscriptions',
     managementSection: normalizeManagementSection(initialRoute.managementSection),
     limitTab: initialRoute.limitTab || 'limits'
   },
@@ -456,14 +446,6 @@ const state = {
   historyErrorDeviceId: '',
   // The revision changed while a document for the same scope is still painted.
   historyStale: false,
-  subscriptions: null,
-  subscriptionsLoading: false,
-  subscriptionsError: null,
-  subscriptionsSaving: false,
-  subscriptionsConflict: false,
-  subscriptionsPending: null,
-  subscriptionEditId: '',
-  subscriptionDrawerOpen: false,
   pricing: null,
   pricingLoading: false,
   pricingError: null,
@@ -521,17 +503,14 @@ const state = {
   formDrafts: new Map(),
   hubSecretDraft: '',
   managementRequestSeq: {
-    subscriptions: 0,
     pricing: 0,
     accounts: 0
   },
   managementControllers: {
-    subscriptions: null,
     pricing: null,
     accounts: null
   },
   managementPromises: {
-    subscriptions: null,
     pricing: null,
     accounts: null
   },
@@ -1389,27 +1368,15 @@ function rememberFormDraft(target) {
   const form = draftScopeFor(target);
   const key = draftKeyForForm(form);
   if (!form || !key) return;
-  const hasTopUpLedger = Boolean(form.querySelector('[data-topup-ledger]'));
   const previous = state.formDrafts.get(key);
-  const topUpRows = [...form.querySelectorAll('[data-topup-row]')].map((row) => ({
-    id: row.getAttribute('data-topup-id') || '',
-    date: row.querySelector('[data-topup-date]')?.value || '',
-    amount: row.querySelector('[data-topup-amount]')?.value || ''
-  }));
   state.formDrafts.set(key, {
     dirty: true,
-    fields: { ...previous?.fields, ...formFieldSnapshot(form) },
-    topUpRows: hasTopUpLedger ? topUpRows : (previous?.topUpRows || []),
-    topUpRowsPresent: hasTopUpLedger || Boolean(previous?.topUpRowsPresent)
+    fields: { ...previous?.fields, ...formFieldSnapshot(form) }
   });
 }
 
 function clearFormDraft(key) {
   if (key) state.formDrafts.delete(String(key));
-}
-
-function hasDirtyFormDraft(prefix) {
-  return [...state.formDrafts.entries()].some(([key, draft]) => key.startsWith(prefix) && draft?.dirty);
 }
 
 function restoreFormDrafts() {
@@ -1448,7 +1415,7 @@ function restoreFormDrafts() {
 
 function rememberManagementOpener(element) {
   if (!element) return;
-  for (const attribute of ['data-account-add', 'data-account-edit', 'data-subscription-add', 'data-subscription-edit', 'data-pricing-add', 'data-pricing-edit', 'data-open-compare-drawer']) {
+  for (const attribute of ['data-account-add', 'data-account-edit', 'data-pricing-add', 'data-pricing-edit', 'data-open-compare-drawer']) {
     if (element.hasAttribute(attribute)) {
       state.managementReturnFocus = { attribute, value: element.getAttribute(attribute) || '' };
       return;
@@ -1461,7 +1428,6 @@ function rememberManagementOpener(element) {
 function closeManagementDrawer(kind) {
   const stateKey = ({
     account: 'accountDrawerOpen',
-    subscription: 'subscriptionDrawerOpen',
     pricing: 'pricingDrawerOpen',
     compare: 'modelCompareDrawerOpen'
   })[kind];
@@ -1504,21 +1470,14 @@ function identityKeyFor(element) {
 
 /**
  * A stable descriptor for a form control, scoped to its draft form when one
- * exists. Value is the discriminative field: two same-name controls in a
- * repeated row (top-up date/amount) are told apart by the row's `data-topup-id`.
+ * exists. The control's index among same-name controls is the tiebreaker.
  */
 function describeFormControl(element) {
   const form = draftScopeFor(element);
   const key = draftKeyForForm(form);
   if (!key) return { key: '', name: '', index: 0 };
   const controls = [...form.querySelectorAll('[name]')].filter((control) => control.name === element.name);
-  const rowId = element.closest('[data-topup-id]')?.getAttribute('data-topup-id') || '';
-  const indexInRow = rowId
-    ? [...element.closest('[data-topup-id]').querySelectorAll('[name]')]
-      .filter((control) => control.name === element.name)
-      .indexOf(element)
-    : 0;
-  return { key, name: element.name, index: Math.max(0, controls.indexOf(element)), rowId, indexInRow };
+  return { key, name: element.name, index: Math.max(0, controls.indexOf(element)) };
 }
 
 function describeActiveElement(element) {
@@ -1594,12 +1553,6 @@ function findActiveElement(snapshot) {
     const form = [...draftScopes()]
       .find((entry) => draftKeyForForm(entry) === snapshot.key);
     if (!form) return null;
-    if (snapshot.rowId) {
-      const row = form.querySelector(`[data-topup-id="${CSS.escape(snapshot.rowId)}"]`);
-      const control = row && [...row.querySelectorAll('[name]')]
-        .filter((entry) => entry.name === snapshot.name)[snapshot.indexInRow];
-      if (control) return control;
-    }
     return [...form.querySelectorAll('[name]')]
       .filter((control) => control.name === snapshot.name)[snapshot.index] || null;
   }
@@ -1936,188 +1889,6 @@ function renderHero() {
 
 
 
-function formatSubscriptionMoney(amountMinor, currency) {
-  const code = ['USD', 'CNY', 'TWD', 'HKD'].includes(String(currency || '').toUpperCase())
-    ? String(currency).toUpperCase()
-    : 'USD';
-  try {
-    return new Intl.NumberFormat(state.locale, { style: 'currency', currency: code }).format(Number(amountMinor || 0) / 100);
-  } catch {
-    return `${(Number(amountMinor || 0) / 100).toFixed(2)} ${code}`;
-  }
-}
-
-function subscriptionToday() {
-  const now = new Date();
-  const pad = (value) => String(value).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
-
-function nextSubscriptionRenewal(record) {
-  if (!record || record.kind === 'topup' || record.autoRenew === false) return '';
-  const today = subscriptionToday();
-  const override = String(record.nextRenewalOverride || '');
-  if (override >= today) return override;
-  const start = String(record.startDate || '');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return '';
-  const [year, month, day] = start.split('-').map(Number);
-  const step = Math.max(1, Number(record.intervalCount || 1)) * (record.interval === 'year' ? 12 : 1);
-  const todayDate = new Date(`${today}T00:00:00Z`);
-  let index = Math.max(0, ((todayDate.getUTCFullYear() - year) * 12 + todayDate.getUTCMonth() + 1 - month) / step | 0);
-  const candidate = () => {
-    const total = (year * 12) + (month - 1) + index * step;
-    const nextYear = Math.floor(total / 12);
-    const nextMonth = total % 12;
-    const maxDay = new Date(Date.UTC(nextYear, nextMonth + 1, 0)).getUTCDate();
-    return `${nextYear}-${String(nextMonth + 1).padStart(2, '0')}-${String(Math.min(day, maxDay)).padStart(2, '0')}`;
-  };
-  let result = candidate();
-  while (result < today) {
-    index += 1;
-    result = candidate();
-  }
-  return result;
-}
-
-function subscriptionRecords() {
-  return Array.isArray(state.subscriptions?.subscriptions) ? state.subscriptions.subscriptions : [];
-}
-
-function subscriptionMonthlyTotals(records) {
-  const totals = {};
-  const month = subscriptionToday().slice(0, 7);
-  for (const record of records) {
-    if (record?.endDate && String(record.endDate) <= subscriptionToday()) continue;
-    let minor = Number(record.amountMinor || 0);
-    if (record.kind === 'topup') {
-      minor = (record.topUps || [])
-        .filter((entry) => String(entry?.date || '').startsWith(month))
-        .reduce((sum, entry) => sum + Number(entry?.amountMinor || 0), 0);
-    } else if (record.interval === 'year') {
-      minor /= Math.max(1, Number(record.intervalCount || 1) * 12);
-    } else {
-      minor /= Math.max(1, Number(record.intervalCount || 1));
-    }
-    const currency = String(record.currency || 'USD').toUpperCase();
-    totals[currency] = (totals[currency] || 0) + minor;
-  }
-  return totals;
-}
-
-function subscriptionField(record, key, fallback = '') {
-  const value = record?.[key];
-  return escapeHtml(value === undefined || value === null ? fallback : value);
-}
-
-function subscriptionTopUpRows(record, draft, enabled) {
-  if (!enabled) return [];
-  if (draft?.dirty && draft.topUpRowsPresent) {
-    return Array.isArray(draft.topUpRows) ? draft.topUpRows : [];
-  }
-  const rows = Array.isArray(record?.topUps)
-    ? record.topUps.map((entry, index) => ({
-      id: String(entry?.id || `top_existing_${index}`),
-      date: String(entry?.date || ''),
-      amount: Number.isFinite(Number(entry?.amountMinor)) ? (Number(entry.amountMinor) / 100).toFixed(2) : ''
-    }))
-    : [];
-  return rows.length ? rows : [{ id: 'top_new_0', date: '', amount: '' }];
-}
-
-function subscriptionTopUpRowHtml(row) {
-  const id = String(row?.id || `top_${Date.now()}`);
-  const date = escapeHtml(row?.date || '');
-  const amount = escapeHtml(row?.amount ?? '');
-  return `<div class="topup-row" data-topup-row data-topup-id="${escapeHtml(id)}">
-    <label class="field"><span>${tr('subscriptions.topupDate')}</span><input name="topupDate_${escapeHtml(id)}" data-topup-date type="date" value="${date}" /></label>
-    <label class="field"><span>${tr('subscriptions.topupAmount')}</span><input name="topupAmount_${escapeHtml(id)}" data-topup-amount type="number" min="0" step="0.01" value="${amount}" /></label>
-    <fluent-button appearance="transparent" type="button" class="ghost-btn topup-remove" data-topup-remove>${tr('subscriptions.topupRemove')}</fluent-button>
-  </div>`;
-}
-
-function renderSubscriptions() {
-  if (state.subscriptionsLoading && !state.subscriptions) return loadingHtml();
-  if (state.subscriptionsError && !state.subscriptions) {
-    return managementError(tr('subscriptions.title'), state.subscriptionsError, 'subscriptions-retry');
-  }
-  const records = subscriptionRecords();
-  const totals = subscriptionMonthlyTotals(records);
-  const editing = records.find((record) => record.id === state.subscriptionEditId) || null;
-  const canManage = state.authorization?.authenticated === true;
-  const subscriptionDraftKey = `subscription:${state.subscriptionEditId || 'new'}`;
-  const subscriptionDraft = state.formDrafts.get(subscriptionDraftKey);
-  const draftKind = subscriptionDraft?.dirty ? String(subscriptionDraft.fields?.kind?.value || '') : '';
-  const formKind = draftKind === 'topup' || (!draftKind && editing?.kind === 'topup') ? 'topup' : 'subscription';
-  const formIsTopUp = formKind === 'topup';
-  const topUpRows = subscriptionTopUpRows(editing, subscriptionDraft, formIsTopUp);
-  const firstTopUp = topUpRows[0] || null;
-  const amount = formIsTopUp
-    ? Number(firstTopUp?.amount || 0)
-    : Number(editing?.amountMinor || 0) / 100;
-  const summary = Object.entries(totals).length
-    ? Object.entries(totals).map(([currency, minor]) => `<div class="summary-chip"><span class="summary-label">${escapeHtml(tr('subscriptions.monthly'))} · ${currency}</span><strong>${escapeHtml(formatSubscriptionMoney(minor, currency))}</strong></div>`).join('')
-    : `<div class="summary-chip"><span class="summary-label">${tr('subscriptions.monthly')}</span><strong>—</strong></div>`;
-  const conflictNotice = state.subscriptionsConflict
-    ? `<div class="notice warn management-conflict" role="alert"><span>${escapeHtml(tr('subscriptions.conflict'))}</span><fluent-button appearance="transparent" type="button" class="ghost-btn" data-subscription-reload-latest>${tr('subscriptions.reloadLatest')}</fluent-button></div>`
-    : '';
-  const list = records.length
-    ? `<div class="management-list">${records.map((record) => {
-      const topUp = record.kind === 'topup';
-      const renewal = nextSubscriptionRenewal(record);
-      const detail = [
-        record.planName || '',
-        record.binding?.accountEmail || '',
-        topUp ? tr('subscriptions.topup') : (record.interval === 'year' ? tr('subscriptions.yearly') : tr('subscriptions.monthly')),
-        renewal ? `${tr('subscriptions.next')} ${renewal}` : ''
-      ].filter(Boolean).join(' · ');
-      const recordAmount = topUp
-        ? (record.topUps || []).reduce((sum, entry) => sum + Number(entry?.amountMinor || 0), 0)
-        : Number(record.amountMinor || 0);
-      return `<article class="management-row ${record.id === state.subscriptionEditId && state.subscriptionDrawerOpen ? 'is-editing' : ''}">
-        <div class="row-main">
-          <span class="management-icon">${uiIcon(topUp ? 'arrowUpRight' : 'refresh')}</span>
-          <div class="row-copy"><div class="row-name">${escapeHtml(record.provider || tr('subscriptions.untitled'))}</div><div class="row-sub">${escapeHtml(detail || tr('subscriptions.noDetails'))}</div></div>
-        </div>
-        <div class="row-metrics"><div class="row-value">${escapeHtml(formatSubscriptionMoney(recordAmount, record.currency))}</div><div class="row-cost">${escapeHtml(record.currency || 'USD')}</div></div>
-        ${canManage ? `<details class="row-action-menu"><summary aria-haspopup="menu" aria-label="${escapeHtml(tr('actions.more'))}" data-management-focus="subscription-${escapeHtml(record.id)}">${uiIcon('moreHorizontal')}</summary><div class="row-action-popover"><fluent-button appearance="transparent" type="button" data-subscription-edit="${escapeHtml(record.id)}">${tr('actions.edit')}</fluent-button><fluent-button appearance="transparent" type="button" class="danger-btn" data-subscription-delete="${escapeHtml(record.id)}">${tr('actions.delete')}</fluent-button></div></details>` : ''}
-      </article>`;
-    }).join('')}</div>`
-    : emptyHtml('subscriptions.empty');
-  const form = `<form class="management-form" data-subscription-form data-draft-key="${escapeHtml(subscriptionDraftKey)}">
-    <div class="form-section-head"><div><p class="muted tiny">${tr('subscriptions.formHint')}</p></div></div>
-    <div class="form-grid">
-      <fluent-text-input class="field" name="provider" required value="${subscriptionField(editing, 'provider')}" placeholder="codex">${tr('subscriptions.provider')}</fluent-text-input>
-      <label class="field"><span>${tr('subscriptions.kind')}</span><fluent-dropdown name="kind" data-subscription-kind><fluent-listbox><fluent-option value="subscription"${!formIsTopUp ? ' selected' : ''}>${tr('subscriptions.plan')}</fluent-option><fluent-option value="topup"${formIsTopUp ? ' selected' : ''}>${tr('subscriptions.topup')}</fluent-option></fluent-listbox></fluent-dropdown></label>
-      <fluent-text-input class="field" name="planName" value="${subscriptionField(editing, 'planName')}" placeholder="Pro">${tr('subscriptions.planName')}</fluent-text-input>
-      ${!formIsTopUp ? `<label class="field"><span>${tr('subscriptions.amount')}</span><input name="amount" type="number" min="0" step="0.01" value="${escapeHtml(amount || '')}" required /></label>` : ''}
-      <label class="field"><span>${tr('subscriptions.currency')}</span><fluent-dropdown name="currency"><fluent-listbox>${['USD', 'CNY', 'TWD', 'HKD'].map((code) => `<fluent-option value="${code}"${(editing?.currency || 'USD') === code ? ' selected' : ''}>${code}</fluent-option>`).join('')}</fluent-listbox></fluent-dropdown></label>
-      <label class="field"><span>${tr('subscriptions.interval')}</span><fluent-dropdown name="interval"><fluent-listbox><fluent-option value="month"${editing?.interval !== 'year' ? ' selected' : ''}>${tr('subscriptions.monthly')}</fluent-option><fluent-option value="year"${editing?.interval === 'year' ? ' selected' : ''}>${tr('subscriptions.yearly')}</fluent-option></fluent-listbox></fluent-dropdown></label>
-      <label class="field"><span>${tr('subscriptions.intervalCount')}</span><input name="intervalCount" type="number" min="1" max="24" step="1" value="${subscriptionField(editing, 'intervalCount', '1')}" /></label>
-      ${formIsTopUp ? `<div class="field field-wide topup-ledger" data-topup-ledger><div class="topup-ledger-head"><span>${tr('subscriptions.topupLedger')}</span><fluent-button appearance="transparent" type="button" class="ghost-btn" data-topup-add>${tr('subscriptions.topupAdd')}</fluent-button></div>${topUpRows.map(subscriptionTopUpRowHtml).join('')}</div>` : `<label class="field"><span>${tr('subscriptions.startDate')}</span><input name="startDate" type="date" value="${subscriptionField(editing, 'startDate')}" /></label>`}
-      <label class="field"><span>${tr('subscriptions.nextRenewal')}</span><input name="nextRenewalOverride" type="date" value="${subscriptionField(editing, 'nextRenewalOverride')}" /></label>
-      <label class="field"><span>${tr('subscriptions.endDate')}</span><input name="endDate" type="date" value="${subscriptionField(editing, 'endDate')}" /></label>
-      <fluent-text-input class="field" name="accountEmail" type="email" value="${subscriptionField(editing?.binding, 'accountEmail')}">${tr('subscriptions.accountEmail')}</fluent-text-input>
-      <fluent-text-input class="field" name="profileName" value="${subscriptionField(editing?.binding, 'profileName')}">${tr('subscriptions.profileName')}</fluent-text-input>
-      <fluent-text-input class="field field-wide" name="note" value="${subscriptionField(editing, 'note')}">${tr('subscriptions.note')}</fluent-text-input>
-    </div>
-    <label class="check-row"><input name="autoRenew" type="checkbox"${editing?.autoRenew !== false ? ' checked' : ''} /><span>${tr('subscriptions.autoRenew')}</span></label>
-    <div class="drawer-actions management-form-actions"><fluent-button appearance="transparent" type="button" class="ghost-btn" data-subscription-reset>${tr('actions.cancel')}</fluent-button><fluent-button appearance="primary" type="submit" class="primary-btn"${state.subscriptionsSaving ? ' disabled' : ''}>${state.subscriptionsSaving ? tr('actions.saving') : tr('actions.save')}</fluent-button></div>
-  </form>`;
-  const addAction = canManage
-    ? `<fluent-button appearance="primary" type="button" class="primary-btn" data-subscription-add>${tr('subscriptions.add')}</fluent-button>`
-    : '';
-  const management = canManage
-    ? `<div class="drawer management-drawer${state.subscriptionDrawerOpen ? '' : ' hidden'}" data-management-drawer="subscription" aria-hidden="${state.subscriptionDrawerOpen ? 'false' : 'true'}">
-        <div class="drawer-backdrop" data-close-management-drawer></div>
-        <aside class="drawer-panel management-drawer-panel" role="dialog" aria-modal="true" aria-labelledby="subscription-form-title" tabindex="-1">
-          <header class="drawer-head"><div><h2 id="subscription-form-title">${editing ? tr('subscriptions.edit') : tr('subscriptions.add')}</h2><p class="muted tiny">${tr('subscriptions.formHint')}</p></div><fluent-button appearance="transparent" icon-only type="button" class="icon-btn" data-close-management-drawer aria-label="${tr('actions.close')}"><span class="ui-icon-slot" data-ui-icon="close"></span></fluent-button></header>
-          <div class="drawer-body">${form}</div>
-        </aside>
-      </div>`
-    : '';
-  return `${conflictNotice}<div class="settings-section-toolbar">${addAction}</div><div class="summary-grid subscription-summary">${summary}</div>${list}${management}`;
-}
-
 function renderPricing() {
   if (state.pricingLoading && !state.pricing) return loadingHtml();
   if (state.pricingError && !state.pricing) return managementError(tr('pricing.title'), state.pricingError, 'pricing-retry');
@@ -2168,20 +1939,11 @@ function pricingForm(entry) {
   </form>`;
 }
 
-// The 消费 section body: the subscriptions/pricing tablist and its panel. It
-// lives in app.js because those renderers read the app's ledger state; the
-// Management page receives the rendered body.
+// The 消费 section body: the manual pricing renderer. It lives in app.js
+// because the renderer reads the app's ledger state; the Management page
+// receives the rendered body.
 function renderConsumptionSection() {
-  const owner = state.authorization?.authenticated === true;
-  const pricingVisible = state.authorization?.capabilities?.pricing !== false && owner;
-  const current = state.prefs.managementTab === 'pricing' && pricingVisible ? 'pricing' : 'subscriptions';
-  if (state.prefs.managementTab !== current) state.prefs.managementTab = current;
-  const body = current === 'pricing' ? renderPricing() : renderSubscriptions();
-  return `<tm-tablist class="page-tabs" aria-label="${escapeHtml(tr('management.section.consumption'))}" role="tablist">
-    <fluent-tab id="management-tab-subscriptions" role="tab" aria-controls="management-tabpanel" aria-selected="${current === 'subscriptions' ? 'true' : 'false'}" class="page-tab${current === 'subscriptions' ? ' active' : ''}" data-management-tab="subscriptions">${escapeHtml(tr('management.tabs.subscriptions'))}</fluent-tab>
-    ${pricingVisible ? `<fluent-tab id="management-tab-pricing" role="tab" aria-controls="management-tabpanel" aria-selected="${current === 'pricing' ? 'true' : 'false'}" class="page-tab${current === 'pricing' ? ' active' : ''}" data-management-tab="pricing">${escapeHtml(tr('management.tabs.pricing'))}</fluent-tab>` : ''}
-  </tm-tablist>
-  <section class="management-tabpanel" id="management-tabpanel" role="tabpanel" aria-labelledby="management-tab-${current}" tabindex="0">${body}</section>`;
+  return renderPricing();
 }
 
 function settingsOptionList(options, selected) {
@@ -2634,8 +2396,6 @@ function applyStatsSnapshot(stats, meta = null) {
   const historyChanged = Boolean(previous)
     && (previous.historyRevision !== stats.historyRevision
       || previous.deviceHistoryRevision !== stats.deviceHistoryRevision);
-  const subscriptionsChanged = Boolean(previous)
-    && previous.subscriptionsUpdatedAt !== stats.subscriptionsUpdatedAt;
   state.stats = stats;
   if (meta?.snapshot) state.desktopSnapshotMeta = meta.snapshot;
   else if (meta && isCapable('desktopSettings')) state.desktopSnapshotMeta = meta;
@@ -2649,9 +2409,6 @@ function applyStatsSnapshot(stats, meta = null) {
     if (state.prefs.view === 'overview' || state.prefs.view === 'trends') {
       void ensureHistory({ force: true }).then(() => render({ quiet: true }));
     }
-  }
-  if (subscriptionsChanged && state.subscriptions) {
-    void loadSubscriptions({ force: true, preserveDraft: hasDirtyFormDraft('subscription:') });
   }
   // Also the boot and post-auth retry path for a persisted preset: the selection is
   // restored before any range has been fetched, and the first snapshot is the signal
@@ -2740,44 +2497,6 @@ function isAbortError(error) {
   return error?.name === 'AbortError' || error?.code === 'ABORT_ERR';
 }
 
-async function loadSubscriptions({ force = false, preserveDraft = false } = {}) {
-  if (!force && state.subscriptions) return state.subscriptions;
-  if (!force && state.subscriptionsLoading) return state.managementPromises.subscriptions || state.subscriptions;
-  const { controller, seq } = startManagementRequest('subscriptions');
-  state.subscriptionsLoading = true;
-  state.subscriptionsError = null;
-  const keepDraft = Boolean(preserveDraft || hasDirtyFormDraft('subscription:'));
-  const request = (async () => {
-    try {
-      const next = await fetchJson('/api/subscriptions', { secret: state.secret, signal: controller.signal });
-      if (!isCurrentManagementRequest('subscriptions', seq)) return state.subscriptions;
-      if (keepDraft && state.subscriptions) {
-        state.subscriptionsPending = next;
-        state.subscriptionsConflict = true;
-      } else {
-        state.subscriptions = next;
-        state.subscriptionsPending = null;
-        state.subscriptionsConflict = false;
-      }
-      return state.subscriptions;
-    } catch (error) {
-      if (!isCurrentManagementRequest('subscriptions', seq) || isAbortError(error)) return state.subscriptions;
-      state.subscriptionsError = error;
-      if (error.status === 401) showAuth(true);
-      return null;
-    } finally {
-      if (isCurrentManagementRequest('subscriptions', seq)) {
-        state.subscriptionsLoading = false;
-        state.managementControllers.subscriptions = null;
-        state.managementPromises.subscriptions = null;
-        if (state.prefs.view === 'settings' && state.prefs.managementSection === 'consumption' && state.prefs.managementTab === 'subscriptions') render({ quiet: true });
-      }
-    }
-  })();
-  state.managementPromises.subscriptions = request;
-  return request;
-}
-
 async function loadPricing({ force = false } = {}) {
   if (!force && state.pricing) return state.pricing;
   if (!force && state.pricingLoading) return state.managementPromises.pricing || state.pricing;
@@ -2800,7 +2519,7 @@ async function loadPricing({ force = false } = {}) {
         state.pricingLoading = false;
         state.managementControllers.pricing = null;
         state.managementPromises.pricing = null;
-        if (state.prefs.view === 'settings' && state.prefs.managementSection === 'consumption' && state.prefs.managementTab === 'pricing') render({ quiet: true });
+        if (state.prefs.view === 'settings' && state.prefs.managementSection === 'consumption') render({ quiet: true });
       }
     }
   })();
@@ -3169,12 +2888,12 @@ async function bootstrapAuthorized() {
 
 function loadVisibleDocuments() {
   const capabilities = state.authorization?.capabilities || state.health?.capabilities || {};
+  const owner = state.authorization?.authenticated === true;
   const hubManagement = managementSections().length > 0 && state.prefs.view === 'settings';
   const consumption = hubManagement && state.prefs.managementSection === 'consumption';
   return Promise.allSettled([
     ['overview', 'trends'].includes(state.prefs.view) ? ensureHistory() : null,
-    consumption && state.prefs.managementTab === 'subscriptions' && capabilities.subscriptions !== false ? loadSubscriptions() : null,
-    consumption && state.prefs.managementTab === 'pricing' && capabilities.pricing !== false ? loadPricing() : null,
+    consumption && owner && capabilities.pricing !== false ? loadPricing() : null,
     hubManagement && state.prefs.managementSection === 'accounts' && capabilities.hubAccounts !== false ? loadAccounts() : null
   ]);
 }
@@ -3542,94 +3261,6 @@ function exportCurrentModels() {
   showToast(tr('analysis.exported'));
 }
 
-function subscriptionFromForm(form) {
-  const values = new FormData(form);
-  const id = String(state.subscriptionEditId || '').trim();
-  const existing = subscriptionRecords().find((record) => record.id === id) || null;
-  const kind = values.get('kind') === 'topup' ? 'topup' : 'subscription';
-  if (!String(values.get('provider') || '').trim()) throw new Error(tr('subscriptions.providerRequired'));
-  let startDate = String(values.get('startDate') || '').trim();
-  let amountMinor = Math.max(0, Math.round(Number(values.get('amount') || 0) * 100));
-  let topUps = [];
-  if (kind === 'topup') {
-    const rows = [...form.querySelectorAll('[data-topup-row]')];
-    topUps = rows.map((row) => ({
-      id: row.getAttribute('data-topup-id') || `top_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      date: String(row.querySelector('[data-topup-date]')?.value || '').trim(),
-      amountMinor: Math.max(0, Math.round(Number(row.querySelector('[data-topup-amount]')?.value || 0) * 100))
-    }));
-    if (!topUps.length || topUps.some((entry) => !entry.date)) throw new Error(tr('subscriptions.dateRequired'));
-    amountMinor = topUps.reduce((sum, entry) => sum + entry.amountMinor, 0);
-    startDate = null;
-  } else if (!startDate) {
-    throw new Error(tr('subscriptions.dateRequired'));
-  }
-  return {
-    ...(existing || {}),
-    id: id || undefined,
-    provider: String(values.get('provider') || '').trim(),
-    kind,
-    binding: {
-      ...(existing?.binding || {}),
-      profileName: String(values.get('profileName') || '').trim(),
-      accountEmail: String(values.get('accountEmail') || '').trim()
-    },
-    planName: String(values.get('planName') || '').trim(),
-    amountMinor,
-    currency: String(values.get('currency') || 'USD').toUpperCase(),
-    interval: values.get('interval') === 'year' ? 'year' : 'month',
-    intervalCount: Math.max(1, Math.min(24, Math.round(Number(values.get('intervalCount') || 1)))),
-    startDate: kind === 'topup' ? null : startDate,
-    topUps,
-    autoRenew: kind === 'subscription' && values.get('autoRenew') === 'on',
-    nextRenewalOverride: String(values.get('nextRenewalOverride') || '').trim() || null,
-    endDate: String(values.get('endDate') || '').trim() || null,
-    note: String(values.get('note') || '').trim()
-  };
-}
-
-async function saveSubscriptions(next, { closeDrawer = false } = {}) {
-  const draftKey = `subscription:${state.subscriptionEditId || 'new'}`;
-  state.subscriptionsSaving = true;
-  render();
-  try {
-    const response = await fetchJson('/api/subscriptions', {
-      secret: state.secret,
-      method: 'PUT',
-      body: {
-        baseUpdatedAt: state.subscriptions?.updatedAt || '',
-        subscriptions: next
-      }
-    });
-    state.subscriptions = response;
-    state.subscriptionEditId = '';
-    if (closeDrawer) state.subscriptionDrawerOpen = false;
-    clearFormDraft(draftKey);
-    state.subscriptionsConflict = false;
-    state.subscriptionsPending = null;
-    state.subscriptionsError = null;
-    showToast(tr('toast.saved'));
-  } catch (error) {
-    if (error.status === 409 && error.payload?.subscriptions) {
-      state.subscriptionsPending = error.payload;
-      state.subscriptionsConflict = true;
-      showToast(tr('subscriptions.conflict'));
-    } else {
-      state.subscriptionsError = error;
-      showToast(error.message || tr('error.generic'));
-    }
-  } finally {
-    state.subscriptionsSaving = false;
-    render();
-  }
-}
-
-async function deleteSubscription(id) {
-  const record = subscriptionRecords().find((entry) => entry.id === id);
-  if (!record || !(await confirmAction(tr('subscriptions.confirmDelete')))) return;
-  await saveSubscriptions(subscriptionRecords().filter((entry) => entry.id !== id));
-}
-
 async function savePricingForm(form) {
   const values = new FormData(form);
   const draftKey = draftKeyForForm(form);
@@ -3885,15 +3516,12 @@ function switchView(viewId, { updateHistory = true, replace = false, tab = '', s
   const legacy = LEGACY_ROUTE_ALIASES[`/${target}`];
   const validView = legacy?.view || normalizeViewId(target);
   const nextUsageTab = tab || legacy?.usageTab || state.prefs.usageTab;
-  const nextManagementTab = tab || legacy?.managementTab || state.prefs.managementTab;
   const nextManagementSection = section || legacy?.managementSection || state.prefs.managementSection;
   const nextLimitTab = tab || legacy?.limitTab || state.prefs.limitTab;
   const usageTab = ['tools', 'models', 'projects', 'sessions'].includes(nextUsageTab) ? nextUsageTab : 'tools';
-  const managementTab = ['subscriptions', 'pricing'].includes(nextManagementTab) ? nextManagementTab : 'subscriptions';
   const managementSection = normalizeManagementSection(nextManagementSection);
   const limitTab = nextLimitTab === 'health' ? 'health' : 'limits';
   state.accountDrawerOpen = false;
-  state.subscriptionDrawerOpen = false;
   state.pricingDrawerOpen = false;
   state.modelCompareDrawerOpen = false;
   if (validView !== 'trends') state.trendsIsolatedSeries = '';
@@ -3912,21 +3540,19 @@ function switchView(viewId, { updateHistory = true, replace = false, tab = '', s
   if (validView === 'usage') state.prefs.usageTab = usageTab;
   if (validView === 'settings') {
     state.prefs.managementSection = managementSection;
-    state.prefs.managementTab = managementTab;
   }
   if (validView === 'limits') state.prefs.limitTab = limitTab;
   savePrefs({
     view: validView,
     ...(resetDetail ? { selectedModelId: '', selectedSessionId: '' } : {}),
     usageTab: state.prefs.usageTab,
-    managementTab: state.prefs.managementTab,
     managementSection: state.prefs.managementSection,
     limitTab: state.prefs.limitTab
   });
   if (updateHistory) {
     syncUrlForView(validView, {
       replace: replace || !changed,
-      tab: validView === 'usage' ? usageTab : validView === 'settings' ? managementTab : (validView === 'limits' && limitTab === 'health' ? 'health' : '')
+      tab: validView === 'usage' ? usageTab : (validView === 'limits' && limitTab === 'health' ? 'health' : '')
     });
   }
   openNav(false);
@@ -3941,8 +3567,11 @@ function switchView(viewId, { updateHistory = true, replace = false, tab = '', s
     if (scroller) scroller.scrollTop = 0;
     animateNavigation(els.content);
   }
-  if (validView === 'settings' && managementSection === 'consumption' && managementTab === 'subscriptions') void loadSubscriptions().then(() => render({ quiet: true }));
-  if (validView === 'settings' && managementSection === 'consumption' && managementTab === 'pricing') void loadPricing().then(() => render({ quiet: true }));
+  if (validView === 'settings' && managementSection === 'consumption'
+    && state.authorization?.authenticated === true
+    && state.authorization?.capabilities?.pricing !== false) {
+    void loadPricing().then(() => render({ quiet: true }));
+  }
   if (validView === 'settings' && managementSection === 'accounts') void loadAccounts().then(() => render({ quiet: true }));
   if (validView === 'settings') void loadSessions();
   if (validView === 'trends' || validView === 'overview') {
@@ -3972,10 +3601,7 @@ async function refreshWorkspace() {
     const owner = state.authorization?.authenticated === true;
     if (hubManagement) {
       const onSettings = state.prefs.view === 'settings';
-      if (caps.subscriptions !== false && (state.subscriptions || (onSettings && state.prefs.managementSection === 'consumption' && state.prefs.managementTab === 'subscriptions'))) {
-        refreshTasks.push(loadSubscriptions({ force: true }));
-      }
-      if (caps.pricing !== false && owner && (state.pricing || (onSettings && state.prefs.managementSection === 'consumption' && state.prefs.managementTab === 'pricing'))) {
+      if (caps.pricing !== false && owner && (state.pricing || (onSettings && state.prefs.managementSection === 'consumption'))) {
         refreshTasks.push(loadPricing({ force: true }));
       }
       if (caps.hubAccounts !== false && (state.accounts || (onSettings && state.prefs.managementSection === 'accounts'))) {
@@ -4035,7 +3661,6 @@ function handleRowAction({ name, value, focus }) {
     case 'account-refresh': return void refreshAccount(value);
     case 'account-toggle': return void toggleAccount(value);
     case 'account-delete': return void deleteAccount(value);
-    case 'subscription-delete': return void deleteSubscription(value);
     case 'pricing-upstream': return void fetchPricingUpstream(value);
     case 'delete-device':
     case 'rename-device':
@@ -4050,10 +3675,6 @@ function handleRowAction({ name, value, focus }) {
       state.accountFormMode = 'simple';
       // Never reuse a sign-in from a different provider.
       state.oauthSession = null;
-      break;
-    case 'subscription-edit':
-      state.subscriptionEditId = value;
-      state.subscriptionDrawerOpen = true;
       break;
     case 'pricing-edit':
       state.pricingEditModel = value;
@@ -4253,12 +3874,12 @@ function bindEvents() {
     queueMicrotask(renderDeferred);
   }, true);
   window.addEventListener('popstate', () => {
-    const route = routeFromLocation();
-    switchView(route.view, {
-      updateHistory: false,
-      tab: route.usageTab || route.managementTab || route.limitTab,
-      section: route.managementSection || ''
-    });
+      const route = routeFromLocation();
+      switchView(route.view, {
+        updateHistory: false,
+        tab: route.usageTab || route.limitTab,
+        section: route.managementSection || ''
+      });
   });
 
   els.primaryNav.addEventListener('click', (event) => {
@@ -4361,15 +3982,6 @@ function bindEvents() {
     }
     const usageTab = event.target.closest('[data-usage-tab]');
     if (usageTab) return workspace.selectUsageTab(usageTab.dataset.usageTab);
-    const managementTab = event.target.closest('[data-management-tab]');
-    if (managementTab) {
-      const nextTab = managementTab.dataset.managementTab === 'pricing' ? 'pricing' : 'subscriptions';
-      state.prefs.managementTab = nextTab;
-      state.prefs.managementSection = 'consumption';
-      savePrefs({ managementTab: nextTab, managementSection: 'consumption' });
-      switchView('settings', { tab: nextTab, section: 'consumption' });
-      return;
-    }
     const analysisToggle = event.target.closest('[data-analysis-toggle]');
     if (analysisToggle) {
       if (analysisToggle.hasAttribute('popovertarget')) return;
@@ -4547,7 +4159,6 @@ function bindEvents() {
         statsDetails.clear();
         render();
       }
-      if (managementRetry.dataset.managementRetry === 'subscriptions-retry') void loadSubscriptions({ force: true });
       if (managementRetry.dataset.managementRetry === 'pricing-retry') void loadPricing({ force: true });
       if (managementRetry.dataset.managementRetry === 'accounts-retry') void loadAccounts({ force: true });
       return;
@@ -4631,59 +4242,6 @@ function bindEvents() {
       })();
       return;
     }
-    const topUpAdd = event.target.closest('[data-topup-add]');
-    if (topUpAdd) {
-      const form = topUpAdd.closest('[data-subscription-form]');
-      const ledger = form?.querySelector('[data-topup-ledger]');
-      if (!form || !ledger) return;
-      const id = `top_new_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-      ledger.insertAdjacentHTML('beforeend', subscriptionTopUpRowHtml({ id, date: '', amount: '' }));
-      rememberFormDraft(form);
-      ledger.querySelector(`[data-topup-id="${id}"] [data-topup-date]`)?.focus();
-      return;
-    }
-    const topUpRemove = event.target.closest('[data-topup-remove]');
-    if (topUpRemove) {
-      const form = topUpRemove.closest('[data-subscription-form]');
-      const row = topUpRemove.closest('[data-topup-row]');
-      if (!form || !row) return;
-      row.remove();
-      rememberFormDraft(form);
-      return;
-    }
-    const subscriptionAdd = event.target.closest('[data-subscription-add]');
-    if (subscriptionAdd) {
-      rememberManagementOpener(subscriptionAdd);
-      state.subscriptionEditId = '';
-      state.subscriptionDrawerOpen = true;
-      render();
-      return;
-    }
-    const subscriptionReloadLatest = event.target.closest('[data-subscription-reload-latest]');
-    if (subscriptionReloadLatest) {
-      for (const key of state.formDrafts.keys()) {
-        if (key.startsWith('subscription:')) state.formDrafts.delete(key);
-      }
-      if (state.subscriptionsPending) {
-        state.subscriptions = state.subscriptionsPending;
-        state.subscriptionsPending = null;
-        state.subscriptionsConflict = false;
-        state.subscriptionEditId = '';
-        state.subscriptionDrawerOpen = false;
-        render();
-      } else {
-        void loadSubscriptions({ force: true });
-      }
-      return;
-    }
-    const subscriptionReset = event.target.closest('[data-subscription-reset]');
-    if (subscriptionReset) {
-      clearFormDraft(`subscription:${state.subscriptionEditId || 'new'}`);
-      state.subscriptionEditId = '';
-      state.subscriptionDrawerOpen = false;
-      render();
-      return;
-    }
     const pricingRefresh = event.target.closest('[data-pricing-refresh-all]');
     if (pricingRefresh) {
       void fetchAllPricing();
@@ -4762,7 +4320,7 @@ function bindEvents() {
     if (!managementSections().includes(section)) return;
     state.prefs.managementSection = section;
     savePrefs({ managementSection: section });
-    syncUrlForView('settings', { replace: true, tab: state.prefs.managementTab });
+    syncUrlForView('settings', { replace: true });
   });
 
   els.content.addEventListener('change', (event) => {
@@ -4803,12 +4361,6 @@ function bindEvents() {
       return;
     }
     rememberFormDraft(event.target);
-    const subscriptionKind = event.target.closest('[data-subscription-kind]');
-    if (subscriptionKind) {
-      animateDataUpdate();
-      render();
-      return;
-    }
     const provider = event.target.closest('[data-limit-provider]');
     if (provider) selectProvider(provider.value);
   });
@@ -4872,18 +4424,6 @@ function bindEvents() {
         showToast(state.accountFormError);
         render();
       });
-      return;
-    }
-    const subscriptionForm = event.target.closest('[data-subscription-form]');
-    if (subscriptionForm) {
-      event.preventDefault();
-      try {
-        const next = subscriptionRecords().filter((record) => record.id !== state.subscriptionEditId);
-        next.push(subscriptionFromForm(subscriptionForm));
-        void saveSubscriptions(next, { closeDrawer: true });
-      } catch (error) {
-        showToast(error.message || tr('error.generic'));
-      }
       return;
     }
     const pricingFormElement = event.target.closest('[data-pricing-form]');
@@ -5432,7 +4972,6 @@ async function init() {
     if (routeView) delete prefsPatch.view;
     else if (loadedPrefs.view) prefsPatch.view = normalizeViewId(loadedPrefs.view);
     if (initialRoute.usageTab) delete prefsPatch.usageTab;
-    if (initialRoute.managementTab) delete prefsPatch.managementTab;
     if (initialRoute.managementSection) delete prefsPatch.managementSection;
     if (initialRoute.limitTab) delete prefsPatch.limitTab;
     for (const key of ['selectedModelId', 'selectedSessionId', 'analysisClient', 'analysisModel', 'analysisProject', 'modelQuery']) {

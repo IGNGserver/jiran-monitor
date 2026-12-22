@@ -9,8 +9,6 @@ import com.igng.tokenmonitor.android.data.model.LoginRequestDto
 import com.igng.tokenmonitor.android.data.model.OAuthExchangeRequestDto
 import com.igng.tokenmonitor.android.data.model.OAuthStartDto
 import com.igng.tokenmonitor.android.data.model.RatesResponseDto
-import com.igng.tokenmonitor.android.data.model.SubscriptionsRequestDto
-import com.igng.tokenmonitor.android.data.model.SubscriptionsResponseDto
 import com.igng.tokenmonitor.android.data.model.BatchPricingResponseDto
 import com.igng.tokenmonitor.android.data.model.DeviceResponseDto
 import com.igng.tokenmonitor.android.data.model.DevicesResponseDto
@@ -277,11 +275,6 @@ class HubRepository @Inject constructor(
     withConnection { apiFactory.create(it).startOAuth(mapOf("provider" to provider)) }
   suspend fun exchangeOAuth(request: OAuthExchangeRequestDto): HubResult<AccountsResponseDto> =
     withConnection { apiFactory.create(it).exchangeOAuth(request) }
-
-  suspend fun subscriptions(): HubResult<SubscriptionsResponseDto> =
-    withConnection { apiFactory.create(it).subscriptions() }
-  suspend fun putSubscriptions(request: SubscriptionsRequestDto): HubResult<SubscriptionsResponseDto> =
-    withConnection { apiFactory.create(it).putSubscriptions(request) }
 
   suspend fun renameDevice(id: String, hostname: String): HubResult<DevicesResponseDto> =
     withConnection { apiFactory.create(it).renameDevice(id, mapOf("hostname" to hostname)) }

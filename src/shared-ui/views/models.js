@@ -243,7 +243,7 @@ function renderModelDetail(period) {
       <div>${backBtn}<h2>${modelTitle(model, { swatch: true })} ${traceBadge(trace)}</h2><p class="muted">${escapeHtml(tr('analysis.detailHint'))}</p></div>
       <div class="page-commands">
         <fluent-button appearance="secondary" type="button" data-compare-model="${escapeHtml(model)}">${uiIcon('compare')}<span>${escapeHtml(compared.includes(model) ? tr('analysis.removeCompare') : tr('analysis.addCompare'))}</span></fluent-button>
-        <fluent-button appearance="transparent" type="button" data-jump-view="settings" data-jump-section="consumption" data-jump-usage-tab="pricing" data-pricing-model="${escapeHtml(model)}">${escapeHtml(tr('nav.pricing'))}</fluent-button>
+        <fluent-button appearance="transparent" type="button" data-jump-view="settings" data-jump-section="consumption" data-pricing-model="${escapeHtml(model)}">${escapeHtml(tr('nav.pricing'))}</fluent-button>
       </div>
     </div>
     <div class="usage-metric-strip model-detail-metrics">

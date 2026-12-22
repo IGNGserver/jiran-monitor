@@ -69,7 +69,7 @@ test('row commands capture stable values and return focus to the visible menu tr
     getAttribute: () => 'id'
   };
   for (const name of ['account-refresh', 'account-toggle', 'account-edit', 'account-delete',
-    'rename-device', 'delete-device', 'subscription-edit', 'subscription-delete', 'pricing-edit', 'pricing-upstream']) {
+    'rename-device', 'delete-device', 'pricing-edit', 'pricing-upstream']) {
     button.attribute = 'data-' + name;
     assert.deepEqual(rowCommand(button), { name, value: 'id', focus });
   }

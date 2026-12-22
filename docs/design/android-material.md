@@ -27,7 +27,7 @@ Closing the picker discards uncommitted changes. Week totals start on Monday.
 
 Quota rows keep per-account identity, status, remaining share and reset data. Select an account to see its
 details in a second pane or expand the row on a phone. Devices retain their diagnostics, contributions and
-management actions. Management groups accounts, subscriptions, pricing, widgets and settings. The settings tabs
+management actions. Management groups accounts, pricing, widgets and settings. The settings tabs
 separate appearance, interaction and connection, and application updates. Actions continue to use Hub capabilities.
 
 ## Component styles

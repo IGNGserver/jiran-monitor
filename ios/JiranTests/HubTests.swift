@@ -23,16 +23,6 @@ final class HubTests: XCTestCase {
         _ = try await hub.call("pricing/"+model,"PUT",price)
         let prices = try await hub.call("pricing")
         XCTAssertTrue(prices["pricing"].rows.contains { $0["model"].text == "example/demo" })
-        let ledger = try await hub.call("subscriptions")
-        let row = try LedgerDraft(.map(["provider":.string("codex"),"startDate":.string("2026-03-01")])).value()
-        let body = Value.map(["subscriptions":.list([row]),"baseUpdatedAt":ledger["updatedAt"]])
-        _ = try await hub.call("subscriptions","PUT",body)
-        let saved = try await hub.call("subscriptions")
-        XCTAssertEqual(saved["subscriptions"].rows.first?["provider"].text,"codex")
-        do {
-            _ = try await hub.call("subscriptions","PUT",body)
-            XCTFail("Stale ledger accepted")
-        } catch Failure.http(409,_) {}
         _ = try await hub.call("devices/test-mac/rename","POST",.map(["deviceId":.string("renamed")]))
         let renamed = try await hub.summary()
         XCTAssertEqual(renamed.devices.first?.deviceID,"renamed")
