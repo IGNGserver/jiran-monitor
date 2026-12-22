@@ -372,7 +372,7 @@ jobs:
   ios:
     name: ios
     needs: [changes, ios_official, ios_self_hosted]
-    if: ${{ always() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') }}
+    if: ${{ always() && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

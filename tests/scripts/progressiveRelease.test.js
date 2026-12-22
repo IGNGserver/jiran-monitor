@@ -25,11 +25,12 @@ test('each platform publishes independently under a shared non-evicting lock and
   const { jobs, on } = yaml.load(fs.readFileSync('.github/workflows/release.yml', 'utf8'));
   assert.equal(on.workflow_dispatch.inputs.release_type.default, 'prerelease');
   assert.match(JSON.stringify(jobs.android), /apksigner/);
-  assert.match(JSON.stringify(jobs.ios), /build-ios\.sh/);
+  assert.match(JSON.stringify(jobs.ios_official), /build-ios\.sh/);
+  assert.match(JSON.stringify(jobs.ios_self_hosted), /build-ios\.sh/);
   assert.match(JSON.stringify(jobs.version), /refs\/tags\//);
   assert.match(jobs.version.steps.at(-1).run, /git merge-base --is-ancestor HEAD origin\/main/);
   for (const [name, job] of Object.entries(jobs)) {
-    if (name === 'version') continue;
+    if (name === 'version' || name === 'ios') continue;
     const checkout = job.steps.findIndex(step => step.uses?.startsWith('actions/checkout@'));
     assert.equal(job.steps[checkout].with.ref, 'refs/tags/${{ env.RELEASE_TAG }}');
     assert.equal(job.steps[checkout].with['persist-credentials'], false);
@@ -51,12 +52,14 @@ test('each platform publishes independently under a shared non-evicting lock and
     assert.ok(jobs.release.needs.includes(key));
     assert.equal(job.env.PLATFORM, platform);
     assert.equal(job.steps.at(-1).run, 'node scripts/publish-release.js "$PLATFORM"');
-    const build = jobs[job.needs[2]];
+    const build = platform === 'ios' ? jobs.ios_official : jobs[job.needs[2]];
     const artifact = build.strategy?.matrix.include[0].artifact_name || build.steps.at(-1).with.name;
     assert.equal(artifact, 'jiran-' + platform);
     assert.notEqual(build.permissions?.contents, 'write');
   }
-  assert.equal(jobs.ios.needs, 'version');
+  assert.equal(jobs.ios_official.needs, 'version');
+  assert.deepEqual(jobs.ios_self_hosted.needs, ['version', 'ios_official']);
+  assert.deepEqual(jobs.ios.needs, ['version', 'ios_official', 'ios_self_hosted']);
   assert.doesNotMatch(JSON.stringify(jobs['hub-image']), /:latest/);
   const steps = jobs.release.steps;
   const final = steps.findIndex(step => step.run?.includes('publish-release.js finalize'));
