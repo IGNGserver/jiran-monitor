@@ -83,15 +83,13 @@ test('a release renders only its own notes, never an accumulated history', () =>
 test('download list is built from the artifact table and covers every published platform', () => {
   const lines = releaseDownloadLines({ version: '1.2.3', repository: 'acme/repo' }).split('\n');
   assert.equal(lines.length, RELEASE_ARTIFACTS.length);
-  assert.equal(RELEASE_ARTIFACTS.length, 12);
+  assert.equal(RELEASE_ARTIFACTS.length, 8);
   for (const line of lines) assert.match(line, /^- \*\*.+\*\* — \[.+\]\(https:\/\/github\.com\/acme\/repo\/releases\/download\/v1\.2\.3\/.+\)(（[^）]+）)?$/);
-  assert.ok(lines.some((line) => line.includes('Jiran-Android-1.2.3.apk')), 'Android APK must never be missing from the list');
+  assert.ok(lines.some((line) => line.includes('jiran-android-v1.2.3.apk')), 'Android APK must never be missing from the list');
   assert.ok(lines.some((line) => line.includes('Jiran-1.2.3.deb')), 'The .deb must be listed for Linux users');
   for (const windowsName of [
     'Jiran-Setup-1.2.3-x64.exe',
-    'Jiran-1.2.3-x64.exe',
-    'Jiran-Setup-1.2.3-arm64.exe',
-    'Jiran-1.2.3-arm64.exe'
+    'Jiran-Setup-1.2.3-arm64.exe'
   ]) {
     assert.ok(lines.some((line) => line.includes(windowsName)), `${windowsName} must be listed for Windows users`);
   }

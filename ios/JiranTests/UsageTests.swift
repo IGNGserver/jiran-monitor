@@ -79,7 +79,7 @@ extension UsageTests {
 
     @MainActor
     func testReleaseMatchesTagAndHasDigest() {
-        let name = "Jiran-iOS-2.0.0.ipa"
+        let name = "jiran-ios-v2.0.0.ipa"
         let url = "https://github.com/IGNGserver/jiran-monitor/releases/download/v2.0.0/"+name
         func release(_ link: String, _ hash: String?) -> Updater.Release {
             let asset = Updater.Asset(name:name,size:42,browser_download_url:link,digest:hash)

@@ -382,3 +382,35 @@ test('parseReleaseListPayload selects the newest project revision and ignores ot
   ]);
   assert.equal(parseProjectReleasePayload(release('v0.37.23.1')), null);
 });
+
+test('releaseHasPlatformAssets accepts both legacy and unified lowercase desktop asset names', () => {
+  const { releaseHasPlatformAssets } = require('../../src/shared/appUpdater');
+  const tag = 'v1.18.0';
+  const version = '1.18.0';
+  const digest = 'sha256:' + 'a'.repeat(64);
+  const mk = (name, d = digest) => ({
+    name,
+    state: 'uploaded',
+    size: 1234,
+    digest: d,
+    browser_download_url: `https://github.com/IGNGserver/jiran-monitor/releases/download/${tag}/${name}`
+  });
+
+  // Legacy names
+  assert.equal(releaseHasPlatformAssets({ tag, version, assets: [mk('latest.yml'), mk(`Jiran-Setup-${version}-x64.exe`)] }, { platform: 'win32', arch: 'x64', env: {} }), true);
+  assert.equal(releaseHasPlatformAssets({ tag, version, assets: [mk('latest.yml'), mk(`Jiran-Setup-${version}-arm64.exe`)] }, { platform: 'win32', arch: 'arm64', env: {} }), true);
+  assert.equal(releaseHasPlatformAssets({ tag, version, assets: [mk('latest-mac.yml'), mk(`Jiran-${version}-arm64.zip`)] }, { platform: 'darwin', arch: 'arm64', env: {} }), true);
+  assert.equal(releaseHasPlatformAssets({ tag, version, assets: [mk('latest-linux.yml'), mk(`Jiran-${version}.AppImage`)] }, { platform: 'linux', arch: 'x64', env: { APPIMAGE: '1' } }), true);
+  assert.equal(releaseHasPlatformAssets({ tag, version, assets: [mk('latest-linux.yml'), mk(`Jiran-${version}.deb`)] }, { platform: 'linux', arch: 'x64', env: {}, packageType: 'deb' }), true);
+
+  // Unified lowercase names
+  assert.equal(releaseHasPlatformAssets({ tag, version, assets: [mk('latest.yml'), mk(`jiran-windows-setup-v${version}-x64.exe`)] }, { platform: 'win32', arch: 'x64', env: {} }), true);
+  assert.equal(releaseHasPlatformAssets({ tag, version, assets: [mk('latest.yml'), mk(`jiran-windows-setup-v${version}-arm64.exe`)] }, { platform: 'win32', arch: 'arm64', env: {} }), true);
+  assert.equal(releaseHasPlatformAssets({ tag, version, assets: [mk('latest-mac.yml'), mk(`jiran-macos-v${version}-arm64.zip`)] }, { platform: 'darwin', arch: 'arm64', env: {} }), true);
+  assert.equal(releaseHasPlatformAssets({ tag, version, assets: [mk('latest-mac.yml'), mk(`jiran-macos-v${version}-x64.zip`)] }, { platform: 'darwin', arch: 'x64', env: {} }), true);
+  assert.equal(releaseHasPlatformAssets({ tag, version, assets: [mk('latest-linux.yml'), mk(`jiran-linux-v${version}.AppImage`)] }, { platform: 'linux', arch: 'x64', env: { APPIMAGE: '1' } }), true);
+  assert.equal(releaseHasPlatformAssets({ tag, version, assets: [mk('latest-linux.yml'), mk(`jiran-linux-v${version}.deb`)] }, { platform: 'linux', arch: 'x64', env: {}, packageType: 'deb' }), true);
+
+  // Missing updater metadata still rejects
+  assert.equal(releaseHasPlatformAssets({ tag, version, assets: [mk(`jiran-windows-setup-v${version}-x64.exe`)] }, { platform: 'win32', arch: 'x64', env: {} }), false);
+});

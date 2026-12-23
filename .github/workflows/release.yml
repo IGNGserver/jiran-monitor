@@ -135,39 +135,6 @@ jobs:
           echo "iOS release build failed (official=$OFFICIAL, self_hosted=$SELF_HOSTED)" >&2
           exit 1
 
-  headless:
-    needs: [version]
-    runs-on: ubuntu-latest
-    steps:
-      - *tag_checkout
-      - *check_revision
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '22'
-      - name: Install production dependencies only
-        run: npm ci --omit=dev
-      - name: Package headless agent
-        shell: bash
-        env:
-          RELEASE_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
-        run: |
-          set -euo pipefail
-          version="${RELEASE_VERSION#v}"
-          npm run package:headless -- "$version"
-          archive="dist-headless/Jiran-Headless-${version}.tar.gz"
-          file_list="$RUNNER_TEMP/headless-file-list.txt"
-          tar -tzf "$archive" > "$file_list"
-          grep -q "/src/agent/agent.js$" "$file_list"
-          if grep -Eq '(^|/)src/(electron|hub)/|(^|/)node_modules/' "$file_list"; then
-            echo "headless archive contains a GUI, Hub, or node_modules path" >&2
-            exit 1
-          fi
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: jiran-headless
-          if-no-files-found: error
-          path: dist-headless/Jiran-Headless-*.tar.gz
-
   # Separate dependency edges let each verified desktop target publish immediately.
   mac-arm64:
     needs: [version]
@@ -679,12 +646,12 @@ jobs:
             -PandroidKeyPassword="$ANDROID_KEY_PASSWORD"
           verifier=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           "$verifier" verify --verbose android/app/build/outputs/apk/release/app-release.apk
-          cp android/app/build/outputs/apk/release/app-release.apk "android/app/build/outputs/apk/release/Jiran-Android-${version}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "android/app/build/outputs/apk/release/jiran-android-v${version}.apk"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: jiran-android
           if-no-files-found: error
-          path: android/app/build/outputs/apk/release/Jiran-Android-*.apk
+          path: android/app/build/outputs/apk/release/jiran-android-v*.apk
 
   hub-image:
     needs: [version]
@@ -756,15 +723,6 @@ jobs:
             org.opencontainers.image.revision=${{ steps.meta.outputs.revision }}
             org.opencontainers.image.licenses=MIT
 
-      - name: Package compose deploy zip
-        run: node scripts/package-hub-compose.js "${{ steps.meta.outputs.version }}"
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: jiran-hub-compose
-          if-no-files-found: error
-          path: dist-hub-compose/Jiran-Hub-Compose-*.zip
-
   # The Compose download and final promotion require a Hub that starts beside its own
   # database. Everything below this line is only reachable after the unit suite;
   # this job is the one place the Dockerfile, the entrypoint, the migration runner
@@ -831,6 +789,7 @@ jobs:
   # final promotions and dispatches racing a tag push. Build jobs stay read-only.
   publish-ios:
     needs: [version, verify, ios]
+    if: ${{ !cancelled() && needs.version.result == 'success' && needs.verify.result == 'success' && needs.ios.result == 'success' }}
     runs-on: ubuntu-latest
     env:
       PLATFORM: ios
@@ -859,15 +818,6 @@ jobs:
     runs-on: ubuntu-latest
     env:
       PLATFORM: android
-    permissions: *publish_permissions
-    concurrency: *release_writes
-    steps: *publish_steps
-
-  publish-headless:
-    needs: [version, verify, headless]
-    runs-on: ubuntu-latest
-    env:
-      PLATFORM: headless
     permissions: *publish_permissions
     concurrency: *release_writes
     steps: *publish_steps
@@ -917,19 +867,11 @@ jobs:
     concurrency: *release_writes
     steps: *publish_steps
 
-  publish-hub-compose:
-    needs: [version, verify, hub-image, compose-smoke]
-    runs-on: ubuntu-latest
-    env:
-      PLATFORM: hub-compose
-    permissions: *publish_permissions
-    concurrency: *release_writes
-    steps: *publish_steps
-
   release:
     needs: [version, hub-image, compose-smoke,
-            publish-ios, publish-android, publish-headless, publish-windows, publish-windows-arm64,
-            publish-linux, publish-mac-arm64, publish-mac-x64, publish-hub-compose]
+            publish-ios, publish-android, publish-windows, publish-windows-arm64,
+            publish-linux, publish-mac-arm64, publish-mac-x64]
+    if: ${{ !cancelled() && needs.version.result == 'success' && needs.hub-image.result == 'success' && needs.compose-smoke.result == 'success' && needs.publish-ios.result == 'success' && needs.publish-android.result == 'success' && needs.publish-windows.result == 'success' && needs.publish-windows-arm64.result == 'success' && needs.publish-linux.result == 'success' && needs.publish-mac-arm64.result == 'success' && needs.publish-mac-x64.result == 'success' }}
     concurrency: *release_writes
     runs-on: ubuntu-latest
     permissions:

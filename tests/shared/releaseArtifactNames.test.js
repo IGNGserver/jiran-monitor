@@ -78,18 +78,16 @@ test('release artifact templates use GitHub-safe names', () => {
   const patterns = [
     rootPackage.build.mac.artifactName,
     rootPackage.build.linux.artifactName,
-    rootPackage.build.nsis.artifactName,
-    rootPackage.build.portable.artifactName
+    rootPackage.build.nsis.artifactName
   ];
   assert.deepEqual(patterns, [
     'Jiran-${version}-${arch}.${ext}',
     'Jiran-${version}.${ext}',
-    'Jiran-Setup-${version}-${arch}.${ext}',
-    'Jiran-${version}-${arch}.${ext}'
+    'Jiran-Setup-${version}-${arch}.${ext}'
   ]);
+  assert.equal(rootPackage.build.portable, undefined);
   assert.deepEqual(rootPackage.build.win.target, [
-    { target: 'nsis', arch: ['x64', 'arm64'] },
-    { target: 'portable', arch: ['x64', 'arm64'] }
+    { target: 'nsis', arch: ['x64', 'arm64'] }
   ]);
   for (const pattern of patterns) assert.doesNotMatch(pattern, /\s/);
 });
@@ -128,16 +126,12 @@ test('download list names match the artifacts the build actually produces', () =
     expand(rootPackage.build.linux.artifactName, 'deb'),
     expand(rootPackage.build.nsis.artifactName, 'exe', 'x64'),
     expand(rootPackage.build.nsis.artifactName, 'exe', 'arm64'),
-    expand(rootPackage.build.portable.artifactName, 'exe', 'x64'),
-    expand(rootPackage.build.portable.artifactName, 'exe', 'arm64'),
-    `Jiran-Android-${version}.apk`,
-    `Jiran-iOS-${version}.ipa`,
-    `Jiran-Headless-${version}.tar.gz`,
-    `Jiran-Hub-Compose-${version}.zip`
+    `jiran-android-v${version}.apk`,
+    `jiran-ios-v${version}.ipa`
   ]);
 
   const listed = RELEASE_ARTIFACTS.map((artifact) => artifact.file.replaceAll('{version}', version));
-  assert.equal(RELEASE_ARTIFACTS.length, 12);
+  assert.equal(RELEASE_ARTIFACTS.length, 8);
   assert.equal(listed.length, builtNames.size, 'every built artifact should be downloadable from the release body');
   for (const name of listed) {
     assert.ok(builtNames.has(name), `${name} is offered for download but no build target produces it`);
@@ -147,17 +141,15 @@ test('download list names match the artifacts the build actually produces', () =
     windowsRows.map((artifact) => [artifact.platform, artifact.file]),
     [
       ['windows', 'Jiran-Setup-{version}-x64.exe'],
-      ['windows', 'Jiran-{version}-x64.exe'],
-      ['windows-arm64', 'Jiran-Setup-{version}-arm64.exe'],
-      ['windows-arm64', 'Jiran-{version}-arm64.exe']
+      ['windows-arm64', 'Jiran-Setup-{version}-arm64.exe']
     ]
   );
 
   const workflow = fs.readFileSync(path.join(__dirname, '..', '..', '.github', 'workflows', 'release.yml'), 'utf8');
-  assert.match(workflow, /Jiran-Android-\$\{version\}\.apk/);
+  assert.match(workflow, /jiran-android-v\$\{version\}\.apk/);
   assert.ok(workflow.includes('bash scripts/build-ios.sh'));
   const ios = fs.readFileSync(path.join(__dirname, '..', '..', 'scripts', 'build-ios.sh'), 'utf8');
-  assert.match(ios, /Jiran-iOS-\$\{version\}\.ipa/);
+  assert.match(ios, /jiran-ios-v\$\{version\}\.ipa/);
 });
 
 test('mac release scripts build native Apple Silicon and Intel artifacts', () => {
@@ -425,7 +417,7 @@ test('Windows release builds x64 and ARM64 installers and merges the updater fee
   assert.match(rootPackage.scripts['dist:win:arm64:dir'], /--win dir --arm64 --publish never$/);
   assert.match(
     rootPackage.scripts['dist:win:arm64:prepackaged'],
-    /--prepackaged dist\/win-arm64-unpacked --win nsis portable --arm64 --publish never$/
+    /--prepackaged dist\/win-arm64-unpacked --win nsis --arm64 --publish never$/
   );
 
   const workflow = fs.readFileSync(path.join(__dirname, '..', '..', '.github', 'workflows', 'release.yml'), 'utf8');
