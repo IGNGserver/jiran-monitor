@@ -4,6 +4,8 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const { createHub } = require('../../src/hub/server');
+const { randomUUID } = require('node:crypto');
+const { createMysqlFingerprintStore } = require('../../src/hub/fingerprints/repository');
 const { createMySqlPool, createRepository } = require('../../src/hub/repository');
 const { runMigrations } = require('../../migrations/run');
 const { loadDotEnv } = require('../../src/shared/config');
@@ -41,6 +43,31 @@ test('MySQL ingest snapshots prices and preserves baseline identity across delet
   const hub = createHub({ repository, logger: { error() {} } });
   try {
     await runMigrations(pool);
+    // Exercise both the reservation column and the lease query on real MySQL.
+    // Roll the fixtures back without starting a worker or contacting a provider.
+    const fingerprints = createMysqlFingerprintStore({ pool, transaction: repository.transaction });
+    const rollback = new Error('rollback fingerprint fixtures');
+    await assert.rejects(fingerprints.write(async tx => {
+      const originKey = randomUUID();
+      for (const first of [true, false]) {
+        const profileId = randomUUID();
+        const runId = randomUUID();
+        await tx.insertProfile({ id: profileId, configRevision: 1 }, {}, null);
+        await tx.insertRun({
+          id: runId, profileId, activeProfileId: profileId, source: 'manual',
+          configRevision: 1, evidenceRevision: 1, bindingRevision: 1,
+          snapshot: {}, planned: 1, queuedAt: tx.now
+        });
+        await tx.insertReservation({
+          runId, originKey, routeKey: randomUUID(), reservedAt: tx.now,
+          requestCount: 1, outputCeiling: 128, manual: true
+        });
+        const ledger = await tx.listReservationsSince(tx.now - 1000);
+        assert.equal(ledger.find(row => row.runId === runId)?.manual, true);
+        assert.equal(await tx.claimRun(runId, randomUUID(), 90_000), first);
+      }
+      throw rollback;
+    }), error => error === rollback);
     await pool.query('DELETE FROM usage_events');
     await pool.query('DELETE FROM sessions');
     await pool.query('DELETE FROM device_ingest_state');

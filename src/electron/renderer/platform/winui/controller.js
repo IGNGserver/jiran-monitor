@@ -1,6 +1,5 @@
 import { dispatchAction } from '../../../../shared-ui/core/presentation.js';
 import { appState, tr } from '../../../../shared-ui/core/viewContext.js';
-import { routeText } from '../../../../shared-ui/views/trace.js';
 import { makePage } from './pages.js';
 
 // Actions are capabilities of the current view. IDs persist across data ticks
@@ -52,15 +51,6 @@ export function createController(bridge) {
     },
     presentation: {
       backgroundController: true,
-      monitorDialog: ({ model, automatic }, runs) => show(tr(automatic ? 'evidence.auto' : 'evidence.start'), undefined, {
-        confirmLabel: tr(automatic ? 'evidence.authorize' : 'evidence.run'),
-        monitor: {
-          model, automatic, hint: tr(automatic ? 'evidence.consent' : 'evidence.hint'),
-          url: tr('evidence.endpoint'), name: tr('analysis.model'), key: tr('accounts.apiKey'),
-          count: tr('evidence.count'), reference: tr('evidence.reference'), none: tr('evidence.none'),
-          references: runs.filter(run => run.usable).map(run => ({ id: run.id, model: run.model, title: routeText(run) }))
-        }
-      }),
       detailStatus: render,
       controls: { periods: model => { chrome.periods = model; } },
       chrome: model => Object.assign(chrome, model),

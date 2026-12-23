@@ -108,6 +108,15 @@ bounded usage analytics, and exact daily joint-grain fact persistence.
 `sessionAuth` advertises the device-session endpoints below. An older Hub omits
 it and only accepts the owner secret, so clients must keep that fallback.
 
+Hub model fingerprints are advertised only in this authenticated, secure
+response when the feature is enabled: `hubModelFingerprints: true` and
+`modelFingerprintVersion: 1`. Public `/api/health` and `/api/stats` never carry
+those flags, and an unconfigured Hub fails closed. Routes live under
+`/api/model-fingerprints/*` and require owner authentication, HTTPS, JSON-only
+bounded mutations and `Cache-Control: no-store`. See [Model records and model
+fingerprints](MODEL_EVIDENCE.md) for the full contract, private/LAN allowlist,
+crypto binding, scheduling, budget ledger, incidents and retention.
+
 ## Device-session endpoints
 
 `POST /api/auth/login` is public except for the owner-secret check in its body.

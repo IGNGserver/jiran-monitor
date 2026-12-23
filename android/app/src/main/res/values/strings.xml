@@ -90,4 +90,26 @@
   <string name="device_filter_all">全部设备</string>
   <string name="device_filter_title">筛选设备</string>
   <string name="device_filter_subtitle">按单台设备查看份额、模型与趋势</string>
+
+  <!-- Hub model fingerprints -->
+  <string name="fingerprints_title">模型指纹</string>
+  <string name="fingerprints_subtitle">检查服务实际返回的模型身份与行为变化</string>
+  <string name="fingerprints_tab_profiles">配置</string>
+  <string name="fingerprints_tab_runs">运行历史</string>
+  <string name="fingerprints_tab_alerts">提醒</string>
+  <string name="fingerprints_new_profile">新建配置</string>
+  <string name="fingerprints_label_requested">请求</string>
+  <string name="fingerprints_label_expected">预期</string>
+  <string name="fingerprints_label_reported">实际报告</string>
+  <string name="fingerprints_label_identity">名称</string>
+  <string name="fingerprints_label_behavior">行为</string>
+  <string name="fingerprints_unknown">未知</string>
+  <string name="fingerprints_needs_attention">待关注</string>
+  <string name="fingerprints_acknowledged">已确认</string>
+  <string name="fingerprints_resolved">已解决</string>
+  <string name="fingerprints_run_now">立即检查</string>
+  <string name="fingerprints_save_no_requests">保存不会发起生成请求</string>
+  <string name="fingerprints_secret_label">API Key（只写一次）</string>
+  <string name="fingerprints_loading">正在读取模型指纹…</string>
+  <string name="fingerprints_execution_blocked">Hub 自动执行已暂停</string>
 </resources>

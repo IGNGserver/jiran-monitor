@@ -23,6 +23,9 @@ function bootContext(prefs = {}, desktop = false) {
     loadAccounts: async () => requests.push('accounts'),
     loadPricing: async () => requests.push('pricing'),
     isCapable: () => desktop, saveSecret: async () => {}, testSecret: async () => ({}),
+    reconcileManagementSection: () => false,
+    fingerprints: { reset() {}, sync() {} },
+    pendingFingerprintRoute: { runId: '', alertId: '' },
     els: { authError: { classList: { add() {}, remove() {} } }, secretInput: {}, settingsSecret: {} }
   };
   vm.createContext(context);

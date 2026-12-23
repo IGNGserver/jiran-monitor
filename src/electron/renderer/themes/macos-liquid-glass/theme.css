@@ -1067,26 +1067,16 @@ body[data-design="macos"][data-window-surface="liquid-glass"] {
   }
   & .session-detail-heading .muted { font-size: 12px; user-select: text; }
   @container mac-content (width >= 740px) {
-    & .session-detail-view:has(> .panel:not(.model-evidence-panel) + .panel:not(.model-evidence-panel)) {
+    & .session-detail-view:has(> .panel + .panel) {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       align-items: start;
-      & > :not(.panel), & > .model-evidence-panel { grid-column: 1 / -1; }
+      & > :not(.panel) { grid-column: 1 / -1; }
     }
   }
   @container metrics (350px <= width < 420px) {
     & :is(.model-detail-view, .session-detail-view) .usage-metric-strip:not([data-long-figure]) > .usage-metric-card {
       grid-column: span 6;
     }
-  }
-  & .model-evidence-panel {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px 16px;
-    & > .panel-head { margin: 0; }
-    & > .model-evidence-actions { margin: 0 0 0 auto; }
-    & > [aria-live] { flex: 1 0 100%; min-width: 0; }
-    & > [aria-live]:empty { display: none; }
   }
   @media (width <= 860px) {
     & .usage-header-bar:has(.model-detail-back) {

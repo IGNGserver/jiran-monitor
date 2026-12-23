@@ -1,10 +1,15 @@
 'use strict';
 
+// Local model records (desktop local mode).
+//
+// Active paid endpoint probes were retired: this service only indexes local
+// session metadata for trace/aliases and reads legacy fingerprint history
+// read-only. It makes no network/provider requests and keeps no paid job state.
+// Hub Model Fingerprint profiles own any active check that may incur charges.
+
 const fs = require('node:fs');
 const { writePrivateJsonAtomic } = require('../shared/credentialStore');
-const { normalizeBaseUrl } = require('../shared/modelEvidence');
 const { loadCallEvidence } = require('./callEvidence');
-const { routeId } = require('./modelEvidenceStore');
 
 const DAY = 86400000;
 const SUPPORTED = new Set(['claude', 'codex', 'opencode']);
@@ -27,8 +32,12 @@ function candidates(device, since) {
   return [...found.values()].sort((a, b) => b.at - a.at);
 }
 
-// This service is owned by the desktop local mode, independently of any
-// window. Only allowlisted summaries leave it. Keys live in jobs until stop.
+function monitorError(message, code) {
+  return Object.assign(new Error(message), { code });
+}
+
+// This service is owned by the desktop local mode, independently of any window.
+// Only allowlisted summaries leave it; it never contacts a provider.
 function createModelMonitor({ file, home, store, device, read = loadCallEvidence, now = Date.now }) {
   let prefs;
   let cache = new Map();
@@ -39,16 +48,16 @@ function createModelMonitor({ file, home, store, device, read = loadCallEvidence
   let scanning = false;
   let controller;
   let timer;
-  let running;
   let lastPrune = 0;
-  const jobs = new Map();
 
   function settings() {
     if (!prefs) {
       let saved = {};
       try { saved = JSON.parse(fs.readFileSync(file(), 'utf8')); }
       catch (error) { if (error.code !== 'ENOENT') throw error; }
-      prefs = { enabled: true, days: 30, aliases: [], budget: {}, after: 0, ...saved };
+      // `budget` and legacy job fields may exist in older files; they are never
+      // read for execution and are kept harmlessly for backward compatibility.
+      prefs = { enabled: true, days: 30, aliases: [], after: 0, ...saved };
     }
     return prefs;
   }
@@ -57,12 +66,6 @@ function createModelMonitor({ file, home, store, device, read = loadCallEvidence
     const next = { ...settings(), ...patch };
     writePrivateJsonAtomic(file(), next);
     prefs = next;
-    revision++;
-  }
-
-  function stopJobs() {
-    running?.abort();
-    jobs.clear();
     revision++;
   }
 
@@ -84,31 +87,7 @@ function createModelMonitor({ file, home, store, device, read = loadCallEvidence
     if (enabled && active) return;
     active = enabled;
     reset();
-    stopJobs();
     schedule(1500);
-  }
-
-  async function probe(job) {
-    const time = now();
-    const before = prefs.budget[job.route] || 0;
-    if (running || (before && time - before < DAY) || job.failed || store.busy) return;
-    if (!records.some(row => (row.declaredModel || row.observedModel) === job.model && row.at > before && row.at <= time)) return;
-    // Reserve the entire group before sending, including aborted/failed runs.
-    // Keep the activity watermark after cooldown. A different route's
-    // reservation must never make old activity look new again.
-    const budget = Object.fromEntries(Object.entries(prefs.budget).filter(([, at]) => time - at <= 91 * DAY));
-    save({ budget: { ...budget, [job.route]: time } });
-    const abort = running = new AbortController();
-    job.busy = true;
-    try {
-      const result = await store.run(job, abort.signal, true);
-      job.failed = !result.saved || result.audit.successfulCount !== result.probeCount;
-    } catch { job.failed = true; }
-    finally {
-      running = null;
-      job.busy = false;
-      revision++;
-    }
   }
 
   async function tick() {
@@ -155,10 +134,6 @@ function createModelMonitor({ file, home, store, device, read = loadCallEvidence
       records = visible;
       cache = next;
       partial = incomplete;
-      for (const job of jobs.values()) {
-        if (signal.aborted) break;
-        await probe(job);
-      }
     } finally {
       scanning = false;
       schedule(more ? 400 : 15000);
@@ -167,24 +142,22 @@ function createModelMonitor({ file, home, store, device, read = loadCallEvidence
 
   function snapshot(previous) {
     if (previous === revision) return { revision };
-    const { enabled, days, aliases, budget } = settings();
-    return { enabled, days, aliases, partial, revision, records, runs: store.list(200),
-      jobs: [...jobs.values()].map(({ model, endpoint, route, probeCount, failed, busy }) =>
-        ({ model, endpoint, route, probeCount, failed, busy, next: budget[route] ? budget[route] + DAY : null })) };
+    const { enabled, days, aliases } = settings();
+    // `runs` is legacy read-only history; no new paid audit runs are created.
+    // `jobs` stays an empty array for older renderers.
+    return { enabled, days, aliases, partial, revision, records, runs: store.list(200), jobs: [] };
   }
 
-  function change({ action, value }) {
+  function change({ action, value } = {}) {
     const current = settings();
     if (action === 'enabled' && typeof value === 'boolean') {
       save({ enabled: value });
-      if (!value) stopJobs();
       reset();
     } else if (action === 'days' && [7, 30, 90].includes(value)) {
       save({ days: value });
       store.prune(now() - value * DAY);
       reset();
     } else if (action === 'clear') {
-      stopJobs();
       reset();
       save({ aliases: [], after: now() + 1 });
       store.prune(Infinity);
@@ -194,33 +167,17 @@ function createModelMonitor({ file, home, store, device, read = loadCallEvidence
       const aliases = current.aliases.filter(item => JSON.stringify(item) !== key);
       if (aliases.length === current.aliases.length) aliases.push(value);
       save({ aliases: aliases.slice(-100) });
-    } else if (action === 'stop' && jobs.has(value)) {
-      if (jobs.get(value).busy) running?.abort();
-      jobs.delete(value);
-      revision++;
-    } else if (action === 'authorize' && current.enabled && active && value?.authorized === true) {
-      const baseUrl = normalizeBaseUrl(value.baseUrl);
-      const model = String(value.model || '').trim();
-      const apiKey = String(value.apiKey || '').trim();
-      const probeCount = Number(value.probeCount);
-      if (!baseUrl || !model || model.length > 200 || (apiKey && (model.includes(apiKey) || baseUrl.includes(apiKey)))
-        || ![8, 12, 24].includes(probeCount) || jobs.size >= 10) throw new Error('Invalid monitor');
-      const route = routeId(baseUrl, model);
-      if (jobs.has(route)) throw new Error('Already monitoring');
-      jobs.set(route, { route, model, baseUrl, apiKey, probeCount, endpoint: new URL(baseUrl).host });
-      revision++;
-    } else throw new Error('Invalid monitor action');
+    } else if (action === 'authorize' || action === 'stop') {
+      // Retired local paid probe actions. Reject without side effects.
+      throw monitorError('Local active probes are retired', 'invalid_monitor_action');
+    } else {
+      throw monitorError('Invalid monitor action', 'invalid_monitor_action');
+    }
     schedule(100);
     return snapshot();
   }
 
-  async function manual(input, signal) {
-    const result = await store.run(input, signal);
-    revision++;
-    return result;
-  }
-
-  return { start, snapshot, change, tick, manual };
+  return { start, snapshot, change, tick };
 }
 
 module.exports = { createModelMonitor, candidates };

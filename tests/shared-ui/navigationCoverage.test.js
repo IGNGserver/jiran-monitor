@@ -87,7 +87,7 @@ test('the desktop host renders no Hub management sections and fetches no Hub led
   for (const helper of ['managementSections', 'canRenderManagementSection', 'normalizeManagementSection']) {
     assert.match(SETTINGS_SOURCE, new RegExp(`export function ${helper}\\(`), `settings.js must export ${helper}`);
   }
-  assert.match(APP_SOURCE, /import \{ managementSections, normalizeManagementSection, renderSettingsPage \} from '\.\/views\/settings\.js';/,
+  assert.match(APP_SOURCE, /import \{\s*isKnownManagementSection,\s*managementSections,\s*normalizeManagementSection,\s*renderSettingsPage\s*\} from '\.\/views\/settings\.js';/,
     'the router must ask the page which sections exist, not keep its own list');
   assert.equal((APP_SOURCE.match(/\['accounts',\s*'consumption',\s*'preferences',\s*'advanced'\]/g) || []).length, 0,
     'app.js must not keep its own copy of the section list');

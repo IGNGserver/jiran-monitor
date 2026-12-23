@@ -37,7 +37,7 @@ export function traceTools(state, page, bind, model = '') {
   const buttons = [];
   const applies = row => !model || row.model === model;
   if (!model) {
-    page.cards.push({ title: tr('evidence.title'), note: tr('evidence.privacy'), settings: [
+    page.cards.push({ title: tr('evidence.localRecords'), note: tr('evidence.retired'), settings: [
       { id: 'monitor', kind: 'switch', checked: data.enabled, title: tr('evidence.local'),
         key: bind('trace', ['enabled'], v => typeof v === 'boolean') },
       { id: 'retention', kind: 'choice', selected: String(data.days), title: tr('evidence.days'),
@@ -46,12 +46,10 @@ export function traceTools(state, page, bind, model = '') {
     ] });
     buttons.push({ title: tr('evidence.clear'), key: bind('trace', ['clear']) });
   }
-  if (data.enabled) buttons.push({ title: tr('evidence.auto'), key: bind('trace', ['setup', { model, automatic: true }]) });
-  buttons.push({ title: tr('evidence.start'), key: bind('trace', ['setup', { model, automatic: false }]) });
-  const rows = data.jobs.filter(applies).map(job => ({ title: routeText(job), value: tr('evidence.stop'), key: bind('trace', ['stop', job.route]) }));
+  const rows = [];
   if (!model) rows.push(...data.aliases.map(alias => ({
     title: alias.filter(Boolean).join(' · '), value: tr('evidence.undo'), key: bind('trace', ['alias', alias])
   })));
   rows.push(...data.runs.filter(applies).map(run => ({ title: routeText(run) })));
-  page.cards.push({ title: tr('evidence.history'), buttons, ...(rows.length ? { rows } : {}) });
+  page.cards.push({ title: tr('evidence.history'), note: tr('evidence.connectHub'), buttons, ...(rows.length ? { rows } : {}) });
 }

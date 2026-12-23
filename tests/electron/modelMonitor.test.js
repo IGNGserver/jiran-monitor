@@ -1,5 +1,10 @@
 'use strict';
 
+// Desktop local mode only indexes local session metadata. Active paid probes
+// (automatic authorization jobs and manual endpoint audits) are retired: these
+// tests pin that the local monitor makes zero provider requests, exposes no
+// probe API, and keeps only local records/aliases plus read-only legacy history.
+
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -7,19 +12,41 @@ const os = require('node:os');
 const path = require('node:path');
 const { createModelMonitor } = require('../../src/electron/modelMonitor');
 const { createModelEvidenceStore } = require('../../src/electron/modelEvidenceStore');
-const { runModelFingerprintAudit } = require('../../src/shared/modelEvidence');
 const { loadCallEvidence } = require('../../src/electron/callEvidence');
 
-const DAY = 86400000;
-const authorization = { action: 'authorize', value: { authorized: true, baseUrl: 'https://example.test/first',
-  model: 'm', probeCount: 12, apiKey: 'temporary-test-key' } };
+function legacyRecord(createdAt = '2026-12-01T00:00:00.000Z') {
+  return {
+    id: 'legacy-run-1',
+    endpoint: 'gateway.example',
+    route: 'route-1',
+    createdAt,
+    probeCount: 8,
+    automatic: true,
+    confirmed: false,
+    referenceId: null,
+    audit: {
+      version: 2,
+      claimedModel: 'm',
+      verdict: 'match',
+      behavior: 'match',
+      successfulCount: 8,
+      sampleCount: 8,
+      metadataMatch: true,
+      comparable: true,
+      observedModels: ['m'],
+      features: { noise: 0, probes: { a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8 } }
+    }
+  };
+}
 
-function fixture(t) {
+function fixture(t, { legacyRuns = [] } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'jiran-monitor-'));
   const dir = path.join(home, '.claude', 'projects', 'test');
   fs.mkdirSync(dir, { recursive: true });
   const session = { client: 'claude', sessionId: 's', totalTokens: 0 };
-  const ctx = { now: Date.now(), requests: 0, reads: 0, response: 'A', home };
+  const ctx = { now: Date.now(), reads: 0, network: 0, home };
+  const runsPath = path.join(home, 'runs.json');
+  if (legacyRuns.length) fs.writeFileSync(runsPath, JSON.stringify(legacyRuns));
   ctx.append = () => {
     session.lastUsedAt = new Date(ctx.now).toISOString();
     session.totalTokens++;
@@ -29,102 +56,75 @@ function fixture(t) {
         message: { model: 'other', usage: { output_tokens: 1 } } }
     ].map(row => JSON.stringify(row)).join('\n') + '\n');
   };
-  const store = createModelEvidenceStore(() => path.join(home, 'runs.json'), async options => {
-    const result = await runModelFingerprintAudit({ ...options, fetchImpl: async (url, opts) => {
-      ctx.requests++;
-      assert.equal(opts.headers.authorization, 'Bearer temporary-test-key');
-      assert.doesNotMatch(opts.body, /private transcript/);
-      if (ctx.fail) return { ok: false, status: 429 };
-      return { ok: true, json: async () => ({ model: 'm', choices: [{ message: { content: ctx.response } }], usage: { prompt_tokens: 10 } }) };
-    } });
-    return { ...result, createdAt: new Date(ctx.now).toISOString() };
+  const store = createModelEvidenceStore(() => runsPath);
+  const monitor = createModelMonitor({
+    home,
+    store,
+    now: () => ctx.now,
+    device: () => ({ today: { sessions: { s: session } } }),
+    file: () => path.join(home, 'prefs.json'),
+    read: (...args) => { ctx.reads++; return loadCallEvidence(...args); }
   });
-  const monitor = createModelMonitor({ home, store, now: () => ctx.now,
-    device: () => ({ today: { sessions: { s: session } } }), file: () => path.join(home, 'prefs.json'),
-    read: (...args) => { ctx.reads++; return loadCallEvidence(...args); } });
   t.after(() => { monitor.start(false); fs.rmSync(home, { recursive: true, force: true }); });
   monitor.start(true);
-  return Object.assign(ctx, { monitor });
+  return Object.assign(ctx, { monitor, store, runsPath });
 }
 
-test('local scans reuse unchanged sessions, retain question numbers and clear without deleting transcripts', async t => {
-  const ctx = fixture(t);
+test('local scans index calls, reuse unchanged sessions, keep aliases and clear without touching transcripts', async t => {
+  const ctx = fixture(t, { legacyRuns: [legacyRecord()] });
   const { monitor } = ctx;
-  ctx.append();
-  await monitor.tick();
-  const first = monitor.snapshot();
-  assert.equal(first.records[0].exchange, 1);
-  assert.equal(first.records[0].observedModel, 'other');
-  assert.doesNotMatch(JSON.stringify(first), /private transcript/);
-  await monitor.tick();
-  assert.equal(ctx.reads, 1);
-  assert.deepEqual(monitor.snapshot(first.revision), { revision: first.revision });
-  monitor.change({ action: 'clear' });
-  ctx.now += 1000;
-  ctx.append();
-  await monitor.tick();
-  assert.deepEqual(monitor.snapshot().records.map(r => r.exchange), [2]);
-  assert.equal(ctx.requests, 0);
-  monitor.change({ action: 'enabled', value: false });
-  assert.equal(monitor.snapshot().records.length, 0);
-  assert.throws(() => monitor.change(authorization));
+  const originalFetch = global.fetch;
+  global.fetch = async () => { ctx.network++; throw new Error('local mode must not call providers'); };
+  try {
+    ctx.append();
+    await monitor.tick();
+    const first = monitor.snapshot();
+    assert.equal(first.records[0].exchange, 1);
+    assert.equal(first.records[0].observedModel, 'other');
+    assert.doesNotMatch(JSON.stringify(first), /private transcript/);
+    assert.equal(ctx.network, 0, 'scanning must not contact any provider');
+    // Legacy history stays readable and no job state is exposed.
+    assert.deepEqual(first.jobs, []);
+    assert.equal(first.runs.length, 1);
+    assert.equal(first.runs[0].id, 'legacy-run-1');
+    await monitor.tick();
+    assert.equal(ctx.reads, 1);
+    assert.deepEqual(monitor.snapshot(first.revision), { revision: first.revision });
+    const alias = ['claude', '', 'm', 'other'];
+    monitor.change({ action: 'alias', value: alias });
+    assert.deepEqual(monitor.snapshot().aliases, [alias]);
+    monitor.change({ action: 'clear' });
+    ctx.now += 1000;
+    ctx.append();
+    await monitor.tick();
+    assert.deepEqual(monitor.snapshot().records.map(r => r.exchange), [2]);
+    assert.deepEqual(monitor.snapshot().runs, []);
+    assert.deepEqual(monitor.snapshot().aliases, []);
+    monitor.change({ action: 'enabled', value: false });
+    assert.equal(monitor.snapshot().records.length, 0);
+    assert.equal(ctx.network, 0);
+  } finally {
+    global.fetch = originalFetch;
+  }
 });
 
-test('authorization, fresh activity, 24-hour reservations, route baselines and sustained drift', async t => {
+test('retired local paid actions are rejected without side effects or jobs', async t => {
   const ctx = fixture(t);
   const { monitor } = ctx;
-  ctx.append();
-  await monitor.tick();
-  assert.throws(() => monitor.change({ action: 'authorize', value: { ...authorization.value, authorized: false } }));
-  monitor.change(authorization);
-  await monitor.tick();
-  assert.equal(ctx.requests, 12);
-  const first = monitor.snapshot().runs[0];
-  assert.equal(first.usable, true);
-  assert.equal(first.noise, 0);
-  assert.throws(() => monitor.change(authorization));
-  ctx.now += DAY;
-  await monitor.tick();
-  assert.equal(ctx.requests, 12, 'a stale session does not repeat a paid check');
-  ctx.response = 'B';
-  ctx.append();
-  await monitor.tick();
-  assert.equal(monitor.snapshot().runs[0].confirmed, false);
-  monitor.start(false);
-  assert.equal(monitor.snapshot().jobs.length, 0);
-  assert.throws(() => monitor.change(authorization));
-  monitor.start(true);
-  monitor.change(authorization);
-  ctx.now += 100;
-  ctx.append();
-  await monitor.tick();
-  assert.equal(ctx.requests, 24, 'a fresh grant cannot bypass a paid group reservation');
-  ctx.now += DAY;
-  await monitor.tick();
-  const changed = monitor.snapshot().runs[0];
-  assert.equal(changed.referenceId, first.id);
-  assert.equal(changed.confirmed, true);
-  monitor.change({ action: 'authorize', value: { ...authorization.value, baseUrl: 'https://example.test/second' } });
-  await monitor.tick();
-  const other = monitor.snapshot().runs[0];
-  assert.notEqual(other.route, first.route);
-  assert.equal(other.referenceId, undefined);
-  const disk = ['prefs.json', 'runs.json'].map(name => fs.readFileSync(path.join(ctx.home, name), 'utf8')).join('');
-  assert.doesNotMatch(disk, /temporary-test-key|private-id|private transcript|\/first|\/second/);
-  assert.doesNotMatch(JSON.stringify(monitor.snapshot()), /temporary-test-key|\/first|\/second/);
-  monitor.change({ action: 'clear' });
-  assert.deepEqual(monitor.snapshot().runs, []);
+  const legacyAuth = { action: 'authorize', value: { authorized: true, baseUrl: 'https://example.test/v1', model: 'm', probeCount: 12, apiKey: 'secret' } };
+  for (const body of [legacyAuth, { action: 'authorize', value: { authorized: false } }, { action: 'stop', value: 'route' }, { action: 'unknown' }]) {
+    assert.throws(() => monitor.change(body), (error) => error.code === 'invalid_monitor_action');
+  }
+  assert.deepEqual(monitor.snapshot().jobs, []);
+  assert.equal('manual' in monitor, false, 'no local paid audit entry point is exposed');
+  monitor.change({ action: 'alias', value: ['claude', '', 'm', 'other'] });
+  assert.doesNotMatch(fs.readFileSync(path.join(ctx.home, 'prefs.json'), 'utf8'), /secret/);
 });
 
-test('failed requests pause further batches', async t => {
+test('state changes keep settings local and normalized', async t => {
   const ctx = fixture(t);
-  ctx.fail = true;
-  ctx.append();
-  ctx.monitor.change(authorization);
-  await ctx.monitor.tick();
-  assert.equal(ctx.monitor.snapshot().jobs[0].failed, true);
-  ctx.now += 2 * DAY;
-  ctx.append();
-  await ctx.monitor.tick();
-  assert.equal(ctx.requests, 1);
+  const { monitor } = ctx;
+  assert.equal(monitor.change({ action: 'days', value: 7 }).days, 7);
+  assert.equal(monitor.change({ action: 'enabled', value: false }).enabled, false);
+  assert.throws(() => monitor.change({ action: 'days', value: 1000 }), (error) => error.code === 'invalid_monitor_action');
 });

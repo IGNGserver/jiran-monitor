@@ -153,6 +153,10 @@ fun MoreHubScreen(
   val coui = LocalCouiColors.current
   val haptics = rememberAppHaptics()
   val scrollState = rememberScrollState()
+  val authorization = state.authorization
+  val showFingerprints = authorization != null && authorization.authenticated &&
+    authorization.capabilities.hubModelFingerprints &&
+    authorization.capabilities.modelFingerprintVersion == 1
 
   val groupsContent: @Composable () -> Unit = {
     // Group 2: 资产与账号 (Assets & Accounts)
@@ -171,6 +175,24 @@ fun MoreHubScreen(
             navController.navigate("accounts")
           }
         )
+        if (showFingerprints) {
+          val pendingAlerts = state.fingerprints.status?.unacknowledgedCount ?: 0
+          val subtitle = stringResource(R.string.fingerprints_subtitle)
+          MoreNavRow(
+            title = stringResource(R.string.fingerprints_title),
+            subtitle = if (pendingAlerts > 0) {
+              "$subtitle · $pendingAlerts 条提醒待关注"
+            } else {
+              subtitle
+            },
+            icon = Symbols.Compare,
+            dividerAbove = true,
+            onClick = {
+              haptics.perform(HapticEvent.Tap)
+              navController.navigate("fingerprints") { launchSingleTop = true }
+            }
+          )
+        }
       }
     }
 

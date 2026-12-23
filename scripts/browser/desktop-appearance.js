@@ -57,10 +57,6 @@ function installFixture({ info, stats, theme, language = 'en', monitor }) {
       if (monitor && url === '/api/model-evidence/monitor') {
         if (options.method === 'POST') {
           host.actionTaken = options.body.action;
-          if (options.body.action === 'authorize') {
-            host.count = options.body.value.probeCount;
-            monitor.jobs.push({ model: 'example', route: 'r', endpoint: 'example.test', probeCount: host.count });
-          }
           monitor.revision++;
         }
         return { ok: true, data: monitor };
@@ -478,12 +474,8 @@ async function exerciseTrace(browser, desktop, stats, errors) {
         command({ type: 'command', key: button.key, view: frame.view });
       });
       await page.waitForFunction(() => window.nativeFixture.frame.detail?.title === 'example');
-      await page.evaluate(() => {
-        const { frame, command } = window.nativeFixture;
-        const button = frame.cards.flatMap(c => c.buttons || []).find(r => r.title === 'Set up automatic checks');
-        command({ type: 'command', key: button.key, view: frame.view });
-      });
-      await page.waitForFunction(() => window.nativeFixture.frame?.monitor?.automatic === true);
+      assert.equal(await page.evaluate(() => window.nativeFixture.frame.cards.some(
+        c => c.buttons?.some(b => b.title === 'Set up automatic checks'))), false);
     } else {
       await page.goto(desktop);
       await page.locator('[data-select-model="example"] .trace-warning').click();
@@ -492,12 +484,8 @@ async function exerciseTrace(browser, desktop, stats, errors) {
       await page.waitForSelector('.session-detail-view .trace-record[open]');
       await page.locator('[data-trace="return"]').click();
       await page.setViewportSize({ width: 780, height: 720 });
-      await page.locator('[data-evidence-open="auto"]').click();
-      await page.locator('[name=baseUrl]').fill('https://example.test/v1');
-      await page.locator('[data-evidence-run]').click();
-      await page.waitForSelector('[data-trace="stop"]');
-      assert.equal(await page.evaluate(() => window.nativeFixture.count), 12);
-      assert.equal(await page.locator('[data-evidence-key]').count(), 0);
+      assert.equal(await page.locator('[data-evidence-open], [data-model-evidence-form]').count(), 0);
+      assert.ok(await page.locator('[data-evidence-retired]').count() > 0);
     }
     await page.close();
     console.log('PASS model trace', surface);

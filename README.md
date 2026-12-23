@@ -232,7 +232,7 @@ contents stay on your machine, and nothing is sent to the project maintainer —
 telemetry, no analytics and no hosted backend. Network access happens only for documented or
 user-enabled features: the update check, the exchange-rate lookup, the Hub you deploy, the
 provider endpoints for quotas you configured, and optional [model fingerprint checks](docs/MODEL_EVIDENCE.md). Quota accounts are configured on the Hub and probed
-there — the only raw credential the desktop app stores is the Hub key. Desktop local mode automatically analyzes supported model records on this device. Manual or explicitly authorized automatic fingerprint tests send built-in prompts and an optional key to the chosen endpoint and may incur charges.
+there — the only raw credential the desktop app stores is the Hub key. Desktop local mode automatically analyzes supported model records on this device without contacting endpoints. Hub Model Fingerprint profiles send built-in prompts and a Hub-encrypted API key to the endpoint you configure, manually or on an explicitly authorized schedule, and may incur charges.
 Details: [docs/privacy.md](docs/privacy.md).
 
 ## Configuration

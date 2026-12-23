@@ -1,36 +1,215 @@
-# Model records and fingerprint checks
+# Model records and model fingerprints
 
-Classic, Liquid Glass and Mica support this feature in desktop local mode. It is independent of the usage collector, Hub, agent and mobile clients. Usage totals, prices and billed model labels do not change.
+Jiran separates two things that are easy to confuse:
 
-## Inspect local records
+1. **Local model records** — what Claude Code, Codex, OpenCode and the other supported tools
+   recorded on this device. Desktop local mode indexes session metadata off the collector path and
+   shows differences in the local trace. It makes no network requests.
+2. **Model fingerprints** — owner-configured Hub profiles that ask a service for its reported
+   model identifier and, optionally, compare forced-choice answers over time. The Hub runs them
+   manually or on an explicitly authorized schedule while all clients are closed.
 
-Open **Overview → Top models**, **Usage → Models** or **Usage → Sessions**. A diamond draws attention to differences. Use **Differences only** to narrow the model list. Open a model to see the first difference in scope, coverage, affected sessions and recorded calls. Open a call to inspect available identifiers and navigate to its original question. History charts mark days with changes. The accompanying event list also works with a keyboard.
+A reported name or a consistent answer pattern is evidence from the provider; it cannot
+authenticate the underlying weights, prove substitution or explain a past local call. Billing,
+usage attribution, quota accounts, session transcripts and local alias rules stay independent.
 
-The desktop reads changed local sessions in a worker. Claude Code can record response names and request IDs. Codex may record a requested model, effort and response metadata. OpenCode can provide a client model and provider. A missing field stays unknown. Only calls with two names count as comparable. A tool can record several calls for a single question. Dates apply to the call time, preserving the original question number across midnight. Records with no usable time cannot be assigned to a range.
+## Local model records (desktop local mode)
 
-Names and backend identifiers are observations. Neither proves which model served a request. A gateway can use aliases or change its deployment. Mark a known alias to acknowledge that exact pair for the recorded tool and provider. If no provider is recorded, the rule covers that tool's unknown-provider group. Undo from the record or Settings. The original names remain visible. Distinct connections can share a provider or have no identifying information.
+Open **Overview → Top models**, **Usage → Models** or **Usage → Sessions**. A diamond draws
+attention to differences. Use **Differences only** to narrow the model list. Open a model to see
+the first difference in scope, coverage, affected sessions and recorded calls. Open a call to
+inspect available identifiers and navigate to its original question. History charts mark days
+with changes. The accompanying event list also works with a keyboard.
 
-**Settings → Behaviour → Model fingerprint** controls local analysis and retention in the shared interface. Mica places these controls directly in Settings. Indexing defaults to 30 days, with 7 and 90 day options. The in-memory index covers up to 500 recent supported sessions, 2,000 calls per session and 10,000 calls overall. A partial indicator covers pending, unavailable or limited data. Shorter retention also removes older endpoint summaries. Clear stops automatic checks, removes aliases and summaries and sets a cutoff so old calls do not immediately reappear. Original transcripts remain untouched.
+The desktop reads changed local sessions in a worker. Claude Code can record response names and
+request IDs. Codex may record a requested model, effort and response metadata. OpenCode can
+provide a client model and provider. A missing field stays unknown. Only calls with two names
+count as comparable. A tool can record several calls for a single question. Dates apply to the
+call time, preserving the original question number across midnight. Records with no usable time
+cannot be assigned to a range.
 
-## Optional paid requests
+Names and backend identifiers are observations. Neither proves which model served a request. A
+gateway can use aliases or change its deployment. Mark a known alias to acknowledge that exact
+pair for the recorded tool and provider. If no provider is recorded, the rule covers that tool's
+unknown-provider group. Undo from the record or Settings. The original names remain visible.
+Distinct connections can share a provider or have no identifying information.
 
-Use the model detail or Settings to test an OpenAI-compatible Chat Completions endpoint. Enter the complete base URL, including its API prefix, the requested name and an optional key for that service. Check the destination. Only HTTPS and local loopback HTTP are accepted. Redirects, embedded credentials, queries and fragments are rejected. Only the built-in tasks, chosen model, generation parameters and optional bearer key go to that service. No conversation or local account credential is sent.
+**Settings → Behaviour → Model fingerprint** controls local analysis and retention in the shared
+interface. Mica places these controls directly in Settings. Indexing defaults to 30 days, with 7
+and 90 day options. The in-memory index covers up to 500 recent supported sessions, 2,000 calls
+per session and 10,000 calls overall. A partial indicator covers pending, unavailable or limited
+data. Clear removes aliases and legacy summaries and sets a cutoff so old calls do not
+immediately reappear. Original transcripts remain untouched.
 
-- **Check endpoint** runs once. A completed compatible run with at least eight distinct prompts, no conflicting returned names and low repeat variation can serve as a manual reference. Select a reference with the same requested name. Compare matching request counts for best results.
-- **Set up automatic checks** asks for explicit authorization per endpoint and model. Choose 8, 12 (default) or 24 requests per batch. Existing indexed activity can trigger the first batch immediately. Later batches need fresh local activity for that name and a 24-hour cooldown. A model name triggers scheduling only. The original connection of a historical call may be unknown.
-- The limit is per endpoint and model, including its API path. Up to ten authorizations can coexist. Each batch reserves its full allowance before sending. Stopping cannot cancel charges for accepted requests. A failure pauses the job. Stop and authorize again after correcting the problem. Stopping, clearing, disabling analysis, pausing collection, entering client mode or quitting drops automatic authorization. Closing to the tray leaves the app running.
-- The key stays in memory for the authorized operation. Restarting requires fresh authorization. Short route codes distinguish endpoints on the same host without storing their full paths.
+### Legacy desktop-local active probes are retired
 
-Each request asks for temperature zero and at most two completion tokens. Some reasoning models and gateways reject these options or return no visible content. Each request has a 15-second deadline and a 256 KiB response limit. The batch stops at the first failure.
+Earlier desktop versions could send paid endpoint tests and automatic local probe batches from
+local mode. Those entry points are retired: local mode now only indexes records and reads legacy
+history. It makes zero provider requests, keeps keys out of storage, and never uploads local
+evidence to the Hub. Use a Hub Model Fingerprint profile for active checks. Connected desktop
+clients proxy that Hub page; no provider traffic originates from the connected desktop itself.
 
-## Understanding comparisons
+Under desktop user data, `model-monitor.json` holds local analysis preferences, aliases and the
+clear cutoff; legacy watermarks, if present, are kept only to avoid re-reading old records.
+`model-evidence-runs.json` is retained read-only as legacy history where present. Neither file
+contains raw replies or keys. Local IPC namespaces remain for local records
+(`/api/model-evidence/monitor`, `/api/model-evidence/calls`, `/api/model-evidence/history`).
 
-Version 2 uses short bilingual tasks with constrained answers. The default batch uses eight distinct tasks and four repeats. The 24-request batch repeats all twelve tasks. Repeat variation is the mean fraction of answers outside the most frequent response on each repeated task. Eight requests provide no within-batch repeat estimate. An automatic baseline uses the first eligible retained run of the same version, route, model and batch size. Older versions can be viewed but cannot be used as references.
+## Hub model fingerprints
 
-The engine averages total variation distance across common response hash distributions and the absolute difference in reported prompt token counts divided by the larger count. At least eight common tasks are required. The token comparison also needs eight positive paired input counts. More than 10% repeat variation makes response comparisons inconclusive. A token distance of at least 30% independently flags a deviation. Otherwise a response distance of at least 75% flags a deviation. At most 25% response distance and 10% token distance indicates closeness. Two successive completed deviations against the same automatic baseline produce a sustained change event.
+### Where it lives
 
-The thresholds are experimental. A close match cannot establish identity or quality. Different tokenizers, templates, sampling or deployment changes can shift these scores. An endpoint can route tests differently from earlier traffic.
+An authenticated secure Hub advertises `capabilities.hubModelFingerprints: true` and
+`capabilities.modelFingerprintVersion: 1` in `GET /api/capabilities` only when the feature is
+enabled, the Hub has a configured owner, and the request uses HTTPS (or a trusted TLS-terminating
+proxy). Public health/stats never carry that flag. The feature fails closed for an unconfigured
+anonymous local-owner Hub and does not accept query credentials.
 
-## Local storage
+The client page lives at **Settings → Model fingerprints** (`/settings?section=model-fingerprints`)
+on Web/PWA, connected desktop (Classic, Liquid Glass, WinUI Mica), Android (**More → Model
+fingerprints**) and iOS/iPadOS (**More → Model fingerprints**). All clients read and mutate the
+same Hub resources under `/api/model-fingerprints/*`. Older clients keep working; older Hubs hide
+the page. Every valid owner session can manage profiles, spend and acknowledgement; there is no
+read-only role in this release.
 
-Desktop-only IPC uses `/api/model-evidence/monitor`, `/api/model-evidence/calls`, `/api/model-evidence/history` and `POST /api/model-evidence`. Under desktop user data, `model-monitor.json` holds preferences, aliases, the clear cutoff and hashed route scheduling watermarks. Watermarks survive clearing to avoid repeated charges. `model-evidence-runs.json` holds up to 200 retained summaries with time, host, route hash, requested and returned labels, token statistics, response hashes, comparisons and reference IDs. Short-answer hashes can be guessed. Neither file contains raw replies, keys, transcript text or per-request IDs.
+### Profiles and credentials
+
+Create a profile with a name, canonical API base URL, protocol, requested model identifier,
+expected model identifier, optional exact accepted aliases, recipe/preset/output cap, optional
+private-network opt-in, and a write-only API key. **Save makes zero generation requests.** The
+expected identifier starts mirroring the requested one until edited. Aliases are exact,
+case-sensitive identifiers; changing them affects future runs only.
+
+- Protocols: `openai_chat` (standard or legacy preset), `openai_responses`, `anthropic_messages`.
+- Recipes: `identity_v1` (one request, visible output establishes invocation success; content is
+  not used for identity) and `comparison_v1` (six fixed multilingual forced-choice tasks plus two
+  repeats; eight requests total).
+- Output caps: 128, 512 or 2,048 requested output units per request; no temperature, seed, top-p
+  or effort parameters are forced.
+- Auth phase 1 is `api_key` only. The resolver seam (`resolve → ephemeral authorizer`) is ready
+  for future OAuth/subscription grants, with no OAuth flow in this release.
+- Credentials are encrypted on the Hub with a dedicated fingerprint keyring
+  (`JIRAN_FP_KEY`, optional `JIRAN_FP_PREVIOUS_KEYS` JSON array) using an AES-256-GCM envelope
+  bound to purpose, profile ID, auth kind, binding revision, protocol and canonical base URL via
+  authenticated additional data and plaintext context. The key material is independent from the
+  owner login, quota account keyring and backup. Envelopes are never returned by reads, exports or
+  logs; key input is cleared from client memory after submit/navigation/background/error. Changing
+  the destination or protocol requires entering a fresh credential. Key replacement increments the
+  binding revision and invalidates evidence/consent. Rotation rewraps dormant bindings in small
+  batches and keeps previous versions available for the operator's backup window.
+- A destination or credential edit invalidates the profile's comparison evidence, retires its
+  reference and pauses automation until a fresh manual check and schedule consent. Cosmetic name
+  changes preserve evidence and consent. Credential removal disables the profile and cancels
+  remaining work.
+
+### Destination safety and private/LAN gateways
+
+By default only public DNS names over HTTPS on port 443 are allowed. Validation happens before
+saving and again at every connection; the connection is pinned to the vetted address, keeps the
+original TLS hostname/certificate verification, blocks redirects, does not use an unvalidated
+proxy and caps responses at 256 KiB. Userinfo, queries, fragments, encoded separators, dot
+segments, ambiguous host syntax and full operation paths are rejected. Public destinations must
+resolve exclusively to public unicast addresses.
+
+Private/LAN/homelab endpoints are supported through either:
+
+- `JIRAN_FP_LAN_BASES` — a comma-separated operator allowlist of canonical base URLs (or origins)
+  for HTTP/custom-port/private destinations; or
+- the explicit per-profile `allowPrivateNetwork` opt-in, which accepts HTTP, custom ports and
+  private/LAN/loopback resolutions (RFC1918, loopback, CGNAT and IPv6 ULA; mixed public/private
+  answers are refused).
+
+Cloud metadata addresses (`169.254.169.254`, `fd00:ec2::254`, `100.100.100.200`, mapped forms)
+and link-local destinations are always blocked, including under opt-in.
+
+### Running and scheduling
+
+**Run now** creates a durable Hub job and opens its progress view. A client-generated operation ID
+makes retries idempotent: a duplicate returns the original job, even if finished, and a conflicting
+payload returns 409. The plan shown before running includes the request count, maximum output units
+and a charge warning; comparison or changed plans require explicit review. Closing the client
+does not cancel the job.
+
+**Schedule** is a separate, revocable authorization for paid calls. Choose 6, 12, 24 or 168 hours
+(default 24); the first slot is one interval after enablement. The Hub uses a UTC interval grid
+with stable positive jitter (up to 5% of the interval or 10 minutes, whichever is smaller). The
+schedule review shows next local/UTC times, worst-case calls and output units, shared budget
+contention, “The Hub keeps running when this app is closed” and that alerts are in-app only.
+Enabling requires a complete manual check on the current invocation settings and a server-issued
+plan version (`schedulePlans[intervalMinutes]`). Disabling needs only the revision and false and
+cancels scheduled work only; manual work keeps running. Pausing a schedule never clears unrelated
+evidence. After downtime the newest missed slot is either run or skipped (skips over one hour late
+are recorded); the Hub does not catch up on every missed interval. A manual run close to a slot
+can consume that slot, and automatic runs wait at least 15 minutes after a manual run on the same
+route.
+
+All triggers share the same rolling 24-hour ledger and concurrency limits: 96 requests and 49,152
+requested output units per Hub, 48 requests per origin, 32 per route, at most 8 requests and 16,384
+output units per batch, at most 50 profiles, 20 enabled schedules, 20 queued runs, 2 physically
+active requests per Hub, 1 per origin and 1 active run per profile, 4 manual admissions per minute
+and a 60-second route cooldown. Reservations are never reset by edits, deletion, restart or
+clearing history; accepted requests may still bill. Provider 429s create a shared origin hold of
+at least 15 minutes (honoring a longer Retry-After); holds beyond 24 hours require an audited
+owner `review-hold` action after the provider deadline. DNS/transport/timeout/5xx failures back
+off 5, 15, 60 and 360 minutes and pause automation after five consecutive failures. Repeated empty
+or exhausted output pauses automation after two and suggests a preset change. Run cancellation is
+best-effort; an already accepted provider request can still bill. The Hub never retries a paid
+POST automatically and never follows redirects.
+
+### Evidence and incidents
+
+The evaluator is a pure versioned server function; clients render its decision.
+
+- **Invocation outcome:** `ok`, `partial`, `provider_error`, `transport_error`,
+  `invalid_response`, `insufficient_output`, `blocked`, `cancelled`, `unknown_dispatch` and typed
+  reason codes such as `output_limit`, `unsupported_parameter`, `provider_auth_failed` or `timeout`.
+- **Identity:** trim outer whitespace and compare case-sensitively with the expected ID plus
+  explicit aliases. `expected`, `accepted_alias`, `unexpected`, `mixed` or `unknown`. Missing,
+  redacted or failed evidence is `unknown`; labels that look like credentials or personal data are
+  never rendered (`label_redacted`).
+- **Behavior:** `not_requested` for identity runs; `no_reference`, `inconclusive`, `consistent` or
+  `drift_candidate` for comparable complete comparison runs. A pinned reference is built from two
+  distinct eligible completed manual comparison runs with stable repeats and at least five of six
+  matching choices. At most one changed stable task is `consistent`; four or more is
+  `drift_candidate`; the middle is `inconclusive`. Two qualifying drift candidates or unexpected
+  labels at least 15 minutes apart are required to raise severity. A contradictory, failed or
+  incomplete run cannot resolve an incident, and no extra paid request is issued to confirm.
+
+`hub_fp_incidents` is the in-app alert inbox with **Needs attention**, **Acknowledged** and
+**Resolved** filters. Incidents are upserted by profile, evidence revision and family (separate
+coverage causes where remedies differ). Acknowledgement is Hub-wide, persists through identical
+repeats, and does not disable monitoring or reset streaks; escalation or a materially different
+cause reopens the same incident. Profile deletion resolves active incidents as `profile_deleted`;
+configuration changes resolve them as `configuration_changed`; recovery requires decisive
+evidence. Navigating away never acknowledges. There is **no** Webhook, Bark, Telegram, email, push
+service, browser notification permission, native system notification, widget payload or automatic
+popup. Clients poll foreground status and active-run progress; there is no background client
+worker and no client-side scheduler.
+
+### API summary and operator settings
+
+All routes are relative to `/api/model-fingerprints` and require owner authentication, HTTPS and
+JSON-only mutations bounded to 16 KiB. Responses are `Cache-Control: no-store`. Lists use bounded
+cursor pagination. Key endpoints: `GET /options`, `GET /status?since=`, profiles CRUD,
+`DELETE /profiles/{id}/credential?baseRevision=`, `PUT /profiles/{id}/schedule`,
+`PUT /profiles/{id}/reference`, `POST /profiles/{id}/review-hold`, `POST /profiles/{id}/runs`,
+`GET /runs`, `GET /runs/{id}`, `POST /runs/{id}/cancel`, `GET /alerts`, `GET /alerts/{id}` and
+`POST /alerts/{id}/ack`. Errors use a stable `code` (mirrored in `error`); provider failures are
+run outcomes, never Hub login errors.
+
+Operator environment variables (Compose defaults feature-off):
+
+- `JIRAN_FP_ENABLED=1` — mount the service and start the worker when the keyring is usable.
+- `JIRAN_FP_KEY` — 32-byte fingerprint keyring material (64 hex characters or canonical base64).
+- `JIRAN_FP_PREVIOUS_KEYS` — JSON array of previous key material for decryption/rotation.
+- `JIRAN_FP_LAN_BASES` — optional comma-separated private/LAN base URL or origin allowlist.
+
+The database switch `hub_fp_control.dispatch_enabled` is an operator kill switch (not a public
+route; set it off for maintenance or restore drills). The schema is additive in
+`migrations/011_hub_model_fingerprints.sql`; it is numbered `011` to avoid colliding with
+`010_scoped_model_pricing.sql`. Retention: active-run samples 14 days, terminal runs 90 days,
+resolved incidents 90 days, audit 180 days, reservations 48 hours, released holds 48 hours,
+retired references 90 days and tombstones after dependents expire (~91 days). Tombstones scrub
+editable fields immediately while history ages out; accepted requests may still bill.
+
+See also [Privacy Policy](privacy.md).

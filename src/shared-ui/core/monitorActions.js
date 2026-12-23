@@ -2,9 +2,15 @@ import { fetchJson, confirmAction } from '../transport/index.js';
 import { tr } from './viewContext.js';
 import { localEvidence } from './modelTrace.js';
 
+// Local model records only: indexing, aliases and read-only legacy history.
+// Paid local endpoint probes (authorize/stop/manual audit) are retired and are
+// not reachable from this controller; Hub Model Fingerprint profiles own any
+// check that may incur charges.
 const url = '/api/model-evidence/monitor';
+const RETIRED_ACTIONS = new Set(['setup', 'start', 'authorize', 'stop']);
+const ALLOWED_CHANGES = new Set(['enabled', 'days', 'alias', 'clear']);
 
-export function monitorActions(state, { render, selectRecord, showToast }) {
+export function monitorActions(state, { render, selectRecord, showToast, switchView }) {
   let sequence = 0;
   let pending = false;
   const local = () => state.modelEvidenceAvailable && state.desktopSettings?.hubMode === 'local';
@@ -32,6 +38,7 @@ export function monitorActions(state, { render, selectRecord, showToast }) {
 
   async function change(action, value) {
     if (!local()) return;
+    if (!ALLOWED_CHANGES.has(action)) throw Object.assign(new Error('Unsupported monitor action'), { code: 'invalid_monitor_action' });
     const generation = ++sequence;
     const result = await fetchJson(url, { method: 'POST', body: { action, value } });
     if (generation !== sequence || !local()) return;
@@ -46,6 +53,7 @@ export function monitorActions(state, { render, selectRecord, showToast }) {
   async function command(action, value) {
     const data = localEvidence(state);
     if (!data) return;
+    if (RETIRED_ACTIONS.has(action)) return;
     try {
       if (action === 'only') { state.traceOnly = !state.traceOnly; return render(); }
       if (action === 'more') { state.traceLimit = (state.traceLimit || 30) + 50; return render(); }
@@ -54,14 +62,9 @@ export function monitorActions(state, { render, selectRecord, showToast }) {
         return selectRecord('sessions', value[0]);
       }
       if (action === 'return') return selectRecord('models', value);
-      if (action === 'setup') {
-        const input = await state.presentation.monitorDialog(value, data.runs);
-        if (!input || !local()) return;
-        if (input.automatic) return await change('authorize', { ...input, authorized: true });
-        const result = await fetchJson('/api/model-evidence', { method: 'POST', body: input });
-        showToast(tr('evidence.' + result.audit.verdict));
-        state.monitor = { ...data, revision: undefined };
-        return await poll();
+      if (action === 'settings') {
+        if (typeof switchView === 'function') switchView('settings');
+        return;
       }
       if (action === 'clear' && !await confirmAction(tr('evidence.clearHint'))) return;
       if (action === 'days') value = Number(value);
