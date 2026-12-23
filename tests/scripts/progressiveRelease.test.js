@@ -30,7 +30,7 @@ test('each platform publishes independently under a shared non-evicting lock and
   assert.match(JSON.stringify(jobs.version), /refs\/tags\//);
   assert.match(jobs.version.steps.at(-1).run, /git merge-base --is-ancestor HEAD origin\/main/);
   for (const [name, job] of Object.entries(jobs)) {
-    if (name === 'version' || name === 'ios') continue;
+    if (name === 'version' || name === 'macos_runner' || name === 'ios' || name === 'mac-x64') continue;
     const checkout = job.steps.findIndex(step => step.uses?.startsWith('actions/checkout@'));
     assert.equal(job.steps[checkout].with.ref, 'refs/tags/${{ env.RELEASE_TAG }}');
     assert.equal(job.steps[checkout].with['persist-credentials'], false);
@@ -40,7 +40,7 @@ test('each platform publishes independently under a shared non-evicting lock and
   const lock = jobs.release.concurrency;
   assert.equal(lock.queue, 'max');
   assert.ok(!lock['cancel-in-progress']);
-  for (const name of ['mac-arm64', 'mac-x64', 'windows', 'windows-arm64', 'linux', 'android', 'hub-image', 'compose-smoke']) {
+  for (const name of ['mac-arm64', 'windows', 'windows-arm64', 'linux', 'android', 'hub-image', 'compose-smoke']) {
     const needs = Array.isArray(jobs[name].needs) ? jobs[name].needs : [jobs[name].needs];
     assert.deepEqual(needs, ['version'], `${name} build starts alongside verify; publish still waits for verify`);
   }
@@ -52,17 +52,28 @@ test('each platform publishes independently under a shared non-evicting lock and
     assert.ok(jobs.release.needs.includes(key));
     assert.equal(job.env.PLATFORM, platform);
     assert.equal(job.steps.at(-1).run, 'node scripts/publish-release.js "$PLATFORM"');
-    const build = platform === 'ios' ? jobs.ios_official : jobs[job.needs[2]];
+    const build = platform === 'ios'
+      ? jobs.ios_self_hosted
+      : platform === 'mac-x64'
+        ? jobs['mac-x64-self-hosted']
+        : jobs[job.needs[2]];
     const artifact = build.strategy?.matrix.include[0].artifact_name || build.steps.at(-1).with.name;
     assert.equal(artifact, 'jiran-' + platform);
     assert.notEqual(build.permissions?.contents, 'write');
   }
-  assert.equal(jobs.ios_official.needs, 'version');
-  assert.deepEqual(jobs.ios_self_hosted.needs, ['version', 'ios_official']);
+  assert.equal(jobs.macos_runner.needs, 'version');
+  assert.deepEqual(jobs.ios_self_hosted.needs, ['version', 'macos_runner']);
+  assert.deepEqual(jobs.ios_official.needs, ['version', 'macos_runner', 'ios_self_hosted']);
   assert.deepEqual(jobs.ios.needs, ['version', 'ios_official', 'ios_self_hosted']);
+  assert.deepEqual(jobs['mac-x64-self-hosted'].needs, ['version', 'macos_runner']);
+  assert.deepEqual(jobs['mac-x64-official'].needs, ['version', 'macos_runner', 'mac-x64-self-hosted']);
+  assert.deepEqual(jobs['mac-x64'].needs, ['version', 'mac-x64-self-hosted', 'mac-x64-official']);
   assert.match(jobs['publish-ios'].if, /needs\.ios\.result == 'success'/);
   assert.match(jobs['publish-ios'].if, /!cancelled\(\)/);
+  assert.match(jobs['publish-mac-x64'].if, /needs\.mac-x64\.result == 'success'/);
+  assert.match(jobs['publish-mac-x64'].if, /!cancelled\(\)/);
   assert.match(jobs.release.if, /needs\.publish-ios\.result == 'success'/);
+  assert.match(jobs.release.if, /needs\.publish-mac-x64\.result == 'success'/);
   assert.match(jobs.release.if, /!cancelled\(\)/);
   assert.doesNotMatch(JSON.stringify(jobs['hub-image']), /:latest/);
   const steps = jobs.release.steps;
