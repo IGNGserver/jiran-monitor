@@ -2690,6 +2690,7 @@ async function fetchStats(options = {}) {
 const { recoverNow, startSyncNetworkMonitor, stopSyncNetworkMonitor } = createSyncRecovery({
   state: {
     get mode() { return mode; },
+    get modeGeneration() { return modeGeneration; },
     get settings() { return settings; },
     get streamConnected() { return streamConnected; },
     get deviceRuntimeHandle() { return deviceRuntimeHandle; },

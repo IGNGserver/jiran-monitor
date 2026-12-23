@@ -113,3 +113,77 @@ test('network monitoring reconnects once per offline-to-online transition and st
   t.mock.timers.tick(15_000);
   assert.deepEqual(calls, []);
 });
+
+test('a response from a previous Hub cannot populate the next Hub or publish its stats', async () => {
+  let release;
+  let entered;
+  const waiting = new Promise((resolve) => { entered = resolve; });
+  const response = new Promise((resolve) => { release = resolve; });
+  const cached = [];
+  let requests = 0;
+  const { state, recoverNow, calls } = setup({
+    fetchHubStatsSnapshot: async ({ isCurrent = () => true } = {}) => {
+      const index = ++requests;
+      if (index === 1) {
+        entered();
+        await response;
+      }
+      if (!isCurrent()) return null;
+      cached.push(index);
+      return { value: 123 };
+    }
+  });
+  state.modeGeneration = 1;
+  const previous = recoverNow();
+  await waiting;
+  state.modeGeneration++;
+  const next = recoverNow();
+  release();
+  const [oldResult, newResult] = await Promise.all([previous, next]);
+  assert.deepEqual(cached, [2]);
+  assert.equal(oldResult.superseded, true);
+  assert.equal(newResult.ok, true);
+  assert.equal(calls.filter((entry) => entry === 'recovery-rest').length, 1);
+});
+
+test('switching to local during recovery prevents a late REST push and stream restart', async () => {
+  const { state, calls, recoverNow } = setup({
+    fetchHubStatsSnapshot: async () => {
+      state.mode = 'local';
+      state.settings.hubMode = 'local';
+      state.streamConnected = false;
+      return { value: 123 };
+    }
+  });
+  const result = await recoverNow();
+  assert.equal(result.superseded, true);
+  assert.deepEqual(calls, ['collect', 'upload']);
+});
+
+test('a queued recovery cannot refresh a replacement collector', async () => {
+  const { state, calls, recoverNow } = setup();
+  state.modeGeneration = 1;
+  const recovery = recoverNow();
+  state.modeGeneration++;
+  state.deviceRuntimeHandle = {};
+  assert.equal((await recovery).superseded, true);
+  assert.deepEqual(calls, []);
+});
+
+test('a timed-out REST read loses permission to update the cache', async (t) => {
+  let isCurrent;
+  const { calls, recoverNow } = setup({
+    requestTimeoutMs: 10,
+    fetchHubStatsSnapshot: (options) => {
+      isCurrent = options.isCurrent;
+      return new Promise(() => {});
+    }
+  });
+  // The production deadline is unref'ed. Keep the test alive until it fires.
+  const keepAlive = setTimeout(() => {}, 2000);
+  t.after(() => clearTimeout(keepAlive));
+  const result = await recoverNow();
+  assert.equal(result.rest.timedOut, true);
+  assert.equal(isCurrent(), false);
+  assert.deepEqual(calls, ['collect', 'upload', 'health']);
+});
