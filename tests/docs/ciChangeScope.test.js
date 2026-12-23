@@ -11,7 +11,7 @@ const root = path.join(__dirname, '..', '..');
 const read = (name) => fs.readFileSync(path.join(root, name), 'utf8');
 const load = (name) => yaml.load(read(name));
 
-const HEAVY_JOBS = ['test', 'hub-integration', 'compose-smoke', 'android', 'ios'];
+const HEAVY_JOBS = ['test', 'test-macos', 'hub-integration', 'compose-smoke', 'android', 'ios'];
 
 function needsOf(job) {
   return Array.isArray(job.needs) ? job.needs : [job.needs];
@@ -48,6 +48,7 @@ test('the verify gate accepts only the intended skipped jobs and fails closed', 
   const results = {
     CHANGES_RESULT: 'success',
     TEST_RESULT: 'success',
+    TEST_MACOS_RESULT: 'success',
     HUB_RESULT: 'success',
     COMPOSE_RESULT: 'success',
     ANDROID_RESULT: 'success',
@@ -61,7 +62,7 @@ test('the verify gate accepts only the intended skipped jobs and fails closed', 
 
   assert.equal(gate({}), 0, 'normal code PR');
   assert.equal(gate({
-    TEST_RESULT: 'skipped', HUB_RESULT: 'skipped', COMPOSE_RESULT: 'skipped',
+    TEST_RESULT: 'skipped', TEST_MACOS_RESULT: 'skipped', HUB_RESULT: 'skipped', COMPOSE_RESULT: 'skipped',
     ANDROID_RESULT: 'skipped', IOS_RESULT: 'skipped', DOCS_CHECK_RESULT: 'success'
   }), 0, 'docs-only PR');
   assert.equal(gate({ TEST_RESULT: 'failure' }), 1, 'failed heavy job');
