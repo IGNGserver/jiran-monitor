@@ -4,6 +4,24 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const {
+  normalizePricingRate,
+  readTokscalePricingCatalog,
+  resetTokscaleCatalogCache,
+  tokscalePricingCatalog,
+  tokscalePricingCatalogRevision
+} = require('./tokscalePricingCatalog');
+const {
+  WATCH_DESCRIPTOR_ERROR_CODES,
+  canonicalWatchFilePath,
+  canonicalWatchPath,
+  clientsForWatchPath,
+  createWatchPathMatcher,
+  isQoderSelfWatchEvent,
+  resolveWatchUsePolling,
+  watchPollingEnvOverride,
+  watcherOptions
+} = require('./collectorWatch');
 const chokidar = require('chokidar');
 const semver = require('semver');
 const { readJson, sharedDataDir, writeJsonAtomic } = require('./config');
@@ -19,7 +37,7 @@ const { appVersion } = require('./appVersion');
 const { abortError, collectorScanQueue } = require('./serialScanQueue');
 const { normalizeClientsCsv } = require('./clientTracking');
 const { tokscalePackageNamesForPlatform, tokscalePlatformKey } = require('./tokscalePlatform');
-const { customPricingPath, tokscaleCacheDirs, tokscaleClientCacheDir } = require('./tokscaleConfig');
+const { customPricingPath, tokscaleClientCacheDir } = require('./tokscaleConfig');
 const {
   applyPeriodDelta,
   emptyPeriod,
@@ -385,222 +403,6 @@ function lookupModelPricing(modelId, commandTimeoutMs = 15000) {
 }
 
 const PROMA_PRICING_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-// catalog it would have fallen back to is already on disk.
-const TOKSCALE_PRICING_CATALOG_FILES = ['pricing-litellm.json', 'pricing-openrouter.json', 'pricing-models-dev.json'];
-const TOKSCALE_MODEL_PRICING_RATE_FIELDS = [
-  'input_cost_per_token',
-  'input_cost_per_token_above_128k_tokens',
-  'input_cost_per_token_above_200k_tokens',
-  'input_cost_per_token_above_256k_tokens',
-  'input_cost_per_token_above_272k_tokens',
-  'output_cost_per_token',
-  'output_cost_per_token_above_128k_tokens',
-  'output_cost_per_token_above_200k_tokens',
-  'output_cost_per_token_above_256k_tokens',
-  'output_cost_per_token_above_272k_tokens',
-  'cache_creation_input_token_cost',
-  'cache_creation_input_token_cost_above_200k_tokens',
-  'cache_read_input_token_cost',
-  'cache_read_input_token_cost_above_200k_tokens',
-  'cache_read_input_token_cost_above_272k_tokens'
-];
-const TOKSCALE_ROUTING_LABELS = new Set(['auto', 'agent_review']);
-const TOKSCALE_TERMINAL_FALLBACK_BLOCKLIST = new Set([
-  'auto', 'mini', 'chat', 'base', 'claude', 'anthropic', 'gemini', 'model', 'router', 'default'
-]);
-const CATALOG_PRICING_FIELDS = [
-  'inputCostPerToken',
-  'outputCostPerToken',
-  'cacheReadInputTokenCost',
-  'cacheCreationInputTokenCost'
-];
-
-// Parsed catalog, invalidated by every selected candidate's file metadata.
-let tokscaleCatalogCache = { revision: '', catalog: null, recheckAtMs: 0 };
-
-function normalizeCatalogModelKey(key) {
-  return String(key || '').trim().toLowerCase();
-}
-
-function terminalCatalogModelKey(key) {
-  const parts = String(key || '').split('/');
-  return parts[parts.length - 1] || '';
-}
-
-function normalizePricingRate(value, key) {
-  const raw = value?.[key];
-  if (raw === null || raw === undefined) return undefined;
-  return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 ? raw : undefined;
-}
-
-function normalizeCatalogPricing(value) {
-  const pricing = {
-    inputCostPerToken: normalizePricingRate(value, 'input_cost_per_token'),
-    outputCostPerToken: normalizePricingRate(value, 'output_cost_per_token'),
-    cacheReadInputTokenCost: normalizePricingRate(value, 'cache_read_input_token_cost'),
-    cacheCreationInputTokenCost: normalizePricingRate(value, 'cache_creation_input_token_cost')
-  };
-  return pricing.inputCostPerToken !== undefined || pricing.outputCostPerToken !== undefined ? pricing : null;
-}
-
-function catalogPricingFingerprint(pricing) {
-  return JSON.stringify(CATALOG_PRICING_FIELDS.map((field) => (
-    pricing[field] === undefined ? 'missing' : pricing[field]
-  )));
-}
-
-function pricingCatalogDirs(options = {}) {
-  if (Array.isArray(options.catalogDirs)) return options.catalogDirs.map(String).filter(Boolean);
-  if (options.configDir) return [options.configDir];
-  return tokscaleCacheDirs(options);
-}
-
-function inspectPricingCatalogFile(file) {
-  try {
-    const stat = fs.statSync(file);
-    return {
-      file,
-      state: 'present',
-      revision: `${file}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.mode}`
-    };
-  } catch (error) {
-    const code = error?.code || 'unknown';
-    return { file, state: code === 'ENOENT' ? 'missing' : 'error', revision: `${file}:${code}` };
-  }
-}
-
-function pricingCatalogSource(name, dirs) {
-  if (dirs.length === 0) return { candidates: [], revision: `${name}:missing` };
-  const canonical = inspectPricingCatalogFile(path.join(dirs[0] || '', name));
-  // Canonical is authoritative whenever it exists or cannot be inspected.
-  // Only ENOENT activates upstream's ordered legacy find_map fallback.
-  const probes = canonical.state === 'missing'
-    ? [canonical, ...dirs.slice(1).map((dir) => inspectPricingCatalogFile(path.join(dir, name)))]
-    : [canonical];
-  return {
-    candidates: probes.filter((entry) => entry.state !== 'missing'),
-    revision: probes.map((entry) => entry.revision).join('|')
-  };
-}
-
-function tokscalePricingCatalogSnapshot(options = {}) {
-  const dirs = pricingCatalogDirs(options);
-  const files = TOKSCALE_PRICING_CATALOG_FILES.map((name) => pricingCatalogSource(name, dirs));
-  return {
-    files,
-    revision: `${dirs.join('|')}::${files.map((entry) => entry.revision).join('|')}`
-  };
-}
-
-function parseTokscalePricingCatalogFile(file) {
-  let doc;
-  try {
-    doc = JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch (_) {
-    return null;
-  }
-  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return null;
-  if (!Number.isSafeInteger(doc.timestamp) || doc.timestamp < 0) return null;
-  if (!doc.data || typeof doc.data !== 'object' || Array.isArray(doc.data)) return null;
-  // Tokscale deserializes the whole HashMap<String, ModelPricing> before using
-  // it. A wrong type in any known Option<f64> field makes that source invalid;
-  // do not salvage rows from a cache Tokscale itself would reject.
-  for (const value of Object.values(doc.data)) {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-    for (const field of TOKSCALE_MODEL_PRICING_RATE_FIELDS) {
-      const raw = value[field];
-      if (raw !== null && raw !== undefined && (typeof raw !== 'number' || !Number.isFinite(raw))) {
-        return null;
-      }
-    }
-  }
-  return doc;
-}
-
-// Preserve complete catalog keys. A bare model id may use a terminal-key
-// fallback only when every matching entry publishes exactly the same rates;
-// otherwise guessing a provider would turn "cost unavailable" into a wrong
-// cost. Full exact keys and bare exact keys always win before that fallback.
-function tokscalePricingCatalog(options = {}) {
-  const snapshot = tokscalePricingCatalogSnapshot(options);
-  const nowMs = options.nowMs ?? Date.now();
-  if (
-    tokscaleCatalogCache.revision === snapshot.revision
-    && tokscaleCatalogCache.catalog
-    && (!tokscaleCatalogCache.recheckAtMs || nowMs < tokscaleCatalogCache.recheckAtMs)
-  ) {
-    return tokscaleCatalogCache.catalog;
-  }
-  const exact = new Map();
-  const byTerminal = new Map();
-  const nowSeconds = Math.floor(nowMs / 1000);
-  let recheckAtMs = 0;
-  for (const source of snapshot.files) {
-    let doc = null;
-    for (const candidate of source.candidates) {
-      doc = parseTokscalePricingCatalogFile(candidate.file);
-      if (doc) break;
-    }
-    if (!doc) continue;
-    const timestamp = doc?.timestamp;
-    if (timestamp > nowSeconds) {
-      const eligibleAtMs = timestamp * 1000;
-      recheckAtMs = recheckAtMs ? Math.min(recheckAtMs, eligibleAtMs) : eligibleAtMs;
-      continue;
-    }
-    for (const [key, value] of Object.entries(doc.data)) {
-      const modelId = normalizeCatalogModelKey(key);
-      if (!modelId) continue;
-      const pricing = normalizeCatalogPricing(value);
-      if (!pricing) continue;
-      if (!exact.has(modelId)) exact.set(modelId, pricing);
-      const terminal = terminalCatalogModelKey(modelId);
-      if (!terminal) continue;
-      if (!byTerminal.has(terminal)) byTerminal.set(terminal, []);
-      byTerminal.get(terminal).push({ modelId, pricing });
-    }
-  }
-  const catalogRevision = recheckAtMs ? `${snapshot.revision}:before:${recheckAtMs}` : snapshot.revision;
-  const catalog = { revision: catalogRevision, exact, byTerminal };
-  tokscaleCatalogCache = { revision: snapshot.revision, catalog, recheckAtMs };
-  return catalog;
-}
-
-function readTokscalePricingCatalog(modelId, options = {}) {
-  const key = String(modelId || '').trim().toLowerCase();
-  if (!key) return null;
-  // Bare router labels never identify the model that actually served usage.
-  // A qualified key such as morph/auto remains eligible for exact lookup.
-  if (TOKSCALE_ROUTING_LABELS.has(key)) return null;
-  const catalog = tokscalePricingCatalog(options);
-  const exact = catalog.exact.get(key);
-  if (exact) return exact;
-  // A provider-scoped id that does not exist exactly must not borrow another
-  // provider's terminal match.
-  if (key.includes('/')) return null;
-  if (TOKSCALE_TERMINAL_FALLBACK_BLOCKLIST.has(key)) return null;
-  const candidates = catalog.byTerminal.get(key) || [];
-  if (candidates.length === 0) return null;
-  const fingerprints = new Set(candidates.map(({ pricing }) => catalogPricingFingerprint(pricing)));
-  return fingerprints.size === 1 ? candidates[0].pricing : null;
-}
-
-function resetTokscaleCatalogCache() {
-  tokscaleCatalogCache = { revision: '', catalog: null, recheckAtMs: 0 };
-}
-
-function tokscalePricingCatalogRevision(options = {}) {
-  const snapshot = tokscalePricingCatalogSnapshot(options);
-  const nowMs = options.nowMs ?? Date.now();
-  if (tokscaleCatalogCache.revision !== snapshot.revision || !tokscaleCatalogCache.catalog) {
-    return snapshot.revision;
-  }
-  if (tokscaleCatalogCache.recheckAtMs && nowMs >= tokscaleCatalogCache.recheckAtMs) {
-    return `${snapshot.revision}:recheck:${tokscaleCatalogCache.recheckAtMs}`;
-  }
-  return tokscaleCatalogCache.catalog.revision;
-}
-
 const PROMA_PRICING_LOOKUP_TIMEOUT_MS = 3000;
 const promaPricingCache = new Map();
 
@@ -2766,19 +2568,6 @@ function watchAttributionRootsForClients(clientsCsv, watchRoots = null, options 
   return { ...attributionRoots, copilot: [...new Set(copilot)] };
 }
 
-function clientsForWatchPath(filePath, rootsByClient) {
-  if (!filePath) return [];
-  const resolved = path.resolve(filePath);
-  const matched = [];
-  for (const [client, roots] of Object.entries(rootsByClient || {})) {
-    if (roots.some((root) => {
-      const resolvedRoot = path.resolve(root);
-      return resolved === resolvedRoot || resolved.startsWith(resolvedRoot + path.sep);
-    })) matched.push(client);
-  }
-  return matched;
-}
-
 // Inside a Hermes home dir tokscale only reads the SQLite db; the rest is the
 // Desktop App runtime (hermes-agent/node_modules/venv, logs, cache — 150k+ files
 // for some users). A plain recursive watch of ~/.hermes pegged CPU at 100%+
@@ -3494,93 +3283,6 @@ function applyFleetTimeZone(timeZone, options = {}) {
 const FULL_SCAN_INTERVAL_MS = 60 * 60 * 1000;
 // Upper bound on the extra idle time a slow watch tick earns (watchTickDelayMs).
 const WATCH_IDLE_GAP_CAP_MS = 5 * 1000;
-
-// Escape hatch for filesystems that never deliver native events — network
-// mounts, some FUSE drivers, container bind mounts. chokidar has its own
-// CHOKIDAR_USEPOLLING override, but that is chokidar's surface, not ours: it
-// is undocumented for our users and can change with a dependency bump, so
-// support asks would have no stable answer. Resolved here rather than in each
-// entry point so the widget and the headless agent cannot drift apart.
-// Tri-state on purpose: unset must fall through to the caller's value, which
-// is why parseBoolean's fallback semantics don't fit. The default is native on
-// every platform — chokidar 4 has no per-platform backend left to differ on,
-// and the failure cases it cannot cover are handled by the watch-descriptor
-// fallback below rather than by pre-emptively polling everywhere.
-//
-// Returns undefined when unset, which is what keeps that tri-state readable to
-// callers that need to tell "no opinion" from an explicit "never poll".
-function watchPollingEnvOverride(env = process.env) {
-  const raw = String(env.TOKEN_MONITOR_WATCH_POLLING ?? '').trim().toLowerCase();
-  if (!raw) return undefined;
-  return !['0', 'false', 'no', 'off'].includes(raw);
-}
-
-function resolveWatchUsePolling(preferred, env = process.env) {
-  const override = watchPollingEnvOverride(env);
-  if (override !== undefined) return override;
-  if (typeof preferred === 'boolean') return preferred;
-  return false;
-}
-
-// Kernel watch descriptors are a per-user budget shared with every other
-// watcher on the machine (inotify on Linux, file descriptors on macOS/BSD), and
-// editors are the usual heavy consumer — a busy Linux desktop can hand us
-// ENOSPC on startup through no fault of ours. chokidar reports that
-// asynchronously on the watcher, so without this the watch would just stop
-// delivering events and live mode would silently decay to hourly
-// reconciliation. Polling needs no descriptors at all, which makes it the
-// correct degraded mode rather than merely a slower one. An explicit
-// TOKEN_MONITOR_WATCH_POLLING=0 opts out: with native events now the default
-// everywhere, suppressing this fallback is the only thing that direction of the
-// override still does.
-const WATCH_DESCRIPTOR_ERROR_CODES = new Set(['ENOSPC', 'EMFILE', 'ENFILE']);
-
-// Windows only: libuv asserts that the filename ReadDirectoryChangesW hands
-// back starts with the directory string it was given, and calls abort() when it
-// does not (src/win/fs-event.c). An 8.3 short path such as C:\Users\RUNNER~1\…
-// is reported back in its long form and trips exactly that assert, taking the
-// whole process down. That is a native abort, so handleWatchError can never see
-// it and the polling fallback cannot save us — the only guard is to hand
-// chokidar the canonical long path in the first place. Junctions reach the same
-// assert by the same route. Identity off Windows, so watch roots elsewhere stay
-// byte-identical to the paths tokscale reads.
-function canonicalWatchPath(dir) {
-  if (process.platform !== 'win32') return dir;
-  try { return fs.realpathSync.native(dir); }
-  catch (_) { return dir; }
-}
-
-// The exporter file may not exist when the watcher starts, so canonicalise its
-// existing parent and append the original basename instead of realpathing the
-// file itself. This keeps exact-file matching in the same path space as the
-// canonical directory root handed to chokidar on Windows.
-function canonicalWatchFilePath(file) {
-  return path.join(path.resolve(canonicalWatchPath(path.dirname(file))), path.basename(file));
-}
-
-function watcherOptions(usePolling, ignored) {
-  return {
-    ignoreInitial: true,
-    persistent: true,
-    ...(usePolling
-      ? { usePolling: true, interval: 2000, binaryInterval: 5000 }
-      : { usePolling: false }),
-    ...(ignored ? { ignored } : {}),
-    awaitWriteFinish: { stabilityThreshold: 500, pollInterval: 200 }
-  };
-}
-
-function isQoderSelfWatchEvent(filePath, rootsByClient = {}) {
-  // Both the legacy local.db and the desktop main.sqlite use the SQLite `-shm`
-  // sidecar suffix. Read-only opens can recreate it, so it is not a data event.
-  // Checked across every Qoder client: the sidecar of one site's database is just
-  // as much a self-inflicted event as the other's.
-  if (!filePath || !path.basename(filePath).toLowerCase().endsWith('-shm')) return false;
-  const resolved = path.resolve(filePath);
-  return Object.keys(QODER_SITE_BY_CLIENT_ID)
-    .flatMap((clientId) => rootsByClient[clientId] || [])
-    .some((root) => resolved.startsWith(path.resolve(root) + path.sep));
-}
 
 function startCollector(options) {
   const {
@@ -4380,6 +4082,8 @@ function startCollector(options) {
     const usePolling = watchUsePolling || watchDescriptorFallback;
     try {
       const ignored = watchIgnoreMatcher(clients, qoderSourceOptions);
+      const matchAttribution = createWatchPathMatcher(attributionRootsByClient);
+      const matchSyncSource = createWatchPathMatcher(sourceSyncRootsByClient);
       const watcher = chokidar.watch(dirs, watcherOptions(usePolling, ignored));
       watcher.on('all', (event, filePath) => {
         // The quit path leaves the watcher open (see stop), so events can still
@@ -4399,7 +4103,7 @@ function startCollector(options) {
             ? activityRevision
             : Math.max(pendingActivityRevision, activityRevision);
         }
-        const eventClients = clientsForWatchPath(filePath, attributionRootsByClient);
+        const eventClients = matchAttribution(filePath);
         if (
           reasonixNativeSessionCache
           && isReasonixNativeSessionSidecar(filePath)
@@ -4412,7 +4116,7 @@ function startCollector(options) {
         ) {
           reasonixNativeSessionCache.invalidate(filePath);
         }
-        for (const client of clientsForWatchPath(filePath, sourceSyncRootsByClient)) {
+        for (const client of matchSyncSource(filePath)) {
           sourceSyncQueue.record(client);
         }
         if (watchTriggersCollection) {

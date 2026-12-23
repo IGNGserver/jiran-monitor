@@ -427,3 +427,51 @@ test('migration 010 scopes model_pricing restart-safely without rewriting or dro
   assert.match(sql, /DEALLOCATE PREPARE token_monitor_model_pricing_scope_index/);
   assert.doesNotMatch(sql, /\b(?:DELETE|DROP TABLE|TRUNCATE|UPDATE)\b/i);
 });
+
+test('ingest keeps every manual price when one batch exceeds the shared cache', async () => {
+  const { hub, repository } = createMemoryHub();
+  // Five distinct scopes per model. The first batch also warms the oldest key.
+  const count = 401;
+  const payload = scopedPayload({ tokens: count * 1_000_000, costUsd: count * 0.75 });
+  const period = payload.allTime;
+  period.models = period.clientModels.codex = {};
+  period.modelCosts = period.clientModelCosts.codex = {};
+  period.sessions = {};
+  for (let index = 0; index < count; index++) {
+    const model = 'model-' + index;
+    await hub.setScopedPricing({ model }, priceSet(index + 1));
+    period.models[model] = 1_000_000;
+    period.modelCosts[model] = 0.75;
+    const sessionId = 'session-' + index;
+    period.sessions['codex:' + sessionId] = {
+      ...scopedPayload({ model }).allTime.sessions['codex:s1'], sessionId
+    };
+  }
+  await hub.ingest(scopedPayload({ deviceId: 'warmup', model: 'model-0' }));
+  await hub.ingest(payload);
+  const events = repository.events.filter((event) => event.deviceId === payload.deviceId);
+  assert.equal(events.length, count);
+  for (const event of events) {
+    assert.equal(event.pricingSource, 'manual', event.model);
+    assert.equal(event.costUsd, Number(event.model.slice('model-'.length)) + 1);
+  }
+});
+
+test('an in-flight read cannot refill the pricing cache after a price change', async () => {
+  const { createEventPricing } = require('../../src/hub/eventPricing');
+  let reads = 0;
+  const pricing = createEventPricing({
+    async getPricing(scopes) {
+      const price = ++reads;
+      await Promise.resolve();
+      return new Map(scopes.map((scope) => [pricingScopeKey(scope), priceSet(price)]));
+    }
+  });
+  const events = [{ model: 'model', inputTokens: 1_000_000 }];
+  const initial = pricing.priceEvents('dev', events);
+  pricing.clearPricingCache();
+  assert.equal((await initial)[0].costUsd, 1);
+  assert.equal((await pricing.priceEvents('dev', events))[0].costUsd, 2);
+  assert.equal((await pricing.priceEvents('dev', events))[0].costUsd, 2);
+  assert.equal(reads, 2);
+});

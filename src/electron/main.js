@@ -77,6 +77,7 @@ const { fetchBufferedWithTimeout, fetchWithTimeout } = require('../shared/http')
 const { createSyncHistoryTracker, postSyncPayload } = require('../shared/syncPayload');
 const { renameDeviceOnHub, readDeviceIdentity, writeDeviceIdentity } = require('../shared/deviceIdentity');
 // Collection cadence is no longer configurable — see src/shared/collectorConfig.js.
+const { createSyncRecovery } = require('./syncRecovery');
 const { createSyncUploadSink } = require('../shared/syncUploadSink');
 const { createSyncSummaryTransformer } = require('../shared/syncSummary');
 const { learnFleetTimeZone, normalizeTimeZone, resolveFleetTimeZone } = require('../shared/fleetTimeZone');
@@ -89,7 +90,7 @@ const { createModelEvidenceStore } = require('./modelEvidenceStore');
 const { createHubCapabilityProjection, mergeAuthorizedCapabilities } = require('./hubCapabilityProjection');
 const linuxAutostart = require('./linuxAutostart');
 const macosAutostart = require('./macosAutostart');
-const { classifyStreamFailure } = require('./syncConnection');
+const { classifyStreamFailure, stableSyncFailureCode } = require('./syncConnection');
 const { composeLocalSyncStats, reattachLocalNativeView } = require('./syncDisplayStats');
 const {
   emptyDesktopSnapshotCache,
@@ -1494,10 +1495,6 @@ let sseLastHeartbeatAt = null;
 let sseNextRetryAt = null;
 let syncRestPollTimer = null;
 let syncUploadSchedulerHandle = null;
-let syncRecoveryPromise = null;
-let syncRecoveryForceStreamRequested = false;
-let syncNetworkPollTimer = null;
-let lastNetworkOnline = null;
 let restBootstrapAbortController = null;
 const syncHealth = {
   local: { state: 'idle', lastSuccessAt: null, lastFailureAt: null, failureCode: null },
@@ -1516,22 +1513,6 @@ let desktopSnapshotCacheWriteTimer = null;
 const AGENT_PID_PATHS = pidFileCandidates();
 let modeQueue = Promise.resolve();
 let modeGeneration = 0;
-
-function stableSyncFailureCode(error, fallback = 'sync_failed') {
-  const status = Number(error?.status ?? error?.statusCode ?? error?.response?.status);
-  if (status === 401) return 'unauthorized';
-  if (status === 403) return 'forbidden';
-  if (status === 408) return 'request_timeout';
-  if (status === 429) return 'rate_limited';
-  if (Number.isInteger(status) && status >= 500) return 'hub_server_error';
-  const code = String(error?.code || error?.cause?.code || '').trim().toLowerCase();
-  if (code === 'request_timeout' || code === 'etimedout' || code === 'timeout') return 'request_timeout';
-  if (code === 'econnrefused') return 'refused';
-  if (code === 'enotfound' || code === 'eai_again') return 'dns';
-  if (code === 'enetunreach' || code === 'ehostunreach') return 'unreachable';
-  if (code === 'abort_err' || code === 'aborted' || code === 'aborterror') return 'aborted';
-  return code.replace(/[^a-z0-9_-]/g, '_').slice(0, 64) || fallback;
-}
 
 function syncHealthSnapshot() {
   const upload = syncUploadSchedulerHandle?.getDiagnostics?.() || syncHealth.upload;
@@ -2706,144 +2687,26 @@ async function fetchStats(options = {}) {
   }
 }
 
-function boundedSyncTask(task, timeoutMs = SYNC_RECOVERY_TIMEOUT_MS) {
-  const deadline = Math.max(1, Number(timeoutMs) || SYNC_RECOVERY_TIMEOUT_MS);
-  let timer;
-  const timeout = new Promise((resolve) => {
-    timer = setTimeout(() => resolve({ ok: false, timedOut: true, code: 'recovery_timeout' }), deadline);
-    timer.unref?.();
-  });
-  const work = Promise.resolve().then(task);
-  work.catch(() => {});
-  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
-}
-
-async function recoverNow(options = {}) {
-  if (options?.forceStream === true) syncRecoveryForceStreamRequested = true;
-  if (syncRecoveryPromise) return syncRecoveryPromise;
-  syncRecoveryPromise = (async () => {
-    const recoveryDeadline = Date.now() + SYNC_RECOVERY_TIMEOUT_MS;
-    const remaining = () => Math.max(1, recoveryDeadline - Date.now());
-    const result = {
-      collection: { ok: false, code: 'not_started' },
-      upload: { ok: false, code: 'not_started' },
-      rest: { ok: false, code: 'not_started' },
-      stream: { ok: false, code: 'not_started' }
-    };
-    const takeStreamReconnectRequest = () => {
-      const forceStream = syncRecoveryForceStreamRequested;
-      syncRecoveryForceStreamRequested = false;
-      return mode === 'sync'
-        && settings?.hubMode === 'client'
-        && (forceStream || !streamConnected);
-    };
-    const startRecoveryStream = () => startStatsStream({ resetBackoff: true }).catch((error) => {
-      console.log(`[stream] recovery failed (${stableSyncFailureCode(error)}): ${error.message}`);
-      return { ok: false, code: stableSyncFailureCode(error) };
-    });
-    let streamStartPromise = takeStreamReconnectRequest()
-      ? startRecoveryStream()
-      : null;
-
-    const canRefreshRuntime = mode === 'local' || !isExternalAgentActive();
-    if (deviceRuntimeHandle && canRefreshRuntime) {
-      try {
-        const collection = await boundedSyncTask(
-          () => runManualDeviceRefresh(deviceRuntimeHandle, {
-            forceHistory: true,
-          }),
-          remaining()
-        );
-        result.collection = collection?.timedOut
-          ? collection
-          : { ok: true, ...(collection && typeof collection === 'object' ? collection : {}) };
-      } catch (error) {
-        result.collection = { ok: false, code: stableSyncFailureCode(error, 'collection_failed') };
-      }
-    } else if (isExternalAgentActive()) {
-      result.collection = { ok: false, code: 'external_agent_active' };
-    } else {
-      result.collection = { ok: false, code: 'collector_unavailable' };
-    }
-
-    if (syncUploadSchedulerHandle) {
-      try {
-        result.upload = await boundedSyncTask(
-          () => syncUploadSchedulerHandle.retryNow({ abortActive: true, timeoutMs: Math.min(HUB_REQUEST_TIMEOUT_MS, remaining()) }),
-          remaining()
-        );
-      } catch (error) {
-        result.upload = { ok: false, code: stableSyncFailureCode(error, 'upload_failed'), status: error?.status || null };
-      }
-    } else if (mode === 'local') {
-      result.upload = { ok: true, code: 'not_applicable' };
-    } else {
-      result.upload = { ok: false, code: 'upload_scheduler_unavailable' };
-    }
-
-    if (mode === 'sync' && settings?.hubMode === 'client') {
-      try {
-        const stats = await boundedSyncTask(() => fetchHubStatsSnapshot(), Math.min(HUB_REQUEST_TIMEOUT_MS, remaining()));
-        if (stats?.timedOut) result.rest = stats;
-        else {
-          result.rest = { ok: true };
-          sendPush({ event: 'stats', data: { type: 'stats', reason: 'recovery-rest', transport: 'rest', mode, stats, at: new Date().toISOString() } });
-        }
-      } catch (error) {
-        result.rest = { ok: false, code: stableSyncFailureCode(error, 'hub_read_failed'), status: error?.status || null };
-      }
-
-      // startStatsStream owns the long-lived reader. Do not await its EOF here;
-      // only wait for the bounded connection attempt to publish its status.
-      if (!streamStartPromise && takeStreamReconnectRequest()) {
-        streamStartPromise = startRecoveryStream();
-      }
-      void streamStartPromise;
-      while (!streamConnected && Date.now() < recoveryDeadline) {
-        await new Promise((resolve) => setTimeout(resolve, 25));
-      }
-      result.stream = streamConnected
-        ? { ok: true, connected: true }
-        : { ok: false, code: syncHealth.stream.failureCode || 'stream_offline', timedOut: true };
-    } else {
-      result.rest = { ok: true, code: 'not_applicable' };
-      result.stream = { ok: true, code: 'not_applicable', connected: streamConnected };
-    }
-    result.ok = ['collection', 'upload', 'rest', 'stream'].every((channel) => result[channel]?.ok === true);
-    publishSyncHealth();
-    return result;
-  })().finally(() => {
-    syncRecoveryPromise = null;
-  });
-  return syncRecoveryPromise;
-}
-
-function checkSyncNetworkRecovery() {
-  if (settings?.hubMode !== 'client' || mode !== 'sync' || typeof net?.isOnline !== 'function') return;
-  let online;
-  try { online = Boolean(net.isOnline()); } catch (_) { return; }
-  if (lastNetworkOnline === false && online === true) {
-    void recoverNow({ forceStream: true }).catch((error) => console.log(`[sync] network recovery failed: ${error.message}`));
-  }
-  lastNetworkOnline = online;
-}
-
-function startSyncNetworkMonitor() {
-  if (syncNetworkPollTimer || typeof net?.isOnline !== 'function') return;
-  try { lastNetworkOnline = Boolean(net.isOnline()); } catch (_) { lastNetworkOnline = null; }
-  syncNetworkPollTimer = setInterval(checkSyncNetworkRecovery, 15 * 1000);
-  syncNetworkPollTimer.unref?.();
-}
-
-function stopSyncNetworkMonitor() {
-  if (syncNetworkPollTimer) clearInterval(syncNetworkPollTimer);
-  syncNetworkPollTimer = null;
-  lastNetworkOnline = null;
-}
-
-
-
-
+const { recoverNow, startSyncNetworkMonitor, stopSyncNetworkMonitor } = createSyncRecovery({
+  state: {
+    get mode() { return mode; },
+    get modeGeneration() { return modeGeneration; },
+    get settings() { return settings; },
+    get streamConnected() { return streamConnected; },
+    get deviceRuntimeHandle() { return deviceRuntimeHandle; },
+    get syncUploadSchedulerHandle() { return syncUploadSchedulerHandle; }
+  },
+  net,
+  syncHealth,
+  recoveryTimeoutMs: SYNC_RECOVERY_TIMEOUT_MS,
+  requestTimeoutMs: HUB_REQUEST_TIMEOUT_MS,
+  isExternalAgentActive,
+  runManualDeviceRefresh,
+  startStatsStream,
+  fetchHubStatsSnapshot,
+  sendPush,
+  publishSyncHealth
+});
 
 const repositoryFeedClient = require('../shared/repositoryUpdateFeed').createRepositoryFeedClient({
   readState: () => settings?.appUpdate?.feedCache || {},
