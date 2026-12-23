@@ -621,13 +621,27 @@ function releaseHasPlatformAssets(release, { platform = process.platform, arch =
   if (platform === 'win32') {
     if (!has('latest.yml')) return false;
     if (arch === 'x64') {
-      return has(`Jiran-Setup-${version}-x64.exe`, true) || has(`Jiran-Setup-${version}.exe`, true);
+      return has(`jiran-windows-setup-v${version}-x64.exe`, true)
+        || has(`Jiran-Setup-${version}-x64.exe`, true)
+        || has(`Jiran-Setup-${version}.exe`, true);
     }
-    if (arch === 'arm64') return has(`Jiran-Setup-${version}-arm64.exe`, true);
+    if (arch === 'arm64') {
+      return has(`jiran-windows-setup-v${version}-arm64.exe`, true)
+        || has(`Jiran-Setup-${version}-arm64.exe`, true);
+    }
     return false;
   }
-  if (platform === 'darwin') return ['arm64', 'x64'].includes(arch) && has('latest-mac.yml') && has(`Jiran-${version}-${arch}.zip`, true);
-  if (platform === 'linux') return arch === 'x64' && has('latest-linux.yml') && has(`Jiran-${version}.${env.APPIMAGE || packageType !== 'deb' ? 'AppImage' : 'deb'}`, true);
+  if (platform === 'darwin') {
+    return ['arm64', 'x64'].includes(arch)
+      && has('latest-mac.yml')
+      && (has(`jiran-macos-v${version}-${arch}.zip`, true) || has(`Jiran-${version}-${arch}.zip`, true));
+  }
+  if (platform === 'linux') {
+    const ext = env.APPIMAGE || packageType !== 'deb' ? 'AppImage' : 'deb';
+    return arch === 'x64'
+      && has('latest-linux.yml')
+      && (has(`jiran-linux-v${version}.${ext}`, true) || has(`Jiran-${version}.${ext}`, true));
+  }
   return false;
 }
 

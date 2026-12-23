@@ -13,6 +13,6 @@ ditto "$work/Jiran.xcarchive/Products/Applications/Jiran.app" "$app"
 test -x "$app/Jiran"
 test -x "$app/PlugIns/JiranWidgets.appex/JiranWidgets"
 test "$(plutil -extract JiranVersion raw "$app/Info.plist")" = "$version"
-ipa="$PWD/dist-ios/Jiran-iOS-${version}.ipa"
+ipa="$PWD/dist-ios/jiran-ios-v${version}.ipa"
 (cd "$work" && ditto -c -k --norsrc --keepParent Payload "$ipa")
 unzip -tq "$ipa"

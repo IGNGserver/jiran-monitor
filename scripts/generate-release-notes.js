@@ -27,15 +27,11 @@ const RELEASE_ARTIFACTS = Object.freeze([
   { platform: 'mac-arm64', label: 'macOS Apple Silicon', file: 'Jiran-{version}-arm64.dmg', note: '' },
   { platform: 'mac-x64', label: 'macOS Intel', file: 'Jiran-{version}-x64.dmg', note: '' },
   { platform: 'windows', label: 'Windows x64 安装版', file: 'Jiran-Setup-{version}-x64.exe', note: '推荐' },
-  { platform: 'windows', label: 'Windows x64 便携版', file: 'Jiran-{version}-x64.exe', note: '免安装' },
   { platform: 'windows-arm64', label: 'Windows ARM64 安装版', file: 'Jiran-Setup-{version}-arm64.exe', note: '推荐' },
-  { platform: 'windows-arm64', label: 'Windows ARM64 便携版', file: 'Jiran-{version}-arm64.exe', note: '免安装' },
   { platform: 'linux', label: 'Linux x64 AppImage', file: 'Jiran-{version}.AppImage', note: '应用内自动更新用这个' },
   { platform: 'linux', label: 'Linux x64 Debian 包', file: 'Jiran-{version}.deb', note: '直接安装；不再提供 APT 仓库' },
-  { platform: 'android', label: 'Android 手机端', file: 'Jiran-Android-{version}.apk', note: 'Hub 的读端，已用长期签名密钥签名' },
-  { platform: 'ios', label: 'iOS 手机端', file: 'Jiran-iOS-{version}.ipa', note: '未签名 IPA，安装前需使用受信任的签名方式重签' },
-  { platform: 'headless', label: '无界面采集器', file: 'Jiran-Headless-{version}.tar.gz', note: '' },
-  { platform: 'hub-compose', label: 'Hub 部署包', file: 'Jiran-Hub-Compose-{version}.zip', note: '' }
+  { platform: 'android', label: 'Android 手机端', file: 'jiran-android-v{version}.apk', note: 'Hub 的读端，已用长期签名密钥签名' },
+  { platform: 'ios', label: 'iOS 手机端', file: 'jiran-ios-v{version}.ipa', note: '未签名 IPA，安装前需使用受信任的签名方式重签' }
 ]);
 
 function projectVersion(version) {
@@ -110,10 +106,7 @@ function hubDeploymentSection({ version, repositoryOwner, releaseType }) {
   } else {
     lines.push(`Compose：在 \`.env\` 里设 \`JIRAN_VERSION=${version}\`，然后 \`docker compose pull && docker compose up -d\`。本次是 prerelease，不会移动 \`latest\` 标签。`);
   }
-  lines.push(
-    '',
-    `最小部署包是 Assets 里的 \`Jiran-Hub-Compose-${version}.zip\`；不带图形界面的采集器用 \`Jiran-Headless-${version}.tar.gz\`，解压后执行 \`npm ci --omit=dev\`。`
-  );
+
   return lines.join('\n');
 }
 

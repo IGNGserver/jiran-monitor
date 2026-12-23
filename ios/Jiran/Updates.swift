@@ -53,13 +53,21 @@ import Observation
 
     static func asset(_ release: Release) -> Asset? {
         guard versionKey(release.version) != nil, release.tag_name == "v"+release.version else { return nil }
-        let filename = "Jiran-iOS-\(release.version).ipa"
-        let url = "https://github.com/\(repository)/releases/download/\(release.tag_name)/\(filename)"
-        return release.assets.first { asset in
-            guard asset.name == filename, asset.browser_download_url == url, asset.size > 0,
-                  let digest = asset.digest, digest.hasPrefix("sha256:"), digest.count == 71 else { return false }
-            return digest.dropFirst(7).allSatisfy { $0.isHexDigit && $0.isASCII }
+        let candidates = [
+            "jiran-ios-v\(release.version).ipa",
+            "Jiran-iOS-\(release.version).ipa"
+        ]
+        for filename in candidates {
+            let url = "https://github.com/\(repository)/releases/download/\(release.tag_name)/\(filename)"
+            if let match = release.assets.first(where: { asset in
+                guard asset.name == filename, asset.browser_download_url == url, asset.size > 0,
+                      let digest = asset.digest, digest.hasPrefix("sha256:"), digest.count == 71 else { return false }
+                return digest.dropFirst(7).allSatisfy { $0.isHexDigit && $0.isASCII }
+            }) {
+                return match
+            }
         }
+        return nil
     }
 
     private func select() {
