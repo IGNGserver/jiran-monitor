@@ -54,8 +54,6 @@ jobs:
         os: [ubuntu-latest]
         node-version: ['22', '24']
         include:
-          - os: macos-26
-            node-version: '24'
           - os: windows-latest
             node-version: '24'
             arch: x64
@@ -83,20 +81,6 @@ jobs:
         run: |
           tzutil /s "UTC"
           (Get-TimeZone).Id
-      - name: Exercise AppKit and the Liquid Glass fallback in Electron
-        if: matrix.os == 'macos-26'
-        run: |
-          node scripts/build-macos-menu.js
-          JIRAN_GLASS_SCREENSHOTS="$RUNNER_TEMP/glass-screens" JIRAN_GLASS_RENDERER_SMOKE=1 node scripts/browser/native-theme-smoke.js
-          node scripts/browser/native-theme-smoke.js
-      - name: Save Liquid Glass fallback screenshots
-        if: always() && matrix.os == 'macos-26'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: glass-screens
-          path: ${{ runner.temp }}/glass-screens/*.png
-          retention-days: 3
-          if-no-files-found: warn
       - name: Build and verify WinUI with the Electron controller
         if: matrix.os == 'windows-latest' || matrix.os == 'windows-11-arm'
         run: |
@@ -289,12 +273,39 @@ jobs:
   # context means renaming a matrix entry or adding a job cannot silently drop
   # the gate; every job above must succeed (`skipped` is tolerated because an
   # event may legitimately leave a job unrun).
-  ios_official:
-    name: ios (official)
+  macos_runner:
+    name: Select macOS/iOS runner (load check)
     needs: changes
-    if: ${{ !cancelled() && vars.FORCE_SELF_HOSTED_IOS != 'true' && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') }}
-    runs-on: macos-26
-    timeout-minutes: 18
+    if: ${{ !cancelled() && vars.FORCE_OFFICIAL_MACOS != 'true' && vars.FORCE_SELF_HOSTED_IOS != 'true' && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') }}
+    runs-on: [self-hosted, macOS, X64, ios27-sdk]
+    timeout-minutes: 5
+    outputs:
+      use_self_hosted: ${{ steps.probe.outputs.use_self_hosted }}
+      load_1m: ${{ steps.probe.outputs.load_1m }}
+      ncpu: ${{ steps.probe.outputs.ncpu }}
+    steps:
+      - id: probe
+        name: Check macos26-dev load average
+        env:
+          SELF_HOSTED_MAX_LOAD_PER_CPU: ${{ vars.SELF_HOSTED_MAX_LOAD_PER_CPU || '1.0' }}
+        run: |
+          set -euo pipefail
+          load_1m=$(sysctl -n vm.loadavg | awk '{print $2}')
+          ncpu=$(sysctl -n hw.ncpu)
+          max_load=$(awk -v c="$ncpu" -v r="$SELF_HOSTED_MAX_LOAD_PER_CPU" 'BEGIN { printf "%.2f", c * r }')
+          use=$(awk -v l="$load_1m" -v m="$max_load" 'BEGIN { print (l <= m ? "true" : "false") }')
+          echo "macos26-dev load_1m=$load_1m ncpu=$ncpu max_load=$max_load -> use_self_hosted=$use"
+          echo "load_1m=$load_1m" >> "$GITHUB_OUTPUT"
+          echo "ncpu=$ncpu" >> "$GITHUB_OUTPUT"
+          echo "use_self_hosted=$use" >> "$GITHUB_OUTPUT"
+
+  ios_self_hosted:
+    name: ios (self-hosted macos26-dev)
+    needs: [changes, macos_runner]
+    if: ${{ always() && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') && vars.FORCE_OFFICIAL_MACOS != 'true' && (vars.FORCE_SELF_HOSTED_IOS == 'true' || needs.macos_runner.outputs.use_self_hosted == 'true') }}
+    runs-on: [self-hosted, macOS, X64, ios27-sdk]
+    timeout-minutes: 25
+    # Uses default /Applications/Xcode.app (Xcode 26.6 + iOS 26.5 Universal Simulator) for x86_64 simulator tests.
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -325,16 +336,16 @@ jobs:
         with:
           name: jiran-ios-unsigned
           path: dist-ios/*.ipa
+          overwrite: true
           if-no-files-found: error
           retention-days: 7
 
-  ios_self_hosted:
-    name: ios (self-hosted macos26-dev fallback)
-    needs: [changes, ios_official]
-    if: ${{ always() && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') && (vars.FORCE_SELF_HOSTED_IOS == 'true' || (needs.ios_official.result != 'success' && needs.ios_official.result != 'skipped')) }}
-    runs-on: [self-hosted, macOS, X64, ios27-sdk]
-    timeout-minutes: 25
-    # Uses default /Applications/Xcode.app (Xcode 26.6 + iOS 26.5 Universal Simulator) for x86_64 simulator tests.
+  ios_official:
+    name: ios (official fallback)
+    needs: [changes, macos_runner, ios_self_hosted]
+    if: ${{ always() && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') && vars.FORCE_SELF_HOSTED_IOS != 'true' && (vars.FORCE_OFFICIAL_MACOS == 'true' || needs.macos_runner.outputs.use_self_hosted != 'true' || (needs.ios_self_hosted.result != 'success' && needs.ios_self_hosted.result != 'skipped')) }}
+    runs-on: macos-26
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -388,6 +399,87 @@ jobs:
           echo "iOS check failed (official=$OFFICIAL, self_hosted=$SELF_HOSTED)" >&2
           exit 1
 
+  test-macos-self-hosted:
+    name: test (macos-26, self-hosted macos26-dev)
+    needs: [changes, macos_runner]
+    if: ${{ always() && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') && vars.FORCE_OFFICIAL_MACOS != 'true' && (vars.FORCE_SELF_HOSTED_IOS == 'true' || needs.macos_runner.outputs.use_self_hosted == 'true') }}
+    runs-on: [self-hosted, macOS, X64, ios27-sdk]
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Exercise AppKit and the Liquid Glass fallback in Electron
+        run: |
+          node scripts/build-macos-menu.js
+          JIRAN_GLASS_SCREENSHOTS="$RUNNER_TEMP/glass-screens" JIRAN_GLASS_RENDERER_SMOKE=1 node scripts/browser/native-theme-smoke.js
+          node scripts/browser/native-theme-smoke.js
+      - name: Save Liquid Glass fallback screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: glass-screens
+          overwrite: true
+          path: ${{ runner.temp }}/glass-screens/*.png
+          retention-days: 3
+          if-no-files-found: warn
+      - run: npm run verify
+      - name: Build browser assets and validate the offline graph
+        run: npm run build:web && node --test tests/web-build/*.test.js
+
+  test-macos-official:
+    name: test (macos-26, official fallback)
+    needs: [changes, macos_runner, test-macos-self-hosted]
+    if: ${{ always() && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') && vars.FORCE_SELF_HOSTED_IOS != 'true' && (vars.FORCE_OFFICIAL_MACOS == 'true' || needs.macos_runner.outputs.use_self_hosted != 'true' || (needs.test-macos-self-hosted.result != 'success' && needs.test-macos-self-hosted.result != 'skipped')) }}
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Exercise AppKit and the Liquid Glass fallback in Electron
+        run: |
+          node scripts/build-macos-menu.js
+          JIRAN_GLASS_SCREENSHOTS="$RUNNER_TEMP/glass-screens" JIRAN_GLASS_RENDERER_SMOKE=1 node scripts/browser/native-theme-smoke.js
+          node scripts/browser/native-theme-smoke.js
+      - name: Save Liquid Glass fallback screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: glass-screens
+          overwrite: true
+          path: ${{ runner.temp }}/glass-screens/*.png
+          retention-days: 3
+          if-no-files-found: warn
+      - run: npm run verify
+      - name: Build browser assets and validate the offline graph
+        run: npm run build:web && node --test tests/web-build/*.test.js
+
+  test-macos:
+    name: test-macos
+    needs: [changes, test-macos-self-hosted, test-macos-official]
+    if: ${{ always() && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require self-hosted or official macOS test job to succeed
+        env:
+          SELF_HOSTED: ${{ needs.test-macos-self-hosted.result }}
+          OFFICIAL: ${{ needs.test-macos-official.result }}
+        run: |
+          if [[ "$SELF_HOSTED" == "success" || "$OFFICIAL" == "success" ]]; then
+            echo "macOS test passed (self_hosted=$SELF_HOSTED, official=$OFFICIAL)"
+            exit 0
+          fi
+          echo "macOS test failed (self_hosted=$SELF_HOSTED, official=$OFFICIAL)" >&2
+          exit 1
+
   docs-check:
     name: docs-check
     needs: changes
@@ -407,7 +499,7 @@ jobs:
 
   verify:
     name: verify
-    needs: [changes, test, hub-integration, compose-smoke, android, ios, docs-check]
+    needs: [changes, test, test-macos, hub-integration, compose-smoke, android, ios, docs-check]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -417,6 +509,7 @@ jobs:
         env:
           CHANGES_RESULT: ${{ needs['changes'].result }}
           TEST_RESULT: ${{ needs['test'].result }}
+          TEST_MACOS_RESULT: ${{ needs['test-macos'].result }}
           HUB_RESULT: ${{ needs['hub-integration'].result }}
           COMPOSE_RESULT: ${{ needs['compose-smoke'].result }}
           ANDROID_RESULT: ${{ needs['android'].result }}
@@ -429,7 +522,7 @@ jobs:
             exit 1
           fi
           failed=0
-          for entry in "test:$TEST_RESULT" "hub-integration:$HUB_RESULT" "compose-smoke:$COMPOSE_RESULT" "android:$ANDROID_RESULT" "ios:$IOS_RESULT" "docs-check:$DOCS_CHECK_RESULT"; do
+          for entry in "test:$TEST_RESULT" "test-macos:$TEST_MACOS_RESULT" "hub-integration:$HUB_RESULT" "compose-smoke:$COMPOSE_RESULT" "android:$ANDROID_RESULT" "ios:$IOS_RESULT" "docs-check:$DOCS_CHECK_RESULT"; do
             job="${entry%%:*}"
             result="${entry#*:}"
             case "$result" in

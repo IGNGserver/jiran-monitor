@@ -76,12 +76,40 @@ jobs:
           chmod +x android/gradlew
           ./android/gradlew --no-daemon -p android runUnitTests
 
-  # Request the iOS runner while verification runs, before either desktop Mac.
-  ios_official:
-    name: iOS unsigned archive (official)
+  # Dynamically route macOS x64 and iOS builds to macos26-dev when online and low load;
+  # otherwise fall back to official GitHub-hosted macos-26 runners.
+  macos_runner:
+    name: Select macOS/iOS runner (load check)
     needs: version
-    if: ${{ vars.FORCE_SELF_HOSTED_IOS != 'true' }}
-    runs-on: macos-26
+    if: ${{ !cancelled() && needs.version.result == 'success' && vars.FORCE_OFFICIAL_MACOS != 'true' && vars.FORCE_SELF_HOSTED_IOS != 'true' }}
+    runs-on: [self-hosted, macOS, X64, ios27-sdk]
+    timeout-minutes: 5
+    outputs:
+      use_self_hosted: ${{ steps.probe.outputs.use_self_hosted }}
+      load_1m: ${{ steps.probe.outputs.load_1m }}
+      ncpu: ${{ steps.probe.outputs.ncpu }}
+    steps:
+      - id: probe
+        name: Check macos26-dev load average
+        env:
+          SELF_HOSTED_MAX_LOAD_PER_CPU: ${{ vars.SELF_HOSTED_MAX_LOAD_PER_CPU || '1.0' }}
+        run: |
+          set -euo pipefail
+          load_1m=$(sysctl -n vm.loadavg | awk '{print $2}')
+          ncpu=$(sysctl -n hw.ncpu)
+          max_load=$(awk -v c="$ncpu" -v r="$SELF_HOSTED_MAX_LOAD_PER_CPU" 'BEGIN { printf "%.2f", c * r }')
+          use=$(awk -v l="$load_1m" -v m="$max_load" 'BEGIN { print (l <= m ? "true" : "false") }')
+          echo "macos26-dev load_1m=$load_1m ncpu=$ncpu max_load=$max_load -> use_self_hosted=$use"
+          echo "load_1m=$load_1m" >> "$GITHUB_OUTPUT"
+          echo "ncpu=$ncpu" >> "$GITHUB_OUTPUT"
+          echo "use_self_hosted=$use" >> "$GITHUB_OUTPUT"
+
+  # Request the iOS runner while verification runs, before either desktop Mac.
+  ios_self_hosted:
+    name: iOS unsigned archive (self-hosted macos26-dev)
+    needs: [version, macos_runner]
+    if: ${{ always() && !cancelled() && needs.version.result == 'success' && vars.FORCE_OFFICIAL_MACOS != 'true' && (vars.FORCE_SELF_HOSTED_IOS == 'true' || needs.macos_runner.outputs.use_self_hosted == 'true') }}
+    runs-on: [self-hosted, macOS, X64, ios27-sdk]
     timeout-minutes: 15
     steps:
       - *tag_checkout
@@ -93,14 +121,15 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: jiran-ios
+          overwrite: true
           if-no-files-found: error
           path: dist-ios/*.ipa
 
-  ios_self_hosted:
-    name: iOS unsigned archive (self-hosted macos26-dev fallback)
-    needs: [version, ios_official]
-    if: ${{ always() && !cancelled() && needs.version.result == 'success' && (vars.FORCE_SELF_HOSTED_IOS == 'true' || (needs.ios_official.result != 'success' && needs.ios_official.result != 'skipped')) }}
-    runs-on: [self-hosted, macOS, X64, ios27-sdk]
+  ios_official:
+    name: iOS unsigned archive (official fallback)
+    needs: [version, macos_runner, ios_self_hosted]
+    if: ${{ always() && !cancelled() && needs.version.result == 'success' && vars.FORCE_SELF_HOSTED_IOS != 'true' && (vars.FORCE_OFFICIAL_MACOS == 'true' || needs.macos_runner.outputs.use_self_hosted != 'true' || (needs.ios_self_hosted.result != 'success' && needs.ios_self_hosted.result != 'skipped')) }}
+    runs-on: macos-26
     timeout-minutes: 15
     steps:
       - *tag_checkout
@@ -510,8 +539,34 @@ jobs:
           if-no-files-found: error
           path: ${{ matrix.artifact_path }}
 
-  mac-x64:
-    needs: [version]
+  mac-x64-self-hosted:
+    name: mac-x64 (self-hosted macos26-dev)
+    needs: [version, macos_runner]
+    if: ${{ always() && !cancelled() && needs.version.result == 'success' && vars.FORCE_OFFICIAL_MACOS != 'true' && (vars.FORCE_SELF_HOSTED_IOS == 'true' || needs.macos_runner.outputs.use_self_hosted == 'true') }}
+    strategy:
+      matrix:
+        include:
+          - os: macos26-dev
+            target: mac
+            arch: x64
+            dist_script: dist:mac:x64
+            artifact_name: jiran-mac-x64
+            artifact_path: |
+              dist/*.dmg
+              dist/*.zip
+              dist/latest-mac.yml
+              dist/*.blockmap
+    runs-on: [self-hosted, macOS, X64, ios27-sdk]
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: read
+    steps: *desktop_steps
+
+  mac-x64-official:
+    name: mac-x64 (official fallback)
+    needs: [version, macos_runner, mac-x64-self-hosted]
+    if: ${{ always() && !cancelled() && needs.version.result == 'success' && vars.FORCE_SELF_HOSTED_IOS != 'true' && (vars.FORCE_OFFICIAL_MACOS == 'true' || needs.macos_runner.outputs.use_self_hosted != 'true' || (needs.mac-x64-self-hosted.result != 'success' && needs.mac-x64-self-hosted.result != 'skipped')) }}
     strategy:
       matrix:
         include:
@@ -530,10 +585,30 @@ jobs:
               dist/latest-mac.yml
               dist/*.blockmap
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     permissions:
       actions: read
       contents: read
     steps: *desktop_steps
+
+  mac-x64:
+    name: mac-x64 gate
+    needs: [version, mac-x64-self-hosted, mac-x64-official]
+    if: always() && needs.version.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require self-hosted or official mac-x64 job to succeed
+        env:
+          SELF_HOSTED: ${{ needs.mac-x64-self-hosted.result }}
+          OFFICIAL: ${{ needs.mac-x64-official.result }}
+        run: |
+          if [[ "$SELF_HOSTED" == "success" || "$OFFICIAL" == "success" ]]; then
+            echo "mac-x64 release build passed (self_hosted=$SELF_HOSTED, official=$OFFICIAL)"
+            exit 0
+          fi
+          echo "mac-x64 release build failed (self_hosted=$SELF_HOSTED, official=$OFFICIAL)" >&2
+          exit 1
 
   windows:
     needs: [version]
@@ -860,6 +935,7 @@ jobs:
 
   publish-mac-x64:
     needs: [version, verify, mac-x64]
+    if: ${{ !cancelled() && needs.version.result == 'success' && needs.verify.result == 'success' && needs.mac-x64.result == 'success' }}
     runs-on: ubuntu-latest
     env:
       PLATFORM: mac-x64
