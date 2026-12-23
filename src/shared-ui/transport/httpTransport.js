@@ -162,11 +162,16 @@ export function createHttpTransport(options = {}) {
 
   async function request(path, { secret, method = 'GET', body, signal, timeoutMs = HTTP_REQUEST_TIMEOUT_MS } = {}) {
     const requestSignal = createRequestSignal(signal, timeoutMs);
+    // Credential-bearing Model Fingerprint calls never follow redirects: a
+    // 3xx could replay the bearer/cookie against another origin. The Hub route
+    // also rejects cross-origin mutations server-side.
+    const fingerprintRequest = /^\/api\/model-fingerprints(?:[/?]|$)/.test(String(path || ''));
     try {
       const res = await fetch(resolveUrl(path), {
         method,
         signal: requestSignal.signal,
         cache: 'no-store',
+        ...(fingerprintRequest ? { redirect: 'error' } : {}),
         // Session authentication is an HttpOnly same-origin cookie. An explicit
         // secret still rides in the Authorization header for old Hubs and for the
         // migration window.
@@ -174,18 +179,18 @@ export function createHttpTransport(options = {}) {
         headers: authHeaders(secret !== undefined ? secret : getSecret(), body ? { 'content-type': 'application/json' } : {}),
         body: body ? JSON.stringify(body) : undefined
       });
-      if (res.status === 401) {
-        const error = new Error('unauthorized');
-        error.status = 401;
-        throw error;
-      }
       if (!res.ok) {
         let payload = null;
         try { payload = await res.json(); } catch { /* ignore */ }
-        const detail = payload?.message || payload?.error || '';
+        const detail = payload?.message || payload?.error || (res.status === 401 ? 'unauthorized' : '');
         const error = new Error(detail || `http_${res.status}`);
         error.status = res.status;
-        error.payload = payload;
+        error.payload = payload || null;
+        error.code = payload?.code || payload?.error || (res.status === 401 ? 'unauthorized' : null);
+        const retryAfter = Number(payload?.retryAfterSeconds)
+          || Number(res.headers?.get?.('retry-after'))
+          || 0;
+        if (retryAfter > 0) error.retryAfterSeconds = retryAfter;
         throw error;
       }
       if (res.status === 204) return null;

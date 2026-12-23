@@ -91,7 +91,7 @@ internal fun AdaptiveNavigation(route: String?, select: (Destination) -> Unit, c
 }
 
 private val detailRoutes = setOf("client", "model", "device", "session", "models", "accounts",
-  "settings", "widgets", "pricing", "quota")
+  "settings", "widgets", "pricing", "quota", "fingerprints")
 
 /** The primary pane always owns the destination, including when a second pane disappears. */
 @Composable
@@ -192,7 +192,8 @@ private fun CompanionPane(kind: String, state: HubUiState, nav: NavHostControlle
   when (kind) {
     "device" -> DevicesScreen(state.devices, nav, state.isLoading, nav.currentBackStackEntry?.arguments?.getString("id"))
     "session" -> SessionLinks(state, nav)
-    "settings", "widgets", "accounts", "pricing" -> MoreHubScreen(nav, state, vm)
+    "settings", "widgets", "accounts", "pricing", "fingerprints" ->
+      MoreHubScreen(nav, state, vm)
     else -> ContextPanel(kind, state, nav, vm)
   }
 }

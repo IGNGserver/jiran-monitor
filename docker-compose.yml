@@ -65,6 +65,10 @@ services:
       TOKEN_MONITOR_UPDATE_CACHE_MS: ${TOKEN_MONITOR_UPDATE_CACHE_MS:-${JIRAN_UPDATE_CACHE_MS:-600000}}
       # Current and previous credential-encryption keys support zero-downtime
       # rotation. The previous-key value is a JSON array of key material strings.
+      JIRAN_FP_ENABLED: ${JIRAN_FP_ENABLED:-0}
+      JIRAN_FP_KEY: ${JIRAN_FP_KEY:-}
+      JIRAN_FP_PREVIOUS_KEYS: ${JIRAN_FP_PREVIOUS_KEYS:-}
+      JIRAN_FP_LAN_BASES: ${JIRAN_FP_LAN_BASES:-}
       TOKEN_MONITOR_HUB_CREDENTIAL_KEY: ${TOKEN_MONITOR_HUB_CREDENTIAL_KEY:-${JIRAN_HUB_CREDENTIAL_KEY:-}}
       TOKEN_MONITOR_HUB_PREVIOUS_CREDENTIAL_KEYS: ${TOKEN_MONITOR_HUB_PREVIOUS_CREDENTIAL_KEYS:-${JIRAN_HUB_PREVIOUS_CREDENTIAL_KEYS:-}}
       # 0 keeps device sessions until revoked; >0 adds a sliding idle expiry.

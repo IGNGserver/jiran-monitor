@@ -26,6 +26,7 @@ export const VIEW_HELPER_NAMES = Object.freeze([
   'renderCompletenessNotice',
   'renderHistoryScopeNotice',
   'renderTokenMix',
+  'routeUrl',
   'rowHtml',
   'segButtons',
   'toolRows',

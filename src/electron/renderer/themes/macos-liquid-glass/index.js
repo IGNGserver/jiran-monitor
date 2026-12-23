@@ -42,10 +42,6 @@ function prepareDetail(fragment) {
     heading.tabIndex = -1;
     heading.id = 'usage-detail-title';
     fragment.querySelector('.usage-tabpanel > .usage-metric-strip')?.remove();
-    // Keep model and session diagnostics after the usage breakdown in
-    // both visual and keyboard order. Move the panel, preserving its form.
-    const evidence = fragment.querySelector('.model-evidence-panel');
-    if (evidence) evidence.parentElement.append(evidence);
   }
 }
 

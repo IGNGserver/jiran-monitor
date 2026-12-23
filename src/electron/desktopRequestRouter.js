@@ -58,7 +58,6 @@ function rangeQueryToParts(query) {
  * @param {() => object} deps.getCustomRange     Custom-range aggregation.
  * @param {(options: object) => object} deps.getHistory Scoped history document.
  * @param {() => object|null} deps.getSessionDetail
- * @param {(options: object) => Promise<object>} deps.runModelEvidence
  * @param {() => object} deps.getModelEvidenceHistory
  * @param {(path: string, options: object) => Promise<object>} deps.hubRequest
  *        Authenticated proxy for Hub-owned routes. Rejects with
@@ -106,9 +105,24 @@ function createRequestRouter(deps) {
         throw Object.assign(new Error('Local mode required'), { code: 'not_supported' });
       }
       if (path === '/model-evidence/monitor' && method === 'GET') return deps.modelMonitor.snapshot(options.body?.revision);
-      if (path === '/model-evidence/monitor' && method === 'POST') return deps.modelMonitor.change(options.body || {});
-      if (path === '/model-evidence' && method === 'POST') return call(deps.runModelEvidence, options.body || {}, options.signal);
-      if (path === '/model-evidence/calls' && method === 'GET') return call(deps.getCallEvidence, options.body || {}, options.signal);
+      if (path === '/model-evidence/monitor' && method === 'POST') {
+        const body = options.body || {};
+        // Local paid probes are retired: no authorization/stop job may be
+        // created, and no legacy job can be re-armed.
+        if (body.action === 'authorize' || body.action === 'stop') {
+          throw Object.assign(new Error('Local active probes are retired'), { code: 'invalid_monitor_action' });
+        }
+        return deps.modelMonitor.change(body);
+      }
+      // POST /api/model-evidence used to send a paid local audit. It is retired
+      // and must never reach a provider; reads of the legacy local history stay
+      // available for trace and read-only history.
+      if (path === '/model-evidence' || path === '/model-evidence/calls') {
+        if (method === 'GET' && path === '/model-evidence/calls') {
+          return call(deps.getCallEvidence, options.body || {}, options.signal);
+        }
+        throw Object.assign(new Error('Local active probes are retired'), { code: 'not_supported' });
+      }
       if (path === '/model-evidence/history' && method === 'GET') return call(deps.getModelEvidenceHistory);
     }
     // Custom ranges are computed locally in local mode and aggregated by the Hub
@@ -141,6 +155,26 @@ function createRequestRouter(deps) {
     return false;
   }
 
+  // Hub-owned Model Fingerprint namespace. Exact path or a subpath only: a
+  // lookalike such as `/model-fingerprints-evil` must never be proxied with the
+  // Hub credential.
+  function isFingerprintOwned(path) {
+    return path === '/model-fingerprints' || path.startsWith('/model-fingerprints/');
+  }
+
+  async function fingerprintRoute(cleanPath, method, query, options) {
+    const settings = typeof deps.getSettings === 'function' ? await call(deps.getSettings) : null;
+    let clientMode = settings ? settings.hubMode === 'client' : false;
+    if (!clientMode && typeof deps.getCapabilities === 'function') {
+      const caps = await call(deps.getCapabilities);
+      clientMode = caps?.role === 'client' && caps?.capabilities?.hubModelFingerprints === true;
+    }
+    if (!clientMode) {
+      throw Object.assign(new Error('Hub client mode required'), { code: 'not_supported' });
+    }
+    return call(deps.hubRequest, `/api${cleanPath}${query.toString() ? `?${query}` : ''}`, { ...options, method });
+  }
+
   async function route(path, options = {}) {
     const method = String(options.method || 'GET').toUpperCase();
     const { path: cleanPath, query } = splitPath(path);
@@ -148,6 +182,10 @@ function createRequestRouter(deps) {
 
     const local = await localRoute(cleanPath, method, { ...withQuery, query });
     if (local !== undefined) return local;
+
+    if (isFingerprintOwned(cleanPath)) {
+      return fingerprintRoute(cleanPath, method, query, options);
+    }
 
     if (isHubOwned(cleanPath)) {
       return call(deps.hubRequest, `/api${cleanPath}${query.toString() ? `?${query}` : ''}`, { ...options, method });

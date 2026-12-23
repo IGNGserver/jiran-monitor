@@ -81,6 +81,13 @@ struct Root: View {
                 try? await Task.sleep(for:.seconds(30))
             }
         }
+        .task(id:app.generation.uuidString+String(phase == .active)+String(app.fingerprints.visible)) {
+            guard phase == .active, let hub = app.hub else { return }
+            await app.fingerprints.follow(hub)
+        }
+        .onChange(of:phase) { _,phase in
+            if phase != .active { app.fingerprints.suspend() }
+        }
         .task(id:app.rangeKey+app.generation.uuidString) { await app.loadRange() }
         .task(id:app.detailKey+String(app.retry)+app.generation.uuidString) { await app.loadDetail() }
     }

@@ -16,8 +16,11 @@ function router(overrides = {}) {
     getHistory: () => ({ daily: [] }),
     getCustomRange: (input) => ({ ok: true, period: { totalTokens: 100, range: input } }),
     getSessionDetail: (args) => ({ sessions: [], args }),
-    runModelEvidence: async (args) => ({ ok: true, args }),
     getModelEvidenceHistory: () => ({ runs: [] }),
+    modelMonitor: {
+      snapshot: (revision) => ({ revision, records: [] }),
+      change: (body) => ({ changed: body })
+    },
     getCapabilities: () => ({ capabilities: { stats: true, modelEvidence: true } }),
     getRates: () => ({ rates: { USD: 1 } }),
     hubRequest: async (path, options) => {
@@ -87,10 +90,20 @@ test('a custom range query is converted into the date+hour parts the collector w
   assert.equal(result.range.startHour, new Date('2026-03-04T05:06:07.000Z').getHours());
 });
 
-test('model evidence stays local and accepts an explicit audit body', async () => {
+test('local active probes are retired: no paid audit and no authorize/stop jobs', async () => {
   const { instance, calls } = router();
-  const result = await instance.route('/api/model-evidence', { method: 'POST', body: { baseUrl: 'https://example.test/v1', model: 'm' } });
-  assert.deepEqual(result, { ok: true, args: { baseUrl: 'https://example.test/v1', model: 'm' } });
+  await assert.rejects(
+    () => instance.route('/api/model-evidence', { method: 'POST', body: { baseUrl: 'https://example.test/v1', model: 'm' } }),
+    { code: 'not_supported' }
+  );
+  for (const action of ['authorize', 'stop']) {
+    await assert.rejects(
+      () => instance.route('/api/model-evidence/monitor', { method: 'POST', body: { action, value: {} } }),
+      { code: 'invalid_monitor_action' }
+    );
+  }
+  // Local monitoring settings and read-only history remain available.
+  assert.deepEqual(await instance.route('/api/model-evidence/monitor', { method: 'GET', body: { revision: 3 } }), { revision: 3, records: [] });
   assert.deepEqual(calls, []);
   assert.deepEqual(await instance.route('/api/model-evidence/history'), { runs: [] });
 });
@@ -153,6 +166,43 @@ test('client mode refuses model evidence, including history, without forwarding 
   const { instance, calls } = router({ getCapabilities: () => ({ capabilities: { modelEvidence: false } }) });
   for (const [path, method] of [['', 'POST'], ['/calls', 'GET'], ['/history', 'GET'], ['/monitor', 'GET'], ['/monitor', 'POST']]) {
     await assert.rejects(instance.route('/api/model-evidence' + path, { method, body: { apiKey: 'private' } }), { code: 'not_supported' });
+  }
+  assert.deepEqual(calls, []);
+});
+
+test('Model Fingerprint namespace proxies exact prefix only, preserving method, body and query', async () => {
+  const { instance, calls } = router({
+    getSettings: () => ({ hubMode: 'client' }),
+    getCapabilities: () => ({ role: 'client', capabilities: { hubModelFingerprints: true, modelFingerprintVersion: 1 } })
+  });
+  await instance.route('/api/model-fingerprints/options');
+  await instance.route('/api/model-fingerprints/profiles/p1/runs', {
+    method: 'POST',
+    body: { operationId: 'op-1', baseRevision: 2, acceptedPlanVersion: 'plan' }
+  });
+  await instance.route('/api/model-fingerprints/profiles/p1?baseRevision=3', { method: 'DELETE' });
+  await instance.route('/api/model-fingerprints/alerts?state=open&severity=high');
+  assert.deepEqual(calls.map((call) => `${call.options.method} ${call.path}`), [
+    'GET /api/model-fingerprints/options',
+    'POST /api/model-fingerprints/profiles/p1/runs',
+    'DELETE /api/model-fingerprints/profiles/p1?baseRevision=3',
+    'GET /api/model-fingerprints/alerts?state=open&severity=high'
+  ]);
+  assert.deepEqual(calls[1].options.body, { operationId: 'op-1', baseRevision: 2, acceptedPlanVersion: 'plan' });
+});
+
+test('Model Fingerprint lookalike paths are never proxied', async () => {
+  const { instance, calls } = router({ getSettings: () => ({ hubMode: 'client' }) });
+  for (const path of ['/api/model-fingerprints-evil', '/api/model-fingerprints-evil/options', '/api/model-fingerprint']) {
+    await assert.rejects(() => instance.route(path), { code: 'not_supported' });
+  }
+  assert.deepEqual(calls, []);
+});
+
+test('Model Fingerprint routes are refused in local mode and require client settings', async () => {
+  const { instance, calls } = router({ getSettings: () => ({ hubMode: 'local' }) });
+  for (const [path, method] of [['/api/model-fingerprints/options', 'GET'], ['/api/model-fingerprints/profiles', 'POST']]) {
+    await assert.rejects(() => instance.route(path, { method, body: {} }), { code: 'not_supported' });
   }
   assert.deepEqual(calls, []);
 });

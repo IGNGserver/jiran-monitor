@@ -1,43 +1,64 @@
 'use strict';
 
+// The desktop local paid audit path is retired. The store only reads/prunes the
+// legacy local history file written by earlier releases.
+
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { createModelEvidenceStore } = require('../../src/electron/modelEvidenceStore');
 
-test('local HTTP checks compare a chosen run, cap history and keep secrets and raw samples off disk', async t => {
+function legacyRow(id, createdAt) {
+  return {
+    id,
+    endpoint: 'gateway.example',
+    route: 'route-1',
+    createdAt,
+    probeCount: 8,
+    automatic: true,
+    confirmed: false,
+    referenceId: null,
+    audit: {
+      version: 2,
+      claimedModel: 'm',
+      verdict: 'match',
+      behavior: 'match',
+      successfulCount: 8,
+      sampleCount: 8,
+      metadataMatch: true,
+      comparable: true,
+      observedModels: ['m'],
+      features: { noise: 0, probes: { a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8 } }
+    }
+  };
+}
+
+test('legacy local history is read-only, capped and prunable without any provider call', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jiran-evidence-'));
   const file = path.join(dir, 'history.json');
-  const server = http.createServer((request, response) => {
-    assert.equal(request.url, '/v1/chat/completions');
-    assert.equal(request.headers.authorization, 'Bearer ephemeral');
-    response.setHeader('request-id', 'ephemeral');
-    response.end(JSON.stringify({
-      model: 'm', choices: [{ message: { content: 'private-output' } }],
-      usage: { prompt_tokens: 18, completion_tokens: 1 }
-    }));
-  });
-  t.after(() => {
-    server.close();
-    fs.rmSync(dir, { recursive: true, force: true });
-  });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const options = { baseUrl: 'http://127.0.0.1:' + server.address().port + '/v1', model: 'm', apiKey: 'ephemeral', probeCount: 8 };
-  const store = createModelEvidenceStore(() => file);
-  const first = await store.run({ ...options, referenceId: '' });
-  assert.equal(first.saved, true);
-  assert.doesNotMatch(JSON.stringify(first), /ephemeral|private-output/);
-  const second = await store.run({ ...options, referenceId: first.id });
-  assert.equal(second.audit.verdict, 'match');
-  assert.equal(store.list()[0].id, second.id);
-  await assert.rejects(store.run({ ...options, model: 'other', referenceId: first.id }), { code: 'invalid_reference' });
-  for (let i = 0; i < 19; i++) await store.run({ ...options, probeCount: 1 });
-  assert.equal(store.list().length, 20);
-  assert.equal(store.list()[0].usable, false);
-  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /ephemeral|private-output|requestId|samples|apiKey/);
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const rows = Array.from({ length: 25 }, (_, i) => legacyRow('r' + i, new Date(Date.UTC(2026, 0, 1 + i)).toISOString()));
+  fs.writeFileSync(file, JSON.stringify(rows));
+  const originalFetch = global.fetch;
+  let network = 0;
+  global.fetch = async () => { network++; throw new Error('read-only store must not call providers'); };
+  try {
+    const store = createModelEvidenceStore(() => file);
+    assert.equal(store.list().length, 20);
+    assert.equal(store.list()[0].id, 'r24');
+    assert.equal(store.list()[0].usable, true);
+    assert.equal('run' in store, false, 'active audit run path is retired');
+    store.prune(Date.parse('2026-01-10T00:00:00.000Z'));
+    assert.ok(store.list(100).every((row) => row.id !== 'r0' && row.id !== 'r8'));
+    assert.ok(store.list(100).some((row) => row.id === 'r24'));
+    store.prune(Infinity);
+    assert.deepEqual(store.list(), []);
+    assert.equal(network, 0);
+  } finally {
+    global.fetch = originalFetch;
+  }
 });
 
 test('session reader returns only metadata from local files, grouped by prompt', async t => {

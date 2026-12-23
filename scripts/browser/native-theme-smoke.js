@@ -718,7 +718,7 @@ async function checkGlassSettings(win) {
 
 async function run() {
   if (process.env.JIRAN_GLASS_RENDERER_SMOKE === '1') return checkGlassRenderer();
-  if (process.platform !== 'darwin') await checkClassicDevices();
+  if (!process.env.JIRAN_OVERVIEW_TEST) await checkClassicDevices();
   if (process.platform === 'win32' && process.env.WINUI_SMOKE_ONLY === '1') return checkWinUI();
   const benchmark = process.env.JIRAN_OVERVIEW_TEST;
   const platform = process.platform;

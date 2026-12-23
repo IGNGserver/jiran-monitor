@@ -279,7 +279,10 @@ export function renderDesktopSettings(settings = {}, info = {}) {
     </div>`);
   const monitor = localEvidence(appState());
   if (monitor) {
-    behaviourRows.push(`<div class="trace-settings"><h3>${escapeHtml(tr('evidence.title'))}</h3>
+    behaviourRows.push(`<div class="trace-settings" data-evidence-retired><h3>${escapeHtml(tr('evidence.localRecords'))}</h3>
+      <p class="row-sub" role="note">${escapeHtml(tr('evidence.retired'))}</p>
+      <p class="row-sub">${escapeHtml(tr('evidence.localRecordsHint'))}</p>
+      <p class="row-sub">${escapeHtml(tr('evidence.connectHub'))}</p>
       ${checkbox('monitorEnabled', 'evidence.local', monitor.enabled, { description: tr('evidence.privacy') })
         .replace('<fluent-switch ', '<fluent-switch data-monitor-field="enabled" ')}
       ${dropdownField('monitorDays', 'evidence.days', [7, 30, 90].map(n => [String(n), tr('trends.range.days', { count: n })]), String(monitor.days))

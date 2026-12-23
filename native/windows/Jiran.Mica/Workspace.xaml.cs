@@ -454,11 +454,6 @@ public sealed partial class Workspace : Window
         object? value = null;
         try
         {
-            if (frame["monitor"] is JsonObject spec)
-            {
-                value = await MonitorDialog(frame, spec);
-                return;
-            }
             var prompt = frame["initial"] != null;
             var input = new TextBox { Text = frame.Text("initial") };
             var dialog = new ContentDialog {
@@ -474,45 +469,6 @@ public sealed partial class Workspace : Window
             tracking--;
             Replay();
         }
-    }
-
-    private async Task<object?> MonitorDialog(JsonObject frame, JsonObject spec)
-    {
-        bool automatic = spec.Flag("automatic");
-        var fields = Stack(10);
-        var endpoint = new TextBox { Header = spec.Text("url"), PlaceholderText = "https://api.example.com/v1" };
-        var model = new TextBox { Header = spec.Text("name"), Text = spec.Text("model"), MaxLength = 200 };
-        var password = new PasswordBox { Header = spec.Text("key") };
-        var count = new ComboBox { Header = spec.Text("count"), ItemsSource = new[] { 8, 12, 24 }, SelectedIndex = 1 };
-        fields.Children.Add(Label(spec.Text("hint"), "Caption"));
-        fields.Children.Add(endpoint);
-        fields.Children.Add(model);
-        fields.Children.Add(password);
-        fields.Children.Add(count);
-        var reference = new ComboBox { Header = spec.Text("reference"), MaxWidth = 390 };
-        if (!automatic)
-        {
-            void UpdateReferences()
-            {
-                reference.Items.Clear();
-                reference.Items.Add(new ComboBoxItem { Content = spec.Text("none"), Tag = "" });
-                foreach (var row in spec.Rows("references").Where(r => r.Text("model") == model.Text.Trim()))
-                    reference.Items.Add(new ComboBoxItem { Content = row.Text("title"), Tag = row.Text("id") });
-                reference.SelectedIndex = 0;
-            }
-            UpdateReferences();
-            model.TextChanged += (_, _) => UpdateReferences();
-            fields.Children.Add(reference);
-        }
-        var dialog = new ContentDialog {
-            XamlRoot = Root.XamlRoot, RequestedTheme = EffectiveTheme, Title = frame.Text("message"),
-            Content = new ScrollViewer { Content = fields, MaxHeight = 450 },
-            PrimaryButtonText = frame.Text("accept"), CloseButtonText = frame.Text("cancel"),
-            DefaultButton = ContentDialogButton.Close
-        };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return null;
-        return new { automatic, baseUrl = endpoint.Text.Trim(), model = model.Text.Trim(), apiKey = password.Password,
-            probeCount = count.SelectedItem, referenceId = (reference.SelectedItem as ComboBoxItem)?.Tag };
     }
 
     private static Visibility VisibilityFor(bool show) => show ? Visibility.Visible : Visibility.Collapsed;

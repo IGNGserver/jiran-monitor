@@ -6,6 +6,12 @@ import com.igng.tokenmonitor.android.data.local.UserPreferencesStore
 import com.igng.tokenmonitor.android.data.model.DeviceDto
 import com.igng.tokenmonitor.android.data.model.FleetCalendar
 import com.igng.tokenmonitor.android.data.model.AccountRequestDto
+import com.igng.tokenmonitor.android.data.model.FingerprintAckRequestDto
+import com.igng.tokenmonitor.android.data.model.FingerprintProfileDto
+import com.igng.tokenmonitor.android.data.model.FingerprintReferenceRequestDto
+import com.igng.tokenmonitor.android.data.model.FingerprintReviewHoldRequestDto
+import com.igng.tokenmonitor.android.data.model.FingerprintRunRequestDto
+import com.igng.tokenmonitor.android.data.model.FingerprintScheduleRequestDto
 import com.igng.tokenmonitor.android.data.model.HubAccountDto
 import com.igng.tokenmonitor.android.data.model.OAuthExchangeRequestDto
 import com.igng.tokenmonitor.android.data.model.OAuthStartDto
@@ -19,8 +25,31 @@ import com.igng.tokenmonitor.android.data.model.StatsDto
 import com.igng.tokenmonitor.android.data.model.UsageRangeDto
 import com.igng.tokenmonitor.android.data.repository.HubRepository
 import com.igng.tokenmonitor.android.data.repository.HubResult
+import com.igng.tokenmonitor.android.data.repository.HubError
 import com.igng.tokenmonitor.android.ui.core.DeviceDetailRequestCoordinator
 import com.igng.tokenmonitor.android.ui.core.HistoryRefreshCoordinator
+import com.igng.tokenmonitor.android.ui.fingerprints.FingerprintAlertQuery
+import com.igng.tokenmonitor.android.ui.fingerprints.FingerprintEditorState
+import com.igng.tokenmonitor.android.ui.fingerprints.FingerprintProfileDraft
+import com.igng.tokenmonitor.android.ui.fingerprints.FingerprintRequestGuard
+import com.igng.tokenmonitor.android.ui.fingerprints.FingerprintRunConfirmationState
+import com.igng.tokenmonitor.android.ui.fingerprints.FingerprintRunFilter
+import com.igng.tokenmonitor.android.ui.fingerprints.FingerprintScheduleDialogState
+import com.igng.tokenmonitor.android.ui.fingerprints.FingerprintUiState
+import com.igng.tokenmonitor.android.ui.fingerprints.fingerprintBackoffMs
+import com.igng.tokenmonitor.android.ui.fingerprints.fingerprintCapabilitySupported
+import com.igng.tokenmonitor.android.ui.fingerprints.fingerprintDraftFromProfile
+import com.igng.tokenmonitor.android.ui.fingerprints.fingerprintPlan
+import com.igng.tokenmonitor.android.ui.fingerprints.fingerprintRunIsActive
+import com.igng.tokenmonitor.android.ui.fingerprints.fingerprintStatusPollMs
+import com.igng.tokenmonitor.android.ui.fingerprints.mergeFingerprintStatus
+import com.igng.tokenmonitor.android.ui.fingerprints.newFingerprintDraft
+import com.igng.tokenmonitor.android.ui.fingerprints.nextFingerprintProfileCursor
+import com.igng.tokenmonitor.android.ui.fingerprints.toCreateRequest
+import com.igng.tokenmonitor.android.ui.fingerprints.toPatchRequest
+import com.igng.tokenmonitor.android.ui.fingerprints.upsertFingerprintAlert
+import com.igng.tokenmonitor.android.ui.fingerprints.upsertFingerprintProfile
+import com.igng.tokenmonitor.android.ui.fingerprints.validateFingerprintDraft
 import com.igng.tokenmonitor.android.widget.WidgetUpdater
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -33,6 +62,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.UUID
 
 enum class RealtimeStatus { Live, Reconnecting, Disconnected }
 
@@ -45,6 +75,11 @@ enum class RealtimeStatus { Live, Reconnecting, Disconnected }
  * reason.  The shared UI backs off for the same interval (`PRESET_RANGE_RETRY_MS`).
  */
 private const val RANGE_RETRY_MS = 30_000L
+
+/** GET /api/model-fingerprints/profiles caps one page at 100 rows. */
+private const val FINGERPRINT_PROFILE_PAGE_LIMIT = 100
+/** Hub allows at most 50 profiles; keep pagination bounded even if a cursor loops. */
+private const val FINGERPRINT_PROFILE_MAX_PAGES = 4
 
 /**
  * Scope tabs in the analytics screen.
@@ -142,7 +177,9 @@ data class HubUiState(
   val sessionsLoading: Boolean = false,
   val sessionsError: String? = null,
   /** 0–4 names; ViewModel ownership survives refresh and navigation. */
-  val comparisonModels: Set<String> = emptySet()
+  val comparisonModels: Set<String> = emptySet(),
+  /** Hub model fingerprints; gated on the authenticated v1 capability. */
+  val fingerprints: FingerprintUiState = FingerprintUiState()
 ) {
   fun historyForFilter(): HistoryDto? =
     history.takeIf { historyIdentity == (deviceFilter ?: "") }
@@ -202,6 +239,24 @@ class HubViewModel @Inject constructor(
   private var historySequence = 0L
   private var sessionsSequence = 0L
 
+  // ─── Model fingerprint feature state ───────────────────────────────────────
+  private var fingerprintStatusJob: Job? = null
+  private var fingerprintOptionsJob: Job? = null
+  private var fingerprintProfilesJob: Job? = null
+  private var fingerprintProfileJob: Job? = null
+  private var fingerprintRunsJob: Job? = null
+  private var fingerprintRunJob: Job? = null
+  private var fingerprintAlertsJob: Job? = null
+  private var fingerprintAlertJob: Job? = null
+  private var fingerprintStatusPollJob: Job? = null
+  private var fingerprintActiveRunPollJob: Job? = null
+  private var polledFingerprintRunId: String? = null
+  private val fingerprintWriteJobs = mutableSetOf<Job>()
+  private val fingerprintGuard = FingerprintRequestGuard()
+  private var fingerprintForeground = true
+  private var fingerprintFeatureVisible = false
+  private var fingerprintStatusFailures = 0
+
   private fun isCurrent(generation: Long) = generation == connectionGeneration
 
   private fun launchRequest(block: suspend (Long) -> Unit): Job {
@@ -229,6 +284,7 @@ class HubViewModel @Inject constructor(
       when (val result = repository.capabilities()) {
         is HubResult.Success -> if (isCurrent(generation)) {
           _state.value = _state.value.copy(authorization = result.value)
+          syncFingerprintCapability()
         }
         is HubResult.Failure -> if (isCurrent(generation)) {
           _state.value = _state.value.copy(error = result.error.message)
@@ -611,6 +667,9 @@ class HubViewModel @Inject constructor(
     historyRefresh.reset()
     deviceDetailRequests.reset()
     hasObservedHistory = false
+    cancelFingerprintWork()
+    fingerprintFeatureVisible = false
+    fingerprintStatusFailures = 0
     cancelRequests()
     _state.value = HubUiState(
       isLoading = true,
@@ -623,6 +682,7 @@ class HubViewModel @Inject constructor(
       when (val result = repository.capabilities()) {
         is HubResult.Success -> if (isCurrent(generation)) {
           _state.value = _state.value.copy(authorization = result.value)
+          syncFingerprintCapability()
         }
         is HubResult.Failure -> if (isCurrent(generation)) _state.value = _state.value.copy(error = result.error.message)
       }
@@ -864,10 +924,27 @@ class HubViewModel @Inject constructor(
       if (hasObservedForeground && sseJob?.isActive != true) refreshAll()
       hasObservedForeground = true
       startRealtime()
+      fingerprintForeground = true
+      if (fingerprintCapabilityEnabled()) {
+        refreshFingerprintStatus()
+        startFingerprintStatusPolling()
+        if (fingerprintFeatureVisible) {
+          ensureFingerprintLoaded()
+          val current = _state.value.fingerprints
+          val active = current.selectedRun()?.takeIf { fingerprintRunIsActive(it.state) }?.id
+            ?: current.activeRunId
+          if (active != null) startFingerprintActiveRunPolling(active)
+        }
+      }
     } else {
       sseJob?.cancel()
       sseJob = null
-      _state.value = _state.value.copy(realtime = RealtimeStatus.Disconnected)
+      fingerprintForeground = false
+      cancelFingerprintReads()
+      _state.value = _state.value.copy(
+        realtime = RealtimeStatus.Disconnected,
+        fingerprints = _state.value.fingerprints.afterBackground()
+      )
     }
   }
 
@@ -955,6 +1032,1744 @@ class HubViewModel @Inject constructor(
       }
     }
   }
+
+  // ─── Model fingerprints (`/api/model-fingerprints`) ────────────────────────
+
+  private fun fingerprintCapabilityEnabled(): Boolean {
+    val authorization = _state.value.authorization ?: return false
+    if (!authorization.authenticated) return false
+    val capabilities = authorization.capabilities
+    return capabilities.hubModelFingerprints &&
+      capabilities.modelFingerprintVersion == 1 &&
+      fingerprintCapabilitySupported(authorization)
+  }
+
+  private fun cancelFingerprintReads() {
+    fingerprintStatusPollJob?.cancel()
+    fingerprintStatusPollJob = null
+    fingerprintActiveRunPollJob?.cancel()
+    fingerprintActiveRunPollJob = null
+    fingerprintStatusJob?.cancel()
+    fingerprintStatusJob = null
+    fingerprintOptionsJob?.cancel()
+    fingerprintOptionsJob = null
+    fingerprintProfilesJob?.cancel()
+    fingerprintProfilesJob = null
+    fingerprintProfileJob?.cancel()
+    fingerprintProfileJob = null
+    fingerprintRunsJob?.cancel()
+    fingerprintRunsJob = null
+    fingerprintRunJob?.cancel()
+    fingerprintRunJob = null
+    fingerprintAlertsJob?.cancel()
+    fingerprintAlertsJob = null
+    fingerprintAlertJob?.cancel()
+    fingerprintAlertJob = null
+    fingerprintGuard.reset()
+    fingerprintStatusFailures = 0
+  }
+
+  private fun cancelFingerprintWork() {
+    cancelFingerprintReads()
+    fingerprintWriteJobs.toList().forEach { it.cancel() }
+    fingerprintWriteJobs.clear()
+  }
+
+  private fun clearFingerprintState() {
+    cancelFingerprintWork()
+    val current = _state.value
+    if (current.fingerprints != FingerprintUiState()) {
+      _state.value = current.copy(fingerprints = FingerprintUiState())
+    }
+  }
+
+  private fun syncFingerprintCapability() {
+    if (!fingerprintCapabilityEnabled()) {
+      clearFingerprintState()
+      return
+    }
+    if (!_state.value.fingerprints.supported) {
+      _state.value = _state.value.copy(fingerprints = FingerprintUiState(supported = true))
+    }
+    if (fingerprintForeground) {
+      refreshFingerprintStatus()
+      startFingerprintStatusPolling()
+    }
+    if (fingerprintFeatureVisible) ensureFingerprintLoaded()
+  }
+
+  private fun ensureFingerprintSupported(): Boolean {
+    if (!fingerprintForeground) return false
+    if (fingerprintCapabilityEnabled()) {
+      if (!_state.value.fingerprints.supported) {
+        _state.value = _state.value.copy(
+          fingerprints = _state.value.fingerprints.copy(supported = true)
+        )
+      }
+      return true
+    }
+    clearFingerprintState()
+    return false
+  }
+
+  private fun launchFingerprintWrite(block: suspend (Long) -> Unit): Job {
+    val generation = connectionGeneration
+    val job = viewModelScope.launch { block(generation) }
+    fingerprintWriteJobs += job
+    job.invokeOnCompletion { fingerprintWriteJobs.remove(job) }
+    return job
+  }
+
+  private fun withFingerprintError(state: FingerprintUiState, error: HubError): FingerprintUiState =
+    state.copy(
+      busy = false,
+      error = error.message,
+      errorCode = error.code,
+      retryAfterSeconds = error.retryAfterSeconds,
+      stale = state.stale || state.status != null || state.profiles.isNotEmpty() ||
+        state.runs.isNotEmpty() || state.alerts.isNotEmpty()
+    )
+
+  /** Status can advance while another screen is visible. Revalidate cached lists on entry. */
+  private fun ensureFingerprintLoaded() {
+    if (!ensureFingerprintSupported()) return
+    val current = _state.value.fingerprints
+    loadFingerprintOptions()
+    refreshFingerprintStatus()
+    loadFingerprintProfiles()
+    loadFingerprintRuns(append = false)
+    loadFingerprintAlerts(append = false)
+    current.selectedRunId?.let(::loadFingerprintRun)
+    current.selectedAlertId?.let(::loadFingerprintAlert)
+    startFingerprintStatusPolling()
+  }
+
+  fun setFingerprintFeatureVisible(visible: Boolean) {
+    fingerprintFeatureVisible = visible
+    if (!visible) {
+      fingerprintActiveRunPollJob?.cancel()
+      fingerprintActiveRunPollJob = null
+      return
+    }
+    if (!ensureFingerprintSupported() || !fingerprintForeground) return
+    ensureFingerprintLoaded()
+    startFingerprintStatusPolling()
+    val current = _state.value.fingerprints
+    val active = current.selectedRun()?.takeIf { fingerprintRunIsActive(it.state) }?.id
+      ?: current.activeRunId
+    if (active != null) startFingerprintActiveRunPolling(active)
+  }
+
+  private fun startFingerprintStatusPolling() {
+    if (!fingerprintForeground || !fingerprintCapabilityEnabled()) return
+    if (fingerprintStatusPollJob?.isActive == true) return
+    val generation = connectionGeneration
+    fingerprintStatusPollJob = viewModelScope.launch {
+      while (
+        isActive && isCurrent(generation) && fingerprintForeground &&
+        fingerprintCapabilityEnabled()
+      ) {
+        val delayMs = if (fingerprintStatusFailures == 0) {
+          fingerprintStatusPollMs(
+            featureVisible = fingerprintFeatureVisible,
+            jitterSample = kotlin.random.Random.nextDouble()
+          )
+        } else {
+          fingerprintBackoffMs(
+            fingerprintStatusFailures,
+            _state.value.fingerprints.retryAfterSeconds
+          )
+        }
+        delay(delayMs)
+        if (!isCurrent(generation) || !fingerprintForeground || !fingerprintCapabilityEnabled()) break
+        refreshFingerprintStatus()
+        fingerprintStatusJob?.join()
+      }
+    }
+  }
+
+  private fun startFingerprintActiveRunPolling(runId: String) {
+    if (!fingerprintForeground || !fingerprintFeatureVisible || !fingerprintCapabilityEnabled()) return
+    // Two profiles may be running. Give the open detail priority over list refreshes.
+    if (fingerprintActiveRunPollJob?.isActive == true) {
+      if (polledFingerprintRunId == runId || _state.value.fingerprints.selectedRunId != runId) return
+      fingerprintActiveRunPollJob?.cancel()
+    }
+    polledFingerprintRunId = runId
+    val generation = connectionGeneration
+    val startedAtMs = System.currentTimeMillis()
+    fingerprintActiveRunPollJob = viewModelScope.launch {
+      while (
+        isActive && isCurrent(generation) && fingerprintForeground &&
+        fingerprintCapabilityEnabled()
+      ) {
+        val elapsedMs = System.currentTimeMillis() - startedAtMs
+        delay(if (elapsedMs < 30_000L) 2_000L else 5_000L)
+        if (!isCurrent(generation) || !fingerprintForeground) break
+        when (val result = repository.fingerprintRun(runId)) {
+          is HubResult.Success -> {
+            if (!isCurrent(generation)) break
+            val detail = result.value
+            val run = detail.run
+            if (run == null) {
+              val state = _state.value.fingerprints
+              _state.value = _state.value.copy(
+                fingerprints = state.copy(
+                  activeRunId = state.activeRunId?.takeIf { it != runId },
+                  selectedRunDetail = if (state.selectedRunId == runId) null else state.selectedRunDetail
+                )
+              )
+              break
+            }
+            val active = fingerprintRunIsActive(run.state)
+            val state = _state.value.fingerprints
+            _state.value = _state.value.copy(
+              fingerprints = state.copy(
+                selectedRunDetail = if (state.selectedRunId == runId) detail else state.selectedRunDetail,
+                runs = state.runs.map { if (it.id == run.id) run else it },
+                activeRunId = if (active) run.id else state.activeRunId?.takeIf { it != runId },
+                stale = false,
+                error = null,
+                errorCode = null,
+                retryAfterSeconds = null
+              )
+            )
+            if (!active) {
+              refreshFingerprintStatus()
+              loadFingerprintProfiles()
+              loadFingerprintRuns(append = false)
+              loadFingerprintAlerts(append = false)
+              break
+            }
+          }
+          is HubResult.Failure -> {
+            if (result.error.kind == HubError.Kind.Unauthorized || result.error.code == "not_found") break
+            delay(fingerprintBackoffMs(1, result.error.retryAfterSeconds))
+          }
+        }
+      }
+    }
+  }
+
+  fun loadFingerprintOptions() {
+    if (!ensureFingerprintSupported()) return
+    if (fingerprintOptionsJob?.isActive == true) return
+    val generation = connectionGeneration
+    val ticket = fingerprintGuard.begin("options", generation)
+    _state.value = _state.value.copy(
+      fingerprints = _state.value.fingerprints.copy(optionsLoading = true)
+    )
+    fingerprintOptionsJob = viewModelScope.launch {
+      val result = repository.fingerprintOptions()
+      if (!isCurrent(generation) || !fingerprintGuard.accepts(ticket, generation)) return@launch
+      val current = _state.value.fingerprints
+      when (result) {
+        is HubResult.Success -> _state.value = _state.value.copy(
+          fingerprints = current.copy(
+            options = result.value,
+            optionsLoading = false,
+            stale = false,
+            error = null,
+            errorCode = null,
+            retryAfterSeconds = null,
+            lastLoadedAt = result.value.asOf ?: current.lastLoadedAt
+          )
+        )
+        is HubResult.Failure -> _state.value = _state.value.copy(
+          fingerprints = current.copy(
+            optionsLoading = false,
+            error = result.error.message,
+            errorCode = result.error.code,
+            retryAfterSeconds = result.error.retryAfterSeconds,
+            stale = current.stale || current.status != null || current.profiles.isNotEmpty()
+          )
+        )
+      }
+    }
+  }
+
+  fun refreshFingerprintStatus() {
+    if (!ensureFingerprintSupported()) return
+    if (fingerprintStatusJob?.isActive == true) return
+    val generation = connectionGeneration
+    val ticket = fingerprintGuard.begin("status", generation)
+    val previous = _state.value.fingerprints.status
+    val current = _state.value.fingerprints
+    _state.value = _state.value.copy(
+      fingerprints = current.copy(statusLoading = true)
+    )
+    fingerprintStatusJob = viewModelScope.launch {
+      val since = previous?.revision?.takeIf { it.isNotBlank() }
+      val result = repository.fingerprintStatus(since)
+      if (!isCurrent(generation) || !fingerprintGuard.accepts(ticket, generation)) return@launch
+      val state = _state.value.fingerprints
+      when (result) {
+        is HubResult.Success -> {
+          val merged = mergeFingerprintStatus(state.status, result.value)
+          val revisionChanged = state.status == null ||
+            (merged.revision.isNotBlank() && merged.revision != state.status?.revision)
+          fingerprintStatusFailures = 0
+          _state.value = _state.value.copy(
+            fingerprints = state.copy(
+              status = merged,
+              statusLoading = false,
+              statusStale = false,
+              stale = false,
+              error = null,
+              errorCode = null,
+              retryAfterSeconds = null,
+              lastLoadedAt = result.value.asOf ?: state.lastLoadedAt
+            )
+          )
+          if (fingerprintFeatureVisible && revisionChanged && !result.value.unchanged) {
+            loadFingerprintProfiles()
+            loadFingerprintAlerts(append = false)
+            loadFingerprintRuns(append = false)
+          }
+        }
+        is HubResult.Failure -> {
+          fingerprintStatusFailures += 1
+          _state.value = _state.value.copy(
+            fingerprints = state.copy(
+              statusLoading = false,
+              statusStale = true,
+              stale = state.stale || state.status != null || state.profiles.isNotEmpty() ||
+                state.alerts.isNotEmpty(),
+              error = result.error.message,
+              errorCode = result.error.code,
+              retryAfterSeconds = result.error.retryAfterSeconds
+            )
+          )
+        }
+      }
+    }
+  }
+
+  fun loadFingerprintProfiles() {
+    if (!ensureFingerprintSupported()) return
+    if (fingerprintProfilesJob?.isActive == true) return
+    val generation = connectionGeneration
+    val ticket = fingerprintGuard.begin("profiles", generation)
+    _state.value = _state.value.copy(
+      fingerprints = _state.value.fingerprints.copy(profilesLoading = true)
+    )
+    fingerprintProfilesJob = viewModelScope.launch {
+      val collected = mutableListOf<FingerprintProfileDto>()
+      var cursor: String? = null
+      var pageCount = 0
+      var lastAsOf: String? = null
+      var failure: HubError? = null
+      while (pageCount < FINGERPRINT_PROFILE_MAX_PAGES) {
+        val result = repository.fingerprintProfiles(
+          limit = FINGERPRINT_PROFILE_PAGE_LIMIT,
+          cursor = cursor
+        )
+        if (!isCurrent(generation) || !fingerprintGuard.accepts(ticket, generation)) return@launch
+        when (result) {
+          is HubResult.Success -> {
+            pageCount += 1
+            val page = result.value
+            collected += page.items
+            lastAsOf = page.asOf ?: lastAsOf
+            val next = nextFingerprintProfileCursor(page.items, page.nextCursor, cursor)
+            if (next == null) break
+            cursor = next
+          }
+          is HubResult.Failure -> {
+            failure = result.error
+            break
+          }
+        }
+      }
+      val items = collected.distinctBy { it.id }
+      val failed = failure
+      val current = _state.value.fingerprints
+      if (failed != null && items.isEmpty()) {
+        _state.value = _state.value.copy(
+          fingerprints = current.copy(
+            profilesLoading = false,
+            stale = current.stale || current.profiles.isNotEmpty(),
+            error = failed.message,
+            errorCode = failed.code,
+            retryAfterSeconds = failed.retryAfterSeconds
+          )
+        )
+        return@launch
+      }
+      val selected = current.selectedProfileId?.let { id -> items.firstOrNull { it.id == id } }
+        ?: current.selectedProfile?.let { profile -> items.firstOrNull { it.id == profile.id } }
+      val activeFromProfiles = items.mapNotNull { it.activeRunId }.firstOrNull()
+      val nextActive = activeFromProfiles ?: current.activeRunId?.takeIf { id ->
+        current.runs.any { it.id == id && fingerprintRunIsActive(it.state) } ||
+          (current.selectedRunDetail?.run?.id == id &&
+            fingerprintRunIsActive(current.selectedRunDetail?.run?.state))
+      }
+      _state.value = _state.value.copy(
+        fingerprints = current.copy(
+          profiles = items,
+          profilesLoading = false,
+          selectedProfileId = selected?.id,
+          selectedProfile = selected,
+          activeRunId = nextActive,
+          stale = failed != null,
+          error = failed?.message,
+          errorCode = failed?.code,
+          retryAfterSeconds = failed?.retryAfterSeconds,
+          lastLoadedAt = lastAsOf ?: current.lastLoadedAt
+        )
+      )
+      if (fingerprintFeatureVisible && nextActive != null) startFingerprintActiveRunPolling(nextActive)
+    }
+  }
+
+  fun loadFingerprintProfile(id: String) {
+    if (!ensureFingerprintSupported()) return
+    fingerprintProfileJob?.cancel()
+    fingerprintProfileJob = null
+    val generation = connectionGeneration
+    val ticket = fingerprintGuard.begin("profile", generation)
+    val current = _state.value.fingerprints
+    _state.value = _state.value.copy(
+      fingerprints = current.copy(
+        selectedProfileId = id,
+        selectedProfile = current.profile(id) ?: current.selectedProfile?.takeIf { it.id == id },
+        profileLoadingId = id
+      )
+    )
+    fingerprintProfileJob = viewModelScope.launch {
+      val result = repository.fingerprintProfile(id)
+      if (!isCurrent(generation) || !fingerprintGuard.accepts(ticket, generation)) return@launch
+      val state = _state.value.fingerprints
+      when (result) {
+        is HubResult.Success -> {
+          val profile = result.value.profile
+          _state.value = _state.value.copy(
+            fingerprints = state.copy(
+              profiles = upsertFingerprintProfile(state.profiles, profile),
+              selectedProfileId = profile?.id ?: id,
+              selectedProfile = profile ?: state.selectedProfile,
+              profileLoadingId = null,
+              activeRunId = profile?.activeRunId ?: state.activeRunId,
+              stale = false,
+              error = null,
+              errorCode = null,
+              retryAfterSeconds = null,
+              lastLoadedAt = result.value.asOf ?: state.lastLoadedAt
+            )
+          )
+          if (fingerprintFeatureVisible) profile?.activeRunId?.let { startFingerprintActiveRunPolling(it) }
+        }
+        is HubResult.Failure -> _state.value = _state.value.copy(
+          fingerprints = state.copy(
+            profileLoadingId = null,
+            stale = state.stale || state.selectedProfile != null,
+            error = result.error.message,
+            errorCode = result.error.code,
+            retryAfterSeconds = result.error.retryAfterSeconds
+          )
+        )
+      }
+    }
+  }
+
+  fun selectFingerprintProfile(id: String?) {
+    if (id == null) {
+      val current = _state.value.fingerprints
+      _state.value = _state.value.copy(
+        fingerprints = current.copy(selectedProfileId = null, selectedProfile = null)
+      )
+      return
+    }
+    val current = _state.value.fingerprints
+    _state.value = _state.value.copy(
+      fingerprints = current.copy(
+        selectedProfileId = id,
+        selectedProfile = current.profile(id) ?: current.selectedProfile?.takeIf { it.id == id }
+      )
+    )
+    loadFingerprintProfile(id)
+  }
+
+  fun loadFingerprintRuns(append: Boolean = false, filter: FingerprintRunFilter? = null) {
+    if (!ensureFingerprintSupported()) return
+    val current = _state.value.fingerprints
+    val nextFilter = filter ?: current.runFilter
+    if (!append && nextFilter != current.runFilter) {
+      fingerprintRunsJob?.cancel()
+      fingerprintRunsJob = null
+      fingerprintGuard.invalidate("runs")
+    } else if (fingerprintRunsJob?.isActive == true) {
+      return
+    }
+    if (append && current.runsNextCursor == null) return
+    val cursor = if (append) current.runsNextCursor else null
+    val generation = connectionGeneration
+    val ticket = fingerprintGuard.begin("runs", generation)
+    _state.value = _state.value.copy(
+      fingerprints = current.copy(
+        runFilter = nextFilter,
+        runsLoading = true,
+        runs = if (nextFilter == current.runFilter) current.runs else emptyList(),
+        runsNextCursor = if (nextFilter == current.runFilter) current.runsNextCursor else null
+      )
+    )
+    fingerprintRunsJob = viewModelScope.launch {
+      val result = repository.fingerprintRuns(
+        profileId = nextFilter.profileId,
+        source = nextFilter.source,
+        state = nextFilter.state,
+        identity = nextFilter.identity,
+        behavior = nextFilter.behavior,
+        operationId = nextFilter.operationId,
+        from = nextFilter.from,
+        to = nextFilter.to,
+        cursor = cursor,
+        limit = nextFilter.limit
+      )
+      if (!isCurrent(generation) || !fingerprintGuard.accepts(ticket, generation)) return@launch
+      val state = _state.value.fingerprints
+      if (state.runFilter != nextFilter) return@launch
+      when (result) {
+        is HubResult.Success -> {
+          val items = if (append) {
+            (state.runs + result.value.items).distinctBy { it.id }
+          } else {
+            result.value.items
+          }
+          _state.value = _state.value.copy(
+            fingerprints = state.copy(
+              runs = items,
+              runsNextCursor = result.value.nextCursor,
+              runsLoading = false,
+              stale = false,
+              error = null,
+              errorCode = null,
+              retryAfterSeconds = null,
+              lastLoadedAt = result.value.asOf ?: state.lastLoadedAt
+            )
+          )
+        }
+        is HubResult.Failure -> _state.value = _state.value.copy(
+          fingerprints = state.copy(
+            runsLoading = false,
+            stale = state.stale || state.runs.isNotEmpty(),
+            error = result.error.message,
+            errorCode = result.error.code,
+            retryAfterSeconds = result.error.retryAfterSeconds
+          )
+        )
+      }
+    }
+  }
+
+  fun setFingerprintRunFilter(filter: FingerprintRunFilter) {
+    if (filter == _state.value.fingerprints.runFilter) return
+    fingerprintRunsJob?.cancel()
+    fingerprintRunsJob = null
+    fingerprintGuard.invalidate("runs")
+    val current = _state.value.fingerprints
+    _state.value = _state.value.copy(
+      fingerprints = current.copy(
+        runFilter = filter,
+        runs = emptyList(),
+        runsNextCursor = null
+      )
+    )
+    loadFingerprintRuns(append = false, filter = filter)
+  }
+
+  fun loadFingerprintRun(id: String) {
+    if (!ensureFingerprintSupported()) return
+    fingerprintRunJob?.cancel()
+    fingerprintRunJob = null
+    val generation = connectionGeneration
+    val ticket = fingerprintGuard.begin("run", generation)
+    val current = _state.value.fingerprints
+    _state.value = _state.value.copy(
+      fingerprints = current.copy(
+        selectedRunId = id,
+        selectedRunDetail = current.selectedRunDetail?.takeIf { it.run?.id == id },
+        runDetailLoading = true
+      )
+    )
+    fingerprintRunJob = viewModelScope.launch {
+      val result = repository.fingerprintRun(id)
+      if (!isCurrent(generation) || !fingerprintGuard.accepts(ticket, generation)) return@launch
+      val state = _state.value.fingerprints
+      if (state.selectedRunId != id) return@launch
+      when (result) {
+        is HubResult.Success -> {
+          val detail = result.value
+          val run = detail.run
+          val stillActive = fingerprintRunIsActive(run?.state)
+          _state.value = _state.value.copy(
+            fingerprints = state.copy(
+              selectedRunDetail = detail,
+              runs = if (run != null) state.runs.map { if (it.id == run.id) run else it } else state.runs,
+              runDetailLoading = false,
+              activeRunId = if (stillActive && run != null) run.id else state.activeRunId?.takeIf { it != id },
+              stale = false,
+              error = null,
+              errorCode = null,
+              retryAfterSeconds = null,
+              lastLoadedAt = detail.asOf ?: state.lastLoadedAt
+            )
+          )
+          if (stillActive && run != null) startFingerprintActiveRunPolling(run.id)
+        }
+        is HubResult.Failure -> _state.value = _state.value.copy(
+          fingerprints = state.copy(
+            runDetailLoading = false,
+            stale = state.stale || state.selectedRunDetail != null,
+            error = result.error.message,
+            errorCode = result.error.code,
+            retryAfterSeconds = result.error.retryAfterSeconds
+          )
+        )
+      }
+    }
+  }
+
+  fun selectFingerprintRun(id: String?) {
+    if (id == null) {
+      fingerprintRunJob?.cancel()
+      fingerprintRunJob = null
+      fingerprintActiveRunPollJob?.cancel()
+      fingerprintActiveRunPollJob = null
+      fingerprintGuard.invalidate("run")
+      val current = _state.value.fingerprints
+      _state.value = _state.value.copy(
+        fingerprints = current.copy(
+          selectedRunId = null,
+          selectedRunDetail = null,
+          runDetailLoading = false
+        )
+      )
+      return
+    }
+    loadFingerprintRun(id)
+  }
+
+  fun loadFingerprintAlerts(append: Boolean = false, filter: FingerprintAlertQuery? = null) {
+    if (!ensureFingerprintSupported()) return
+    val current = _state.value.fingerprints
+    val nextQuery = filter ?: current.alertQuery
+    if (!append && nextQuery != current.alertQuery) {
+      fingerprintAlertsJob?.cancel()
+      fingerprintAlertsJob = null
+      fingerprintGuard.invalidate("alerts")
+    } else if (fingerprintAlertsJob?.isActive == true) {
+      return
+    }
+    if (append && current.alertsNextCursor == null) return
+    val cursor = if (append) current.alertsNextCursor else null
+    val generation = connectionGeneration
+    val ticket = fingerprintGuard.begin("alerts", generation)
+    _state.value = _state.value.copy(
+      fingerprints = current.copy(
+        alertQuery = nextQuery,
+        alertsLoading = true,
+        alerts = if (nextQuery == current.alertQuery) current.alerts else emptyList(),
+        alertsNextCursor = if (nextQuery == current.alertQuery) current.alertsNextCursor else null
+      )
+    )
+    fingerprintAlertsJob = viewModelScope.launch {
+      val result = repository.fingerprintAlerts(
+        state = nextQuery.tab.apiState,
+        severity = nextQuery.severity,
+        profileId = nextQuery.profileId,
+        family = nextQuery.family,
+        from = nextQuery.from,
+        to = nextQuery.to,
+        cursor = cursor,
+        limit = null
+      )
+      if (!isCurrent(generation) || !fingerprintGuard.accepts(ticket, generation)) return@launch
+      val state = _state.value.fingerprints
+      if (state.alertQuery != nextQuery) return@launch
+      when (result) {
+        is HubResult.Success -> {
+          val items = if (append) {
+            (state.alerts + result.value.items).distinctBy { it.id }
+          } else {
+            result.value.items
+          }
+          _state.value = _state.value.copy(
+            fingerprints = state.copy(
+              alerts = items,
+              alertsNextCursor = result.value.nextCursor,
+              alertsLoading = false,
+              selectedAlert = state.selectedAlertId?.let { id -> items.firstOrNull { it.id == id } }
+                ?: state.selectedAlert,
+              stale = false,
+              error = null,
+              errorCode = null,
+              retryAfterSeconds = null,
+              lastLoadedAt = result.value.asOf ?: state.lastLoadedAt
+            )
+          )
+        }
+        is HubResult.Failure -> _state.value = _state.value.copy(
+          fingerprints = state.copy(
+            alertsLoading = false,
+            stale = state.stale || state.alerts.isNotEmpty(),
+            error = result.error.message,
+            errorCode = result.error.code,
+            retryAfterSeconds = result.error.retryAfterSeconds
+          )
+        )
+      }
+    }
+  }
+
+  fun setFingerprintAlertQuery(query: FingerprintAlertQuery) {
+    if (query == _state.value.fingerprints.alertQuery) return
+    fingerprintAlertsJob?.cancel()
+    fingerprintAlertsJob = null
+    fingerprintGuard.invalidate("alerts")
+    val current = _state.value.fingerprints
+    _state.value = _state.value.copy(
+      fingerprints = current.copy(
+        alertQuery = query,
+        alerts = emptyList(),
+        alertsNextCursor = null
+      )
+    )
+    loadFingerprintAlerts(append = false, filter = query)
+  }
+
+  fun loadFingerprintAlert(id: String) {
+    if (!ensureFingerprintSupported()) return
+    fingerprintAlertJob?.cancel()
+    fingerprintAlertJob = null
+    val generation = connectionGeneration
+    val ticket = fingerprintGuard.begin("alert", generation)
+    val current = _state.value.fingerprints
+    _state.value = _state.value.copy(
+      fingerprints = current.copy(
+        selectedAlertId = id,
+        selectedAlert = current.alert(id) ?: current.selectedAlert?.takeIf { it.id == id },
+        alertLoadingId = id
+      )
+    )
+    fingerprintAlertJob = viewModelScope.launch {
+      val result = repository.fingerprintAlert(id)
+      if (!isCurrent(generation) || !fingerprintGuard.accepts(ticket, generation)) return@launch
+      val state = _state.value.fingerprints
+      when (result) {
+        is HubResult.Success -> {
+          val alert = result.value.alert
+          _state.value = _state.value.copy(
+            fingerprints = state.copy(
+              selectedAlertId = alert?.id ?: id,
+              selectedAlert = alert ?: state.selectedAlert,
+              alerts = state.alerts.map { if (it.id == id && alert != null) alert else it },
+              alertLoadingId = null,
+              stale = false,
+              error = null,
+              errorCode = null,
+              retryAfterSeconds = null
+            )
+          )
+        }
+        is HubResult.Failure -> _state.value = _state.value.copy(
+          fingerprints = state.copy(
+            alertLoadingId = null,
+            stale = state.stale || state.selectedAlert != null,
+            error = result.error.message,
+            errorCode = result.error.code,
+            retryAfterSeconds = result.error.retryAfterSeconds
+          )
+        )
+      }
+    }
+  }
+
+  fun selectFingerprintAlert(id: String?) {
+    if (id == null) {
+      fingerprintAlertJob?.cancel()
+      fingerprintAlertJob = null
+      fingerprintGuard.invalidate("alert")
+      val current = _state.value.fingerprints
+      _state.value = _state.value.copy(
+        fingerprints = current.copy(selectedAlertId = null, selectedAlert = null, alertLoadingId = null)
+      )
+      return
+    }
+    loadFingerprintAlert(id)
+  }
+
+  fun openFingerprintEditor(profileId: String? = null) {
+    if (!ensureFingerprintSupported()) return
+    val current = _state.value.fingerprints
+    val profile = profileId?.let { id ->
+      current.profile(id) ?: current.selectedProfile?.takeIf { it.id == id }
+    }
+    if (profileId != null && profile == null) return
+    val editingId = profile?.id
+    val draft = if (profile != null) fingerprintDraftFromProfile(profile) else newFingerprintDraft(current.options)
+    _state.value = _state.value.copy(
+      fingerprints = current.copy(
+        editor = FingerprintEditorState(
+          profileId = editingId,
+          baseRevision = profile?.configRevision,
+          pendingProfileId = editingId ?: UUID.randomUUID().toString().lowercase(),
+          draft = draft
+        ),
+        message = null
+      )
+    )
+  }
+
+  fun closeFingerprintEditor() {
+    val current = _state.value.fingerprints
+    if (current.editor?.busy == true) return
+    _state.value = _state.value.copy(
+      fingerprints = current.copy(editor = null, inputClearEpoch = current.inputClearEpoch + 1)
+    )
+  }
+
+  fun updateFingerprintDraft(transform: (FingerprintProfileDraft) -> FingerprintProfileDraft) {
+    val current = _state.value.fingerprints
+    val editor = current.editor ?: return
+    if (editor.busy) return
+    _state.value = _state.value.copy(
+      fingerprints = current.copy(
+        editor = editor.copy(
+          draft = transform(editor.draft),
+          error = null,
+          errorCode = null,
+          retryAfterSeconds = null
+        )
+      )
+    )
+  }
+
+  fun createFingerprintProfile(
+    draft: FingerprintProfileDraft,
+    apiKey: String,
+    profileId: String = UUID.randomUUID().toString().lowercase()
+  ) {
+    if (!ensureFingerprintSupported()) return
+    val current = _state.value.fingerprints
+    if (current.busy || current.editor?.busy == true) return
+    val fallbackEditor = current.editor ?: FingerprintEditorState(
+      pendingProfileId = profileId,
+      draft = draft
+    )
+    val validation = validateFingerprintDraft(draft, current.options, editingProfile = null, apiKey = apiKey)
+    if (validation != null) {
+      _state.value = _state.value.copy(
+        fingerprints = current.copy(
+          editor = fallbackEditor.copy(draft = draft, error = validation, errorCode = null, retryAfterSeconds = null),
+          inputClearEpoch = current.inputClearEpoch + 1
+        )
+      )
+      return
+    }
+    // Build the request synchronously, then drop the key from every state field:
+    // the only remaining reference lives inside this coroutine until completion.
+    val request = draft.toCreateRequest(profileId, apiKey)
+    _state.value = _state.value.copy(
+      fingerprints = current.copy(
+        busy = true,
+        error = null,
+        errorCode = null,
+        retryAfterSeconds = null,
+        message = null,
+        inputClearEpoch = current.inputClearEpoch + 1,
+        editor = fallbackEditor.copy(
+          pendingProfileId = profileId,
+          draft = draft,
+          busy = true,
+          error = null,
+          errorCode = null,
+          retryAfterSeconds = null
+        )
+      )
+    )
+    launchFingerprintWrite { generation ->
+      val result = repository.createFingerprintProfile(request)
+      if (!isCurrent(generation)) return@launchFingerprintWrite
+      val state = _state.value.fingerprints
+      when (result) {
+        is HubResult.Success -> {
+          val profile = result.value.profile
+          _state.value = _state.value.copy(
+            fingerprints = state.copy(
+              profiles = upsertFingerprintProfile(state.profiles, profile),
+              selectedProfileId = profile?.id ?: state.selectedProfileId,
+              selectedProfile = profile ?: state.selectedProfile,
+              editor = null,
+              busy = false,
+              stale = false,
+              error = null,
+              errorCode = null,
+              retryAfterSeconds = null,
+              message = "配置已保存。保存不会发起生成请求。",
+              inputClearEpoch = state.inputClearEpoch + 1
+            )
+          )
+          refreshFingerprintStatus()
+          loadFingerprintProfiles()
+          loadFingerprintRuns(append = false)
+          loadFingerprintAlerts(append = false)
+        }
+        is HubResult.Failure -> {
+          _state.value = _state.value.copy(
+            fingerprints = withFingerprintError(state, result.error).copy(
+              editor = state.editor?.copy(
+                busy = false,
+                error = result.error.message,
+                errorCode = result.error.code,
+                retryAfterSeconds = result.error.retryAfterSeconds
+              ),
+              inputClearEpoch = state.inputClearEpoch + 1
+            )
+          )
+          if (result.error.code == "profile_exists") loadFingerprintProfiles()
+        }
+      }
+    }
+  }
+
+  fun updateFingerprintProfile(
+    profileId: String,
+    baseRevision: Long,
+    draft: FingerprintProfileDraft,
+    apiKey: String? = null
+  ) {
+    if (!ensureFingerprintSupported()) return
+    val current = _state.value.fingerprints
+    if (current.busy || current.editor?.busy == true || profileId in current.mutatingProfileIds) return
+    val editingProfile = current.profile(profileId)
+      ?: current.selectedProfile?.takeIf { it.id == profileId }
+    val fallbackEditor = current.editor ?: FingerprintEditorState(
+      profileId = profileId,
+      baseRevision = baseRevision,
+      pendingProfileId = profileId,
+      draft = draft
+    )
+    val validation = editingProfile?.let {
+      validateFingerprintDraft(draft, current.options, it, apiKey)
+    }
+    if (validation != null) {
+      _state.value = _state.value.copy(
+        fingerprints = current.copy(
+          editor = fallbackEditor.copy(draft = draft, error = validation),
+          inputClearEpoch = current.inputClearEpoch + 1
+        )
+      )
+      return
+    }
+    val request = draft.toPatchRequest(baseRevision, apiKey)
+    _state.value = _state.value.copy(
+      fingerprints = current.copy(
+        busy = true,
+        error = null,
+        errorCode = null,
+        retryAfterSeconds = null,
+        message = null,
+        mutatingProfileIds = current.mutatingProfileIds + profileId,
+        inputClearEpoch = current.inputClearEpoch + 1,
+        editor = fallbackEditor.copy(
+          profileId = profileId,
+          draft = draft,
+          busy = true,
+          error = null,
+          errorCode = null,
+          retryAfterSeconds = null
+        )
+      )
+    )
+    launchFingerprintWrite { generation ->
+      val result = repository.patchFingerprintProfile(profileId, request)
+      if (!isCurrent(generation)) return@launchFingerprintWrite
+      val state = _state.value.fingerprints
+      when (result) {
+        is HubResult.Success -> {
+          val profile = result.value.profile
+          val invalidated = result.value.invalidated
+          val invalidatedParts = listOfNotNull(
+            if (invalidated?.evidence == true) "证据与引用已重置" else null,
+            if (invalidated?.schedule == true) "定时需重新确认" else null
+          )
+          val suffix = if (invalidatedParts.isEmpty()) "" else "（${invalidatedParts.joinToString("；")}）"
+          _state.value = _state.value.copy(
+            fingerprints = state.copy(
+              profiles = upsertFingerprintProfile(state.profiles, profile),
+              selectedProfile = if (state.selectedProfileId == profileId) {
+                profile ?: state.selectedProfile
+              } else {
+                state.selectedProfile
+              },
+              selectedProfileId = state.selectedProfileId,
+              editor = if (state.editor?.profileId == profileId) null else state.editor,
+              busy = false,
+              mutatingProfileIds = state.mutatingProfileIds - profileId,
+              stale = false,
+              error = null,
+              errorCode = null,
+              retryAfterSeconds = null,
+              message = "配置已更新$suffix",
+              inputClearEpoch = state.inputClearEpoch + 1
+            )
+          )
+          refreshFingerprintStatus()
+          loadFingerprintProfiles()
+          loadFingerprintProfile(profileId)
+          loadFingerprintRuns(append = false)
+          loadFingerprintAlerts(append = false)
+        }
+        is HubResult.Failure -> {
+          _state.value = _state.value.copy(
+            fingerprints = withFingerprintError(state, result.error).copy(
+              mutatingProfileIds = state.mutatingProfileIds - profileId,
+              editor = state.editor?.copy(
+                busy = false,
+                error = result.error.message,
+                errorCode = result.error.code,
+                retryAfterSeconds = result.error.retryAfterSeconds
+              ),
+              inputClearEpoch = state.inputClearEpoch + 1
+            )
+          )
+          if (result.error.code == "stale_revision") {
+            loadFingerprintProfile(profileId)
+            loadFingerprintProfiles()
+          }
+        }
+      }
+    }
+  }
+
+  fun deleteFingerprintProfile(id: String, baseRevision: Long) {
+    if (!ensureFingerprintSupported()) return
+    val current = _state.value.fingerprints
+    if (id in current.mutatingProfileIds) return
+    _state.value = _state.value.copy(
+      fingerprints = current.copy(
+        mutatingProfileIds = current.mutatingProfileIds + id,
+        error = null,
+        errorCode = null,
+        retryAfterSeconds = null,
+        message = null
+      )
+    )
+    launchFingerprintWrite { generation ->
+      val result = repository.deleteFingerprintProfile(id, baseRevision)
+      if (!isCurrent(generation)) return@launchFingerprintWrite
+      val state = _state.value.fingerprints
+      when (result) {
+        is HubResult.Success -> {
+          val wasSelected = state.selectedProfileId == id
+          _state.value = _state.value.copy(
+            fingerprints = state.copy(
+              profiles = state.profiles.filterNot { it.id == id },
+              selectedProfileId = if (wasSelected) null else state.selectedProfileId,
+              selectedProfile = if (wasSelected) null else state.selectedProfile,
+              editor = if (state.editor?.profileId == id) null else state.editor,
+              selectedRunId = if (wasSelected) null else state.selectedRunId,
+              selectedRunDetail = if (wasSelected) null else state.selectedRunDetail,
+              mutatingProfileIds = state.mutatingProfileIds - id,
+              busy = false,
+              stale = false,
+              error = null,
+              errorCode = null,
+              retryAfterSeconds = null,
+              message = "配置已删除。已接受的请求仍可能计费，历史记录会按保留期过期。",
+              inputClearEpoch = state.inputClearEpoch + 1
+            )
+          )
+          refreshFingerprintStatus()
+          loadFingerprintProfiles()
+          loadFingerprintRuns(append = false)
+          loadFingerprintAlerts(append = false)
+        }
+        is HubResult.Failure -> {
+          _state.value = _state.value.copy(
+            fingerprints = withFingerprintError(state, result.error).copy(
+              mutatingProfileIds = state.mutatingProfileIds - id
+            )
+          )
+          if (result.error.code == "stale_revision" || result.error.code == "already_active") {
+            loadFingerprintProfile(id)
+            loadFingerprintProfiles()
+            refreshFingerprintStatus()
+          }
+        }
+      }
+    }
+  }
+
+  fun clearFingerprintCredential(id: String, baseRevision: Long) {
+    if (!ensureFingerprintSupported()) return
+    val current = _state.value.fingerprints
+    if (id in current.mutatingProfileIds) return
+    _state.value = _state.value.copy(
+      fingerprints = current.copy(
+        mutatingProfileIds = current.mutatingProfileIds + id,
+        error = null,
+        errorCode = null,
+        retryAfterSeconds = null,
+        message = null
+      )
+    )
+    launchFingerprintWrite { generation ->
+      val result = repository.clearFingerprintCredential(id, baseRevision)
+      if (!isCurrent(generation)) return@launchFingerprintWrite
+      val state = _state.value.fingerprints
+      when (result) {
+        is HubResult.Success -> {
+          val profile = result.value.profile
+          _state.value = _state.value.copy(
+            fingerprints = state.copy(
+              profiles = upsertFingerprintProfile(state.profiles, profile),
+              selectedProfile = if (state.selectedProfileId == id) {
+                profile ?: state.selectedProfile
+              } else {
+                state.selectedProfile
+              },
+              mutatingProfileIds = state.mutatingProfileIds - id,
+              editor = state.editor?.let { editor ->
+                if (editor.profileId == id && profile != null) editor.copy(baseRevision = profile.configRevision)
+                else editor
+              },
+              inputClearEpoch = state.inputClearEpoch + 1,
+              busy = false,
+              stale = false,
+              error = null,
+              errorCode = null,
+              retryAfterSeconds = null,
+              message = "已清除凭据，定时已暂停。"
+            )
+          )
+          refreshFingerprintStatus()
+          loadFingerprintProfiles()
+          loadFingerprintAlerts(append = false)
+        }
+        is HubResult.Failure -> {
+          _state.value = _state.value.copy(
+            fingerprints = withFingerprintError(state, result.error).copy(
+              mutatingProfileIds = state.mutatingProfileIds - id
+            )
+          )
+          if (result.error.code == "stale_revision" || result.error.code == "already_active") {
+            loadFingerprintProfile(id)
+            loadFingerprintProfiles()
+          }
+        }
+      }
+    }
+  }
+
+  private fun setFingerprintSchedule(
+    id: String,
+    baseRevision: Long,
+    enabled: Boolean,
+    intervalMinutes: Int? = null
+  ) {
+    if (!ensureFingerprintSupported()) return
+    val current = _state.value.fingerprints
+    if (id in current.mutatingProfileIds) return
+    val profile = current.profile(id) ?: current.selectedProfile?.takeIf { it.id == id }
+    val effectiveInterval = intervalMinutes ?: profile?.schedule?.intervalMinutes ?: 1440
+    val planVersion = if (enabled) {
+      profile?.schedulePlans?.get(effectiveInterval.toString())?.takeIf { it.isNotBlank() }
+    } else {
+      null
+    }
+    if (enabled && planVersion.isNullOrBlank()) {
+      val message = "计划尚未就绪，请刷新配置后重试。"
+      _state.value = _state.value.copy(
+        fingerprints = withFingerprintError(current, HubError(message, HubError.Kind.Api, code = "invalid_plan"))
+          .copy(
+            scheduleDialog = current.scheduleDialog?.takeIf { it.profileId == id }?.copy(
+              error = message,
+              errorCode = "invalid_plan"
+            )
+          )
+      )
+      loadFingerprintProfile(id)
+      return
+    }
+    val request = FingerprintScheduleRequestDto(
+      baseRevision = baseRevision,
+      enabled = enabled,
+      intervalMinutes = if (enabled) effectiveInterval else null,
+      acceptedPlanVersion = if (enabled) planVersion else null
+    )
+    _state.value = _state.value.copy(
+      fingerprints = current.copy(
+        mutatingProfileIds = current.mutatingProfileIds + id,
+        busy = true,
+        error = null,
+        errorCode = null,
+        retryAfterSeconds = null,
+        message = null,
+        scheduleDialog = current.scheduleDialog?.takeIf { it.profileId == id }?.copy(
+          enabled = enabled,
+          intervalMinutes = effectiveInterval,
+          busy = true,
+          error = null,
+          errorCode = null,
+          retryAfterSeconds = null
+        )
+      )
+    )
+    launchFingerprintWrite { generation ->
+      val result = repository.putFingerprintSchedule(id, request)
+      if (!isCurrent(generation)) return@launchFingerprintWrite
+      val state = _state.value.fingerprints
+      when (result) {
+        is HubResult.Success -> {
+          val profile = result.value.profile
+          _state.value = _state.value.copy(
+            fingerprints = state.copy(
+              profiles = upsertFingerprintProfile(state.profiles, profile),
+              selectedProfile = if (state.selectedProfileId == id) {
+                profile ?: state.selectedProfile
+              } else {
+                state.selectedProfile
+              },
+              scheduleDialog = if (state.scheduleDialog?.profileId == id) null else state.scheduleDialog,
+              mutatingProfileIds = state.mutatingProfileIds - id,
+              busy = false,
+              stale = false,
+              error = null,
+              errorCode = null,
+              retryAfterSeconds = null,
+              message = if (enabled) "已启用定时检查；应用关闭后 Hub 仍会按计划运行。" else "已暂停定时检查。"
+            )
+          )
+          refreshFingerprintStatus()
+          loadFingerprintProfiles()
+          loadFingerprintAlerts(append = false)
+        }
+        is HubResult.Failure -> {
+          _state.value = _state.value.copy(
+            fingerprints = withFingerprintError(state, result.error).copy(
+              mutatingProfileIds = state.mutatingProfileIds - id,
+              scheduleDialog = state.scheduleDialog?.takeIf { it.profileId == id }?.copy(
+                busy = false,
+                error = result.error.message,
+                errorCode = result.error.code,
+                retryAfterSeconds = result.error.retryAfterSeconds
+              )
+            )
+          )
+          if (result.error.code == "stale_revision" || result.error.code == "invalid_plan") {
+            loadFingerprintProfile(id)
+            loadFingerprintProfiles()
+            refreshFingerprintStatus()
+          }
+        }
+      }
+    }
+  }
+
+  fun openFingerprintScheduleDialog(profileId: String) {
+    if (!ensureFingerprintSupported()) return
+    val current = _state.value.fingerprints
+    val profile = current.profile(profileId)
+      ?: current.selectedProfile?.takeIf { it.id == profileId }
+      ?: return
+    val intervals = current.options?.intervalsMinutes.orEmpty().ifEmpty { listOf(360, 720, 1440, 10080) }
+    val existing = profile.schedule.intervalMinutes?.takeIf { it in intervals } ?: 1440
+    _state.value = _state.value.copy(
+      fingerprints = current.copy(
+        scheduleDialog = FingerprintScheduleDialogState(
+          profileId = profile.id,
+          baseRevision = profile.configRevision,
+          enabled = profile.schedule.enabled,
+          intervalMinutes = existing
+        )
+      )
+    )
+  }
+
+  fun closeFingerprintScheduleDialog() {
+    val current = _state.value.fingerprints
+    if (current.scheduleDialog?.busy == true) return
+    _state.value = _state.value.copy(fingerprints = current.copy(scheduleDialog = null))
+  }
+
+  fun setFingerprintScheduleDialogEnabled(enabled: Boolean) {
+    val current = _state.value.fingerprints
+    val dialog = current.scheduleDialog ?: return
+    if (dialog.busy) return
+    _state.value = _state.value.copy(
+      fingerprints = current.copy(
+        scheduleDialog = dialog.copy(
+          enabled = enabled,
+          error = null,
+          errorCode = null,
+          retryAfterSeconds = null
+        )
+      )
+    )
+  }
+
+  fun selectFingerprintScheduleInterval(minutes: Int) {
+    val current = _state.value.fingerprints
+    val dialog = current.scheduleDialog ?: return
+    if (dialog.busy) return
+    _state.value = _state.value.copy(
+      fingerprints = current.copy(
+        scheduleDialog = dialog.copy(
+          intervalMinutes = minutes,
+          error = null,
+          errorCode = null,
+          retryAfterSeconds = null
+        )
+      )
+    )
+  }
+
+  fun confirmFingerprintSchedule() {
+    val current = _state.value.fingerprints
+    val dialog = current.scheduleDialog ?: return
+    val profile = current.profile(dialog.profileId) ?: return
+    if (dialog.busy || profile.configRevision != dialog.baseRevision) return
+    if (dialog.enabled && (!current.executionReady || !profile.manualCheckReady || profile.activeRunId != null)) return
+    setFingerprintSchedule(
+      id = dialog.profileId,
+      baseRevision = dialog.baseRevision,
+      enabled = dialog.enabled,
+      intervalMinutes = if (dialog.enabled) dialog.intervalMinutes else null
+    )
+  }
+
+  fun openFingerprintRunConfirmation(profileId: String) {
+    if (!ensureFingerprintSupported()) return
+    val current = _state.value.fingerprints
+    val profile = current.profile(profileId)
+      ?: current.selectedProfile?.takeIf { it.id == profileId }
+      ?: return
+    val activeRunId = profile.activeRunId
+    if (activeRunId != null) {
+      _state.value = _state.value.copy(
+        fingerprints = current.copy(
+          message = "已有检查正在进行，已打开进度。",
+          runConfirmation = null
+        )
+      )
+      loadFingerprintRun(activeRunId)
+      return
+    }
+    if (profile.planVersion.isBlank()) {
+      _state.value = _state.value.copy(
+        fingerprints = withFingerprintError(
+          current,
+          HubError("计划尚未就绪，请刷新配置后重试。", HubError.Kind.Api, code = "invalid_plan")
+        )
+      )
+      loadFingerprintProfile(profile.id)
+      return
+    }
+    val plan = fingerprintPlan(current.options, profile.recipe)
+    _state.value = _state.value.copy(
+      fingerprints = current.copy(
+        message = null,
+        runConfirmation = FingerprintRunConfirmationState(
+          profileId = profile.id,
+          baseRevision = profile.configRevision,
+          acceptedPlanVersion = profile.planVersion,
+          operationId = UUID.randomUUID().toString().lowercase(),
+          plannedRequests = plan.requests,
+          maxOutputUnits = plan.maxOutputUnits
+        )
+      )
+    )
+  }
+
+  fun dismissFingerprintRunConfirmation() {
+    val current = _state.value.fingerprints
+    if (current.runConfirmation?.busy == true) return
+    _state.value = _state.value.copy(fingerprints = current.copy(runConfirmation = null))
+  }
+
+  fun confirmFingerprintRun() {
+    val current = _state.value.fingerprints
+    val confirmation = current.runConfirmation ?: return
+    val profile = current.profile(confirmation.profileId) ?: return
+    if (confirmation.busy || !current.executionReady || !profile.credentialConfigured ||
+      profile.activeRunId != null || profile.configRevision != confirmation.baseRevision ||
+      profile.planVersion != confirmation.acceptedPlanVersion) return
+    runFingerprint(
+      id = confirmation.profileId,
+      baseRevision = confirmation.baseRevision,
+      acceptedPlanVersion = confirmation.acceptedPlanVersion,
+      operationId = confirmation.operationId
+    )
+  }
+
+  private fun runFingerprint(
+    id: String,
+    baseRevision: Long,
+    acceptedPlanVersion: String,
+    operationId: String
+  ) {
+    if (!ensureFingerprintSupported()) return
+    val current = _state.value.fingerprints
+    if (id in current.mutatingProfileIds) return
+    val request = FingerprintRunRequestDto(
+      operationId = operationId,
+      baseRevision = baseRevision,
+      acceptedPlanVersion = acceptedPlanVersion
+    )
+    _state.value = _state.value.copy(
+      fingerprints = current.copy(
+        mutatingProfileIds = current.mutatingProfileIds + id,
+        error = null,
+        errorCode = null,
+        retryAfterSeconds = null,
+        message = null,
+        runConfirmation = current.runConfirmation?.takeIf { it.profileId == id }?.copy(
+          busy = true,
+          error = null,
+          errorCode = null,
+          retryAfterSeconds = null
+        )
+      )
+    )
+    launchFingerprintWrite { generation ->
+      val result = repository.runFingerprint(id, request)
+      if (!isCurrent(generation)) return@launchFingerprintWrite
+      val state = _state.value.fingerprints
+      when (result) {
+        is HubResult.Success -> {
+          val enqueue = result.value
+          val updatedProfiles = state.profiles.map { profile ->
+            if (profile.id == id) profile.copy(activeRunId = enqueue.runId) else profile
+          }
+          _state.value = _state.value.copy(
+            fingerprints = state.copy(
+              profiles = updatedProfiles,
+              selectedProfile = if (state.selectedProfileId == id) {
+                state.selectedProfile?.copy(activeRunId = enqueue.runId)
+              } else {
+                state.selectedProfile
+              },
+              runConfirmation = if (state.runConfirmation?.profileId == id) null else state.runConfirmation,
+              selectedRunId = enqueue.runId,
+              selectedRunDetail = state.selectedRunDetail?.takeIf { it.run?.id == enqueue.runId },
+              runDetailLoading = true,
+              activeRunId = enqueue.runId,
+              mutatingProfileIds = state.mutatingProfileIds - id,
+              busy = false,
+              stale = false,
+              error = null,
+              errorCode = null,
+              retryAfterSeconds = null,
+              message = if (enqueue.duplicate) "已存在同一操作，已连接到原检查。" else "检查已加入队列。"
+            )
+          )
+          loadFingerprintRun(enqueue.runId)
+          startFingerprintActiveRunPolling(enqueue.runId)
+          refreshFingerprintStatus()
+          loadFingerprintProfiles()
+          loadFingerprintRuns(append = false)
+          loadFingerprintAlerts(append = false)
+        }
+        is HubResult.Failure -> {
+          val error = result.error
+          _state.value = _state.value.copy(
+            fingerprints = withFingerprintError(state, error).copy(
+              mutatingProfileIds = state.mutatingProfileIds - id,
+              runConfirmation = state.runConfirmation?.takeIf { it.profileId == id }?.copy(
+                busy = false,
+                duplicate = error.code == "already_active",
+                error = error.message,
+                errorCode = error.code,
+                retryAfterSeconds = error.retryAfterSeconds
+              )
+            )
+          )
+          if (error.code == "already_active") {
+            loadFingerprintProfile(id)
+            loadFingerprintProfiles()
+            refreshFingerprintStatus()
+            loadFingerprintRuns(append = false)
+          } else if (error.code == "stale_revision" || error.code == "invalid_plan") {
+            loadFingerprintProfile(id)
+            loadFingerprintProfiles()
+          } else if (
+            error.code == "route_cooldown" || error.code == "budget_exhausted" ||
+            error.code == "manual_limit" || error.code == "rate_limited"
+          ) {
+            refreshFingerprintStatus()
+          }
+        }
+      }
+    }
+  }
+
+  fun cancelFingerprintRun(id: String) {
+    if (!ensureFingerprintSupported()) return
+    val current = _state.value.fingerprints
+    if (id in current.cancellingRunIds) return
+    _state.value = _state.value.copy(
+      fingerprints = current.copy(
+        cancellingRunIds = current.cancellingRunIds + id,
+        error = null,
+        errorCode = null,
+        retryAfterSeconds = null,
+        message = null
+      )
+    )
+    launchFingerprintWrite { generation ->
+      val result = repository.cancelFingerprintRun(id)
+      if (!isCurrent(generation)) return@launchFingerprintWrite
+      val state = _state.value.fingerprints
+      when (result) {
+        is HubResult.Success -> {
+          val action = result.value
+          val selected = state.selectedRunDetail
+          val selectedRun = selected?.run
+          val nextState = action.state
+          val updatedSelected = if (selected != null && selectedRun != null && selectedRun.id == id && nextState != null) {
+            selected.copy(run = selectedRun.copy(state = nextState))
+          } else {
+            selected
+          }
+          val stillActive = nextState != null && fingerprintRunIsActive(nextState)
+          val updatedRuns = if (nextState != null) {
+            val stateValue = nextState
+            state.runs.map { run ->
+              if (run.id == id) run.copy(state = stateValue) else run
+            }
+          } else {
+            state.runs
+          }
+          _state.value = _state.value.copy(
+            fingerprints = state.copy(
+              selectedRunDetail = updatedSelected,
+              runs = updatedRuns,
+              activeRunId = if (stillActive) state.activeRunId else state.activeRunId?.takeIf { it != id },
+              cancellingRunIds = state.cancellingRunIds - id,
+              stale = false,
+              error = null,
+              errorCode = null,
+              retryAfterSeconds = null,
+              message = if (action.cancelRequested == false) "检查已结束。" else "已请求取消检查；已发出的请求仍可能计费。"
+            )
+          )
+          if (state.selectedRunId == id) loadFingerprintRun(id)
+          if (polledFingerprintRunId == id && !stillActive) {
+            fingerprintActiveRunPollJob?.cancel()
+            fingerprintActiveRunPollJob = null
+          }
+          refreshFingerprintStatus()
+          loadFingerprintProfiles()
+          loadFingerprintRuns(append = false)
+          loadFingerprintAlerts(append = false)
+        }
+        is HubResult.Failure -> {
+          _state.value = _state.value.copy(
+            fingerprints = withFingerprintError(state, result.error).copy(
+              cancellingRunIds = state.cancellingRunIds - id
+            )
+          )
+        }
+      }
+    }
+  }
+
+  fun pinFingerprintReference(id: String, baseRevision: Long, runIds: List<String>) {
+    if (!ensureFingerprintSupported()) return
+    val current = _state.value.fingerprints
+    if (id in current.mutatingProfileIds) return
+    val request = FingerprintReferenceRequestDto(baseRevision = baseRevision, runIds = runIds)
+    _state.value = _state.value.copy(
+      fingerprints = current.copy(
+        mutatingProfileIds = current.mutatingProfileIds + id,
+        busy = true,
+        error = null,
+        errorCode = null,
+        retryAfterSeconds = null,
+        message = null
+      )
+    )
+    launchFingerprintWrite { generation ->
+      val result = repository.putFingerprintReference(id, request)
+      if (!isCurrent(generation)) return@launchFingerprintWrite
+      val state = _state.value.fingerprints
+      when (result) {
+        is HubResult.Success -> {
+          val profile = result.value.profile
+          _state.value = _state.value.copy(
+            fingerprints = state.copy(
+              profiles = upsertFingerprintProfile(state.profiles, profile),
+              selectedProfile = if (state.selectedProfileId == id) {
+                profile ?: state.selectedProfile
+              } else {
+                state.selectedProfile
+              },
+              mutatingProfileIds = state.mutatingProfileIds - id,
+              busy = false,
+              stale = false,
+              error = null,
+              errorCode = null,
+              retryAfterSeconds = null,
+              message = if (runIds.isEmpty()) "已解除引用。" else "已固定引用；引用只比较所选两次检查的稳定答案。"
+            )
+          )
+          refreshFingerprintStatus()
+          loadFingerprintProfiles()
+          loadFingerprintProfile(id)
+          loadFingerprintRuns(append = false)
+          loadFingerprintAlerts(append = false)
+        }
+        is HubResult.Failure -> {
+          _state.value = _state.value.copy(
+            fingerprints = withFingerprintError(state, result.error).copy(
+              mutatingProfileIds = state.mutatingProfileIds - id
+            )
+          )
+          if (result.error.code == "stale_revision" || result.error.code == "invalid_reference") {
+            loadFingerprintProfile(id)
+            loadFingerprintProfiles()
+            loadFingerprintRuns(append = false)
+          }
+        }
+      }
+    }
+  }
+
+  fun reviewFingerprintHold(id: String, baseRevision: Long) {
+    if (!ensureFingerprintSupported()) return
+    val current = _state.value.fingerprints
+    if (id in current.mutatingProfileIds) return
+    val request = FingerprintReviewHoldRequestDto(baseRevision)
+    _state.value = _state.value.copy(
+      fingerprints = current.copy(
+        mutatingProfileIds = current.mutatingProfileIds + id,
+        error = null,
+        errorCode = null,
+        retryAfterSeconds = null,
+        message = null
+      )
+    )
+    launchFingerprintWrite { generation ->
+      val result = repository.reviewFingerprintHold(id, request)
+      if (!isCurrent(generation)) return@launchFingerprintWrite
+      val state = _state.value.fingerprints
+      when (result) {
+        is HubResult.Success -> {
+          val profile = result.value.profile
+          _state.value = _state.value.copy(
+            fingerprints = state.copy(
+              profiles = upsertFingerprintProfile(state.profiles, profile),
+              selectedProfile = if (state.selectedProfileId == id) {
+                profile ?: state.selectedProfile
+              } else {
+                state.selectedProfile
+              },
+              mutatingProfileIds = state.mutatingProfileIds - id,
+              stale = false,
+              error = null,
+              errorCode = null,
+              retryAfterSeconds = null,
+              message = "已复核来源冷却限制。"
+            )
+          )
+          refreshFingerprintStatus()
+          loadFingerprintProfiles()
+          loadFingerprintProfile(id)
+          loadFingerprintAlerts(append = false)
+        }
+        is HubResult.Failure -> {
+          _state.value = _state.value.copy(
+            fingerprints = withFingerprintError(state, result.error).copy(
+              mutatingProfileIds = state.mutatingProfileIds - id
+            )
+          )
+          if (result.error.code == "stale_revision") loadFingerprintProfile(id)
+        }
+      }
+    }
+  }
+
+  fun ackFingerprintAlert(id: String, baseRevision: Long) {
+    if (!ensureFingerprintSupported()) return
+    val current = _state.value.fingerprints
+    if (id in current.mutatingAlertIds) return
+    val request = FingerprintAckRequestDto(baseRevision)
+    _state.value = _state.value.copy(
+      fingerprints = current.copy(
+        mutatingAlertIds = current.mutatingAlertIds + id,
+        error = null,
+        errorCode = null,
+        retryAfterSeconds = null,
+        message = null
+      )
+    )
+    launchFingerprintWrite { generation ->
+      val result = repository.ackFingerprintAlert(id, request)
+      if (!isCurrent(generation)) return@launchFingerprintWrite
+      val state = _state.value.fingerprints
+      when (result) {
+        is HubResult.Success -> {
+          val alert = result.value.alert
+          val upserted = if (alert != null) upsertFingerprintAlert(state.alerts, alert) else state.alerts
+          val removeFromOpen = alert != null &&
+            state.alertQuery.tab.apiState == "open" && alert.state != "open"
+          _state.value = _state.value.copy(
+            fingerprints = state.copy(
+              alerts = if (removeFromOpen) upserted.filterNot { it.id == id } else upserted,
+              selectedAlert = if (state.selectedAlertId == id) alert ?: state.selectedAlert else state.selectedAlert,
+              mutatingAlertIds = state.mutatingAlertIds - id,
+              stale = false,
+              error = null,
+              errorCode = null,
+              retryAfterSeconds = null,
+              message = "已确认提醒。确认不会关闭监控，也不会重置连续记录。"
+            )
+          )
+          refreshFingerprintStatus()
+          loadFingerprintAlerts(append = false)
+        }
+        is HubResult.Failure -> {
+          _state.value = _state.value.copy(
+            fingerprints = withFingerprintError(state, result.error).copy(
+              mutatingAlertIds = state.mutatingAlertIds - id
+            )
+          )
+          if (result.error.code == "stale_revision") {
+            loadFingerprintAlert(id)
+            loadFingerprintAlerts(append = false)
+            refreshFingerprintStatus()
+          }
+        }
+      }
+    }
+  }
+
+  /** Signals the screen to forget its transient secret input; never stores a key. */
+  fun clearFingerprintSecretState() {
+    val current = _state.value.fingerprints
+    _state.value = _state.value.copy(
+      fingerprints = current.copy(inputClearEpoch = current.inputClearEpoch + 1)
+    )
+  }
+
+  fun dismissFingerprintMessage() {
+    val current = _state.value.fingerprints
+    if (current.message != null) {
+      _state.value = _state.value.copy(fingerprints = current.copy(message = null))
+    }
+  }
+
+  fun clearFingerprintError() {
+    val current = _state.value.fingerprints
+    if (current.error != null || current.errorCode != null || current.retryAfterSeconds != null) {
+      _state.value = _state.value.copy(
+        fingerprints = current.copy(error = null, errorCode = null, retryAfterSeconds = null)
+      )
+    }
+  }
+
 // ─── Accounts (Hub-owned quota credentials) ──────────────────────────────────
 
   fun refreshAccounts() = launchRequest { generation ->

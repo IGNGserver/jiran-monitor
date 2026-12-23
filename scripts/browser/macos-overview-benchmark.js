@@ -322,26 +322,8 @@ module.exports = async function benchmark(win, mode, moves, waitFor, palette) {
           await checkWorkspace(name, ['tray', 'channel'], { menus: 1, switches: 1, disabled: Number(disabled) });
         }
       }
-      // Use the shared form handler with an isolated local monitor fixture.
-      await read(`(() => {
-        const sample = document.createElement('div');
-        sample.dataset.evidenceModel = 'example';
-        sample.innerHTML = '<button type="button" data-evidence-open="manual">Test</button><div data-evidence-editor></div>';
-        document.querySelector('[data-desktop-group=behaviour]').append(sample);
-        sample.querySelector('button').click();
-      })()`);
-      await waitFor(win, "!!document.querySelector('[data-model-evidence-form]')");
-      await read("document.querySelector('[data-model-evidence-form]').scrollIntoView({block:'center',behavior:'instant'})");
-      await shot('form');
-      assert.equal(editors(handle, 3), 1, 'model verification uses a secure field');
-      assert.equal(await read("document.querySelectorAll('[data-model-evidence-form] [data-workspace-native]').length"), 6);
-      assert.equal(editors(handle, 10), 1);
-      await waitFor(win, "document.querySelector('[data-evidence-key]').value === 'sample-input'");
-      await read("document.querySelector('[data-model-evidence-form]').requestSubmit()");
-      await waitFor(win, "document.activeElement?.name === 'baseUrl'");
-      assert.ok(await read("document.querySelector('[name=baseUrl]').validity.valueMissing"));
-      await read("document.querySelector('[data-evidence-cancel]').click()");
-      await waitFor(win, "!document.querySelector('[data-model-evidence-form]')");
+      // Local paid endpoint probes are retired; only local records remain.
+      assert.equal(await read("document.querySelectorAll('[data-evidence-open], [data-model-evidence-form]').length"), 0);
       await read("document.querySelector('[data-settings-nav=connection]').click()");
       await checkWorkspace('Connection', ['sync'], { tabs: 1 });
       win.webContents.send('smoke:action', 'sync', 'client');

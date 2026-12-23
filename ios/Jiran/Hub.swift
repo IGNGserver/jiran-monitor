@@ -162,3 +162,55 @@ struct Hub: Sendable {
         }
     }
 }
+
+// The same ephemeral, redirect-denying transport as other owner operations.
+// A local HTTP exception on the connection never applies to this namespace.
+extension Hub {
+    static let fingerprintResponseLimit = 2 * 1024 * 1024
+    static let fingerprintQueryKeys: Set<String> = [
+        "baseRevision", "behavior", "cursor", "family", "from", "identity", "limit",
+        "operationId", "profileId", "severity", "since", "source", "state", "to"
+    ]
+
+    var canManageFingerprints: Bool {
+        connection.base.scheme?.lowercased() == "https" && !connection.token.isEmpty
+    }
+
+    func fingerprint(_ path: String, _ method: String = "GET", _ body: Value? = nil,
+                     query: [String:String] = [:]) async throws -> Value {
+        guard canManageFingerprints else { throw Failure.insecure }
+        try Task.checkCancellation()
+        guard !path.isEmpty, !path.hasPrefix("/"), !path.contains("//"), !path.contains("?"),
+              !path.contains("#"),
+              !path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) else {
+            throw Failure.invalid
+        }
+        guard query.keys.allSatisfy(Self.fingerprintQueryKeys.contains) else { throw Failure.invalid }
+        guard !query.values.contains(where: { $0.contains(connection.token) }) else { throw Failure.invalid }
+        let req = try request("model-fingerprints/" + path, method, body, query: query)
+        guard let url = req.url, !url.absoluteString.contains(connection.token) else { throw Failure.invalid }
+        let (bytes, response) = try await Self.session.bytes(for: req)
+        guard let http = response as? HTTPURLResponse else { throw Failure.invalid }
+        let success = (200...299).contains(http.statusCode)
+        let limit = success ? Self.fingerprintResponseLimit : FingerprintIssue.maxBodyBytes
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < limit else {
+                bytes.task.cancel()
+                _ = try Self.check(http)
+                throw Failure.invalid
+            }
+            data.append(byte)
+        }
+        do { _ = try Self.check(http) }
+        catch Failure.http(let code, let wait) {
+            if let issue = FingerprintIssue.parse(status: code, data: data, headerRetryAfter: wait) {
+                throw issue
+            }
+            throw Failure.http(code, wait)
+        }
+        let doc = try JSONDecoder().decode(Value.self, from: data)
+        guard case .map = doc else { throw Failure.invalid }
+        return doc
+    }
+}

@@ -87,6 +87,7 @@ const { createModelMonitor } = require('./modelMonitor');
 const { loadCallEvidence } = require('./callEvidence');
 const { readSessionDetail } = require('../shared/sessionDetail');
 const { createModelEvidenceStore } = require('./modelEvidenceStore');
+const { createHubCapabilityProjection, mergeAuthorizedCapabilities } = require('./hubCapabilityProjection');
 const linuxAutostart = require('./linuxAutostart');
 const macosAutostart = require('./macosAutostart');
 const { classifyStreamFailure, stableSyncFailureCode } = require('./syncConnection');
@@ -2554,6 +2555,14 @@ function startMode() {
     }
     if (settings.hubMode === 'client') {
       startSyncNetworkMonitor();
+      // The authorized Model Fingerprint capability projection is fetched fresh
+      // from the authenticated Hub on every client-mode start; a stale cache is
+      // never trusted and failure stays closed.
+      invalidateHubCapabilities();
+      void refreshHubCapabilities().then(() => {
+        if (requestedGeneration === modeGeneration && settings?.hubMode === 'client'
+          && mainWindow && !mainWindow.isDestroyed()) pushSettingsToRenderer();
+      });
       // Existing installs still hold the owner secret. Exchange it for a
       // revocable device session in the background; requests can keep using the
       // secret on the old Hub or until the exchange completes.
@@ -2582,6 +2591,7 @@ function startMode() {
       };
     } else {
       stopSyncNetworkMonitor();
+      invalidateHubCapabilities();
       startLocalCollector();
       return { ok: true, mode: 'local', generation: requestedGeneration };
     }
@@ -3653,35 +3663,58 @@ const modelMonitor = createModelMonitor({
   home: os.homedir(), store: modelEvidenceStore, device: () => localDevice
 });
 
+// Authorized upstream capability projection for Model Fingerprints. The desktop
+// router serves `/api/capabilities` locally, so the boolean feature gate must be
+// fetched fresh from the authenticated Hub — never inferred from cached stats.
+// Invalidated on every connection/credential change and failed closed.
+const hubCapabilities = createHubCapabilityProjection({
+  getConnection: () => {
+    if (settings?.hubMode !== 'client') return null;
+    const config = effectiveHubConfig();
+    return config.url && config.secret ? { url: config.url, secret: config.secret } : null;
+  },
+  fetchImpl: (...args) => fetch(...args),
+  fetchBuffered: fetchBufferedWithTimeout,
+  timeoutMs: HUB_REQUEST_TIMEOUT_MS
+});
+const invalidateHubCapabilities = () => hubCapabilities.invalidate();
+const refreshHubCapabilities = () => hubCapabilities.refresh();
+
 // What this device can serve. The shared UI reads these the same way it reads a
 // Hub's /api/capabilities, so a view can hide a surface it cannot populate
 // instead of rendering an empty state that looks like real data.
 function localCapabilitiesForRenderer() {
   const hubCaps = latestHubStats?.capabilities || {};
   const clientMode = settings?.hubMode === 'client';
+  const baseCapabilities = {
+    stats: true,
+    statsSummary: clientMode && latestHubStats?.detail === 'summary',
+    deviceDetail: true,
+    sessionList: true,
+    history: true,
+    statsStream: clientMode,
+    usageRange: !clientMode || hubCaps.usageRange !== false,
+    pricing: clientMode && hubCaps.pricing !== false,
+    deviceDelete: clientMode && hubCaps.deviceDelete !== false,
+    deviceRename: clientMode && hubCaps.deviceRename !== false,
+    hubAccounts: clientMode && hubCaps.hubAccounts !== false,
+    centralLimits: true,
+    limitsAuthority: 'hub',
+    // Desktop-only surfaces, gated so the shared UI can render them
+    // consistently without branching on platform.
+    themeEditor: true,
+    desktopSettings: true,
+    modelEvidence: !clientMode
+  };
   return {
     authenticated: true,
     role: clientMode ? 'client' : 'local',
-      capabilities: {
-      stats: true,
-      statsSummary: clientMode && latestHubStats?.detail === 'summary',
-      deviceDetail: true,
-      sessionList: true,
-      history: true,
-      statsStream: clientMode,
-      usageRange: !clientMode || hubCaps.usageRange !== false,
-      pricing: clientMode && hubCaps.pricing !== false,
-      deviceDelete: clientMode && hubCaps.deviceDelete !== false,
-      deviceRename: clientMode && hubCaps.deviceRename !== false,
-      hubAccounts: clientMode && hubCaps.hubAccounts !== false,
-      centralLimits: true,
-      limitsAuthority: 'hub',
-      // Desktop-only surfaces, gated so the shared UI can render them
-      // consistently without branching on platform.
-      themeEditor: true,
-      desktopSettings: true,
-      modelEvidence: !clientMode
-    }
+    // Authorized projection for client mode only; provider choices, keyring,
+    // spend and incidents never cross this public capability surface.
+    capabilities: mergeAuthorizedCapabilities(baseCapabilities, {
+      clientMode,
+      advertised: hubCapabilities.advertised()
+    })
   };
 }
 
@@ -3690,20 +3723,31 @@ function localCapabilitiesForRenderer() {
 // reaches them by the same path it uses in the browser.
 async function requestHubRoute(path, options = {}) {
   const config = effectiveHubConfig();
-  if (!config.url) throw Object.assign(new Error('Hub is not configured'), { code: 'hub_not_configured' });
   const method = String(options.method || 'GET').toUpperCase();
   const normalizedPath = path.startsWith('/api') ? path : `/api${path.startsWith('/') ? '' : '/'}${path}`;
-  const needsSecret = method !== 'GET' || normalizedPath.startsWith('/api/accounts') || normalizedPath.startsWith('/api/pricing');
+  const fingerprintPath = normalizedPath === '/api/model-fingerprints' || normalizedPath.startsWith('/api/model-fingerprints/');
+  if (fingerprintPath && settings?.hubMode !== 'client') {
+    throw Object.assign(new Error('Hub client mode required'), { code: 'not_supported' });
+  }
+  if (!config.url) throw Object.assign(new Error('Hub is not configured'), { code: 'hub_not_configured' });
+  if (fingerprintPath && !/^https:\/\//i.test(config.url)) {
+    throw Object.assign(new Error('HTTPS required for Model Fingerprints'), { code: 'secure_hub_required' });
+  }
+  const needsSecret = method !== 'GET' || normalizedPath.startsWith('/api/accounts') || normalizedPath.startsWith('/api/pricing') || fingerprintPath;
   if (needsSecret && !config.secret) {
     throw Object.assign(new Error('Hub secret is not configured'), { code: 'hub_secret_not_configured' });
   }
   const headers = {};
   if (config.secret) headers.authorization = `Bearer ${config.secret}`;
   if (options.body !== undefined) headers['content-type'] = 'application/json';
+  const hasBody = options.body !== undefined;
   const response = await fetchBufferedWithTimeout(fetch, `${config.url.replace(/\/$/, '')}${normalizedPath}`, {
     method,
     headers,
-    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    // Model Fingerprint requests carry the Hub credential and must never follow
+    // a cross-origin redirect. Mutation bodies are always JSON.
+    ...(fingerprintPath ? { redirect: 'error' } : {}),
+    body: hasBody ? (typeof options.body === 'string' ? options.body : JSON.stringify(options.body)) : undefined,
     ...(options.signal ? { signal: options.signal } : {})
   }, HUB_REQUEST_TIMEOUT_MS);
   const body = await response.json().catch(() => ({}));
@@ -3714,6 +3758,8 @@ async function requestHubRoute(path, options = {}) {
       status: response.status,
       payload: body
     });
+    const retryAfter = Number(body.retryAfterSeconds) || Number(response.headers?.get?.('retry-after')) || 0;
+    if (retryAfter > 0) error.retryAfterSeconds = retryAfter;
     throw error;
   }
   return body;
@@ -3784,7 +3830,12 @@ function storeHubCredential({ sessionToken = '', secret = '' } = {}) {
   settings.sessionToken = String(sessionToken || '');
   settings.secret = String(secret || '');
   saveSettings({ throwOnError: true });
-  pushSettingsToRenderer();
+  invalidateHubCapabilities();
+  if (settings.hubMode === 'client' && (settings.sessionToken || settings.secret)) {
+    void refreshHubCapabilities().then(() => pushSettingsToRenderer());
+  } else {
+    pushSettingsToRenderer();
+  }
 }
 
 async function revokeHubToken(token) {
@@ -3877,11 +3928,13 @@ const desktopRouter = createRequestRouter({
   getHistory: (options) => getDashboardHistory(options),
   getCustomRange: (rangeInput, requestOptions = {}) => fetchCustomRangeStats(rangeInput, requestOptions),
   getSessionDetail: (args) => fetchSessionDetail(args),
-  runModelEvidence: modelMonitor.manual,
   modelMonitor,
   getModelEvidenceHistory: () => ({ runs: modelEvidenceStore.list() }),
   getCallEvidence: ({ client, sessionId }, signal) => loadCallEvidence({ client, sessionId, home: os.homedir() }, signal),
-  getCapabilities: () => localCapabilitiesForRenderer(),
+  getCapabilities: async () => {
+    await hubCapabilities.ensureFresh();
+    return localCapabilitiesForRenderer();
+  },
   getHealth: () => {
     const caps = localCapabilitiesForRenderer();
     return {
@@ -4355,6 +4408,14 @@ app.whenReady().then(() => {
       settings = previousSettingsState;
       throw error;
     }
+    if (patch.hubUrl !== undefined || patch.hubMode !== undefined
+      || patch.allowInsecureHubHttp !== undefined
+      || normalizedPatch.sessionToken !== undefined || normalizedPatch.secret !== undefined) {
+      // Connection identity changed: the authorized capability projection must
+      // be discarded and re-fetched (client mode) or cleared (local mode).
+      invalidateHubCapabilities();
+      if (settings.hubMode === 'client') void refreshHubCapabilities();
+    }
     if (settings.startAtLogin !== previousStartAtLogin) {
       // Trust the request over the read-back: an OS layer that cannot confirm
       // the entry (a moved AppImage mount, a registry hiccup) must not bounce
@@ -4602,6 +4663,19 @@ app.whenReady().then(() => {
       registration = transportRequests.begin(options.requestId, event.sender.id);
       onDestroyed = () => registration.cancel();
       event.sender.once('destroyed', onDestroyed);
+      const requestPath = String(path || '');
+      const method = String(options.method || 'GET').toUpperCase();
+      // Direct IPC may not reach the Hub-owned Model Fingerprint namespace in
+      // local mode, and paid/state-changing mutations are JSON bodies only.
+      if (/^\/api\/model-fingerprints(?:\/|\?|$)/.test(requestPath)) {
+        if (settings?.hubMode !== 'client') {
+          throw Object.assign(new Error('Hub client mode required'), { code: 'not_supported' });
+        }
+        if (!['GET', 'HEAD'].includes(method) && options.body !== undefined
+          && (options.body === null || typeof options.body !== 'object' || Array.isArray(options.body))) {
+          throw Object.assign(new Error('JSON body required'), { code: 'invalid_body' });
+        }
+      }
       const data = await desktopRouter.route(path, { ...options, signal: registration.signal });
       return { ok: true, data };
     } catch (error) {
@@ -4612,6 +4686,7 @@ app.whenReady().then(() => {
           name: error?.name || 'Error',
           code: error?.code || null,
           status: Number.isInteger(Number(error?.status)) ? Number(error.status) : null,
+          retryAfterSeconds: error?.retryAfterSeconds ?? null,
           payload: error?.payload ?? null
         }
       };
