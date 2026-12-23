@@ -88,7 +88,6 @@
 "Callback URL" = "回调地址";
 "Monthly" = "月均";
 "Add" = "添加";
-"Refresh all" = "全部刷新";
 "Sign in again" = "请重新登录";
 "Changed on Hub. Reload before saving." = "Hub 上的数据已变化，请重新加载后保存。";
 "Use HTTPS or allow local HTTP" = "请使用 HTTPS 或允许局域网 HTTP";
@@ -497,3 +496,10 @@
 "fp.payload_too_large" = "提交的数据超出中枢限制。";
 "After the provider deadline, this allows checks to resume for profiles sharing this origin." = "服务方冷却期结束后，复核将允许同一来源的配置恢复检查。";
 "Hold reviewed." = "已复核冷却限制。";
+"Device" = "设备";
+"Client" = "客户端";
+"Any" = "任意";
+"Scope" = "范围";
+"Suggested values" = "建议值";
+"Delete pricing rule?" = "删除定价规则？";
+"Leave device, client or provider blank to match any." = "设备、客户端或提供商留空表示匹配任意。";

@@ -47,7 +47,8 @@ class ReadingContinuityTest {
     posture.overrideWindowLayoutInfo(TestWindowLayoutInfo())
     compose.waitForIdle()
     compose.onNodeWithText("studio-2").assertIsDisplayed()
-    for (field in 1..4) {
+    // 0: model, 1–3: optional device/client/provider, 4–7: four prices.
+    for (field in 4..7) {
       compose.onAllNodes(hasSetTextAction())[field].performScrollTo().performTextInput("0")
     }
     compose.onNodeWithText("保存").assertIsEnabled()

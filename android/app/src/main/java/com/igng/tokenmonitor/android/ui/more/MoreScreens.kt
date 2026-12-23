@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package com.igng.tokenmonitor.android.ui.more
 import androidx.compose.material3.MaterialTheme
 import com.igng.tokenmonitor.android.ui.theme.*
@@ -98,6 +100,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import com.igng.tokenmonitor.android.data.local.ReduceMotionMode
@@ -117,10 +120,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import com.igng.tokenmonitor.android.data.model.AppUpdateDto
-import com.igng.tokenmonitor.android.data.model.BatchPricingResultDto
 import com.igng.tokenmonitor.android.data.model.PeriodDto
 import com.igng.tokenmonitor.android.data.model.PricingDto
 import com.igng.tokenmonitor.android.data.model.PricingRequestDto
+import com.igng.tokenmonitor.android.data.model.PricingSuggestionDto
 import com.igng.tokenmonitor.android.data.model.StatsDto
 import com.igng.tokenmonitor.android.ui.ConnectionUiState
 import com.igng.tokenmonitor.android.ui.ConnectionViewModel
@@ -198,7 +201,7 @@ fun MoreHubScreen(
     // Group 3: 系统与配置 (System & Configuration)
     SettingsGroup(
       title = "系统与配置",
-      subtitle = "定价同步、小组件与应用设置"
+      subtitle = "手动定价、小组件与应用设置"
     ) {
       RowGroup(modifier = Modifier.padding(horizontal = Space.l)) {
         // `dividerAbove` is decided from what is actually above the row, not from a
@@ -210,7 +213,7 @@ fun MoreHubScreen(
         if (showPricing) {
           MoreNavRow(
             title = "定价",
-            subtitle = "管理模型单价与上游同步",
+            subtitle = "管理手动模型单价与作用范围",
             icon = Symbols.ArrowExport,
             dividerAbove = false,
             onClick = {
@@ -334,10 +337,9 @@ private fun periodNameZh(raw: String): String = when (raw.lowercase(Locale.US)) 
 }
 
 private fun pricingSourceZh(raw: String): String = when (raw.trim().lowercase(Locale.US)) {
-  "upstream" -> "上游同步"
   "manual" -> "手动配置"
   "builtin", "default" -> "内置默认"
-  else -> raw
+  else -> raw.ifBlank { "手动配置" }
 }
 
 @Composable
@@ -922,9 +924,11 @@ fun PricingScreen(state: HubUiState, viewModel: HubViewModel, onBack: () -> Unit
   val colors = MaterialTheme.colorScheme
   val listState = rememberLazyListState()
   val scrolled = rememberScrolledFlag(listState)
-  var editingId by rememberSaveable { mutableStateOf<String?>(null) }
-  val editing = state.pricing.firstOrNull { it.model == editingId }
+  var editingKey by rememberSaveable { mutableStateOf<String?>(null) }
+  val editing = state.pricing.firstOrNull { pricingScopeKey(it) == editingKey }
   var showNew by rememberSaveable { mutableStateOf(false) }
+  var deletingKey by rememberSaveable { mutableStateOf<String?>(null) }
+  val deleting = state.pricing.firstOrNull { pricingScopeKey(it) == deletingKey }
 
   val coui = LocalCouiColors.current
   val renderPricingList: @Composable (PaddingValues?) -> Unit = { innerPadding ->
@@ -947,7 +951,7 @@ fun PricingScreen(state: HubUiState, viewModel: HubViewModel, onBack: () -> Unit
     ) {
         item(key = "pricing-note") {
           Text(
-            "修改价格只影响未来产生的用量记录；已写入历史事件的费用快照不会重算。",
+            "此处仅管理手动定价，设备、客户端与提供方留空表示任意范围；修改价格只影响未来产生的用量记录，已写入历史事件的费用快照不会重算。",
             style = MaterialTheme.typography.bodySmall,
             color = colors.onSurfaceVariant,
             modifier = Modifier.padding(bottom = Space.m)
@@ -962,31 +966,23 @@ fun PricingScreen(state: HubUiState, viewModel: HubViewModel, onBack: () -> Unit
             verticalArrangement = Arrangement.spacedBy(Space.s)
           ) {
             ActionButton(
-              label = "新增模型",
+              label = "新增定价",
               onClick = {
                 haptics.perform(HapticEvent.Tap)
                 showNew = true
               },
               leadingIcon = Symbols.Add
             )
-            ActionButton(
-              label = "上游拉取全部",
-              onClick = {
-                haptics.perform(HapticEvent.Confirm)
-                viewModel.fetchAllUpstream()
-              },
-              variant = ActionStyle.Outline
-            )
           }
         }
         if (state.pricing.isEmpty()) {
           item(key = "pricing-empty") {
-            EmptyState(text = "Hub 尚未配置任何模型定价。可手动新增，或在设备有模型记录后批量拉取。")
+            EmptyState(text = "Hub 尚未配置任何手动定价。可按设备、客户端与提供方限定作用范围。")
           }
         } else {
           itemsIndexed(
             items = state.pricing,
-            key = { _, pricing -> pricing.model }
+            key = { _, pricing -> pricingScopeKey(pricing) }
           ) { index, pricing ->
             PricingRow(
               pricing = pricing,
@@ -994,11 +990,11 @@ fun PricingScreen(state: HubUiState, viewModel: HubViewModel, onBack: () -> Unit
               groupPosition = listGroupPosition(index, state.pricing.size),
               onEdit = {
                 haptics.perform(HapticEvent.Tap)
-                editingId = pricing.model
+                editingKey = pricingScopeKey(pricing)
               },
-              onFetch = {
-                haptics.perform(HapticEvent.Refresh)
-                viewModel.fetchUpstream(pricing.model)
+              onDelete = {
+                haptics.perform(HapticEvent.Tap)
+                deletingKey = pricingScopeKey(pricing)
               }
             )
           }
@@ -1057,18 +1053,41 @@ fun PricingScreen(state: HubUiState, viewModel: HubViewModel, onBack: () -> Unit
   }
 
   if (showNew || editing != null) {
+    val previous = editing
     PricingEditorDialog(
-      existing = editing,
-      onDismiss = { showNew = false; editingId = null },
-      onSave = { model, request ->
-        viewModel.savePricing(model, request)
+      existing = previous,
+      onDismiss = { showNew = false; editingKey = null },
+      onSave = { _, request ->
+        viewModel.savePricing(request, previous = previous)
         showNew = false
-        editingId = null
-      }
+        editingKey = null
+      },
+      suggestions = state.pricingSuggestions
     )
   }
-  state.batchResult?.let { result ->
-    BatchResultDialog(result.results) { viewModel.clearBatchResult() }
+  if (deleting != null) {
+    val target = deleting
+    FormDialog(
+      onDismissRequest = {
+        haptics.perform(HapticEvent.Tap)
+        deletingKey = null
+      },
+      title = "删除模型定价",
+      subtitle = "${target.model.ifBlank { "未命名模型" }} · ${pricingScopeLabel(target)}",
+      confirmText = "删除",
+      onConfirm = {
+        haptics.perform(HapticEvent.Confirm)
+        viewModel.deletePricing(target)
+        deletingKey = null
+      },
+      dismissText = "取消"
+    ) {
+      Text(
+        "删除后该范围将回退到其他匹配规则或采集器回退费用。",
+        style = MaterialTheme.typography.bodyMedium,
+        color = colors.onSurfaceVariant
+      )
+    }
   }
 }
 
@@ -1078,23 +1097,24 @@ private fun PricingRow(
   dividerAbove: Boolean,
   groupPosition: ListGroupPosition,
   onEdit: () -> Unit,
-  onFetch: () -> Unit
+  onDelete: () -> Unit
 ) {
   val colors = MaterialTheme.colorScheme
   DataRow(
-    primary = pricing.model,
-    secondary = "${pricingSourceZh(pricing.source)} · ${pricing.updatedAt?.let { formatRelativeTime(it) } ?: "未知时间"}",
+    primary = pricing.model.ifBlank { "未命名模型" },
+    secondary = pricingScopeLabel(pricing),
     tertiary = "输入 ${pricing.inputPricePerMillion} · 输出 ${pricing.outputPricePerMillion} · " +
-      "缓存读 ${pricing.cacheReadPricePerMillion} · 缓存写 ${pricing.cacheWritePricePerMillion} / 百万 token",
+      "缓存读 ${pricing.cacheReadPricePerMillion} · 缓存写 ${pricing.cacheWritePricePerMillion} / 百万 · " +
+      "${pricingSourceZh(pricing.source)} · ${pricing.updatedAt?.let { formatRelativeTime(it) } ?: "未知时间"}",
     disclosure = true,
     dividerAbove = dividerAbove,
     groupPosition = groupPosition,
     trailing = {
       IconAction(
-        icon = Symbols.ArrowSync,
-        contentDescription = "从上游拉取 ${pricing.model}",
-        onClick = onFetch,
-        tint = colors.primary,
+        icon = Symbols.Delete,
+        contentDescription = "删除 ${pricing.model} 定价",
+        onClick = onDelete,
+        tint = colors.error,
         targetSize = 40.dp,
         iconSize = 18.dp
       )
@@ -1103,34 +1123,69 @@ private fun PricingRow(
   )
 }
 
+private fun pricingScopeKey(pricing: PricingDto): String =
+  pricingScopeKey(pricing.model, pricing.deviceId, pricing.client, pricing.provider)
+
+private fun pricingScopeKey(model: String, deviceId: String, client: String, provider: String): String =
+  listOf(model, deviceId, client, provider).joinToString("\u0000") { it.trim() }
+
+private fun pricingScopeLabel(pricing: PricingDto): String =
+  "设备 ${pricing.deviceId.ifBlank { "任意" }} · 客户端 ${pricing.client.ifBlank { "任意" }} · " +
+    "提供方 ${pricing.provider.ifBlank { "任意" }}"
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PricingEditorDialog(
   existing: PricingDto?,
   onDismiss: () -> Unit,
-  onSave: (String, PricingRequestDto) -> Unit
+  onSave: (String, PricingRequestDto) -> Unit,
+  suggestions: List<PricingSuggestionDto> = emptyList()
 ) {
   val haptics = rememberAppHaptics()
-  var model by rememberSaveable(existing?.model) { mutableStateOf(existing?.model.orEmpty()) }
-  var input by rememberSaveable(existing?.model) { mutableStateOf(existing?.inputPricePerMillion?.toString().orEmpty()) }
-  var output by rememberSaveable(existing?.model) { mutableStateOf(existing?.outputPricePerMillion?.toString().orEmpty()) }
-  var cacheRead by rememberSaveable(existing?.model) { mutableStateOf(existing?.cacheReadPricePerMillion?.toString().orEmpty()) }
-  var cacheWrite by rememberSaveable(existing?.model) { mutableStateOf(existing?.cacheWritePricePerMillion?.toString().orEmpty()) }
+  val existingKey = existing?.let { pricingScopeKey(it) }
+  var model by rememberSaveable(existingKey) { mutableStateOf(existing?.model.orEmpty()) }
+  var deviceId by rememberSaveable(existingKey) { mutableStateOf(existing?.deviceId.orEmpty()) }
+  var client by rememberSaveable(existingKey) { mutableStateOf(existing?.client.orEmpty()) }
+  var provider by rememberSaveable(existingKey) { mutableStateOf(existing?.provider.orEmpty()) }
+  var input by rememberSaveable(existingKey) { mutableStateOf(existing?.inputPricePerMillion?.toString().orEmpty()) }
+  var output by rememberSaveable(existingKey) { mutableStateOf(existing?.outputPricePerMillion?.toString().orEmpty()) }
+  var cacheRead by rememberSaveable(existingKey) { mutableStateOf(existing?.cacheReadPricePerMillion?.toString().orEmpty()) }
+  var cacheWrite by rememberSaveable(existingKey) { mutableStateOf(existing?.cacheWritePricePerMillion?.toString().orEmpty()) }
   val values = listOf(input, output, cacheRead, cacheWrite).map { it.nonNegativeAmount() }
   val valid = model.isNotBlank() && values.all { it != null }
+  val trimmedModel = model.trim()
+  val matchingSuggestions = suggestions.filter {
+    trimmedModel.isBlank() || it.model.trim().equals(trimmedModel, ignoreCase = true)
+  }
+  // Filter chips by the current model when observed; fall back to every observed
+  // tuple so a new model can still pick a known device/client/provider.
+  val activeSuggestions = matchingSuggestions.ifEmpty { suggestions }
+  val deviceOptions = pricingSuggestionValues(activeSuggestions) { it.deviceId }
+  val clientOptions = pricingSuggestionValues(activeSuggestions) { it.client }
+  val providerOptions = pricingSuggestionValues(activeSuggestions) { it.provider }
   FormDialog(
     onDismissRequest = {
       haptics.perform(HapticEvent.Tap)
       onDismiss()
     },
     title = if (existing == null) "新增模型定价" else "编辑模型定价",
-    subtitle = "请填写模型名和全部四项单价。每项以美元计，免费项目填 0。",
+    subtitle = "仅管理手动单价；设备、客户端与提供方留空表示任意范围。每项以美元计，免费项目填 0。",
     confirmText = "保存",
     onConfirm = if (valid) {
       {
         haptics.perform(HapticEvent.Confirm)
         onSave(
-          model.trim(),
-          PricingRequestDto(values[0]!!, values[1]!!, values[2]!!, values[3]!!)
+          trimmedModel,
+          PricingRequestDto(
+            model = trimmedModel,
+            deviceId = deviceId.trim(),
+            client = client.trim(),
+            provider = provider.trim(),
+            inputPricePerMillion = values[0]!!,
+            outputPricePerMillion = values[1]!!,
+            cacheReadPricePerMillion = values[2]!!,
+            cacheWritePricePerMillion = values[3]!!
+          )
         )
       }
     } else {
@@ -1138,7 +1193,7 @@ internal fun PricingEditorDialog(
     },
     dismissText = "取消"
   ) {
-    // Five fields plus a keyboard is more than a short phone has: the body
+    // Eight fields plus a keyboard is more than a short phone has: the body
     // scrolls inside a capped panel rather than pushing the buttons off-screen.
     Column(
       Modifier.fillMaxWidth(),
@@ -1150,10 +1205,62 @@ internal fun PricingEditorDialog(
         label = "模型",
         enabled = existing == null
       )
+      FormField(
+        value = deviceId,
+        onValueChange = { deviceId = it },
+        label = "设备（可选）",
+        placeholder = "留空表示任意设备",
+        clearable = true
+      )
+      if (deviceOptions.isNotEmpty()) {
+        SuggestionChips(deviceOptions) { deviceId = it }
+      }
+      FormField(
+        value = client,
+        onValueChange = { client = it },
+        label = "客户端（可选）",
+        placeholder = "留空表示任意客户端",
+        clearable = true
+      )
+      if (clientOptions.isNotEmpty()) {
+        SuggestionChips(clientOptions) { client = it }
+      }
+      FormField(
+        value = provider,
+        onValueChange = { provider = it },
+        label = "提供方（可选）",
+        placeholder = "留空表示任意提供方",
+        clearable = true
+      )
+      if (providerOptions.isNotEmpty()) {
+        SuggestionChips(providerOptions) { provider = it }
+      }
       PriceField("输入 / 百万", input, { input = it })
       PriceField("输出 / 百万", output, { output = it })
       PriceField("缓存读取 / 百万", cacheRead, { cacheRead = it })
       PriceField("缓存写入 / 百万", cacheWrite, { cacheWrite = it })
+    }
+  }
+}
+
+private fun pricingSuggestionValues(
+  suggestions: List<PricingSuggestionDto>,
+  extract: (PricingSuggestionDto) -> String
+): List<String> = suggestions.map { extract(it).trim() }.filter { it.isNotEmpty() }.distinct()
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SuggestionChips(options: List<String>, onPick: (String) -> Unit) {
+  FlowRow(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(Space.xs),
+    verticalArrangement = Arrangement.spacedBy(Space.xs)
+  ) {
+    options.forEach { option ->
+      AssistChip(
+        onClick = { onPick(option) },
+        label = { Text(option, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+      )
     }
   }
 }
@@ -1168,36 +1275,6 @@ private fun PriceField(label: String, value: String, onChange: (String) -> Unit)
     errorText = if (value.isNotEmpty() && value.nonNegativeAmount() == null) "请输入非负数字。" else null,
     placeholder = "0.00"
   )
-}
-
-@Composable
-private fun BatchResultDialog(results: List<BatchPricingResultDto>, dismiss: () -> Unit) {
-  val haptics = rememberAppHaptics()
-  FormDialog(
-    onDismissRequest = {
-      haptics.perform(HapticEvent.Tap)
-      dismiss()
-    },
-    title = "批量拉取结果",
-    subtitle = "${results.count { it.ok }} / ${results.size} 个模型更新成功",
-    dismissText = "关闭"
-  ) {
-    Column(
-      Modifier.fillMaxWidth(),
-      verticalArrangement = Arrangement.spacedBy(Space.xs)
-    ) {
-      results.forEach { result ->
-        // ok / failure is carried by a word, not only by the row's colour.
-        val outcome = if (result.ok) "成功" else result.message ?: result.error ?: "失败"
-        DataRow(
-          primary = result.model,
-          secondary = outcome,
-          dividerAbove = result != results.first(),
-          contentPadding = 0.dp
-        )
-      }
-    }
-  }
 }
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

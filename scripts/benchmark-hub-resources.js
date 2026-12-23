@@ -176,7 +176,6 @@ async function worker(options) {
   const counted = instrumentRepository(repository);
   const hub = createHub({ port: 0, host: '127.0.0.1', secret: '', repository, accountsEnabled: false,
     fleetTimeZone: 'UTC', tls: null, ingestRateLimit: 1000000, sseHeartbeatMs: 1000,
-    lookupPricing: async () => null, fallbackPricing: async () => null,
     oauthFetch: globalThis.fetch, logger: { error() {}, warn() {}, info() {} } });
   await hub.start();
   for (const record of makeFixture(options)) await hub.ingest(record, { includeStats: false });

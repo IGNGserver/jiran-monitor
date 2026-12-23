@@ -88,7 +88,6 @@
 "Callback URL" = "Callback URL";
 "Monthly" = "Monthly";
 "Add" = "Add";
-"Refresh all" = "Refresh all";
 "Sign in again" = "Sign in again";
 "Changed on Hub. Reload before saving." = "Changed on Hub. Reload before saving.";
 "Use HTTPS or allow local HTTP" = "Use HTTPS or allow local HTTP";
@@ -497,3 +496,10 @@
 "fp.payload_too_large" = "The submitted data exceeds the Hub limit.";
 "After the provider deadline, this allows checks to resume for profiles sharing this origin." = "After the provider deadline, this allows checks to resume for profiles sharing this origin.";
 "Hold reviewed." = "Hold reviewed.";
+"Device" = "Device";
+"Client" = "Client";
+"Any" = "Any";
+"Scope" = "Scope";
+"Suggested values" = "Suggested values";
+"Delete pricing rule?" = "Delete pricing rule?";
+"Leave device, client or provider blank to match any." = "Leave device, client or provider blank to match any.";

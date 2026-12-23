@@ -48,8 +48,9 @@ already lives — your own disk:
   publishes one sanitized snapshot to every connected device. A device running in local-only
   mode therefore has no quota source, and its Limits page is empty by design.
 - **What am I paying for it?** A model price list turns tokens into cost across tools,
-  models and sessions; `models.dev` prices cover common models, and manual per-model
-  overrides on the Hub keep new usage at your real API prices.
+  models and sessions; `models.dev` prices cover common models, and manual rules on the
+  Hub — scoped by device, client, provider and model — keep new usage at your real API
+  prices.
 
 ## Four surfaces, one product
 

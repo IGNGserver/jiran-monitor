@@ -2,6 +2,7 @@ package com.igng.tokenmonitor.android.data.repository
 
 import com.igng.tokenmonitor.android.data.local.ConnectionConfig
 import com.igng.tokenmonitor.android.data.local.ConnectionStorage
+import com.igng.tokenmonitor.android.data.model.PricingRequestDto
 import com.igng.tokenmonitor.android.data.remote.HubApiFactory
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
@@ -35,13 +36,94 @@ class HubRepositoryTest {
   @After fun tearDown() { server.shutdown() }
 
   @Test fun pricingReturnsDataFor200() = runBlocking {
+    server.enqueue(MockResponse().setResponseCode(200).setBody("""{"pricing":[{"id":1,"model":"gpt-5","deviceId":"dev-a","client":"codex","provider":"openai","inputPricePerMillion":1.25,"outputPricePerMillion":10,"cacheReadPricePerMillion":0.125,"cacheWritePricePerMillion":0,"source":"manual"}]}"""))
+
+    val result = repository.pricing()
+
+    assertTrue(result is HubResult.Success)
+    val pricing = (result as HubResult.Success).value.pricing.single()
+    assertEquals("gpt-5", pricing.model)
+    assertEquals("dev-a", pricing.deviceId)
+    assertEquals("codex", pricing.client)
+    assertEquals("openai", pricing.provider)
+    assertEquals("Bearer shared-secret", server.takeRequest().getHeader("Authorization"))
+  }
+
+  @Test fun globalPricingRowDefaultsItsScopeFieldsToWildcards() = runBlocking {
     server.enqueue(MockResponse().setResponseCode(200).setBody("""{"pricing":[{"model":"gpt-5","inputPricePerMillion":1.25,"outputPricePerMillion":10,"cacheReadPricePerMillion":0.125,"cacheWritePricePerMillion":0,"source":"manual"}]}"""))
 
     val result = repository.pricing()
 
     assertTrue(result is HubResult.Success)
-    assertEquals("gpt-5", (result as HubResult.Success).value.pricing.single().model)
-    assertEquals("Bearer shared-secret", server.takeRequest().getHeader("Authorization"))
+    val pricing = (result as HubResult.Success).value.pricing.single()
+    assertEquals("", pricing.deviceId)
+    assertEquals("", pricing.client)
+    assertEquals("", pricing.provider)
+  }
+
+  @Test fun pricingSuggestionsParseObservedScopeTuples() = runBlocking {
+    server.enqueue(MockResponse().setResponseCode(200).setBody("""{"suggestions":[{"deviceId":"dev-a","client":"codex","provider":"openai","model":"gpt-5"}]}"""))
+
+    val result = repository.pricingSuggestions()
+
+    assertTrue(result is HubResult.Success)
+    val suggestion = (result as HubResult.Success).value.suggestions.single()
+    assertEquals("dev-a", suggestion.deviceId)
+    assertEquals("codex", suggestion.client)
+    assertEquals("openai", suggestion.provider)
+    assertEquals("gpt-5", suggestion.model)
+    assertEquals("/api/pricing/suggestions", server.takeRequest().path)
+  }
+
+  @Test fun scopedPricingPutSendsScopeFieldsToTheCollectionEndpoint() = runBlocking {
+    server.enqueue(MockResponse().setResponseCode(200).setBody("""{"ok":true,"pricing":{"id":2,"model":"gpt-5","deviceId":"dev-a","client":"codex","provider":"openai","inputPricePerMillion":1.25,"outputPricePerMillion":10,"cacheReadPricePerMillion":0.125,"cacheWritePricePerMillion":0,"source":"manual"}}"""))
+
+    val result = repository.putPricing(
+      PricingRequestDto(
+        model = "gpt-5",
+        deviceId = "dev-a",
+        client = "codex",
+        provider = "openai",
+        inputPricePerMillion = 1.25,
+        outputPricePerMillion = 10.0,
+        cacheReadPricePerMillion = 0.125,
+        cacheWritePricePerMillion = 0.0
+      )
+    )
+
+    assertTrue(result is HubResult.Success)
+    val response = (result as HubResult.Success).value
+    assertTrue(response.ok)
+    assertEquals("dev-a", response.pricing?.deviceId)
+    assertEquals("openai", response.pricing?.provider)
+    val request = server.takeRequest()
+    assertEquals("PUT", request.method)
+    assertEquals("/api/pricing", request.path)
+    val body = request.body.readUtf8()
+    assertTrue(body, body.contains("\"model\":\"gpt-5\""))
+    assertTrue(body, body.contains("\"deviceId\":\"dev-a\""))
+    assertTrue(body, body.contains("\"client\":\"codex\""))
+    assertTrue(body, body.contains("\"provider\":\"openai\""))
+    assertTrue(body, body.contains("\"inputPricePerMillion\":1.25"))
+  }
+
+  @Test fun deletePricingSendsTheScopedQueryParameters() = runBlocking {
+    server.enqueue(MockResponse().setResponseCode(200).setBody("""{"ok":true,"deleted":true}"""))
+
+    val result = repository.deletePricing("gpt-5", "dev-a", "codex", "openai")
+
+    assertTrue(result is HubResult.Success)
+    val response = (result as HubResult.Success).value
+    assertTrue(response.ok)
+    assertTrue(response.deleted)
+    val request = server.takeRequest()
+    assertEquals("DELETE", request.method)
+    val path = request.path.orEmpty()
+    assertTrue(path, path.startsWith("/api/pricing?"))
+    assertTrue(path, path.contains("model=gpt-5"))
+    assertTrue(path, path.contains("deviceId=dev-a"))
+    assertTrue(path, path.contains("client=codex"))
+    assertTrue(path, path.contains("provider=openai"))
   }
 
   @Test fun apiReusesConnectionsUntilTargetOrSecretChanges() = runBlocking {
@@ -151,17 +233,6 @@ class HubRepositoryTest {
 
     assertTrue(result is HubResult.Failure)
     assertEquals(HubError.Kind.MalformedResponse, (result as HubResult.Failure).error.kind)
-  }
-
-  @Test fun upstream422KeepsHubFailureReason() = runBlocking {
-    server.enqueue(MockResponse().setResponseCode(422).setBody("""{"error":"pricing_not_found","message":"No upstream pricing was found for missing-model"}"""))
-
-    val result = repository.fetchUpstream("missing-model")
-
-    assertTrue(result is HubResult.Failure)
-    val error = (result as HubResult.Failure).error
-    assertEquals(HubError.Kind.Api, error.kind)
-    assertTrue(error.message.contains("pricing_not_found"))
   }
 
   @Test fun allowInsecureHttpPermitsRemoteHttpEndpoint() = runBlocking {

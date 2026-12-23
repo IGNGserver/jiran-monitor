@@ -484,6 +484,10 @@ data class SessionRowDto(
 data class PricingDto(
   val id: Long? = null,
   val model: String = "",
+  /** Scope fields are always strings; empty means wildcard/any. */
+  val deviceId: String = "",
+  val client: String = "",
+  val provider: String = "",
   val inputPricePerMillion: Double = 0.0,
   val outputPricePerMillion: Double = 0.0,
   val cacheReadPricePerMillion: Double = 0.0,
@@ -496,7 +500,22 @@ data class PricingDto(
 data class PricingListDto(val pricing: List<PricingDto> = emptyList())
 
 @Serializable
+data class PricingSuggestionDto(
+  val deviceId: String = "",
+  val client: String = "",
+  val provider: String = "",
+  val model: String = ""
+)
+
+@Serializable
+data class PricingSuggestionsDto(val suggestions: List<PricingSuggestionDto> = emptyList())
+
+@Serializable
 data class PricingRequestDto(
+  val model: String,
+  val deviceId: String = "",
+  val client: String = "",
+  val provider: String = "",
   val inputPricePerMillion: Double,
   val outputPricePerMillion: Double,
   val cacheReadPricePerMillion: Double,
@@ -507,16 +526,7 @@ data class PricingRequestDto(
 data class PricingResponseDto(val ok: Boolean = false, val pricing: PricingDto? = null)
 
 @Serializable
-data class BatchPricingResponseDto(val results: List<BatchPricingResultDto> = emptyList())
-
-@Serializable
-data class BatchPricingResultDto(
-  val model: String = "",
-  val ok: Boolean = false,
-  val pricing: PricingDto? = null,
-  val error: String? = null,
-  val message: String? = null
-)
+data class PricingDeleteResponseDto(val ok: Boolean = false, val deleted: Boolean = false)
 
 @Serializable
 data class UsageRangeDto(

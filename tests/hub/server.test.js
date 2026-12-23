@@ -4,7 +4,6 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const { createHub, resolveBindHost } = require('../../src/hub/server');
-const { createCatalogPricingLookup } = require('../../src/hub/pricing-upstream');
 const { createHubAuthPolicy } = require('../../src/shared/hubAuth');
 const { MemoryRepository } = require('./memory-repository');
 
@@ -432,13 +431,8 @@ test('device rename moves the baseline and ledger atomically before the next ing
   }
 });
 
-test('pricing endpoints accept manual and tokscale-upstream data', async () => {
-  const { repository, hub } = createMemoryHub({
-    lookupPricing: async () => ({ pricing: {
-      inputCostPerToken: 0.000002, outputCostPerToken: 0.000004,
-      cacheReadInputTokenCost: 0.0000002, cacheCreationInputTokenCost: 0.0000004
-    } })
-  });
+test('legacy global pricing endpoint writes a manual rule', async () => {
+  const { repository, hub } = createMemoryHub();
   await hub.start();
   try {
     const { port } = hub.server.address();
@@ -447,55 +441,18 @@ test('pricing endpoints accept manual and tokscale-upstream data', async () => {
       body: JSON.stringify({ inputPricePerMillion: 1, outputPricePerMillion: 2, cacheReadPricePerMillion: 0.1, cacheWritePricePerMillion: 0.2 })
     });
     assert.equal(manual.status, 200);
-    const upstream = await fetch(`http://127.0.0.1:${port}/api/pricing/gpt-5/fetch-upstream`, { method: 'POST' });
-    assert.equal(upstream.status, 200);
-    assert.equal(repository.pricing.get('gpt-5').source, 'tokscale_upstream');
-    assert.equal(repository.pricing.get('gpt-5').inputPricePerMillion, 2);
+    const saved = await manual.json();
+    assert.equal(saved.pricing.source, 'manual');
+    assert.equal(saved.pricing.deviceId, '');
+    assert.equal(saved.pricing.client, '');
+    assert.equal(saved.pricing.provider, '');
+    const [row] = await repository.listPricing();
+    assert.equal(row.model, 'gpt-5');
+    assert.equal(row.source, 'manual');
+    assert.equal(row.inputPricePerMillion, 1);
   } finally {
     await hub.stop();
   }
-});
-
-test('pricing fetch falls back to the tokscale catalog when the CLI cannot reach its upstreams', async () => {
-  const { repository, hub } = createMemoryHub({
-    lookupPricing: async () => { throw new Error('raw.githubusercontent.com timed out'); },
-    fallbackPricing: async () => ({ pricing: {
-      inputCostPerToken: 0.00000125,
-      outputCostPerToken: 0.00001,
-      cacheReadInputTokenCost: 0.000000125,
-      cacheCreationInputTokenCost: 0
-    } })
-  });
-  await hub.start();
-  try {
-    const { port } = hub.server.address();
-    const response = await fetch(`http://127.0.0.1:${port}/api/pricing/gpt-5/fetch-upstream`, { method: 'POST' });
-    assert.equal(response.status, 200);
-    assert.equal(repository.pricing.get('gpt-5').source, 'tokscale_upstream');
-    assert.equal(repository.pricing.get('gpt-5').inputPricePerMillion, 1.25);
-  } finally {
-    await hub.stop();
-  }
-});
-
-test('catalog fallback uses models.dev costs and caches its upstream response', async () => {
-  let calls = 0;
-  const lookup = createCatalogPricingLookup({
-    fetchFn: async () => {
-      calls += 1;
-      return { ok: true, json: async () => ({ openai: { models: { 'gpt-5': { id: 'gpt-5', cost: { input: 1.25, output: 10, cache_read: 0.125 } } } } }) };
-    }
-  });
-  const first = await lookup('openai/gpt-5');
-  const second = await lookup('gpt-5');
-  assert.deepEqual(first.pricing, {
-    inputCostPerToken: 0.00000125,
-    outputCostPerToken: 0.00001,
-    cacheReadInputTokenCost: 0.000000125,
-    cacheCreationInputTokenCost: 0
-  });
-  assert.deepEqual(second, first);
-  assert.equal(calls, 1);
 });
 
 test('oversized ingest returns 413 before the body arrives without storing the device', async () => {
