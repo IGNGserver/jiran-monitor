@@ -1,6 +1,7 @@
 package com.igng.tokenmonitor.android.ui.theme.coui
 
 import android.os.Build
+import androidx.annotation.DrawableRes
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.snap
@@ -61,9 +62,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.igng.tokenmonitor.android.R
 import com.igng.tokenmonitor.android.data.local.HapticsMode
 import com.igng.tokenmonitor.android.ui.Destination
 import com.igng.tokenmonitor.android.ui.Destinations
+import com.igng.tokenmonitor.android.ui.components.Symbols
 import com.igng.tokenmonitor.android.ui.components.focusOutline
 import com.igng.tokenmonitor.android.ui.core.topDestination
 import com.igng.tokenmonitor.android.ui.haptics.HapticEvent
@@ -82,6 +85,15 @@ internal val LocalCouiBottomClearance = staticCompositionLocalOf<Dp> { 0.dp }
 
 /** True when [CouiFloatingNavigationScaffold] draws content edge-to-edge under the status bar. */
 internal val LocalCouiFullBleedTop = staticCompositionLocalOf { false }
+
+// Only the navigation glyphs change. The kit still owns the selection shape, tint and motion.
+@DrawableRes
+internal fun couiNavigationIcon(item: Destination): Int = when (item.icon) {
+  Symbols.Poll -> R.drawable.coui_jiran_analysis
+  Symbols.Heart -> R.drawable.coui_jiran_quota
+  Symbols.Apps -> R.drawable.coui_jiran_controls
+  else -> item.icon
+}
 
 /** Only compact windows come here. Wide rails and their insets belong to AdaptiveNavigation. */
 @Composable
@@ -214,7 +226,7 @@ private fun KitFloatingBar(
 ): Boolean {
   val renderer = remember { runCatching { CouiFloatingRenderer() }.getOrNull() } ?: return false
   val items = Destinations.all.map { item ->
-    CouiNavigationItem(title = item.label, icon = ImageVector.vectorResource(item.icon))
+    CouiNavigationItem(title = item.label, icon = ImageVector.vectorResource(couiNavigationIcon(item)))
   }
   KitNavigationBar(
     renderer = renderer,
@@ -275,7 +287,7 @@ private fun PlainFloatingNavCapsule(
           horizontalAlignment = Alignment.CenterHorizontally,
           verticalArrangement = Arrangement.Center
         ) {
-          Icon(painterResource(item.icon), null, Modifier.size(24.dp), tint = tint)
+          Icon(painterResource(couiNavigationIcon(item)), null, Modifier.size(24.dp), tint = tint)
           Spacer(Modifier.height(2.dp))
           Text(
             item.label, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis,

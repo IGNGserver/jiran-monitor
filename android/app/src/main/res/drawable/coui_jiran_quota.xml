@@ -1,0 +1,7 @@
+<!-- Original Jiran navigation artwork. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+  <path android:strokeColor="#FF000000" android:strokeWidth="2" android:strokeLineCap="round"
+      android:pathData="M5.64,19.36A9,9 0,1 1,18.36 19.36 M12,13L16,9 M9,19.5H15" />
+  <path android:fillColor="#FF000000" android:pathData="M14,13A2,2 0,1 1,10 13A2,2 0,1 1,14 13Z" />
+</vector>

@@ -9,6 +9,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
@@ -18,6 +19,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.igng.tokenmonitor.android.data.local.COUI_STYLE_ID
 import com.igng.tokenmonitor.android.ui.theme.ComponentStyle
@@ -82,6 +84,7 @@ internal val couiStyle = ComponentStyle(
     compactNavigation = { route, showBar, select, content ->
       CouiFloatingNavigationScaffold(route, showBar, select, content)
     },
+    navigationIcon = { item, _ -> Icon(painterResource(couiNavigationIcon(item)), null) },
     environment = { context, seed, dark ->
       val colors = couiColorsForSeed(context, seed, dark)
       val scheme = colors.toMaterialColorScheme()
