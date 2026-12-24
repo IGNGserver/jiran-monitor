@@ -11,6 +11,13 @@ struct Analysis: View {
                 ForEach(["Tools","Models","Trend"],id:\.self) { Text(tr($0)).tag($0) }
             }
             .accessibilityIdentifier("analysis.mode")
+            AdaptiveRow {
+                NavigationLink(value: Route.sessions()) { Label(tr("Sessions"), systemImage: "text.bubble") }
+                    .accessibilityIdentifier("analysis.sessions")
+                NavigationLink(value: Route.projects) { Label(tr("Projects"), systemImage: "folder") }
+                    .accessibilityIdentifier("analysis.projects")
+            }
+            .buttonStyle(.bordered)
             if tab == "Trend" {
                 History()
             } else {
@@ -93,7 +100,7 @@ struct History: View {
                         let n = index[key]?["tokens"] ?? .null
                         Button { selected = key } label: {
                             RoundedRectangle(cornerRadius:3)
-                                .fill(n == .null ? Color.secondary.opacity(0.12) : Color.accentColor.opacity(0.15+0.85*sqrt(max(0,n.double ?? 0)/peak)))
+                                .fill(n == .null ? Color.secondary.opacity(0.12) : JiranBrand.selection.opacity(0.15+0.85*sqrt(max(0,n.double ?? 0)/peak)))
                                 .frame(width: 26, height: 26)
                                 .overlay {
                                     if selected == key { RoundedRectangle(cornerRadius: 3).strokeBorder(.primary, lineWidth: 2) }
@@ -167,6 +174,7 @@ struct Ranking: View {
                         Chart(top, id: \.self) { name in
                             BarMark(x: .value(tr("Tokens"), values[name].double ?? 0),
                                     y: .value(tr(models ? "Models" : "Tools"), models ? name : Tool.name(name)))
+                                .foregroundStyle(JiranBrand.selection)
                                 .cornerRadius(4)
                         }
                         .frame(height: CGFloat(top.count) * 44)
@@ -184,7 +192,7 @@ struct Ranking: View {
                                     if let total = denominator.double,total > 0,let part = values[id].double {
                                         ProgressView(value:min(1,max(0,part/total))) {
                                             Text((part/total).formatted(.percent.precision(.fractionLength(1)))).font(.caption2)
-                                        }
+                                        }.tint(JiranBrand.selection)
                                     }
                                 }
                             }
@@ -234,7 +242,8 @@ struct ModelComparison: View {
                 Card(tr("Compare")) {
                     Chart(app.comparison,id:\.self) { id in
                         if let n = app.period["models"][id].double {
-                            BarMark(x:.value("Tokens",n),y:.value(tr("Models"),id))
+                            BarMark(x:.value(tr("Tokens"),n),y:.value(tr("Models"),id))
+                                .foregroundStyle(JiranBrand.selection)
                         }
                     }.frame(height:160)
                     Button(tr("Clear")) { app.comparison = [] }
@@ -299,6 +308,7 @@ struct Breakdown: View {
                             Text(tokens.formatted+" · "+money(p["clientModelCosts"][tool][m])).font(.caption)
                             if let total = p[model ? "models" : "clients"][id].double,total > 0 {
                                 ProgressView(value:min(1,max(0,(tokens.double ?? 0)/total)))
+                                    .tint(JiranBrand.selection)
                             }
                         }
                     }

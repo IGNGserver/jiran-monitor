@@ -168,9 +168,32 @@ enum FingerprintCadence {
 // or client scheduler. Only user actions can call perform/submit.
 @MainActor @Observable
 final class FingerprintFeed {
+    enum Discovery {
+        case unknown, supported, unsupported, failed
+    }
+
+    // Only the read-only discovery sequence is injectable. Owner operations
+    // and list queries still run exclusively through the connected Hub.
+    enum Probe {
+        case capabilities, options, status([String: String])
+    }
+
+    private let probe: @MainActor (Hub, Probe) async throws -> Value
+
+    init(probe: @escaping @MainActor (Hub, Probe) async throws -> Value = { hub, request in
+        switch request {
+        case .capabilities: try await hub.call("capabilities")
+        case .options: try await hub.fingerprint("options")
+        case .status(let query): try await hub.fingerprint("status", query: query)
+        }
+    }) {
+        self.probe = probe
+    }
+
     var visible = false
-    private(set) var supported = false
-    private(set) var discovered = false
+    private(set) var discovery = Discovery.unknown
+    var supported: Bool { discovery == .supported }
+    var discovered: Bool { supported || discovery == .unsupported }
     private(set) var options = Value.null
     private(set) var status = Value.null
     private(set) var profiles = [Value]()
@@ -228,8 +251,7 @@ final class FingerprintFeed {
     func invalidate() {
         suspend()
         invalid = true
-        supported = false
-        discovered = false
+        discovery = .unsupported
         clear()
         runsFilter = FingerprintRunFilter()
         alertsFilter = FingerprintAlertFilter()
@@ -307,7 +329,7 @@ final class FingerprintFeed {
     func follow(_ hub: Hub) async {
         guard !invalid, !Task.isCancelled else { return }
         guard hub.canManageFingerprints else {
-            discovered = true
+            discovery = .unsupported
             return
         }
         connection = hub
@@ -331,6 +353,12 @@ final class FingerprintFeed {
         }
     }
 
+    func retryDiscovery() async {
+        guard discovery == .failed, connection != nil, !invalid else { return }
+        discovery = .unknown
+        await refresh(discover: true)
+    }
+
     @discardableResult
     func refresh(discover: Bool = false, forceLists: Bool = false) async -> Int {
         guard !Task.isCancelled else { return 0 }
@@ -349,7 +377,7 @@ final class FingerprintFeed {
         let id = UUID()
         activeRefresh = id
         let task = Task { @MainActor [weak self] in
-            guard let self else { return 0 }
+            guard let self, self.activeRefresh == id, !Task.isCancelled else { return 0 }
             return await self.executeRefresh(hub: hub, discover: discover, forceLists: forceLists)
         }
         refreshTask = task
@@ -364,12 +392,10 @@ final class FingerprintFeed {
         loadingLists = visible
         do {
             if discover || !supported {
-                let capabilities = try await hub.call("capabilities")
+                let capabilities = try await probe(hub, .capabilities)
                 guard currentTicket == ticket, !invalid, !Task.isCancelled else { return 0 }
-                let allowed = Self.advertised(capabilities)
-                supported = allowed
-                discovered = true
-                if !allowed {
+                discovery = Self.advertised(capabilities) ? .supported : .unsupported
+                if !supported {
                     clear()
                     loadingLists = false
                     stale = false
@@ -378,14 +404,14 @@ final class FingerprintFeed {
                 }
             }
             if discover || options == .null {
-                let fetched = try await hub.fingerprint("options")
+                let fetched = try await probe(hub, .options)
                 guard currentTicket == ticket, !invalid, !Task.isCancelled else { return 0 }
                 guard case .map = fetched else { throw Failure.invalid }
                 options = fetched
             }
             var query = [String: String]()
             if !revision.isEmpty { query["since"] = revision }
-            let current = try await hub.fingerprint("status", query: query)
+            let current = try await probe(hub, .status(query))
             guard currentTicket == ticket, !invalid, !Task.isCancelled else { return 0 }
             guard current["unacknowledgedCount"].count != nil else { throw Failure.invalid }
             let unchanged = current["unchanged"].yes
@@ -440,6 +466,9 @@ final class FingerprintFeed {
                 message = text
                 return 0
             }
+            // A status failure after successful discovery must not hide a
+            // previously authorized entry or displace an open editor.
+            if !discovered { discovery = .failed }
             stale = true
             refreshError = Self.describe(error)
             let wait = Self.retrySeconds(error)

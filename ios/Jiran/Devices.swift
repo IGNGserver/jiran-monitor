@@ -11,17 +11,44 @@ struct More: View {
                 link(.projects, "Projects", "folder")
             }
             Section {
-                if app.fingerprints.supported {
-                    link(.fingerprints, "Model fingerprints", "point.3.connected.trianglepath.dotted")
-                        .badge(app.fingerprints.pending)
-                        .accessibilityIdentifier("more.fingerprints")
-                }
                 link(.accounts, "accounts", "person.2")
                 link(.pricing, "pricing", "tag")
             }
             Section {
                 link(.widgets, "Widgets", "square.grid.2x2")
                 link(.settings, "Settings", "gearshape")
+            }
+            // Keep the variable row after all fixed destinations, including
+            // local settings, so a response never moves a visible target.
+            let feed = app.fingerprints
+            switch feed.discovery {
+            case .unknown:
+                Section {
+                    Label {
+                        Text(tr("Loading")).foregroundStyle(.secondary)
+                    } icon: {
+                        ProgressView().controlSize(.small).accessibilityHidden(true)
+                    }
+                    .accessibilityIdentifier("more.capability.loading")
+                }
+            case .supported:
+                Section {
+                    link(.fingerprints, "Model fingerprints", "point.3.connected.trianglepath.dotted")
+                        .badge(feed.pending)
+                        .accessibilityIdentifier("more.fingerprints")
+                }
+            case .failed:
+                Section {
+                    Button {
+                        Task { await feed.retryDiscovery() }
+                    } label: {
+                        Label(tr("Retry loading Hub features"), systemImage: "arrow.clockwise")
+                    }
+                    .accessibilityHint(feed.refreshError)
+                    .accessibilityIdentifier("more.capability.retry")
+                }
+            case .unsupported:
+                EmptyView()
             }
         }
     }
@@ -48,8 +75,12 @@ struct Devices: View {
             }
             else {
                 Card(tr("Compare")) {
+                    LabeledContent(tr(scope.rawValue), value: "\(app.stats.onlineCount) / \(devices.count) " + tr("Online"))
                     Chart(devices,id:\.deviceID) { d in
-                        BarMark(x:.value("Tokens",d["periods"][scope.rawValue]["totalTokens"].double ?? 0),y:.value(tr("devices"),d.name))
+                        if let tokens = d["periods"][scope.rawValue]["totalTokens"].double {
+                            BarMark(x:.value(tr("Tokens"),tokens),y:.value(tr("devices"),d.name))
+                                .foregroundStyle(JiranBrand.selection)
+                        }
                     }.frame(height:CGFloat(max(3,devices.count))*36)
                 }
                 ReadingGrid {
@@ -202,7 +233,7 @@ struct QuotaRow: View {
             ForEach(Array(windows.prefix(compact ? 1 : windows.count).enumerated()),id:\.offset) { _,w in
                 LabeledContent(w.first("label","kind"),value:w.percent.map { ($0/100).formatted(.percent.precision(.fractionLength(1))) } ?? "—")
                 if let p = w.percent,w["showMeter"] != .flag(false) {
-                    ProgressView(value:min(100,max(0,p)),total:100).tint(p >= 90 ? Color.orange : .accentColor).accessibilityHidden(true)
+                    ProgressView(value:min(100,max(0,p)),total:100).tint(p >= 90 ? Color.orange : JiranBrand.selection).accessibilityHidden(true)
                 }
                 if !compact {
                     if w["limit"] != .null { Text((w["used"].decimal?.formatted() ?? "—")+" / "+(w["limit"].decimal?.formatted() ?? "—")) }

@@ -54,7 +54,6 @@ struct Root: View {
     @Environment(Workspace.self) var app
     @Environment(\.scenePhase) var phase
     @Environment(\.accessibilityReduceMotion) var reduce
-    @AppStorage("accent") var accent = "system"
     @AppStorage("currency") var currency = "USD"
     @AppStorage("motion") var motion = "system"
     var body: some View {
@@ -67,7 +66,6 @@ struct Root: View {
         }
         .id(app.generation)
         .environment(\.money,app.money(currency))
-        .tint(JiranAccent.resolve(accent))
         .transaction { if reduce || motion == "reduced" { $0.disablesAnimations = true } }
         .task(id:app.generation.uuidString+String(phase == .active)) {
             guard phase == .active else { return }

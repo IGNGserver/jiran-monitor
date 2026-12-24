@@ -5,6 +5,7 @@
 "more" = "More";
 "Settings" = "Settings";
 "Retry" = "Retry";
+"Retry loading Hub features" = "Retry loading Hub features";
 "Live" = "Live";
 "Reconnecting" = "Reconnecting";
 "Tokens" = "Tokens";
@@ -13,6 +14,7 @@
 "Models" = "Models";
 "Tools" = "Tools";
 "Trend" = "Trend";
+"Overview trends require All devices" = "Select All devices to see the overview trend.";
 "History" = "History";
 "Projects" = "Projects";
 "Sessions" = "Sessions";
@@ -61,7 +63,6 @@
 "System" = "System";
 "Light" = "Light";
 "Dark" = "Dark";
-"Accent" = "Accent";
 "Currency" = "Currency";
 "Motion" = "Motion";
 "Haptics" = "Haptics";

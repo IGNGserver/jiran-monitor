@@ -53,10 +53,9 @@ struct WidgetCard: View {
 
     var body: some View {
         let dark = entry.snapshot?.appearance == "dark" || (entry.snapshot?.appearance != "light" && scheme == .dark)
-        let accent = JiranAccent.resolve(entry.snapshot?.accent ?? "system")
         VStack(alignment:.leading,spacing:6) {
             HStack {
-                Text(tr("brand.name")).foregroundStyle(accent).widgetAccentable()
+                Text(tr("brand.name")).foregroundStyle(JiranBrand.selection).widgetAccentable()
                 Text(tr(kind.title))
                 Spacer()
                 if let snapshot = entry.snapshot, family != .systemSmall {
@@ -71,10 +70,10 @@ struct WidgetCard: View {
                     case .today: today(snapshot)
                     case .models: models(snapshot,limit:family == .systemLarge ? 5 : 3)
                     case .quota: quotas(snapshot,limit:family == .systemLarge ? 4 : 2)
-                    case .trend: trend(snapshot,accent:accent)
+                    case .trend: trend(snapshot)
                     case .dashboard:
                         today(snapshot)
-                        trend(snapshot,accent:accent)
+                        trend(snapshot)
                         models(snapshot,limit:2)
                         quotas(snapshot,limit:1)
                     }
@@ -112,19 +111,19 @@ struct WidgetCard: View {
                     } else { Text(quota.status) }
                 }
                 if let usage = quota.usage {
-                    ProgressView(value:min(100,max(0,usage)),total:100).tint(usage >= 90 ? Color.orange : .accentColor)
+                    ProgressView(value:min(100,max(0,usage)),total:100).tint(usage >= 90 ? Color.orange : JiranBrand.selection)
                 }
             }.font(.caption2)
         }
     }
 
-    @ViewBuilder private func trend(_ snapshot: Snapshot, accent: Color) -> some View {
+    @ViewBuilder private func trend(_ snapshot: Snapshot) -> some View {
         if snapshot.trend.allSatisfy({ $0 == nil }) { Text(tr("No data")) }
         else {
             Chart(snapshot.trend.indices,id:\.self) { day in
                 if let count = snapshot.trend[day] {
                     BarMark(x:.value(tr("Date"),Double(day)),y:.value(tr("Tokens"),count))
-                        .foregroundStyle(accent).cornerRadius(3)
+                        .foregroundStyle(JiranBrand.selection).cornerRadius(3)
                 }
             }
             .chartXScale(domain: -0.5...6.5)

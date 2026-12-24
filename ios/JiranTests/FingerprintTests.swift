@@ -573,6 +573,96 @@ final class FingerprintTests: XCTestCase {
     }
 
     @MainActor
+    private func waitForProbe(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !condition() {
+            guard ContinuousClock.now < deadline else {
+                XCTFail("Timed out waiting for the local probe")
+                throw CancellationError()
+            }
+            await Task.yield()
+        }
+    }
+
+    private static let supported: Value = .map([
+        "authenticated": .flag(true),
+        "capabilities": .map(["hubModelFingerprints": .flag(true), "modelFingerprintVersion": .number(1)])
+    ])
+
+    @MainActor
+    func testDiscoveryRequiresHTTPSAndSessionWithoutCallingHub() async throws {
+        for hub in [
+            try Hub(connection: Connection("http://127.0.0.1", token: UUID().uuidString, http: true)),
+            try Hub(connection: Connection("https://example.invalid", token: "", http: false))
+        ] {
+            let feed = FingerprintFeed { _, _ in
+                XCTFail("Ineligible connections must never be probed")
+                return .null
+            }
+            XCTAssertEqual(feed.discovery, .unknown)
+            await feed.follow(hub)
+            XCTAssertEqual(feed.discovery, .unsupported)
+            XCTAssertFalse(feed.supported)
+        }
+    }
+
+    @MainActor
+    func testInitialFailureCanRetryWithoutLosingSupportOnStatusErrors() async throws {
+        let hub = try Hub(connection: Connection("https://example.invalid", token: UUID().uuidString, http: false))
+        var attempts = 0
+        var statuses = 0
+        let feed = FingerprintFeed { _, request in
+            switch request {
+            case .capabilities:
+                attempts += 1
+                if attempts == 1 { throw URLError(.timedOut) }
+                return Self.supported
+            case .options: return .map([:])
+            case .status:
+                statuses += 1
+                if statuses > 1 { throw Failure.http(503, 0) }
+                return .map(["unacknowledgedCount": .number(3), "ready": .flag(true)])
+            }
+        }
+        let poll = Task { await feed.follow(hub) }
+        defer { poll.cancel(); feed.invalidate() }
+        try await waitForProbe { feed.discovery == .failed }
+        XCTAssertFalse(feed.supported)
+        XCTAssertFalse(feed.refreshError.isEmpty)
+        await feed.retryDiscovery()
+        XCTAssertEqual(feed.discovery, .supported)
+        XCTAssertTrue(feed.ready)
+        XCTAssertEqual(feed.pending, 3)
+        await feed.refresh()
+        XCTAssertTrue(feed.stale)
+        XCTAssertEqual(feed.discovery, .supported)
+        XCTAssertEqual(attempts, 2)
+    }
+
+    @MainActor
+    func testDelayedCapabilityCannotRestoreAnInvalidatedConnection() async throws {
+        let hub = try Hub(connection: Connection("https://example.invalid", token: UUID().uuidString, http: false))
+        var response: CheckedContinuation<Value, Never>?
+        let feed = FingerprintFeed { _, request in
+            guard case .capabilities = request else {
+                XCTFail("A superseded probe must not start a status read")
+                return .null
+            }
+            return await withCheckedContinuation { response = $0 }
+        }
+        let poll = Task { await feed.follow(hub) }
+        defer { poll.cancel() }
+        try await waitForProbe { response != nil }
+        XCTAssertEqual(feed.discovery, .unknown)
+        feed.invalidate()
+        response?.resume(returning: Self.supported)
+        await poll.value
+        XCTAssertEqual(feed.discovery, .unsupported)
+        XCTAssertFalse(feed.ready)
+        XCTAssertEqual(feed.pending, 0)
+    }
+
+    @MainActor
     func testFeedSuspendAndInvalidateStateTransitions() {
         let feed = FingerprintFeed()
         feed.visible = true
