@@ -6,7 +6,7 @@ Usage collection stays on the computers running the desktop app or agent.
 
 ## Install and connect
 
-1. Download `Jiran-iOS-<version>.ipa` from the selected GitHub Release. Pull
+1. Download `jiran-ios-v<version>.ipa` from the selected GitHub Release. Pull
    request builds appear in the `jiran-ios-unsigned` Actions artifact for seven days.
 2. Re-sign the app and its embedded WidgetKit extension with profiles authorized
    for the target device. The unsigned IPA cannot be installed directly. For

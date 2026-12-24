@@ -86,11 +86,12 @@ Android 正式包必须使用长期保存的签名密钥。不要把 keystore �
 5. 如果要创建正式版，进入 GitHub Actions 手动运行 `Release`，填写同一个版本号，并将 `release_type` 选择为 `release`。只有这个明确操作会创建正式版 Release。
 6. GitHub Actions 会构建 Windows 安装包（x64 与 ARM64）、Linux AppImage、Debian `.deb` 包、Android release APK 和 Hub 镜像。Release 资产文件名中的 `<version>` 会保留完整版本号，Windows 资产名还带 `-x64` / `-arm64` 架构后缀，例如：
 
-   - `Jiran-Setup-1.0.0-x64.exe`、`Jiran-1.0.0-x64.exe`（Windows x64 安装版 / 便携版）
-   - `Jiran-Setup-1.0.0-arm64.exe`、`Jiran-1.0.0-arm64.exe`（Windows ARM64 安装版 / 便携版）
+   - `Jiran-Setup-1.0.0-x64.exe`（Windows x64 安装版）
+   - `Jiran-Setup-1.0.0-arm64.exe`（Windows ARM64 安装版）
    - `Jiran-1.0.0.AppImage`
    - `Jiran-1.0.0.deb`
-   - `Jiran-Android-1.0.0.apk`
+   - `jiran-android-v1.0.0.apk`
+   - `jiran-ios-v1.0.0.ipa`
 
 Android 的 `versionName` 与桌面版本一致；`versionCode` 由同一版本字符串推导（`major*10000 + minor*100 + patch`，再乘以 10000 加上 `rev.N`，无修订号时该位为 0），因此带或不带 `-rev.N` 的发布都能保持单调递增。
 
@@ -133,7 +134,7 @@ SignPath portal 侧的 artifact-configuration 必须与仓内 `.github/signpath/
 
 1. 多架构构建并推送 `ghcr.io/<owner>/jiran-hub`（`linux/amd64` + `linux/arm64`）。
 2. 始终打标签：`<version>`、`v<version>`；只有正式版 Release 额外更新 `latest`。
-3. 打包 `Jiran-Hub-Compose-<version>.zip`（最小 compose 部署包）并挂到 Release Assets。
+3. 使用对应版本源码中的 `docker-compose.yml` 验证镜像。
 
 镜像名固定为 **`jiran-hub`**。Compose 通过环境变量 `JIRAN_VERSION` 选择标签，默认 `latest`。
 
