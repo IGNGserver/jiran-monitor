@@ -9,6 +9,17 @@ internal class RowWidths(available: Int, extras: Int, gap: Int, titleSize: Float
   val name = if (stacked || extras == 0) available else available - extras - gap
 }
 
+/** NavigationBar uses an 8 dp gap between cells. ShortNavigationBar can use that space for targets. */
+internal class DockLayout(
+  available: Int, labels: List<Int>, minimum: Int, gap: Int, shortHeight: Boolean
+) {
+  private val cell = maxOf(minimum, labels.max() + gap)
+  val stripWidth = cell * labels.size
+  // Leave the native 56 dp pill inside its slot at both edges of the tall bar.
+  val short = shortHeight || available < maxOf(cell, minimum + gap) * labels.size + gap * labels.lastIndex
+  val scroll = available < stripWidth
+}
+
 internal object ChoiceStrip {
   /** Only move a clipped choice. A custom period has no quick choice to reveal. */
   fun scrollTarget(widths: List<Int>, index: Int, gap: Int, viewport: Int, offset: Int): Int? {

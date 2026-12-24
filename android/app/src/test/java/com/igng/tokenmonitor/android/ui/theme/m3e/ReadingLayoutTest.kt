@@ -4,6 +4,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReadingLayoutTest {
+  @Test fun dockPicksTheTallBarUnlessHeightOrTouchTargetsNeedTheCompactLayout() {
+    fun dock(width: Int, label: Int = 24, short: Boolean = false) =
+      DockLayout(width, listOf(24, 24, label, 24, 24), minimum = 48, gap = 8, shortHeight = short)
+    assertFalse(dock(320).short)
+    assertFalse(dock(312).short)
+    assertTrue(dock(311).short)
+    assertTrue(dock(720, short = true).short)
+    assertFalse(dock(240).scroll)
+    assertTrue(dock(239).scroll)
+    assertFalse(dock(320, label = 48).short)
+    val narrow = dock(240, label = 48)
+    assertTrue(narrow.short && narrow.scroll)
+    assertEquals(280, narrow.stripWidth)
+    val widths = List(5) { narrow.stripWidth / 5 }
+    assertNull(ChoiceStrip.scrollTarget(widths, 2, 0, 240, 0))
+    assertEquals(40, ChoiceStrip.scrollTarget(widths, 4, 0, 240, 0))
+    assertEquals(0, ChoiceStrip.scrollTarget(widths, 0, 0, 240, 40))
+  }
+
   @Test fun amountMovesBelowTheNameBeforeItCrowdsLargeText() {
     val regular = RowWidths(228, extras = 72, gap = 12, titleSize = 16f)
     assertFalse(regular.stacked)
