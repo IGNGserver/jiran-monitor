@@ -85,12 +85,7 @@ struct Overview: View {
                     }
                 }
                 let quotas = app.stats.quotas
-                if quotas.isEmpty {
-                    NavigationLink(value: Route.limits) {
-                        Label(tr("Quota"), systemImage: "gauge.with.dots.needle.67percent")
-                    }
-                    .accessibilityIdentifier("overview.quota")
-                } else {
+                if !quotas.isEmpty {
                     Card(tr("Quota")) {
                         ForEach(Array(quotas.prefix(limitCount).enumerated()), id: \.offset) { index, provider in
                             if index > 0 { Divider() }

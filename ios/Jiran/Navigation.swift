@@ -29,7 +29,7 @@ struct NavigationState {
     mutating func open(_ url: URL) {
         guard url.scheme == "jiran", let host = url.host else { return }
         switch host {
-        case "quota": page = .more
+        case "quota": page = .quota
         case "fingerprints":
             page = .more
             paths[page] = NavigationPath()
@@ -43,7 +43,6 @@ struct NavigationState {
         default: return
         }
         paths[page] = NavigationPath()
-        if host == "quota" { paths[page]?.append(Route.limits) }
     }
 }
 
@@ -84,6 +83,7 @@ struct MainNavigation: View {
                 switch page {
                 case .overview: Overview()
                 case .analysis: Analysis(tab: $navigation.analysis, search: $navigation.search)
+                case .quota: Limits()
                 case .devices: Devices()
                 case .more: More()
                 }
