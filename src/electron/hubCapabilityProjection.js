@@ -22,7 +22,7 @@ function createHubCapabilityProjection({ getConnection, fetchImpl, timeoutMs = 1
     return promise.finally(() => clearTimeout(timer));
   });
   const fetchFn = fetchImpl || fetch;
-  let projection = { key: '', supported: false };
+  let projection = { key: '', status: 'loading' };
   let inflight = null;
   let generation = 0;
 
@@ -35,7 +35,7 @@ function createHubCapabilityProjection({ getConnection, fetchImpl, timeoutMs = 1
   function invalidate() {
     generation += 1;
     inflight = null;
-    projection = { key: '', supported: false };
+    projection = { key: '', status: 'loading' };
   }
 
   async function refresh() {
@@ -49,7 +49,7 @@ function createHubCapabilityProjection({ getConnection, fetchImpl, timeoutMs = 1
     const connection = getConnection();
     const currentGeneration = generation;
     const promise = (async () => {
-      let supported = false;
+      let status = 'failed';
       try {
         const response = await doFetch(fetchFn, `${String(connection.url).replace(/\/$/, '')}/api/capabilities`, {
           headers: { authorization: `Bearer ${connection.secret}` },
@@ -57,15 +57,18 @@ function createHubCapabilityProjection({ getConnection, fetchImpl, timeoutMs = 1
           cache: 'no-store'
         }, timeoutMs);
         if (response && response.ok) {
-          const body = await response.json().catch(() => ({}));
+          const body = await response.json();
           const caps = body && body.capabilities && typeof body.capabilities === 'object' ? body.capabilities : {};
-          supported = body?.authenticated === true && caps.hubModelFingerprints === true && caps.modelFingerprintVersion === 1;
+          status = body?.authenticated === true && caps.hubModelFingerprints === true && caps.modelFingerprintVersion === 1
+            ? 'supported' : 'unsupported';
+        } else if ([401, 403, 404].includes(response?.status)) {
+          status = 'unsupported';
         }
       } catch {
-        supported = false;
+        status = 'failed';
       }
       if (currentGeneration === generation && connectionKey() === key) {
-        projection = { key, supported };
+        projection = { key, status };
       }
       return { supported: currentGeneration === generation && advertised() };
     })();
@@ -84,19 +87,25 @@ function createHubCapabilityProjection({ getConnection, fetchImpl, timeoutMs = 1
       return { supported: false };
     }
     if (inflight?.key === key) return inflight.promise;
-    if (projection.key === key && projection.supported) return { supported: true };
+    if (projection.key === key && projection.status === 'supported') return { supported: true };
     return refresh();
   }
 
-  function advertised() {
+  function status() {
     const key = connectionKey();
-    return Boolean(key && projection.key === key && projection.supported);
+    if (!key) return 'unsupported';
+    return projection.key === key ? projection.status : 'loading';
+  }
+
+  function advertised() {
+    return status() === 'supported';
   }
 
   return {
     invalidate,
     refresh,
     ensureFresh,
+    status,
     advertised
   };
 }

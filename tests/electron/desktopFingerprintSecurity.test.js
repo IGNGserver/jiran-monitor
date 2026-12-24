@@ -128,7 +128,9 @@ test('authorized capability projection is fresh, client-only, invalidated and fa
   assert.match(MAIN, /normalizedPatch\.sessionToken !== undefined \|\| normalizedPatch\.secret !== undefined\)[\s\S]{0,400}invalidateHubCapabilities\(\)/);
   assert.match(PROJECTION, /redirect: 'error'/);
   assert.match(PROJECTION, /cache: 'no-store'/);
-  assert.match(PROJECTION, /supported = false;/);
+  assert.match(PROJECTION, /let status = 'failed';/);
+  assert.match(PROJECTION, /return status\(\) === 'supported';/);
+  assert.match(PROJECTION, /projection.key === key \? projection.status : 'loading'/);
   assert.match(PROJECTION, /caps\.hubModelFingerprints === true && caps\.modelFingerprintVersion === 1/);
   assert.match(PROJECTION, /delete merged\.hubModelFingerprints;/);
   assert.match(PROJECTION, /if \(clientMode && advertised\) \{/);

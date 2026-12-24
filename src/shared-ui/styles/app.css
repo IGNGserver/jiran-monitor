@@ -1695,6 +1695,16 @@ fluent-button > .ui-icon + span, fluent-button > span + .ui-icon { margin-inline
 input[type="checkbox"] { accent-color: var(--colorCompoundBrandBackground); width: 18px; height: 18px; }
 .settings-page-intro { display: none; }
 .settings-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 24px; align-items: start; }
+.management-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
 .settings-section-nav { display: grid; gap: 4px; position: sticky; top: 20px; }
 .settings-section-link { padding: 8px 12px; text-decoration: none; color: var(--muted); border-radius: 4px; min-height: 36px; }
 .settings-section-link:hover { background: var(--colorNeutralBackground3Hover); }

@@ -61,7 +61,9 @@ const KNOWN_MANAGEMENT_SECTIONS = Object.freeze([
 ]);
 
 function modelFingerprintsCapable() {
-  return supportsFingerprints(appState()?.authorization?.capabilities);
+  const { authorization, managementStatus } = appState();
+  return managementStatus !== 'loading' && managementStatus !== 'failed'
+    && authorization?.authenticated === true && supportsFingerprints(authorization.capabilities);
 }
 
 export function isKnownManagementSection(id) {
@@ -183,6 +185,16 @@ function renderPreferences({ active = false } = {}) {
  */
 export function renderSettingsPage({ consumption = '' } = {}) {
   const desktopHost = isCapable('desktopSettings');
+  const { managementStatus, desktopSettings } = appState();
+  const waiting = managementStatus === 'loading' || managementStatus === 'failed';
+  const notice = waiting && (!desktopHost || desktopSettings?.hubMode === 'client')
+    ? `<div class="management-status" role="status" data-management-status>
+        <span>${escapeHtml(tr(managementStatus === 'failed' ? 'management.failed' : 'management.loading'))}</span>
+        ${managementStatus === 'failed'
+          ? `<fluent-button appearance="outline" type="button" data-retry-management>${escapeHtml(tr('actions.retry'))}</fluent-button>`
+          : ''}
+      </div>` : '';
+  if (!desktopHost && waiting) return pageIntro(tr('page.settings.description')) + notice;
   const owner = appState().authorization?.authenticated === true;
   const capabilities = appState().authorization?.capabilities || {};
   // The host decides whether a section exists at all; the Hub's capabilities
@@ -206,11 +218,12 @@ export function renderSettingsPage({ consumption = '' } = {}) {
       ${canRenderManagementSection('preferences')
         ? renderPreferences({ active: active('preferences').active === true })
         : ''}
-      ${fingerprintsVisible
-        ? section('model-fingerprints', tr('management.section.modelFingerprints'), renderModelFingerprintSection(), active('model-fingerprints'))
-        : ''}
       ${desktopHost
         ? `<div class="settings-desktop-stack" data-desktop-settings data-draft-key="desktop-settings">${renderDesktopSettings(appState().desktopSettings || {}, appState().desktopInfo || {})}</div>`
+        : ''}
+      ${notice}
+      ${fingerprintsVisible
+        ? section('model-fingerprints', tr('management.section.modelFingerprints'), renderModelFingerprintSection(), active('model-fingerprints'))
         : ''}
       ${!desktopHost && owner
         ? section('advanced', tr('management.section.advanced'), renderTransferPanel(), { active: currentSection === 'advanced' })

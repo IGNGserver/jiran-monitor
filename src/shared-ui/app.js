@@ -86,6 +86,7 @@ import {
 import {
   isKnownManagementSection,
   managementSections,
+  normalizeKnownManagementSection,
   normalizeManagementSection,
   renderSettingsPage
 } from './views/settings.js';
@@ -456,6 +457,8 @@ const state = {
   locale: 'en',
   health: null,
   authorization: null,
+  authorizationGeneration: 0,
+  managementStatus: 'loading',
   // Transfer form pickers are rebuilt by every stats render; without this the
   // user's source/target selection snaps back to the defaults mid-form.
   transferSelection: null,
@@ -2105,6 +2108,7 @@ async function saveWebSettingsForm(form) {
 }
 
 async function signOutFromHub() {
+  beginAuthorization();
   try {
     await logout();
   } catch (_) {
@@ -2987,6 +2991,9 @@ async function loadSessions() {
 }
 
 function reconcileManagementSection() {
+  if (state.managementStatus !== 'ready') return false;
+  // Local groups have no routed section. Never select a newly discovered Hub section for them.
+  if (isCapable('desktopSettings') && !state.prefs.managementSection) return false;
   const normalized = normalizeManagementSection(state.prefs.managementSection);
   if (state.prefs.managementSection === normalized) return false;
   state.prefs.managementSection = normalized;
@@ -3000,27 +3007,39 @@ function syncFingerprints() {
   fingerprints?.sync();
 }
 
-// Desktop connection changes (mode / Hub URL / credential) can change the
-// authorized capability projection. Re-read it from the main process and fail
-// closed for the Model Fingerprint section if it is absent.
-async function refreshAuthorizationAfterConnectionChange() {
-  try {
-    const payload = await fetchJson('/api/capabilities');
-    if (payload && typeof payload === 'object') {
-      const base = state.authorization && typeof state.authorization === 'object' ? state.authorization : {};
-      state.authorization = {
-        ...base,
-        ...payload,
-        capabilities: { ...(payload.capabilities && typeof payload.capabilities === 'object' ? payload.capabilities : {}) }
-      };
-    }
-  } catch (_) {
-    if (state.authorization && typeof state.authorization === 'object') {
-      state.authorization = { ...state.authorization, capabilities: {} };
-    }
-  }
+function connectionChanged(previous, next) {
+  return ['hubMode', 'hubUrl', 'hubSecretConfigured', 'hubConnectionGeneration']
+    .some((key) => previous?.[key] !== next?.[key]);
+}
+
+// Invalidate before any await, including a same-URL credential exchange. Only
+// a response for the last requested connection may expose management actions.
+function beginAuthorization() {
+  state.authorizationGeneration = (state.authorizationGeneration || 0) + 1;
+  state.authorization = null;
+  state.managementStatus = 'loading';
   fingerprints?.reset();
+  return state.authorizationGeneration;
+}
+
+function applyAuthorization(payload) {
+  const valid = payload?.capabilities && typeof payload.capabilities === 'object';
+  state.managementStatus = !valid || payload.managementStatus === 'failed' ? 'failed' : 'ready';
+  state.authorization = valid ? payload : null;
+}
+
+async function refreshAuthorizationAfterConnectionChange(generation = beginAuthorization()) {
+  render({ quiet: true });
+  let payload;
+  try {
+    payload = await fetchJson('/api/capabilities');
+  } catch {
+    // Preserve local settings and let the user retry this read.
+  }
+  if (generation !== state.authorizationGeneration) return;
+  applyAuthorization(payload);
   syncFingerprints();
+  openPendingFingerprintRoute();
   render({ quiet: true });
 }
 
@@ -3043,6 +3062,11 @@ async function bootstrapAuthorized() {
   void loadVisibleDocuments().then(() => {
     if (state.stats) render({ quiet: true });
   });
+  openPendingFingerprintRoute();
+}
+
+function openPendingFingerprintRoute() {
+  if (state.managementStatus !== 'ready') return;
   if (pendingFingerprintRoute && (pendingFingerprintRoute.runId || pendingFingerprintRoute.alertId)) {
     const route = pendingFingerprintRoute;
     pendingFingerprintRoute = { runId: '', alertId: '' };
@@ -3067,6 +3091,10 @@ function loadVisibleDocuments() {
 async function tryConnect(secret, remember = true, { persist = false, silent = false } = {}) {
   const candidateSecret = String(secret || '').trim();
   const desktopOwnsSecret = isCapable('desktopSettings');
+  const sessionAuth = state.authorization?.capabilities?.sessionAuth === true;
+  const generation = beginAuthorization();
+  let authorization;
+  let persistLegacy = false;
   // Electron's main process owns the credential. Keep it out of renderer state;
   // a newly entered value is validated through the dedicated bridge before it is
   // persisted, because ordinary IPC requests intentionally ignore `secret`.
@@ -3080,13 +3108,18 @@ async function tryConnect(secret, remember = true, { persist = false, silent = f
   }
   state.secret = desktopOwnsSecret ? '' : candidateSecret;
   try {
+    if (desktopOwnsSecret && !candidateSecret) {
+      // IPC owns the credential. Probe its authorized projection in parallel with
+      // the local snapshot, including on a restored Settings route.
+      void refreshAuthorizationAfterConnectionChange(generation);
+      await bootstrapAuthorized();
+      return true;
+    }
     if (desktopOwnsSecret) {
-      if (candidateSecret) {
-        state.authorization = await testSecret(candidateSecret);
-        // Desktop credentials are always persisted by the main-process store;
-        // `remember` remains an interface-compatible argument for the Hub form.
-        await saveSecret(candidateSecret, remember);
-      }
+      await testSecret(candidateSecret);
+      if (generation !== state.authorizationGeneration) return false;
+      await saveSecret(candidateSecret, remember);
+      authorization = await fetchJson('/api/capabilities');
     } else if (candidateSecret) {
       // The browser exchanges the owner secret once. The returned credential is
       // an HttpOnly cookie, so no long-lived token ever enters script storage.
@@ -3094,16 +3127,20 @@ async function tryConnect(secret, remember = true, { persist = false, silent = f
       if (isCapable('sessionAuth')) {
         const previousSessionId = state.session?.id
           || await currentSession().then((payload) => payload?.session?.id || '').catch(() => '');
+        if (generation !== state.authorizationGeneration) return false;
         try {
           const loginResult = await login(candidateSecret, remember);
+          if (generation !== state.authorizationGeneration) return false;
           // Once the HttpOnly cookie exists the legacy copy must go, even on a
           // boot-time migration where `persist` is false. Otherwise every launch
           // would find the old secret and mint another device session.
           await Promise.resolve(clearSecret()).catch(() => {});
           if (previousSessionId) await revokeSession(previousSessionId).catch(() => {});
-          state.session = await currentSession().then((payload) => payload?.session || null).catch(() => null);
+          const session = await currentSession().then((payload) => payload?.session || null).catch(() => null);
+          if (generation !== state.authorizationGeneration) return false;
+          state.session = session;
           if (state.session) {
-            state.authorization = await fetchJson('/api/capabilities');
+            authorization = await fetchJson('/api/capabilities');
           } else {
             // The server accepted the secret but this browser did not retain the
             // cookie (cookies disabled or an old proxy stripped Set-Cookie).
@@ -3114,40 +3151,52 @@ async function tryConnect(secret, remember = true, { persist = false, silent = f
                 method: 'DELETE'
               }).catch(() => {});
             }
+            if (generation !== state.authorizationGeneration) return false;
             state.secret = candidateSecret;
-            state.authorization = await fetchJson('/api/capabilities', { secret: candidateSecret });
-            if (persist || remember) await saveSecret(candidateSecret, remember);
+            authorization = await fetchJson('/api/capabilities', { secret: candidateSecret });
+            persistLegacy = persist || remember;
           }
         } catch (error) {
           if (error.code === 'session_auth_unsupported' || error.status === 404 || error.status === 405 || error.status === 501) {
             // Mixed-version window: an older Hub has no session endpoint, so keep
             // the original localStorage/sessionStorage secret behaviour.
+            if (generation !== state.authorizationGeneration) return false;
             state.secret = candidateSecret;
-            state.authorization = await fetchJson('/api/capabilities', { secret: candidateSecret });
-            if (persist) await saveSecret(candidateSecret, remember);
+            authorization = await fetchJson('/api/capabilities', { secret: candidateSecret });
+            persistLegacy = persist;
           } else {
             throw error;
           }
         }
       } else {
-        state.authorization = await fetchJson('/api/capabilities', { secret: candidateSecret });
-        if (persist) await saveSecret(candidateSecret, remember);
+        authorization = await fetchJson('/api/capabilities', { secret: candidateSecret });
+        persistLegacy = persist;
       }
     } else {
       state.secret = '';
       if (isCapable('sessionAuth')
-        && (state.health?.sessionAuth === true || state.authorization?.capabilities?.sessionAuth === true)) {
+        && (state.health?.sessionAuth === true || sessionAuth)) {
         const payload = await currentSession();
+        if (generation !== state.authorizationGeneration) return false;
         state.session = payload?.session || null;
       }
-      state.authorization = await fetchJson('/api/capabilities');
+      authorization = await fetchJson('/api/capabilities');
     }
+    if (generation !== state.authorizationGeneration) return false;
+    if (persistLegacy) {
+      await saveSecret(candidateSecret, remember);
+      if (generation !== state.authorizationGeneration) return false;
+    }
+    applyAuthorization(authorization);
     els.secretInput.value = '';
     if (els.settingsSecret) els.settingsSecret.value = '';
     els.authError.classList.add('hidden');
     await bootstrapAuthorized();
     return true;
   } catch (error) {
+    if (generation !== state.authorizationGeneration) return false;
+    // A snapshot failure does not revoke an already confirmed capability.
+    if (!state.authorization && !(desktopOwnsSecret && !candidateSecret)) state.managementStatus = 'failed';
     if (error.status === 401 || error.status === 429) {
       state.secret = desktopOwnsSecret ? '' : candidateSecret;
       if (!silent) {
@@ -3699,7 +3748,10 @@ function switchView(viewId, { updateHistory = true, replace = false, tab = '', s
   const nextManagementSection = section || legacy?.managementSection || state.prefs.managementSection;
   const nextLimitTab = tab || legacy?.limitTab || state.prefs.limitTab;
   const usageTab = ['tools', 'models', 'projects', 'sessions'].includes(nextUsageTab) ? nextUsageTab : 'tools';
-  const managementSection = normalizeManagementSection(nextManagementSection);
+  const managementSection = isCapable('desktopSettings') && !nextManagementSection
+    ? '' : state.managementStatus === 'ready'
+      ? normalizeManagementSection(nextManagementSection)
+      : normalizeKnownManagementSection(nextManagementSection);
   const limitTab = nextLimitTab === 'health' ? 'health' : 'limits';
   state.accountDrawerOpen = false;
   state.pricingDrawerOpen = false;
@@ -4146,6 +4198,11 @@ function bindEvents() {
   state.cancelEvidence = bindModelEvidence(els.content, writeHtmlIfChanged, renderDeferred, monitor);
   fingerprints?.bind(els.content);
   els.content.addEventListener('click', (event) => {
+    if (event.target.closest('[data-retry-management]')) {
+      if (isCapable('desktopSettings')) void refreshAuthorizationAfterConnectionChange();
+      else void tryConnect(state.secret);
+      return;
+    }
     // Desktop-only settings actions (folder picker, export, update check).
     const desktopAction = event.target.closest('[data-desktop-action]');
     if (desktopAction) {
@@ -4339,6 +4396,10 @@ function bindEvents() {
     const retryDashboard = event.target.closest('[data-retry-dashboard]');
     if (retryDashboard) statsDetails.clear();
     if (retryDashboard) {
+      if (state.managementStatus === 'failed') {
+        void tryConnect(state.secret);
+        return;
+      }
       void bootstrapAuthorized().catch((error) => {
         state.error = error;
         state.loading = false;
@@ -4971,9 +5032,11 @@ async function saveDesktopSettings(patch, form = null, { forceSurfaceRefresh = f
       next = await desktop.updateSettings(patch);
     }
     if (next) {
+      const current = state.desktopSettings;
       state.desktopSettings = pendingThemeSeq > 0 && pendingThemePref && next.theme !== pendingThemePref
         ? { ...next, theme: pendingThemePref }
         : next;
+      if (connectionChanged(current, next)) void refreshAuthorizationAfterConnectionChange();
     }
     state.desktopConnectionError = null;
     clearDesktopSettingDraft(form);
@@ -5110,6 +5173,9 @@ async function runDesktopAction(action, element, suppliedValue) {
           showToast(error?.message || tr('error.generic'));
         }
         break;
+      case 'retry-management':
+        await refreshAuthorizationAfterConnectionChange();
+        break;
       case 'recover-sync': {
         element?.setAttribute('disabled', 'disabled');
         state.desktopConnectionError = null;
@@ -5213,13 +5279,12 @@ async function init() {
   if (isCapable('desktopSettings')) {
     const desktop = getTransport().desktop;
     desktop?.onSettingsPush?.((next) => {
-      const previousConnection = `${state.desktopSettings?.hubMode || ''}|${state.desktopSettings?.hubUrl || ''}|${state.desktopSettings?.hubSecretConfigured === true}`;
+      const previous = state.desktopSettings;
       const stalePush = pendingThemeSeq > 0 && pendingThemePref && next?.theme !== pendingThemePref;
       state.desktopSettings = stalePush
         ? { ...(next || {}), theme: pendingThemePref }
         : (next || {});
-      const nextConnection = `${state.desktopSettings.hubMode || ''}|${state.desktopSettings.hubUrl || ''}|${state.desktopSettings.hubSecretConfigured === true}`;
-      const connectionChanged = previousConnection !== nextConnection;
+      if (connectionChanged(previous, state.desktopSettings)) void refreshAuthorizationAfterConnectionChange();
       if (state.desktopSettings.hubMode !== 'local' || !state.monitor) void monitor.poll();
       syncFluentMotion(state.desktopSettings.reduceMotion || 'system');
       adoptDesktopPrefs(next);
@@ -5227,7 +5292,6 @@ async function init() {
       // treat it as data so it cannot close a dropdown the user has open.
       render({ quiet: true });
       syncDesktopSettingsControls();
-      if (connectionChanged) void refreshAuthorizationAfterConnectionChange();
     });
     desktop?.onOpenSettings?.(() => switchView('settings'));
     desktop?.onOpenView?.((view) => switchView(normalizeViewId(view)));
@@ -5280,7 +5344,7 @@ async function init() {
   // probe. Rates and Service Worker registration are never boot dependencies.
   if (state.secret || isCapable('desktopSettings')) {
     const ok = await tryConnect(state.secret, await secretIsRemembered());
-    if (ok) return;
+    if (ok || isCapable('desktopSettings')) return;
   }
   await healthReady;
 
