@@ -1,23 +1,12 @@
 import SwiftUI
 
-// Persist the same keys in preferences and widget snapshots. System colors
-// resolve in the current appearance and contrast environment.
-enum JiranAccent: String, CaseIterable {
-    case system, blue, green, purple, teal, orange, rose
-
-    var color: Color {
-        switch self {
-        case .system: .accentColor
-        case .blue: .blue
-        case .green: .green
-        case .purple: .purple
-        case .teal: .teal
-        case .orange: .orange
-        case .rose: .pink
+enum JiranBrand {
+    // Shared with the Web and desktop brand foreground. Resolve at draw time
+    // so the widget can use its own appearance independently of the app.
+    static let selection = Color(uiColor: UIColor { traits in
+        if traits.userInterfaceStyle == .dark {
+            return UIColor(red: 0x47 / 255.0, green: 0x9E / 255.0, blue: 0xF5 / 255.0, alpha: 1)
         }
-    }
-
-    static func resolve(_ key: String) -> Color {
-        (Self(rawValue: key) ?? .system).color
-    }
+        return UIColor(red: 0x0F / 255.0, green: 0x6C / 255.0, blue: 0xBD / 255.0, alpha: 1)
+    })
 }

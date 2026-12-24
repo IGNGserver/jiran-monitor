@@ -99,12 +99,17 @@ internal fun WelcomeScreen(state: ConnectionUiState, vm: ConnectionViewModel, sa
   Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.Center) {
     Column(Modifier.widthIn(max = 500.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp)) {
-      Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.extraLarge) {
-        Column(Modifier.fillMaxWidth().padding(24.dp)) {
-          Icon(painterResource(Symbols.Poll), null, Modifier.size(48.dp))
-          Spacer(Modifier.height(16.dp))
-          Text("欢迎使用 " + stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLargeEmphasized)
-          Text("连接自己的 Hub，查看所有设备的用量、费用与额度。")
+      val greeting: @Composable ColumnScope.() -> Unit = {
+        Icon(painterResource(Symbols.Poll), null, Modifier.size(48.dp))
+        Spacer(Modifier.height(16.dp))
+        Text("欢迎使用 " + stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLargeEmphasized)
+        Text("连接自己的 Hub，查看所有设备的用量、费用与额度。")
+      }
+      if (LocalComponentStyle.current.presentation.pages != null) {
+        AppCard(contentPadding = 24.dp, content = greeting)
+      } else {
+        Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.extraLarge) {
+          Column(Modifier.fillMaxWidth().padding(24.dp), content = greeting)
         }
       }
       FormField(state.hubUrl, vm::updateUrl, "Hub 地址", placeholder = "https://hub.example.com",

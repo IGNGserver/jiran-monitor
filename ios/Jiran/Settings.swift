@@ -3,7 +3,6 @@ import SwiftUI
 struct Settings: View {
     @Environment(Workspace.self) var app
     @AppStorage("appearance") var appearance="system"
-    @AppStorage("accent") var accent="system"
     @AppStorage("currency") var currency="USD"
     @AppStorage("motion") var motion="system"
     @AppStorage("haptics") var haptics="standard"
@@ -33,7 +32,7 @@ struct Settings: View {
         .frame(maxWidth: .infinity)
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle(connected ? tr("Settings") : tr("brand.name"))
-        .onChange(of: [appearance,accent,currency,String(minutes),String(hideCost)]) { app.publish(force:true) }
+        .onChange(of: [appearance,currency,String(minutes),String(hideCost)]) { app.publish(force:true) }
     }
 
     @ViewBuilder private var signIn: some View {
@@ -98,15 +97,6 @@ struct Settings: View {
                 Text(tr("System")).tag("system")
                 Text(tr("Light")).tag("light")
                 Text(tr("Dark")).tag("dark")
-            }
-            Picker(tr("Accent"), selection: $accent) {
-                ForEach(JiranAccent.allCases, id: \.rawValue) { option in
-                    Label {
-                        Text(tr(option.rawValue))
-                    } icon: {
-                        Image(systemName: "circle.fill").foregroundStyle(option.color)
-                    }.tag(option.rawValue)
-                }
             }
             Picker(tr("Currency"),selection:$currency){ForEach(["USD","CNY","TWD","HKD"],id:\.self){Text($0).tag($0)}}
             Picker(tr("Motion"),selection:$motion){ForEach(["system","reduced","full"],id:\.self){Text(tr($0)).tag($0)}}

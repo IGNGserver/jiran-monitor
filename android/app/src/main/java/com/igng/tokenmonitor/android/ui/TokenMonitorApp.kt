@@ -18,6 +18,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -171,12 +172,17 @@ fun TokenMonitorApp(
     DisplayFx(currency = prefs.currency.code, rates = hubState.rates)
   }
   CompositionLocalProvider(LocalDisplayFx provides displayFx) {
+    // Keep the live destination and drafts attached when a style replaces the scaffold.
+    val destination = remember { movableContentOf<@Composable () -> Unit> { it() } }
     val screen: @Composable (@Composable () -> Unit) -> Unit = { body ->
-      Scaffold(
+      val pages = presentation.pages
+      if (pages != null) {
+        pages.Scaffold({ presentation.snackbar(snackbarHost) }) { destination(body) }
+      } else Scaffold(
         containerColor = colors.surface,
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
         snackbarHost = { presentation.snackbar(snackbarHost) }
-      ) { padding -> Box(Modifier.fillMaxSize().padding(padding)) { body() } }
+      ) { padding -> Box(Modifier.fillMaxSize().padding(padding)) { destination(body) } }
     }
     when {
       connectionState.loading -> Box(

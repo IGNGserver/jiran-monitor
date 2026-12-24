@@ -180,7 +180,13 @@ fun OverviewScreen(
           }
         )
     ) {
-      if (coui != null) {
+      val pages = LocalComponentStyle.current.presentation.pages
+      if (pages != null) {
+        pages.RefreshIndicator(
+          state.isRefreshing, { refreshState.distanceFraction },
+          Modifier.align(Alignment.TopCenter).statusBarsPadding().zIndex(1f)
+        )
+      } else if (coui != null) {
         PullToRefreshDefaults.Indicator(
           state = refreshState,
           isRefreshing = state.isRefreshing,

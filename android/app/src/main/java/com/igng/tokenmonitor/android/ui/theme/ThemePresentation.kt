@@ -49,5 +49,10 @@ internal data class ThemePresentation(
     route: String?, showBar: Boolean, select: (Destination) -> Unit, content: @Composable () -> Unit
   ) -> Unit)? = null,
   val devices: (@Composable (DevicesPage) -> Unit)? = null,
-  val dailyTrend: (@Composable (List<HistoryDayDto>, TrendMetric, Modifier) -> Unit)? = null
+  val dailyTrend: (@Composable (List<HistoryDayDto>, TrendMetric, Modifier) -> Unit)? = null,
+  val navigationIcon: (@Composable (Destination, Boolean) -> Unit)? = null,
+  val wideNavigation: (@Composable (
+    route: String?, expanded: Boolean, select: (Destination) -> Unit, content: @Composable () -> Unit
+  ) -> Unit)? = null,
+  val pages: ThemePages? = null
 )

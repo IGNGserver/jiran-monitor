@@ -6,7 +6,7 @@ Usage collection stays on the computers running the desktop app or agent.
 
 ## Install and connect
 
-1. Download `Jiran-iOS-<version>.ipa` from the selected GitHub Release. Pull
+1. Download `jiran-ios-v<version>.ipa` from the selected GitHub Release. Pull
    request builds appear in the `jiran-ios-unsigned` Actions artifact for seven days.
 2. Re-sign the app and its embedded WidgetKit extension with profiles authorized
    for the target device. The unsigned IPA cannot be installed directly. For
@@ -34,7 +34,20 @@ Overview, Analysis, Devices and More each keep their own navigation stack.
 On iPadOS 18 and later the system can present the tabs as a sidebar. Resize
 the window to read the summary and trend side by side or in a single column.
 Accessibility text sizes use one column. Open Settings from the gear or More
-to choose the system, light or dark appearance and a system accent.
+to choose the system, light or dark appearance. Selected tabs and sidebar items use
+brand blue (`#0F6CBD` in light mode and `#479EF5` in dark mode). The navigation
+bar uses adaptive foreground colors. Widgets can read snapshots with or without the
+legacy accent field. The old preference no longer changes their colors.
+
+Open Quota from Overview, or Sessions and Projects from Analysis. More keeps
+the same shortcuts and places the capability-dependent section after the fixed
+destinations. An unsuccessful check offers a retry without moving those destinations.
+
+![More during discovery, without support and with support](design/ios-management.png)
+
+These simulator captures use sample data. From left to right, the Hub check
+is in progress, the Hub lacks fingerprint support, and a supported Hub has
+three alerts. The seven permanent destinations keep their positions.
 
 The app uses native Liquid Glass navigation and controls on iOS and iPadOS 26
 and later when built with the corresponding SDK. Earlier systems use their
@@ -48,9 +61,11 @@ catalog. Run `npm run verify:ios` to check the project structure, then open
 `ios/Jiran.xcodeproj` and use the shared Jiran scheme. The CI job runs XCTest
 and first-launch UI tests on an iPhone simulator. For the integration test,
 start `node scripts/ios-test-hub.cjs ios/JiranTests/Loopback.json` before
-building the tests and stop it and remove the temporary JSON afterwards.
-It binds only to loopback and uses an in-memory repository. The test target
-receives the temporary configuration. The app and extension do not.
+building the tests. To include the connected UI journey, start a second process
+with `node scripts/ios-test-hub.cjs ios/JiranUITests/Loopback.json`. Each
+fixture binds to loopback and uses its own in-memory repository. Only the
+corresponding test target receives the temporary configuration. Stop the
+processes and remove both temporary files after the run.
 
 The CI archive check builds for generic iOS, verifies the app and extension
 executables and the injected version, and checks ZIP integrity. Check a

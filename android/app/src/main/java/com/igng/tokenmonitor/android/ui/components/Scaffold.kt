@@ -19,6 +19,8 @@ fun PageHeading(
   title: String, modifier: Modifier = Modifier, subtitle: String? = null,
   trailing: @Composable (() -> Unit)? = null
 ) {
+  val pages = LocalComponentStyle.current.presentation.pages
+  if (pages != null) return pages.PageHeading(title, modifier, subtitle, trailing)
   val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
   val fullBleedTop = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiFullBleedTop.current
   val rowContent: @Composable (Modifier) -> Unit = { rowModifier ->
@@ -107,6 +109,8 @@ fun DataRow(
 
 @Composable
 fun RowGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+  val pages = LocalComponentStyle.current.presentation.pages
+  if (pages != null) return pages.RowGroup(modifier, content)
   val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
   if (coui != null) {
     val shape: androidx.compose.ui.graphics.Shape = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -140,6 +144,8 @@ fun SettingsGroup(
   insetParent: Boolean = false,
   content: @Composable ColumnScope.() -> Unit
 ) {
+  val pages = LocalComponentStyle.current.presentation.pages
+  if (pages != null) return pages.SettingsGroup(modifier, title, subtitle, insetParent, content)
   val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
   Column(
     modifier

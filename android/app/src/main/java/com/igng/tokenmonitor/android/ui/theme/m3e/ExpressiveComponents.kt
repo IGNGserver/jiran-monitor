@@ -80,7 +80,8 @@ internal object ExpressiveComponents : MaterialComponents() {
       },
       subtitle = {
         if (!subtitle.isNullOrBlank()) {
-          Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+              maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
       },
       navigationIcon = {
@@ -105,7 +106,10 @@ internal object ExpressiveComponents : MaterialComponents() {
       if (selected) colors.secondaryContainer else colors.secondaryContainer.copy(alpha = 0f),
       MaterialTheme.motionScheme.fastEffectsSpec(), label = "choice"
     )
-    val ink = if (selected) colors.onSecondaryContainer else colors.onSurface
+    val ink by animateColorAsState(
+      if (selected) colors.onSecondaryContainer else colors.onSurface,
+      MaterialTheme.motionScheme.fastEffectsSpec(), label = "choiceLabel"
+    )
     Row(
       modifier.fillMaxWidth().clip(shape).background(background)
         .focusOutline(interaction, shape)

@@ -49,6 +49,8 @@ class MiuixPaletteTest {
         }
         checkPair(onPrimary, primary)
         checkPair(onPrimaryContainer, primaryContainer)
+        checkPair(onSecondaryContainer, secondaryContainer)
+        checkPair(onTertiaryContainer, tertiaryContainer)
         checkPair(onSuccessContainer, successContainer)
         checkPair(onWarningContainer, warningContainer)
         checkPair(onErrorContainer, errorContainer)

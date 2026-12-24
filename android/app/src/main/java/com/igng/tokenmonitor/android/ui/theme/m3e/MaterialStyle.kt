@@ -59,6 +59,10 @@ internal val materialStyle = ComponentStyle(
   description = "原生 Android Material 3 Expressive 视觉与动效",
   presentation = ThemePresentation(
     components = ExpressiveComponents,
+    compactNavigation = { route, showBar, select, content ->
+      ExpressiveNavigation(route, showBar, select, content)
+    },
+    navigationIcon = { item, selected -> ExpressiveNavigationIcon(item, selected) },
     devices = { page -> DeviceUsage(page) },
     dailyTrend = { days, metric, modifier -> DailyTrend(days, metric, modifier) },
     transitions = {

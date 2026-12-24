@@ -1,5 +1,6 @@
 package com.igng.tokenmonitor.android.ui.theme.m3e
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -37,12 +38,7 @@ internal fun ReadingRow(
   contentPadding: Dp, dividerAbove: Boolean, groupPosition: ListGroupPosition?,
   footer: (@Composable () -> Unit)? = null
 ) {
-  val shape = when (groupPosition) {
-    ListGroupPosition.First -> RoundedCornerShape(24.dp, 24.dp, 6.dp, 6.dp)
-    ListGroupPosition.Last -> RoundedCornerShape(6.dp, 6.dp, 24.dp, 24.dp)
-    ListGroupPosition.Single -> GroupShapes.cardCorner
-    else -> GroupShapes.smallCorner
-  }
+  val shape = if (groupPosition == null) GroupShapes.smallCorner else readingShape(groupPosition)
   val colors = MaterialTheme.colorScheme
   val type = MaterialTheme.typography
   val selection by animateFloatAsState(
@@ -116,4 +112,19 @@ internal fun ReadingRow(
       else extras.placeRelative(loose.maxWidth - end - extras.width, (center - extras.height) / 2)
     }
   }
+}
+
+/** When filtering exposes a new group edge, change only its corners and keep the text still. */
+@Composable
+private fun readingShape(position: ListGroupPosition): RoundedCornerShape {
+  val move = MaterialTheme.motionScheme.fastSpatialSpec<Dp>()
+  val top by animateDpAsState(
+    if (position == ListGroupPosition.First || position == ListGroupPosition.Single) 24.dp else 6.dp,
+    move, label = "readingTop"
+  )
+  val bottom by animateDpAsState(
+    if (position == ListGroupPosition.Last || position == ListGroupPosition.Single) 24.dp else 6.dp,
+    move, label = "readingBottom"
+  )
+  return RoundedCornerShape(top, top, bottom, bottom)
 }

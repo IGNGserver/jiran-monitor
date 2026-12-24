@@ -31,9 +31,11 @@ test('authorized capability projection is fresh, authenticated, redirect-safe an
       });
     }
   });
+  assert.equal(projection.status(), 'loading');
   assert.equal(projection.advertised(), false, 'not advertised before an authenticated fetch');
   const result = await projection.ensureFresh();
   assert.deepEqual(result, { supported: true });
+  assert.equal(projection.status(), 'supported');
   assert.equal(projection.advertised(), true);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, 'https://hub.example/api/capabilities');
@@ -86,6 +88,7 @@ test('unsupported versions and failed reads fail closed, and connection changes 
     }
   });
   await projection.ensureFresh();
+  assert.equal(projection.status(), 'unsupported');
   assert.equal(projection.advertised(), false, 'unknown major version is unsupported');
   body = { authenticated: true, capabilities: { hubModelFingerprints: 'true', modelFingerprintVersion: 1 } };
   await projection.ensureFresh();
@@ -100,6 +103,7 @@ test('unsupported versions and failed reads fail closed, and connection changes 
   ok = true;
   failure = true;
   await projection.ensureFresh();
+  assert.equal(projection.status(), 'failed');
   assert.equal(projection.advertised(), false, 'network failure fails closed');
   failure = false;
   await projection.ensureFresh();

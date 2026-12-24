@@ -91,6 +91,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -128,6 +129,7 @@ import com.igng.tokenmonitor.android.data.model.StatsDto
 import com.igng.tokenmonitor.android.ui.ConnectionUiState
 import com.igng.tokenmonitor.android.ui.ConnectionViewModel
 import com.igng.tokenmonitor.android.ui.HubUiState
+import com.igng.tokenmonitor.android.ui.core.ManagementCapabilities
 import com.igng.tokenmonitor.android.ui.HubViewModel
 import com.igng.tokenmonitor.android.ui.UpdateUiState
 import com.igng.tokenmonitor.android.ui.UpdateViewModel
@@ -149,21 +151,18 @@ fun MoreHubScreen(
   navController: NavHostController,
   state: HubUiState,
   viewModel: HubViewModel = hiltViewModel()
+) = MoreHubContent(navController, state, viewModel::retryManagementCapabilities)
+
+@Composable
+internal fun MoreHubContent(
+  navController: NavHostController, state: HubUiState, retry: () -> Unit
 ) {
   val coui = LocalCouiColors.current
   val haptics = rememberAppHaptics()
   val scrollState = rememberScrollState()
-  val authorization = state.authorization
-  val showFingerprints = authorization != null && authorization.authenticated &&
-    authorization.capabilities.hubModelFingerprints &&
-    authorization.capabilities.modelFingerprintVersion == 1
-
+  // Keep the fixed actions above the only area whose height depends on the Hub.
   val groupsContent: @Composable () -> Unit = {
-    // Group 2: 资产与账号 (Assets & Accounts)
-    SettingsGroup(
-      title = "资产与账号",
-      subtitle = "托管凭据与配额账号"
-    ) {
+    SettingsGroup(title = "资产与账号", subtitle = "托管凭据与配额账号") {
       RowGroup(modifier = Modifier.padding(horizontal = Space.l)) {
         MoreNavRow(
           title = "配额账号",
@@ -175,58 +174,16 @@ fun MoreHubScreen(
             navController.navigate("accounts")
           }
         )
-        if (showFingerprints) {
-          val pendingAlerts = state.fingerprints.status?.unacknowledgedCount ?: 0
-          val subtitle = stringResource(R.string.fingerprints_subtitle)
-          MoreNavRow(
-            title = stringResource(R.string.fingerprints_title),
-            subtitle = if (pendingAlerts > 0) {
-              "$subtitle · $pendingAlerts 条提醒待关注"
-            } else {
-              subtitle
-            },
-            icon = Symbols.Compare,
-            dividerAbove = true,
-            onClick = {
-              haptics.perform(HapticEvent.Tap)
-              navController.navigate("fingerprints") { launchSingleTop = true }
-            }
-          )
-        }
       }
     }
-
     Spacer(Modifier.height(Space.l))
-
-    // Group 3: 系统与配置 (System & Configuration)
-    SettingsGroup(
-      title = "系统与配置",
-      subtitle = "手动定价、小组件与应用设置"
-    ) {
+    SettingsGroup(title = "系统与配置", subtitle = "小组件与应用设置") {
       RowGroup(modifier = Modifier.padding(horizontal = Space.l)) {
-        // `dividerAbove` is decided from what is actually above the row, not from a
-        // counter mutated during composition: that counter re-initialised on every
-        // recomposition, so the hairlines depended on evaluation order rather than on
-        // the list they separate.
-        val showPricing = state.authorization?.capabilities?.pricing == true &&
-          state.authorization.authenticated
-        if (showPricing) {
-          MoreNavRow(
-            title = "定价",
-            subtitle = "管理手动模型单价与作用范围",
-            icon = Symbols.ArrowExport,
-            dividerAbove = false,
-            onClick = {
-              haptics.perform(HapticEvent.Tap)
-              navController.navigate("pricing")
-            }
-          )
-        }
         MoreNavRow(
           title = "小组件",
           subtitle = "桌面卡片、刷新间隔与费用隐私",
           icon = Symbols.BoardSplit,
-          dividerAbove = showPricing,
+          dividerAbove = false,
           onClick = {
             haptics.perform(HapticEvent.Tap)
             navController.navigate("widgets")
@@ -242,6 +199,47 @@ fun MoreHubScreen(
             navController.navigate("settings")
           }
         )
+      }
+    }
+    when (val ready = state.management) {
+      ManagementCapabilities.Loading, ManagementCapabilities.Failed ->
+        ManagementStatus(ready, retry)
+      is ManagementCapabilities.Ready -> if (ready.pricing || ready.fingerprints) {
+        Spacer(Modifier.height(Space.l))
+        SettingsGroup(title = "Hub 管理") {
+          RowGroup(modifier = Modifier.padding(horizontal = Space.l)) {
+            if (ready.pricing) {
+              MoreNavRow(
+                title = "定价",
+                subtitle = "管理手动模型单价与作用范围",
+                icon = Symbols.ArrowExport,
+                dividerAbove = false,
+                onClick = {
+                  haptics.perform(HapticEvent.Tap)
+                  navController.navigate("pricing")
+                }
+              )
+            }
+            if (ready.fingerprints) {
+              val pendingAlerts = state.fingerprints.status?.unacknowledgedCount ?: 0
+              val subtitle = stringResource(R.string.fingerprints_subtitle)
+              MoreNavRow(
+                title = stringResource(R.string.fingerprints_title),
+                subtitle = if (pendingAlerts > 0) {
+                  "$subtitle · $pendingAlerts 条提醒待关注"
+                } else {
+                  subtitle
+                },
+                icon = Symbols.Compare,
+                dividerAbove = ready.pricing,
+                onClick = {
+                  haptics.perform(HapticEvent.Tap)
+                  navController.navigate("fingerprints") { launchSingleTop = true }
+                }
+              )
+            }
+          }
+        }
       }
     }
   }
@@ -276,6 +274,23 @@ fun MoreHubScreen(
 }
 
 @Composable
+internal fun ManagementStatus(status: ManagementCapabilities, retry: () -> Unit) {
+  Row(
+    Modifier.fillMaxWidth().padding(horizontal = Space.l).heightIn(min = 72.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(Space.s)
+  ) {
+    if (status == ManagementCapabilities.Failed) {
+      Text("无法读取 Hub 功能", Modifier.weight(1f))
+      ActionButton(stringResource(R.string.retry), retry, variant = ActionStyle.Outline)
+    } else {
+      Busy(size = 18.dp, strokeWidth = 2.dp)
+      Text("正在读取 Hub 功能…")
+    }
+  }
+}
+
+@Composable
 private fun MoreNavRow(
   title: String,
   subtitle: String,
@@ -290,7 +305,10 @@ private fun MoreNavRow(
     secondary = subtitle,
     dividerAbove = dividerAbove,
     leading = {
-      if (coui != null) {
+      val pages = LocalComponentStyle.current.presentation.pages
+      if (pages != null) {
+        pages.ManagementIcon(icon)
+      } else if (coui != null) {
         val iconHue = when (icon) {
           Symbols.Wallet -> com.igng.tokenmonitor.android.ui.theme.coui.CouiIconHues.blue(coui.isDark)
           Symbols.Timeline -> com.igng.tokenmonitor.android.ui.theme.coui.CouiIconHues.green(coui.isDark)
@@ -917,9 +935,17 @@ fun ProjectsScreen(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PricingScreen(state: HubUiState, viewModel: HubViewModel, onBack: () -> Unit, onHome: (() -> Unit)? = null) {
-  LaunchedEffect(state.authorization?.capabilities?.pricing) {
-    if (state.authorization?.capabilities?.pricing == true) viewModel.refreshPricing()
+  // A restored detail route can outlive the connection that opened it.
+  val ready = state.management as? ManagementCapabilities.Ready
+  if (ready?.pricing != true) {
+    Column(Modifier.fillMaxSize()) {
+      DetailBar("定价", onBack = onBack, onHome = onHome)
+      if (ready == null) ManagementStatus(state.management, viewModel::retryManagementCapabilities)
+      else EmptyState(text = "当前连接无法管理手动定价。")
+    }
+    return
   }
+  LaunchedEffect(ready) { viewModel.refreshPricing() }
   val haptics = rememberAppHaptics()
   val colors = MaterialTheme.colorScheme
   val listState = rememberLazyListState()
@@ -1257,7 +1283,9 @@ private fun SuggestionChips(options: List<String>, onPick: (String) -> Unit) {
     verticalArrangement = Arrangement.spacedBy(Space.xs)
   ) {
     options.forEach { option ->
-      AssistChip(
+      if (LocalComponentStyle.current.presentation.pages != null) {
+        ActionButton(option, { onPick(option) }, variant = ActionStyle.Subtle)
+      } else AssistChip(
         onClick = { onPick(option) },
         label = { Text(option, maxLines = 1, overflow = TextOverflow.Ellipsis) }
       )
@@ -1402,7 +1430,7 @@ fun SettingsScreen(
                           selected = selected,
                           role = Role.RadioButton,
                           interactionSource = interaction,
-                          indication = androidx.compose.material3.ripple()
+                          indication = androidx.compose.foundation.LocalIndication.current
                         ) {
                           preferencesViewModel.setThemeSeed(seed)
                           haptics.perform(HapticEvent.Selection)

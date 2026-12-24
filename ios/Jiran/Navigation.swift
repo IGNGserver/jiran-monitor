@@ -53,6 +53,7 @@ struct MainNavigation: View {
 
     var body: some View {
         tabs
+            .tint(JiranBrand.selection)
             .safeAreaInset(edge: .top, spacing: 0) { ConnectionNotice() }
             .onOpenURL { navigation.open($0) }
             .sensoryFeedback(trigger:navigation.page) { _,_ in
@@ -87,16 +88,21 @@ struct MainNavigation: View {
                 case .more: More()
                 }
             }
+            .tint(nil)
             .navigationTitle(tr(page.rawValue))
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     NavigationLink(value: Route.settings) { Label(tr("Settings"), systemImage: "gearshape") }
+                        .foregroundStyle(.primary)
                         .accessibilityIdentifier("workspace.settings")
                 }
             }
-            .navigationDestination(for: Route.self, destination: destination)
-            .navigationDestination(for: SessionLink.self) { SessionDetail(row: $0.row) }
+            .navigationDestination(for: Route.self) { destination($0).tint(nil) }
+            .navigationDestination(for: SessionLink.self) { SessionDetail(row: $0.row).tint(nil) }
         }
+        // Keep the system back button neutral. Page controls above reset
+        // their own tint so the navigation color never recolors a form.
+        .tint(.primary)
     }
 
     @ViewBuilder private func destination(_ route: Route) -> some View {

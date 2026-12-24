@@ -401,5 +401,11 @@ export function settings(state, page, bind) {
   }
   page.cards.push(sync);
   traceTools(state, page, bind);
-  fingerprintSettings(state, page, bind);
+  if (mode === 'client' && ['loading', 'failed'].includes(state.managementStatus)) {
+    const failed = state.managementStatus === 'failed';
+    page.cards.push({
+      title: tr(failed ? 'management.failed' : 'management.loading'),
+      buttons: failed ? [{ title: tr('actions.retry'), key: bind('desktopAction', ['retry-management']) }] : []
+    });
+  } else fingerprintSettings(state, page, bind);
 }

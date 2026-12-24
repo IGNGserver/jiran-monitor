@@ -79,14 +79,26 @@ struct Overview: View {
                     }
                 } else {
                     summary
+                    if !app.filter.isEmpty && !days.isEmpty {
+                        Text(tr("Overview trends require All devices"))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
-                if !app.stats.quotas.isEmpty {
+                let quotas = app.stats.quotas
+                if quotas.isEmpty {
+                    NavigationLink(value: Route.limits) {
+                        Label(tr("Quota"), systemImage: "gauge.with.dots.needle.67percent")
+                    }
+                    .accessibilityIdentifier("overview.quota")
+                } else {
                     Card(tr("Quota")) {
-                        ForEach(Array(app.stats.quotas.prefix(limitCount).enumerated()), id: \.offset) { index, provider in
+                        ForEach(Array(quotas.prefix(limitCount).enumerated()), id: \.offset) { index, provider in
                             if index > 0 { Divider() }
                             QuotaRow(provider: provider, compact: true)
                         }
                         NavigationLink(tr("View all"), value: Route.limits)
+                            .accessibilityLabel(tr("Quota") + " · " + tr("View all"))
+                            .accessibilityIdentifier("overview.quota")
                     }
                 }
                 if app.period["totalTokens"].count == 0 && app.period["clients"].dict.isEmpty && app.period["models"].dict.isEmpty {
@@ -144,7 +156,7 @@ struct Trend: View {
                 Chart(shown,id:\.dateKey) { d in
                     if let n = d[metric].double {
                         BarMark(x:.value(tr("Date"),d.dateKey),y:.value(tr(cost ? "Cost" : "Tokens"),n))
-                            .foregroundStyle(Color.accentColor.opacity(selected == nil || selected == d.dateKey ? 1 : 0.35))
+                            .foregroundStyle(JiranBrand.selection.opacity(selected == nil || selected == d.dateKey ? 1 : 0.35))
                             .cornerRadius(3)
                     }
                 }

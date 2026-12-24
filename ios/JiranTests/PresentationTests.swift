@@ -26,12 +26,32 @@ final class PresentationTests: XCTestCase {
         navigation.open(try XCTUnwrap(URL(string: "https://models")))
         XCTAssertEqual(navigation.page, .more)
 
+        XCTAssertEqual(Page.allCases, [.overview, .analysis, .devices, .more])
+        navigation.open(try XCTUnwrap(URL(string: "jiran://fingerprints")))
+        XCTAssertEqual(navigation.page, .more)
+        var fingerprintPath = NavigationPath()
+        fingerprintPath.append(Route.fingerprints)
+        XCTAssertEqual(navigation[.more], fingerprintPath)
+        XCTAssertEqual(navigation[.overview].count, 1)
+
         for host in ["dashboard", "today"] {
             navigation[.overview].append(Route.settings)
             navigation.open(try XCTUnwrap(URL(string: "jiran://" + host)))
             XCTAssertEqual(navigation.page, .overview)
             XCTAssertTrue(navigation[.overview].isEmpty)
             XCTAssertEqual(navigation[.more].count, 1)
+        }
+    }
+
+    @MainActor
+    func testSelectionUsesTheSharedBrandInBothAppearances() {
+        for (style, rgb) in [(UIUserInterfaceStyle.light, [0x0F, 0x6C, 0xBD]), (.dark, [0x47, 0x9E, 0xF5])] {
+            let traits = UITraitCollection(userInterfaceStyle: style)
+            let color = UIColor(JiranBrand.selection).resolvedColor(with: traits)
+            var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+            XCTAssertTrue(color.getRed(&red, green: &green, blue: &blue, alpha: &alpha))
+            XCTAssertEqual([red, green, blue].map { Int(($0 * 255).rounded()) }, rgb)
+            XCTAssertEqual(alpha, 1)
         }
     }
 

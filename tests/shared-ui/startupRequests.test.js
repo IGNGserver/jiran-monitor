@@ -23,13 +23,13 @@ function bootContext(prefs = {}, desktop = false) {
     loadAccounts: async () => requests.push('accounts'),
     loadPricing: async () => requests.push('pricing'),
     isCapable: () => desktop, saveSecret: async () => {}, testSecret: async () => ({}),
-    reconcileManagementSection: () => false,
+    reconcileManagementSection: () => false, syncFingerprints() {},
     fingerprints: { reset() {}, sync() {} },
     pendingFingerprintRoute: { runId: '', alertId: '' },
     els: { authError: { classList: { add() {}, remove() {} } }, secretInput: {}, settingsSecret: {} }
   };
   vm.createContext(context);
-  vm.runInContext(source.slice(source.indexOf('async function bootstrapAuthorized()'), source.indexOf('async function deleteDevice(')), context);
+  vm.runInContext(source.slice(source.indexOf('function connectionChanged('), source.indexOf('async function deleteDevice(')), context);
   return { context, requests };
 }
 
@@ -46,4 +46,89 @@ test('boot loads only the selected management document and no invisible desktop 
   const desktop = bootContext({ view: 'settings', managementSection: 'accounts' }, true);
   await desktop.context.bootstrapAuthorized();
   assert.deepEqual(desktop.requests, ['stats']);
+});
+
+test('a later connection wins even if a delayed authorization reports more privileges', async () => {
+  const { context } = bootContext({ view: 'settings' }, true);
+  const old = { hubMode: 'client', hubSecretConfigured: true, hubConnectionGeneration: 8 };
+  assert.equal(context.connectionChanged(old, { ...old, theme: 'dark' }), false);
+  assert.equal(context.connectionChanged(old, { ...old, hubConnectionGeneration: 9 }), true);
+  context.syncFingerprints = () => {};
+  const pending = [];
+  context.fetchJson = () => new Promise(resolve => pending.push(resolve));
+  const first = context.refreshAuthorizationAfterConnectionChange();
+  assert.equal(context.state.authorization, null);
+  assert.equal(context.state.managementStatus, 'loading');
+  const second = context.refreshAuthorizationAfterConnectionChange();
+  const current = { authenticated: true, capabilities: {} };
+  pending[1](current);
+  await second;
+  pending[0]({ authenticated: true, capabilities: { hubModelFingerprints: true, modelFingerprintVersion: 1 } });
+  await first;
+  assert.equal(context.state.authorization, current);
+  assert.equal(context.state.managementStatus, 'ready');
+  context.fetchJson = async () => { throw new Error('offline'); };
+  await context.refreshAuthorizationAfterConnectionChange();
+  assert.equal(context.state.managementStatus, 'failed');
+  assert.equal(context.state.authorization, null);
+  context.fetchJson = async () => current;
+  await context.refreshAuthorizationAfterConnectionChange();
+  assert.equal(context.state.authorization, current);
+});
+
+test('a late web capability reply cannot replace the next authorization', async () => {
+  const { context } = bootContext();
+  const pending = [];
+  context.fetchJson = () => new Promise(resolve => pending.push(resolve));
+  const first = context.tryConnect('');
+  const second = context.tryConnect('');
+  const current = { authenticated: false, capabilities: {} };
+  pending[1](current);
+  assert.equal(await second, true);
+  pending[0]({ authenticated: true, capabilities: { pricing: true } });
+  assert.equal(await first, false);
+  assert.equal(context.state.authorization, current);
+});
+
+test('desktop starts the snapshot before slow Hub discovery and keeps local settings selected', async () => {
+  const { context, requests } = bootContext({ view: 'settings', managementSection: '' }, true);
+  let deliver;
+  context.fetchJson = (path) => {
+    requests.push(path);
+    return new Promise(resolve => { deliver = resolve; });
+  };
+  assert.equal(await context.tryConnect(''), true);
+  assert.deepEqual(requests, ['/api/capabilities', 'stats']);
+  assert.equal(context.state.managementStatus, 'loading');
+  deliver({ authenticated: true, capabilities: { hubModelFingerprints: true, modelFingerprintVersion: 1 } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(context.state.managementStatus, 'ready');
+  assert.equal(context.state.prefs.managementSection, '');
+});
+
+test('a late web capability read cannot persist a previous connection', async () => {
+  const { context } = bootContext();
+  const saved = [];
+  context.saveSecret = async (value) => saved.push(value);
+  let deliver;
+  context.fetchJson = () => new Promise(resolve => { deliver = resolve; });
+  const first = context.tryConnect('a', true, { persist: true });
+  const old = deliver;
+  const second = context.tryConnect('b', true, { persist: true });
+  deliver({ authenticated: true, capabilities: {} });
+  await second;
+  old({ authenticated: true, capabilities: { pricing: true } });
+  await first;
+  assert.deepEqual(saved, ['b']);
+});
+
+test('a desktop snapshot failure keeps a usable dashboard retry and the confirmed capability', async () => {
+  const { context } = bootContext({ view: 'settings' }, true);
+  const offline = new Error('snapshot unavailable');
+  context.refreshStats = async () => { throw offline; };
+  assert.equal(await context.tryConnect(''), false);
+  assert.equal(context.state.error, offline);
+  assert.equal(context.state.loading, false);
+  assert.equal(context.state.managementStatus, 'ready');
+  assert.equal(context.state.authorization.authenticated, true);
 });

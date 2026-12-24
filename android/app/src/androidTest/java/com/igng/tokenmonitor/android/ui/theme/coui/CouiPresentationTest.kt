@@ -241,4 +241,10 @@ class CouiPresentationTest {
     compose.onNodeWithText("设备").assertDoesNotExist()
     compose.runOnIdle { assertEquals(0.dp, bottom) }
   }
+
+  @Test fun onlyThreeNavigationGlyphsHaveCouiOverrides() {
+    val changed = Destinations.all.filter { couiNavigationIcon(it) != it.icon }
+    assertEquals(listOf("analytics", "status", "more"), changed.map { it.route })
+    assertEquals(3, changed.map { couiNavigationIcon(it) }.distinct().size)
+  }
 }

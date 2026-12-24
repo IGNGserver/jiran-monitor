@@ -2490,6 +2490,7 @@ function settingsForRenderer() {
     resolvedTheme,
     ...redactedCredentials,
     hubSecretConfigured: Boolean(settings?.sessionToken || settings?.secret),
+    hubConnectionGeneration,
     limitsAuthority: 'hub',
     centralQuotaSync: true,
     currencyRatesEffective: effectiveRates || resolveEffectiveRates(rateCache?.rates || {}, settings?.currencyRates || {}),
@@ -3678,7 +3679,12 @@ const hubCapabilities = createHubCapabilityProjection({
   fetchBuffered: fetchBufferedWithTimeout,
   timeoutMs: HUB_REQUEST_TIMEOUT_MS
 });
-const invalidateHubCapabilities = () => hubCapabilities.invalidate();
+// Renderers can distinguish same-URL credential replacements without learning the credential.
+let hubConnectionGeneration = 0;
+function invalidateHubCapabilities() {
+  hubConnectionGeneration += 1;
+  hubCapabilities.invalidate();
+}
 const refreshHubCapabilities = () => hubCapabilities.refresh();
 
 // What this device can serve. The shared UI reads these the same way it reads a
@@ -3710,6 +3716,7 @@ function localCapabilitiesForRenderer() {
   return {
     authenticated: true,
     role: clientMode ? 'client' : 'local',
+    managementStatus: hubCapabilities.status(),
     // Authorized projection for client mode only; provider choices, keyring,
     // spend and incidents never cross this public capability surface.
     capabilities: mergeAuthorizedCapabilities(baseCapabilities, {
@@ -3833,10 +3840,9 @@ function storeHubCredential({ sessionToken = '', secret = '' } = {}) {
   saveSettings({ throwOnError: true });
   invalidateHubCapabilities();
   if (settings.hubMode === 'client' && (settings.sessionToken || settings.secret)) {
-    void refreshHubCapabilities().then(() => pushSettingsToRenderer());
-  } else {
-    pushSettingsToRenderer();
+    void refreshHubCapabilities();
   }
+  pushSettingsToRenderer();
 }
 
 async function revokeHubToken(token) {

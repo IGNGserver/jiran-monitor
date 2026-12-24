@@ -3,6 +3,7 @@ package com.igng.tokenmonitor.android.ui.theme.m3e
 import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
@@ -12,12 +13,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.WindowInsetsCompat
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -25,6 +29,7 @@ import com.igng.tokenmonitor.android.data.local.*
 import com.igng.tokenmonitor.android.data.model.*
 import com.igng.tokenmonitor.android.ui.AdaptiveNavigation
 import com.igng.tokenmonitor.android.ui.AnalyticsPeriodKind
+import com.igng.tokenmonitor.android.ui.Destinations
 import com.igng.tokenmonitor.android.ui.analytics.ModelSort
 import com.igng.tokenmonitor.android.ui.analytics.buildModelRows
 import com.igng.tokenmonitor.android.ui.analytics.modelWorkspaceItems
@@ -95,7 +100,7 @@ class MaterialReadingTest {
     var width by mutableIntStateOf(320)
     var route by mutableStateOf("overview")
     compose.setContent {
-      DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(width.dp, 800.dp))) {
+      DeviceConfigurationOverride(DeviceConfigurationOverride.WindowSize(DpSize(width.dp, 800.dp))) {
         JiranTheme(ThemeSeedId.System, ThemeMode.Dark, ReduceMotionMode.Reduced) {
           val expected = if (Build.VERSION.SDK_INT >= 31) dynamicDarkColorScheme(LocalContext.current)
             else staticScheme(ThemeSeedId.Indigo, dark = true)
@@ -114,6 +119,101 @@ class MaterialReadingTest {
       assertReadable(exact)
       assertReadable("估算费用  " + formatUsd(period.costUsd))
     }
+  }
+
+  @Test fun dockKeepsOneTargetPerDestinationAndMakesRoomForShortScreensAndLargeText() {
+    var height by mutableIntStateOf(800)
+    var scale by mutableFloatStateOf(1f)
+    var route by mutableStateOf("analytics/trends")
+    val changes = mutableListOf<String>()
+    compose.setContent {
+      DeviceConfigurationOverride(
+        DeviceConfigurationOverride.WindowSize(DpSize(320.dp, height.dp)) then
+          DeviceConfigurationOverride.FontScale(scale)
+      ) {
+        JiranTheme(ThemeSeedId.Indigo, ThemeMode.Dark, ReduceMotionMode.Reduced) {
+          AdaptiveNavigation(route, { changes += it.route; route = it.route }) {
+            Box(Modifier.fillMaxSize().testTag("reader"))
+          }
+        }
+      }
+    }
+    compose.onNodeWithText("分析").assertIsSelected().assertHeightIsAtLeast(79.dp)
+    for (item in Destinations.all) {
+      assertNotEquals(item.icon, selectedNavigationIcon(item))
+      val target = compose.onNodeWithText(item.label).assertWidthIsAtLeast(48.dp)
+      val before = target.getUnclippedBoundsInRoot()
+      target.performClick().assertIsSelected().performClick()
+      assertEquals(before, target.getUnclippedBoundsInRoot())
+    }
+    compose.runOnIdle {
+      assertEquals(Destinations.routes, changes)
+      height = 400
+    }
+    val compact = compose.onNodeWithText("管理").assertIsSelected().getUnclippedBoundsInRoot()
+    assertTrue(compact.bottom - compact.top in 63.dp..70.dp)
+    compose.runOnIdle { scale = 2f }
+    val body = compose.onNodeWithTag("reader").getUnclippedBoundsInRoot()
+    for (item in Destinations.all) {
+      val target = compose.onNodeWithText(item.label).assertIsDisplayed()
+      assertTrue(body.bottom <= target.getUnclippedBoundsInRoot().top)
+      assertReadable(item.label)
+    }
+    compose.runOnIdle { route = "settings" }
+    compose.onNodeWithText("管理").assertDoesNotExist()
+    assertTrue(compose.onNodeWithTag("reader").getUnclippedBoundsInRoot().bottom > body.bottom)
+  }
+
+  @Test fun narrowDockRevealsTheActiveEndOfTheStripWithoutShrinkingTargets() {
+    var route by mutableStateOf("more")
+    compose.setContent {
+      DeviceConfigurationOverride(
+        DeviceConfigurationOverride.WindowSize(DpSize(224.dp, 600.dp)) then
+          DeviceConfigurationOverride.FontScale(2f)
+      ) {
+        JiranTheme(ThemeSeedId.Indigo, ThemeMode.Light, ReduceMotionMode.Reduced) {
+          AdaptiveNavigation(route, { route = it.route }) { Box(Modifier.fillMaxSize()) }
+        }
+      }
+    }
+    fun checkTarget(label: String) {
+      val target = compose.onNodeWithText(label).assertIsDisplayed().assertIsSelected()
+      val bounds = target.getBoundsInRoot()
+      assertTrue(bounds.right - bounds.left in 47.dp..72.dp)
+      assertReadable(label)
+    }
+    checkTarget("管理")
+    compose.runOnIdle { route = "overview" }
+    checkTarget("总览")
+  }
+
+  @Test fun dockConsumesNavigationInsetOnceAndReleasesItToTheKeyboard() {
+    org.junit.Assume.assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+    var keyboard by mutableStateOf(false)
+    compose.setContent {
+      val insets = WindowInsetsCompat.Builder()
+        .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 72))
+        .setVisible(WindowInsetsCompat.Type.navigationBars(), true)
+        .setInsets(WindowInsetsCompat.Type.ime(), if (keyboard) Insets.of(0, 0, 0, 224) else Insets.NONE)
+        .setVisible(WindowInsetsCompat.Type.ime(), keyboard)
+        .build()
+      DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(insets)) {
+        JiranTheme(ThemeSeedId.Indigo, ThemeMode.Light, ReduceMotionMode.Reduced) {
+          Box(Modifier.fillMaxSize().testTag("frame")) {
+            ExpressiveNavigation("overview", true, {}) {
+              Box(Modifier.fillMaxSize().testTag("reader"))
+            }
+          }
+        }
+      }
+    }
+    fun bottom(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInWindow.bottom
+    val bar = compose.onNodeWithText("总览").fetchSemanticsNode().boundsInWindow
+    assertEquals(72f, bottom("frame") - bar.bottom, 1f)
+    assertEquals(bar.top, bottom("reader"), 1f)
+    compose.runOnIdle { keyboard = true }
+    compose.onNodeWithText("总览").assertDoesNotExist()
+    assertEquals(224f, bottom("frame") - bottom("reader"), 1f)
   }
 
   @Test fun deviceUsageSurvivesNavigationPeriodChangesAndRefresh() {

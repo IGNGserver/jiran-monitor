@@ -44,6 +44,16 @@ keeps `coui17`. For example, opening a build without a saved `miuix` presentatio
 `m3e` on screen and leaves `miuix` on disk. Installing a build with that presentation restores
 it. Only an explicit change in Settings writes a new choice.
 
+The Material navigation bar uses the standard height where labels fit and a short bar for
+low or narrow windows. The bar measures its own inset and yields to the keyboard.
+Selected destinations use filled or heavier Rounded glyphs. COUI overrides only the
+analysis, quota and management glyphs in navigation.
+
+Management keeps accounts, widgets and local settings in fixed positions. Each connection
+starts with a pending capability read. The final group is derived from one authenticated
+snapshot, with a separate retry state on failure. Stale results cannot restore a previous
+connection’s permissions.
+
 ### Shared contract
 
 The host owns the Hub connection, ViewModels, capability checks, period and currency semantics,
@@ -55,7 +65,9 @@ read its colour scheme without mounting a Compose tree in the widget worker.
 
 A `ComponentStyle<ThemePresentation>` supplies the ID, label, picker description and implementation.
 Its environment provides the colour roles and wraps content once. The presentation chooses
-controls, navigation transitions, compact navigation and snackbar rendering. Use each toolkit’s
+controls, navigation transitions, compact and wide navigation, navigation icons and snackbar rendering.
+The optional `ThemePages` interface accepts page chrome, metric cards, settings groups, management
+icons, refresh indicators and period/date choices. The host owns the date range, drafts and selections. Use each toolkit’s
 own interaction patterns. Existing controls may reuse `MaterialComponents` defaults. Keep
 `src/debug` test implementations out of `src/release`.
 
@@ -78,7 +90,7 @@ without editing the shared registry. Keep theme imports within their own package
 | --- | --- | --- |
 | Material 3 Expressive | `m3e/MaterialStyle.kt` | Keep fresh installs and fallback on `m3e`. Check expressive controls, wallpaper colours, transitions and wide navigation. |
 | ColorOS 17 | `coui/CouiStyle.kt` | Keep saved `coui17` selections. Check the pre-31 fallback, kit provider on 31+, floating bar clearance, IME and wide rails. |
-| MIUIX | `miuix/MiuixStyle.kt` | Agree on toolkit dependencies and supported devices first. Supply a real `miuix` entry here and keep it null where unavailable. Check upgrade, downgrade and restoration. |
+| MIUIX | `miuix/MiuixStyle.kt` | Use the optional 0.9.1 provider. Check opaque grouped surfaces, form and picker behavior, rail navigation, and restoration when the kit becomes available again. |
 
 For each branch, switch from the other installed styles through Appearance and back, cold-start
 and verify the saved choice, mode, seed and device filter. Check the same fixture for totals,

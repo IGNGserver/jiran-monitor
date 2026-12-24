@@ -266,6 +266,8 @@ function settingsNavigation(root) {
     if (title) title.tabIndex = -1;
     body.append(section);
   });
+  const status = layout.querySelector('[data-management-status]');
+  if (status) nav.append(status);
   layout.replaceChildren(nav, body);
   // The app marks which section a route asked for; the remembered click keeps
   // the desktop groups (which have no route) stable across re-renders.

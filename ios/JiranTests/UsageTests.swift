@@ -63,6 +63,22 @@ extension UsageTests {
 }
 
 extension UsageTests {
+    func testWidgetAcceptsOldMissingAndNullAccentValues() throws {
+        let stats = Value.map(["periods": .map(["today": .map(["totalTokens": .number(37)])])])
+        let snapshot = Snapshot(stats, money: Money(), hide: true, appearance: "dark")
+        let data = try JSONEncoder().encode(snapshot)
+        var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(fields["accent"] as? String, "system")
+        for value: Any? in ["system", "blue", "green", "purple", "teal", "orange", "rose", "unknown", NSNull(), nil] {
+            fields["accent"] = value
+            let legacy = try JSONSerialization.data(withJSONObject: fields)
+            let restored = try JSONDecoder().decode(Snapshot.self, from: legacy)
+            XCTAssertEqual(restored.tokens, 37)
+            XCTAssertEqual(restored.appearance, "dark")
+            XCTAssertEqual(restored.trend.last, .some(37))
+        }
+    }
+
     func testSnapshotDoesNotStoreRawUsageOrHiddenCosts() throws {
         let doc = Value.map([
             "periods":.map(["today":.map(["costUsd":.number(1234),"totalTokens":.number(37),

@@ -35,6 +35,24 @@ class RepositoryUpdateFeedTest {
     assertFalse(selectAndroidUpdate(feed(foreign), "1.0.0", "preview", 1).available)
   }
 
+  @Test fun publishedApkMustMatchBothTheReleaseTagAndTheDownloadName() {
+    val name = "jiran-android-v1.18.0.apk"
+    val entry = release("1.18.0")
+    val apk = entry.assets.single().copy(name = name,
+      browser_download_url = "https://github.com/$UPDATE_REPOSITORY/releases/download/v1.18.0/$name")
+    fun select(asset: UpdateFeedAsset) = selectAndroidUpdate(
+      feed(entry.copy(assets = listOf(asset))), "1.17.2", "stable", 1)
+
+    val update = select(apk)
+    assertTrue(update.installable)
+    assertEquals(name, update.assetName)
+    assertEquals(apk.browser_download_url, update.assetUrl)
+    assertFalse(select(apk.copy(name = "jiran-android-v1.18.1.apk")).available)
+    assertFalse(select(apk.copy(browser_download_url = apk.browser_download_url + ".bak")).available)
+    assertFalse(select(apk.copy(digest = null)).available)
+    assertFalse(select(apk.copy(state = "new")).available)
+  }
+
   @Test fun knownAndroidVersionCodeMustAlsoIncrease() {
     val data = release("1.5.0").let { it.copy(assets = it.assets.map { a -> a.copy(versionCode = 10) }) }
     assertFalse(selectAndroidUpdate(feed(data), "1.0.0", "preview", 10).available)

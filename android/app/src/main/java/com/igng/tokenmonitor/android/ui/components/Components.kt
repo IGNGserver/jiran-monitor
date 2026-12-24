@@ -4,7 +4,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -105,4 +104,4 @@ fun Modifier.actionable(
   interaction: MutableInteractionSource, onClick: (() -> Unit)?, role: Role = Role.Button,
   enabled: Boolean = true, focusShape: Shape = GroupShapes.controlCorner
 ): Modifier = if (onClick == null) this else focusOutline(interaction, focusShape)
-  .clickable(interaction, ripple(), enabled, role = role, onClick = onClick)
+  .clickable(interaction, LocalIndication.current, enabled, role = role, onClick = onClick)

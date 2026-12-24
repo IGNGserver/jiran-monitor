@@ -7,13 +7,11 @@ account probing.
 
 ## Install
 
-Use Node.js 22.13.0 or newer on the machine that owns the tool data. Extract
-the `Jiran-Headless-<version>.tar.gz` release asset, then install only
-production dependencies:
+Use Node.js 22.13.0 or newer on the machine that owns the tool data. Download
+the source archive for the desired tag from [GitHub Releases](https://github.com/IGNGserver/jiran-monitor/releases).
+Extract it and run these commands from the repository root.
 
 ```bash
-tar -xzf Jiran-Headless-<version>.tar.gz
-cd jiran-headless-<version>
 npm ci --omit=dev
 cp .env.example .env
 ```

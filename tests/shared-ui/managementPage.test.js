@@ -20,6 +20,7 @@ const viewPath = path.join(__dirname, '..', '..', 'src', 'shared-ui', 'views', '
 // test stays a pure unit test of the page composition.
 function loadView({
   desktop = false,
+  managementStatus = 'ready',
   authenticated = true,
   capabilities = { hubAccounts: true, pricing: true },
   prefs = {},
@@ -35,7 +36,8 @@ function loadView({
     sessions,
     session,
     sessionsLoading,
-    desktopSettings: {},
+    managementStatus,
+    desktopSettings: { hubMode: 'client' },
     desktopInfo: {}
   };
   const source = fs.readFileSync(viewPath, 'utf8')
@@ -63,7 +65,7 @@ function loadView({
     .replace(/^import \{ supportsFingerprints \} from '\.\.\/core\/modelFingerprintActions\.js';/m,
       'const supportsFingerprints = (caps) => Boolean(caps && caps.hubModelFingerprints === true && caps.modelFingerprintVersion === 1);');
   const factory = new Function(`${source.replace(/^export /gm, '')}
-    return { renderSettingsPage, managementSections, normalizeManagementSection, isKnownManagementSection };`);
+    return { renderSettingsPage, managementSections, normalizeKnownManagementSection, normalizeManagementSection, isKnownManagementSection };`);
   return factory();
 }
 
@@ -230,5 +232,37 @@ test('both hosts read the appearance options from one table', () => {
   const data = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'shared-ui', 'core', 'data.js'), 'utf8');
   for (const table of ['LANGUAGE_OPTIONS', 'THEME_OPTIONS', 'CURRENCY_OPTIONS']) {
     assert.match(data, new RegExp(`export const ${table} = Object\\.freeze\\(`), `${table} must be exported once`);
+  }
+});
+
+test('delayed capabilities never insert a row ahead of device controls or expose unverified features', () => {
+  const capabilities = { hubModelFingerprints: true, modelFingerprintVersion: 1 };
+  for (const managementStatus of ['loading', 'failed']) {
+    for (const desktop of [false, true]) {
+      const view = loadView({ desktop, managementStatus, capabilities });
+      const html = view.renderSettingsPage();
+      assert.deepEqual(sectionIds(html), []);
+      assert.match(html, /role="status"/);
+      assert.equal(html.includes('data-retry-management'), managementStatus === 'failed');
+      assert.equal(html.includes('<desktop-settings>'), desktop);
+      assert.equal(view.managementSections().includes('model-fingerprints'), false);
+      assert.doesNotMatch(html, /model-fingerprints|<fingerprints-body>/);
+    }
+  }
+  const html = loadView({ desktop: true, capabilities }).renderSettingsPage();
+  assert.ok(html.indexOf('<desktop-settings>') < html.indexOf('<fingerprints-body>'));
+  assert.doesNotMatch(html, /data-management-status/);
+  assert.deepEqual(loadView({ desktop: true, capabilities, authenticated: false }).managementSections(), []);
+});
+
+test('a pending or failed connection preserves a known deep link without exposing its controls', () => {
+  for (const managementStatus of ['loading', 'failed']) {
+    for (const desktop of [false, true]) {
+      const view = loadView({ desktop, managementStatus, capabilities: { hubModelFingerprints: true, modelFingerprintVersion: 1 } });
+      assert.equal(view.normalizeKnownManagementSection('model-fingerprints'), 'model-fingerprints');
+      assert.equal(view.normalizeKnownManagementSection('unknown'), desktop ? '' : 'accounts');
+      assert.ok(!view.managementSections().includes('model-fingerprints'));
+      assert.doesNotMatch(view.renderSettingsPage(), /<fingerprints-body>/);
+    }
   }
 });

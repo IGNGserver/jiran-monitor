@@ -118,11 +118,11 @@ Grab the current build from [GitHub Releases](https://github.com/IGNGserver/jira
 | Platform | Artifact |
 |---|---|
 | macOS (Apple Silicon / Intel) | `Jiran-<version>-arm64.dmg`, `Jiran-<version>-x64.dmg` — signed and notarized |
-| Windows 10/11 | x64: `Jiran-Setup-<version>-x64.exe` (installer) or `Jiran-<version>-x64.exe` (portable); ARM64: `Jiran-Setup-<version>-arm64.exe` (installer) or `Jiran-<version>-arm64.exe` (portable) — [code-signed](docs/code-signing.md) |
+| Windows 10/11 | `Jiran-Setup-<version>-x64.exe` or `Jiran-Setup-<version>-arm64.exe` · [Code signing](docs/code-signing.md) |
 | Linux x64 | `Jiran-<version>.AppImage` or `Jiran-<version>.deb` |
-| Android | `Jiran-Android-<version>.apk` — a Hub read client |
-| iOS and iPadOS 17+ | [Installation guide](docs/ios-client.md) · `Jiran-iOS-<version>.ipa` requires re-signing |
-| Headless / server | `Jiran-Headless-<version>.tar.gz` — Node.js 22.13+, then `npm ci --omit=dev` |
+| Android | `jiran-android-v<version>.apk` — a Hub read client |
+| iOS and iPadOS 17+ | [Installation guide](docs/ios-client.md) · `jiran-ios-v<version>.ipa` requires re-signing |
+| Headless / server | [Run the agent from the release source](docs/headless-agent.md) with Node.js 22.13+ |
 
 On Windows, pick the build matching your PC's architecture (`x64` or `arm64`). x64 clients from 1.5.1
 through 1.13.0 read the repository update feed and only recognize the legacy bare installer name

@@ -38,6 +38,12 @@ fun DateTimeRangePickerDialog(
 ) {
   val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
   val today = FleetCalendar.today(fleetTimeZone)
+  val pages = LocalComponentStyle.current.presentation.pages
+  if (pages != null) return pages.DateRange(
+    today, FleetCalendar.zoneId(fleetTimeZone).toString(),
+    initialStartDate ?: today, initialEndDate ?: initialStartDate ?: today,
+    initialStartHour ?: 0, initialEndHour ?: 23, onDismiss, onConfirm
+  )
   if (coui != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
     com.igng.tokenmonitor.android.ui.theme.coui.CouiKitDateTimeRangeDialog(
       today = today,

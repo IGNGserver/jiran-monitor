@@ -2,6 +2,11 @@
 
 package com.igng.tokenmonitor.android.ui.theme.m3e
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -10,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -28,7 +34,7 @@ import com.igng.tokenmonitor.android.ui.theme.motionEnabled
 // The CJK period names, currency codes and mixed model labels have very different advances.
 // A character count also misses Android's nonlinear font scaling.
 @Composable
-private fun labelWidths(options: List<String>, style: TextStyle): List<Int> {
+internal fun labelWidths(options: List<String>, style: TextStyle): List<Int> {
   val measurer = rememberTextMeasurer()
   return remember(options, style, measurer) {
     options.map { measurer.measure(it, style = style, softWrap = false).size.width }
@@ -47,6 +53,7 @@ internal fun ConnectedChoices(
   val track = rememberScrollState()
   val motion = motionEnabled()
   val move = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+  val effects = MaterialTheme.motionScheme
   BoxWithConstraints(modifier.fillMaxWidth()) {
     val gap = with(density) { Space.xxs.roundToPx() }
     val cell = (constraints.maxWidth - gap * options.lastIndex) / options.size
@@ -86,9 +93,14 @@ internal fun ConnectedChoices(
           },
           contentPadding = PaddingValues(Space.s)
         ) {
-          if (checked && showCheck) {
-            Icon(painterResource(Symbols.Checkmark), null, Modifier.size(16.dp))
-            Spacer(Modifier.width(Space.xs))
+          if (showCheck) {
+            AnimatedVisibility(
+              visible = checked,
+              enter = expandHorizontally(effects.fastEffectsSpec(), Alignment.Start) + fadeIn(effects.fastEffectsSpec()),
+              exit = shrinkHorizontally(effects.fastEffectsSpec(), Alignment.Start) + fadeOut(effects.fastEffectsSpec())
+            ) {
+              Icon(painterResource(Symbols.Checkmark), null, Modifier.padding(end = Space.xs).size(16.dp))
+            }
           }
           Text(label, style = style)
         }
@@ -110,7 +122,10 @@ internal fun ReadingTabs(
     }
     val tabs: @Composable () -> Unit = {
       options.forEachIndexed { index, label ->
-        Tab(index == selectedIndex, { onSelect(index) }, modifier = Modifier.heightIn(min = TouchMin)) {
+        Tab(
+          selected = index == selectedIndex, onClick = { if (index != selectedIndex) onSelect(index) },
+          modifier = Modifier.heightIn(min = TouchMin)
+        ) {
           Text(label, style = style, modifier = Modifier.padding(horizontal = Space.s, vertical = Space.m))
         }
       }

@@ -19,11 +19,13 @@ struct Snapshot: Codable, Sendable {
     let total: Int
     let money: Money
     let minutes: Int
-    let accent: String
+    // Older widgets require a string. Accept old, missing or null values
+    // when reading, and always publish a neutral value for those widgets.
+    let accent: String?
     let appearance: String
 
     init(_ stats: Value, money: Money, hide: Bool, now: Date = .now,
-         minutes: Int = 30, accent: String = "system", appearance: String = "system") {
+         minutes: Int = 30, appearance: String = "system") {
         timestamp = now
         let z = stats["fleetTimeZone"].text
         zone = z
@@ -46,7 +48,7 @@ struct Snapshot: Codable, Sendable {
         total = stats.devices.count
         self.money = money
         self.minutes = minutes
-        self.accent = accent
+        accent = "system"
         self.appearance = appearance
     }
     func stale(_ now: Date) -> Bool {

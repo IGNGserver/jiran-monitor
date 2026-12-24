@@ -55,6 +55,12 @@ x64 clients (1.5.1 through 1.13.0) only recognize the legacy bare x64 name, so
 they do not see arch-suffixed releases in-app; install
 `Jiran-Setup-<version>-x64.exe` manually once to migrate, after which in-app
 updates resume.
+
+Android recognizes `jiran-android-v<version>.apk` and the older
+`Jiran-Android-<version>.apk` name. Clients that only recognize the older name
+need a one-time manual upgrade from GitHub Releases. Install the current APK
+over the existing app to resume in-app checks.
+
 Android uses an independent HTTP client, checks package SHA-256 and download
 length, then verifies package identity, selected version, signing certificate and
 strictly increasing Android versionCode before handing off to the system
@@ -76,7 +82,8 @@ on a supported device; a unit test or successful compilation does not prove it.
 
 ## iOS IPA
 
-The iOS client reads the same static feed and selects `Jiran-iOS-<version>.ipa`.
+The iOS client reads the same static feed and selects `jiran-ios-v<version>.ipa`
+or the older `Jiran-iOS-<version>.ipa`.
 It verifies the HTTPS download length and SHA-256 digest before saving the IPA in
 the share sheet. iOS does not permit an arbitrary downloaded IPA to install
 silently. The recipient must use an approved signing or sideloading process, and

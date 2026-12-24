@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.igng.tokenmonitor.android.ui.AnalyticsPeriodKind
 import com.igng.tokenmonitor.android.ui.haptics.*
+import com.igng.tokenmonitor.android.ui.theme.LocalComponentStyle
 import com.igng.tokenmonitor.android.ui.theme.coui.CouiKitCircleIconButton
 import com.igng.tokenmonitor.android.ui.theme.coui.CouiKitMenu
 import com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors
@@ -45,7 +46,10 @@ fun PeriodSelector(
     horizontalArrangement = Arrangement.spacedBy(if (coui != null) 8.dp else 6.dp)) {
     OptionGroup(quick.map { choices[it] }, quick.indexOf(period.ordinal),
       { select(quick[it]) }, Modifier.weight(1f))
-    if (ranges) Box {
+    val pages = LocalComponentStyle.current.presentation.pages
+    if (ranges && pages != null) {
+      pages.PeriodMenu(choices, period.ordinal, open, { open = it }, ::select)
+    } else if (ranges) Box {
       if (coui != null) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
           CouiKitCircleIconButton(

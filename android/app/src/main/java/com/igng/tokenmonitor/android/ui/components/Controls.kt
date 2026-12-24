@@ -133,6 +133,14 @@ internal open class MaterialComponents {
   }
 
   @Composable
+  open fun ColoredMeter(fraction: Float, color: Color, modifier: Modifier, trackColor: Color) {
+    LinearProgressIndicator(
+      progress = { fraction.coerceIn(0f, 1f) }, modifier = modifier.fillMaxWidth(),
+      color = color, trackColor = trackColor
+    )
+  }
+
+  @Composable
   open fun RadioRow(
     selected: Boolean, onSelect: () -> Unit, label: String, modifier: Modifier,
     description: String?, leading: @Composable (() -> Unit)?
