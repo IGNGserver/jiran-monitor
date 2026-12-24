@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.igng.tokenmonitor.android.R
 import com.igng.tokenmonitor.android.ui.Destination
@@ -72,7 +73,7 @@ private fun ExpressiveBar(route: String?, select: (Destination) -> Unit) {
           ShortNavigationBarItem(
             selected = selected, onClick = { choose(item) },
             icon = { ExpressiveNavigationIcon(item, selected) },
-            label = { Text(item.label, style = label) }
+            label = { Text(item.label, Modifier.fillMaxWidth(), style = label, textAlign = TextAlign.Center) }
           )
         }
       }
@@ -83,7 +84,7 @@ private fun ExpressiveBar(route: String?, select: (Destination) -> Unit) {
           NavigationBarItem(
             selected = selected, onClick = { choose(item) },
             icon = { ExpressiveNavigationIcon(item, selected) },
-            label = { Text(item.label, style = label) }
+            label = { Text(item.label, Modifier.fillMaxWidth(), style = label, textAlign = TextAlign.Center) }
           )
         }
       }
