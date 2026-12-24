@@ -61,12 +61,16 @@ internal fun selectAndroidUpdate(feed: UpdateFeed, currentVersion: String, chann
   val eligible = feed.releases.mapNotNull { release ->
     val version = ProjectVersion.parse(release.tag_name) ?: return@mapNotNull null
     if (release.draft || (selectedChannel == "stable" && (release.prerelease || version.revision != null))) return@mapNotNull null
+    val number = release.tag_name.removePrefix("v").removePrefix("V")
     val expectedPrefix = "https://github.com/$UPDATE_REPOSITORY/releases/download/${release.tag_name}/"
-    val asset = release.assets.firstOrNull {
-      it.name == "Jiran-Android-${release.tag_name.removePrefix("v").removePrefix("V")}.apk" && it.state == "uploaded"
-        && it.size > 0 && it.browser_download_url.startsWith(expectedPrefix)
-        && it.digest?.matches(Regex("sha256:[a-fA-F0-9]{64}")) == true
-        && (it.versionCode == null || it.versionCode > currentCode)
+    val names = listOf("jiran-android-v$number.apk", "Jiran-Android-$number.apk")
+    val asset = names.firstNotNullOfOrNull { name ->
+      release.assets.firstOrNull {
+        it.name == name && it.state == "uploaded" && it.size > 0
+          && it.browser_download_url == expectedPrefix + name
+          && it.digest?.matches(Regex("sha256:[a-fA-F0-9]{64}")) == true
+          && (it.versionCode == null || it.versionCode > currentCode)
+      }
     } ?: return@mapNotNull null
     Triple(version, release, asset)
   }.sortedByDescending { it.first }

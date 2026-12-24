@@ -71,6 +71,20 @@ test('发布链接只由仓库常量和安全段构造', () => {
   ).toBeNull();
 });
 
+test('移动端下载直链识别正式文件名和旧版文件名', () => {
+  for (const [android, ios] of [
+    ['jiran-android-v1.18.0.apk', 'jiran-ios-v1.18.0.ipa'],
+    ['Jiran-Android-1.18.0.apk', 'Jiran-iOS-1.18.0.ipa'],
+  ] as const) {
+    const info = pickStable([{
+      tag_name: 'v1.18.0', published_at: '2026-01-01T00:00:00Z', draft: false, prerelease: false,
+      assets: ['jiran-ios-v1.18.0-unsigned.ipa', android, ios].map((name) => ({ name, size: 1 })),
+    }]);
+    expect(info?.assets.android?.url).toBe(`https://github.com/IGNGserver/jiran-monitor/releases/download/v1.18.0/${android}`);
+    expect(info?.assets.ios?.url).toBe(`https://github.com/IGNGserver/jiran-monitor/releases/download/v1.18.0/${ios}`);
+  }
+});
+
 test('Windows 资产模式匹配架构后缀与历史裸名，且不会跨架构误配', () => {
   for (const name of ['Jiran-Setup-1.14.0-x64.exe', 'Jiran-Setup-1.13.0.exe', 'Jiran-Setup-0.47.0-rev.36.exe']) {
     expect(ASSET_PATTERNS.winSetup.test(name), name).toBe(true);

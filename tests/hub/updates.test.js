@@ -82,6 +82,18 @@ test('a prerelease install follows the prerelease channel and returns the APK wi
   assert.equal(info.releaseUrl, `https://github.com/${REPO}/releases/tag/v1.3.1`);
 });
 
+test('the compatibility endpoint recognizes the published Android filename for its own tag', async () => {
+  const name = 'jiran-android-v1.3.1.apk';
+  const check = (apk) => serviceFor([release('1.3.1', { prerelease: false, assets: [apk] })])
+    .getInfo({ platform: 'android', currentVersion: '1.3.0' });
+  const info = await check(asset(name));
+  assert.equal(info.installable, true);
+  assert.equal(info.assetName, name);
+  assert.equal(info.sha256, SHA);
+  assert.equal((await check(asset('jiran-android-v1.3.2.apk'))).installable, false);
+  assert.equal((await check(asset(name, { url: asset('other.apk').browser_download_url }))).installable, false);
+});
+
 test('a formal install never receives a prerelease', async () => {
   const service = serviceFor([
     release('1.3.1'),

@@ -116,8 +116,8 @@ export const ASSET_PATTERNS: Record<AssetKey, RegExp> = {
   winArm64Portable: /^Jiran-(?!Setup-)[\w.-]+-arm64\.exe$/,
   appImage: /^Jiran-[\w.-]+\.AppImage$/,
   deb: /^Jiran-[\w.-]+\.deb$/,
-  android: /^Jiran-Android-[\w.-]+\.apk$/,
-  ios: /^Jiran-iOS-[\w.-]+\.ipa$/,
+  android: /^(?:jiran-android-v|Jiran-Android-)\d+\.\d+\.\d+(?:-rev\.\d+)?\.apk$/,
+  ios: /^(?:jiran-ios-v|Jiran-iOS-)\d+\.\d+\.\d+(?:-rev\.\d+)?\.ipa$/,
   headless: /^Jiran-Headless-[\w.-]+\.tar\.gz$/,
   hubCompose: /^Jiran-Hub-Compose-[\w.-]+\.zip$/,
 };

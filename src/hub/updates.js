@@ -327,7 +327,10 @@ function createUpdateService({
     };
     if (!candidate) return base;
 
-    const asset = candidate.assets.find((item) => item.name === androidAssetName(candidate.version)) || null;
+    const publishedName = `jiran-android-v${candidate.version}.apk`;
+    const publishedUrl = `https://github.com/${GITHUB_REPOSITORY}/releases/download/${candidate.tag}/${publishedName}`;
+    const asset = candidate.assets.find((item) => item.name === publishedName && item.downloadUrl === publishedUrl)
+      || candidate.assets.find((item) => item.name === androidAssetName(candidate.version)) || null;
     const sha256 = asset ? await resolveSha256(candidate, asset) : null;
     const installable = Boolean(asset && sha256);
     return {
