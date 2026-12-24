@@ -107,7 +107,7 @@ private fun TodayComparison(online: List<DeviceDto>) {
           }
         }
         Spacer(Modifier.height(6.dp))
-        MiuixBar(fraction)
+        Meter(fraction)
       }
     }
   }

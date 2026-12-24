@@ -7,16 +7,16 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
@@ -24,15 +24,34 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.igng.tokenmonitor.android.R
 import com.igng.tokenmonitor.android.ui.components.*
+import com.igng.tokenmonitor.android.ui.theme.ThemePages
 
-/** The optional implementation supplies the toolkit provider, cards, actions and switch.
- * Keep the app's form and dialog handling for autofill, passwords, IME and dismissal. */
+/** A group owns the outer shape. Its child rows share a continuous press and divider surface. */
+internal val LocalMiuixGroup = staticCompositionLocalOf { false }
+
+/** All library types stay behind the optional provider, including page chrome and popups. */
 internal abstract class MiuixComponents : MaterialComponents() {
+  abstract val pages: ThemePages?
+
   @Composable
   abstract fun Provide(scheme: ColorScheme, dark: Boolean, motion: Boolean, content: @Composable () -> Unit)
 
   @Composable
   abstract fun NavigationSurface(content: @Composable RowScope.() -> Unit)
+
+  @Composable
+  abstract fun RailSurface(expanded: Boolean, content: @Composable ColumnScope.() -> Unit)
+
+  @Composable
+  abstract fun Messages(host: SnackbarHostState)
+
+  @Composable
+  protected abstract fun RadioMark(selected: Boolean)
+
+  @Composable
+  protected abstract fun SettingRow(
+    primary: String, secondary: String?, leading: @Composable (() -> Unit)?, disclosure: Boolean, padding: Dp
+  )
 
   @Composable
   override fun Meter(fraction: Float, modifier: Modifier) {
@@ -77,8 +96,7 @@ internal abstract class MiuixComponents : MaterialComponents() {
           Text(description, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
       }
-      if (selected) Icon(painterResource(Symbols.Checkmark), null, Modifier.size(24.dp), tint = colors.primary)
-      else Spacer(Modifier.size(24.dp))
+      RadioMark(selected)
     }
   }
 
@@ -129,7 +147,7 @@ internal abstract class MiuixComponents : MaterialComponents() {
     contentPadding: Dp, dividerAbove: Boolean, groupPosition: ListGroupPosition?
   ) {
     val colors = MaterialTheme.colorScheme
-    val shape = when (groupPosition) {
+    val shape = if (LocalMiuixGroup.current) RoundedCornerShape(0.dp) else when (groupPosition) {
       ListGroupPosition.First -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
       ListGroupPosition.Last -> RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp)
       ListGroupPosition.Middle -> RoundedCornerShape(0.dp)
@@ -149,8 +167,15 @@ internal abstract class MiuixComponents : MaterialComponents() {
       hapticFeedbackEnabled = false
     )
     Column(clickable) {
-      if (dividerAbove) Spacer(Modifier.padding(horizontal = contentPadding)
+      if (dividerAbove) Spacer(Modifier.padding(
+        start = contentPadding + if (leading == null) 0.dp else 40.dp, end = contentPadding)
         .fillMaxWidth().height(.5.dp).background(colors.outlineVariant))
+      // The kit's setting row measures its end slot intrinsically. Keep arbitrary trailing
+      // controls and stacked comparisons in the adaptive layout below.
+      if (!selected && tertiary == null && trailing == null && trailingPrimary == null && trailingSecondary == null) {
+        SettingRow(primary, secondary, leading, disclosure, contentPadding)
+        return@Column
+      }
       BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = 60.dp)
         .padding(horizontal = contentPadding, vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
         val stack = maxWidth < 285.dp || LocalDensity.current.fontScale >= 1.3f ||

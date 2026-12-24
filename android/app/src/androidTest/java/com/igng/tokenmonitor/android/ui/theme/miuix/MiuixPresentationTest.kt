@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -23,6 +24,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.window.layout.FoldingFeature.Orientation
 import androidx.window.testing.layout.FoldingFeature
@@ -38,13 +40,28 @@ import com.igng.tokenmonitor.android.ui.haptics.LocalHapticsMode
 import com.igng.tokenmonitor.android.ui.more.ComponentStylePicker
 import com.igng.tokenmonitor.android.ui.theme.*
 import com.igng.tokenmonitor.android.widget.WidgetPalettes
+import java.time.LocalDate
 import org.junit.Assert.*
+import org.junit.Assume.assumeNotNull
 import org.junit.Rule
 import org.junit.Test
 
 class MiuixPresentationTest {
   @get:Rule(order = 0) val posture = WindowLayoutInfoPublisherRule()
   @get:Rule(order = 1) val compose = createAndroidComposeRule<ComponentActivity>()
+
+  @Test fun packagedKitOwnsEveryControlAndBothNavigationSurfaces() {
+    assumeNotNull(miuixStyle)
+    val presentation = requireNotNull(miuixStyle).presentation
+    assertNotNull(presentation.pages)
+    assertNotNull(presentation.compactNavigation)
+    assertNotNull(presentation.wideNavigation)
+    val inherited = presentation.components.javaClass.methods.filter {
+      it.declaringClass == MaterialComponents::class.java &&
+        !java.lang.reflect.Modifier.isStatic(it.modifiers) && !it.isSynthetic
+    }
+    assertTrue("Unexpected default controls: ${inherited.map { it.name }}", inherited.isEmpty())
+  }
 
   @Test fun onlyAPackagedProviderCanRestoreTheRequestedStyle() {
     val file = compose.activity.getSharedPreferences("miuix_test", Context.MODE_PRIVATE)
@@ -329,10 +346,116 @@ class MiuixPresentationTest {
     compose.onNodeWithText("同步选项").assertIsOn()
   }
 
+  @Test fun bothRailWidthsKeepTheLiveBodyAndDoNotReselectTheCurrentRoute() {
+    val expanded = mutableStateOf(false)
+    val calls = mutableListOf<String>()
+    compose.setContent {
+      TestSurface {
+        val rail = requireNotNull(LocalComponentStyle.current.presentation.wideNavigation)
+        var route by remember { mutableStateOf("overview") }
+        rail(route, expanded.value, { calls += it.route; route = it.route }) {
+          var draft by remember { mutableIntStateOf(0) }
+          ActionButton("编辑 $draft", { draft++ })
+        }
+      }
+    }
+    compose.onNodeWithText("总览").assertIsSelected().performClick()
+    compose.onNodeWithText("编辑 0").performClick()
+    compose.runOnIdle { expanded.value = true }
+    compose.onNodeWithText("编辑 1").assertExists()
+    compose.onNodeWithText("管理").performScrollTo().performClick().assertIsSelected()
+    compose.runOnIdle { assertEquals(listOf("more"), calls) }
+  }
+
+  @Test fun installedKitPreservesTheHeroAndGroupedRowActions() {
+    assumeNotNull(miuixStyle)
+    var clicked = 0
+    compose.setContent {
+      TestSurface(fontScale = 1.4f) {
+        Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
+          PageHeading("管理")
+          MetricHeroCard("本周", PeriodDto(totalTokens = 2300))
+          SettingsGroup(title = "系统与配置") {
+            RowGroup {
+              DataRow("小组件", disclosure = true, onClick = { clicked++ })
+              DataRow("设置", secondary = "外观与交互", disclosure = true, dividerAbove = true, onClick = { clicked++ })
+            }
+          }
+        }
+      }
+    }
+    compose.onNodeWithText("2.3K").performScrollTo().performClick()
+    compose.onNodeWithText("2.3K").assertDoesNotExist()
+    compose.onNodeWithText("设置").performScrollTo().assertHeightIsAtLeast(TouchMin).performClick()
+    compose.runOnIdle { assertEquals(1, clicked) }
+  }
+
+  @Test fun credentialEditorUsesPasswordSemanticsAndDisablesSubmissionWhileBusy() {
+    assumeNotNull(miuixStyle)
+    val busy = mutableStateOf(true)
+    var submitted = 0
+    compose.setContent {
+      TestSurface(motion = true) {
+        var value by remember { mutableStateOf("") }
+        FormDialog({}, title = "编辑", dismissText = "取消", confirmText = "保存",
+          onConfirm = if (busy.value) null else ({ submitted++ })) {
+          FormField(value, { value = it }, "输入", isPassword = true, clearable = true)
+        }
+      }
+    }
+    compose.onNode(hasSetTextAction()).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
+      .performTextInput("abc")
+    compose.onNodeWithContentDescription("清空").performClick()
+    compose.onNodeWithContentDescription("清空").assertDoesNotExist()
+    compose.onNodeWithText("保存").assertIsNotEnabled()
+    compose.runOnIdle { busy.value = false }
+    compose.onNodeWithText("保存").performSemanticsAction(SemanticsActions.OnClick)
+    compose.runOnIdle { assertEquals(1, submitted) }
+  }
+
+  @Test fun dateWheelsExposeAdjustableHourAndCommitTheInclusiveFleetRange() {
+    assumeNotNull(miuixStyle)
+    val date = LocalDate.of(2028, 2, 29)
+    var result: List<Any>? = null
+    compose.setContent {
+      TestSurface(motion = true) {
+        requireNotNull(LocalComponentStyle.current.presentation.pages).DateRange(
+          date, "UTC", date, date, 9, 10, {}
+        ) { start, end, first, last -> result = listOf(start, end, first, last) }
+      }
+    }
+    val hours = compose.onNodeWithContentDescription("时")
+    hours.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(11f)) }
+    compose.onNodeWithText("应用").assertIsNotEnabled()
+    compose.onNodeWithText("结束").performScrollTo().performClick()
+    hours.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(11f)) }
+    compose.onNodeWithText("应用").assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
+    compose.runOnIdle { assertEquals(listOf(date, date, 11, 11), result) }
+  }
+
+  @Test fun reducedMotionRangePresetReplacesBothDatesAndHoursWithoutAWheel() {
+    assumeNotNull(miuixStyle)
+    val date = LocalDate.of(2026, 3, 1)
+    var result: List<Any>? = null
+    compose.setContent {
+      TestSurface {
+        requireNotNull(LocalComponentStyle.current.presentation.pages).DateRange(
+          date, "UTC", date, date, 9, 10, {}
+        ) { start, end, first, last -> result = listOf(start, end, first, last) }
+      }
+    }
+    compose.onNodeWithContentDescription("增加时").assertExists()
+    compose.onNodeWithText("近 7 日").performScrollTo().performClick()
+    compose.onNodeWithText("应用").performSemanticsAction(SemanticsActions.OnClick)
+    compose.runOnIdle { assertEquals(listOf(date.minusDays(6), date, 0, 23), result) }
+  }
+
   /** Exercise the presentation slots even in a build without the kit. Never add a test style to the picker. */
   @Composable
-  private fun TestSurface(fontScale: Float = 1f, content: @Composable () -> Unit) {
+  private fun TestSurface(fontScale: Float = 1f, motion: Boolean = false, content: @Composable () -> Unit) {
     val style = remember { miuixStyle ?: miuixPresentation(object : MiuixComponents() {
+      override val pages = null
+
       @Composable
       override fun Provide(scheme: ColorScheme, dark: Boolean, motion: Boolean, content: @Composable () -> Unit) {
         content()
@@ -340,15 +463,37 @@ class MiuixPresentationTest {
 
       @Composable
       override fun NavigationSurface(content: @Composable RowScope.() -> Unit) { Row(content = content) }
+
+      @Composable
+      override fun RailSurface(expanded: Boolean, content: @Composable ColumnScope.() -> Unit) {
+        Column(Modifier.width(if (expanded) 240.dp else 88.dp).verticalScroll(rememberScrollState()), content = content)
+      }
+
+      @Composable
+      override fun Messages(host: SnackbarHostState) = Unit
+
+      @Composable
+      override fun RadioMark(selected: Boolean) = Unit
+
+      @Composable
+      override fun SettingRow(
+        primary: String, secondary: String?, leading: @Composable (() -> Unit)?, disclosure: Boolean, padding: Dp
+      ) {
+        Row {
+          leading?.invoke()
+          Text(primary)
+          if (secondary != null) Text(secondary)
+        }
+      }
     }) }
     val context = LocalContext.current
     val environment = remember(style, context) { style.presentation.environment(context, ThemeSeedId.Teal, true) }
     CompositionLocalProvider(
-      LocalComponentStyle provides style, LocalDarkTheme provides true, LocalMotionEnabled provides false,
+      LocalComponentStyle provides style, LocalDarkTheme provides true, LocalMotionEnabled provides motion,
       LocalHapticsMode provides HapticsMode.Off,
       LocalDensity provides Density(LocalDensity.current.density, fontScale)
     ) {
-      environment.provide(false, content)
+      environment.provide(motion, content)
     }
   }
 }

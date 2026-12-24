@@ -1,0 +1,9 @@
+<!-- Original Jiran navigation glyph. Tint follows the active seed. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path
+        android:fillColor="@android:color/transparent" android:strokeColor="#FF000000"
+        android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M3.3,18.6V10.6Q3.3,9 4.9,9Q6.5,9 6.5,10.6V18.6Q6.5,20.2 4.9,20.2Q3.3,20.2 3.3,18.6Z M10.4,18.6V5Q10.4,3.4 12,3.4Q13.6,3.4 13.6,5V18.6Q13.6,20.2 12,20.2Q10.4,20.2 10.4,18.6Z M17.5,18.6V13.6Q17.5,12 19.1,12Q20.7,12 20.7,13.6V18.6Q20.7,20.2 19.1,20.2Q17.5,20.2 17.5,18.6Z"/>
+</vector>

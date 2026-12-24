@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
@@ -25,10 +24,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.igng.tokenmonitor.android.R
 import com.igng.tokenmonitor.android.ui.Destination
 import com.igng.tokenmonitor.android.ui.Destinations
 import com.igng.tokenmonitor.android.ui.components.TouchMin
@@ -77,7 +78,6 @@ internal fun MiuixNavigation(
 ) {
   val colors = MaterialTheme.colorScheme
   val visible = showBar && !WindowInsets.isImeVisible
-  val feedback = rememberAppHaptics()
   val destinations = Destinations.all
   val current = topDestination(route)
   Column(Modifier.fillMaxSize().background(colors.surface).safeDrawingPadding().imePadding()) {
@@ -86,7 +86,9 @@ internal fun MiuixNavigation(
     if (visible) BoxWithConstraints(
       Modifier.fillMaxWidth().background(colors.surfaceContainerLow).selectableGroup()
     ) {
-      val scroll = maxWidth < TouchMin * destinations.size
+      val minimum = maxOf(TouchMin, 26.dp * LocalDensity.current.fontScale + 6.dp)
+      val scroll = maxWidth < minimum * destinations.size
+      val height = if (maxHeight < 480.dp) 60.dp else 72.dp
       val track = rememberScrollState()
       LaunchedEffect(current, track.maxValue, scroll) {
         if (scroll && track.maxValue in 1 until Int.MAX_VALUE) {
@@ -96,39 +98,94 @@ internal fun MiuixNavigation(
       }
       val items: @Composable RowScope.() -> Unit = {
         destinations.forEach { item ->
-          val selected = item.route == current
-          val ink = if (selected) colors.primary else colors.onSurfaceVariant
-          val interaction = remember { MutableInteractionSource() }
-          val scale by animateFloatAsState(
-            if (selected && motionEnabled()) 1.08f else 1f,
-            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(), label = "miuixDestination"
-          )
-          val shape = MaterialTheme.shapes.medium
-          Column(
-            (if (scroll) Modifier.width(TouchMin) else Modifier.weight(1f))
-              .heightIn(min = TouchMin).clip(shape).focusOutline(interaction, shape)
-              .selectable(selected, role = Role.Tab, interactionSource = interaction, onClick = {
-                if (route != item.route) {
-                  feedback.perform(HapticEvent.Selection)
-                  select(item)
-                }
-              })
-              .padding(vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-          ) {
-            Icon(painterResource(item.icon), null, Modifier.size(23.dp).graphicsLayer {
-              scaleX = scale
-              scaleY = scale
-            }, tint = ink)
-            Text(item.label, style = MaterialTheme.typography.labelSmall, color = ink,
-              fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
-            Spacer(Modifier.width(14.dp).height(3.dp)
-              .background(if (selected) ink else androidx.compose.ui.graphics.Color.Transparent, CircleShape))
-          }
+          val width = if (scroll) Modifier.width(minimum) else Modifier.weight(1f)
+          DestinationItem(item, route, select, expanded = false, modifier = width.heightIn(min = height))
         }
       }
-      if (scroll) Row(Modifier.horizontalScroll(track), verticalAlignment = Alignment.CenterVertically, content = items)
-      else kit.NavigationSurface(items)
+      kit.NavigationSurface {
+        if (scroll) Row(Modifier.horizontalScroll(track), verticalAlignment = Alignment.CenterVertically, content = items)
+        else items()
+      }
     }
   }
+}
+
+@Composable
+internal fun MiuixRail(
+  kit: MiuixComponents, route: String?, expanded: Boolean, select: (Destination) -> Unit, content: @Composable () -> Unit
+) {
+  Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).safeDrawingPadding().imePadding()) {
+    kit.RailSurface(expanded) {
+      Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp).selectableGroup(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Destinations.all.forEach { item ->
+          DestinationItem(item, route, select, expanded, Modifier.fillMaxWidth().heightIn(min = if (expanded) 56.dp else 72.dp))
+        }
+      }
+    }
+    Box(Modifier.weight(1f).fillMaxHeight()) { content() }
+  }
+}
+
+// 0.9.1's bar items have a fixed 64dp height and both built-in item types use
+// 40% opacity for unselected text. Keep the kit surfaces and measure the label.
+@Composable
+private fun DestinationItem(
+  item: Destination, route: String?, select: (Destination) -> Unit, expanded: Boolean, modifier: Modifier
+) {
+  val feedback = rememberAppHaptics()
+  val colors = MaterialTheme.colorScheme
+  val selected = item.route == topDestination(route)
+  val ink = when {
+    selected && expanded -> colors.onPrimaryContainer
+    selected -> colors.primary
+    else -> colors.onSurfaceVariant
+  }
+  val shape = MaterialTheme.shapes.medium
+  val interaction = remember { MutableInteractionSource() }
+  val target = modifier.clip(shape)
+    .then(if (expanded && selected) Modifier.background(colors.primaryContainer) else Modifier)
+    .focusOutline(interaction, shape)
+    .selectable(selected, role = Role.Tab, interactionSource = interaction, onClick = {
+      if (route != item.route) {
+        feedback.perform(HapticEvent.Selection)
+        select(item)
+      }
+    })
+  val scale by animateFloatAsState(
+    if (selected && motionEnabled()) 1.06f else 1f,
+    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(), label = "miuixDestination"
+  )
+  val glyph: @Composable () -> Unit = {
+    Icon(painterResource(item.glyph(selected)), null, Modifier.size(25.dp).graphicsLayer {
+      scaleX = scale
+      scaleY = scale
+    }, tint = ink)
+  }
+  val label: @Composable () -> Unit = {
+    Text(item.label, color = ink, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+      style = if (expanded) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelSmall)
+  }
+  if (expanded) {
+    Row(target.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+      glyph()
+      label()
+    }
+  } else {
+    Column(target.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
+      glyph()
+      label()
+    }
+  }
+}
+
+private fun Destination.glyph(selected: Boolean) = when (route) {
+  "overview" -> if (selected) R.drawable.miuix_nav_home_selected else R.drawable.miuix_nav_home
+  "analytics" -> if (selected) R.drawable.miuix_nav_analytics_selected else R.drawable.miuix_nav_analytics
+  "status" -> if (selected) R.drawable.miuix_nav_status_selected else R.drawable.miuix_nav_status
+  "devices" -> if (selected) R.drawable.miuix_nav_devices_selected else R.drawable.miuix_nav_devices
+  "more" -> if (selected) R.drawable.miuix_nav_more_selected else R.drawable.miuix_nav_more
+  else -> icon
 }

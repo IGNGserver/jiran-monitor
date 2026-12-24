@@ -28,6 +28,7 @@ import com.igng.tokenmonitor.android.data.repository.HubResult
 import com.igng.tokenmonitor.android.data.repository.HubError
 import com.igng.tokenmonitor.android.ui.core.DeviceDetailRequestCoordinator
 import com.igng.tokenmonitor.android.ui.core.HistoryRefreshCoordinator
+import com.igng.tokenmonitor.android.ui.core.ManagementCapabilities
 import com.igng.tokenmonitor.android.ui.fingerprints.FingerprintAlertQuery
 import com.igng.tokenmonitor.android.ui.fingerprints.FingerprintEditorState
 import com.igng.tokenmonitor.android.ui.fingerprints.FingerprintProfileDraft
@@ -116,7 +117,7 @@ data class HubUiState(
   /** Device id for [history], or an empty string for the fleet document. */
   val historyIdentity: String = "",
   val devices: List<DeviceDto> = emptyList(),
-  val authorization: HubAuthorizationDto? = null,
+  val management: ManagementCapabilities = ManagementCapabilities.Loading,
   val pricing: List<PricingDto> = emptyList(),
   val pricingSuggestions: List<PricingSuggestionDto> = emptyList(),
   val isLoading: Boolean = false,
@@ -181,6 +182,9 @@ data class HubUiState(
   /** Hub model fingerprints; gated on the authenticated v1 capability. */
   val fingerprints: FingerprintUiState = FingerprintUiState()
 ) {
+  val authorization: HubAuthorizationDto?
+    get() = (management as? ManagementCapabilities.Ready)?.authorization
+
   fun historyForFilter(): HistoryDto? =
     history.takeIf { historyIdentity == (deviceFilter ?: "") }
 
@@ -280,16 +284,25 @@ class HubViewModel @Inject constructor(
     // for optional sections, but a slow capabilities endpoint must not hold up stats.
     refreshAll()
     startRealtime(generation)
-    viewModelScope.launch {
-      when (val result = repository.capabilities()) {
-        is HubResult.Success -> if (isCurrent(generation)) {
-          _state.value = _state.value.copy(authorization = result.value)
-          syncFingerprintCapability()
-        }
-        is HubResult.Failure -> if (isCurrent(generation)) {
-          _state.value = _state.value.copy(error = result.error.message)
-        }
+    loadManagementCapabilities()
+  }
+
+  fun retryManagementCapabilities() {
+    if (_state.value.management != ManagementCapabilities.Failed) return
+    _state.value = _state.value.copy(management = ManagementCapabilities.Loading)
+    loadManagementCapabilities()
+  }
+
+  private fun loadManagementCapabilities() {
+    launchRequest { generation ->
+      val result = repository.capabilities()
+      if (!isCurrent(generation)) return@launchRequest
+      val management = when (result) {
+        is HubResult.Success -> ManagementCapabilities.Ready(result.value)
+        is HubResult.Failure -> ManagementCapabilities.Failed
       }
+      _state.value = _state.value.copy(management = management)
+      syncFingerprintCapability()
     }
   }
 
@@ -564,7 +577,7 @@ class HubViewModel @Inject constructor(
   }
 
   fun refreshPricing() = launchRequest { generation ->
-    if (_state.value.authorization?.capabilities?.pricing != true) return@launchRequest
+    if ((_state.value.management as? ManagementCapabilities.Ready)?.pricing != true) return@launchRequest
     when (val result = repository.pricing()) {
       is HubResult.Success -> if (isCurrent(generation)) {
         _state.value = _state.value.copy(pricing = result.value.pricing, error = null)
@@ -584,7 +597,7 @@ class HubViewModel @Inject constructor(
   }
 
   fun savePricing(request: PricingRequestDto, previous: PricingDto? = null) = launchRequest { generation ->
-    if (_state.value.authorization?.authenticated != true) return@launchRequest
+    if ((_state.value.management as? ManagementCapabilities.Ready)?.pricing != true) return@launchRequest
     val prior = previous
     val scopeChanged = prior != null && (
       prior.model != request.model ||
@@ -619,7 +632,7 @@ class HubViewModel @Inject constructor(
   }
 
   fun deletePricing(pricing: PricingDto) = launchRequest { generation ->
-    if (_state.value.authorization?.authenticated != true) return@launchRequest
+    if ((_state.value.management as? ManagementCapabilities.Ready)?.pricing != true) return@launchRequest
     when (
       val result = repository.deletePricing(
         pricing.model,
@@ -678,15 +691,7 @@ class HubViewModel @Inject constructor(
     )
     refreshAll()
     startRealtime(generation)
-    viewModelScope.launch {
-      when (val result = repository.capabilities()) {
-        is HubResult.Success -> if (isCurrent(generation)) {
-          _state.value = _state.value.copy(authorization = result.value)
-          syncFingerprintCapability()
-        }
-        is HubResult.Failure -> if (isCurrent(generation)) _state.value = _state.value.copy(error = result.error.message)
-      }
-    }
+    loadManagementCapabilities()
   }
 
   fun dismissError() { _state.value = _state.value.copy(error = null) }
@@ -1035,14 +1040,7 @@ class HubViewModel @Inject constructor(
 
   // ─── Model fingerprints (`/api/model-fingerprints`) ────────────────────────
 
-  private fun fingerprintCapabilityEnabled(): Boolean {
-    val authorization = _state.value.authorization ?: return false
-    if (!authorization.authenticated) return false
-    val capabilities = authorization.capabilities
-    return capabilities.hubModelFingerprints &&
-      capabilities.modelFingerprintVersion == 1 &&
-      fingerprintCapabilitySupported(authorization)
-  }
+  private fun fingerprintCapabilityEnabled() = fingerprintCapabilitySupported(_state.value.authorization)
 
   private fun cancelFingerprintReads() {
     fingerprintStatusPollJob?.cancel()

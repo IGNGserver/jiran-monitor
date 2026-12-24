@@ -60,12 +60,18 @@ internal fun AdaptiveNavigation(route: String?, select: (Destination) -> Unit, c
     else -> NavigationSuiteType.WideNavigationRailCollapsed
   }
   val feedback = rememberAppHaptics()
-  val compact = LocalComponentStyle.current.presentation.compactNavigation
+  val presentation = LocalComponentStyle.current.presentation
+  val compact = presentation.compactNavigation
+  val wide = presentation.wideNavigation
+  val navigationIcon = presentation.navigationIcon
   // The navigation chrome may change while the destination and its drafts stay live.
   val destination = remember { movableContentOf<@Composable () -> Unit> { body -> body() } }
   CompositionLocalProvider(LocalPolicy provides policy) {
     if (compact != null && (nav == NavigationSuiteType.ShortNavigationBarCompact || nav == NavigationSuiteType.None)) {
       compact(route, nav == NavigationSuiteType.ShortNavigationBarCompact, select) { destination(content) }
+    } else if (wide != null && (nav == NavigationSuiteType.WideNavigationRailExpanded ||
+        nav == NavigationSuiteType.WideNavigationRailCollapsed)) {
+      wide(route, nav == NavigationSuiteType.WideNavigationRailExpanded, select) { destination(content) }
     } else {
       NavigationSuiteScaffold(
         navigationSuiteType = nav,
@@ -79,7 +85,10 @@ internal fun AdaptiveNavigation(route: String?, select: (Destination) -> Unit, c
                   select(item)
                 }
               },
-              icon = { Icon(painterResource(item.icon), null) }, label = { Text(item.label) }
+              icon = {
+                if (navigationIcon != null) navigationIcon(item, topDestination(route) == item.route)
+                else Icon(painterResource(item.icon), null)
+              }, label = { Text(item.label) }
             )
           }
         }

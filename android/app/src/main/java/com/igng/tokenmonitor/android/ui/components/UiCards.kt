@@ -115,6 +115,11 @@ fun MetricHeroCard(
   val cost = rememberCostFormatter()
   var precise by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
   val total = period?.totalTokens
+  val pages = LocalComponentStyle.current.presentation.pages
+  if (pages != null) return pages.MetricHeroCard(
+    title, period, modifier, subtitle, trailing, precise,
+    if (total != null) ({ precise = !precise }) else null
+  )
   if (coui != null) {
     val interaction = androidx.compose.runtime.remember { MutableInteractionSource() }
     val heroShape: Shape = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
@@ -255,6 +260,8 @@ fun CompactMetricCard(
   period: PeriodDto?,
   modifier: Modifier = Modifier
 ) {
+  val pages = LocalComponentStyle.current.presentation.pages
+  if (pages != null) return pages.CompactMetricCard(title, period, modifier)
   val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
   val colors = MaterialTheme.colorScheme
   val cost = rememberCostFormatter()

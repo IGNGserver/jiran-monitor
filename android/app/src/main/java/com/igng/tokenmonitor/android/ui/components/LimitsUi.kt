@@ -771,10 +771,8 @@ private fun QuotaBar(
     }
     return
   }
-  androidx.compose.material3.LinearProgressIndicator(
-    progress = { clamped },
-    modifier = modifier.fillMaxWidth().height(8.dp),
-    color = color, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+  LocalComponentStyle.current.presentation.components.ColoredMeter(
+    clamped, color, modifier.height(8.dp), MaterialTheme.colorScheme.surfaceContainerHighest
   )
 }
 

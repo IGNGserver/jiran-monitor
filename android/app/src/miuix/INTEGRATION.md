@@ -4,8 +4,31 @@ The optional adapter uses [MIUIX 0.9.1](https://github.com/compose-miuix-ui/miui
 a community Compose library. Xiaomi's [large-screen UX guide](https://dev.mi.com/xiaomihyperos/documentation/detail?pId=2041)
 informs continuity on resize (§2.1.2), scaled text (§2.2.1), navigation (§2.2.4.9) and
 keyboard focus (§2.2.5.3). The [Jiran host](../../../../docs/design/android-material.md)
-keeps the controller, rails, panes, drafts, reporting dates and actions. The theme owns
-the compact bar, grouped controls, device list, comparison bars and linked daily plots.
+keeps the controller, adaptive window policy, panes, drafts, reporting dates and actions.
+The installed theme supplies the scaffold, compact and wide navigation, page surfaces,
+editors, feedback, device list, comparison bars and linked daily plots.
+
+## Renderer boundaries in 0.9.1
+
+Only the optional source set imports the toolkit. Its provider binds the existing seed,
+currency, font scale, motion and accessibility settings to the components below. The
+shared presentation continues to own the selected route, open menu, precision toggle
+and active Hub. A theme never starts a request. Reading surfaces use opaque colors in
+both modes, with no background blur or per-card shadow layers.
+
+| Area | Toolkit control | Host adaptation |
+|---|---|---|
+| Workspace | `Scaffold`, `NavigationBar`, `NavigationRail`, `FloatingToolbar` | The adaptive host measures insets and keeps one live destination. The built-in bar items fix height at 64 dp and both item types use 40% opacity for inactive text. Foundation tabs support scaled labels, keyboard focus, 48 dp targets and expanded rails until the kit supports these options. The paired `miuix_nav_*` icons are original Jiran artwork. |
+| Headers | `SmallTopAppBar`, `SmallTitle`, `Text` | Narrow, multiline and large-type detail headers keep the measured MIUIX layout because the small bar has a fixed title slot. Page titles live in the existing scroll container and reflow their actions at narrow widths. |
+| Reading and settings | `Card`, `BasicComponent`, `HorizontalDivider` | Clip the kit card to the requested outline because the kit takes one radius. A group owns its outer shape. Multivalue rows retain the adaptive layout for long press, comparison and trailing slots that do not support intrinsic measurement. |
+| Choices | `Switch`, `Checkbox`, `RadioButton`, `TabRowWithContour` | A row supplies a single accessible action. The measured strip supports long labels, radio semantics, an empty selection and reduced motion. The kit tab row assumes a valid index, clips labels to one line and always animates. |
+| Forms | `TextField`, `Button`, `WindowDialog` | Honor caller-owned input, password masking, validation and busy state. A scrollable editor keeps actions reachable above the keyboard. In reduced motion, a platform dialog hosts the kit card because the window API always animates. |
+| Selectors | `WindowListPopup`, `DropdownImpl`, `NumberPicker` | There is no reporting-date range control. Use year, month, day and hour wheels with keyboard and adjustable semantics. Both endpoints are local calendar values in the Hub zone. The end hour is inclusive. Reduced motion uses a radio list and step buttons because popup and wheel animations are mandatory. |
+| Feedback | `SnackbarHost`, `Snackbar`, `InfiniteProgressIndicator`, `LinearProgressIndicator`, `CircularProgressIndicator` | The shared snackbar queue retains dismissal and action ownership. In reduced motion the kit snackbar uses the platform accessibility timeout without the host's slide transition. Overview keeps its existing refresh gesture and one callback. The kit paints progress, including the semantic colors of quota meters. |
+
+Use the built-in layouts when they support these constraints without changing the app's
+draft lifecycle, selected route, data semantics or keyboard access. Keep the compatibility
+paths inside the MIUIX theme.
 
 ## Build configuration
 
@@ -39,7 +62,7 @@ implementation so R8 minification does not strip the provider.
   use Kotlin 2.3.21, AGP 9.2.1 and Compose Multiplatform 1.11.0. Check resolution
   against Jiran's Kotlin 2.3.0, AGP 9.2.1 and AndroidX Compose BOM 2026.09.00.
   [MIUIX UI](https://github.com/compose-miuix-ui/miuix/blob/v0.9.1/miuix-ui/build.gradle.kts)
-  brings Core and its own dependencies. No icons, blur or Navigation 3 adapter is needed.
+  brings Core and its own dependencies. No additional icon, blur or Navigation 3 package is needed.
 - The [Android artifact](https://mvnrepository.com/artifact/top.yukonga.miuix.kmp/miuix-ui-android/0.9.1)
   declares [Apache 2.0](https://github.com/compose-miuix-ui/miuix/blob/main/LICENSE).
   Package `jiran/miuix/NOTICE.txt` with the existing complete Apache 2.0 license at

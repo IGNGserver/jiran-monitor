@@ -4,6 +4,11 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.RemoteViews
 import androidx.activity.ComponentActivity
+import androidx.navigation.compose.rememberNavController
+import com.igng.tokenmonitor.android.data.model.HubAuthorizationDto
+import com.igng.tokenmonitor.android.data.model.HubCapabilitiesDto
+import com.igng.tokenmonitor.android.ui.core.ManagementCapabilities
+import com.igng.tokenmonitor.android.ui.more.MoreHubContent
 import androidx.compose.runtime.*
 import com.igng.tokenmonitor.android.ui.more.PricingEditorDialog
 import androidx.compose.ui.semantics.SemanticsActions
@@ -25,6 +30,49 @@ import org.junit.Test
 class ReadingContinuityTest {
   @get:Rule(order = 0) val posture = WindowLayoutInfoPublisherRule()
   @get:Rule(order = 1) val compose = createAndroidComposeRule<ComponentActivity>()
+
+  @Test fun delayedManagementCapabilitiesKeepExistingActionsInPlace() {
+    val capability = mutableStateOf<ManagementCapabilities>(ManagementCapabilities.Loading)
+    val style = mutableStateOf(MATERIAL_STYLE_ID)
+    val fingerprint = compose.activity.getString(R.string.fingerprints_title)
+    compose.setContent {
+      JiranTheme(ThemeSeedId.Indigo, ThemeMode.Light, ReduceMotionMode.Reduced, style.value) {
+        MoreHubContent(rememberNavController(), HubUiState(management = capability.value)) {
+          capability.value = ManagementCapabilities.Loading
+        }
+      }
+    }
+    fun positions() = listOf("配额账号", "小组件", "设置").map {
+      compose.onNodeWithText(it).fetchSemanticsNode().positionInRoot
+    }
+    for (id in listOf(MATERIAL_STYLE_ID, "miuix", "coui17")) {
+      compose.runOnIdle {
+        style.value = id
+        capability.value = ManagementCapabilities.Loading
+      }
+      val fixed = positions()
+      compose.onNodeWithText(fingerprint).assertDoesNotExist()
+      compose.onNodeWithText("定价").assertDoesNotExist()
+      compose.runOnIdle { capability.value = ManagementCapabilities.Failed }
+      org.junit.Assert.assertEquals(fixed, positions())
+      compose.onNodeWithText(compose.activity.getString(R.string.retry)).performClick()
+      compose.onNodeWithText("正在读取 Hub 功能…").assertExists()
+      compose.runOnIdle {
+        capability.value = ManagementCapabilities.Ready(HubAuthorizationDto(
+          authenticated = true, capabilities = HubCapabilitiesDto(
+            pricing = true, hubModelFingerprints = true, modelFingerprintVersion = 1
+          )
+        ))
+      }
+      compose.onNodeWithText("定价").assertExists()
+      compose.onNodeWithText(fingerprint).assertExists()
+      org.junit.Assert.assertEquals(fixed, positions())
+      compose.runOnIdle { capability.value = ManagementCapabilities.Ready(HubAuthorizationDto()) }
+      compose.onNodeWithText(fingerprint).assertDoesNotExist()
+      compose.onNodeWithText("定价").assertDoesNotExist()
+      org.junit.Assert.assertEquals(fixed, positions())
+    }
+  }
 
   @Test fun priceDraftSurvivesFoldingAndUnfolding() {
     compose.setContent {

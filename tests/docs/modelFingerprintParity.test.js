@@ -131,8 +131,10 @@ test('Android exposes the feature under More with Material 3, non-saveable secre
   assert.match(api, /fingerprintProfiles\([\s\S]*?@Query\("cursor"\)/);
   assert.match(repository, /fingerprintSafe|parseHubErrorDetails/);
   assert.match(repository, /retryAfterSeconds/);
-  assert.match(viewModel, /hubModelFingerprints/);
-  assert.match(viewModel, /modelFingerprintVersion == 1/);
+  const management = read('android/app/src/main/java/com/igng/tokenmonitor/android/ui/core/ManagementCapabilities.kt');
+  assert.match(viewModel, /fingerprintCapabilitySupported\(_state.value.authorization\)/);
+  assert.match(uiModel, /capabilities.hubModelFingerprints && capabilities.modelFingerprintVersion == 1/);
+  assert.match(management, /fingerprintCapabilitySupported\(authorization\)/);
   assert.match(viewModel, /onConnectionChanged/);
   assert.match(viewModel, /connectionGeneration/);
   assert.match(viewModel, /FingerprintRequestGuard/);
@@ -140,11 +142,21 @@ test('Android exposes the feature under More with Material 3, non-saveable secre
   assert.match(uiModel, /fun supportsFingerprints|hubModelFingerprints/);
   assert.match(uiModel, /class FingerprintRequestGuard/);
   assert.match(uiModel, /operationId|operationId/);
-  assert.match(screen, /PasswordVisualTransformation/);
+  assert.match(screen, /fun FingerprintSecretInput[\s\S]*?FormField\([\s\S]*?isPassword = true/);
+  const controls = read('android/app/src/main/java/com/igng/tokenmonitor/android/ui/components/Controls.kt');
+  for (const implementation of [
+    controls,
+    read('android/app/src/main/java/com/igng/tokenmonitor/android/ui/theme/coui/CouiComponents.kt'),
+    read('android/app/src/main/java/com/igng/tokenmonitor/android/ui/theme/coui/CouiKitBridge.kt'),
+    read('android/app/src/miuix/kotlin/com/igng/tokenmonitor/android/ui/theme/miuix/CommunityMiuix.kt')
+  ]) {
+    assert.match(implementation, /if \(isPassword\) PasswordVisualTransformation/);
+    assert.match(implementation, /autoCorrectEnabled = if \(isPassword\) false/);
+  }
   assert.match(screen, /var apiKey by remember\(/);
   assert.doesNotMatch(screen, /var apiKey by rememberSaveable/);
   assert.match(screen, /apiKey = ""/);
-  assert.match(more, /hubModelFingerprints/);
+  assert.match(more, /if \(ready.fingerprints\)/);
   assert.match(more, /navigate\("fingerprints"\)/);
   assert.match(app, /composable\("fingerprints"\)/);
   assert.doesNotMatch(screen, /WorkManager|NotificationManager|showNotification|webhook|telegram|bark/i);

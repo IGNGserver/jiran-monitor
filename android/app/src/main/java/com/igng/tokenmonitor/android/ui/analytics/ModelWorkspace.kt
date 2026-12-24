@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -267,12 +268,15 @@ fun ModelCompareDockBar(
     return
   }
   Box(modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
-    androidx.compose.material3.HorizontalFloatingToolbar(expanded = true) {
+    val actions: @Composable RowScope.() -> Unit = {
       IconAction(Symbols.Dismiss, stringResource(R.string.model_compare_clear), onClear)
       Text("$selectedCount / $MAX_COMPARE_MODELS", style = MaterialTheme.typography.labelLarge)
       Spacer(Modifier.width(12.dp))
       ActionButton("对比", onStartCompare, enabled = matchedCount >= 2)
     }
+    val pages = LocalComponentStyle.current.presentation.pages
+    if (pages != null) pages.FloatingToolbar(actions)
+    else androidx.compose.material3.HorizontalFloatingToolbar(expanded = true) { actions() }
   }
 }
 
@@ -439,10 +443,8 @@ fun ModelCompareScreen(
                     }
                   }
                 } else {
-                  androidx.compose.material3.LinearProgressIndicator(
-                    progress = { fraction },
-                    color = barColor,
-                    modifier = Modifier.fillMaxWidth()
+                  LocalComponentStyle.current.presentation.components.ColoredMeter(
+                    fraction, barColor, Modifier, MaterialTheme.colorScheme.surfaceContainerHighest
                   )
                 }
               }

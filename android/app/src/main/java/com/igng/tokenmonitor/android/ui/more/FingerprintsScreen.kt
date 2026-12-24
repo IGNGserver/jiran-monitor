@@ -19,9 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -36,7 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.igng.tokenmonitor.android.R
@@ -47,6 +44,7 @@ import com.igng.tokenmonitor.android.data.model.FingerprintRecipeDto
 import com.igng.tokenmonitor.android.data.model.FingerprintRunDto
 import com.igng.tokenmonitor.android.data.model.FingerprintSampleDto
 import com.igng.tokenmonitor.android.ui.HubUiState
+import com.igng.tokenmonitor.android.ui.core.ManagementCapabilities
 import com.igng.tokenmonitor.android.ui.HubViewModel
 import com.igng.tokenmonitor.android.ui.components.ActionButton
 import com.igng.tokenmonitor.android.ui.components.ActionStyle
@@ -109,6 +107,8 @@ fun FingerprintsScreen(
     stringResource(R.string.fingerprints_tab_alerts)
   )
   val subtitle = when {
+    state.management == ManagementCapabilities.Loading -> "正在读取 Hub 功能…"
+    state.management == ManagementCapabilities.Failed -> "无法读取 Hub 功能"
     !supported -> "当前 Hub 未启用 v1 模型指纹"
     fingerprint.stale || fingerprint.statusStale -> "数据可能已过期 · ${fingerprint.status?.let { fingerprintExecutionStateLabel(it.executionState) } ?: "等待状态"}"
     else -> stringResource(R.string.fingerprints_subtitle)
@@ -140,7 +140,11 @@ fun FingerprintsScreen(
           CouiPageSubtitle(subtitle, horizontalPadding = 8.dp)
         }
       }
-      if (!supported) {
+      if (state.management !is ManagementCapabilities.Ready) {
+        item(key = "fingerprints-loading") {
+          ManagementStatus(state.management, viewModel::retryManagementCapabilities)
+        }
+      } else if (!supported) {
         item(key = "fingerprints-unsupported") {
           EmptyState(
             title = "当前 Hub 不支持模型指纹",
@@ -1437,16 +1441,9 @@ private fun FingerprintSecretInput(
   supportingText: String,
   enabled: Boolean = true
 ) {
-  OutlinedTextField(
-    value = value,
-    onValueChange = onValueChange,
-    modifier = Modifier.fillMaxWidth(),
-    enabled = enabled,
-    label = { Text(label) },
-    supportingText = { Text(supportingText) },
-    singleLine = true,
-    visualTransformation = PasswordVisualTransformation(),
-    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false)
+  FormField(
+    value = value, onValueChange = onValueChange, label = label,
+    enabled = enabled, supportingText = supportingText, isPassword = true
   )
 }
 

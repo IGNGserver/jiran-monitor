@@ -3,7 +3,6 @@ package com.igng.tokenmonitor.android.ui.analytics
 import androidx.compose.material3.MaterialTheme
 import com.igng.tokenmonitor.android.ui.theme.*
 import android.net.Uri
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -40,7 +39,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -126,14 +124,6 @@ fun AnalyticsScreen(
   }
   var showDevicePicker by rememberSaveable { mutableStateOf(false) }
   val haptics = rememberAppHaptics()
-  var entrancePlayed by rememberSaveable(tabIndex) { mutableStateOf(false) }
-  LaunchedEffect(tabIndex) { entrancePlayed = true }
-  val entrance by animateFloatAsState(
-    targetValue = if (entrancePlayed) 1f else 0f,
-    animationSpec = contentMotion(),
-    label = "analyticsEntrance"
-  )
-  val entranceLayer = Modifier.graphicsLayer { alpha = entrance }
   val showDeviceFilter = (state.devices.size >= 2 || state.deviceFilter != null) && (tabIndex == 2 || !state.analyticsPeriod.needsRange)
 
   val coui = LocalCouiColors.current
@@ -141,7 +131,7 @@ fun AnalyticsScreen(
   val listStates = listOf(rememberLazyListState(), rememberLazyListState(), rememberLazyListState())
   val tabState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
   val renderTabs: @Composable (PaddingValues?) -> Unit = { innerPadding ->
-    Box(entranceLayer.fillMaxSize()) {
+    Box(Modifier.fillMaxSize()) {
       tabState.SaveableStateProvider(tabIndex) {
         when (tabIndex) {
           0 -> ShareAnalyticsTab(

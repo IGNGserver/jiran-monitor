@@ -1,0 +1,8 @@
+<!-- Original Jiran navigation glyph. Tint follows the active seed. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000" android:fillType="evenOdd"
+        android:pathData="M22,12A10,10 0,1 0,2 12A10,10 0,0 0,22 12Z M6.1,11.5H8.35L10,7.65Q11,5.75 11.9,7.7L13.6,13L14.4,11.8Q14.6,11.5 15.2,11.5H17.9Q19,11.5 19,12.5Q19,13.5 17.9,13.5H15.9L14.3,16.6Q13.4,18.2 12.6,16.45L10.8,11.1L9.95,12.95Q9.75,13.5 9,13.5H6.1Q5,13.5 5,12.5Q5,11.5 6.1,11.5Z"/>
+</vector>
