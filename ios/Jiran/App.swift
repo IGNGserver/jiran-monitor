@@ -2,12 +2,13 @@ import SwiftUI
 import BackgroundTasks
 
 enum Page: String, CaseIterable, Identifiable, Hashable {
-    case overview, analysis, devices, more
+    case overview, analysis, quota = "Quota", devices, more
     var id: String { rawValue }
     var symbol: String {
         switch self {
         case .overview: "house"
         case .analysis: "chart.bar"
+        case .quota: "gauge.with.dots.needle.67percent"
         case .devices: "desktopcomputer"
         case .more: "square.grid.2x2"
         }

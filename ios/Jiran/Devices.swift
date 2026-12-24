@@ -6,7 +6,6 @@ struct More: View {
     var body: some View {
         List {
             Section {
-                link(.limits, "Quota", "gauge.with.dots.needle.67percent")
                 link(.sessions(), "Sessions", "text.bubble")
                 link(.projects, "Projects", "folder")
             }

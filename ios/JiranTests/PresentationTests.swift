@@ -19,14 +19,21 @@ final class PresentationTests: XCTestCase {
         XCTAssertEqual(navigation.analysis, "Trend")
 
         let quota = try XCTUnwrap(URL(string: "jiran://quota"))
-        navigation.open(quota)
-        navigation.open(quota)
-        XCTAssertEqual(navigation.page, .more)
-        XCTAssertEqual(navigation[.more].count, 1)
+        navigation[.more].append(Route.projects)
+        let morePath = navigation[.more]
+        for _ in 0..<2 {
+            navigation[.quota].append(Route.device("sample"))
+            navigation.open(quota)
+            XCTAssertEqual(navigation.page, .quota)
+            XCTAssertTrue(navigation[.quota].isEmpty)
+            XCTAssertEqual(navigation[.more], morePath)
+        }
+        navigation.open(try XCTUnwrap(URL(string: "jiran://unknown")))
+        XCTAssertEqual(navigation.page, .quota)
         navigation.open(try XCTUnwrap(URL(string: "https://models")))
-        XCTAssertEqual(navigation.page, .more)
+        XCTAssertEqual(navigation.page, .quota)
 
-        XCTAssertEqual(Page.allCases, [.overview, .analysis, .devices, .more])
+        XCTAssertEqual(Page.allCases, [.overview, .analysis, .quota, .devices, .more])
         navigation.open(try XCTUnwrap(URL(string: "jiran://fingerprints")))
         XCTAssertEqual(navigation.page, .more)
         var fingerprintPath = NavigationPath()

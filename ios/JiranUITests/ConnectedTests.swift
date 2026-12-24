@@ -51,7 +51,17 @@ final class ConnectedTests: XCTestCase {
         XCTAssertTrue(total.waitForExistence(timeout: 30))
         if later.exists { later.tap() }
         XCTAssertTrue(total.label.contains("321"))
-        XCTAssertTrue(elements["overview.quota"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(elements["overview.quota"].firstMatch.exists)
+
+        let tabs = app.tabBars.buttons
+        let quota = tabs.matching(NSPredicate(format: "label IN %@", ["Quota", "额度"])).firstMatch
+        quota.tap()
+        let empty = app.staticTexts.matching(NSPredicate(format: "label IN %@", ["No quotas", "暂无额度数据"])).firstMatch
+        XCTAssertTrue(empty.waitForExistence(timeout: 5))
+        XCTAssertTrue(quota.isSelected)
+        tabs.matching(NSPredicate(format: "label IN %@", ["Overview", "总览"])).firstMatch.tap()
+        XCTAssertTrue(total.waitForExistence(timeout: 5))
+
         elements["overview.devices"].firstMatch.tap()
         let device = elements["device.test-mac"].firstMatch
         XCTAssertTrue(device.waitForExistence(timeout: 5))
