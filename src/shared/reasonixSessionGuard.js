@@ -31,24 +31,15 @@
 
   function filterReasonixSyntheticSessions(sessions) {
     if (!sessions || typeof sessions !== 'object') return sessions;
-    let removed = false;
-    const filtered = {};
-    for (const [key, session] of Object.entries(sessions)) {
-      if (isReasonixSyntheticSession(session, key)) {
-        removed = true;
-        continue;
-      }
-      // `sessions` can arrive from a JSON payload. Define the property directly
-      // so a legacy plain map cannot interpret an attacker-controlled
-      // `__proto__` key as a prototype assignment.
-      Object.defineProperty(filtered, key, {
-        value: session,
-        enumerable: true,
-        configurable: true,
-        writable: true
-      });
+    let filtered = null;
+    for (const key of Object.keys(sessions)) {
+      if (!isReasonixSyntheticSession(sessions[key], key)) continue;
+      // Most periods have no local-only rows. Copy once, on the first match.
+      // Object spread defines own data properties even for "__proto__".
+      filtered ??= { ...sessions };
+      delete filtered[key];
     }
-    return removed ? filtered : sessions;
+    return filtered || sessions;
   }
 
   return {

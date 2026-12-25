@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { TRACKED_CLIENTS } = require('../../src/shared/clientTracking');
+const { SUPPORTED_CLIENTS } = require('../../src/shared/clientTracking');
 const { LIMIT_PROVIDER_IDS } = require('../../src/shared/limitProviders');
 const { MATRIX_FILE, readMatrix, matrixStats, limitProviderIcons } = require('./supportedTools');
 
@@ -45,7 +45,7 @@ const supportedToolOrder = [
   'Cursor',
   'Antigravity',
   'Cline',
-  'Kimi CLI / Kimi Code',
+  'Kimi CLI / Kimi Code / Kimi Work',
   'Qwen CLI',
   'Grok Build',
   'GitHub Copilot',
@@ -88,6 +88,16 @@ const supportedToolOrder = [
   'LM Studio',
   'Unsloth',
   'Hindsight',
+  'Xiaomi MiMo AI',
+  'Muse Code',
+  'Aside',
+  'Mistral Vibe',
+  'BB',
+  'Capy',
+  'Raven',
+  'Empryo',
+  'Devin Cloud',
+  'Factory Cloud',
   'DeepSeek',
   'OpenRouter',
   'Minimax',
@@ -150,6 +160,16 @@ const supportedToolIdOrder = [
   'lmstudio',
   'unsloth',
   'hindsight',
+  'micode-desktop',
+  'muse',
+  'aside',
+  'vibe',
+  'bb',
+  'capy',
+  'raven',
+  'empryo',
+  'devin-cloud',
+  'factory-cloud',
   'deepseek',
   'openrouter',
   'minimax',
@@ -161,7 +181,7 @@ const supportedToolIdOrder = [
 
 test(`every tracked client has a row in ${MATRIX_FILE}`, () => {
   const iconIds = new Set(matrixStats().iconIds);
-  const missing = TRACKED_CLIENTS.split(',')
+  const missing = SUPPORTED_CLIENTS.split(',')
     .map((client) => client.trim())
     .filter(Boolean)
     .filter((client) => !iconIds.has(CLIENT_TO_ICON[client] || client));

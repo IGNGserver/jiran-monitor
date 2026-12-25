@@ -77,6 +77,39 @@ test('transfer moves the ledger, merges periods, and removes the source device',
   }
 });
 
+test('toggling a team cache after transfer never replays the transferred share', async () => {
+  const { hub, repository, transfer, ingest } = await startTransferHub();
+  const send = (deviceId, personal, team = 0) => {
+    const clients = { raven: personal };
+    if (team) clients['devin-cloud'] = team;
+    const totalTokens = personal + team;
+    const period = {
+      clients, totalTokens, models: { shared: totalTokens },
+      clientModels: Object.fromEntries(Object.entries(clients).map(([id, n]) => [id, { shared: n }]))
+    };
+    return ingest({ deviceId, updatedAt: '2026-07-18T00:00:00.000Z', trackedClients: Object.keys(clients),
+      today: period, month: period, allTime: period });
+  };
+  try {
+    await send('source', 10, 20);
+    await send('target', 40);
+    assert.equal((await transfer('source', 'target')).status, 200);
+    const transferredCount = repository.events.length;
+    for (const team of [0, 20, 0, 20, 25]) {
+      await send('source', 10, team);
+      const stats = await hub.getStats();
+      const delta = Math.max(0, team - 20);
+      assert.equal(stats.periods.allTime.totalTokens, 70 + delta);
+      assert.equal(stats.devices.find((row) => row.deviceId === 'target').periods.allTime.totalTokens, 70);
+      assert.equal(repository.events.length, transferredCount + (delta ? 1 : 0));
+    }
+    assert.deepEqual(repository.events.slice(transferredCount).map((row) => [row.client, row.totalTokens]),
+      [['devin-cloud', 5]]);
+  } finally {
+    await hub.stop();
+  }
+});
+
 test('a removed source re-registering under the same id only books new usage', async () => {
   const ctx = await startTransferHub();
   const { hub, repository, transfer, ingest } = ctx;

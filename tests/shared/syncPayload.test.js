@@ -553,3 +553,29 @@ test('postSyncPayload deadline includes a response body that never settles', asy
   );
   assert.equal(signal.aborted, true);
 });
+
+test('session trimming honors exact UTF-8 budgets across omission count boundaries', () => {
+  const entries = Array.from({ length: 112 }, (_, index) => [
+    'raven:"计然\\' + index, { totalTokens: 112 - index, title: '🌙\n使用量 — ' + index }
+  ]);
+  const summary = {
+    month: { totalTokens: 6328, sessions: Object.fromEntries(entries), projects: {} },
+    today: { totalTokens: 9, sessions: { one: { totalTokens: 9 } } }
+  };
+  const original = structuredClone(summary);
+  for (const omitted of [1, 9, 10, 11, 99, 100, 101, 111]) {
+    const expected = {
+      ...summary,
+      month: { ...summary.month, sessions: Object.fromEntries(entries.slice(0, -omitted)) },
+      sessionDetailsOmitted: { month: omitted }
+    };
+    const maxBytes = Buffer.byteLength(JSON.stringify(expected));
+    const exact = serializeSyncPayload(summary, { maxBytes });
+    assert.deepEqual(exact.payload, expected);
+    assert.equal(exact.bytes, maxBytes);
+    const shorter = serializeSyncPayload(summary, { maxBytes: maxBytes - 1 });
+    assert.equal(shorter.payload.sessionDetailsOmitted.month, omitted + 1);
+    assert.ok(shorter.bytes < maxBytes);
+  }
+  assert.deepEqual(summary, original);
+});

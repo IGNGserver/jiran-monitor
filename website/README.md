@@ -14,7 +14,7 @@ Linux 的 `.deb` 与 `AppImage` 直接从 GitHub Releases 下载，不再维护 
 | 路径 | 内容 |
 | --- | --- |
 | `src/pages/` | 路由：`/`（简体中文）、`/en/`（英文）、`404` |
-| `src/components/` | 首屏（`Hero`）、核心功能概览（`Features`）、三维模型视口（`ModelStage`）、在线体验工作台（`Workbench`）、多端与隐私（`Flow`）、59 款支持工具（`Sources`）、下载与自建部署（`Install`） |
+| `src/components/` | 首屏（`Hero`）、核心功能概览（`Features`）、三维模型视口（`ModelStage`）、在线体验工作台（`Workbench`）、多端与隐私（`Flow`）、支持的工具与供应商（`Sources`）、下载与自建部署（`Install`） |
 | `src/scripts/models/` | 四组「Token 词元」三维模型的共享单引擎按需渲染器（`runtime.ts`、`env.ts`、`spec.ts`、`boot.ts`） |
 | `src/scripts/workbench.ts` | 1:1 复刻产品共享界面（`src/shared-ui`）的在线体验工作台状态机与视图渲染 |
 | `src/scripts/flow.ts` | 本地采集边界、仅本机离线模式与 `>10m` Stale 休眠唤醒交互演示 |

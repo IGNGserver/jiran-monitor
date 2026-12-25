@@ -281,31 +281,38 @@ test('GET /api/devices returns the normalized current-period view used by mobile
   }
 });
 
-test('SSE keeps a healthy client connected when one snapshot exceeds the writable high-water mark', async () => {
-  const { hub } = createMemoryHub();
-  const models = Object.fromEntries(Array.from({ length: 2000 }, (_, index) => [`model-${index}`, 1]));
-  const large = payload(2000);
-  large.allTime = { ...large.allTime, models };
-  await hub.ingest(large);
-  await hub.start();
-  const controller = new AbortController();
-  try {
-    const { port } = hub.server.address();
-    const response = await fetch(`http://127.0.0.1:${port}/api/stats/stream`, { signal: controller.signal });
-    const reader = response.body.getReader();
-    const snapshot = await readUntil(reader, (text) => text.includes('event: snapshot'));
-    assert.ok(Buffer.byteLength(snapshot) > 16 * 1024);
+for (const encoding of ['identity', 'gzip']) {
+  test('SSE keeps a healthy client connected when one snapshot exceeds the writable high-water mark (' + encoding + ')', async () => {
+    const { hub } = createMemoryHub();
+    const models = Object.fromEntries(Array.from({ length: 2000 }, (_, index) => [`model-${index}`, 1]));
+    const large = payload(2000);
+    large.allTime = { ...large.allTime, models };
+    await hub.ingest(large);
+    await hub.start();
+    const controller = new AbortController();
+    try {
+      const { port } = hub.server.address();
+      const response = await fetch(`http://127.0.0.1:${port}/api/stats/stream`, {
+        signal: controller.signal, headers: { 'accept-encoding': encoding }
+      });
+      assert.equal(response.headers.get('content-encoding'), encoding === 'gzip' ? 'gzip' : null);
+      const reader = response.body.getReader();
+      const snapshot = await readUntil(reader, (text) => text.includes('event: snapshot') && text.endsWith('\n\n'));
+      assert.ok(Buffer.byteLength(snapshot) > 16 * 1024);
 
-    const next = payload(2001);
-    next.allTime = { ...next.allTime, models: { ...models, 'model-next': 1 } };
-    await hub.ingest(next);
-    assert.match(await readUntil(reader, (text) => text.includes('event: stats')), /reason":"ingest"/);
-    await reader.cancel();
-  } finally {
-    controller.abort();
-    await hub.stop();
-  }
-});
+      const next = payload(2001);
+      next.allTime = { ...next.allTime, models: { ...models, 'model-next': 1 } };
+      await hub.ingest(next);
+      const update = await readUntil(reader, (text) => text.includes('event: stats') && text.endsWith('\n\n'));
+      assert.match(update, /reason":"ingest"/);
+      assert.match(update, /"model-next":1/);
+      await reader.cancel();
+    } finally {
+      controller.abort();
+      await hub.stop();
+    }
+  });
+}
 
 test('ingest records initial, incremental, and reset deltas without negative events', async () => {
   const { hub, repository } = createMemoryHub();
@@ -716,4 +723,42 @@ test('a normal ingest hands the persisted sessions to the session diff', async (
   await hub.deleteDevice('dev-a');
   await hub.ingest(payload(200, { updatedAt: '2026-07-18T00:00:02.000Z' }));
   assert.equal(seenPrevious.at(-1), undefined);
+});
+
+test('opting out of team feeds clears current totals without charging the same cache on reactivation', async () => {
+  const { hub, repository } = createMemoryHub();
+  const send = async (devin = 0, factory = 0, personal = 14) => {
+    const clients = { raven: personal };
+    const clientOutputs = { raven: 3 };
+    if (devin) { clients['devin-cloud'] = devin; clientOutputs['devin-cloud'] = 2; }
+    if (factory) { clients['factory-cloud'] = factory; clientOutputs['factory-cloud'] = 3; }
+    const totalTokens = personal + devin + factory;
+    const outputTokens = Object.values(clientOutputs).reduce((sum, n) => sum + n, 0);
+    const period = {
+      clients, clientOutputs, totalTokens, outputTokens,
+      models: { shared: totalTokens }, modelOutputs: { shared: outputTokens },
+      clientModels: Object.fromEntries(Object.entries(clients).map(([id, n]) => [id, { shared: n }]))
+    };
+    await hub.ingest({ deviceId: 'owner', updatedAt: new Date().toISOString(), trackedClients: Object.keys(clients),
+      today: period, month: period, allTime: period });
+    const visible = (await hub.getStats()).periods;
+    for (const name of ['today', 'month', 'allTime']) {
+      assert.equal(visible[name].totalTokens, totalTokens);
+      assert.deepEqual({ ...visible[name].clients }, clients);
+    }
+    assert.deepEqual([...repository.sessions.values()].map((entry) => entry.client).sort(), Object.keys(clients).sort());
+  };
+  await send();
+  await send(22);
+  await send(22, 33);
+  await send(0, 33);
+  await send();
+  await send();
+  await send(22, 33);
+  assert.deepEqual(repository.events.map((e) => [e.client, e.inputTokens, e.outputTokens]), [
+    ['raven', 11, 3], ['devin-cloud', 20, 2], ['factory-cloud', 30, 3]
+  ]);
+  await send(0, 0, 19);
+  await send(28, 33, 19);
+  assert.deepEqual(repository.events.slice(3).map((e) => [e.client, e.totalTokens]), [['raven', 5], ['devin-cloud', 6]]);
 });

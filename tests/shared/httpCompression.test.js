@@ -37,6 +37,8 @@ test('negotiateEncoding prefers brotli, falls back to gzip, and honours q=0', ()
   assert.equal(negotiateEncoding(fakeResponse({ 'accept-encoding': 'br;q=0.1, gzip;q=1' }).res), 'gzip');
   // A wildcard may only be satisfied with gzip: br is opt-in.
   assert.equal(negotiateEncoding(fakeResponse({ 'accept-encoding': '*' }).res), 'gzip');
+  assert.equal(negotiateEncoding(fakeResponse({ 'accept-encoding': 'gzip;q=0, *' }).res), null);
+  assert.equal(negotiateEncoding(fakeResponse({ 'accept-encoding': 'br, gzip;q=0.5' }).res, { brotli: false }), 'gzip');
   assert.equal(negotiateEncoding(fakeResponse({}).res), null);
   assert.equal(negotiateEncoding(undefined), null);
 });

@@ -509,3 +509,60 @@ test('collectWslRangeUsage is inert without a window or a client list', async ()
   const period = await collectWslRangeUsage({ clients: '', range: { since: 'x', until: 'y' } }, { platform: 'win32', exec: () => '' });
   assert.equal(period.totalTokens, 0);
 });
+
+test('WSL discovery reuses marker checks within a scan and refreshes them next time', async () => {
+  const { WSL_DATA_MARKERS } = require('../../src/shared/wslUsage');
+  const probes = new Map();
+  let marker = '.raven\\telemetry';
+  const deps = {
+    platform: 'win32',
+    exec: (cmd) => cmd === 'reg' ? 'Lxss' : 'Ubuntu',
+    readdirSync: (dir) => dir.endsWith('\\home') ? ['user'] : [],
+    existsSync: (file) => {
+      probes.set(file, (probes.get(file) || 0) + 1);
+      return file.endsWith('\\user\\' + marker);
+    }
+  };
+  const runTokscale = async () => ({ entries: [] });
+  const options = { clients: 'raven,vibe', runTokscale, allTimeSince: '2024-01-01' };
+  const first = await collectWslUsage(options, deps);
+  assert.deepEqual(first.detected, ['raven']);
+  assert.deepEqual(first.homes, ['\\\\wsl$\\Ubuntu\\home\\user']);
+  assert.equal(probes.size, WSL_DATA_MARKERS.length * 2); // user and root
+  assert.ok([...probes.values()].every((count) => count === 1));
+  marker = '.vibe\\logs\\session';
+  assert.deepEqual((await collectWslUsage(options, deps)).detected, ['vibe']);
+  await collectWslRangeUsage({ ...options, range: { since: '2026-01-01', until: '2026-01-02' } }, deps);
+  assert.ok([...probes.values()].every((count) => count === 3));
+});
+
+test('WSL scans never search another user’s team caches, and reuse the discovered homes for history', async () => {
+  const { collectUsageOnce } = require('../../src/shared/collector');
+  const home = '\\\\wsl$\\Ubuntu\\home\\user';
+  const clients = 'raven,devin-cloud,factory-cloud,capy,empryo';
+  const calls = [];
+  const probes = [];
+  const deps = {
+    platform: 'win32',
+    exec: (cmd) => cmd === 'reg' ? 'Lxss' : 'Ubuntu',
+    readdirSync: (dir) => dir.endsWith('\\home') ? ['user'] : [],
+    existsSync: (file) => {
+      probes.push(file);
+      return file === home + '\\.raven\\telemetry';
+    }
+  };
+  const runTokscale = async ({ clients, flags }) => {
+    if (flags.includes('--home')) calls.push(clients);
+    return { entries: [] };
+  };
+  const options = { clients, allTimeSince: '2024-01-01', runTokscale };
+  await collectWslRangeUsage({ ...options, range: { since: '2026-01-01', until: '2026-01-02' } }, deps);
+  await collectUsageOnce({
+    ...options, deviceId: 'test', includeHistory: true, platform: 'win32',
+    collectWslUsage: (input) => collectWslUsage(input, deps),
+    probeWslState: () => 'ok', runGraph: async () => ({ contributions: [] }),
+    runWslGraph: async (args) => { calls.push(args.clients); return { contributions: [] }; }
+  });
+  assert.deepEqual(calls, Array(5).fill('raven'));
+  assert.ok(probes.every((file) => !/devin-cloud|factory-cloud/.test(file)));
+});

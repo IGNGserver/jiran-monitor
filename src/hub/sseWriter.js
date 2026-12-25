@@ -1,0 +1,88 @@
+'use strict';
+
+const { constants, createGzip } = require('node:zlib');
+const { negotiateEncoding } = require('../shared/http');
+
+const SSE_WRITE_TIMEOUT_MS = 45 * 1000;
+
+// One continuous gzip stream per connection. Flush at every SSE boundary,
+// including heartbeats, so EventSource and streaming fetch see each event
+// immediately. Independent gzip members would break single-member decoders.
+function createSseWriter(res, { timeoutMs = SSE_WRITE_TIMEOUT_MS } = {}) {
+  const gzip = negotiateEncoding(res, { brotli: false }) === 'gzip';
+  const output = gzip ? createGzip({
+    level: constants.Z_BEST_SPEED,
+    memLevel: 6,
+    flush: constants.Z_SYNC_FLUSH,
+    // Every non-empty write applies backpressure until the transform accepts
+    // the next frame. Never accumulate raw fleet snapshots in a zlib queue.
+    writableHighWaterMark: 1,
+    readableHighWaterMark: 1
+  }) : res;
+  res.writeHead(200, {
+    'content-type': 'text/event-stream',
+    'cache-control': 'no-cache, no-transform',
+    connection: 'keep-alive',
+    'x-accel-buffering': 'no',
+    vary: 'accept-encoding',
+    ...(gzip ? { 'content-encoding': 'gzip' } : {})
+  });
+  if (gzip) {
+    output.on('error', () => res.destroy());
+    res.once('close', () => output.destroy());
+    output.pipe(res);
+  }
+
+  let closed = false;
+  let drainTimer = null;
+  let pending = null;
+
+  function onDrain() {
+    clearTimeout(drainTimer);
+    drainTimer = null;
+    const next = pending;
+    pending = null;
+    if (next) write(next);
+  }
+
+  function write(payload, kind = 'data') {
+    if (closed || res.destroyed || res.writableEnded) return false;
+    if (drainTimer) {
+      // A heartbeat must never displace a newer data snapshot.
+      if (kind === 'data' || !pending) pending = payload;
+      return true;
+    }
+    try {
+      if (output.write(payload)) return true;
+    } catch (_) {
+      res.destroy();
+      return false;
+    }
+    // A large healthy snapshot often reaches the high-water mark. Keep one
+    // latest frame while the pipe drains, with a hard deadline for a stall.
+    output.once('drain', onDrain);
+    drainTimer = setTimeout(() => res.destroy(), timeoutMs);
+    drainTimer.unref?.();
+    return true;
+  }
+
+  function end() {
+    if (closed) return;
+    closed = true;
+    pending = null;
+    clearTimeout(drainTimer);
+    output.off('drain', onDrain);
+    // Revocation and shutdown have already released this connection's
+    // deadline. Do not wait for a stalled socket to flush a gzip trailer.
+    if (res.writableNeedDrain && !res.destroyed) res.destroy();
+    if (res.destroyed || res.writableEnded) {
+      if (gzip) output.destroy();
+    } else {
+      output.end();
+    }
+  }
+
+  return { write, end };
+}
+
+module.exports = { createSseWriter };

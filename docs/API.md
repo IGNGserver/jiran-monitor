@@ -287,7 +287,7 @@ The MySQL Node hub stores each change between a device's cumulative all-time sna
 
 Authenticated stats expose `projectsIncomplete: true` when a device omitted its rollup, disabled project tracking while contributing usage, or could not preserve exact all-time attribution after its tracked-client list changed. Affected device entries expose `allTimeProjectsOmitted`, `allTimeProjectsIncomplete`, or `projectsEnabled: false` as the reason.
 
-`trackedClients` is optional but recommended for agents and the desktop app. When it is present, the hub treats omitted clients as intentionally not collected in this payload and preserves their previous usage for that device. This keeps "tracking" as "collect future data" rather than "hide existing history". Current desktop and agent builds always send the complete tracked set — every supported tool is collected, and the field is a producer-side manifest — so the preservation rule now exists for third-party or older producers that still send a subset.
+`trackedClients` is optional but recommended. The Hub preserves prior personal usage when an older or third-party producer supplies a subset of clients. Current collectors always include the full set of personal tools. Devin Cloud and Factory Cloud require a separate per-device opt-in. Omitting either from a new full upload removes that feed from current device totals. The private ingest baseline retains its counters so reporting the same cache again cannot book a second event. Existing ledger entries and usage previously transferred to another device are preserved. On older Hubs an omitted client may remain visible until the Hub is updated and receives a fresh snapshot.
 
 Current agents and the desktop app include `osName` and, when known, `osVersion` so device details can show a user-facing operating-system release. macOS uses the product version from Electron or `sw_vers`; Windows uses the product family and display version from the registry; Linux uses the distribution name and version from `os-release`. Detection failures fall back to an explicitly labelled Windows build or Linux kernel release. The hub continues to accept older payloads without these fields.
 
@@ -485,6 +485,11 @@ subsequent ingests, with no unbounded migration backfill.
 Requires the owner key. Server-Sent Events: the Hub pushes an aggregate after
 every change, so a client never polls to stay live.
 
+- Both projections support a continuous gzip stream when the request accepts
+  gzip. The Hub flushes each event and heartbeat and sends `Vary: Accept-Encoding`.
+  Clients that omit the header or request `identity` receive plain UTF-8.
+  Decode the response incrementally and buffer through the blank line that
+  terminates each event. Transport chunks may split an event.
 - The first frame is `event: snapshot`, and later frames are `event: stats` with
   `{ type: "stats", reason, stats, at }`. `reason` is one of `ingest`,
   `account-update`, `delete`, `rename`, `transfer`, or the generic `update`.

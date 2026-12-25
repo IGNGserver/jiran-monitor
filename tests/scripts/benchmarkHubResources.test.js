@@ -28,6 +28,9 @@ test('benchmark fixture is deterministic and contains disjoint device sessions a
 
 test('benchmark options reject malformed values and expose the fleet matrix', () => {
   assert.deepEqual(parseOptions([]).devices, [1, 5, 20, 50]);
+  assert.equal(parseOptions([]).sseEncoding, 'identity');
+  assert.equal(parseOptions(['--sse-encoding', 'gzip']).sseEncoding, 'gzip');
+  assert.throws(() => parseOptions(['--sse-encoding=br']), /Invalid --sse-encoding/);
   assert.equal(parseOptions(['--duration=0.2', '--sessions', '0']).duration, 0.2);
   for (const args of [['--devices=0'], ['--devices=51'], ['--duration=NaN'], ['--sessions=-1'],
     ['--sessions=201'], ['--sessions=1.5'], ['--epoch=nope'], ['--output'], ['--typo=1']]) {
@@ -113,7 +116,19 @@ test('isolated HTTP workload measures child resources, minimal ingest, both read
       assert.equal(result.sse[shape].setup.events.snapshot, 1);
       assert.ok(result.sse[shape].events.stats >= 1);
       assert.ok(result.sse[shape].bytes > 0);
+      assert.equal(result.sse[shape].encoding, 'identity');
+      assert.equal(result.sse[shape].bytes, result.sse[shape].decodedBytes);
       assert.deepEqual(result.sse[shape].errors, []);
+    }
+    const compressed = await runScenario({ ...options, sseEncoding: 'gzip' }, 1);
+    for (const shape of ['full', 'slim']) {
+      const stream = compressed.sse[shape];
+      assert.equal(stream.encoding, 'gzip');
+      assert.equal(stream.setup.events.snapshot, 1);
+      assert.ok(stream.setup.bytes > 0 && stream.setup.bytes < stream.setup.decodedBytes);
+      assert.ok(stream.events.stats >= 1);
+      assert.ok(stream.bytes > 0 && stream.bytes < stream.decodedBytes);
+      assert.deepEqual(stream.errors, []);
     }
   } finally { fs.rmSync(scratch, { recursive: true, force: true }); }
 });

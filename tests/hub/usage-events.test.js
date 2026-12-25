@@ -183,3 +183,69 @@ test('a credit-only increase still produces an event, and a reset never goes neg
   assert.ok(reset.events.every((event) => event.credits >= 0), 'a counter reset restarts the baseline');
   assert.equal(reset.events[0].credits, 1);
 });
+
+test('a changing shared-model mix cannot manufacture token events or inflate a real increment', () => {
+  const make = (n, other, output, cost) => ({
+    deviceId: 'estimates',
+    allTime: {
+      totalTokens: n + 10 + other, clients: { muse: n + 10, 'devin-cloud': other },
+      models: { shared: n + other, another: 10 }, modelOutputs: { shared: output },
+      clientModels: { muse: { shared: n, another: 10 }, 'devin-cloud': { shared: other } },
+      clientModelCosts: { muse: { shared: cost } }
+    }
+  });
+  const base = make(30, 0, 4, 0.01);
+  const cloud = make(30, 90, 80, 0.01);
+  assert.deepEqual(calculateUsageEventDeltas(base, cloud).events.map((e) => e.client), ['devin-cloud']);
+  assert.equal(calculateUsageEventDeltas(cloud, base).events.length, 0);
+  const { events } = calculateUsageEventDeltas(cloud, make(34, 0, 4, 0.01));
+  assert.equal(events.length, 1);
+  assert.equal(events[0].totalTokens, 4);
+  assert.equal(events[0].inputTokens + events[0].outputTokens, 4);
+  const [costOnly] = calculateUsageEventDeltas(cloud, make(30, 0, 4, 0.02)).events;
+  assert.equal(costOnly.payloadCostUsd, 0.01);
+  assert.equal(costOnly.inputTokens + costOnly.outputTokens, 0);
+});
+
+test('a token-only team feed cannot inherit exact costs or outputs from another client', () => {
+  const snapshot = (team) => ({
+    deviceId: 'sparse',
+    allTime: {
+      totalTokens: 100 + team, clients: { raven: 100, 'devin-cloud': team },
+      models: { shared: 100 + team }, clientModels: { raven: { shared: 100 }, 'devin-cloud': { shared: team } },
+      costUsd: 1, modelCosts: { shared: 1 }, clientModelCosts: { raven: { shared: 1 } },
+      clientCosts: { raven: 1 }, modelOutputs: { shared: 30 }, clientOutputs: { raven: 30 },
+      modelCacheReads: { shared: 40 }, clientCacheReads: { raven: 40 }
+    }
+  });
+  const { events } = calculateUsageEventDeltas(snapshot(0), snapshot(100));
+  assert.deepEqual(events.map((e) => [e.client, e.payloadCostUsd, e.inputTokens, e.outputTokens, e.cacheReadTokens]),
+    [['devin-cloud', 0, 100, 0, 0]]);
+});
+
+test('a partially attributed model distributes only its unassigned counters, even when known rows come last', () => {
+  const { candidates } = calculateUsageEventDeltas(null, {
+    deviceId: 'partial',
+    allTime: {
+      totalTokens: 100, clients: { muse: 30, raven: 20, 'factory-cloud': 50 },
+      models: { shared: 100 }, modelCosts: { shared: 10 }, modelOutputs: { shared: 30 },
+      clientModels: { muse: { shared: 30 }, raven: { shared: 20 }, 'factory-cloud': { shared: 50 } },
+      clientCosts: { 'factory-cloud': 5 }, clientOutputs: { 'factory-cloud': 10 },
+      clientModelCosts: { 'factory-cloud': { shared: 8 } }
+    }
+  });
+  assert.deepEqual(candidates.map((e) => [e.client, e.payloadCostUsd, e.outputTokens]),
+    [['muse', 1.2, 12], ['raven', 0.8, 8], ['factory-cloud', 8, 10]]);
+});
+
+test('a single unassigned output token is counted once across two equal shares', () => {
+  const { events } = calculateUsageEventDeltas(null, {
+    deviceId: 'odd',
+    allTime: {
+      totalTokens: 20, models: { shared: 20 }, modelOutputs: { shared: 1 },
+      clientModels: { muse: { shared: 10 }, 'devin-cloud': { shared: 10 } }
+    }
+  });
+  assert.equal(events.reduce((sum, row) => sum + row.outputTokens, 0), 1);
+  assert.equal(events.reduce((sum, row) => sum + row.inputTokens, 0), 19);
+});

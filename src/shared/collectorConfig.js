@@ -6,16 +6,16 @@
 // agent) a CLI flag. The desktop settings surface that carried them is gone, so
 // the keys are gone with it: a persisted `settings.historyEnabled = false` or a
 // `TOKEN_MONITOR_PROJECTS_ENABLED=0` must not keep narrowing collection for a
-// machine that has no way to discover or change the switch any more. What is
-// left here is a constant, and `source` only carries the two values that are
-// genuinely per-device inputs (identity and the tokscale timeout).
+// machine that has no way to discover or change the switch any more.
+// Team-wide usage requires a device-local opt-in in the launch environment.
+// Persisted settings and Hub responses cannot enable it.
 //
 // The *wire* fields (projectsEnabled / syncUploadIntervalMs / periodWindows)
 // keep their shape — they are a producer manifest documented in docs/API.md and
 // older agents and third-party producers still send them. Only the local
 // configuration surface disappeared.
 
-const { TRACKED_CLIENTS } = require('./clientTracking');
+const { trackedClientsForDevice } = require('./clientTracking');
 const { normalizeHistoryIntervalMs } = require('./collector');
 const { normalizeSyncUploadIntervalMs } = require('./syncUploadScheduler');
 
@@ -43,10 +43,10 @@ function normalizeWslRefreshIntervalMs(value, fallback = DEFAULT_WSL_REFRESH_INT
 
 function usageConfigFromSource(source = {}, context = {}) {
   return {
-    // The tracked set is complete and fixed: every wired harness is collected by
-    // every runtime. `source.clients` is ignored on purpose — a persisted or
-    // env-supplied subset must not resurrect the deleted selection surface.
-    clients: TRACKED_CLIENTS,
+    // A saved subset cannot disable personal harnesses. The two team-wide
+    // analytics sources are device-scoped, including for the headless agent.
+    clients: trackedClientsForDevice(),
+    refreshPricingCatalog: true,
     allTimeSince: DEFAULT_ALL_TIME_SINCE,
     commandTimeoutMs: Number(context.commandTimeoutMs ?? source.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS),
     deviceId: source.deviceId || context.defaultDeviceId,

@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
 const { readJson, sharedDataDir, writeJsonAtomic } = require('./config');
+const { isTeamUsageClient } = require('./clientTracking');
 const { num, sumOutputTokens, sumTokens } = require('./history');
 
 const ARCHIVE_VERSION = 2;
@@ -61,7 +62,9 @@ function normalizeDay(value, fallbackDate = '', options = {}) {
     : Object.values(value?.observations || {});
   for (const raw of source) {
     const observation = normalizeObservation(raw);
-    if (!observation) continue;
+    // Apply after live totals have been reconciled, so omitted team tokens
+    // cannot reappear as an "unknown" personal client.
+    if (!observation || isTeamUsageClient(observation.client)) continue;
     observations[observationKey(observation)] = observation;
   }
   if (Object.keys(observations).length === 0 && num(value?.activeTimeMs) <= 0) return null;
@@ -96,7 +99,7 @@ function graphsArray(graphs) {
   return (Array.isArray(graphs) ? graphs : [graphs]).filter((graph) => graph && typeof graph === 'object');
 }
 
-function observationsFromGraphs(graphs) {
+function observationsFromGraphs(graphs, teamRows) {
   const days = new Map();
   for (const graph of graphsArray(graphs)) {
     for (const row of (Array.isArray(graph.contributions) ? graph.contributions : [])) {
@@ -125,13 +128,19 @@ function observationsFromGraphs(graphs) {
           outputTokens: sumOutputTokens(raw?.tokens)
         });
         if (!candidate) continue;
+        let observations = day.observations;
+        if (isTeamUsageClient(candidate.client)) {
+          if (!teamRows) continue;
+          if (!teamRows.has(date)) teamRows.set(date, {});
+          observations = teamRows.get(date);
+        }
         const key = observationKey(candidate);
-        const previous = day.observations[key];
+        const previous = observations[key];
         if (!previous) {
-          day.observations[key] = candidate;
+          observations[key] = candidate;
           continue;
         }
-        day.observations[key] = normalizeObservation({
+        observations[key] = normalizeObservation({
           ...candidate,
           providerId: candidate.providerId || previous.providerId,
           tokens: previous.tokens + candidate.tokens,
@@ -335,7 +344,10 @@ function graphTimeMetrics(graphs, activeTimeMs) {
 }
 
 function graphFromDailyHistoryArchive(graphs, archive, options = {}) {
-  const currentDays = observationsFromGraphs(graphs);
+  // Archive comparisons use personal usage only. Overlay the current team
+  // rows after selecting the best personal record, including on mixed days.
+  const teamRows = new Map();
+  const currentDays = observationsFromGraphs(graphs, teamRows);
   const normalizedArchive = normalizeDailyHistoryArchive(archive);
   const todayKey = String(options.todayKey || '').slice(0, 10);
   const hasTodayKey = DAY_KEY_RE.test(todayKey);
@@ -353,6 +365,11 @@ function graphFromDailyHistoryArchive(graphs, archive, options = {}) {
     if (!previous || liveDayIsGreater(liveDay, previous)) {
       currentDays.set(date, mergeLiveDayMetadata(liveDay, previous));
     }
+  }
+
+  for (const [date, observations] of teamRows) {
+    const day = currentDays.get(date);
+    currentDays.set(date, { ...day, observations: { ...day.observations, ...observations } });
   }
 
   const contributions = [...currentDays.values()]

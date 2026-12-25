@@ -49,16 +49,16 @@ const cards = {
   zh: {
     eyebrow: '本地优先 · AI 用量与配额看板',
     title: '计然 Jiran',
-    line1: '59 款 AI 工具与供应商的本地 Token 账本、',
+    line1: '69 款 AI 工具与供应商的本地 Token 账本、',
     line2: '模型成本对比与订阅剩余配额看板。',
-    foot: '52 TOKEN 统计 · 26 配额监控 · DOCKER COMPOSE 自建同步 · 零遥测',
+    foot: '62 TOKEN 统计 · 26 配额监控 · DOCKER COMPOSE 自建同步 · 零遥测',
   },
   en: {
     eyebrow: 'LOCAL-FIRST · AI USAGE &amp; QUOTA DASHBOARD',
     title: 'Jiran · 计然',
     line1: 'Local token usage, model cost comparison &amp;',
-    line2: 'plan quota tracking across 59 AI coding tools.',
-    foot: '52 TOKEN LEDGERS · 26 QUOTAS · SELF-HOSTED HUB · ZERO TELEMETRY',
+    line2: 'plan quota tracking across 69 tools and providers.',
+    foot: '62 TOKEN LEDGERS · 26 QUOTAS · SELF-HOSTED HUB · ZERO TELEMETRY',
   },
 };
 

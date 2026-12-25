@@ -428,3 +428,16 @@ test('reapplies a large session archive without losing or duplicating sessions',
   const again = applySessionUsageArchive(visible, archive, { now: new Date('2026-07-15T00:00:00.000Z') });
   assert.equal(Object.keys(again.allTime.sessions).length, 2000);
 });
+
+test('team caches are never resurrected as deleted sessions after deactivation or native deduplication', () => {
+  const now = new Date('2026-07-09T08:20:00.000Z');
+  const sessions = Object.fromEntries(['devin-cloud', 'factory-cloud', 'codex'].map((client) =>
+    [client + ':one', { client, sessionId: 'one', totalTokens: 10, costUsd: 0.01 }]));
+  const period = { sessions, totalTokens: 30 };
+  const archive = captureSessionUsageArchive({}, { today: period, month: period, allTime: period }, now);
+  assert.deepEqual(Object.keys(archive.sessions), ['codex:one']);
+  const restored = applySessionUsageArchive({ today: {}, month: {}, allTime: {} }, archive, { now });
+  for (const key of ['today', 'month', 'allTime']) assert.equal(restored[key].totalTokens, 10);
+  const range = archiveApi.applySessionUsageArchiveRange(require('../../src/shared/usage').emptyPeriod(), archive, { startDate: '2026-07-08', endDate: '2026-07-10' });
+  assert.equal(range.totalTokens, 10);
+});

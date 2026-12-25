@@ -23,7 +23,7 @@
 | 事项 | 结论 |
 | --- | --- |
 | 技术栈 | Astro 7 静态输出 + TypeScript；四组局部按需加载的「Token 词元」主题三维模型（`gltfpack` meshopt GLB + 单一共享 Three.js WebGL2 渲染器 + AVIF/WebP 响应式静帧）；pnpm；可变字体自托管 |
-| 章节顺序 | 首屏（`#top` + `hero.glb`）→ 核心功能概览（`#features` + `mix.glb` / `quota.glb`）→ 1:1 Fluent 2 在线体验工作台（`#workbench`）→ 多端同步与隐私边界（`#architecture` + `hub.glb` + 交互沙盒）→ 59 款支持工具矩阵（`#sources`）→ 全平台下载与 Docker Hub 快速启动（`#install`） |
+| 章节顺序 | 首屏（`#top` + `hero.glb`）→ 核心功能概览（`#features` + `mix.glb` / `quota.glb`）→ 1:1 Fluent 2 在线体验工作台（`#workbench`）→ 多端同步与隐私边界（`#architecture` + `hub.glb` + 交互沙盒）→ 支持的工具与供应商矩阵（`#sources`）→ 全平台下载与 Docker Hub 快速启动（`#install`） |
 | 语言 | 简体中文为默认（`/`），英文 `/en/`；两份文案在 `src/i18n/content.ts`，`tests/facts.spec.ts` 强制结构 1:1 对齐；`hreflang` 互指 |
 | 视觉方向 | 沉稳石墨深色底板（`#090b10`）、清晰可读的无衬线标题层级、冰青（`#4fc3f7`，Token 与配额）与暖金（`#e5a94c`，货币花费与独立 Credits）双语义配色。详见 `design/DESIGN.md` |
 | 下载入口 | 构建时读取最新非 prerelease 正式版烘焙直链；浏览器端在 `load` 后空闲时向 GitHub 刷新一次；失败退回烘焙值或 Releases 页 |

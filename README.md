@@ -100,16 +100,17 @@ These rules are what the product commits to, and they hold on every surface:
 
 | Capability | Coverage |
 |---|---:|
-| Rows in the matrix (tools + providers) | 59 |
-| Tools reporting token usage | 52 |
+| Rows in the matrix (tools + providers) | 69 |
+| Tools reporting token usage | 62 |
 | Providers with quota windows | 26 |
 | Tools with per-session detail | 5 |
 
 The full matrix — every tool, the exact path it is read from, and which of the three
 capabilities it supports — lives in **[docs/supported-tools.md](docs/supported-tools.md)**.
-A tool with no row is not tracked: the client list is wired in one place
-(`TRACKED_CLIENTS`) and every runtime always collects all of it, so there is no per-tool
-opt-in that could silently under-count.
+Personal tools are detected automatically. **Devin Cloud and Factory Cloud are off by default**
+because their caches may contain team totals. To read existing caches on one device, set
+`JIRAN_TEAM_USAGE_CLIENTS` to `devin-cloud`, `factory-cloud` or both separated by a comma
+in the desktop or agent launch environment, then restart it.
 
 ## Install
 

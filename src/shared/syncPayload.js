@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const { promisify } = require('node:util');
 const zlib = require('node:zlib');
 const { fetchBufferedWithTimeout, MAX_JSON_BODY_BYTES } = require('./http');
-const { isReasonixSyntheticSession } = require('./reasonixSessionGuard');
+const { filterReasonixSyntheticSessions } = require('./reasonixSessionGuard');
 const { projectRollupFromSessions } = require('./usage');
 
 const gzipAsync = promisify(zlib.gzip);
@@ -118,17 +118,29 @@ function setPeriodProjectOmission(payload, periodName, omitted) {
 
 function fitRecentSessionEntries(payload, periodName, entries, maxBytes) {
   const period = payload[periodName];
-  let low = 0;
-  let high = entries.length;
-  while (low < high) {
-    const count = Math.ceil((low + high) / 2);
-    period.sessions = Object.fromEntries(entries.slice(0, count));
-    setSessionOmission(payload, periodName, entries.length - count);
-    if (jsonBytes(payload) <= maxBytes) low = count;
-    else high = count - 1;
+  // The rest of the snapshot can be nearly a megabyte. Measure it once,
+  // then count each JSON property including its escaped key and UTF-8 value.
+  // A positive omission count changes only the width of the decimal number.
+  period.sessions = {};
+  setSessionOmission(payload, periodName, 1);
+  const fixedBytes = jsonBytes(payload) - 1;
+  let properties = 0;
+  let kept = 0;
+  for (const [key, value] of entries) {
+    const property = jsonBytes({ [key]: value }) - 2; // exclude the braces
+    if (property) properties += property + (properties ? 1 : 0);
+    const omitted = entries.length - kept - 1;
+    if (omitted === 0) {
+      // Removing the last omission also removes its key and possibly its parent.
+      setSessionOmission(payload, periodName, 0);
+      if (jsonBytes(payload) + properties > maxBytes) break;
+    } else if (fixedBytes + String(omitted).length + properties > maxBytes) {
+      break;
+    }
+    kept++;
   }
-  period.sessions = Object.fromEntries(entries.slice(0, low));
-  setSessionOmission(payload, periodName, entries.length - low);
+  period.sessions = Object.fromEntries(entries.slice(0, kept));
+  setSessionOmission(payload, periodName, entries.length - kept);
 }
 
 function fitPeriodSessions(payload, summary, periodName, maxBytes) {
@@ -176,29 +188,6 @@ function sessionsWithoutProjectMetadata(sessions) {
   return sanitized;
 }
 
-function sessionsWithoutReasonix(sessions) {
-  if (!sessions || typeof sessions !== 'object') return sessions;
-  const sanitized = {};
-  let removed = false;
-  for (const [key, session] of Object.entries(sessions)) {
-    if (isReasonixSyntheticSession(session, key)) {
-      removed = true;
-      continue;
-    }
-    if (key === '__proto__') {
-      Object.defineProperty(sanitized, key, {
-        value: session,
-        enumerable: true,
-        configurable: true,
-        writable: true
-      });
-    } else {
-      sanitized[key] = session;
-    }
-  }
-  return removed ? sanitized : sessions;
-}
-
 function buildSyncPayload(summary, {
   omitAllTimeProjects = false,
   omitHistoryTokenComponents = false
@@ -230,7 +219,7 @@ function buildSyncPayload(summary, {
     payload[periodName] = { ...period };
     delete payload[periodName].projects;
     if (hasOwn(payload[periodName], 'sessions')) {
-      payload[periodName].sessions = sessionsWithoutReasonix(payload[periodName].sessions);
+      payload[periodName].sessions = filterReasonixSyntheticSessions(payload[periodName].sessions);
       if (!projectsEnabled) payload[periodName].sessions = sessionsWithoutProjectMetadata(payload[periodName].sessions);
     }
   }
@@ -307,6 +296,21 @@ function computeHistoryDigest(history, timeZone = '') {
   const digest = hash.digest('hex');
   historyDigestMemo.set(history, { timeZone: tz, digest });
   return digest;
+}
+
+// Match the actual upload projection, including month sessions, model costs,
+// native meters and all-time project corrections. Only the heartbeat timestamp
+// can change freely. History has its own ACK/omission semantics and is memoized
+// separately so carrying a large, immutable document costs no extra encoding.
+function watchUploadDigest(summary) {
+  if (!summary || typeof summary !== 'object') return null;
+  const payload = buildSyncPayload({ ...summary, updatedAt: undefined, history: undefined });
+  return {
+    data: crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex'),
+    history: hasOwn(summary, 'history')
+      ? computeHistoryDigest(summary.history, summary.periodWindows?.timeZone)
+      : undefined
+  };
 }
 
 const DEFAULT_HISTORY_ACK_MAX_AGE_MS = 30 * 60 * 1000;
@@ -497,7 +501,7 @@ async function postSyncPayload(fetchFn, url, {
     let requestBody = currentSerialized.body;
     let sentGzip = false;
     if (allowGzip && currentSerialized.bytes >= GZIP_MIN_BYTES) {
-      const compressed = await gzipAsync(Buffer.from(currentSerialized.body, 'utf8'));
+      const compressed = await gzipAsync(currentSerialized.body);
       if (compressed.length < currentSerialized.bytes) {
         requestBody = compressed;
         sentGzip = true;
@@ -568,5 +572,6 @@ module.exports = {
   postSyncPayload,
   resetNegotiatedGzipTargets,
   serializeSyncPayload,
-  syncPayload
+  syncPayload,
+  watchUploadDigest
 };

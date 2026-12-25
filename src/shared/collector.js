@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {
+  createPricingRefresh,
   normalizePricingRate,
   readTokscalePricingCatalog,
   resetTokscaleCatalogCache,
@@ -38,6 +39,7 @@ const { abortError, collectorScanQueue } = require('./serialScanQueue');
 const { normalizeClientsCsv } = require('./clientTracking');
 const { tokscalePackageNamesForPlatform, tokscalePlatformKey } = require('./tokscalePlatform');
 const { customPricingPath, tokscaleClientCacheDir } = require('./tokscaleConfig');
+const { REPORT_CACHE_CLIENTS, isUsageCacheName, hasUsageCache, readLocalReports } = require('./tokscaleReports');
 const {
   applyPeriodDelta,
   emptyPeriod,
@@ -52,7 +54,8 @@ const {
   collectWslRangeUsage: collectWslRangeUsageImpl,
   emptyWslBundle,
   probeWslState: probeWslStateImpl,
-  wslUsageHomes
+  wslUsageHomes,
+  wslTokscaleClients
 } = require('./wslUsage');
 const { hermesProfileWatchDirs, resolveHermesHome } = require('./hermesProfiles');
 const { mergeHistories, parseGraphResult, normalizeHistory } = require('./history');
@@ -378,28 +381,25 @@ function tokscaleClientFilter(clients) {
 }
 
 function runTokscale({ clients, flags, commandTimeoutMs, signal }) {
-  return spawnTokscaleJson(
-    ['--json', '--client', tokscaleClientFilter(clients), '--group-by', 'client,session,model', ...flags],
-    commandTimeoutMs,
-    { signal }
-  );
+  return readLocalReports({ clients: tokscaleClientFilter(clients), flags, commandTimeoutMs, signal }, spawnTokscaleJson);
 }
 
-function runTokscaleGraph({ clients, commandTimeoutMs }) {
-  return spawnTokscaleJson(['graph', '--client', tokscaleClientFilter(clients), '--no-spinner'], commandTimeoutMs);
+function runTokscaleGraph({ clients, commandTimeoutMs, home }) {
+  const flags = home ? ['--home', home] : [];
+  return readLocalReports({ clients: tokscaleClientFilter(clients), flags, commandTimeoutMs, graph: true }, spawnTokscaleJson);
 }
 
-// The history graph for one WSL home. `--home` disables env roots upstream, so
-// this reads the distro's data and nothing of the host's — the same isolation
-// the period scan relies on. Used only on history ticks (see collectHistoryOnce).
-function runTokscaleGraphForHome({ clients, home, commandTimeoutMs }) {
-  return spawnTokscaleJson(['graph', '--client', tokscaleClientFilter(clients), '--no-spinner', '--home', home], commandTimeoutMs);
+const refreshPricingCatalog = createPricingRefresh((timeout) =>
+  spawnTokscaleJson(['pricing', 'refresh', '--json', '--no-spinner'], Math.min(timeout || 15000, 15000)));
+
+function lookupCachedModelPricing(modelId, commandTimeoutMs) {
+  return lookupModelPricing(modelId, commandTimeoutMs, true);
 }
 
-function lookupModelPricing(modelId, commandTimeoutMs = 15000) {
+function lookupModelPricing(modelId, commandTimeoutMs = 15000, offline = false) {
   const id = String(modelId || '').trim();
   if (!id) return Promise.reject(new Error('lookupModelPricing: modelId is required'));
-  return spawnTokscaleJson(['pricing', id, '--json', '--no-spinner'], commandTimeoutMs);
+  return spawnTokscaleJson(['pricing', id, '--json', '--no-spinner', ...(offline ? ['--offline'] : [])], commandTimeoutMs);
 }
 
 const PROMA_PRICING_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
@@ -423,7 +423,7 @@ function normalizePromaPricing(result) {
 }
 
 async function resolveModelPricing(rows, options = {}) {
-  const lookup = options.lookupModelPricing || lookupModelPricing;
+  const lookup = options.lookupModelPricing || lookupCachedModelPricing;
   const customRevision = options.pricingRevision ?? promaPricingRevision();
   const nowMs = options.nowMs ?? Date.now();
   const currentRevision = () => `${customRevision}|${tokscalePricingCatalogRevision({ ...options, nowMs })}`;
@@ -1058,9 +1058,11 @@ async function collectHistoryOnce(options) {
   if (clients) {
     try {
       const graphJson = await runGraph({ clients, commandTimeoutMs: options.commandTimeoutMs || HISTORY_TIMEOUT_MS });
-      const normalizedGraph = normalizeGraphClientIds(graphJson);
-      rawGraphs.push(normalizedGraph);
-      histories.push(normalizeHistory(parseGraphResult(normalizedGraph), { capDays, todayKey }));
+      for (const report of Array.isArray(graphJson) ? graphJson : [graphJson]) {
+        const normalizedGraph = normalizeGraphClientIds(report);
+        rawGraphs.push(normalizedGraph);
+        histories.push(normalizeHistory(parseGraphResult(normalizedGraph), { capDays, todayKey }));
+      }
     } catch (error) {
       failureCode = 'history-graph-failed';
       if (typeof options.logger === 'function') options.logger(`tokscale graph failed: ${error.message}`);
@@ -1092,9 +1094,10 @@ async function collectHistoryOnce(options) {
   // live. Scanning the same graph per discovered home on history ticks makes WSL
   // history as re-derivable as the host's. `--home` is hermetic upstream, so this
   // cannot read Windows-home data by mistake.
-  if (clients && options.wslScanEnabled !== false && (options.platform || process.platform) === 'win32') {
+  const wslClients = wslTokscaleClients(clients);
+  if (wslClients && options.wslScanEnabled !== false && (options.platform || process.platform) === 'win32') {
     const discoverHomes = options.discoverWslHomes || wslUsageHomes;
-    const runWslGraph = options.runWslGraph || runTokscaleGraphForHome;
+    const runWslGraph = options.runWslGraph || runTokscaleGraph;
     let homes = [];
     try {
       homes = discoverHomes() || [];
@@ -1108,7 +1111,7 @@ async function collectHistoryOnce(options) {
         // Serial, like every other tokscale scan: concurrent scans triple peak
         // CPU/IO for no wall-clock win.
         const graphJson = await runWslGraph({
-          clients,
+          clients: wslClients,
           home,
           commandTimeoutMs: options.commandTimeoutMs || HISTORY_TIMEOUT_MS
         });
@@ -1317,7 +1320,7 @@ async function collectQoderClientUsage(clientId, ctx) {
       throw new Error(`${clientId} read failed: sqlite source unreadable and no transcript rows`);
     }
     state.pricing = await resolveQoderCnPricing(state.rows, {
-      lookupModelPricing: options.lookupModelPricing || lookupModelPricing,
+      lookupModelPricing: options.lookupModelPricing || lookupCachedModelPricing,
       commandTimeoutMs: options.pricingTimeoutMs,
       pricingRevision: options.pricingRevision
     });
@@ -1396,7 +1399,7 @@ async function collectUsageOnce(options) {
   const includesClaudeDesktop = normalizedClients.split(',').includes('claude-desktop');
   const trackedQoderClients = enabledQoderClientIds(normalizedClients);
   const trackedClientSet = new Set(normalizedClients.split(',').filter(Boolean));
-  const targetClients = [...new Set(normalizeClientsCsv(options.targetClients).split(',').filter((client) => trackedClientSet.has(client)))];
+  const targetClients = relatedScanTargets(options.targetClients, trackedClientSet, options.todayOnlyAnchor);
   const targetRequested = targetClients.length > 0;
   const targetTokscaleClients = targetClients.filter((client) => !localClients.has(client)).join(',');
   const qoderReadStates = normalizeQoderReadStates(options);
@@ -1441,6 +1444,9 @@ async function collectUsageOnce(options) {
     try { options.onProgress({ ...progress, updatedAt: new Date().toISOString() }); } catch (_) {}
   };
   if (normalizedClients) {
+    if (!anchorUsed && options.refreshPricingCatalog && !options.runTokscale) {
+      await refreshPricingCatalog({ commandTimeoutMs, logger: options.logger });
+    }
     const syncClients = targetRequested ? targetTokscaleClients : tokscaleClients;
     await maybeSyncCursor(syncClients, options.logger, {
       minIntervalMs: selfSyncThrottle.minIntervalForTick(options, 'cursor'),
@@ -1650,31 +1656,11 @@ async function collectUsageOnce(options) {
   const windowsPeriods = { today, month, allTime };
   let wslBundle = emptyWslBundle();
   let wslDetected = [];
+  let discoverWslHomes = options.discoverWslHomes;
   if (normalizedClients && options.wslScanEnabled !== false) {
-    if (options.refreshWsl) {
-      const wslResult = await collectWsl({
-        clients: tokscaleClients,
-        trackedClients: normalizedClients,
-        allTimeSince,
-        now: collectedAt,
-        timeZone,
-        commandTimeoutMs,
-        runTokscale: runTokscaleFn,
-        resolvePromaPricing: (rows) => resolvePromaPricing(rows, {
-          lookupModelPricing: options.lookupModelPricing,
-          commandTimeoutMs: options.pricingTimeoutMs ?? Math.min(commandTimeoutMs || PROMA_PRICING_LOOKUP_TIMEOUT_MS, PROMA_PRICING_LOOKUP_TIMEOUT_MS),
-          pricingRevision: options.pricingRevision
-        }),
-        lookupModelPricing: options.lookupModelPricing || lookupModelPricing,
-        pricingTimeoutMs: options.pricingTimeoutMs,
-        logger: options.logger,
-        decoratePeriods: (periods, home) => applySessionTimestamps(periods, home, { scopedHome: true, resolveProjects: projectsEnabled })
-      });
-      wslBundle = wslResult.bundle;
-      wslDetected = wslResult.detected;
-    } else if (options.wslAnchor) {
+    if (!options.refreshWsl && options.wslAnchor) {
       wslBundle = options.wslAnchor;
-    } else if (!anchorUsed) {
+    } else if (options.refreshWsl || !anchorUsed) {
       const wslResult = await collectWsl({
         clients: tokscaleClients,
         trackedClients: normalizedClients,
@@ -1688,13 +1674,16 @@ async function collectUsageOnce(options) {
           commandTimeoutMs: options.pricingTimeoutMs ?? Math.min(commandTimeoutMs || PROMA_PRICING_LOOKUP_TIMEOUT_MS, PROMA_PRICING_LOOKUP_TIMEOUT_MS),
           pricingRevision: options.pricingRevision
         }),
-        lookupModelPricing: options.lookupModelPricing || lookupModelPricing,
+        lookupModelPricing: options.lookupModelPricing || lookupCachedModelPricing,
         pricingTimeoutMs: options.pricingTimeoutMs,
         logger: options.logger,
         decoratePeriods: (periods, home) => applySessionTimestamps(periods, home, { scopedHome: true, resolveProjects: projectsEnabled })
       });
       wslBundle = wslResult.bundle;
       wslDetected = wslResult.detected;
+      // Reuse this scan's homes only for its own history pass. Never persist
+      // them on the anchor or probe the same guest paths twice per full tick.
+      if (Array.isArray(wslResult.homes) && !discoverWslHomes) discoverWslHomes = () => wslResult.homes;
     }
   }
   today = mergePeriods(windowsPeriods.today, wslBundle.today);
@@ -1897,7 +1886,7 @@ async function collectUsageOnce(options) {
         }
         if (!rows) rows = [];
         const pricing = (!anchorUsed && state?.pricing) ? state.pricing : await resolveQoderCnPricing(rows, {
-          lookupModelPricing: options.lookupModelPricing || lookupModelPricing,
+          lookupModelPricing: options.lookupModelPricing || lookupCachedModelPricing,
           commandTimeoutMs: options.pricingTimeoutMs,
           pricingRevision: options.pricingRevision
         });
@@ -1935,7 +1924,7 @@ async function collectUsageOnce(options) {
       // and platform the period scan uses. Injectable for tests.
       platform: platformValue,
       wslScanEnabled: options.wslScanEnabled,
-      discoverWslHomes: options.discoverWslHomes,
+      discoverWslHomes,
       runWslGraph: options.runWslGraph,
       dailyHistoryArchiveEnabled: options.dailyHistoryArchiveEnabled,
       dailyHistoryArchiveWriteEnabled: options.dailyHistoryArchiveWriteEnabled,
@@ -1974,13 +1963,36 @@ function nearestExistingDirectory(dir) {
   }
 }
 
-function nonBlankEnvPath(name, fallback) {
-  const value = process.env[name];
+function nonBlankEnvPath(name, fallback, env = process.env) {
+  const value = env[name];
   return typeof value === 'string' && value.trim() ? value : fallback;
 }
 
-function xdgDataHome(home) {
-  return nonBlankEnvPath('XDG_DATA_HOME', path.join(home, '.local', 'share'));
+function xdgDataHome(home, env = process.env) {
+  return nonBlankEnvPath('XDG_DATA_HOME', path.join(home, '.local', 'share'), env);
+}
+
+function kimiWorkRoots(home, platform, env) {
+  const suffix = 'daimon/runtime/kimi-code/home/sessions';
+  if (platform === 'darwin') return [path.join(home, 'Library/Application Support/kimi-desktop/daimon-share', suffix)];
+  if (platform !== 'win32') return [];
+  const roots = new Set([path.join(home, 'AppData/Roaming/kimi-desktop/daimon-share', suffix)]);
+  if (env.APPDATA) {
+    const desktop = path.join(env.APPDATA, 'kimi-desktop');
+    const share = readJson(path.join(desktop, 'daimon-storage.json'))?.shareDir;
+    const root = typeof share === 'string' && share.trim() ? share : path.join(desktop, 'daimon-share');
+    roots.add(path.join(root, suffix));
+  }
+  return [...roots];
+}
+
+function empryoUsageRoot(home, platform, env) {
+  // EMPRYO_HOME replaces the user's home, not the .empryo directory.
+  if (platform === 'win32') {
+    const local = path.isAbsolute(env.LOCALAPPDATA || '') ? env.LOCALAPPDATA : path.join(home, 'AppData/Local');
+    return path.join(local, 'Empryo/usage');
+  }
+  return path.join(path.isAbsolute(env.EMPRYO_HOME || '') ? env.EMPRYO_HOME : home, '.empryo/usage');
 }
 
 // Where tokscale looks for captured `codex exec --json` output. Both defaults
@@ -2025,10 +2037,10 @@ function hasWatchableParent(file) {
 // tokscale reads exactly the file this env var names (`path.is_file()`, no glob,
 // no directory walk), so the watch is pinned to that one file. Anything under
 // ~/.copilot/otel is already covered recursively and returns null here.
-function copilotExporterWatch(home) {
+function copilotExporterWatch(home, env = process.env) {
   const file = copilotExporterPath();
   if (!file || !hasWatchableParent(file)) return null;
-  const otelRoot = path.resolve(canonicalWatchPath(path.join(home, '.copilot', 'otel')));
+  const otelRoot = path.resolve(canonicalWatchPath(path.join(nonBlankEnvPath('COPILOT_HOME', path.join(home, '.copilot'), env), 'otel')));
   const canonicalFile = canonicalWatchFilePath(file);
   if (canonicalFile.startsWith(otelRoot + path.sep)) return null;
   return { file, canonicalFile, dir: path.dirname(file) };
@@ -2091,13 +2103,13 @@ function clientSourceRoots(clientsCsv, options = {}) {
   // watcher prunes the rest of this broad app data root below.
   //
   // Only the roots tokscale declares as `PathRoot::XdgData` go through this —
-  // opencode, zed and micode (clients.rs), plus the CodeBuddy extension logs it
+  // opencode, zed, micode and muse (clients.rs), plus the CodeBuddy extension logs it
   // resolves via `dirs::data_local_dir()`. Kiro's CLI database is deliberately
   // NOT one of them: tokscale spells it as a home-relative literal
   // (`{home}/.local/share/kiro-cli/data.sqlite3`, scanner.rs), so following XDG
   // there would watch a directory it never reads. The split is upstream's, not
   // an oversight — check clients.rs before adding or removing a root here.
-  const xdgHome = xdgDataHome(home);
+  const xdgHome = xdgDataHome(home, env);
   add('opencode', ['opencode-data', path.join(xdgHome, 'opencode')]);
   add('openclaw', ['openclaw-agents', path.join(home, '.openclaw', 'agents')]);
   add('cursor', ['tokscale-cursor-cache', tokscaleClientCacheDir('cursor', {
@@ -2113,13 +2125,18 @@ function clientSourceRoots(clientsCsv, options = {}) {
   // A whitespace-only KIMI_CODE_HOME counts as unset, matching tokscale: it
   // joins `sessions` onto the raw value, so a blank export would resolve to the
   // root-level /sessions and hide the real one.
-  const kimiCodeHome = nonBlankEnvPath('KIMI_CODE_HOME', path.join(home, '.kimi-code'));
-  add('kimi', ['kimi-sessions', path.join(home, '.kimi', 'sessions')], ['kimi-code-sessions', path.join(kimiCodeHome, 'sessions')]);
+  if (enabled.has('kimi')) {
+    const kimiCodeHome = nonBlankEnvPath('KIMI_CODE_HOME', path.join(home, '.kimi-code'), env);
+    add('kimi', ['kimi-sessions', path.join(home, '.kimi', 'sessions')],
+      ['kimi-code-sessions', path.join(kimiCodeHome, 'sessions')],
+      ...kimiWorkRoots(home, platform, env).map((dir) => ['kimi-work-sessions', dir, null, true]));
+  }
   add('qwen', ['qwen-projects', path.join(home, '.qwen', 'projects')]);
-  const grokHome = nonBlankEnvPath('GROK_HOME', path.join(home, '.grok'));
+  const grokHome = nonBlankEnvPath('GROK_HOME', path.join(home, '.grok'), env);
   add(
     'grok',
     ['grok-sessions', path.join(grokHome, 'sessions')],
+    ['grok-agent-host', path.join(grokHome, 'agent-host', 'sessions'), null, true],
     ['grok-unified-log', path.join(grokHome, 'logs'), path.join(grokHome, 'logs', 'unified.jsonl')]
   );
   // Tokscale 4.5.2 also parses VS Code Copilot Chat JSONL under each
@@ -2134,17 +2151,20 @@ function clientSourceRoots(clientsCsv, options = {}) {
       : []),
     path.join(home, 'AppData', 'Roaming', 'Code', 'User', 'workspaceStorage')
   ];
-  const copilotOtelRoot = path.join(home, '.copilot', 'otel');
+  const copilotHome = nonBlankEnvPath('COPILOT_HOME', path.join(home, '.copilot'), env);
+  const copilotOtelRoot = path.join(copilotHome, 'otel');
   const copilotRoots = [
     ['copilot-otel', copilotOtelRoot],
-    ['copilot-data', path.join(home, '.copilot'), path.join(home, '.copilot', 'data.db')],
+    ['copilot-data', copilotHome, path.join(copilotHome, 'data.db')],
+    ['copilot-store', copilotHome, path.join(copilotHome, 'session-store.db'), true],
+    ['copilot-state', path.join(copilotHome, 'session-state'), null, true],
     ...[...new Set(copilotWorkspaceRoots)].map((dir) => ['vscode-workspace-storage', dir])
   ];
   // The parent is the watch root because the exporter file may not exist yet;
   // the exact file is the source. watchAttributionRootsForClients() keeps that
   // parent from becoming a copilot attribution prefix — it is an arbitrary
   // user-chosen directory and can be $HOME.
-  const exporter = copilotExporterWatch(home);
+  const exporter = copilotExporterWatch(home, env);
   if (exporter) copilotRoots.push(['copilot-otel-exporter', exporter.dir, exporter.file]);
   add('copilot', ...copilotRoots);
   add('pi', ['pi-sessions', path.join(home, '.pi', 'agent', 'sessions')], ['omp-sessions', path.join(home, '.omp', 'agent', 'sessions')]);
@@ -2174,11 +2194,12 @@ function clientSourceRoots(clientsCsv, options = {}) {
   // sessions the XDG one is missing. Watch both so an orca-driven install still
   // refreshes in seconds; the orca root only exists on macOS in practice and a
   // missing dir is dropped by watchClientRootsForClients.
-  add(
-    'micode',
-    ['mimocode-data', path.join(xdgHome, 'mimocode')],
-    ['mimocode-orca-data', path.join(home, 'Library', 'Application Support', 'orca', 'mimocode-hooks', 'shared', 'data')]
-  );
+  // The desktop uses the same databases. Tokscale partitions by session.version.
+  for (const client of ['micode', 'micode-desktop']) {
+    add(client,
+      ['mimocode-data', path.join(xdgHome, 'mimocode')],
+      ['mimocode-orca-data', path.join(home, 'Library', 'Application Support', 'orca', 'mimocode-hooks', 'shared', 'data')]);
+  }
   const zcodeDbDir = path.join(home, '.zcode', 'cli', 'db');
   add(
     'zcode',
@@ -2286,8 +2307,21 @@ function clientSourceRoots(clientsCsv, options = {}) {
   add('mcode', ['mcode-headless', path.join(home, '.config', 'tokscale', 'headless', 'mcode')]);
   add('fx', ['fx-sessions', path.join(home, '.fx', 'sessions')]);
   add('lmstudio', ['lmstudio-logs', path.join(home, '.lmstudio', 'server-logs')]);
-  add('unsloth', ['unsloth-db', path.join(home, '.unsloth', 'studio')]);
-  add('hindsight', ['hindsight-usage', path.join(home, '.hindsight', 'usage')]);
+  const envRoot = (name, relative) => nonBlankEnvPath(name, path.join(home, relative), env);
+  add('unsloth', ['unsloth-db', envRoot('UNSLOTH_STUDIO_HOME', '.unsloth/studio')]);
+  add('hindsight', ['hindsight-usage', path.join(envRoot('HINDSIGHT_HOME', '.hindsight'), 'usage')]);
+  add('muse', ['muse-sessions', path.join(xdgHome, 'muse', 'sessions')]);
+  add('aside', ['aside-accounts', path.join(home, '.aside', 'u')]);
+  add('vibe', ['vibe-sessions', path.join(envRoot('VIBE_HOME', '.vibe'), 'logs', 'session')]);
+  const bbHome = envRoot('BB_DATA_DIR', '.bb');
+  add('bb', ['bb-db', bbHome, path.join(bbHome, 'bb.db')], ['bb-dev', path.join(home, '.bb-dev'), null, true]);
+  add('raven', ['raven-telemetry', path.join(envRoot('RAVEN_HOME', '.raven'), 'telemetry')]);
+  add('empryo', ['empryo-usage', empryoUsageRoot(home, platform, env)]);
+  for (const client of REPORT_CACHE_CLIENTS) {
+    if (!enabled.has(client)) continue;
+    const dir = tokscaleClientCacheDir(client, { homeDir: home, platform, env });
+    add(client, [client + '-cache', dir]);
+  }
   // DeepSeek Harness — default JSONL session store at ~/.dsh/sessions, or the
   // sessions directory under DSH_HOME when the upstream override is set. Usage
   // itself is read by tokscale (`--client dsh`); this watch root only mirrors
@@ -2421,7 +2455,7 @@ function clientWatchCandidates(clientsCsv, options = {}) {
     // over the same tree.
     byClient[client] = roots
       .filter((root) => (
-        !(client === 'copilot' && root.id === 'copilot-otel')
+        !(client === 'copilot' && ['copilot-otel', 'copilot-state', 'copilot-store'].includes(root.id))
         && !INTERVAL_ONLY_SOURCE_CHECK_IDS.has(root.id)
       ))
       .map((root) => root.dir);
@@ -2554,7 +2588,7 @@ function watchAttributionRootsForClients(clientsCsv, watchRoots = null, options 
     filtered.push(antigravityPair.source);
     attributionRoots = { ...attributionRoots, antigravity: [...new Set(filtered)] };
   }
-  const exporter = copilotExporterWatch(options.homeDir || os.homedir());
+  const exporter = copilotExporterWatch(options.homeDir || os.homedir(), options.env);
   if (!exporter || !attributionRoots.copilot) return attributionRoots;
   const exporterDir = path.resolve(exporter.dir);
   const ownedByOtherSource = new Set(
@@ -2598,7 +2632,7 @@ const MICODE_DB_WATCH_PATTERN = /^mimocode(?:-[A-Za-z0-9._-]+)?\.db(?:-(?:wal|sh
 // recurse through the application data trees around them.
 const KIRO_DB_WATCH_PATTERN = /^data\.sqlite3(?:-(?:wal|shm))?$/;
 const ZED_DB_WATCH_PATTERN = /^threads\.db(?:-(?:wal|shm))?$/;
-const COPILOT_DB_WATCH_PATTERN = /^data\.db(?:-(?:wal|shm))?$/;
+const COPILOT_DB_WATCH_PATTERN = /^(?:data|session-store)\.db(?:-(?:wal|shm))?$/;
 const ZCODE_DB_WATCH_PATTERN = /^db\.sqlite(?:-(?:wal|shm))?$/;
 // The same shape for the tokscale 4.17 tail. Goose and UnsLoth each open one
 // database in a dir that also holds logs/state (Goose's sessions/ dir, UnsLoth's
@@ -2703,8 +2737,10 @@ function watchPolicyEntries(clientsCsv, options = {}) {
   // matcher itself, so a profile's own database still reports.
   bound('hermes', candidates.hermes || [], (parts) => !HERMES_DB_FILES.has(parts[parts.length - 1]));
 
-  bound('copilot', withBasename('copilot', '.copilot'), (parts) => {
+  const copilotHome = nonBlankEnvPath('COPILOT_HOME', path.join(options.homeDir || os.homedir(), '.copilot'), options.env);
+  bound('copilot', (candidates.copilot || []).filter((dir) => dir === copilotHome), (parts) => {
     if (parts[0] === 'otel') return false;
+    if (parts[0] === 'session-state') return parts.length > 2 && !(parts.length === 3 && parts[2] === 'events.jsonl');
     if (parts.length === 1) return !COPILOT_DB_WATCH_PATTERN.test(parts[0]);
     return true;
   });
@@ -2719,7 +2755,7 @@ function watchPolicyEntries(clientsCsv, options = {}) {
   // is what gets watched. The parent is an arbitrary user-chosen directory and
   // can be $HOME — everything in it except that one file is pruned, and
   // watchAttributionRootsForClients keeps it from becoming a copilot prefix.
-  const exporter = copilotExporterWatch(os.homedir());
+  const exporter = copilotExporterWatch(options.homeDir || os.homedir(), options.env);
   if (exporter) bound('copilot', [exporter.dir], (_parts, resolved) => resolved !== exporter.canonicalFile);
 
   const antigravityEnabled = String(clientsCsv || '').split(',').map((value) => value.trim().toLowerCase()).includes('antigravity');
@@ -2785,7 +2821,38 @@ function watchPolicyEntries(clientsCsv, options = {}) {
 
   // Tokscale reads only direct children of each MiMo root, so log/* and every
   // other recursive subtree is pruned before chokidar descends into it.
-  bound('micode', candidates.micode || [], directChildOnly((name) => MICODE_DB_WATCH_PATTERN.test(name)));
+  for (const id of ['micode', 'micode-desktop']) {
+    bound(id, candidates[id] || [], directChildOnly((name) => MICODE_DB_WATCH_PATTERN.test(name)));
+  }
+  // Watch the records Tokscale consumes. Logs, credentials, cache sidecars,
+  // attachments and session indexes must not schedule another collection.
+  for (const id of REPORT_CACHE_CLIENTS) {
+    bound(id, candidates[id] || [], directChildOnly(isUsageCacheName));
+  }
+  bound('raven', candidates.raven || [], directChildOnly((name) => /^usage-\d{4}-\d\d-\d\d\.jsonl$/.test(name)));
+  bound('empryo', candidates.empryo || [], directChildOnly((name) => /^usage-.*\.jsonl$/.test(name)));
+  bound('aside', candidates.aside || [], (parts) => {
+    if (parts.length === 1) return false; // account
+    if (parts.length === 2 && /^bayside\.sqlite(?:-wal|-shm)?$/.test(parts[1])) return false;
+    return parts[1] !== 'sessions' || parts.length > 4 || (parts.length === 4 && parts[3] !== 'messages.jsonl');
+  });
+  bound('muse', candidates.muse || [], (parts, _resolved, stat) =>
+    stat?.isFile() && parts.at(-1) !== 'session.jsonl');
+  bound('vibe', candidates.vibe || [], (parts, _resolved, stat) => {
+    const file = parts.at(-1);
+    if (file.startsWith('.') || file.endsWith('.tmp') || file === 'attachments') return true;
+    if (!stat?.isFile()) return false;
+    return file !== 'meta.json' && !(parts.length === 1 && file.endsWith('.json'))
+      && !(parts.at(-2) === 'journal' && file.endsWith('.jsonl'));
+  });
+  if (candidates.bb) {
+    const [primary, dev] = candidates.bb;
+    const isDb = (name) => /^bb\.db(?:-wal|-shm)?$/.test(name);
+    bound('bb', [primary], directChildOnly(isDb));
+    bound('bb', [dev], (parts) => parts.length > 1 && !(parts.length === 2 && isDb(parts[1])));
+  }
+  bound('grok', (candidates.grok || []).filter((dir) => path.basename(path.dirname(dir)) === 'agent-host'),
+    (parts) => parts.length > 1 && !(parts.length === 2 && parts[1] === 'usage.json'));
   // The dual-source Grok scanner derives exactly logs/unified.jsonl from each
   // Grok home.
   bound('grok', withBasename('grok', 'logs'), directChildOnly((name) => name === GROK_UNIFIED_LOG_FILE));
@@ -2801,7 +2868,7 @@ function watchPolicyEntries(clientsCsv, options = {}) {
   bound('crush', withBasename('crush', 'crush'), directChildOnly((name) => CRUSH_PROJECTS_WATCH_PATTERN.test(name)));
   bound('goose', withBasename('goose', 'sessions'), directChildOnly((name) => GOOSE_DB_WATCH_PATTERN.test(name)));
   bound('devin-cli', withBasename('devin-cli', 'cli'), directChildOnly((name) => DEVIN_CLI_DB_WATCH_PATTERN.test(name)));
-  bound('unsloth', withBasename('unsloth', 'studio'), directChildOnly((name) => UNSLOTH_DB_WATCH_PATTERN.test(name)));
+  bound('unsloth', candidates.unsloth || [], directChildOnly((name) => UNSLOTH_DB_WATCH_PATTERN.test(name)));
   bound('codebuddy', withBasename('codebuddy', 'Logs'), (parts) => !CODEBUDDY_EXTENSION_SOURCE_DIRS.has(parts[0]));
 
   // If a Qoder source was absent at startup, its watch root is an ancestor
@@ -2878,7 +2945,7 @@ function watchPolicyEntries(clientsCsv, options = {}) {
 function watchIgnoreMatcher(clientsCsv, options = {}) {
   const { entries, boundedCount } = watchPolicyEntries(clientsCsv, options);
   if (boundedCount === 0) return undefined;
-  return (target) => {
+  return (target, stat) => {
     const resolved = path.resolve(target);
     let contained = false;
     for (const { root, prefix, policy } of entries) {
@@ -2888,7 +2955,7 @@ function watchIgnoreMatcher(clientsCsv, options = {}) {
       if (resolved === root) return false;
       if (!resolved.startsWith(prefix)) continue;
       contained = true;
-      if (!policy(path.relative(root, resolved).split(path.sep), resolved)) return false;
+      if (!policy(path.relative(root, resolved).split(path.sep), resolved, stat)) return false;
     }
     return contained; // a path under no source root at all is never ignored
   };
@@ -2899,6 +2966,7 @@ function watchIgnoreMatcher(clientsCsv, options = {}) {
 // derived from this rather than computed beside it, so the presence dot in the
 // UI and the health record can never disagree about what was found.
 function sourceRootExists(root) {
+  if (REPORT_CACHE_CLIENTS.some((id) => root.id === id + '-cache')) return hasUsageCache(root.dir);
   if (root.sourcePath) return fileExists(root.sourcePath);
   return root.id === 'vscode-workspace-storage'
     ? hasCopilotChatSessions(root.dir)
@@ -3068,9 +3136,31 @@ function completeTodayPartitions(partitions, clientsCsv) {
   return completed;
 }
 
+// A row can move between clients when a local transcript arrives. Refresh
+// every owner together, even for manual per-client scans, so an empty result
+// also clears the previously counted cloud/desktop partition.
+function relatedScanTargets(requested, tracked, anchor) {
+  const ids = new Set(normalizeClientsCsv(requested).split(',').filter((id) => tracked.has(id)));
+  const groups = [['devin-cli', 'devin-desktop', 'devin-cloud'], ['micode', 'micode-desktop']];
+  // BB mirrors native turns. Only expand a normal Claude/Codex tick when
+  // this host actually has BB data. A new BB file itself always qualifies.
+  if (tracked.has('bb') && (ids.has('bb') || periodHasUsage(anchor?.todayPartitions?.bb)
+    || anchor?.sourceChecks?.bb?.some((check) => check.exists && check.id !== 'wsl-home'))) {
+    groups.push(['bb', 'claude', 'codex']);
+  }
+  for (const group of groups) {
+    if (group.some((id) => ids.has(id))) {
+      for (const id of group) if (tracked.has(id)) ids.add(id);
+    }
+  }
+  return [...ids];
+}
+
 function replaceTodayPartitions(current, fresh, targetClients) {
   const next = { ...(current || {}) };
   for (const client of targetClients || []) next[client] = emptyPeriod();
+  // The GJC reader may also emit bridge rows under their historic 9router id.
+  if (targetClients?.includes('gjc')) delete next['9router'];
   for (const [client, period] of Object.entries(fresh || {})) next[client] = period;
   return next;
 }
@@ -3565,7 +3655,7 @@ function startCollector(options) {
       lastHistoryAttemptAt = tickStartedAt;
     }
     let historyScanSucceeded = !includeHistory;
-    const requestedTargetClients = [...new Set(normalizeClientsCsv(tickOptions.targetClients).split(',').filter(Boolean))];
+    const requestedTargetClients = relatedScanTargets(tickOptions.targetClients, trackedClients, anchor);
     const targetAnchorReady = canTargetTodayPartitions(anchor, requestedTargetClients);
     const anchored = Boolean(tickOptions.todayOnly && anchor && anchor.dateKey === todayKey);
     const wslPlatform = (options.platform || process.platform) === 'win32';

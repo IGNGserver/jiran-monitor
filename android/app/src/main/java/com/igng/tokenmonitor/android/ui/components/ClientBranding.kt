@@ -103,7 +103,17 @@ object ClientBranding {
     "fx" to "Fx",
     "lmstudio" to "LM Studio",
     "unsloth" to "Unsloth",
-    "hindsight" to "Hindsight"
+    "hindsight" to "Hindsight",
+    "micode-desktop" to "Xiaomi MiMo AI",
+    "muse" to "Muse Code",
+    "aside" to "Aside",
+    "vibe" to "Mistral Vibe",
+    "bb" to "BB",
+    "capy" to "Capy",
+    "raven" to "Raven",
+    "empryo" to "Empryo",
+    "devin-cloud" to "Devin Cloud",
+    "factory-cloud" to "Factory Cloud"
   )
 
   private val colors: Map<String, Color> = mapOf(
@@ -182,6 +192,16 @@ object ClientBranding {
     "lmstudio" to Color(0xFF5A67D8),
     "unsloth" to Color(0xFF22D3EE),
     "hindsight" to Color(0xFFA855F7),
+    "micode-desktop" to Color(0xFF333333),
+    "muse" to Color(0xFF1D65C1),
+    "aside" to Color(0xFF4F46E5),
+    "vibe" to Color(0xFFFA520F),
+    "bb" to Color(0xFF096F68),
+    "capy" to Color(0xFFB45309),
+    "raven" to Color(0xFF5442A8),
+    "empryo" to Color(0xFF047896),
+    "devin-cloud" to Color(0xFF111827),
+    "factory-cloud" to Color(0xFF333333),
     "sakana" to Color(0xFFDC2626),
     "thirdparty" to Color(0xFF6B57FF)
   )
