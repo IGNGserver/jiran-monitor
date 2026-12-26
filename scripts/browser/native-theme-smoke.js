@@ -742,7 +742,12 @@ async function run() {
         additionalArguments: profile.nativeToolbar ? ['--glass-workspace-sample', ...(benchmark ? ['--overview-sample', '--device-workspace-sample'] : [])] : []
       }
     });
-    let toolbarState, sidebarState;
+    let toolbarState, sidebarState, menuState;
+    const onMenu = (event, state) => {
+      assert.equal(event.sender, win.webContents);
+      menuState = state;
+    };
+    ipcMain.on('smoke:dataMenu', onMenu);
     const overview = require('../../src/electron/macosOverview');
     const workspaceControls = require('../../src/electron/macosWorkspaceControls');
     const onControls = (event, request) => {
@@ -811,6 +816,10 @@ async function run() {
         await checkGlassNavigationFocus(win);
         await checkGlassLayout(win, moves);
         await checkGlassLists(win);
+        assert.equal(menuState.view, 'overview');
+        assert.ok(menuState.periods.some(option => option.value === 'month'));
+        win.webContents.send('smoke:dataCommand', 'overview', 'periods', 'allTime');
+        await waitFor(win, "document.querySelector('#periodTabs').value === 'allTime'");
         win.webContents.send('smoke:action', 'periods', 'month');
         await waitFor(win, "document.querySelector('#periodTabs').value === 'month'");
         await win.webContents.executeJavaScript("document.querySelector('#nav-usage').click()");
@@ -824,12 +833,17 @@ async function run() {
           return [group.inert, getComputedStyle(group).opacity, getComputedStyle(group).boxShadow,
             getComputedStyle(group.querySelector('.selected'), '::before').content];
         })()`), [true, '0', 'none', 'none']);
+        assert.equal(menuState.view, 'usage');
+        assert.equal(menuState.exportModels, true);
         await checkGlassDetails(win);
         for (const tab of ['tools', 'models', 'tools']) win.webContents.send('smoke:action', 'usage', tab);
         await waitFor(win, "!!document.querySelector('.tools-layout') && !document.querySelector('#modelSearch')");
         assert.equal(await read("document.body.matches('[data-native-glass-compare], [data-native-glass-columns]')"), false);
         await win.webContents.executeJavaScript("document.querySelector('#nav-settings').click()");
         await waitFor(win, "document.querySelector('[data-native-owner=theme]') !== null");
+        assert.equal(menuState.view, 'settings');
+        assert.deepEqual(menuState.periods, []);
+        assert.equal(menuState.exportModels, false);
         await checkGlassSettings(win);
       }
       console.log('PASS', platform, osRelease, id);
@@ -859,6 +873,7 @@ async function run() {
       if (benchmark) ipcMain.removeListener('smoke:controls', onControls);
       if (benchmark) ipcMain.removeListener('smoke:overview', onOverview);
       win.destroy();
+      ipcMain.removeListener('smoke:dataMenu', onMenu);
       ipcMain.removeListener('smoke:toolbarSync', handleToolbarSync);
       for (const name of ['info', 'sidebar', 'toolbar']) ipcMain.removeHandler('smoke:' + name);
     }

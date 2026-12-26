@@ -107,6 +107,8 @@ contextBridge.exposeInMainWorld('tokenMonitor', {
   showRange: request => ipcRenderer.invoke('window:range', request),
   showWindowPopup: request => ipcRenderer.invoke('window:popup', request),
   onDeviceMenuTracking: callback => subscribeWindowEvent('window:deviceMenuTracking', callback),
+  setDataMenu: state => ipcRenderer.send('window:dataMenu', state),
+  onDataCommand: callback => subscribeWindowEvent('window:dataCommand', callback),
   onToolbarAction: callback => subscribeWindowEvent('window:toolbarAction', callback),
   onWindowRefresh: (callback) => { ipcRenderer.on('window:refresh', () => callback()); },
   lookupModelPricing: (modelId) => ipcRenderer.invoke('pricing:lookup', modelId),

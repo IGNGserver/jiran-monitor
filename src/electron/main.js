@@ -39,6 +39,7 @@ const {
   initialRendererViewStateQuery
 } = require('./viewState');
 const { createAppMenu } = require('./appMenu');
+const { menuState } = require('./macMenu');
 const { showCommandMenu } = require('./commandMenu');
 const { createApplicationTray, TRAY_ICON_PATH } = require('./tray');
 const { requireSafeHubTransport } = require('../shared/hubTransport');
@@ -3276,6 +3277,7 @@ const pendingActiveReveal = new WeakSet();
 let pendingSurfaceTransition = null;
 const attachedLiquidGlassWindows = new WeakSet();
 const sidebarExpanded = new WeakMap();
+const dataMenus = new WeakMap();
 
 function systemAppearance(win) {
   let accent;
@@ -3339,7 +3341,12 @@ function createWindow(boundsOverride, options = {}) {
   });
   mainWindow = win;
   if (process.platform === 'darwin') {
+    const updateMenu = () => {
+      if (win === mainWindow && profile.nativeToolbar) buildApplicationMenu();
+    };
+    for (const event of ['show', 'hide', 'enter-full-screen', 'leave-full-screen']) win.on(event, updateMenu);
     const clearNativeContent = () => {
+      if (dataMenus.delete(win)) updateMenu();
       clearWorkspaceControls(win);
       clearMacosOverview(win);
     };
@@ -4251,9 +4258,7 @@ function nativeShellText(key, params) {
 function buildApplicationMenu() {
   // The About panel is native on Windows/Linux and reads app.name by default;
   // show the localized display name there, same as the menu/tray. macOS builds
-  // its panel from the bundle (CFBundleName = the ASCII install identity) and
-  // offers no runtime override — that is the intended split: ASCII path/bundle,
-  // localized display.
+  // its panel from the localized CFBundleName in InfoPlist.strings.
   if (process.platform !== 'darwin') {
     try {
       app.setAboutPanelOptions({ applicationName: nativeShellText('brand.name'), applicationVersion: appVersion() });
@@ -4262,6 +4267,9 @@ function buildApplicationMenu() {
   createAppMenu({
     liquidGlass: effectiveWindowSurface() === MACOS_GLASS_LIQUID,
     sidebarExpanded: sidebarExpanded.get(mainWindow),
+    chinese: resolveLocale(settings?.language || 'auto', [app.getLocale()]).startsWith('zh'),
+    fullScreen: Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isFullScreen()),
+    menuState: mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() ? dataMenus.get(mainWindow) : null,
     getWindow: () => mainWindow,
     openView: openSharedUiView,
     checkForUpdates: () => {
@@ -4575,6 +4583,16 @@ app.whenReady().then(() => {
     if (pendingSurfaceTransition?.retiringWebContentsId === event.sender.id) request = null;
     event.returnValue = syncWorkspaceControls(win, request, macosControlZoom(win),
       (id, type, value) => win.webContents.send('window:workspaceControlsAction', id, type, value));
+  });
+  ipcMain.on('window:dataMenu', (event, input) => {
+    const win = mainWindow;
+    if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents
+      || event.senderFrame !== win.webContents.mainFrame || !appearance().profile(settings.windowSurface).nativeToolbar
+      || pendingSurfaceTransition?.retiringWebContentsId === event.sender.id) return;
+    const state = menuState(input);
+    if (!state) return;
+    dataMenus.set(win, state);
+    if (win.isVisible()) buildApplicationMenu();
   });
   ipcMain.on('window:glassToolbarSync', (event, layouts) => {
     event.returnValue = handleGlassToolbar(event, layouts);

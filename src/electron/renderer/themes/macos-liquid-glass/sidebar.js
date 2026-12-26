@@ -1,3 +1,4 @@
+import { installDataMenu } from './dataMenu.js';
 import { t } from '../../../../shared-ui/core/i18n.js';
 import { installGlassToolbar } from './toolbar.js';
 
@@ -180,6 +181,10 @@ export function observeLiquidGlassSidebar(bridge, own, showFilter, controls, pre
   compact.addEventListener('change', () => reportLayout());
   opaque.addEventListener('change', () => reportLayout(true));
   reportLayout.syncToolbar = (force = true) => reportToolbar(force);
-  reportLayout.syncToolbarImmediate = (meta) => reportToolbar.syncImmediate(meta);
+  const publishMenu = bridge.setDataMenu && installDataMenu(bridge, controls, controlsAvailable, own);
+  reportLayout.syncToolbarImmediate = meta => {
+    reportToolbar.syncImmediate(meta);
+    publishMenu?.(meta?.view);
+  };
   return reportLayout;
 }
