@@ -141,3 +141,19 @@ test('rejects stale epoch updates and stops publishing synchronously', () => {
   assert.equal(state.updateUsage(usage(), 'late', { epoch: 4 }), null);
   assert.equal(emitted.length, 1);
 });
+
+test('desktop preview carries history only within its device, calendar and team setting', () => {
+  const initial = usage(undefined, { trackedClients: ['raven', 'devin-cloud'], periodWindows: { timeZone: 'UTC' } });
+  for (const patch of [
+    { deviceId: 'next' }, { trackedClients: ['raven'] },
+    { periodWindows: { timeZone: 'Asia/Tokyo' } }, { historyAvailable: false }
+  ]) {
+    const state = createDeviceState();
+    state.updateUsage(initial);
+    const preview = state.updateUsage({ today: { totalTokens: 11 } }, 'progress', { preview: true });
+    assert.deepEqual(preview.history, initial.history);
+    const next = { ...initial, ...patch };
+    delete next.history;
+    assert.equal(Object.hasOwn(state.updateUsage(next), 'history'), false);
+  }
+});

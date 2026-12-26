@@ -1,6 +1,8 @@
 'use strict';
 
-const DEFAULT_SYNC_UPLOAD_INTERVAL_MS = 0;
+const { carryUsageHistory } = require('./syncHistory');
+const { normalizeSyncUploadIntervalMs } = require('./syncUploadInterval');
+
 const DEFAULT_RETRY_BASE_MS = 1000;
 const DEFAULT_RETRY_MAX_MS = 30 * 1000;
 const DEFAULT_FLUSH_TIMEOUT_MS = 15 * 1000;
@@ -16,13 +18,6 @@ const NON_RETRYABLE_UPLOAD_CODES = new Set([
   'hub_transport_unavailable',
   'insecure_hub_transport'
 ]);
-
-function normalizeSyncUploadIntervalMs(value, fallback = DEFAULT_SYNC_UPLOAD_INTERVAL_MS) {
-  const parsed = Number(value);
-  if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 24 * 60 * 60 * 1000) return parsed;
-  const fallbackParsed = Number(fallback);
-  return Number.isFinite(fallbackParsed) && fallbackParsed >= 0 ? fallbackParsed : DEFAULT_SYNC_UPLOAD_INTERVAL_MS;
-}
 
 function positiveMs(value, fallback) {
   const parsed = Number(value);
@@ -194,13 +189,30 @@ function createSyncUploadScheduler(options = {}) {
   }
 
   function replacePending(summary, revision = null, meta = null) {
+    const isWatch = isWatchReason(meta);
     pending = {
-      summary,
+      summary: carryUsageHistory(pending?.summary, summary),
       revision: revision ?? ++sequence,
       meta: meta && typeof meta === 'object' ? meta : null,
-      isWatch: isWatchReason(meta)
+      isWatch,
+      // A newer watch may replace the data for an explicit refresh or a
+      // retry, but must never cancel that delivery.
+      canSkip: isWatch && meta?.source !== 'limits' && pending?.canSkip !== false
     };
     return pending;
+  }
+
+  function retainForRetry(item) {
+    if (!pending) pending = item;
+    else pending.summary = carryUsageHistory(item.summary, pending.summary);
+    pending.canSkip = false;
+  }
+
+  function skipUnchanged(item) {
+    if (!item.canSkip || !options.shouldSkipWatch?.(item.summary)) return false;
+    pending = null;
+    updateState();
+    return true;
   }
 
   function retryDelayFor(error) {
@@ -217,6 +229,11 @@ function createSyncUploadScheduler(options = {}) {
     if (stopped || active || !item) return { skipped: true, reason: stopped ? 'stopped' : 'active' };
     if (pending !== item) return { skipped: true, reason: 'superseded' };
     clearScheduledTimer();
+    // Compare the final coalesced value with the most recent successful
+    // upload. A skipped POST must not advance the heartbeat or diagnostics.
+    if (skipUnchanged(item)) {
+      return { queued: false, skipped: true, reason: 'unchanged_watch', revision: item.revision };
+    }
     pending = null;
     const controller = new AbortController();
     const startedAt = Number(now());
@@ -255,9 +272,7 @@ function createSyncUploadScheduler(options = {}) {
         // fetch-compatible adapters do exactly that). Treat that outcome like
         // the abort path below: clear the active slot and retain the item for a
         // bounded manual retry when this generation is still alive.
-        if (!stopped && currentGeneration === generation && !pending) {
-          replacePending(item.summary, item.revision, item.meta);
-        }
+        if (!stopped && currentGeneration === generation) retainForRetry(item);
         updateState();
         return { ok: false, superseded: true, result };
       }
@@ -292,9 +307,7 @@ function createSyncUploadScheduler(options = {}) {
         // scheduler generation. Keep the item available so retryNow() can
         // immediately issue a bounded replacement attempt. A stopped or
         // superseded generation must still discard its private snapshot.
-        if (!stopped && currentGeneration === generation && !pending) {
-          replacePending(item.summary, item.revision, item.meta);
-        }
+        if (!stopped && currentGeneration === generation) retainForRetry(item);
         updateState();
         return { ok: false, superseded: true, error };
       }
@@ -304,7 +317,7 @@ function createSyncUploadScheduler(options = {}) {
       failureRetryable = isRetryableUploadFailure(error);
       consecutiveFailures += 1;
       const hadNewerPending = Boolean(pending);
-      if (!pending) replacePending(item.summary, item.revision, item.meta);
+      retainForRetry(item);
       if (failureRetryable) {
         const delay = retryDelayFor(error);
         // A newer snapshot replaces the pending payload, but never cancels the
@@ -332,6 +345,7 @@ function createSyncUploadScheduler(options = {}) {
   function enqueue(summary, revision = null, meta = null) {
     if (stopped) return Promise.reject(Object.assign(new Error('upload scheduler stopped'), { code: 'scheduler_stopped' }));
     if (!summary || typeof summary !== 'object') return Promise.reject(new TypeError('summary must be an object'));
+    const hadPending = pending !== null;
     const item = replacePending(summary, revision, meta);
     // New data is an explicit supersession boundary, but it must not turn a
     // retryable transport failure into a rapid retry loop. Replace the pending
@@ -360,6 +374,11 @@ function createSyncUploadScheduler(options = {}) {
     }
     if (canStartAutomatically && (lastUploadAt === null || !shouldThrottle(item.isWatch) || failureRetryable)) {
       return startUpload(item, 'enqueue');
+    }
+    // An idle duplicate should not leave a timer behind. During an actual
+    // burst defer further comparisons until dispatch of the winning item.
+    if (!hadPending && skipUnchanged(item)) {
+      return Promise.resolve({ queued: false, skipped: true, reason: 'unchanged_watch', revision });
     }
     const cadence = effectiveIntervalMs(item.isWatch);
     schedule(cadence - (Number(now()) - lastUploadAt), 'interval');

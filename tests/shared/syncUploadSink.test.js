@@ -116,3 +116,136 @@ test('a reverted watch value supersedes an in-flight changed upload without a re
   await sink.flush();
   assert.deepEqual(sent, [100, 120, 100]);
 });
+
+function queuedSink(t, options = {}) {
+  let now = 1;
+  const sent = [];
+  const sink = createSyncUploadSink({
+    dedupeWatchUnchanged: true, watchIntervalMs: 5000, now: () => now,
+    upload: async (summary) => { sent.push(summary); },
+    ...options
+  });
+  t.after(() => sink.stop());
+  const send = (totalTokens, extra = {}, reason = 'watch:change') => sink.enqueue({
+    deviceId: 'one', trackedClients: ['raven', 'devin-cloud'], periodWindows: { timeZone: 'UTC' },
+    today: { totalTokens }, ...extra
+  }, totalTokens, { reason });
+  return { sink, sent, send, advance: (ms) => { now += ms; } };
+}
+
+test('a superseding watch keeps the last queued history or explicit clear without mutating the new record', async (t) => {
+  const seen = [];
+  const { sink, send, sent } = queuedSink(t, { beforeEnqueue: (summary) => seen.push(summary) });
+  const history = { daily: [{ date: '2026-12-24', tokens: 23 }] };
+  await send(1);
+  await send(2, { history: { daily: [] } });
+  await send(3, { history });
+  await send(4);
+  await sink.flush();
+  assert.deepEqual(sent.map((r) => [r.today.totalTokens, r.history]), [[1, undefined], [4, history]]);
+  assert.equal(Object.hasOwn(seen.at(-1), 'history'), false);
+  await send(5, { history });
+  await send(6, { history: null });
+  await send(7);
+  await sink.flush();
+  assert.equal(sent.at(-1).history, null);
+});
+
+test('pending history stays with the original device, team setting and calendar', async (t) => {
+  for (const change of [
+    { deviceId: 'another' }, { trackedClients: ['raven'] }, { historyAvailable: false },
+    { periodWindows: { timeZone: 'America/New_York' } }
+  ]) {
+    const { sink, send, sent } = queuedSink(t);
+    await send(1);
+    await send(2, { history: { daily: [] } });
+    await send(3, change);
+    await sink.flush();
+    assert.equal(Object.hasOwn(sent.at(-1), 'history'), false);
+  }
+});
+
+test('an update superseded while in flight only carries history on failure', async (t) => {
+  for (const fail of [true, false]) {
+    const wait = deferred();
+    const attempts = [];
+    const { sink, send } = queuedSink(t, { upload: async (summary) => {
+      attempts.push(summary);
+      if (attempts.length === 1) await wait.promise;
+    } });
+    const history = { daily: [{ date: '2026-12-24', tokens: 7 }] };
+    const first = send(1, { history });
+    await send(2);
+    if (fail) {
+      wait.reject(new Error('disconnected'));
+      await assert.rejects(first, /disconnected/);
+    } else {
+      wait.resolve();
+      await first;
+    }
+    await sink.flushLatest();
+    assert.deepEqual(attempts.map((r) => [r.today.totalTokens, r.history]), [[1, history], [2, fail ? history : undefined]]);
+  }
+});
+
+test('a coalesced revert can skip its POST without renewing the last success or delaying the heartbeat', async (t) => {
+  const { sink, send, sent, advance } = queuedSink(t, { heartbeatMaxAgeMs: 6000 });
+  await send(1);
+  const initial = sink.getDiagnostics().lastSuccessAt;
+  advance(200);
+  await send(2);
+  await send(1);
+  await sink.flushLatest();
+  assert.equal(sent.length, 1);
+  assert.equal(sink.getDiagnostics().lastSuccessAt, initial);
+  assert.equal(sink.getDiagnostics().state, 'idle');
+  advance(5800);
+  await send(1);
+  assert.equal(sent.length, 2);
+});
+
+test('same watch during an active upload is dropped only after the upload succeeds', async (t) => {
+  for (const status of [204, 503]) {
+    const wait = deferred();
+    const attempts = [];
+    const { send, sink } = queuedSink(t, { watchIntervalMs: 0, upload: async (s) => {
+      attempts.push(s.today.totalTokens);
+      if (attempts.length === 1) return wait.promise;
+      return { status: 204 };
+    } });
+    const first = send(4);
+    await send(4);
+    wait.resolve({ status });
+    if (status === 503) await assert.rejects(first, /503/);
+    else await first;
+    await sink.flush();
+    assert.deepEqual(attempts, status === 204 ? [4] : [4, 4]);
+  }
+});
+
+test('an omitted history on a real usage update preserves the last delivered history fingerprint', async (t) => {
+  const { send, sent } = queuedSink(t, { watchIntervalMs: 0 });
+  const history = { daily: [{ date: '2026-12-24', tokens: 7 }] };
+  await send(1, { history });
+  await send(2);
+  assert.equal((await send(2, { history: structuredClone(history) })).skipped, true);
+  await send(2, { history: null });
+  assert.deepEqual(sent.map((row) => row.history), [history, undefined, null]);
+});
+
+test('a manual refresh and retry of an ambiguous upload survive a watch revert', async (t) => {
+  const sent = [];
+  const { sink, send } = queuedSink(t, { intervalMs: 5000, upload: async (s) => {
+    sent.push(s.today.totalTokens);
+    if (sent.length === 3) throw new Error('lost reply');
+  } });
+  await send(1);
+  await send(1, {}, 'manual');
+  await send(1);
+  await sink.flush();
+  await send(2);
+  assert.equal((await sink.flush()).ok, false);
+  await send(1);
+  assert.equal((await sink.retryNow()).ok, true);
+  assert.deepEqual(sent, [1, 1, 2, 1]);
+});

@@ -129,27 +129,19 @@ async function postUsage(summary, context = {}) {
       { signal: context.signal, timeoutMs: usageOptions.uploadTimeoutMs }
     );
   }
-  const tracked = historyTracker.prepare(summary, { targetKey: hubUrl });
-  let response;
-  try {
-    ({ response } = await postSyncPayload(fetch, `${hubUrl}/api/ingest`, {
-      headers: { 'content-type': 'application/json', ...(secret ? { authorization: `Bearer ${secret}` } : {}) },
-      summary: tracked.summary,
-      signal: context.signal,
-      timeoutMs: usageOptions.uploadTimeoutMs,
-      logger: (message) => console.warn(`[sync] ${message}`)
-    }));
-  } catch (error) {
-    tracked.handleFailure(error);
-    throw error;
-  }
+  const { response } = await postSyncPayload(fetch, `${hubUrl}/api/ingest`, {
+    headers: { 'content-type': 'application/json', ...(secret ? { authorization: `Bearer ${secret}` } : {}) },
+    summary,
+    historyTracker,
+    signal: context.signal,
+    timeoutMs: usageOptions.uploadTimeoutMs,
+    logger: (message) => console.warn(`[sync] ${message}`)
+  });
   if (!response.ok) {
     const error = new Error(`Hub responded ${response.status}: ${(await response.text()).slice(0, 300)}`);
     error.status = response.status;
-    tracked.handleFailure(error);
     throw error;
   }
-  tracked.commitAck();
   if (previousDeviceId !== summary.deviceId) {
     deviceIdentity = { version: 1, lastPostedDeviceId: summary.deviceId };
     try { writeDeviceIdentity(summary.deviceId); }

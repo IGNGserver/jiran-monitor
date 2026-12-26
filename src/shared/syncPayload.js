@@ -6,6 +6,7 @@ const zlib = require('node:zlib');
 const { fetchBufferedWithTimeout, MAX_JSON_BODY_BYTES } = require('./http');
 const { filterReasonixSyntheticSessions } = require('./reasonixSessionGuard');
 const { projectRollupFromSessions } = require('./usage');
+const { computeHistoryDigest, createSyncHistoryTracker } = require('./syncHistory');
 
 const gzipAsync = promisify(zlib.gzip);
 const SYNC_PAYLOAD_MARGIN_BYTES = 16 * 1024;
@@ -281,23 +282,6 @@ function syncPayload(summary, options = {}) {
   return serializeSyncPayload(summary, options).payload;
 }
 
-const historyDigestMemo = new WeakMap();
-
-function computeHistoryDigest(history, timeZone = '') {
-  if (history === null) return 'null';
-  if (!history || typeof history !== 'object') return '';
-  const tz = String(timeZone || '');
-  const cached = historyDigestMemo.get(history);
-  if (cached && cached.timeZone === tz) return cached.digest;
-  const hash = crypto.createHash('sha1');
-  hash.update(tz);
-  hash.update('\0');
-  hash.update(JSON.stringify(history));
-  const digest = hash.digest('hex');
-  historyDigestMemo.set(history, { timeZone: tz, digest });
-  return digest;
-}
-
 // Match the actual upload projection, including month sessions, model costs,
 // native meters and all-time project corrections. Only the heartbeat timestamp
 // can change freely. History has its own ACK/omission semantics and is memoized
@@ -311,136 +295,6 @@ function watchUploadDigest(summary) {
       ? computeHistoryDigest(summary.history, summary.periodWindows?.timeZone)
       : undefined
   };
-}
-
-const DEFAULT_HISTORY_ACK_MAX_AGE_MS = 30 * 60 * 1000;
-
-/**
- * Tracks the last History document acknowledged by the Hub so 1.5s watch ticks do
- * not re-serialize and re-upload 370 days of unchanged history. Hub's
- * `mergeDeviceRecord` and `/api/ingest` preserve stored device history whenever
- * `payload.history` is omitted. If an initial/history upload fails, the unacked
- * history document is retained and attached to subsequent retries until a 2xx
- * response acknowledges it, after which the in-memory reference is released.
- */
-function createSyncHistoryTracker(options = {}) {
-  const now = typeof options.now === 'function' ? options.now : Date.now;
-  const maxAckAgeMs = Number.isFinite(Number(options.maxAckAgeMs)) && Number(options.maxAckAgeMs) >= 0
-    ? Number(options.maxAckAgeMs)
-    : DEFAULT_HISTORY_ACK_MAX_AGE_MS;
-  let ackedDeviceId = null;
-  let ackedTargetKey = null;
-  let ackedDigest = null;
-  let ackedAt = 0;
-  let unackedHistory = undefined;
-  let unackedDigest = null;
-
-  function reset() {
-    ackedDeviceId = null;
-    ackedTargetKey = null;
-    ackedDigest = null;
-    ackedAt = 0;
-    unackedHistory = undefined;
-    unackedDigest = null;
-  }
-
-  function prepare(summary, { targetKey = '' } = {}) {
-    if (!summary || typeof summary !== 'object') {
-      return { summary, commitAck() {}, handleFailure() {} };
-    }
-    const deviceId = String(summary.deviceId || summary.id || '');
-    const timeZone = String(summary.periodWindows?.timeZone || '');
-    const currentNow = Number(now());
-    if (ackedTargetKey !== null && ackedTargetKey !== targetKey) {
-      ackedDeviceId = null;
-      ackedDigest = null;
-      ackedAt = 0;
-    }
-    if (ackedDeviceId !== null && ackedDeviceId !== deviceId) {
-      ackedDigest = null;
-      ackedAt = 0;
-      unackedHistory = undefined;
-      unackedDigest = null;
-    }
-    if (ackedDigest !== null && maxAckAgeMs > 0 && currentNow - ackedAt >= maxAckAgeMs) {
-      ackedDigest = null;
-      ackedAt = 0;
-    }
-
-    let candidateHistory;
-    let candidateDigest;
-
-    if (hasOwn(summary, 'history')) {
-      const digest = computeHistoryDigest(summary.history, timeZone);
-      if (ackedDeviceId === deviceId && ackedTargetKey === targetKey && ackedDigest === digest) {
-        // Already stored on the Hub; strip carried-forward history from this upload.
-        const trimmed = { ...summary };
-        delete trimmed.history;
-        return {
-          summary: trimmed,
-          historyOmitted: true,
-          commitAck() {},
-          handleFailure(error) {
-            const status = Number(error?.status ?? error?.statusCode ?? 0);
-            if (status === 401 || status === 404) {
-              ackedDigest = null;
-              ackedAt = 0;
-              unackedHistory = summary.history;
-              unackedDigest = digest;
-            }
-          }
-        };
-      }
-      candidateHistory = summary.history;
-      candidateDigest = digest;
-      unackedHistory = summary.history;
-      unackedDigest = digest;
-    } else if (unackedHistory !== undefined) {
-      candidateHistory = unackedHistory;
-      candidateDigest = unackedDigest;
-    } else {
-      return {
-        summary,
-        historyOmitted: true,
-        commitAck() {},
-        handleFailure(error) {
-          const status = Number(error?.status ?? error?.statusCode ?? 0);
-          if (status === 401 || status === 404) {
-            ackedDigest = null;
-            ackedAt = 0;
-          }
-        }
-      };
-    }
-
-    const withHistory = hasOwn(summary, 'history')
-      ? summary
-      : { ...summary, history: candidateHistory };
-
-    return {
-      summary: withHistory,
-      historyOmitted: false,
-      commitAck() {
-        ackedDeviceId = deviceId;
-        ackedTargetKey = targetKey;
-        ackedDigest = candidateDigest;
-        ackedAt = Number(now());
-        if (unackedDigest === candidateDigest) {
-          unackedHistory = undefined;
-          unackedDigest = null;
-        }
-      },
-      handleFailure(error) {
-        const status = Number(error?.status ?? error?.statusCode ?? 0);
-        if (status === 401 || status === 404) {
-          ackedDigest = null;
-          ackedAt = 0;
-        }
-      }
-    };
-  }
-
-  return { prepare, reset };
 }
 
 const negotiatedGzipTargets = new Map();
@@ -555,7 +409,7 @@ async function postSyncPayload(fetchFn, url, {
       ({ response } = await sendOnce(serialized, retryGzip));
     }
     if (tracked) {
-      if (response.ok) tracked.commitAck();
+      if (response.ok && !signal?.aborted) tracked.commitAck();
       else tracked.handleFailure({ status: response.status });
     }
     return { response, payload: serialized.payload, retried: canRetryReduced };
