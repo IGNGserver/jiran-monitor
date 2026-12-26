@@ -147,7 +147,7 @@ The product boundary is recorded in `product-scope.json`: no embedded widget Hub
 
 ### Collector pipeline (shared by the desktop app and the agent)
 
-Build watch path matchers in `collectorWatch.js` from each watcher's canonical roots. Keep self-sync source attribution separate from general usage attribution. `tokscalePricingCatalog.js` owns local catalog revisions and fallback parsing. The collector schedules one coalesced public pricing refresh on full scans when the catalogue is stale (one-hour freshness, 15-minute failure backoff). Period, history, range and automatic pricing lookups stay offline. Keep the explicit, throttled per-client syncs separate.
+`collectorSources.js` owns client roots, presence checks and diagnostics. `collectorWatchPlan.js` maps sources to watch directories, attribution and ignore rules. Build watch path matchers in `collectorWatch.js` from each watcher's canonical roots. Keep self-sync source attribution separate from general usage attribution. `tokscalePricingCatalog.js` owns local catalog revisions and fallback parsing. The collector schedules one coalesced public pricing refresh on full scans when the catalogue is stale (one-hour freshness, 15-minute failure backoff). Period, history, range and automatic pricing lookups stay offline. Keep the explicit, throttled per-client syncs separate.
 
 `src/shared/collector.js` schedules scans and launches Tokscale. `src/shared/tokscaleReports.js` assembles offline reports, skips absent caches and guards against empty client filters. Capy and the optional team sources use existing cache files only. Factory Cloud requires a separate explicit `--home` even with `--offline` to skip the upstream Droid identity preflight and sidecar write. Keep Devin Cloud with Devin CLI and Desktop for session deduplication. Team rows are current observations and must never be restored from the deleted-session or daily high-water archives.
 
@@ -197,7 +197,7 @@ Per-setting precedence for the agent and hub: `CLI flag → env var (real or .en
 | Touch point | Where |
 |---|---|
 | Tracked client list | `TRACKED_CLIENTS` for personal tools or the device opt-in list for team sources in `src/shared/clientTracking.js` |
-| Watch paths | the `add(...)` call in `clientWatchCandidates()` (`src/shared/collector.js`) |
+| Watch paths | the `add(...)` call in `src/shared/collectorSources.js`, with any pruning or custom attribution in `src/shared/collectorWatchPlan.js` |
 | Name normalization | the `normalizeClientName()` branch in `src/shared/usage.js` |
 | UI labels / colours | `CLIENT_LABELS` / `CLIENT_COLORS` in `src/shared-ui/core/data.js`, plus `src/shared-ui/icons/manifest.json` (`aliases` / `colorIcons`) and `ICON_ALIASES` if the file name differs from the id |
 | Icon assets | `src/shared-ui/icons/clients/<id>.svg` (the sole canonical vector source, normalized to `viewBox="0 0 24 24"` with baked transforms and `currentColor` for monochrome marks) + `src/shared-ui/icons/manifest.json`; run `npm run sync:icons` to regenerate Android VectorDrawables, `ClientIcons.kt`, `website/src/assets/icons/clients/`, and `.github/assets/tools-icon/<id>.png` |
