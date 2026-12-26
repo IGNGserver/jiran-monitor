@@ -8,11 +8,22 @@ const { randomUUID } = require('node:crypto');
 const { createMysqlFingerprintStore } = require('../../src/hub/fingerprints/repository');
 const { createMySqlPool, createRepository } = require('../../src/hub/repository');
 const { runMigrations } = require('../../migrations/run');
+const { createSyncHistoryTracker, postSyncPayload } = require('../../src/shared/syncPayload');
 const { loadDotEnv } = require('../../src/shared/config');
 
 loadDotEnv();
 
 const enabled = process.env.MYSQL_TEST_ENABLED === '1' && Boolean(process.env.MYSQL_TEST_PASSWORD);
+
+function createTestPool() {
+  return createMySqlPool({
+    host: process.env.MYSQL_TEST_HOST || '127.0.0.1',
+    port: Number(process.env.MYSQL_TEST_PORT || 17322),
+    user: process.env.MYSQL_TEST_USER || 'token_monitor_test',
+    password: process.env.MYSQL_TEST_PASSWORD,
+    database: process.env.MYSQL_TEST_DATABASE || 'token_monitor_test'
+  });
+}
 
 function payload(totalTokens, updatedAt = '2026-07-18T00:00:00.000Z') {
   return {
@@ -32,13 +43,7 @@ function payload(totalTokens, updatedAt = '2026-07-18T00:00:00.000Z') {
 }
 
 test('MySQL ingest snapshots prices and preserves baseline identity across delete and re-ingest', { skip: !enabled && 'set MYSQL_TEST_PASSWORD and start docker-compose.test.yml' }, async () => {
-  const pool = createMySqlPool({
-    host: process.env.MYSQL_TEST_HOST || '127.0.0.1',
-    port: Number(process.env.MYSQL_TEST_PORT || 17322),
-    user: process.env.MYSQL_TEST_USER || 'token_monitor_test',
-    password: process.env.MYSQL_TEST_PASSWORD,
-    database: process.env.MYSQL_TEST_DATABASE || 'token_monitor_test'
-  });
+  const pool = createTestPool();
   const repository = createRepository(pool);
   const hub = createHub({ repository, logger: { error() {} } });
   try {
@@ -189,13 +194,7 @@ test('MySQL ingest snapshots prices and preserves baseline identity across delet
 });
 
 test('MySQL scoped manual pricing follows scope precedence, suggestions and delete', { skip: !enabled && 'set MYSQL_TEST_PASSWORD and start docker-compose.test.yml' }, async () => {
-  const pool = createMySqlPool({
-    host: process.env.MYSQL_TEST_HOST || '127.0.0.1',
-    port: Number(process.env.MYSQL_TEST_PORT || 17322),
-    user: process.env.MYSQL_TEST_USER || 'token_monitor_test',
-    password: process.env.MYSQL_TEST_PASSWORD,
-    database: process.env.MYSQL_TEST_DATABASE || 'token_monitor_test'
-  });
+  const pool = createTestPool();
   const repository = createRepository(pool);
   const hub = createHub({ repository, logger: { error() {} } });
   const deviceId = 'mysql-scoped-device';
@@ -304,13 +303,7 @@ test('MySQL scoped manual pricing follows scope precedence, suggestions and dele
 });
 
 test('MySQL transfer preserves independent raw baselines, display sessions and ledger across both devices resuming', { skip: !enabled && 'set MYSQL_TEST_PASSWORD and start docker-compose.test.yml' }, async () => {
-  const pool = createMySqlPool({
-    host: process.env.MYSQL_TEST_HOST || '127.0.0.1',
-    port: Number(process.env.MYSQL_TEST_PORT || 17322),
-    user: process.env.MYSQL_TEST_USER || 'token_monitor_test',
-    password: process.env.MYSQL_TEST_PASSWORD,
-    database: process.env.MYSQL_TEST_DATABASE || 'token_monitor_test'
-  });
+  const pool = createTestPool();
   const repository = createRepository(pool);
   const hub = createHub({ port: 0, host: '127.0.0.1', secret: '', repository, logger: { error() {}, warn() {} } });
   const a = 'mysql-transfer-a';
@@ -378,6 +371,66 @@ test('MySQL transfer preserves independent raw baselines, display sessions and l
     assert.equal(Number(afterReplay[0].count), Number(beforeReplay[0].count), 'replaying either raw cumulative report must not double-book transferred history');
     assert.equal((await repository.getIngestBaseline(a)).transferred, true, 'timestamp-only baseline refresh retains the transfer flag');
     assert.equal((await repository.getIngestBaseline(b)).transferred, true);
+  } finally {
+    await hub.stop();
+    await pool.end();
+  }
+});
+
+test('MySQL applies a history correction after a lost ingest response without double counting', {
+  skip: !enabled && 'set MYSQL_TEST_PASSWORD and start docker-compose.test.yml'
+}, async () => {
+  const pool = createTestPool();
+  const repository = createRepository(pool);
+  const hub = createHub({ port: 0, host: '127.0.0.1', secret: '', repository, logger: { error() {}, warn() {} } });
+  const deviceId = 'history-' + randomUUID();
+  const historyTracker = createSyncHistoryTracker();
+  const day = '2026-07-17';
+  try {
+    await runMigrations(pool);
+    await hub.start();
+    const url = 'http://127.0.0.1:' + hub.server.address().port + '/api/ingest';
+    let minute = 0;
+    async function send(total, tokens, transport = fetch) {
+      const updatedAt = new Date(Date.UTC(2026, 6, 18, 0, minute++)).toISOString();
+      const summary = { ...payload(total, updatedAt), deviceId };
+      if (tokens !== undefined) {
+        const facts = [{ client: 'codex', model: 'gpt-5', tokens }];
+        summary.history = { daily: [{ date: day, tokens, facts }], monthly: [], summary: {} };
+      }
+      const { response } = await postSyncPayload(transport, url, {
+        headers: { 'content-type': 'application/json' }, summary, historyTracker
+      });
+      assert.ok(response.ok);
+    }
+    async function checkDay(tokens) {
+      const record = await repository.getDeviceRecord(deviceId);
+      const baseline = await repository.getIngestBaseline(deviceId);
+      assert.equal(record.history.daily[0].tokens, tokens);
+      assert.deepEqual(baseline.snapshot.history, record.history);
+      const [facts] = await pool.query(
+        'SELECT total_tokens FROM usage_daily_facts WHERE device_id = ? AND day_key = ?', [deviceId, day]
+      );
+      assert.deepEqual(facts.map((fact) => Number(fact.total_tokens)), [tokens]);
+    }
+    await send(100, 40);
+    await checkDay(40);
+    await assert.rejects(send(110, 50, async (...args) => {
+      const response = await fetch(...args);
+      assert.ok(response.ok);
+      await response.arrayBuffer();
+      throw new Error('lost response after commit');
+    }), /lost response after commit/);
+    await checkDay(50);
+    await send(120, 40);
+    await checkDay(40);
+    await send(130);
+    await checkDay(40);
+    const [ledger] = await pool.query(
+      'SELECT SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens) AS tokens FROM usage_events WHERE device_id = ?',
+      [deviceId]
+    );
+    assert.equal(Number(ledger[0].tokens), 130);
   } finally {
     await hub.stop();
     await pool.end();
