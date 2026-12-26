@@ -35,6 +35,16 @@ function dirExists(dir) {
   try { return fs.statSync(dir).isDirectory(); } catch (_) { return false; }
 }
 
+// A negative result is as useful as a positive one, but only within this
+// synchronous discovery pass. A later scan must see newly created directories.
+function createDirectoryProbe() {
+  const seen = new Map();
+  return (dir) => {
+    if (!seen.has(dir)) seen.set(dir, dirExists(dir));
+    return seen.get(dir);
+  };
+}
+
 function fileExists(file) {
   try { return fs.statSync(file).isFile(); } catch (_) { return false; }
 }
@@ -114,8 +124,8 @@ function tokscaleHeadlessRoots(home) {
   ];
 }
 
-function copilotExporterPath() {
-  const configured = process.env.COPILOT_OTEL_FILE_EXPORTER_PATH;
+function copilotExporterPath(env) {
+  const configured = env.COPILOT_OTEL_FILE_EXPORTER_PATH;
   if (typeof configured !== 'string') return null;
   const trimmed = configured.trim();
   return trimmed ? path.resolve(trimmed) : null;
@@ -136,7 +146,7 @@ function hasWatchableParent(file) {
 // no directory walk), so the watch is pinned to that one file. Anything under
 // ~/.copilot/otel is already covered recursively and returns null here.
 function copilotExporterWatch(home, env = process.env) {
-  const file = copilotExporterPath();
+  const file = copilotExporterPath(env);
   if (!file || !hasWatchableParent(file)) return null;
   const otelRoot = path.resolve(canonicalWatchPath(path.join(nonBlankEnvPath('COPILOT_HOME', path.join(home, '.copilot'), env), 'otel')));
   const canonicalFile = canonicalWatchFilePath(file);
@@ -170,7 +180,7 @@ function hasCopilotChatSessions(workspaceRoot) {
 // The watched roots are tagged with a stable id for local detection and tests.
 // One id may cover several equivalent paths: Copilot's workspaceStorage has a
 // variant per platform and Kiro's IDE globalStorage has four.
-function clientSourceRoots(clientsCsv, options = {}) {
+function discoverClientSources(clientsCsv, options = {}) {
   const home = options.homeDir || os.homedir();
   const platform = options.platform || process.platform;
   const env = options.env || process.env;
@@ -194,8 +204,10 @@ function clientSourceRoots(clientsCsv, options = {}) {
     ['codex-sessions', path.join(codexHome, 'archived_sessions')],
     ...tokscaleHeadlessRoots(home).map(({ dir, optional }) => ['codex-sessions', path.join(dir, 'codex'), null, optional])
   );
-  const hermesHome = resolveHermesHome({ env: process.env, homeDir: home });
-  add('hermes', ['hermes-home', hermesHome], ...hermesProfileWatchDirs(hermesHome).map((dir) => ['hermes-profile', dir]));
+  if (enabled.has('hermes')) {
+    const hermesHome = resolveHermesHome({ env, homeDir: home, platform });
+    add('hermes', ['hermes-home', hermesHome], ...hermesProfileWatchDirs(hermesHome).map((dir) => ['hermes-profile', dir]));
+  }
   // Within the default OpenCode data root, Tokscale reads the direct
   // opencode*.db family and the legacy storage/message/*/*.json source. The
   // watcher prunes the rest of this broad app data root below.
@@ -262,7 +274,7 @@ function clientSourceRoots(clientsCsv, options = {}) {
   // the exact file is the source. watchAttributionRootsForClients() keeps that
   // parent from becoming a copilot attribution prefix — it is an arbitrary
   // user-chosen directory and can be $HOME.
-  const exporter = copilotExporterWatch(home, env);
+  const exporter = enabled.has('copilot') ? copilotExporterWatch(home, env) : null;
   if (exporter) copilotRoots.push(['copilot-otel-exporter', exporter.dir, exporter.file]);
   add('copilot', ...copilotRoots);
   add('pi', ['pi-sessions', path.join(home, '.pi', 'agent', 'sessions')], ['omp-sessions', path.join(home, '.omp', 'agent', 'sessions')]);
@@ -425,7 +437,9 @@ function clientSourceRoots(clientsCsv, options = {}) {
   // itself is read by tokscale (`--client dsh`); this watch root only mirrors
   // the directory tokscale reads so an append still refreshes in seconds.
   add('deepseek-harness', ['deepseek-harness-sessions', resolveDeepSeekHarnessSessionsDir({ homeDir: home, env: process.env })]);
-  add('claude-desktop', ...desktopSessionWatchDirs({ homeDir: home, includeMissing: true }).map((dir) => ['claude-desktop-sessions', dir]));
+  if (enabled.has('claude-desktop')) {
+    add('claude-desktop', ...desktopSessionWatchDirs({ homeDir: home, includeMissing: true }).map((dir) => ['claude-desktop-sessions', dir]));
+  }
   // Qoder / Qoder CN — legacy SQLite, the desktop main.sqlite conversation
   // store, and the transcript tree. Both installers share one on-disk schema but
   // not a profile root, app-support directory or bundle id, so the
@@ -487,19 +501,23 @@ function clientSourceRoots(clientsCsv, options = {}) {
     ['cline-tasks', path.join(home, '.vscode-server', 'data', 'User', 'globalStorage', 'saoudrizwan.claude-dev', 'tasks')],
     ['cline-cli-sessions', clineCliSessionRoot(home)]
   );
-  return byClient;
+  return { roots: byClient, exporter, copilotHome };
+}
+
+function clientSourceRoots(clientsCsv, options = {}) {
+  return discoverClientSources(clientsCsv, options).roots;
 }
 
 // Which source roots each tracked client actually has on disk, one entry per
 // check id with same-kind paths collapsed by OR. clientDataDirPresence() is
 // derived from this rather than computed beside it, so the presence dot in the
 // UI and the health record can never disagree about what was found.
-function sourceRootExists(root) {
+function sourceRootExists(root, exists) {
   if (REPORT_CACHE_CLIENTS.some((id) => root.id === id + '-cache')) return hasUsageCache(root.dir);
   if (root.sourcePath) return fileExists(root.sourcePath);
   return root.id === 'vscode-workspace-storage'
     ? hasCopilotChatSessions(root.dir)
-    : dirExists(root.dir);
+    : exists(root.dir);
 }
 
 // `dir` is what the diagnostics panel prints, so for an exact-file source it has
@@ -510,6 +528,7 @@ function sourceRootExists(root) {
 // which reads clientSourceRoots() directly; `sourcePath` rides along so a reveal
 // can tell a file from a directory without stat-ing it again.
 function evaluatedClientSourceRoots(clientsCsv, options = {}) {
+  const exists = createDirectoryProbe();
   return Object.fromEntries(Object.entries(clientSourceRoots(clientsCsv, options)).map(([client, roots]) => [
     client,
     roots.map((root) => ({
@@ -517,7 +536,7 @@ function evaluatedClientSourceRoots(clientsCsv, options = {}) {
       dir: root.sourcePath || root.dir,
       ...(root.sourcePath ? { sourcePath: root.sourcePath } : {}),
       ...(root.optional ? { optional: true } : {}),
-      exists: sourceRootExists(root)
+      exists: sourceRootExists(root, exists)
     }))
   ]));
 }
@@ -635,11 +654,10 @@ module.exports = {
   clientSourceChecks,
   clientSourceRoots,
   codexDataHome,
-  copilotExporterWatch,
+  createDirectoryProbe,
   deriveClientStatus,
-  dirExists,
+  discoverClientSources,
   geminiDataHome,
-  nonBlankEnvPath,
   statusFromSignals,
   visibleDiagnosticRoots
 };

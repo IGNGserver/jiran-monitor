@@ -14,7 +14,6 @@ const {
 } = require('./tokscalePricingCatalog');
 const {
   WATCH_DESCRIPTOR_ERROR_CODES,
-  canonicalWatchPath,
   clientsForWatchPath,
   createWatchPathMatcher,
   isQoderSelfWatchEvent,
@@ -37,9 +36,9 @@ const {
 const {
   SELF_SYNCED_CLIENTS,
   clientWatchCandidates,
+  createWatchPlan,
   selfSyncSourceRootsForClients,
   watchAttributionRootsForClients,
-  watchClientRootsForClients,
   watchIgnoreMatcher,
   watchPathsForClients
 } = require('./collectorWatchPlan');
@@ -2960,31 +2959,9 @@ function startCollector(options) {
 
   function setupWatchers() {
     if (!watchEnabled) return;
-    // Canonicalise before anything derives from these roots, so the paths handed
-    // to chokidar and the paths clientsForWatchPath matches against are the same
-    // strings. Resolving only one of the two would silently break attribution.
-    // One dirExists sweep feeds both maps: probing twice would let a directory
-    // created between the sweeps land in the watch list and not the attribution
-    // list, or the reverse.
-    const watchRoots = watchClientRootsForClients(clients, qoderSourceOptions);
-    const rootsByClient = Object.fromEntries(
-      Object.entries(watchRoots)
-        .map(([client, dirs]) => [client, dirs.map(canonicalWatchPath)])
-    );
-    // Watch targets and attribution prefixes are the same list everywhere except
-    // a custom Copilot exporter, whose parent must be watched without becoming a
-    // copilot prefix. Canonicalised through the same function so both still
-    // compare equal to the paths chokidar reports.
-    const attributionRootsByClient = Object.fromEntries(
-      Object.entries(watchAttributionRootsForClients(clients, watchRoots, qoderSourceOptions))
-        .map(([client, dirs]) => [client, dirs.map(canonicalWatchPath)])
-    );
-    // A subset of the same roots, matched separately so a write to a client's
-    // parse-local data cannot pass for a write to its self-sync source.
-    const sourceSyncRootsByClient = Object.fromEntries(
-      Object.entries(selfSyncSourceRootsForClients(clients))
-        .map(([client, dirs]) => [client, dirs.map(canonicalWatchPath)])
-    );
+    const {
+      rootsByClient, attributionRootsByClient, sourceSyncRootsByClient, createIgnoreMatcher
+    } = createWatchPlan(clients, qoderSourceOptions);
     const dirs = [...new Set(Object.values(rootsByClient).flat())];
     const directoryKey = dirs.join('\0');
     if (directoryKey === watchedDirectoryKey) return;
@@ -2997,7 +2974,7 @@ function startCollector(options) {
     }
     const usePolling = watchUsePolling || watchDescriptorFallback;
     try {
-      const ignored = watchIgnoreMatcher(clients, qoderSourceOptions);
+      const ignored = createIgnoreMatcher();
       const matchAttribution = createWatchPathMatcher(attributionRootsByClient);
       const matchSyncSource = createWatchPathMatcher(sourceSyncRootsByClient);
       const watcher = chokidar.watch(dirs, watcherOptions(usePolling, ignored));

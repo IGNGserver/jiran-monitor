@@ -1,7 +1,6 @@
 'use strict';
 
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { canonicalWatchFilePath, canonicalWatchPath } = require('./collectorWatch');
 const { REPORT_CACHE_CLIENTS, isUsageCacheName } = require('./tokscaleReports');
@@ -11,9 +10,8 @@ const {
   antigravityCliDataDir,
   antigravityDataRoots,
   clientSourceRoots,
-  copilotExporterWatch,
-  dirExists,
-  nonBlankEnvPath
+  createDirectoryProbe,
+  discoverClientSources
 } = require('./collectorSources');
 
 // A source can be created after Jiran starts (Qoder CN creates its
@@ -21,12 +19,12 @@ const {
 // in that case so the creation event can open the path below it; returning the
 // filesystem root would turn a missing, malformed configuration into a broad
 // recursive watch, so the root itself is never used as a fallback.
-function nearestExistingDirectory(dir) {
+function nearestExistingDirectory(dir, exists) {
   const raw = String(dir || '').trim();
   if (!raw) return null;
   let candidate = path.resolve(raw);
   for (;;) {
-    if (dirExists(candidate)) return candidate;
+    if (exists(candidate)) return candidate;
     const parent = path.dirname(candidate);
     if (parent === candidate || parent === path.parse(candidate).root) return null;
     candidate = parent;
@@ -40,8 +38,7 @@ function nearestExistingDirectory(dir) {
 // that source, so watching a home-level ancestor does not turn into a broad
 // recursive scan. Keyed by client id because each site owns its own roots and
 // must not trigger the other's refresh lane.
-function qoderWatchPairsByClient(clientsCsv, options = {}) {
-  const sourceRoots = clientSourceRoots(clientsCsv, options);
+function qoderWatchPairsByClient(sourceRoots, exists) {
   const pairsByClient = {};
   for (const clientId of Object.keys(QODER_SITE_BY_CLIENT_ID)) {
     const roots = sourceRoots[clientId] || [];
@@ -55,11 +52,11 @@ function qoderWatchPairsByClient(clientsCsv, options = {}) {
       const sourcePath = root.sourcePath ? path.resolve(root.sourcePath) : null;
       const source = sourcePath || path.resolve(root.dir);
       const watchCandidate = path.resolve(root.dir);
-      const watch = dirExists(watchCandidate)
+      const watch = exists(watchCandidate)
         ? watchCandidate
-        : nearestExistingDirectory(path.dirname(source));
+        : nearestExistingDirectory(path.dirname(source), exists);
       if (!watch) continue;
-      pairs.push({ source, sourcePath, watch });
+      pairs.push({ source, file: sourcePath && canonicalWatchFilePath(sourcePath), watch });
     }
     const seen = new Set();
     const unique = pairs.filter((pair) => {
@@ -88,8 +85,12 @@ const INTERVAL_ONLY_SOURCE_CHECK_IDS = new Set(['kiro-ide-globalstorage', 'freeb
 // The watcher only ever wants paths, so it keeps its original shape rather than
 // learning about check ids it would immediately discard.
 function clientWatchCandidates(clientsCsv, options = {}) {
+  return watchCandidatesFromRoots(clientSourceRoots(clientsCsv, options));
+}
+
+function watchCandidatesFromRoots(sourceRoots) {
   const byClient = {};
-  for (const [client, roots] of Object.entries(clientSourceRoots(clientsCsv, options))) {
+  for (const [client, roots] of Object.entries(sourceRoots)) {
     // The Copilot data root already keeps its `otel/` child through the
     // matcher below. Keep that child as a diagnostic/source check, but do not
     // hand both nested paths to chokidar or it may install two native watches
@@ -115,13 +116,13 @@ const SELF_SYNCED_CLIENTS = new Set(['cursor', 'antigravity', 'trae', 'warp']);
 // When `agy` has initialized ~/.gemini or ~/.gemini/antigravity-cli before its
 // first conversation SQLite file creates `conversations/`, watch the nearest
 // existing Antigravity/Gemini parent so the first session still triggers live.
-function antigravityCliWatchPair() {
+function antigravityCliWatchPair(exists) {
   const source = path.resolve(antigravityCliDataDir());
-  if (dirExists(source)) return { source, watch: source };
+  if (exists(source)) return { source, watch: source };
   const cliRoot = path.dirname(source);
-  if (dirExists(cliRoot)) return { source, watch: cliRoot };
+  if (exists(cliRoot)) return { source, watch: cliRoot };
   const geminiHome = path.dirname(cliRoot);
-  if (dirExists(geminiHome)) return { source, watch: geminiHome };
+  if (exists(geminiHome)) return { source, watch: geminiHome };
   return null;
 }
 
@@ -138,93 +139,96 @@ function antigravityCliWatchPair() {
 // nothing to re-sync and must not pay for the subprocess.
 function selfSyncSourceRootsForClients(clientsCsv) {
   const enabled = new Set(String(clientsCsv || '').split(',').map((value) => value.trim().toLowerCase()).filter(Boolean));
-  const rootsByClient = {};
-  if (enabled.has('antigravity')) {
-    const sourceRoots = [...new Set(antigravityDataRoots().filter(dirExists))];
-    if (sourceRoots.length > 0) rootsByClient.antigravity = sourceRoots;
-  }
-  return rootsByClient;
+  return selfSyncRootsForDirectories(enabled.has('antigravity') ? antigravityDataRoots() : [], createDirectoryProbe());
 }
 
-function watchClientRootsForClients(clientsCsv, options = {}) {
+function selfSyncRootsForDirectories(dirs, exists) {
+  const present = [...new Set(dirs.filter(exists))];
+  return present.length > 0 ? { antigravity: present } : {};
+}
+
+// Directory selection, event attribution and ignore rules must agree even if
+// a session appears while we are installing the watcher. Discover profiles and
+// missing sources' nearest ancestors just once per setup.
+function discoverWatchSources(clientsCsv, options) {
+  const { roots, exporter, copilotHome } = discoverClientSources(clientsCsv, options);
+  const candidates = watchCandidatesFromRoots(roots);
+  const exists = createDirectoryProbe();
+  const antigravityRoots = candidates.antigravity ? antigravityDataRoots() : [];
+  return {
+    roots, candidates, exists, exporter, copilotHome, antigravityRoots,
+    qoderPairsByClient: qoderWatchPairsByClient(roots, exists),
+    selfSyncRoots: selfSyncRootsForDirectories(antigravityRoots, exists),
+    antigravityCliPair: candidates.antigravity ? antigravityCliWatchPair(exists) : null,
+    reasonixRoots: candidates.reasonix ? reasonixNativeSessionWatchRoots().filter(exists) : []
+  };
+}
+
+function watchClientRoots({ candidates, exists, qoderPairsByClient, selfSyncRoots, antigravityCliPair, reasonixRoots }) {
   const rootsByClient = {};
-  const qoderPairsByClient = qoderWatchPairsByClient(clientsCsv, options);
-  for (const [client, dirs] of Object.entries(clientWatchCandidates(clientsCsv, options))) {
+  for (const [client, dirs] of Object.entries(candidates)) {
     if (QODER_SITE_BY_CLIENT_ID[client]) continue;
     if (SELF_SYNCED_CLIENTS.has(client)) continue;
-    const existing = [...new Set(dirs.filter(dirExists))];
+    const existing = [...new Set(dirs.filter(exists))];
     if (existing.length > 0) rootsByClient[client] = existing;
   }
   for (const [client, pairs] of Object.entries(qoderPairsByClient)) {
     rootsByClient[client] = [...new Set(pairs.map((pair) => pair.watch))];
   }
-  for (const [client, dirs] of Object.entries(selfSyncSourceRootsForClients(clientsCsv, options))) {
+  for (const [client, dirs] of Object.entries(selfSyncRoots)) {
     rootsByClient[client] = [...new Set([...(rootsByClient[client] || []), ...dirs])];
   }
   // The Antigravity CLI writes parse-local SQLite that tokscale reads directly,
   // so it is also safe to watch and shares the umbrella client id. The filter
   // expands that id to antigravity-cli when the targeted scan runs.
-  const enabled = new Set(String(clientsCsv || '').split(',').map((value) => value.trim().toLowerCase()).filter(Boolean));
-  const antigravityCliPair = enabled.has('antigravity') ? antigravityCliWatchPair() : null;
   if (antigravityCliPair) {
     rootsByClient.antigravity = [...new Set([...(rootsByClient.antigravity || []), antigravityCliPair.watch])];
   }
-  if (enabled.has('reasonix')) {
-    const nativeRoots = reasonixNativeSessionWatchRoots();
-    const existingNativeRoots = nativeRoots.filter(dirExists);
-    if (existingNativeRoots.length > 0) {
-      rootsByClient.reasonix = [...new Set([...(rootsByClient.reasonix || []), ...existingNativeRoots])];
-    }
+  if (reasonixRoots.length > 0) {
+    rootsByClient.reasonix = [...new Set([...(rootsByClient.reasonix || []), ...reasonixRoots])];
   }
   return rootsByClient;
 }
 
 function watchPathsForClients(clientsCsv, options = {}) {
-  return [...new Set(Object.values(watchClientRootsForClients(clientsCsv, options)).flat())];
+  const roots = watchClientRoots(discoverWatchSources(clientsCsv, options));
+  return [...new Set(Object.values(roots).flat())];
 }
 
-// The same roots, but as attribution prefixes rather than watch targets. The two
-// differ in exactly one place: a custom Copilot exporter has to be *watched* by
-// its parent directory (the file can appear later), while attributing by that
-// parent would be wrong — it is an arbitrary user-chosen path, and one pointing
-// at a file in $HOME would make every other client's event also target copilot,
-// turning each targeted scan into a two-client scan. The exact file attributes
-// instead. The parent survives only when another copilot source already owns it
-// (an exporter written straight into ~/.copilot), so `otel/` keeps its prefix.
-// Takes the watch roots when the caller already has them: setupWatchers() needs
-// both maps from one probe, and deriving them from two separate dirExists sweeps
-// would let a directory created between the two land in one map and not the
-// other — the same "two derivations of one thing" trap the exporter had.
 function watchAttributionRootsForClients(clientsCsv, watchRoots = null, options = {}) {
-  const rootsByClient = watchRoots || watchClientRootsForClients(clientsCsv, options);
-  const qoderPairsByClient = qoderWatchPairsByClient(clientsCsv, options);
+  const sources = discoverWatchSources(clientsCsv, options);
+  return watchAttributionRoots(sources, watchRoots || watchClientRoots(sources));
+}
+
+// Parents watched for late arrivals (Qoder, Antigravity CLI, Copilot exporter)
+// must not turn unrelated siblings into events for those clients.
+function watchAttributionRoots({ roots, candidates, qoderPairsByClient, antigravityCliPair, exporter }, rootsByClient) {
   let attributionRoots = rootsByClient;
   for (const [client, pairs] of Object.entries(qoderPairsByClient)) {
     const sources = [...new Set(pairs.flatMap((pair) => {
-      if (!pair.sourcePath) return [pair.source];
+      if (!pair.file) return [pair.source];
       // The DB parent is intentionally not an attribution prefix: the watcher
       // keeps only the exact DB and its SQLite sidecars, so unrelated cache
       // files must not target this Qoder client.
-      const source = canonicalWatchFilePath(pair.sourcePath);
+      const source = pair.file;
       return [source, `${source}-wal`, `${source}-shm`];
     }))];
     if (sources.length > 0) attributionRoots = { ...attributionRoots, [client]: sources };
   }
-  const antigravityPair = attributionRoots.antigravity ? antigravityCliWatchPair() : null;
+  const antigravityPair = attributionRoots.antigravity ? antigravityCliPair : null;
   if (antigravityPair && antigravityPair.watch !== antigravityPair.source) {
     const ownedByAntigravity = new Set(
-      (clientWatchCandidates(clientsCsv, options).antigravity || []).map((dir) => path.resolve(dir))
+      (candidates.antigravity || []).map((dir) => path.resolve(dir))
     );
     const filtered = attributionRoots.antigravity
       .filter((dir) => path.resolve(dir) !== antigravityPair.watch || ownedByAntigravity.has(antigravityPair.watch));
     filtered.push(antigravityPair.source);
     attributionRoots = { ...attributionRoots, antigravity: [...new Set(filtered)] };
   }
-  const exporter = copilotExporterWatch(options.homeDir || os.homedir(), options.env);
   if (!exporter || !attributionRoots.copilot) return attributionRoots;
   const exporterDir = path.resolve(exporter.dir);
   const ownedByOtherSource = new Set(
-    (clientSourceRoots(clientsCsv, options).copilot || [])
+    (roots.copilot || [])
       .filter((root) => root.id !== 'copilot-otel-exporter')
       .map((root) => path.resolve(root.dir))
   );
@@ -335,14 +339,14 @@ function directChildOnly(isSource) {
 // Every source root of every tracked client, paired with its policy. Bounded
 // roots are counted so a client set with nothing to prune can skip the matcher
 // entirely rather than hand chokidar a predicate that always answers false.
-function watchPolicyEntries(clientsCsv, options = {}) {
-  const candidates = clientWatchCandidates(clientsCsv, options);
-  const qoderPairsByClient = qoderWatchPairsByClient(clientsCsv, options);
+function watchPolicyEntries({
+  candidates, qoderPairsByClient, copilotHome, exporter, antigravityRoots, antigravityCliPair, reasonixRoots
+}, canonicalPath = canonicalWatchPath) {
   // canonicalWatchPath must be applied here too: chokidar reports events under
   // whatever root it was handed, so a matcher built on the uncanonicalised path
   // would stop matching on Windows and silently un-prune the Hermes runtime
   // (issue #38) while the watch itself still worked.
-  const canonicalRoot = (dir) => path.resolve(canonicalWatchPath(dir));
+  const canonicalRoot = (dir) => path.resolve(canonicalPath(dir));
   const entries = [];
   const claimed = new Map();
   let boundedCount = 0;
@@ -369,7 +373,6 @@ function watchPolicyEntries(clientsCsv, options = {}) {
   // matcher itself, so a profile's own database still reports.
   bound('hermes', candidates.hermes || [], (parts) => !HERMES_DB_FILES.has(parts[parts.length - 1]));
 
-  const copilotHome = nonBlankEnvPath('COPILOT_HOME', path.join(options.homeDir || os.homedir(), '.copilot'), options.env);
   bound('copilot', (candidates.copilot || []).filter((dir) => dir === copilotHome), (parts) => {
     if (parts[0] === 'otel') return false;
     if (parts[0] === 'session-state') return parts.length > 2 && !(parts.length === 3 && parts[2] === 'events.jsonl');
@@ -387,11 +390,9 @@ function watchPolicyEntries(clientsCsv, options = {}) {
   // is what gets watched. The parent is an arbitrary user-chosen directory and
   // can be $HOME — everything in it except that one file is pruned, and
   // watchAttributionRootsForClients keeps it from becoming a copilot prefix.
-  const exporter = copilotExporterWatch(options.homeDir || os.homedir(), options.env);
   if (exporter) bound('copilot', [exporter.dir], (_parts, resolved) => resolved !== exporter.canonicalFile);
 
-  const antigravityEnabled = String(clientsCsv || '').split(',').map((value) => value.trim().toLowerCase()).includes('antigravity');
-  bound('antigravity', antigravityEnabled ? antigravityDataRoots() : [], (parts) => {
+  bound('antigravity', antigravityRoots, (parts) => {
     if (parts.length === 1) {
       return !ANTIGRAVITY_SOURCE_DIRS.has(parts[0]) && !ANTIGRAVITY_SOURCE_FILES.has(parts[0]);
     }
@@ -403,10 +404,9 @@ function watchPolicyEntries(clientsCsv, options = {}) {
     return false;
   });
 
-  const reasonixEnabled = String(clientsCsv || '').split(',').map((value) => value.trim().toLowerCase()).includes('reasonix');
   bound(
     'reasonix',
-    reasonixEnabled ? reasonixNativeSessionWatchRoots().filter(dirExists) : [],
+    reasonixRoots,
     (_parts, resolved) => {
       if (isReasonixNativeSessionSidecar(resolved)) return false;
       try {
@@ -503,54 +503,30 @@ function watchPolicyEntries(clientsCsv, options = {}) {
   bound('unsloth', candidates.unsloth || [], directChildOnly((name) => UNSLOTH_DB_WATCH_PATTERN.test(name)));
   bound('codebuddy', withBasename('codebuddy', 'Logs'), (parts) => !CODEBUDDY_EXTENSION_SOURCE_DIRS.has(parts[0]));
 
-  // If a Qoder source was absent at startup, its watch root is an ancestor
-  // rather than the source itself. Keep only the ancestor chain and the source
-  // subtree; every sibling remains ignored. When the source already exists the
-  // same policy reduces to KEEP_EVERYTHING for that source root. An exact DB
-  // source also keeps SQLite's WAL/SHM sidecars; the event handler drops SHM
-  // writes caused by our own read-only opens, while WAL writes remain a live
-  // data signal.
-  for (const pairs of Object.values(qoderPairsByClient)) {
-    for (const pair of pairs) {
-      const root = canonicalRoot(pair.watch);
-      const source = pair.sourcePath
-        ? canonicalWatchFilePath(pair.sourcePath)
-        : canonicalRoot(pair.source);
-      const sourceSidecars = pair.sourcePath
-        ? new Set([
-          source,
-          `${source}-wal`,
-          `${source}-shm`
-        ])
-        : null;
-      entries.push({
-        root,
-        prefix: root + path.sep,
-        policy: (_parts, resolved) => {
-          const current = path.resolve(canonicalWatchPath(resolved));
-          return !(
-            sourceSidecars?.has(current)
-            || current === source
-            || current.startsWith(source + path.sep)
-            || source.startsWith(current + path.sep)
-          );
-        }
-      });
-      boundedCount += 1;
-    }
-  }
-
-  const antigravityCliPair = antigravityEnabled ? antigravityCliWatchPair() : null;
-  if (antigravityCliPair && antigravityCliPair.watch !== antigravityCliPair.source) {
-    const cliSource = canonicalRoot(antigravityCliPair.source);
-    bound('antigravity', [antigravityCliPair.watch], (_parts, resolved) => {
-      const current = path.resolve(canonicalWatchPath(resolved));
-      return !(
-        current === cliSource
-        || current.startsWith(cliSource + path.sep)
-        || cliSource.startsWith(current + path.sep)
-      );
+  // A missing source is watched via its ancestor. Keep the path down to it
+  // and its subtree, plus the WAL and SHM sidecars of an exact Qoder DB.
+  // The event handler drops SHM writes from our own read-only opens.
+  function boundSource(pair) {
+    const root = canonicalRoot(pair.watch);
+    const source = pair.file || canonicalRoot(pair.source);
+    const sidecars = pair.file ? new Set([source + '-wal', source + '-shm']) : null;
+    entries.push({
+      root,
+      prefix: root + path.sep,
+      ignoreCanonical: (current) => !(
+        current === source
+        || sidecars?.has(current)
+        || current.startsWith(source + path.sep)
+        || source.startsWith(current + path.sep)
+      )
     });
+    boundedCount += 1;
+  }
+  for (const pairs of Object.values(qoderPairsByClient)) {
+    for (const pair of pairs) boundSource(pair);
+  }
+  if (antigravityCliPair && antigravityCliPair.watch !== antigravityCliPair.source) {
+    boundSource(antigravityCliPair);
   }
 
   // Everything left is a recursive transcript tree: tokscale walks it, so every
@@ -575,30 +551,63 @@ function watchPolicyEntries(clientsCsv, options = {}) {
 }
 
 function watchIgnoreMatcher(clientsCsv, options = {}) {
-  const { entries, boundedCount } = watchPolicyEntries(clientsCsv, options);
+  return ignoreMatcherForSources(discoverWatchSources(clientsCsv, options));
+}
+
+function ignoreMatcherForSources(sources, canonicalPath) {
+  const { entries, boundedCount } = watchPolicyEntries(sources, canonicalPath);
   if (boundedCount === 0) return undefined;
   return (target, stat) => {
     const resolved = path.resolve(target);
     let contained = false;
-    for (const { root, prefix, policy } of entries) {
+    let canonical;
+    for (const { root, prefix, policy, ignoreCanonical } of entries) {
       // A watch root is a source in its own right — a Hermes profile dir inside
       // the Hermes home, the parent of a database created later — so it survives
       // whatever the roots around it would say about a path at that depth.
       if (resolved === root) return false;
       if (!resolved.startsWith(prefix)) continue;
       contained = true;
-      if (!policy(path.relative(root, resolved).split(path.sep), resolved, stat)) return false;
+      if (ignoreCanonical) {
+        // Several not-yet-installed sources can share a home-level ancestor.
+        // Resolve junctions once per event, never across filesystem changes.
+        canonical ??= path.resolve(canonicalWatchPath(resolved));
+        if (!ignoreCanonical(canonical)) return false;
+      } else if (!policy(path.relative(root, resolved).split(path.sep), resolved, stat)) return false;
     }
     return contained; // a path under no source root at all is never ignored
+  };
+}
+
+function createWatchPlan(clientsCsv, options) {
+  const sources = discoverWatchSources(clientsCsv, options);
+  const roots = watchClientRoots(sources);
+  const attribution = watchAttributionRoots(sources, roots);
+  // Chokidar and both attribution maps need the same path spelling on Windows.
+  // Only memoize static roots here. Event paths can change after setup.
+  const canonical = new Map();
+  function canonicalPath(dir) {
+    if (!canonical.has(dir)) canonical.set(dir, canonicalWatchPath(dir));
+    return canonical.get(dir);
+  }
+  const canonicalRoots = (byClient) => Object.fromEntries(
+    Object.entries(byClient).map(([client, dirs]) => [client, dirs.map(canonicalPath)])
+  );
+  return {
+    rootsByClient: canonicalRoots(roots),
+    attributionRootsByClient: canonicalRoots(attribution),
+    sourceSyncRootsByClient: canonicalRoots(sources.selfSyncRoots),
+    // Avoid building matchers on a refresh which keeps the existing watcher.
+    createIgnoreMatcher: () => ignoreMatcherForSources(sources, canonicalPath)
   };
 }
 
 module.exports = {
   SELF_SYNCED_CLIENTS,
   clientWatchCandidates,
+  createWatchPlan,
   selfSyncSourceRootsForClients,
   watchAttributionRootsForClients,
-  watchClientRootsForClients,
   watchIgnoreMatcher,
   watchPathsForClients
 };
