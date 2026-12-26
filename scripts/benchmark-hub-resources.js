@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const http = require('node:http');
+const { createGunzip } = require('node:zlib');
 const { fork } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const { performance, monitorEventLoopDelay } = require('node:perf_hooks');
@@ -17,16 +18,16 @@ const EPOCH = '2026-10-24T12:00:00.000Z';
 
 function parseOptions(args) {
   const options = { duration: 10, devices: [1, 5, 20, 50], sessions: 40, seed: 613,
-    interval: 250, source: ROOT, epoch: EPOCH };
+    interval: 250, source: ROOT, epoch: EPOCH, sseEncoding: 'identity' };
   for (let i = 0; i < args.length; i++) {
     const [flag, inline] = args[i].split('=');
     if (flag === '--help') return { help: true };
-    if (!['--duration', '--devices', '--sessions', '--seed', '--interval', '--source', '--output', '--epoch'].includes(flag)) {
+    if (!['--duration', '--devices', '--sessions', '--seed', '--interval', '--source', '--output', '--epoch', '--sse-encoding'].includes(flag)) {
       throw new Error(`Unknown option: ${flag}`);
     }
     const value = inline ?? args[++i];
     if (!value || value.startsWith('--')) throw new Error(`Missing value: ${flag}`);
-    const key = flag.slice(2);
+    const key = flag === '--sse-encoding' ? 'sseEncoding' : flag.slice(2);
     options[key] = ['duration', 'sessions', 'seed', 'interval'].includes(key) ? Number(value)
       : key === 'devices' ? value.split(',').map(Number) : value;
   }
@@ -36,6 +37,7 @@ function parseOptions(args) {
   }
   if (!options.devices.length || options.devices.length > 16
     || options.devices.some((n) => !Number.isInteger(n) || n < 1 || n > 50)) throw new Error('Invalid --devices (1..50)');
+  if (!['gzip', 'identity'].includes(options.sseEncoding)) throw new Error('Invalid --sse-encoding');
   if (!Number.isFinite(Date.parse(options.epoch))) throw new Error('Invalid --epoch');
   options.source = fs.realpathSync(path.resolve(options.source));
   return options;
@@ -250,17 +252,24 @@ function request(port, route, payload) {
   });
 }
 
-async function openStream(port, detail) {
-  const stats = { bytes: 0, frames: 0, events: {}, initialSnapshotMs: null, errors: [] };
-  let req, response;
+async function openStream(port, detail, encoding) {
+  const stats = { bytes: 0, decodedBytes: 0, frames: 0, events: {}, initialSnapshotMs: null, errors: [] };
+  let req, response, decoder;
   await new Promise((resolve, reject) => {
     const start = performance.now();
     let pending = '';
-    req = http.get({ host: '127.0.0.1', port, path: `/api/stats/stream${detail === 'slim' ? '?detail=slim' : ''}` }, (res) => {
+    req = http.get({ host: '127.0.0.1', port, headers: { 'accept-encoding': encoding }, path: `/api/stats/stream${detail === 'slim' ? '?detail=slim' : ''}` }, (res) => {
       response = res;
       if (res.statusCode !== 200) { reject(new Error(`SSE HTTP ${res.statusCode}`)); return; }
-      res.on('data', (chunk) => {
-        stats.bytes += chunk.length;
+      stats.encoding = res.headers['content-encoding'] || 'identity';
+      res.on('data', (chunk) => { stats.bytes += chunk.length; });
+      if (stats.encoding === 'gzip') {
+        decoder = createGunzip();
+        decoder.on('error', (error) => { stats.errors.push(error.message); reject(error); });
+        res.pipe(decoder);
+      }
+      (decoder || res).on('data', (chunk) => {
+        stats.decodedBytes += chunk.length;
         pending += chunk.toString('utf8');
         let boundary;
         while ((boundary = pending.indexOf('\n\n')) !== -1) {
@@ -279,7 +288,7 @@ async function openStream(port, detail) {
     req.setTimeout(30000, () => req.destroy(new Error('SSE snapshot timeout')));
     req.on('error', reject);
   });
-  return { stats, close() { response.destroy(); req.destroy(); } };
+  return { stats, close() { decoder?.destroy(); response.destroy(); req.destroy(); } };
 }
 
 async function runScenario(options, devices) {
@@ -297,9 +306,9 @@ async function runScenario(options, devices) {
     const { port } = await waitMessage(child, 'ready');
     // Warm the read paths once, then open both stream shapes before measurement.
     await request(port, '/api/stats/summary'); await request(port, '/api/stats');
-    for (const detail of ['slim', 'full']) streams.push(await openStream(port, detail));
+    for (const detail of ['slim', 'full']) streams.push(await openStream(port, detail, options.sseEncoding || 'identity'));
     const initialStreams = streams.map(({ stats }) => structuredClone(stats));
-    for (const { stats } of streams) { stats.bytes = 0; stats.frames = 0; stats.events = {}; }
+    for (const { stats } of streams) { stats.bytes = 0; stats.decodedBytes = 0; stats.frames = 0; stats.events = {}; }
     const beginning = waitMessage(child, 'begin'); child.send('begin'); await beginning;
     const fixture = makeFixture({ ...options, devices });
     const samples = { ingest: [], summary: [], full: [] };
@@ -345,18 +354,19 @@ async function main(args = process.argv.slice(2)) {
   if (args[0] === '--worker') return worker(JSON.parse(args[1]));
   const options = parseOptions(args);
   if (options.help) {
-    console.log('node scripts/benchmark-hub-resources.js [--source DIR] [--duration SECONDS] [--devices 1,5,20,50] [--sessions 40] [--seed 613] [--interval 250] [--epoch ISO] [--output SCRATCH/file.json]');
+    console.log('node scripts/benchmark-hub-resources.js [--source DIR] [--duration SECONDS] [--devices 1,5,20,50] [--sessions 40] [--sse-encoding identity|gzip] [--seed 613] [--interval 250] [--epoch ISO] [--output SCRATCH/file.json]');
     return;
   }
   options.output = safeOutputPath(options.output);
   const sourceFiles = ['src/hub/server.js', 'src/hub/repository.js', 'src/shared/usage.js', 'src/shared/http.js'];
+  if (fs.existsSync(path.join(options.source, 'src/hub/sseWriter.js'))) sourceFiles.push('src/hub/sseWriter.js');
   const result = { schemaVersion: 1, createdAt: new Date().toISOString(), options,
     runtime: { node: process.version, platform: process.platform, arch: process.arch, cpus: os.cpus().length },
     harnessHashes: Object.fromEntries(['scripts/benchmark-hub-resources.js', 'tests/hub/memory-repository.js']
       .map((file) => [file, createHash('sha256').update(fs.readFileSync(path.join(ROOT, file))).digest('hex')])),
     sourceHashes: Object.fromEntries(sourceFiles.map((file) => [file, createHash('sha256').update(fs.readFileSync(path.join(options.source, file))).digest('hex')])),
     fixtureHash: createHash('sha256').update(JSON.stringify(makeFixture({ ...options, devices: 50 }))).digest('hex'),
-    scope: 'Real isolated Hub process + deterministic MemoryRepository. No MySQL, providers, TLS, auth, compression or production data. One rotating-device minimal ingest + summary + full read per closed-loop round; one slim and one full SSE subscriber. CPU excludes driver. Repository counters are method calls, not SQL queries.',
+    scope: 'Real isolated Hub process + deterministic MemoryRepository. No MySQL, providers, TLS, auth or production data. REST requests use identity. Stream bytes are measured before decoding. One rotating-device minimal ingest + summary + full read per closed-loop round; one slim and one full SSE subscriber. CPU excludes driver. Repository counters are method calls, not SQL queries.',
     scenarios: [] };
   for (const devices of options.devices) {
     result.scenarios.push(await runScenario(options, devices));

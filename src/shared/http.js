@@ -70,12 +70,12 @@ function responseTimingHeaders(res) {
  * as a parameter: `sendJson` has dozens of call sites and none of them should
  * have to thread the request through just to enable compression.
  */
-function negotiateEncoding(res) {
+function negotiateEncoding(res, { brotli = true } = {}) {
   const header = res?.req?.headers?.['accept-encoding'] || res?.req?.headers?.['Accept-Encoding'];
   const value = String(header || '');
   if (!value) return null;
   let brotliQ = 0;
-  let gzipQ = 0;
+  let gzipQ = null;
   let wildcardQ = 0;
   for (const part of value.split(',')) {
     const [rawName, ...params] = part.trim().split(';');
@@ -90,15 +90,14 @@ function negotiateEncoding(res) {
       }
     }
     if (name === 'br' || name === 'brotli') brotliQ = Math.max(brotliQ, quality);
-    else if (name === 'gzip' || name === 'x-gzip') gzipQ = Math.max(gzipQ, quality);
+    else if (name === 'gzip' || name === 'x-gzip') gzipQ = Math.max(gzipQ ?? 0, quality);
     else if (name === '*') wildcardQ = Math.max(wildcardQ, quality);
   }
   // `br` is only offered when the client actually asked for it; an `*` wildcard is
   // satisfied with gzip, which every HTTP client that speaks encodings understands.
-  if (brotliQ > 0 && brotliQ >= gzipQ) return 'br';
-  if (gzipQ > 0) return 'gzip';
-  if (wildcardQ > 0) return 'gzip';
-  return null;
+  if (brotli && brotliQ > 0 && brotliQ >= (gzipQ ?? 0)) return 'br';
+  // An explicit gzip;q=0 overrides a wildcard, including on gzip-only SSE.
+  return (gzipQ ?? wildcardQ) > 0 ? 'gzip' : null;
 }
 
 /**

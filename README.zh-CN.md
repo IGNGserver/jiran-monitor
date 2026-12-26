@@ -84,15 +84,17 @@ AI 编程环境通常只有两个数字说不清，计然都从数据所在的�
 
 | 能力 | 数量 |
 |---|---:|
-| 支持矩阵条目（工具 + 供应商） | 59 |
-| 可统计 Token 用量的工具 | 52 |
+| 支持矩阵条目（工具 + 供应商） | 69 |
+| 可统计 Token 用量的工具 | 62 |
 | 可读取订阅额度的供应商 | 26 |
 | 可展开会话明细的工具 | 5 |
 
 完整矩阵——每个工具的确切读取路径、三项能力各自支持到哪一步——在
-**[docs/supported-tools.md](docs/supported-tools.md)**（英文）。工具清单只在一处定义
-（`src/shared/clientTracking.js` 的 `TRACKED_CLIENTS`），所有运行时常驻采集全集，没有逐项开关，
-因此不存在「悄悄少算」的状态。
+**[docs/supported-tools.md](docs/supported-tools.md)**（英文）。个人工具自动识别。
+**Devin Cloud 和 Factory Cloud 默认关闭**，因为缓存可能包含全团队的用量。
+要在指定设备上只读已有缓存，请在桌面端或代理的启动环境中将 `JIRAN_TEAM_USAGE_CLIENTS`
+设为 `devin-cloud`、`factory-cloud` 或 `devin-cloud,factory-cloud`，然后重启对应程序。
+同一份团队数据只在一台设备上启用，以免重复计入。
 
 ## 安装
 

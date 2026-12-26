@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
 const { PERIODS, normalizePeriod, normalizeSession } = require('./usage');
+const { isTeamUsageClient } = require('./clientTracking');
 const { filterReasonixSyntheticSessions, isReasonixSyntheticSession } = require('./reasonixSessionGuard');
 const { readJson, sharedDataDir, writeJsonAtomic } = require('./config');
 const { dayKeyOf, monthKeyOf, normalizeTimeZone } = require('./fleetTimeZone');
@@ -122,7 +123,9 @@ function sameJson(left, right) {
 function normalizedSessionFrom(value, fallbackKey) {
   if (isReasonixSyntheticSession(value, fallbackKey)) return null;
   const session = normalizeSession(value, fallbackKey);
-  if (!session) return null;
+  // Team aggregates can shrink, change owners or be superseded by a native
+  // session. Never restore them as if they were deleted personal transcripts.
+  if (!session || isTeamUsageClient(session.client)) return null;
   delete session.archived;
   return session;
 }
@@ -219,7 +222,7 @@ function captureSessionUsageArchive(existingArchive, deviceRecord, capturedAt = 
   for (const periodName of PERIODS) {
     const sessions = extractSessionsForCapture(deviceRecord, periodName);
     for (const nextSession of sessions) {
-      if (isReasonixSyntheticSession(nextSession) || !hasSessionUsage(nextSession)) continue;
+      if (isTeamUsageClient(nextSession.client) || isReasonixSyntheticSession(nextSession) || !hasSessionUsage(nextSession)) continue;
       const archiveKey = sessionKey(nextSession.client, nextSession.sessionId);
       if (!archiveKey) continue;
       const entry = archive.sessions[archiveKey] || {

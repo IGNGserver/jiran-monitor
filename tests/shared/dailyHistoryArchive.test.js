@@ -469,3 +469,28 @@ test('stale v1 liveDays cannot beat fresh v2 days even if live capture runs befo
   }]), { todayKey: '2026-11-14' });
   assert.equal(cleaned.liveDays?.['2026-11-13'], undefined);
 });
+
+test('team graphs reflect corrections and opt-out without replacing personal archive or becoming unknown', () => {
+  const date = '2026-07-17';
+  const initial = graph(date, [
+    client('claude', 'opus', 100, 1, 1),
+    client('devin-cloud', 'gpt', 80, 2, 1),
+    client('factory-cloud', 'gpt', 40, 1, 1)
+  ]);
+  const archived = captureDailyHistoryArchive({}, [initial]);
+  const snapshot = captureLiveDailyHistory(archived, {
+    ...livePeriod(120), totalTokens: 240, costUsd: 3,
+    clients: { claude: 120, 'devin-cloud': 80, 'factory-cloud': 40 },
+    clientCosts: { 'devin-cloud': 2, 'factory-cloud': 1 }
+  }, { todayKey: date });
+  assert.doesNotMatch(JSON.stringify(snapshot), /devin-cloud|factory-cloud|unknown/);
+  const day = (graphs) => historyFrom(graphFromDailyHistoryArchive(graphs, snapshot)).daily[0];
+  assert.equal(day([initial]).tokens, 240);
+  const revised = day([graph(date, [client('factory-cloud', 'gpt', 7, 0.5, 1)])]);
+  assert.equal(revised.tokens, 127);
+  assert.equal(revised.perClient['factory-cloud'].tokens, 7);
+  assert.equal(revised.perClient['devin-cloud'], undefined);
+  assert.equal(day([]).tokens, 120);
+  assert.deepEqual(Object.keys(day([]).perClient), ['claude']);
+  assert.equal(historyFrom(graphFromDailyHistoryArchive([initial], {})).daily[0].tokens, 220);
+});

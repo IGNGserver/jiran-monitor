@@ -146,8 +146,11 @@ then one slim and one full SSE connection are opened. Every measured round:
 2. Reads `/api/stats/summary` and `/api/stats`, sequentially.
 3. Consumes both SSE streams continuously; heartbeat frames are counted too.
 
-All HTTP requests require status 200. Compression is deliberately disabled
-(`Accept-Encoding: identity`). The number of devices does **not** multiply the
+All HTTP requests require status 200. REST uses `Accept-Encoding: identity`.
+The default `--sse-encoding identity` preserves the historical baseline.
+Repeat with `--sse-encoding gzip` to measure compressed event streams using the
+same fixture, duration and interval. Compare the negotiated encoding, event
+counts and bytes per delivered frame for each shape. The number of devices does **not** multiply the
 arrival rate: this isolates fleet-size cost at one rotating ingest per round.
 The load is closed-loop; a slow round lowers throughput rather than queuing
 unbounded work. Report both rounds and measured duration, not CPU alone. Work
@@ -176,8 +179,9 @@ delivery guarantee. Do not interpret it as slow-client/backpressure testing.
 - `requests`: completion latency in milliseconds through full body consumption,
   nearest-rank percentiles, exact sample count, total and mean body bytes.
   Headers, TCP and HTTP chunk framing are excluded from bytes. No body is stored.
-- `sse`: measured body bytes and event counts by shape, separate initial snapshot
-  setup metrics and stream errors. SSE update latency is **not measured**; REST
+- `sse` records negotiated `encoding`, transmitted body `bytes`, `decodedBytes`
+  after decompression, event counts by shape, separate initial snapshot setup
+  metrics and stream errors. SSE update latency is **not measured**; REST
   latency must not be relabeled as SSE delivery latency.
 
 Small-sample tails are descriptive. The report flags fewer than 100 samples;

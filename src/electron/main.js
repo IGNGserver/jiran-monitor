@@ -27,7 +27,7 @@ const motionPreferenceApi = require('./motionPreference');
 // event and Electron pops a "JavaScript error in the main process" dialog.
 installSafeStdout();
 const {
-  TRACKED_CLIENTS
+  trackedClientsForDevice
 } = require('../shared/clientTracking');
 const { collectCustomRangeOnce, localTodayKey, lookupModelPricing } = require('../shared/collector');
 const { createDeviceRuntime } = require('../shared/deviceRuntime');
@@ -4078,7 +4078,7 @@ async function fetchCustomRangeStats(rangeInput, requestOptions = {}) {
     };
 
     const collectLocalCustomRange = async () => {
-      const clients = TRACKED_CLIENTS;
+      const clients = trackedClientsForDevice();
       const commandTimeoutMs = Number(process.env.TOKEN_MONITOR_COMMAND_TIMEOUT_MS) || 120000;
       const rangeArgs = { clients, range, commandTimeoutMs, homeDir: os.homedir() };
       // Same process as the collector when it is out of process: a range pass

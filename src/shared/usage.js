@@ -4,6 +4,7 @@ const PERIODS = ['today', 'month', 'allTime'];
 const { aggregateLimits, normalizeLimitsSummary } = require('./limits');
 const { coerceHistory, dayKeyAddDays, localDayKey, mergeHistories } = require('./history');
 const { REASONIX_CLIENT } = require('./reasonixPaths');
+const { isTeamUsageClient, TEAM_USAGE_CLIENTS } = require('./clientTracking');
 const { filterReasonixSyntheticSessions, isReasonixSyntheticSession } = require('./reasonixSessionGuard');
 const { canonicalProjectKey, deterministicProjectLabel } = require('./projectKey');
 const { normalizeSyncUploadIntervalMs, staleAfterMsForSyncUpload } = require('./syncUploadInterval');
@@ -243,7 +244,10 @@ function normalizeClientName(value, options = {}) {
   if (raw.includes('zed')) return 'zed';
   if (raw.includes('kilocode')) return 'kilocode';
   if (/command[\s_-]*code/.test(raw)) return 'commandcode';
+  if (raw === 'micode-desktop' || raw === 'xiaomi mimo ai') return 'micode-desktop';
   if (raw.includes('micode')) return 'micode';
+  if (raw === 'muse code' || raw === 'muse-code') return 'muse';
+  if (raw === 'mistral vibe' || raw === 'mistral-vibe') return 'vibe';
   if (raw.includes('zcode')) return 'zcode';
   if (raw.includes('kiro')) return 'kiro';
   if (raw.includes('codebuddy')) return 'codebuddy';
@@ -252,9 +256,8 @@ function normalizeClientName(value, options = {}) {
   if (raw.includes('qodercn') || raw === 'qoder-cn' || raw === 'qoder cn') return 'qodercn';
   // Must follow the `qodercn` rule above: every CN spelling contains "qoder", so
   // a substring test here would silently bill China-site usage to the
-  // international client. tokscale has no Qoder entry, so these rows only ever
-  // come from the project's own per-site adapter — the branch exists so that its
-  // alternate spellings fold to one id instead of leaking through the slug rule.
+  // international client. Both sites use our per-site adapter because Tokscale
+  // combines their usage and cannot preserve separate billing meters.
   if (raw.includes('qoder')) return 'qoder';
   if (raw.includes('reasonix')) return 'reasonix';
   // Must precede the generic `opencode` test below: OpenCodeReview is a distinct
@@ -1314,8 +1317,7 @@ function periodWindowKey(record, periodName) {
   return key === undefined || key === null || key === '' ? '' : String(key);
 }
 
-function preserveUntrackedClientUsage(existingRecord, incomingRecord, trackedClients) {
-  const active = new Set(trackedClients || []);
+function preserveClientUsage(existingRecord, incomingRecord, shouldKeep) {
   const projectsEnabled = incomingRecord.projectsEnabled !== false;
   for (const periodName of PERIODS) {
     if (!shouldPreservePeriod(periodName, existingRecord, incomingRecord)) continue;
@@ -1326,7 +1328,7 @@ function preserveUntrackedClientUsage(existingRecord, incomingRecord, trackedCli
     incomingRecord.periods[periodName] = target;
     for (const [rawClient, tokens] of Object.entries(source.clients || {})) {
       const client = normalizeClientName(rawClient);
-      if (!client || active.has(client) || hasOwn(target.clients, client)) continue;
+      if (!client || hasOwn(target.clients, client) || !shouldKeep(client)) continue;
       const cost = mapNumber(source.clientCosts, client);
       const credits = mapNumber(source.clientCredits, client);
       target.totalTokens += tokens;
@@ -1371,6 +1373,23 @@ function preserveUntrackedClientUsage(existingRecord, incomingRecord, trackedCli
       incomingRecord.allTimeProjectsIncomplete = true;
     }
   }
+}
+
+// A disabled team feed disappears from the live display. Its cumulative
+// counters must still be available to the append-only ledger when enabled
+// again. This copy is written only to device_ingest_baseline, never served.
+function deviceIngestBaseline(previous, current) {
+  const baseline = { ...current };
+  if (!previous) return baseline;
+  const missing = PERIODS.filter((name) => TEAM_USAGE_CLIENTS.some((client) =>
+    hasOwn(previous.periods[name].clients, client) && !hasOwn(current.periods[name].clients, client)));
+  if (!missing.length) return baseline;
+  baseline.periods = { ...current.periods };
+  for (const name of missing) {
+    baseline.periods[name] = normalizePeriod(current.periods[name], { projectsEnabled: current.projectsEnabled !== false });
+  }
+  preserveClientUsage(previous, baseline, isTeamUsageClient);
+  return baseline;
 }
 
 function limitProviderMergeKey(provider) {
@@ -1459,7 +1478,8 @@ function mergeDeviceRecord(existing, incoming) {
   else normalizedIncoming.limits = mergeDeviceLimits(normalizedExisting, normalizedIncoming);
   if (!hasIncomingHistory && hasOwn(normalizedExisting, 'history')) normalizedIncoming.history = normalizedExisting.history;
   if (hasIncomingTrackedClients) {
-    preserveUntrackedClientUsage(normalizedExisting, normalizedIncoming, normalizedIncoming.trackedClients || []);
+    const active = new Set(normalizedIncoming.trackedClients || []);
+    preserveClientUsage(normalizedExisting, normalizedIncoming, (client) => !active.has(client) && !isTeamUsageClient(client));
   }
   return normalizedIncoming;
 }
@@ -2042,6 +2062,7 @@ module.exports = {
   applyProjectRollups,
   canonicalProjectKey,
   carryDeviceHistory,
+  deviceIngestBaseline,
   emptyPeriod,
   extractUsageBundleFromTokscale,
   extractUsageFromTokscale,

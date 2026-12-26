@@ -122,8 +122,11 @@ test('every tracked client has a watch candidate unless it is a known self-synce
 // scanned at all, so a tracked tool whose Linux data root is missing here reads as
 // `missing` with zero tokens for the whole of Windows.
 const WSL_UNREACHABLE = {
+  'micode-desktop': 'shares mimocode.db with MiMo Code, split by session version at read time',
   'claude-desktop': 'a desktop app; its data root is Windows/macOS Application Support',
   'devin-desktop': 'macOS Application Support only (documented in wslUsage.js)',
+  capy: 'Windows Tokscale resolves Config under AppData/Roaming even for explicit Linux homes',
+  empryo: 'Windows Tokscale resolves EmpryoConfig under AppData/Local instead of .empryo',
   reasonix: 'tokscale PathRoot::ReasonixHome conflicts with the Linux .reasonix/stats path',
   // One directory holds both Codebuff and Freebuff chats, so the marker fires for
   // the home and tokscale splits the rows by root agent id. Only the *status*
@@ -171,7 +174,7 @@ test('no runtime can narrow the tracked set', () => {
   const electronMain = require('node:fs').readFileSync(
     require('node:path').join(__dirname, '..', '..', 'src', 'electron', 'main.js'), 'utf8'
   );
-  // The only `clients` the desktop path passes is the fixed list itself.
-  assert.match(electronMain, /const clients = TRACKED_CLIENTS;/);
+  // The desktop range scan must use the same device policy as normal ticks.
+  assert.match(electronMain, /const clients = trackedClientsForDevice\(\);/);
   assert.doesNotMatch(electronMain, /clients:\s*settings\./, 'the desktop app must not feed a settings value into the client list');
 });

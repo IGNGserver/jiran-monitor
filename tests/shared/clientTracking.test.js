@@ -6,6 +6,8 @@ const test = require('node:test');
 
 const {
   TRACKED_CLIENTS,
+  SUPPORTED_CLIENTS,
+  trackedClientsForDevice,
   normalizeClientsCsv
 } = require('../../src/shared/clientTracking');
 
@@ -60,7 +62,7 @@ test('every tracked client is accepted by bundled tokscale', () => {
   const possibleValues = help.match(/\[possible values: ([^\]]+)\]/);
   assert.ok(possibleValues, 'tokscale --help should list --client possible values');
   const supported = new Set(possibleValues[1].split(',').map((client) => client.trim()).filter(Boolean));
-  const unsupported = TRACKED_CLIENTS.split(',').filter((client) => {
+  const unsupported = SUPPORTED_CLIENTS.split(',').filter((client) => {
     if (locallyParsedClients.has(client)) return false;
     return !supported.has(tokscaleSpellings[client] || client);
   });
@@ -69,7 +71,7 @@ test('every tracked client is accepted by bundled tokscale', () => {
   // scan — so a stale alias (a rename upstream, a version pin that predates the
   // id) breaks every client in the call, not just the aliased one. 4.19's
   // `antigravity-extension` is the current case.
-  const { TOKSCALE_CLIENT_ALIASES, tokscaleClientsCsv } = require('../../src/shared/collector');
+  const { TOKSCALE_CLIENT_ALIASES, tokscaleClientFilter, tokscaleClientsCsv } = require('../../src/shared/collector');
   const { LOCAL_USAGE_CLIENT_IDS } = require('../../src/shared/localUsageAdapters');
   const unsupportedAliases = Object.values(TOKSCALE_CLIENT_ALIASES).flat().filter((alias) => !supported.has(alias));
   assert.deepEqual(unsupportedAliases, []);
@@ -78,10 +80,25 @@ test('every tracked client is accepted by bundled tokscale', () => {
   // local adapters out via tokscaleClientsCsv keeps Global/CN separate, preserves
   // native Qoder billing meters/WSL markers, and prevents double-counting.
   assert.ok(!supported.has('qodercn'), 'tokscale unexpectedly accepts qodercn');
-  const forwarded = new Set(tokscaleClientsCsv(TRACKED_CLIENTS).split(',').filter(Boolean));
+  const forwarded = new Set(tokscaleClientFilter(tokscaleClientsCsv(SUPPORTED_CLIENTS)).split(',').filter(Boolean));
+  // Catch a new upstream harness even when every old id is still accepted.
+  // GJC includes 9Router bridge rows. Synthetic is a cross-client filter that
+  // would turn every targeted scan into a full scan.
+  assert.deepEqual([...supported].filter((id) => !forwarded.has(id)).sort(), ['9router', 'proma', 'qoder', 'synthetic']);
   for (const client of LOCAL_USAGE_CLIENT_IDS) {
     assert.ok(!forwarded.has(client), `${client} must remain locally parsed, not forwarded to tokscale`);
   }
+});
+
+test('team usage is opt-in per device and cannot disable or inject personal clients', () => {
+  assert.equal(trackedClientsForDevice({}), TRACKED_CLIENTS);
+  assert.equal(trackedClientsForDevice({ JIRAN_TEAM_USAGE_CLIENTS: 'devin-cloud' }), TRACKED_CLIENTS + ',devin-cloud');
+  assert.equal(trackedClientsForDevice({ TOKEN_MONITOR_TEAM_USAGE_CLIENTS: '', JIRAN_TEAM_USAGE_CLIENTS: 'devin-cloud' }), TRACKED_CLIENTS);
+  for (const id of ['devin-cloud', 'factory-cloud']) {
+    assert.ok(!TRACKED_CLIENTS.split(',').includes(id));
+    assert.equal(trackedClientsForDevice({ TOKEN_MONITOR_TEAM_USAGE_CLIENTS: 'unknown, ' + id + ',' + id }), TRACKED_CLIENTS + ',' + id);
+  }
+  assert.equal(trackedClientsForDevice({ TOKEN_MONITOR_TEAM_USAGE_CLIENTS: 'Factory-Cloud,Devin-Cloud' }), SUPPORTED_CLIENTS);
 });
 
 test('normalizeClientsCsv trims, lowercases, and drops empty entries', () => {
@@ -128,7 +145,7 @@ test('Android branding covers every tracked client and limit provider with the s
 
   const labels = mapEntries('val labels');
   const colors = mapEntries('val colors');
-  const allIds = new Set([...TRACKED_CLIENTS.split(','), ...LIMIT_PROVIDER_IDS]);
+  const allIds = new Set([...SUPPORTED_CLIENTS.split(','), ...LIMIT_PROVIDER_IDS]);
   for (const client of allIds) {
     const expectedLabel = data.CLIENT_LABELS[client] || data.PROVIDER_LABELS[client];
     assert.equal(labels.get(client), expectedLabel,
@@ -181,7 +198,7 @@ test('Android client marks cover every tracked client and limit provider with ze
     assert.ok(!drawableIds.has(id), `"${id}" has its own drawable, so the alias entry is dead weight`);
   }
 
-  for (const client of new Set([...TRACKED_CLIENTS.split(','), ...LIMIT_PROVIDER_IDS])) {
+  for (const client of new Set([...SUPPORTED_CLIENTS.split(','), ...LIMIT_PROVIDER_IDS])) {
     const resolved = drawableIds.has(client) || (aliases[client] && drawableIds.has(aliases[client]));
     assert.ok(resolved, `Android has no mark for "${client}" — add its SVG and run npm run sync:icons`);
   }

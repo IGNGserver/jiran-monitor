@@ -1,12 +1,14 @@
 'use strict';
 
 const http = require('node:http');
+const { createSseWriter } = require('./sseWriter');
 const https = require('node:https');
 const { isDeepStrictEqual } = require('node:util');
 const fs = require('node:fs');
 const { URL } = require('node:url');
 const {
   PERIODS,
+  deviceIngestBaseline,
   emptyPeriod,
   mergeDeviceRecord,
   mergePeriods,
@@ -63,7 +65,6 @@ const PRICE_FIELDS = [
   'cacheReadPricePerMillion',
   'cacheWritePricePerMillion'
 ];
-const SSE_WRITE_TIMEOUT_MS = 45 * 1000;
 // Any read-credential holder can open long-lived streams; each costs a socket, a
 // heartbeat interval and a share of every broadcast. Cap the registry so one
 // client cannot exhaust file descriptors or turn a broadcast into a storm.
@@ -529,7 +530,7 @@ function createHub({
 
   const sseClients = new Set();
   const sseHeartbeats = new Map();
-  const sseStates = new Map();
+  const sseWriters = new Map();
   const bulkReads = new Set();
 
   function trackBulkRead(res) {
@@ -580,11 +581,10 @@ function createHub({
     const heartbeat = sseHeartbeats.get(res);
     if (heartbeat) clearInterval(heartbeat);
     sseHeartbeats.delete(res);
-    const state = sseStates.get(res);
-    if (state?.drainTimer) clearTimeout(state.drainTimer);
-    if (state?.drainHandler) res.off('drain', state.drainHandler);
-    sseStates.delete(res);
-    try { res.end(); } catch (_) { /* the socket may already be closed */ }
+    const writer = sseWriters.get(res);
+    sseWriters.delete(res);
+    if (writer) writer.end();
+    else if (!res.headersSent && !res.destroyed) res.end();
   }
 
   function closeSseSession(sessionId) {
@@ -593,57 +593,6 @@ function createHub({
     for (const res of [...sseClients]) {
       if (sseSessionIds.get(res) === id) dropSseClient(res);
     }
-  }
-
-  function queueLatestSse(state, payload, kind) {
-    // Data frames replace either kind of pending frame. Heartbeats are
-    // disposable and never replace a pending data snapshot.
-    if (!state.pending || kind === 'data' || state.pendingKind !== 'data') {
-      state.pending = payload;
-      state.pendingKind = kind;
-    }
-  }
-
-  function writeSse(res, payload, kind = 'data') {
-    const state = sseStates.get(res);
-    if (!state || !sseClients.has(res)) return false;
-    // Registered but still awaiting its first snapshot: writing now would emit an
-    // implicit writeHead() with the default content type, so the client would not
-    // parse the stream as SSE. Frames are simply skipped until ready; the client
-    // receives a fresh snapshot immediately after registration.
-    if (state.ready !== true) return false;
-    if (state.backpressured) {
-      queueLatestSse(state, payload, kind);
-      return true;
-    }
-    try {
-      if (res.write(payload)) return true;
-    } catch (_) {
-      dropSseClient(res);
-      return false;
-    }
-    // `false` means Node reached the writable high-water mark, not that the
-    // client is dead. A large but healthy first snapshot commonly crosses it.
-    // Wait for drain while keeping only one latest pending frame; only a socket
-    // that cannot drain within the bound is removed.
-    state.backpressured = true;
-    const onDrain = () => {
-      if (sseStates.get(res) !== state) return;
-      if (state.drainTimer) clearTimeout(state.drainTimer);
-      state.drainTimer = null;
-      state.drainHandler = null;
-      state.backpressured = false;
-      const pending = state.pending;
-      const pendingKind = state.pendingKind;
-      state.pending = null;
-      state.pendingKind = null;
-      if (pending) writeSse(res, pending, pendingKind);
-    };
-    state.drainHandler = onDrain;
-    res.once('drain', onDrain);
-    state.drainTimer = setTimeout(() => dropSseClient(res), SSE_WRITE_TIMEOUT_MS);
-    state.drainTimer.unref?.();
-    return true;
   }
 
   // The frame each subscriber asked for, built once per shape per broadcast.
@@ -672,7 +621,9 @@ function createHub({
       return slim;
     };
     for (const res of sseClients) {
-      writeSse(res, payloadFor(sseShapes.get(res)));
+      // A registered connection only gets a writer after its snapshot is ready.
+      // Do not send implicit headers or queue older broadcasts during that read.
+      sseWriters.get(res)?.write(payloadFor(sseShapes.get(res)));
     }
   }
 
@@ -779,14 +730,15 @@ function createHub({
       // transfer rewrites the display snapshot but pins the baseline, so the
       // next upload after a transfer books only genuinely new usage.
       const baseline = baselineState?.snapshot || existing;
-      const { candidates, events } = calculateUsageEventDeltas(baseline ? normalizeDeviceRecord(baseline) : null, merged, { normalized: true });
-      const rawCumulative = { ...merged };
+      const previous = baseline ? normalizeDeviceRecord(baseline) : null;
+      const { candidates, events } = calculateUsageEventDeltas(previous, merged, { normalized: true });
+      const rawCumulative = deviceIngestBaseline(previous, merged);
       // A transferred device's display snapshot is re-derived, not replaced:
       // previous display + (fresh cumulative - baseline). Without this the
       // device's next full cumulative report would put the transferred history
       // back into the aggregate even though the ledger booked none of it.
       if (baselineState?.transferred) {
-        merged.periods = reanchorTransferredPeriods(merged, baseline, existing);
+        merged.periods = reanchorTransferredPeriods(rawCumulative, baseline, existing);
         if (hasOwn(merged, 'history')) merged.history = reanchorTransferredHistory(merged.history, baseline.history, existing?.history);
       }
       const pricedEvents = await priceEvents(merged.deviceId, events, connection);
@@ -1754,14 +1706,6 @@ function createHub({
       sseClients.add(res);
       sseSessionIds.set(res, readAuth?.principal?.session?.sessionId || '');
       sseShapes.set(res, url.searchParams.get('detail') === 'slim' ? 'slim' : 'full');
-      sseStates.set(res, {
-        ready: false,
-        backpressured: false,
-        pending: null,
-        pendingKind: null,
-        drainHandler: null,
-        drainTimer: null
-      });
       const cleanup = () => dropSseClient(res);
       // Subscribe on the RESPONSE, not the request. A GET request has already had
       // its (empty) body fully read by the time the handler runs, so 'close' on
@@ -1780,19 +1724,13 @@ function createHub({
         dropSseClient(res);
         return;
       }
-      res.writeHead(200, {
-        'content-type': 'text/event-stream',
-        'cache-control': 'no-cache, no-transform',
-        'connection': 'keep-alive',
-        'x-accel-buffering': 'no'
-      });
-      const streamState = sseStates.get(res);
-      if (!streamState || !sseClients.has(res)) return;
-      streamState.ready = true;
-      if (!writeSse(res, sseFormat('snapshot', { type: 'stats', reason: 'snapshot', stats: snapshot, at: new Date().toISOString() }))) return;
+      if (!sseClients.has(res)) return;
+      const writer = createSseWriter(res);
+      sseWriters.set(res, writer);
+      if (!writer.write(sseFormat('snapshot', { type: 'stats', reason: 'snapshot', stats: snapshot, at: new Date().toISOString() }))) return;
       // Heartbeats intentionally do not query MySQL. Slow reads therefore never
       // delay the fixed 30-second SSE keepalive cadence.
-      const heartbeat = setInterval(() => { writeSse(res, ': hb\n\n', 'heartbeat'); }, sseHeartbeatMs);
+      const heartbeat = setInterval(() => { writer.write(': hb\n\n', 'heartbeat'); }, sseHeartbeatMs);
       sseHeartbeats.set(res, heartbeat);
       void armBoundaryTimer().catch((error) => logger.warn?.(`[hub-calendar] ${error?.message || error}`));
       return;
@@ -2027,7 +1965,7 @@ function createHub({
     sseClients.clear();
     for (const heartbeat of sseHeartbeats.values()) clearInterval(heartbeat);
     sseHeartbeats.clear();
-    sseStates.clear();
+    sseWriters.clear();
     sseSessionIds.clear();
     // Drop keep-alive / half-drained sockets so close() cannot hang (e.g. fetch
     // clients that never read a static body, or browsers that linger).

@@ -83,8 +83,12 @@ test('desktop rechecks a provisional device result and respects authoritative ze
     settings: { hubMode: 'client', deviceId: 'demo' }, localTodayKey: () => '2026-07-21', resolveFleetTimeZone: () => 'UTC',
     customRangeCache: new Map(), MAX_CUSTOM_RANGE_CACHE: 16, safeEffectiveHubConfig: () => ({ ok: true, url: 'https://test.invalid' }),
     URLSearchParams, fetch, HUB_REQUEST_TIMEOUT_MS: 1000, updateSyncHealth() {}, stableSyncFailureCode: () => 'offline',
-    process, os: require('node:os'), TRACKED_CLIENTS: '', collectorRuntimeDeps: () => ({}), COLLECTOR_SCAN_TIMEOUT_MS: 1000,
-    collectCustomRangeOnce: async () => { scans++; return { period: { totalTokens: 10 } }; },
+    process, os: require('node:os'), trackedClientsForDevice: () => 'codex,devin-cloud', collectorRuntimeDeps: () => ({}), COLLECTOR_SCAN_TIMEOUT_MS: 1000,
+    collectCustomRangeOnce: async ({ clients }) => {
+      assert.equal(clients, 'codex,devin-cloud');
+      scans++;
+      return { period: { totalTokens: 10 } };
+    },
     fetchBufferedWithTimeout: async (_, url) => {
       calls++;
       assert.equal(new URL(url).searchParams.get('to'), '2026-07-21T00:00:00Z');

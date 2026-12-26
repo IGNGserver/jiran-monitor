@@ -40,7 +40,7 @@ export const TOOLS: Tool[] = [
   row('Cursor', 1, 1, 0),
   row('Antigravity', 1, 1, 0),
   row('Cline', 1, 1, 0),
-  row('Kimi CLI / Kimi Code', 1, 1, 0),
+  row('Kimi CLI / Kimi Code / Kimi Work', 1, 1, 0),
   row('Qwen CLI', 1, 0, 0),
   row('Grok Build', 1, 1, 0),
   row('GitHub Copilot', 1, 1, 0),
@@ -83,6 +83,16 @@ export const TOOLS: Tool[] = [
   row('LM Studio', 1, 0, 0),
   row('Unsloth', 1, 0, 0),
   row('Hindsight', 1, 0, 0),
+  row('Xiaomi MiMo AI', 1, 0, 0),
+  row('Muse Code', 1, 0, 0),
+  row('Aside', 1, 0, 0),
+  row('Mistral Vibe', 1, 0, 0),
+  row('BB', 1, 0, 0),
+  row('Capy', 1, 0, 0),
+  row('Raven', 1, 0, 0),
+  row('Empryo', 1, 0, 0),
+  row('Devin Cloud', 1, 0, 0),
+  row('Factory Cloud', 1, 0, 0),
   row('DeepSeek', 0, 1, 0),
   row('OpenRouter', 0, 1, 0),
   row('Minimax', 0, 1, 0),
@@ -94,8 +104,8 @@ export const TOOLS: Tool[] = [
 
 /** README「Supported tools」表格中的四个数字；测试会校验它们与上面的矩阵一致。 */
 export const COUNTS = {
-  rows: 59,
-  usage: 52,
+  rows: 69,
+  usage: 62,
   limits: 26,
   sessions: 5,
 } as const;

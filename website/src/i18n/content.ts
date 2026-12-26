@@ -83,8 +83,8 @@ const zh = {
     principles: [
       {
         tag: '自动发现',
-        title: '59 款工具落盘即识别，免手工开关',
-        body: '你在本机用过哪款工具、磁盘上生成了本地会话记录，计然就会自动纳入统计；没用过的工具不会产生后台空转轮询。',
+        title: '自动发现本机的工具用量',
+        body: '计然从支持的工具读取本地用量记录。Devin Cloud 和 Factory Cloud 可能包含整个团队的用量，需要在指定设备上单独启用。',
       },
       {
         tag: '统一口径',
@@ -200,7 +200,7 @@ const zh = {
       s: '本机会话明细查看',
     },
     empty: '没有找到匹配当前筛选条件的工具或供应商。',
-    docLink: '在 docs/supported-tools.md 中查看全部 59 款工具的数据路径与配额接入方式 →',
+    docLink: '查看全部工具与供应商的数据路径和配额接入方式 →',
   },
   install: {
     index: '05 · 下载与部署',
@@ -377,9 +377,9 @@ const en: typeof zh = {
     principlesTitle: 'Four everyday details that keep the numbers honest',
     principles: [
       {
-        tag: 'Zero Config',
-        title: '59 tools recognized automatically on disk',
-        body: 'Use any supported CLI or IDE tool and Jiran picks up its local usage files automatically — no plugins to install and zero background polling for tools you do not use.',
+        tag: 'Local discovery',
+        title: 'Automatic discovery of local usage',
+        body: 'Jiran reads local usage records from supported tools. Devin Cloud and Factory Cloud can include team totals, so each requires explicit consent on the collecting device.',
       },
       {
         tag: 'Consistent Weeks',
@@ -495,7 +495,7 @@ const en: typeof zh = {
       s: 'Local Session Details',
     },
     empty: 'No tools or providers match your filter.',
-    docLink: 'See local file paths & quota auth details for all 59 tools in docs/supported-tools.md →',
+    docLink: 'See data paths and quota setup for all tools and providers →',
   },
   install: {
     index: '05 · Download & Self-Host',

@@ -85,7 +85,17 @@ export const CLIENT_LABELS = {
   fx: 'Fx',
   lmstudio: 'LM Studio',
   unsloth: 'Unsloth',
-  hindsight: 'Hindsight'
+  hindsight: 'Hindsight',
+  'micode-desktop': 'Xiaomi MiMo AI',
+  muse: 'Muse Code',
+  aside: 'Aside',
+  vibe: 'Mistral Vibe',
+  bb: 'BB',
+  capy: 'Capy',
+  raven: 'Raven',
+  empryo: 'Empryo',
+  'devin-cloud': 'Devin Cloud',
+  'factory-cloud': 'Factory Cloud'
 };
 
 export const CLIENT_COLORS = {
@@ -159,6 +169,16 @@ export const CLIENT_COLORS = {
   lmstudio: '#5a67d8',
   unsloth: '#22d3ee',
   hindsight: '#a855f7',
+  'micode-desktop': '#333333',
+  muse: '#1d65c1',
+  aside: '#4f46e5',
+  vibe: '#fa520f',
+  bb: '#096f68',
+  capy: '#b45309',
+  raven: '#5442a8',
+  empryo: '#047896',
+  'devin-cloud': '#111827',
+  'factory-cloud': '#333333',
   sakana: '#dc2626',
   thirdparty: '#6b57ff',
   default: '#6ab4f0'
@@ -247,6 +267,11 @@ const ICON_ALIASES = {
   'deepseek-harness': 'deepseek',
   'devin-cli': 'devin',
   'devin-desktop': 'devin',
+  'micode-desktop': 'xiaomi',
+  muse: 'meta',
+  vibe: 'mistral',
+  'devin-cloud': 'devin',
+  'factory-cloud': 'droid',
   freebuff: 'codebuff',
   hermes: 'hermes-agent',
   kilo: 'kilocode',

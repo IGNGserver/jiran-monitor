@@ -1,6 +1,6 @@
 'use strict';
 
-const crypto = require('node:crypto');
+const { watchUploadDigest } = require('./syncPayload');
 const {
   createSyncUploadScheduler,
   normalizeSyncUploadIntervalMs
@@ -21,44 +21,6 @@ function isWatchMeta(meta) {
   return (reason === 'watch' || reason.startsWith('watch:')) && meta?.source !== 'limits';
 }
 
-function computeWatchDedupeDigest(summary) {
-  if (!summary || typeof summary !== 'object') return null;
-  const hash = crypto.createHash('sha1');
-  hash.update(String(summary.deviceId || summary.id || ''));
-  hash.update('\0');
-  hash.update(String(summary.syncUploadIntervalMs ?? 0));
-  hash.update('\0');
-  hash.update(String(summary.projectsEnabled !== false));
-  hash.update('\0');
-  hash.update(JSON.stringify(summary.periodWindows || null));
-  hash.update('\0');
-  hash.update(JSON.stringify(summary.clientStatus || null));
-  hash.update('\0');
-  hash.update(JSON.stringify(summary.wslStatus || null));
-  hash.update('\0');
-  hash.update(String(summary.limits?.updatedAt || ''));
-  for (const periodName of ['today', 'month', 'allTime']) {
-    const p = summary[periodName];
-    hash.update('\0');
-    if (!p || typeof p !== 'object') continue;
-    hash.update(`${p.totalTokens ?? 0}:${p.inputTokens ?? 0}:${p.outputTokens ?? 0}:${p.cacheReadTokens ?? 0}:${p.cacheWriteTokens ?? 0}:${p.reasoningTokens ?? 0}:${p.costUsd ?? 0}`);
-    hash.update('\0');
-    hash.update(JSON.stringify(p.clients || null));
-    hash.update('\0');
-    hash.update(JSON.stringify(p.models || null));
-  }
-  const todaySessions = summary.today?.sessions;
-  if (todaySessions && typeof todaySessions === 'object') {
-    const keys = Object.keys(todaySessions).sort();
-    for (let i = 0; i < keys.length; i += 1) {
-      const k = keys[i];
-      const s = todaySessions[k];
-      hash.update(`\0${k}:${s?.totalTokens ?? 0}:${s?.costUsd ?? 0}:${s?.lastUsedAt || ''}:${s?.projectKey || ''}:${s?.title || ''}`);
-    }
-  }
-  return hash.digest('hex');
-}
-
 /**
  * Build the upload sink used by both the Electron client mode and the headless
  * agent. UI code may observe or reject a record in `beforeEnqueue`, but the
@@ -75,18 +37,17 @@ function createSyncUploadSink(options = {}) {
   const rawUpload = typeof options.upload === 'function' ? options.upload : async () => {};
 
   let lastDeliveredDigest = null;
-  let lastDeliveredHistoryRef = undefined;
+  // A changed watch record can be compared at enqueue and later acknowledged.
+  // Reuse that digest without retaining the summary after the scheduler drops it.
+  const compared = new WeakMap();
   let lastDeliveredAt = 0;
 
   async function trackedUpload(summary, context) {
     const result = await rawUpload(summary, context);
     const responseStatus = Number(result?.status ?? result?.response?.status);
     if (!Number.isInteger(responseStatus) || (responseStatus >= 200 && responseStatus < 300)) {
-      if (dedupeWatchUnchanged) {
-        lastDeliveredDigest = computeWatchDedupeDigest(summary);
-        lastDeliveredHistoryRef = Object.prototype.hasOwnProperty.call(summary || {}, 'history')
-          ? summary.history
-          : undefined;
+      if (dedupeWatchUnchanged && !context.signal?.aborted) {
+        lastDeliveredDigest = compared.get(summary) || watchUploadDigest(summary);
         lastDeliveredAt = Number(now());
       }
     }
@@ -110,18 +71,16 @@ function createSyncUploadSink(options = {}) {
     }
     if (dedupeWatchUnchanged && isWatchMeta(meta) && lastDeliveredDigest !== null) {
       const diag = scheduler.getDiagnostics();
-      const currentHasHistory = Object.prototype.hasOwnProperty.call(visibleSummary || {}, 'history');
-      const sameHistory = !currentHasHistory || visibleSummary.history === lastDeliveredHistoryRef;
-      if (
-        diag.failureCode === null
-        && diag.pendingRevision === null
-        && sameHistory
-        && Number(now()) - lastDeliveredAt < heartbeatMaxAgeMs
-      ) {
-        const digest = computeWatchDedupeDigest(visibleSummary);
-        if (digest !== null && digest === lastDeliveredDigest) {
+      const elapsed = Number(now()) - lastDeliveredAt;
+      // A -> B (uploading) -> A must deliver the final A. A pending revision
+      // alone cannot detect that race, especially for revision-less callers.
+      if (diag.state === 'idle' && elapsed >= 0 && elapsed < heartbeatMaxAgeMs) {
+        const digest = watchUploadDigest(visibleSummary);
+        if (digest?.data === lastDeliveredDigest.data
+          && (digest.history === undefined || digest.history === lastDeliveredDigest.history)) {
           return { queued: false, skipped: true, reason: 'unchanged_watch', revision };
         }
+        if (digest) compared.set(visibleSummary, digest);
       }
     }
     return scheduler.enqueue(visibleSummary, revision, meta);

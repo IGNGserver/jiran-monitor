@@ -106,52 +106,85 @@ function sessionCandidates(period, updatedAt) {
   return candidates;
 }
 
+// The producer omits zero values. Reserve exact shares before allocating
+// the remainder of a shared model to clients without a breakdown. Otherwise
+// adding a token-only feed also copies part of its neighbours' costs.
+function allocateModelRemainder(rows, totalTokens, field, total) {
+  const amount = number(total);
+  if (amount <= 0) return;
+  let assigned = 0;
+  let weight = totalTokens;
+  for (const row of rows) {
+    if (row[field] == null) continue;
+    assigned += Math.max(0, number(row[field]));
+    weight -= row.totalTokens;
+  }
+  const remaining = amount - assigned;
+  if (weight <= 0 || remaining <= Number.EPSILON * amount * rows.length) return;
+  // Round the running token total, never each fraction independently.
+  // Two equal shares of one output token must still sum to one.
+  let covered = 0;
+  let distributed = 0;
+  for (const row of rows) {
+    if (row[field] != null) continue;
+    if (field === 'costUsd') {
+      row[field] = remaining * (row.totalTokens / weight);
+    } else {
+      covered += row.totalTokens;
+      const target = Math.round(remaining * (covered / weight));
+      row[field] = target - distributed;
+      distributed = target;
+    }
+  }
+}
+
 function snapshotCandidates(period, updatedAt) {
   const candidates = [];
-  const clientModels = period.clientModels || {};
-  for (const [rawClient, models] of Object.entries(clientModels)) {
+  const byModel = new Map();
+  for (const [rawClient, models] of Object.entries(period.clientModels || {})) {
     const client = safeDynamicKey(rawClient, '');
     if (!client || !models || typeof models !== 'object') continue;
     for (const [rawModel, rawTokens] of Object.entries(models)) {
       const model = safeDynamicKey(rawModel);
-      const modelTokens = nonNegativeInteger(rawTokens);
-      if (modelTokens === 0) continue;
-      const modelTotal = Math.max(modelTokens, nonNegativeInteger(period.models?.[model]));
-      const fraction = modelTotal > 0 ? modelTokens / modelTotal : 1;
-      const tokenComponents = components({
-        totalTokens: modelTotal,
-        outputTokens: period.modelOutputs?.[model],
-        cacheReadTokens: period.modelCacheReads?.[model],
-        cacheWriteTokens: period.modelCacheWrites?.[model],
-        costUsd: period.modelCosts?.[model]
-      }, fraction);
-      // clientModelCosts is already scoped to this client+model. Passing it
-      // through components() would apply the client share a second time.
-      tokenComponents.payloadCostUsd = Math.max(0, number(
-        period.clientModelCosts?.[client]?.[model]
-          ?? (number(period.modelCosts?.[model]) * fraction)
-      ));
-      // Read from the client×model map only. There is no model-level credit
-      // total to apportion a share of — credits are metered per provider, so a
-      // ratio here would invent a split the provider never reported. A client
-      // that publishes no credits contributes none, which is the correct answer
-      // rather than a gap.
-      tokenComponents.credits = Math.max(0, number(period.clientModelCredits?.[client]?.[model]));
-      candidates.push({
-        client,
-        sessionId: `snapshot:${client}:${model}`,
-        model,
-        provider: null,
-        projectId: null,
-        projectLabel: null,
-        startedAt: normalizedTimestamp(updatedAt),
-        recordedAt: normalizedTimestamp(updatedAt),
-        ...tokenComponents
-      });
+      const totalTokens = nonNegativeInteger(rawTokens);
+      if (totalTokens === 0) continue;
+      // A client-level value is exact for this model only if it owns the
+      // entire client bucket. Joint costs always take precedence.
+      const wholeClient = nonNegativeInteger(period.clients?.[client]) === totalTokens;
+      const row = {
+        client, model, totalTokens,
+        outputTokens: wholeClient ? period.clientOutputs?.[client] : undefined,
+        cacheReadTokens: wholeClient ? period.clientCacheReads?.[client] : undefined,
+        cacheWriteTokens: wholeClient ? period.clientCacheWrites?.[client] : undefined,
+        costUsd: period.clientModelCosts?.[client]?.[model] ?? (wholeClient ? period.clientCosts?.[client] : undefined),
+        // Credits belong to the provider. There is no model-level credit pool.
+        credits: period.clientModelCredits?.[client]?.[model]
+      };
+      if (!byModel.has(model)) byModel.set(model, []);
+      byModel.get(model).push(row);
+      candidates.push(row);
     }
   }
-
-  if (candidates.length > 0) return candidates;
+  for (const [model, rows] of byModel) {
+    const total = Math.max(nonNegativeInteger(period.models?.[model]), rows.reduce((sum, row) => sum + row.totalTokens, 0));
+    allocateModelRemainder(rows, total, 'outputTokens', period.modelOutputs?.[model]);
+    allocateModelRemainder(rows, total, 'cacheReadTokens', period.modelCacheReads?.[model]);
+    allocateModelRemainder(rows, total, 'cacheWriteTokens', period.modelCacheWrites?.[model]);
+    allocateModelRemainder(rows, total, 'costUsd', period.modelCosts?.[model]);
+  }
+  if (candidates.length) {
+    return candidates.map((row) => ({
+      client: row.client,
+      sessionId: `snapshot:${row.client}:${row.model}`,
+      model: row.model,
+      provider: null,
+      projectId: null,
+      projectLabel: null,
+      startedAt: normalizedTimestamp(updatedAt),
+      recordedAt: normalizedTimestamp(updatedAt),
+      ...components(row)
+    }));
+  }
 
   for (const [rawClient, rawTokens] of Object.entries(period.clients || {})) {
     const client = safeDynamicKey(rawClient, '');
@@ -203,6 +236,28 @@ function deltaValue(current, previous) {
   return currentValue >= previousValue ? currentValue - previousValue : currentValue;
 }
 
+// A shared model's component ratios can shift when a feed appears or
+// disappears. A drop in an estimated component is not a counter reset.
+// For inconsistent snapshot splits, distribute the actual token increase
+// across positive component changes. Preserve the independent cost/credit
+// meters and leave exact session rows alone.
+function reconcileSnapshotDelta(delta, candidate, previous) {
+  if (delta.inputTokens + delta.outputTokens + delta.cacheReadTokens + delta.cacheWriteTokens === delta.totalTokens) return;
+  if (candidate.sessionId !== `snapshot:${candidate.client}:${candidate.model}`) return;
+  const before = previous && candidate.totalTokens >= previous.totalTokens ? previous : null;
+  const fields = ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens'];
+  const increases = fields.map((field) => Math.max(0, candidate[field] - (before?.[field] || 0)));
+  let remaining = delta.totalTokens;
+  let weight = increases.reduce((sum, n) => sum + n, 0);
+  for (let i = 0; i < fields.length; i++) {
+    const share = weight ? Math.round(remaining * increases[i] / weight) : 0;
+    delta[fields[i]] = share;
+    remaining -= share;
+    weight -= increases[i];
+  }
+  delta.inputTokens += remaining;
+}
+
 function calculateUsageEventDeltas(previousRecord, currentRecord, options = {}) {
   const previousByKey = new Map(usageCandidates(previousRecord, options).map((candidate) => [eventKey(candidate), candidate]));
   const candidates = usageCandidates(currentRecord, options);
@@ -211,6 +266,7 @@ function calculateUsageEventDeltas(previousRecord, currentRecord, options = {}) 
     const previous = previousByKey.get(eventKey(candidate));
     const delta = {};
     for (const field of NUMERIC_FIELDS) delta[field] = deltaValue(candidate[field], previous?.[field]);
+    reconcileSnapshotDelta(delta, candidate, previous);
     if (!NUMERIC_FIELDS.some((field) => delta[field] > 0)) continue;
     events.push({
       ...candidate,

@@ -3,7 +3,7 @@
 Every AI coding tool and provider that 计然 / Jiran reads, and what it reads from each one.
 This matrix is the authoritative list — the [README](../README.md) only summarises it, and
 `tests/docs/supportedToolsTable.test.js` fails when a client wired into
-`TRACKED_CLIENTS` has no row here.
+`SUPPORTED_CLIENTS` has no row here.
 
 Three capabilities are tracked separately, so a tool can support any subset of them:
 
@@ -20,7 +20,7 @@ detail panel explains the source. Credits a provider bills in are a separate uni
 folded into a token total. A tool that is present but idle shows as an inactive client
 rather than as zero usage.
 
-The matrix — 59 rows, in the order the UI lists them:
+The matrix covers 69 tools and providers. Each row shows the data source and supported capabilities.
 
 
 | Logo | Tool | Data path | Token Usage | AI Tool Limits | Session Details |
@@ -34,10 +34,10 @@ The matrix — 59 rows, in the order the UI lists them:
 | <img src="../.github/assets/tools-icon/cursor.png" width="28" alt="Cursor" /> | Cursor | `~/.config/tokscale/cursor-cache/` | ✅ | ✅ | — |
 | <img src="../.github/assets/tools-icon/antigravity.png" width="28" alt="Antigravity" /> | Antigravity | `~/.gemini/` (`antigravity/`, `antigravity/conversations/`, `antigravity-ide/`, `antigravity-backup/`, `antigravity-cli/conversations/`) | ✅ | ✅ | — |
 | <img src="../.github/assets/tools-icon/cline.png" width="28" alt="Cline" /> | Cline | VS Code globalStorage tasks (`.../saoudrizwan.claude-dev/tasks/`), `~/.cline/data/sessions/` | ✅ | ✅ | — |
-| <img src="../.github/assets/tools-icon/kimi.png" width="28" alt="Kimi" /> | Kimi CLI / Kimi Code | `~/.kimi/sessions/`, `~/.kimi-code/sessions/` | ✅ | ✅ | — |
+| <img src="../.github/assets/tools-icon/kimi.png" width="28" alt="Kimi" /> | Kimi CLI / Kimi Code / Kimi Work | `~/.kimi/sessions/`, `~/.kimi-code/sessions/`, `<app-data>/kimi-desktop/daimon-share/daimon/runtime/kimi-code/home/sessions/` (macOS and Windows) | ✅ | ✅ | — |
 | <img src="../.github/assets/tools-icon/qwen.png" width="28" alt="Qwen" /> | Qwen CLI | `~/.qwen/projects/` | ✅ | — | — |
-| <img src="../.github/assets/tools-icon/xai.png" width="28" alt="Grok Build" /> | Grok Build | `~/.grok/` (`sessions/`, `logs/unified.jsonl`) | ✅ | ✅ | — |
-| <img src="../.github/assets/tools-icon/copilot.png" width="28" alt="GitHub Copilot" /> | GitHub Copilot | VS Code `workspaceStorage/*/chatSessions/`, `~/.copilot/` (`otel/`, `data.db`) | ✅ | ✅ | — |
+| <img src="../.github/assets/tools-icon/xai.png" width="28" alt="Grok Build" /> | Grok Build | `~/.grok/` (`sessions/`, `agent-host/sessions/`, `logs/unified.jsonl`) | ✅ | ✅ | — |
+| <img src="../.github/assets/tools-icon/copilot.png" width="28" alt="GitHub Copilot" /> | GitHub Copilot | VS Code `workspaceStorage/*/chatSessions/`, `~/.copilot/` (`otel/`, `data.db`, `session-store.db`, `session-state/`) | ✅ | ✅ | — |
 | <img src="../.github/assets/tools-icon/pi.png" width="28" alt="Pi" /> | Pi / Oh My Pi | `~/.pi/agent/sessions/`, `~/.omp/agent/sessions/` | ✅ | — | — |
 | <img src="../.github/assets/tools-icon/zed.png" width="28" alt="Zed" /> | Zed | `~/.local/share/zed/threads/threads.db` | ✅ | — | — |
 | <img src="../.github/assets/tools-icon/kilocode.png" width="28" alt="Kilo Code" /> | Kilo Code | VS Code globalStorage tasks (`.../kilocode.kilo-code/tasks/`) — Linux & remote/WSL only | ✅ | ✅ | — |
@@ -77,6 +77,16 @@ The matrix — 59 rows, in the order the UI lists them:
 | <img src="../.github/assets/tools-icon/lmstudio.png" width="28" alt="LM Studio" /> | LM Studio | `~/.lmstudio/server-logs/` (final response usage only; local inference is $0) | ✅ | — | — |
 | <img src="../.github/assets/tools-icon/unsloth.png" width="28" alt="Unsloth" /> | Unsloth | `~/.unsloth/studio/studio.db` | ✅ | — | — |
 | <img src="../.github/assets/tools-icon/hindsight.png" width="28" alt="Hindsight" /> | Hindsight | `~/.hindsight/usage/` | ✅ | — | — |
+| <img src="../.github/assets/tools-icon/micode-desktop.png" width="28" alt="Xiaomi MiMo AI" /> | Xiaomi MiMo AI | `~/.local/share/mimocode/mimocode.db` (desktop sessions identified by `session.version`) | ✅ | — | — |
+| <img src="../.github/assets/tools-icon/muse.png" width="28" alt="Muse Code" /> | Muse Code | `~/.local/share/muse/sessions/**/session.jsonl` (including subagents) | ✅ | — | — |
+| <img src="../.github/assets/tools-icon/aside.png" width="28" alt="Aside" /> | Aside | `~/.aside/u/<account>/bayside.sqlite` and `sessions/<id>/messages.jsonl` under the same account | ✅ | — | — |
+| <img src="../.github/assets/tools-icon/vibe.png" width="28" alt="Mistral Vibe" /> | Mistral Vibe | `~/.vibe/logs/session/` (metadata, journals and legacy session files) | ✅ | — | — |
+| <img src="../.github/assets/tools-icon/bb.png" width="28" alt="BB" /> | BB | `~/.bb/bb.db`, `~/.bb-dev/*/bb.db` (native Claude and Codex turns take precedence) | ✅ | — | — |
+| <img src="../.github/assets/tools-icon/capy.png" width="28" alt="Capy" /> | Capy | `~/.config/tokscale/capy-cache/usage.json` (existing cache only) | ✅ | — | — |
+| <img src="../.github/assets/tools-icon/raven.png" width="28" alt="Raven" /> | Raven | `~/.raven/telemetry/usage-YYYY-MM-DD.jsonl` | ✅ | — | — |
+| <img src="../.github/assets/tools-icon/empryo.png" width="28" alt="Empryo" /> | Empryo | `~/.empryo/usage/usage-YYYY-MM.jsonl` or `%LOCALAPPDATA%\Empryo\usage\` | ✅ | — | — |
+| <img src="../.github/assets/tools-icon/devin-cloud.png" width="28" alt="Devin Cloud" /> | Devin Cloud | `~/.config/tokscale/devin-cloud-cache/usage.json` (device opt-in) | ✅ | — | — |
+| <img src="../.github/assets/tools-icon/factory-cloud.png" width="28" alt="Factory Cloud" /> | Factory Cloud | `~/.config/tokscale/factory-cloud-cache/usage.json` (device opt-in, analytics only) | ✅ | — | — |
 | <img src="../.github/assets/tools-icon/deepseek.png" width="28" alt="DeepSeek" /> | DeepSeek | DeepSeek API key (balance via DeepSeek API) | — | ✅ | — |
 | <img src="../.github/assets/tools-icon/openrouter.png" width="28" alt="OpenRouter" /> | OpenRouter | OpenRouter API key (usage/key limit; balance when credits access is authorized, documented for Management keys) | — | ✅ | — |
 | <img src="../.github/assets/tools-icon/minimax.png" width="28" alt="Minimax" /> | Minimax | Minimax API key (Token Plan quota via Minimax API) | — | ✅ | — |
@@ -90,7 +100,13 @@ The matrix — 59 rows, in the order the UI lists them:
 
 <br>
 
-- Paths above are the defaults. Jiran follows the same environment overrides Tokscale does — `$XDG_DATA_HOME` for the `~/.local/share/` roots, and per-tool variables such as `$CODEX_HOME`, `$GROK_HOME`, `$HERMES_HOME`, `$KIMI_CODE_HOME`, `$REASONIX_STATE_HOME`, `$REASONIX_HOME` and the `$CLINE_*` family.
+- Capy, Devin Cloud and Factory Cloud use existing Tokscale usage caches. Jiran never signs into or syncs these accounts. To update them, run the corresponding Tokscale sync separately. The cache root follows `TOKSCALE_CONFIG_DIR`, otherwise the platform's Tokscale configuration directory.
+
+- Windows collects Empryo, Capy and the two team caches from the host. The Windows Tokscale binary resolves these paths under AppData even when reading a Linux home. Use a Linux agent for those sources inside WSL.
+
+- **Team usage is off by default.** On one collecting device, set `JIRAN_TEAM_USAGE_CLIENTS=devin-cloud`, `JIRAN_TEAM_USAGE_CLIENTS=factory-cloud`, or `JIRAN_TEAM_USAGE_CLIENTS=devin-cloud,factory-cloud` in the desktop or agent launch environment and restart it. Remove the variable and restart to stop collecting those sources. Each cache can cover a whole team, so importing the same cache on multiple devices can duplicate totals. Local Devin sessions take precedence over matching Devin Cloud records on that device. Factory Cloud counts model-level analytics with raw input and output counts. Subscription credits and weighted billing units are excluded. Team data is not restored from the local deleted-session or daily archives. Disabling a source does not erase previously synchronized Hub data.
+
+- Paths above are the defaults. Jiran follows the same environment overrides Tokscale does — `$XDG_DATA_HOME` for the `~/.local/share/` roots, and per-tool variables such as `$CODEX_HOME`, `$GROK_HOME`, `$COPILOT_HOME`, `$VIBE_HOME`, `$BB_DATA_DIR`, `$RAVEN_HOME`, `$HINDSIGHT_HOME`, `$UNSLOTH_STUDIO_HOME`, `$HERMES_HOME`, `$KIMI_CODE_HOME`, `$REASONIX_STATE_HOME`, `$REASONIX_HOME` and the `$CLINE_*` family. On Unix an absolute `$EMPRYO_HOME` replaces the home directory before `.empryo/usage` is appended.
 
 - Command Code v3 transcripts persist per-request `usage` (input / output / cache-read / cache-write tokens, plus the provider-reported `costUsd`), so those sessions are exact rather than estimated. Only legacy transcripts written before the `usage` block existed fall back to a text-based estimate, and their model attribution may reflect the currently configured model rather than the model historically used for each request.
 
@@ -119,8 +135,8 @@ One figure in that record is not an estimate. Qoder bills in credits rather than
 
 ## Adding a tool to this list
 
-A tracked client is wired in one place — `TRACKED_CLIENTS` in `src/shared/clientTracking.js` —
+A tracked client is wired in one place — `SUPPORTED_CLIENTS` in `src/shared/clientTracking.js` —
 and every surface has to agree on the id: watch paths, name normalization, labels and colours,
 icon assets, WSL discovery, this matrix, and its guards. `AGENTS.md` lists the touch points.
-Self-synced clients (Cursor, Antigravity) refresh their own tokscale cache, so their rows
+Self-synced clients (Cursor, Antigravity, Trae, Warp) refresh their own tokscale cache, so their rows
 describe a cache directory rather than the vendor's own data root.

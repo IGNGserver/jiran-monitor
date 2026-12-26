@@ -79,6 +79,7 @@ function inspectPricingCatalogFile(file) {
     return {
       file,
       state: 'present',
+      mtimeMs: stat.mtimeMs,
       revision: `${file}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.mode}`
     };
   } catch (error) {
@@ -107,6 +108,36 @@ function tokscalePricingCatalogSnapshot(options = {}) {
   return {
     files,
     revision: `${dirs.join('|')}::${files.map((entry) => entry.revision).join('|')}`
+  };
+}
+
+// The bundled CLI normally fetches these catalogues on a one-hour TTL during
+// every report. Offline reports keep using the last good prices. A full tick
+// may refresh public pricing independently of account sync. A failed source
+// must not cause repeated downloads of the other two on each file change.
+function createPricingRefresh(refresh) {
+  const ttl = 60 * 60 * 1000;
+  const retry = 15 * 60 * 1000;
+  let nextAttempt = 0;
+  let pending = null;
+  return async (options = {}) => {
+    if (pending) return pending;
+    const now = options.nowMs ?? Date.now();
+    if (now < nextAttempt && nextAttempt - now <= ttl) return;
+    const { files } = tokscalePricingCatalogSnapshot(options);
+    const ages = files.map(({ candidates }) => now - candidates[0]?.mtimeMs);
+    if (ages.every((age) => age >= 0 && age < ttl)) {
+      nextAttempt = now + ttl - Math.max(...ages);
+      return;
+    }
+    // Also bound rapid one-shot agent restarts after a partial refresh.
+    if (ages.some((age) => age >= 0 && age < retry)) return;
+    nextAttempt = now + retry;
+    pending = Promise.resolve().then(() => refresh(options.commandTimeoutMs))
+      .then(() => { nextAttempt = now + ttl; })
+      .catch(() => { options.logger?.('Pricing refresh failed. Using the last cached prices.'); })
+      .finally(() => { pending = null; });
+    return pending;
   };
 }
 
@@ -220,6 +251,7 @@ function tokscalePricingCatalogRevision(options = {}) {
 }
 
 module.exports = {
+  createPricingRefresh,
   normalizePricingRate,
   readTokscalePricingCatalog,
   resetTokscaleCatalogCache,

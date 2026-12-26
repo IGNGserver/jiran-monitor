@@ -39,7 +39,7 @@ export function iconToneForSlug(slug: string): IconTone {
   return 'mono-dark';
 }
 
-/** 支持矩阵 59 行工具名 → 图标文件名映射 */
+/** 支持矩阵工具名 → 图标文件名映射 */
 const TOOL_SLUG_MAP: Record<string, string> = {
   'Claude Code': 'claude',
   'Claude Desktop': 'claude',
@@ -50,7 +50,7 @@ const TOOL_SLUG_MAP: Record<string, string> = {
   'Cursor': 'cursor',
   'Antigravity': 'antigravity',
   'Cline': 'cline',
-  'Kimi CLI / Kimi Code': 'moonshot',
+  'Kimi CLI / Kimi Code / Kimi Work': 'moonshot',
   'Qwen CLI': 'qwen',
   'Grok Build': 'grok',
   'GitHub Copilot': 'copilot',
@@ -93,6 +93,16 @@ const TOOL_SLUG_MAP: Record<string, string> = {
   'LM Studio': 'lmstudio',
   'Unsloth': 'unsloth',
   'Hindsight': 'hindsight',
+  'Xiaomi MiMo AI': 'xiaomi',
+  'Muse Code': 'meta',
+  'Aside': 'aside',
+  'Mistral Vibe': 'mistral',
+  'BB': 'bb',
+  'Capy': 'capy',
+  'Raven': 'raven',
+  'Empryo': 'empryo',
+  'Devin Cloud': 'devin',
+  'Factory Cloud': 'droid',
   'DeepSeek': 'deepseek',
   'OpenRouter': 'openrouter',
   'Minimax': 'minimax',
