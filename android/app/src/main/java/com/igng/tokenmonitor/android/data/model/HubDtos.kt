@@ -240,7 +240,19 @@ data class LimitProviderDto(
   val balanceUsd: Double? = null,
   val balance: BalanceDto? = null,
   val resetCredits: ResetCreditsDto? = null,
-  val windows: List<LimitWindowDto> = emptyList()
+  val windows: List<LimitWindowDto> = emptyList(),
+  val stale: Boolean = false,
+  val reporting: QuotaReportingDto? = null
+)
+
+@Serializable
+data class QuotaReportingDto(
+  val sourceId: String,
+  val sourceName: String,
+  val sourceKind: String? = null,
+  val receivedAt: String? = null,
+  val staleAt: String? = null,
+  val expiresAt: String? = null
 )
 
 @Serializable

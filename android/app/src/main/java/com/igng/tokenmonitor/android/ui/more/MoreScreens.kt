@@ -45,6 +45,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.text.font.FontWeight
 import com.igng.tokenmonitor.android.ui.components.LimitsSection
+import com.igng.tokenmonitor.android.ui.components.LocalQuotaPage
+import com.igng.tokenmonitor.android.ui.components.QuotaFilters
+import com.igng.tokenmonitor.android.ui.components.rememberQuotaPage
 import com.igng.tokenmonitor.android.ui.components.formatRelativeTime
 import com.igng.tokenmonitor.android.ui.components.rememberCostFormatter
 import com.igng.tokenmonitor.android.ui.components.wslStatusLabel
@@ -2075,11 +2078,13 @@ fun StatusScreen(
   val haptics = rememberAppHaptics()
   val listState = rememberLazyListState()
   val scrolled = rememberScrolledFlag(listState)
-  val providers = stats?.limits?.providers.orEmpty()
+  val quotaPage = LocalQuotaPage.current ?: rememberQuotaPage(stats?.limits)
+  val providers = quotaPage.projection.rows
+  val canManage = providers.isEmpty() || providers.any { it.reporting == null }
   val devices = stats?.devices.orEmpty()
   val keyed = remember(devices) { keyedDevices(devices) }
   val okCount = providers.count { provider ->
-    provider.status.equals("ok", ignoreCase = true) &&
+    !provider.stale && provider.status.equals("ok", ignoreCase = true) &&
       com.igng.tokenmonitor.android.ui.components.meteredLimitWindows(provider).none {
         (com.igng.tokenmonitor.android.ui.components.windowUsedPercent(it) ?: 0.0) >= 75.0
       }
@@ -2115,6 +2120,9 @@ fun StatusScreen(
         contentPadding = listPadding,
         verticalArrangement = Arrangement.spacedBy(0.dp)
       ) {
+        if (quotaPage.projection.sources.isNotEmpty()) {
+          item(key = "quota-filters") { QuotaFilters(quotaPage, Modifier.padding(bottom = Space.m)) }
+        }
         // Balanced 2×2 health summary
         item(key = "status-summary") {
           AppCard(modifier = Modifier.padding(bottom = Space.m)) {
@@ -2155,14 +2163,13 @@ fun StatusScreen(
           }
         }
 
-        // Primary: Quota accounts first (sorted by urgency so clicking UrgentLimitAlertBar lands right on the issue)
+        // Reuse the grouped projection so the counts and companion pane agree.
         if (providers.isNotEmpty()) {
           item(key = "status-limits") {
             LimitsSection(
-              limits = stats?.limits,
+              limits = stats?.limits?.copy(providers = providers),
               title = "账号额度与状态",
               includeAllProviders = true,
-              prioritizeUrgent = true,
               modifier = Modifier.padding(bottom = Space.m)
             )
           }
@@ -2221,7 +2228,7 @@ fun StatusScreen(
       scrollState = listState,
       isTopLevel = true,
       actions = {
-        CouiGlassCapsuleButton(
+        if (canManage) CouiGlassCapsuleButton(
           label = "管理账号",
           onClick = onManage,
           coui = couiStatus
@@ -2232,7 +2239,7 @@ fun StatusScreen(
   } else {
     Column(Modifier.fillMaxSize()) {
       PageHeading(title = "额度", trailing = {
-        ActionButton("管理账号", onManage, variant = ActionStyle.Subtle)
+        if (canManage) ActionButton("管理账号", onManage, variant = ActionStyle.Subtle)
       })
       renderStatusBody(null)
     }

@@ -12,6 +12,7 @@ const { EVALUATOR_VERSION } = require('../../src/hub/fingerprints/evaluation');
 const { createMySqlPool, createRepository } = require('../../src/hub/repository');
 const { runMigrations } = require('../../migrations/run');
 const { createSyncHistoryTracker, postSyncPayload } = require('../../src/shared/syncPayload');
+const { migrateQuotaFixtures, exerciseQuotaStore } = require('./quotaMysql');
 const { loadDotEnv } = require('../../src/shared/config');
 
 loadDotEnv();
@@ -51,7 +52,8 @@ test('MySQL fingerprint reports use ordered samples and preserve reservation and
   const pool = createTestPool();
   const repository = createRepository(pool);
   try {
-    await runMigrations(pool);
+    await migrateQuotaFixtures(pool);
+    await exerciseQuotaStore(pool, repository);
     // Exercise both the reservation column and the lease query on real MySQL.
     // Roll the fixtures back without starting a worker or contacting a provider.
     const fingerprints = createMysqlFingerprintStore({ pool, transaction: repository.transaction });

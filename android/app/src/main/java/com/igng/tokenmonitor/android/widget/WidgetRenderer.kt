@@ -427,8 +427,10 @@ object WidgetRenderer {
         else -> "—"
       }
       views.text(R.id.quota_ring_text, percent, palette.severityColor(row?.severity ?: WidgetSeverity.Normal))
-      val caption = if (account?.isBalanceOnly == true) {
-        formatMoneyAmount(account?.balanceAmount, account?.balanceCurrency)
+      val caption = if (statusWord != null) {
+        "额度"
+      } else if (account?.isBalanceOnly == true) {
+        formatMoneyAmount(account.balanceAmount, account.balanceCurrency)
       } else {
         "剩余"
       }

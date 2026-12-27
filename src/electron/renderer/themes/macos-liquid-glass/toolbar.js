@@ -24,6 +24,7 @@ const popups = {
   probes: '[name="probeCount"]',
   baseline: '[name="referenceId"]',
   provider: '[data-limit-provider]',
+  quotasource: '[data-limit-source]',
   usagesort: '[data-usage-list-sort]',
   modelsort: '[data-model-sort-select]',
   trenddevice: '[data-trends-device]',
@@ -231,6 +232,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
         field.dispatchEvent(new Event('change', { bubbles: true }));
       }
       else if (slot === 'provider') dispatchAction('selectProvider', value);
+      else if (slot === 'quotasource') dispatchAction('selectQuotaSource', value);
       else if (slot === 'modelsort') dispatchAction('setSort', 'models', value);
       else if (slot === 'usagesort') dispatchAction('setSort', field.dataset.usageListSort, value);
       else if (field.dataset.trendsSetting) dispatchAction('setTrend', field.dataset.trendsSetting, value);

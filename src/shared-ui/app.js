@@ -111,9 +111,11 @@ import {
   customPeriodFromRangePayload,
   ALL_DEVICES_OPTION_VALUE,
   ALL_PROVIDERS_OPTION_VALUE,
+  ALL_QUOTA_SOURCES,
   deviceIdFromOptionValue,
   deviceOptionValue,
   isBrowserLoginProvider,
+  nextReportDeadline,
   toolRows
 } from './core/data.js';
 
@@ -503,6 +505,7 @@ const state = {
   oauthSession: null,
   oauthLoading: false,
   limitProvider: '',
+  limitSource: '',
   analysisFilterOpen: false,
   presentation: presentation(),
   modelCompareMode: false,
@@ -1512,6 +1515,7 @@ const IDENTITY_ATTRIBUTES = [
   'data-open-compare-drawer',
   'data-row-key',
   'data-limit-provider',
+  'data-limit-source',
   'data-trends-device',
   'data-trends-setting',
   'data-desktop-action'
@@ -2129,6 +2133,7 @@ async function signOutFromHub() {
   state.statsFrameVersion = (state.statsFrameVersion || 0) + 1;
   state.statsRequest = null;
   state.stats = null;
+  if (state.reportDeadlineTimer) clearTimeout(state.reportDeadlineTimer);
   state.history = null;
   state.historyStale = false;
   state.secret = '';
@@ -2517,6 +2522,20 @@ async function ensureHistory({ force = false, deviceId = state.prefs.deviceFilte
   return request;
 }
 
+// An offline desktop or disconnected stream can retain a snapshot beyond the
+// Hub's next freshness broadcast. Repaint only on a deadline, never by polling.
+function scheduleReportDeadline() {
+  clearTimeout(state.reportDeadlineTimer);
+  const now = Date.now();
+  const next = nextReportDeadline(state.stats, now);
+  if (next == null) return;
+  state.reportDeadlineTimer = setTimeout(() => {
+    if (!state.stats) return;
+    if (['limits', 'overview'].includes(state.prefs.view)) render({ quiet: true });
+    scheduleReportDeadline();
+  }, Math.min(next - now, 2_147_483_647));
+}
+
 function applyStatsSnapshot(stats, meta = null) {
   if (!stats || typeof stats !== 'object') return;
   markLoadingStage('snapshot');
@@ -2525,6 +2544,7 @@ function applyStatsSnapshot(stats, meta = null) {
     && (previous.historyRevision !== stats.historyRevision
       || previous.deviceHistoryRevision !== stats.deviceHistoryRevision);
   state.stats = stats;
+  scheduleReportDeadline();
   if (meta?.snapshot) state.desktopSnapshotMeta = meta.snapshot;
   else if (meta && isCapable('desktopSettings')) state.desktopSnapshotMeta = meta;
   state.loading = false;
@@ -3115,6 +3135,7 @@ async function tryConnect(secret, remember = true, { persist = false, silent = f
     state.statsFrameVersion = (state.statsFrameVersion || 0) + 1;
     state.statsRequest = null;
     state.stats = null;
+    if (state.reportDeadlineTimer) clearTimeout(state.reportDeadlineTimer);
     state.history = null;
     state.historyStale = false;
   }
@@ -4036,6 +4057,12 @@ function selectProvider(value) {
   render();
 }
 
+function selectQuotaSource(value) {
+  state.limitSource = value === ALL_QUOTA_SOURCES ? '' : value || '';
+  animateDataUpdate();
+  render();
+}
+
 function saveSetting(name, value) {
   if (desktopSettingControlValue(name) === undefined || isEditableSetting(name)) return;
   void saveDesktopSettings({ [name]: value });
@@ -4094,7 +4121,7 @@ bindWorkspaceActions({
   fingerprints: (...args) => fingerprints?.command(...args),
   ...workspace, selectListRow, handleRowAction, openComparison, clearComparison, toggleComparison,
   clearFilters, applyFilters, saveFilters, deleteFilters,
-  setSort, setTrend, selectProvider, saveSetting,
+  setSort, setTrend, selectProvider, selectQuotaSource, saveSetting,
   toggleNavigation: () => openNav(!state.navOpen),
   refresh: refreshWorkspace, openRange, applyRange: applyCustomRange, clearRange: clearCustomRange,
   toggleRange: () => openRange(els.rangePopover.classList.contains('hidden'))
@@ -4523,8 +4550,7 @@ function bindEvents() {
       render();
       return;
     }
-    const limitProvider = event.target.closest('[data-limit-provider]');
-    if (limitProvider) return;
+    if (event.target.closest('[data-limit-provider], [data-limit-source]')) return;
     const row = event.target.closest('[data-select-tool], [data-select-device]');
     if (row && !event.target.closest('[data-delete-device]')) selectListRow(row.dataset);
   });
@@ -4643,6 +4669,8 @@ function bindEvents() {
     rememberFormDraft(event.target);
     const provider = event.target.closest('[data-limit-provider]');
     if (provider) selectProvider(provider.value);
+    const source = event.target.closest('[data-limit-source]');
+    if (source) selectQuotaSource(source.value);
   });
 
   // Desktop settings persist on change: a form round-trip would be needed to

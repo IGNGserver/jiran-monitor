@@ -1,0 +1,46 @@
+CREATE TABLE IF NOT EXISTS hub_quota_sources (
+  source_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
+  source_name VARCHAR(64) NOT NULL,
+  source_kind VARCHAR(32) CHARACTER SET ascii NOT NULL,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  key_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  key_digest BINARY(32) NULL,
+  key_version INT UNSIGNED NOT NULL DEFAULT 1,
+  stale_after_seconds INT UNSIGNED NOT NULL DEFAULT 900,
+  expire_after_seconds INT UNSIGNED NOT NULL DEFAULT 86400,
+  account_limit INT UNSIGNED NOT NULL DEFAULT 64,
+  last_report_at DATETIME(3) NULL,
+  last_updated_at DATETIME(3) NULL,
+  created_at DATETIME(3) NOT NULL,
+  updated_at DATETIME(3) NOT NULL,
+  revoked_at DATETIME(3) NULL,
+  UNIQUE KEY uq_quota_source_key (key_id),
+  KEY idx_quota_sources_enabled (enabled, source_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS hub_quota_reports (
+  report_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
+  source_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  provider VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  external_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  display_name VARCHAR(64) NOT NULL,
+  plan_label VARCHAR(32) NOT NULL,
+  status VARCHAR(32) CHARACTER SET ascii NOT NULL,
+  windows_json JSON NOT NULL,
+  balance_json JSON NULL,
+  observed_at DATETIME(3) NULL,
+  payload_digest BINARY(32) NULL,
+  last_attempt_at DATETIME(3) NOT NULL,
+  last_attempt_digest BINARY(32) NOT NULL,
+  received_at DATETIME(3) NOT NULL,
+  stale_at DATETIME(3) NOT NULL,
+  expires_at DATETIME(3) NOT NULL,
+  created_at DATETIME(3) NOT NULL,
+  updated_at DATETIME(3) NOT NULL,
+  UNIQUE KEY uq_quota_report_identity (source_id, provider, external_id),
+  KEY idx_quota_reports_expiry (expires_at, report_id),
+  KEY idx_quota_reports_source_expiry (source_id, expires_at),
+  KEY idx_quota_reports_stale (stale_at, report_id),
+  CONSTRAINT fk_quota_reports_source FOREIGN KEY (source_id)
+    REFERENCES hub_quota_sources(source_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

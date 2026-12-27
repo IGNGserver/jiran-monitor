@@ -191,6 +191,7 @@ internal fun sortLimitProvidersByUrgency(providers: List<LimitProviderDto>): Lis
       return 1 to -1.0
     }
     if (status == "notconfigured") return 7 to 101.0
+    if (provider.lastKnown) return 6 to 101.0
     val used = meteredLimitWindows(provider).mapNotNull { windowUsedPercent(it) }.maxOrNull()
     val remaining = used?.let { (100.0 - it).coerceIn(0.0, 100.0) }
     return when {
@@ -201,11 +202,13 @@ internal fun sortLimitProvidersByUrgency(providers: List<LimitProviderDto>): Lis
       else -> 5 to remaining
     }
   }
+  val priorities = providers.map(::priority)
   return providers.withIndex()
     .sortedWith(
       compareBy<IndexedValue<LimitProviderDto>>(
-        { priority(it.value).first },
-        { priority(it.value).second },
+        { priorities[it.index].first },
+        { priorities[it.index].second },
+        { if (it.value.reporting != null) it.value.accountKey else null },
         { it.index }
       )
     )
@@ -231,6 +234,7 @@ fun findUrgentLimit(limits: LimitsDto?): Pair<LimitProviderDto, Double>? {
   // Second priority: check for low/exhausted quota
   var mostUrgent: Pair<LimitProviderDto, Double>? = null
   for (provider in providers) {
+    if (provider.lastKnown) continue
     val meterWindows = meteredLimitWindows(provider)
     val headlineUsed = meterWindows.mapNotNull { windowUsedPercent(it) }.maxOrNull() ?: continue
     val remaining = (100.0 - headlineUsed).coerceIn(0.0, 100.0)
@@ -262,18 +266,20 @@ fun UrgentLimitAlertBar(
   // Subtle status surfaces require the `*_OnSubtle` foreground aliases to maintain
   // >= 4.5:1 WCAG AA contrast in light mode (base `warningForeground` is only 2.83:1).
   val fg = if (isDanger) colors.onErrorContainer else colors.onWarningContainer
+  val name = listOfNotNull(providerDisplayName(provider.provider), provider.reporting?.sourceName).joinToString(" · ")
   val text = when {
-    isUnauthorized -> "${providerDisplayName(provider.provider)} 凭证已过期，无法获取额度"
+    isFetchError && provider.reporting != null -> "$name 暂无可用上报，等待更新"
+    isUnauthorized -> "$name 凭证已过期，无法获取额度"
     isFetchError -> {
       val status = provider.status?.trim()?.lowercase(Locale.US)
       if (status == "ratelimited" || status == "sourceratelimited") {
-        "${providerDisplayName(provider.provider)} 服务商正在限流"
+        "$name 服务商正在限流"
       } else {
-        "${providerDisplayName(provider.provider)} 额度获取失败，无法连接服务商"
+        "$name 额度获取失败，无法连接服务商"
       }
     }
-    isExhausted -> "${providerDisplayName(provider.provider)} 额度已用尽"
-    else -> "${providerDisplayName(provider.provider)} 额度告急，仅剩 ${String.format(Locale.US, "%.0f%%", remainingPercent)}"
+    isExhausted -> "$name 额度已用尽"
+    else -> "$name 额度告急，仅剩 ${String.format(Locale.US, "%.0f%%", remainingPercent)}"
   }
 
   val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
@@ -355,6 +361,7 @@ fun LimitsSection(
       provider.windows.any { it.showMeter && windowUsedPercent(it) != null } ||
         provider.balanceUsd != null ||
         provider.balance?.amount != null ||
+        provider.absoluteCredits.isNotEmpty() ||
         provider.resetCredits != null ||
         !provider.status.isNullOrBlank()
     }
@@ -403,12 +410,10 @@ fun LimitsSection(
         subtitle = limits?.updatedAt?.let { "更新 ${formatRelativeTime(it)}" } ?: "来自 Hub 聚合"
       )
     }
+    val byProvider = providers.groupBy { it.provider.trim().lowercase(Locale.US) }
     providers.forEachIndexed { index, provider ->
       val key = limitRowKey(provider, index)
-      val peers = providers.filter {
-        it.provider.trim().equals(provider.provider.trim(), ignoreCase = true)
-      }
-      // index + 1 so the first account is also separated from the header block.
+      val peers = byProvider.getValue(provider.provider.trim().lowercase(Locale.US))
       LimitAccountRow(
         provider = provider,
         peers = peers,
@@ -454,6 +459,7 @@ private fun LimitAccountRow(
   val displayName = limitAccountDisplayName(provider, peers)
   val meta = buildList {
     add(providerDisplayName(provider.provider))
+    if (provider.reporting != null || peers.any { it.reporting != null }) add(provider.sourceLabel)
     limitPlanLabel(provider).takeIf { it.isNotBlank() }?.let { add(it) }
     provider.accountEmail
       ?.takeIf { it.isNotBlank() && it != displayName }
@@ -466,7 +472,8 @@ private fun LimitAccountRow(
   val meterWindows = meteredLimitWindows(provider)
   val headlineUsed = meterWindows.mapNotNull { windowUsedPercent(it) }.maxOrNull()
   val headlineRemaining = headlineUsed?.let { (100.0 - it).coerceIn(0.0, 100.0) }
-  val status = limitStatus(headlineRemaining, provider.status)
+  val hasBalance = provider.balance?.amount != null || provider.balanceUsd != null || provider.absoluteCredits.isNotEmpty()
+  val status = limitStatus(headlineRemaining, provider.status, provider.lastKnown, hasBalance)
   val balanceLines = limitBalanceLines(provider)
 
   val coui = com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors.current
@@ -545,13 +552,22 @@ fun AccountLimitDetailsBody(
 ) {
   val colors = MaterialTheme.colorScheme
   val meterWindows = meteredLimitWindows(provider)
-  val unavailableWindows = provider.windows.filter { it.showMeter && windowUsedPercent(it) == null }
+  val unavailableWindows = provider.windows.filter { it.showMeter && !it.absoluteCredit && windowUsedPercent(it) == null }
   val balanceLines = limitBalanceLines(provider)
 
   Column(
     modifier = modifier.fillMaxWidth(),
     verticalArrangement = Arrangement.spacedBy(Space.m)
   ) {
+    provider.reporting?.let { report ->
+      val detail = buildList {
+        add(report.sourceName)
+        if (provider.status == "unavailable") add("暂不可用")
+        if (provider.lastKnown && (meterWindows.isNotEmpty() || balanceLines.isNotEmpty())) add("上次已知额度")
+        provider.updatedAt?.let { add("上报 ${formatRelativeTime(it)}") }
+      }.joinToString(" · ")
+      Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+    }
     balanceLines.forEach { line ->
       Text(
         line,
@@ -569,14 +585,14 @@ fun AccountLimitDetailsBody(
     }
     if (groupedWindows != null) {
       groupedWindows.groups.forEach { group ->
-        LimitWindowGroupBlock(group.title, group.items)
+        LimitWindowGroupBlock(group.title, group.items, provider.lastKnown)
       }
       groupedWindows.ungrouped.forEach { window ->
-        LimitWindowBar(window)
+        LimitWindowBar(window, provider.lastKnown)
       }
     } else {
       meterWindows.forEach { window ->
-        LimitWindowBar(window)
+        LimitWindowBar(window, provider.lastKnown)
       }
     }
 
@@ -614,7 +630,8 @@ fun AccountLimitDetailsBody(
 @Composable
 private fun LimitWindowGroupBlock(
   title: String,
-  windows: List<LimitWindowDto>
+  windows: List<LimitWindowDto>,
+  lastKnown: Boolean
 ) {
   val colors = MaterialTheme.colorScheme
   Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
@@ -626,14 +643,18 @@ private fun LimitWindowGroupBlock(
     )
     Column(verticalArrangement = Arrangement.spacedBy(Space.m)) {
       windows.forEach { window ->
-        LimitWindowBar(window)
+        LimitWindowBar(window, lastKnown)
       }
     }
   }
 }
 
-private fun limitBalanceLines(provider: LimitProviderDto): List<String> = buildList {
-  provider.balanceUsd?.let { add("USD 余额 " + formatMoneyAmount(it, "USD")) }
+internal fun limitBalanceLines(provider: LimitProviderDto): List<String> = buildList {
+  provider.absoluteCredits.forEach { credit ->
+    val label = credit.label?.takeIf { it.isNotBlank() } ?: "积分"
+    add("$label 剩余 " + formatMoneyAmount(credit.remaining))
+  }
+  if (provider.balance?.amount == null) provider.balanceUsd?.let { add("USD 余额 " + formatMoneyAmount(it, "USD")) }
   provider.balance?.let { balance ->
     balance.amount?.let { amount ->
       add("余额 " + formatMoneyAmount(amount, balance.currency))
@@ -673,12 +694,13 @@ private fun limitBalanceLines(provider: LimitProviderDto): List<String> = buildL
 @Composable
 private fun LimitWindowBar(
   window: LimitWindowDto,
+  lastKnown: Boolean,
   modifier: Modifier = Modifier
 ) {
   val colors = MaterialTheme.colorScheme
   val used = windowUsedPercent(window) ?: return
   val remaining = (100.0 - used).coerceIn(0.0, 100.0)
-  val status = limitStatus(remaining)
+  val status = limitStatus(remaining, lastKnown = lastKnown)
   val fill by animateColorAsState(
     targetValue = status.accent,
     animationSpec = contentMotion(),
@@ -777,7 +799,12 @@ private fun QuotaBar(
 }
 
 @Composable
-private fun limitStatus(remainingPercent: Double?, providerStatus: String? = null): LimitStatus {
+private fun limitStatus(
+  remainingPercent: Double?,
+  providerStatus: String? = null,
+  lastKnown: Boolean = false,
+  hasBalance: Boolean = false
+): LimitStatus {
   val colors = MaterialTheme.colorScheme
   val normalizedStatus = providerStatus?.trim()?.lowercase(Locale.US)
   if (normalizedStatus == "unauthorized") {
@@ -804,9 +831,13 @@ private fun limitStatus(remainingPercent: Double?, providerStatus: String? = nul
       tint = colors.warningContainer
     )
   }
-  if (normalizedStatus == "notconfigured") {
+  if (lastKnown || normalizedStatus == "notconfigured" || (remainingPercent == null && hasBalance)) {
     return LimitStatus(
-      label = "未配置",
+      label = when {
+        lastKnown -> "待更新"
+        normalizedStatus == "notconfigured" -> "未配置"
+        else -> "余额"
+      },
       accent = colors.onSurfaceVariant,
       onSubtle = colors.onSurfaceVariant,
       tint = colors.onSurfaceVariant.copy(alpha = 0.14f)

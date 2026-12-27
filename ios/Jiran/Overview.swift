@@ -90,12 +90,13 @@ struct Overview: View {
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
-                let quotas = app.stats.quotas
+                let quotas = app.stats.quotas(at: app.now)
                 if !quotas.isEmpty {
                     Card(tr("Quota")) {
-                        ForEach(Array(quotas.prefix(limitCount).enumerated()), id: \.offset) { index, provider in
-                            if index > 0 { Divider() }
-                            QuotaRow(provider: provider, peers: quotas, compact: true)
+                        let peers = quotas.map(\.value)
+                        ForEach(quotas.prefix(limitCount)) { row in
+                            if row.id != quotas.first?.id { Divider() }
+                            QuotaRow(reading: row, peers: peers, compact: true)
                         }
                         NavigationLink(tr("View all"), value: Route.limits)
                             .accessibilityLabel(tr("Quota") + " · " + tr("View all"))

@@ -1,5 +1,7 @@
 export const ALL_DEVICES_OPTION_VALUE = 'scope:all';
 export const ALL_PROVIDERS_OPTION_VALUE = 'scope:all-providers';
+export const ALL_QUOTA_SOURCES = 'scope:all-quota-sources';
+export const MANAGED_QUOTA_SOURCE = 'scope:hub-managed';
 const DEVICE_OPTION_PREFIX = 'scope:device:';
 
 export function deviceOptionValue(deviceId) {
@@ -398,6 +400,7 @@ export function limitAttentionLevel(card) {
 // A successful probe can still report an almost exhausted quota. limitCards
 // computes lowestRemaining exclusively from windows with a percentage meter.
 export function quotaAttentionLevel(card) {
+  if (card?.stale) return 'stale';
   return limitRemainingTone(card?.lowestRemaining) === 'critical' ? 'critical' : limitAttentionLevel(card);
 }
 
@@ -488,8 +491,8 @@ export function providerDisplayName(provider, peers = [], locale = 'en') {
   return accountName || accountLabel || email || (PROVIDER_LABELS[id] || id || 'Account');
 }
 
-export function statusRows(stats, locale = 'en') {
-  return limitCards(stats, locale).map((card) => ({
+export function statusRows(stats, locale = 'en', cards = limitCards(stats, locale)) {
+  return cards.map((card) => ({
     ...card,
     health: card.stale ? 'stale' : (String(card.status || '').toLowerCase() === 'ok' ? 'ok' : 'warn')
   }));
@@ -882,22 +885,54 @@ function quotaPercent(value) {
   return Number.isFinite(Number(value)) ? Number(value) : null;
 }
 
-export function limitCards(stats, locale = 'en') {
-  const providers = stats?.limits?.providers || [];
+export function nextReportDeadline(stats, now = Date.now()) {
+  const providers = stats?.limits?.providers;
+  if (!Array.isArray(providers)) return null;
+  let next = Infinity;
+  for (const provider of providers) {
+    const reporting = provider?.reporting;
+    if (!reporting) continue;
+    const stale = Date.parse(reporting.staleAt);
+    const expires = Date.parse(reporting.expiresAt);
+    if (stale > now) next = Math.min(next, stale);
+    if (expires > now) next = Math.min(next, expires);
+  }
+  return Number.isFinite(next) ? next : null;
+}
+
+export function limitCards(stats, locale = 'en', now = Date.now()) {
+  // Cached snapshots can outlive their deadlines while a client is offline.
+  const rows = stats?.limits?.providers;
+  if (!Array.isArray(rows)) return [];
+  const providers = rows.filter(provider => {
+    if (!provider?.reporting) return Boolean(provider);
+    const expires = Date.parse(provider.reporting.expiresAt);
+    return !Number.isFinite(expires) || expires > now;
+  });
+  const peers = new Map();
+  for (const provider of providers) {
+    if (provider.reporting) continue;
+    const id = String(provider.provider || '').toLowerCase();
+    if (!peers.has(id)) peers.set(id, []);
+    peers.get(id).push(provider);
+  }
   return providers.map((provider, index) => {
     const id = String(provider?.provider || '').toLowerCase();
-    const peers = providers.filter((p) => String(p?.provider || '').toLowerCase() === id);
+    const report = provider.reporting;
     // Providers that report a balance object already get its own row below, so a
     // credits window that only carries an absolute count would duplicate it.
     const providerBalance = Number(provider?.balance?.amount);
-    const balanceRowCoversCount = Number.isFinite(providerBalance);
-    const windows = (provider?.windows || []).map((window) => {
+    const windows = (provider?.windows || []).filter(window =>
+      !(provider.balance?.amount != null && window.metric === 'credits' && window.usedPercent == null
+        && window.remainingPercent == null && window.remaining === providerBalance
+        && window.currency === provider.balance.currency)
+    ).map((window) => {
       const usedPercent = quotaPercent(window.usedPercent);
       const remaining = quotaPercent(window.remainingPercent) ?? (usedPercent == null ? null : 100 - usedPercent);
       // Windows whose unit is an amount (Codex credits) report `remaining` as a
       // count without any percentage, matching how the dashboard renders them.
       const count = window.remaining == null ? null : Number(window.remaining);
-      const countValue = remaining == null && !balanceRowCoversCount && Number.isFinite(count) ? String(count) : '';
+      const countValue = remaining == null && Number.isFinite(count) ? String(count) : '';
       const metric = String(window.metric || '').toLowerCase() === 'credits' ? 'credits' : '';
       const showMeter = window.showMeter === false ? false : remaining != null;
       return {
@@ -980,7 +1015,7 @@ export function limitCards(stats, locale = 'en') {
     }
 
     const plan = providerPlanLabel(provider);
-    const name = providerDisplayName(provider, peers, locale);
+    const name = providerDisplayName(provider, peers.get(id), locale);
     return {
       key: `${id}:${provider.accountKey || index}`,
       provider: id,
@@ -993,7 +1028,15 @@ export function limitCards(stats, locale = 'en') {
       plan,
       source: provider.source || '',
       status: provider.status || 'unknown',
-      stale: Boolean(provider.stale),
+      stale: Boolean(provider.stale || (report && Date.parse(report.staleAt) <= now)),
+      isReported: Boolean(report),
+      reportingSourceId: report?.sourceId || MANAGED_QUOTA_SOURCE,
+      reportingSourceName: report?.sourceName || '',
+      reportingSourceKind: report?.sourceKind || '',
+      reportedAt: report ? provider.updatedAt || provider.lastAttemptAt || '' : '',
+      receivedAt: report?.receivedAt || '',
+      staleAt: report?.staleAt || '',
+      expiresAt: report?.expiresAt || '',
       // When the provider snapshot was last refreshed. The limits page shows it so
       // a stale quota reading is obvious without guessing from the badge alone.
       updatedAt: provider.updatedAt || '',

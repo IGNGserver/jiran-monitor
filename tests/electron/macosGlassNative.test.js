@@ -623,7 +623,7 @@ test('toolbar layout distinguishes Usage tabs from periods and permits duplicate
   const devices = { ...layout, selected: 'dev-b', items: [
     { value: 'dev-a', title: 'Mac' }, { value: 'dev-b', title: 'Mac' }
   ] };
-  for (const slot of ['device', 'provider', 'usagesort', 'modelsort', 'trenddevice', 'trendrange', 'trendmetric', 'trendstack',
+  for (const slot of ['device', 'provider', 'quotasource', 'usagesort', 'modelsort', 'trenddevice', 'trendrange', 'trendmetric', 'trendstack',
     'language', 'theme', 'currency', 'surface', 'motion', 'channel']) {
     assert.equal(validateToolbarSlot(slot, devices), devices);
     assert.equal(validateToolbarSlot(slot, { ...devices, items: [] }), null);
