@@ -312,6 +312,32 @@ class MiuixPresentationTest {
     compose.runOnIdle { assertEquals(listOf("back", "manage", "home"), actions) }
   }
 
+  @Test fun switchingToMiuixAndBackKeepsTheLiveNavigationDraft() {
+    assumeNotNull(miuixStyle)
+    var style by mutableStateOf(MATERIAL_STYLE_ID)
+    var motion by mutableStateOf(ReduceMotionMode.Full)
+    var route by mutableStateOf("settings")
+    compose.setContent {
+      JiranTheme(ThemeSeedId.Indigo, ThemeMode.Light, motion, style) {
+        AdaptiveNavigation(route, {}) {
+          var draft by remember { mutableIntStateOf(0) }
+          ActionButton("编辑 $draft", { draft++ })
+        }
+      }
+    }
+    compose.onNodeWithText("编辑 0").performClick()
+    for (id in listOf("miuix", MATERIAL_STYLE_ID, "miuix")) {
+      compose.runOnIdle { style = id }
+      compose.onNodeWithText("编辑 1").assertIsDisplayed()
+      compose.runOnIdle { route = "overview" }
+      compose.onNodeWithText("编辑 1").assertIsDisplayed()
+      compose.runOnIdle { motion = ReduceMotionMode.Reduced }
+      compose.onNodeWithText("编辑 1").assertIsDisplayed()
+      compose.runOnIdle { motion = ReduceMotionMode.Full }
+      compose.onNodeWithText("编辑 1").assertIsDisplayed()
+    }
+  }
+
   @Test fun kitNavigationCommitsOnceAndKeepsTheLiveDestinationWhenTheBarDisappears() {
     assumeNotNull(miuixStyle)
     val route = mutableStateOf("analytics/trends")

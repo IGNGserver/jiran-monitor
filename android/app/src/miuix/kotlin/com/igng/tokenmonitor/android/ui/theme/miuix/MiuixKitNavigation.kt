@@ -66,6 +66,8 @@ private fun reserveFocusSpace(): Boolean {
   return exploring || LocalInputModeManager.current.inputMode == InputMode.Keyboard
 }
 
+private enum class BarLayout { Floating, Short, Docked }
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MiuixCompactFrame(
@@ -76,15 +78,29 @@ internal fun MiuixCompactFrame(
   val margin = 16.dp
   val minimum = TouchMin * Destinations.all.size + (margin + GlassNavigationBarDefaults.ContentPaddingHorizontal) * 2
   val background = MiuixTheme.colorScheme.background
-  BoxWithConstraints(Modifier.fillMaxSize().background(background).safeDrawingPadding().imePadding()) {
+  // AdaptiveNavigation moves a live destination between themes. Keep it in the main
+  // composition, since subcomposing it during measurement loses the previous state.
+  var layout by remember { mutableStateOf(BarLayout.Floating) }
+  val safe = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+  // Measure before IME padding so typing never changes the navigation layout.
+  Box(Modifier.fillMaxSize().background(background).windowInsetsPadding(safe)
+    .onSizeChanged { size ->
+      layout = with(density) {
+        when {
+          size.width < minimum.roundToPx() || size.height < 360.dp.roundToPx() -> BarLayout.Docked
+          size.height < 480.dp.roundToPx() -> BarLayout.Short
+          else -> BarLayout.Floating
+        }
+      }
+    }.imePadding()) {
     // The glass bar caps caption size and cannot scroll. Keep a measured sibling in these layouts.
-    if (!motionEnabled() || density.fontScale > 1.25f || maxWidth < minimum || maxHeight < 360.dp) {
+    if (!motionEnabled() || density.fontScale > 1.25f || layout == BarLayout.Docked) {
       MiuixNavigation(kit, route, showBar, select, content)
-      return@BoxWithConstraints
+      return@Box
     }
 
     val visible = showBar && !WindowInsets.isImeVisible
-    val gap = if (maxHeight < 480.dp) 4.dp else 10.dp
+    val gap = if (layout == BarLayout.Short) 4.dp else 10.dp
     var barHeight by remember(density, gap) { mutableStateOf(GlassNavigationBarDefaults.Height + gap * 2) }
     // Focus scrolling stops at the viewport edge. Move that edge above the bar for
     // keyboard and screen-reader navigation, without replacing the live page.
