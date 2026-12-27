@@ -309,6 +309,27 @@ class MaterialReadingTest {
     compose.onNodeWithText("0%").performScrollTo().assertIsDisplayed()
   }
 
+  @Test fun quotaFilterKeepsTheSourceAcrossAnUpdateAndResetsWhenRemoved() {
+    val managed = LimitProviderDto(provider = "codex", accountKey = "managed", accountName = "Managed")
+    val report = LimitProviderDto(
+      provider = "codex", accountKey = "reported:one", accountName = "Slot",
+      reporting = QuotaReportingDto("a", "Pool A"), status = "ok"
+    )
+    fun stats(vararg accounts: LimitProviderDto) = StatsDto(limits = LimitsDto(providers = accounts.toList()))
+    val data = mutableStateOf(stats(managed, report))
+    largeDarkPage { StatusScreen(data.value, onManage = {}) }
+    compose.onNodeWithText("全部来源").performClick()
+    compose.runOnIdle { data.value = stats(managed, report.copy(stale = true)) }
+    compose.onNodeWithText("Pool A").performClick()
+    compose.onNodeWithText("管理账号").assertDoesNotExist()
+    compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Slot"))
+    compose.onNodeWithText("待更新").assertExists()
+    compose.runOnIdle { data.value = stats(managed) }
+    compose.onNodeWithText("全部来源").assertDoesNotExist()
+    compose.onNodeWithText("管理账号").assertExists()
+    compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Managed"))
+  }
+
   @Test fun customPeriodHasNoQuickSelectionAndChangingPeriodKeepsTargetsStable() {
     var period by mutableStateOf(AnalyticsPeriodKind.Custom)
     largeDarkPage {

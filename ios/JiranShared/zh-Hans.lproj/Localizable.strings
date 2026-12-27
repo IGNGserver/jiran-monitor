@@ -505,6 +505,14 @@
 "Delete pricing rule?" = "删除定价规则？";
 "Leave device, client or provider blank to match any." = "设备、客户端或提供商留空表示匹配任意。";
 "Third party" = "第三方";
+"limit.allSources" = "全部来源";
+"limit.allProviders" = "全部提供商";
+"limit.managed" = "Hub 管理";
+"limit.status.stale" = "数据陈旧";
+"limit.status.current" = "最新";
+"limit.reported" = "%@上报";
+"limit.lastKnown" = "上次有效额度 · %@";
+"limit.waiting" = "等待来源重新上报";
 "limit.status.unauthorized" = "凭证失效";
 "limit.status.rateLimited" = "限流中";
 "limit.status.error" = "获取失败";

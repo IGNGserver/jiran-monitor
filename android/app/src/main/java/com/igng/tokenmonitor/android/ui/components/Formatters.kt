@@ -285,7 +285,7 @@ fun wslStatusLabel(state: String?): String = when (state?.trim()?.lowercase()) {
 fun formatMoneyAmount(amount: Double?, currency: String? = null): String {
   if (amount == null || !amount.isFinite()) return "—"
   val cur = currency?.trim().orEmpty()
-  val body = if (kotlin.math.abs(amount) >= 100) {
+  val body = if (kotlin.math.abs(amount) >= 100 && amount % 1.0 == 0.0) {
     String.format(java.util.Locale.US, "%.0f", amount)
   } else {
     String.format(java.util.Locale.US, "%.2f", amount)

@@ -251,3 +251,119 @@ extension UsageTests {
         XCTAssertEqual(zhBundle.localizedString(forKey: "limit.status.exhausted", value: "", table: nil), "已用尽")
     }
 }
+
+final class QuotaReportTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private func stats(_ providers: [Value]) -> Value {
+        .map(["fleetTimeZone": .string("UTC"), "limits": .map(["providers": .list(providers)])])
+    }
+    private func row(_ key: String, source: String = "", name: String = "", provider: String = "codex",
+                     used: Decimal = 50, status: String = "ok") -> Value {
+        let format = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        var value = Value.map([
+            "provider": .string(provider), "accountKey": .string(key),
+            "accountName": .string("Sample"), "status": .string(status),
+            "windows": .list([.map(["kind": .string("session"), "usedPercent": .number(used)])])
+        ])
+        if !source.isEmpty {
+            value["reporting"] = .map([
+                "sourceId": .string(source), "sourceName": .string(name), "sourceKind": .string("account_pool"),
+                "staleAt": .string(format.format(now.addingTimeInterval(900))),
+                "expiresAt": .string(format.format(now.addingTimeInterval(86_400)))
+            ])
+        }
+        return value
+    }
+
+    func testGroupingUsesStableSourceAndAccountIDs() {
+        let managed = row("local")
+        let a = row("reported:1", source: "a", name: "Pool A", used: 20)
+        let b = row("reported:2", source: "b", name: "Pool B")
+        let urgent = row("reported:3", source: "a", name: "Pool A", used: 95)
+        let other = row("reported:4", source: "a", name: "Pool A", provider: "claude")
+        let rows = stats([b, a, urgent, other, managed]).quotas(at: now)
+        let all = QuotaGroups(rows, source: "", provider: "")
+        XCTAssertTrue(all.hasReports)
+        XCTAssertEqual(all.sections.map(\.id), ["codex", "claude"])
+        XCTAssertEqual(all.sections.first?.groups.map(\.id), [QuotaReading.managed, "a", "b"])
+        let filtered = QuotaGroups(rows, source: "a", provider: "codex")
+        XCTAssertEqual(filtered.sections.count, 1)
+        XCTAssertEqual(filtered.sections.first?.groups.first?.rows.map(\.id), ["key:reported:3", "key:reported:1"])
+        XCTAssertTrue(QuotaGroups(rows, source: "b", provider: "claude").sections.isEmpty)
+        let renamed = row("reported:1", source: "a", name: "New")
+        let changed = QuotaGroups(stats([renamed, b]).quotas(at: now), source: "a", provider: "codex")
+        XCTAssertEqual(changed.source, "a")
+        XCTAssertEqual(changed.sections.first?.groups.first?.source.name, "New")
+        XCTAssertEqual(changed.sections.first?.groups.first?.rows.first?.id, "key:reported:1")
+        let fallback = QuotaGroups(stats([managed]).quotas(at: now), source: "a", provider: "codex")
+        XCTAssertFalse(fallback.hasReports)
+        XCTAssertEqual(fallback.source, "")
+        XCTAssertEqual(fallback.provider, "")
+    }
+
+    func testStaleUnavailableAndExpiredReadings() throws {
+        let low = row("reported:1", source: "a", name: "Pool A", used: 100)
+        let document = stats([low, row("local")])
+        XCTAssertEqual(document.quotas(at: now).first?.status.tone, .critical)
+        let stale = document.quotas(at: now.addingTimeInterval(900))
+        XCTAssertEqual(stale.first?.id, "key:local")
+        XCTAssertEqual(stale.last?.status, QuotaStatusInfo(label: tr("limit.status.stale"), tone: .neutral))
+        XCTAssertEqual(document.quotas(at: now.addingTimeInterval(86_400)).map(\.id), ["key:local"])
+        var failed = low
+        failed["status"] = .string("unavailable")
+        let retained = try XCTUnwrap(stats([failed]).quotas(at: now).first)
+        XCTAssertEqual(retained.status, QuotaStatusInfo(label: tr("limit.status.error"), tone: .neutral))
+        XCTAssertEqual(DisplayFormat.headlineRemaining(retained.value), 0)
+        failed["windows"] = .list([])
+        XCTAssertNil(DisplayFormat.headlineRemaining(failed))
+        let snapshot = Snapshot(stats([failed]), money: Money(), hide: false, now: now)
+        XCTAssertEqual(snapshot.quotas.first?.warning(at: now), tr("limit.status.error"))
+        XCTAssertNil(snapshot.quotas.first?.usage)
+    }
+
+    func testWidgetReevaluatesDeadlinesWithoutHubAccess() throws {
+        let low = row("reported:1", source: "a", name: "Pool A", used: 100)
+        let snapshot = Snapshot(stats([low]), money: Money(), hide: false, now: now)
+        let data = try JSONEncoder().encode(snapshot)
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("reported:1"))
+        let restored = try JSONDecoder().decode(Snapshot.self, from: data)
+        let quota = try XCTUnwrap(restored.visibleQuotas(at: now).first)
+        XCTAssertEqual(quota.sourceName, "Pool A")
+        XCTAssertNil(quota.warning(at: now))
+        let stale = now.addingTimeInterval(900)
+        XCTAssertEqual(restored.quotaTransitions(after: now), [stale])
+        XCTAssertEqual(quota.warning(at: stale), tr("limit.status.stale"))
+        XCTAssertTrue(restored.visibleQuotas(at: now.addingTimeInterval(86_400)).isEmpty)
+        let legacy = Data(#"{"title":"Codex","status":"ok","usage":10}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(Snapshot.Quota.self, from: legacy).warning(at: now))
+    }
+
+    func testLargePoolPreservesEqualLabelsAndFiltersBeforeWidgetLimit() {
+        let pool = (0..<512).map { index in
+            row("reported:\(index)", source: "group-\(index % 4)", name: "Pool")
+        }
+        let rows = stats(pool).quotas(at: now)
+        let grouped = QuotaGroups(rows, source: "", provider: "")
+        XCTAssertEqual(Set(rows.map(\.id)).count, 512)
+        XCTAssertEqual(grouped.sources.map(\.id), ["group-0", "group-1", "group-2", "group-3"])
+        XCTAssertEqual(grouped.sections.first?.groups.map { $0.rows.count }, [128, 128, 128, 128])
+        let widget = Snapshot(stats(pool + [row("local")]), money: Money(), hide: false, now: now.addingTimeInterval(86_400))
+        XCTAssertEqual(widget.quotas.count, 1)
+        XCTAssertNil(widget.quotas.first?.sourceName)
+    }
+
+    func testAbsoluteCreditsAndBalanceWithoutSyntheticMeter() {
+        var credits = row("reported:1", source: "a", name: "Pool A")
+        credits["windows"] = .list([.map(["kind": .string("credits"), "metric": .string("credits"), "remaining": .number(0)])])
+        XCTAssertNil(DisplayFormat.headlineRemaining(credits))
+        XCTAssertEqual(DisplayFormat.absoluteQuota(credits), "0 " + tr("Credits"))
+        let snapshot = Snapshot(stats([credits]), money: Money(), hide: false, now: now)
+        XCTAssertEqual(snapshot.quotas.first?.absolute, "0 " + tr("Credits"))
+        XCTAssertNil(snapshot.quotas.first?.usage)
+        credits["balance"] = .map(["amount": .number(25), "currency": .string("CNY")])
+        credits["windows"] = .list([.map(["kind": .string("billing"), "metric": .string("credits"),
+                                           "remaining": .number(25), "label": .string("Balance")])])
+        XCTAssertTrue(DisplayFormat.creditWindows(credits).isEmpty)
+        XCTAssertEqual(DisplayFormat.absoluteQuota(credits), "25 CNY")
+    }
+}

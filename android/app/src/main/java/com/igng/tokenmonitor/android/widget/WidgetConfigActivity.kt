@@ -229,7 +229,8 @@ private fun WidgetConfigContent(
           subtitle = stringResource(R.string.widget_config_accounts_hint),
           insetParent = true
         ) {
-          val available = snapshot?.accounts.orEmpty()
+          val now = System.currentTimeMillis()
+          val available = snapshot?.accounts.orEmpty().filter { it.visibleAt(now) }
           if (available.isEmpty()) {
             AppCard {
               Text(
@@ -241,7 +242,7 @@ private fun WidgetConfigContent(
           } else {
             RowGroup {
               available.forEach { account ->
-                val row = WidgetCopy.row(account, System.currentTimeMillis(), ZoneId.systemDefault())
+                val row = WidgetCopy.row(account, now, ZoneId.systemDefault())
                 ChoiceRow(
                   selected = account.id in accounts,
                   onSelect = {

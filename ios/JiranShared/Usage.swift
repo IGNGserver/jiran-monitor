@@ -61,8 +61,15 @@ indirect enum Value: Codable, Sendable, Equatable {
         if !["","ok","healthy","success","active"].contains(health) { return 1000 }
         return self["windows"].rows.compactMap(\.percent).max() ?? -1
     }
-    var quotas: [Value] {
-        self["limits"]["providers"].rows.sorted { $0.severity > $1.severity }
+    func quotas(at now: Date) -> [QuotaReading] {
+        self["limits"]["providers"].rows.enumerated().compactMap { index, value in
+            let row = QuotaReading(value, index: index, now: now)
+            if let expiry = row.expiresAt, expiry <= now { return nil }
+            return row
+        }.sorted {
+            if $0.priority != $1.priority { return $0.priority > $1.priority }
+            return $0.id < $1.id
+        }
     }
     var devices: [Value] { self["devices"].rows }
     // A reporting device can still be waiting for activity or missing every client.
@@ -79,6 +86,103 @@ indirect enum Value: Codable, Sendable, Equatable {
     var deviceID: String { self["deviceId"].text }
     var name: String { first("hostname","deviceName","deviceId") }
     var validStats: Bool { self["periods"]["today"]["totalTokens"].count != nil }
+}
+
+// Keep Hub identity separate from labels. Renaming an external source does
+// not move expansion state or the current selection to a different account.
+struct QuotaReading: Identifiable, Sendable {
+    static let managed = "managed"
+    let id: String
+    let value: Value
+    let sourceID: String
+    let sourceName: String
+    let staleAt: Date?
+    let expiresAt: Date?
+    let stale: Bool
+    let priority: Double
+    var provider: String { value["provider"].text }
+    var reported: Bool { sourceID != Self.managed }
+    var unavailable: Bool { reported && value["status"].text == "unavailable" }
+
+    init(_ value: Value, index: Int = 0, now: Date = .now) {
+        self.value = value
+        id = DisplayFormat.limitAccountIdentity(value, index: index)
+        let report = value["reporting"]
+        let external = !report["sourceId"].text.isEmpty
+        sourceID = external ? report["sourceId"].text : Self.managed
+        sourceName = external ? report["sourceName"].text : tr("limit.managed")
+        staleAt = DisplayFormat.parseISO(report["staleAt"].text)
+        expiresAt = DisplayFormat.parseISO(report["expiresAt"].text)
+        stale = external && (value["stale"].yes || value["status"].text == "unavailable" || (staleAt.map { $0 <= now } ?? false))
+        priority = stale ? -2 : value.severity
+    }
+
+    var status: QuotaStatusInfo {
+        if unavailable { return QuotaStatusInfo(label: tr("limit.status.error"), tone: .neutral) }
+        if stale { return QuotaStatusInfo(label: tr("limit.status.stale"), tone: .neutral) }
+        let remaining = DisplayFormat.headlineRemaining(value)
+        if remaining == nil, value["status"].text == "ok", DisplayFormat.absoluteQuota(value) != nil {
+            return QuotaStatusInfo(label: tr("limit.status.current"), tone: .neutral)
+        }
+        return DisplayFormat.limitStatus(remainingPercent: remaining, providerStatus: value["status"].text)
+    }
+}
+
+struct QuotaGroups {
+    struct Source: Identifiable {
+        let id: String
+        let name: String
+    }
+    struct Group: Identifiable {
+        let source: Source
+        let rows: [QuotaReading]
+        var id: String { source.id }
+    }
+    struct Provider: Identifiable {
+        let id: String
+        let groups: [Group]
+    }
+    let sources: [Source]
+    let providers: [String]
+    let sections: [Provider]
+    let source: String
+    let provider: String
+    let hasReports: Bool
+
+    init(_ rows: [QuotaReading], source: String, provider: String) {
+        var names: [String: String] = [:]
+        var order: [String] = []
+        for row in rows {
+            names[row.sourceID] = row.sourceName
+            if !order.contains(row.provider) { order.append(row.provider) }
+        }
+        providers = order
+        let options = names.map { Source(id: $0.key, name: $0.value) }.sorted {
+            if $0.id == QuotaReading.managed || $1.id == QuotaReading.managed {
+                return $0.id != $1.id && $0.id == QuotaReading.managed
+            }
+            let comparison = $0.name.localizedStandardCompare($1.name)
+            return comparison == .orderedSame ? $0.id < $1.id : comparison == .orderedAscending
+        }
+        sources = options
+        hasReports = names.keys.contains { $0 != QuotaReading.managed }
+        let selectedSource = hasReports && names[source] != nil ? source : ""
+        let selectedProvider = hasReports && order.contains(provider) ? provider : ""
+        self.source = selectedSource
+        self.provider = selectedProvider
+        let filtered = rows.filter {
+            (selectedSource.isEmpty || $0.sourceID == selectedSource) &&
+                (selectedProvider.isEmpty || $0.provider == selectedProvider)
+        }
+        let byProvider = Dictionary(grouping: filtered, by: \.provider)
+        sections = order.compactMap { id in
+            guard let matches = byProvider[id] else { return nil }
+            let bySource = Dictionary(grouping: matches, by: \.sourceID)
+            return Provider(id: id, groups: options.compactMap { source in
+                bySource[source.id].map { Group(source: source, rows: $0) }
+            })
+        }
+    }
 }
 
 struct Money: Codable, Sendable {

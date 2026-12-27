@@ -34,7 +34,7 @@ struct Accounts: View {
                     let limits = account["limits"]
                     if limits != .null {
                         Divider()
-                        QuotaRow(provider: limits, compact: true)
+                        QuotaRow(reading: QuotaReading(limits), compact: true)
                     }
                     HStack(spacing: 8) {
                         Button(tr("Edit")) { editing = account; showForm = true }
