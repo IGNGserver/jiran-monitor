@@ -25,7 +25,7 @@ const responses = {
   status: {}, alerts: { items: [] }, insights: { items: [] }
 };
 
-module.exports = function fingerprintSmoke(win, waitFor) {
+module.exports = function fingerprintSmoke(win, waitFor, checkUsageTabPosition) {
   const read = expression => win.webContents.executeJavaScript(expression);
   const element = selector => 'document.querySelector(' + JSON.stringify(selector) + ')';
   const wait = selector => waitFor(win, '!!' + element(selector));
@@ -150,11 +150,17 @@ module.exports = function fingerprintSmoke(win, waitFor) {
     await wait('[data-fp-unavailable] [data-retry-management]');
     assert.equal(await read('location.hash'), '#/usage?tab=fingerprints');
     assert.equal(fingerprintReads, 0);
-    assert.equal(await read('!!document.querySelector(".usage-metric-strip, .usage-header-bar [data-analysis-toggle], .scope-commandbar:not(.hidden)")'), false);
+    assert.equal(await read('!!document.querySelector(".usage-metric-strip, .usage-header-bar [data-analysis-toggle], .scope-commandbar [data-native-owner], .scope-fields:not([inert])")'), false);
     supported = true;
     await button('[data-retry-management]');
     await wait('.fp-profile');
     await wait('.fp-tabs[data-native-owner="fingerprints"]');
+    if (process.env.JIRAN_GLASS_SCREENSHOTS) {
+      await usageTab('sessions');
+      await capture('macos-usage-sessions');
+    }
+    await checkUsageTabPosition(win, usageTab);
+    await wait('.fp-profile');
     await capture('macos-model-fingerprints');
     await checkDeviceMenus();
     await click('#nav-settings');
@@ -272,9 +278,10 @@ module.exports = function fingerprintSmoke(win, waitFor) {
         { name: 'prefers-contrast', value: 'more' }
       ] });
       await waitFor(win, 'document.documentElement.dataset.theme === "dark"');
-      for (const width of [900, 820]) {
+      for (const width of [900, 820, 760]) {
         win.setContentSize(width, 680);
         await waitFor(win, 'innerWidth === ' + width);
+        await checkUsageTabPosition(win, usageTab);
         await wait('.fp-profile');
         assert.ok(await read(`[...document.querySelectorAll('.usage-header-bar, .page-tabs, .fp-root, .fp-profile')].every(el =>
           el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1)`), 'No clipped profile at ' + width);

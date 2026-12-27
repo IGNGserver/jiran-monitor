@@ -70,6 +70,7 @@
           <div class="page-commands"><span id="compactStatus"></span><fluent-button appearance="transparent" icon-only type="button" id="refreshBtn" class="icon-btn" title="Refresh" aria-label="Refresh" data-i18n-aria="accounts.refresh"><span class="ui-icon-slot" data-ui-icon="refresh"></span></fluent-button><fluent-button appearance="transparent" icon-only type="button" id="settingsOpenTop" class="icon-btn mobile-only" title="Settings" aria-label="Settings" data-i18n-aria="nav.settings"><span class="ui-icon-slot" data-ui-icon="settings"></span></fluent-button></div>
         </header>
         <div class="topbar-actions scope-commandbar" role="group" aria-label="Filters and actions">
+          <div class="scope-fields">
             <label class="device-filter">
               <span data-i18n="filters.device">Device</span>
               <fluent-dropdown id="deviceFilter"><fluent-listbox><fluent-option value="scope:all" selected data-i18n="filters.allDevices">All devices</fluent-option></fluent-listbox></fluent-dropdown>
@@ -77,6 +78,8 @@
             <fluent-dropdown id="compactPeriod"><fluent-listbox></fluent-listbox></fluent-dropdown>
             <fluent-radio-group class="period-tabs" id="periodTabs" orientation="horizontal"></fluent-radio-group>
             <fluent-button appearance="transparent" icon-only type="button" id="customRangeBtn" class="icon-btn" title="Custom range" aria-label="Custom range" aria-controls="rangePopover" aria-expanded="false"><span class="ui-icon-slot" data-ui-icon="range"></span></fluent-button>
+          </div>
+          <span class="fingerprint-scope" data-i18n="fingerprints.usageScope"></span>
         </div>
 
         <section class="hero" id="heroStrip">

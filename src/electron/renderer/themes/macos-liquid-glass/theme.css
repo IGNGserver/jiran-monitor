@@ -1539,7 +1539,7 @@ body[data-design="macos"][data-window-surface="liquid-glass"] {
       background: transparent;
       box-shadow: none;
     }
-    & .main > .scope-commandbar:has(> .period-tabs.hidden) { display: none; }
+    & .main > .scope-commandbar:has(.period-tabs.hidden) { display: none; }
     & .scope-commandbar .device-filter { min-width: 0; justify-content: start; gap: 8px; }
     & #deviceFilter { min-width: 0; max-width: 220px; height: var(--mac-control); }
     & .scope-commandbar .period-tabs { grid-column: 2; }

@@ -1139,11 +1139,6 @@ function openRange(open) {
   }
 }
 
-function viewUsesUsageScope(view = state.prefs.view) {
-  return ['overview', 'usage', 'devices'].includes(view)
-    && !(view === 'usage' && isFingerprintPage(state.prefs, state.presentation));
-}
-
 function viewKicker(view = state.prefs.view) {
   if (view === 'settings') return tr(isCapable('desktopSettings') ? 'settings.desktopTitle' : 'settings.webOnly');
   if (view === 'limits') return tr('limits.health');
@@ -1167,7 +1162,6 @@ function renderChrome() {
       : tr('brand.subtitle');
   }
   els.primaryNav.setAttribute('aria-label', tr('nav.primary'));
-  document.querySelector('.scope-commandbar')?.setAttribute('aria-label', tr('filters.scope'));
   // Administration is one entry now; the accounts and consumption surfaces are
   // sections inside it, so they are not navigation destinations.
   const navGroups = [
@@ -1186,11 +1180,18 @@ function renderChrome() {
   // Compare before assigning: a stats tick used to rebuild this list every few
   // seconds, dropping focus and hover on a nav link the user was on.
   writeHtmlIfChanged(els.primaryNav, navHtml);
-  const scoped = viewUsesUsageScope();
-  document.querySelector('.scope-commandbar')?.classList.toggle('hidden', !scoped);
-  els.deviceFilter?.closest('.device-filter')?.classList.toggle('hidden', !scoped);
-  els.periodTabs?.classList.toggle('hidden', !scoped);
-  els.customRangeBtn?.classList.toggle('hidden', !scoped || !presetRangesEnabled());
+  const scopeBar = document.querySelector('.scope-commandbar');
+  const showScopeRow = ['overview', 'usage', 'devices'].includes(state.prefs.view);
+  const fingerprintTab = state.prefs.view === 'usage' && isFingerprintPage(state.prefs, state.presentation);
+  const scoped = showScopeRow && !fingerprintTab;
+  // Inert fields keep the Usage tabs stationary without offering unrelated
+  // filters to keyboard, assistive technology or native toolbar controls.
+  scopeBar?.setAttribute('aria-label', tr(fingerprintTab ? 'usage.tabs.fingerprints' : 'filters.scope'));
+  scopeBar?.classList.toggle('hidden', !showScopeRow);
+  scopeBar?.querySelector('.scope-fields')?.toggleAttribute('inert', fingerprintTab);
+  els.deviceFilter?.closest('.device-filter')?.classList.toggle('hidden', !showScopeRow);
+  els.periodTabs?.classList.toggle('hidden', !showScopeRow);
+  els.customRangeBtn?.classList.toggle('hidden', !showScopeRow || !presetRangesEnabled());
   if (els.customRangeBtn && els.customRangeBtn.title !== tr('range.title')) {
     els.customRangeBtn.title = tr('range.title');
     els.customRangeBtn.setAttribute('aria-label', tr('range.title'));
@@ -1251,16 +1252,16 @@ function renderChrome() {
     ? `${tr('status.dataAsOf')} ${new Date(state.dataAsOf).toLocaleTimeString(state.locale, { hour: 'numeric', minute: '2-digit' })}`
     : '';
   const deviceCountLabel = scopedDeviceCount === 1 ? tr('stats.device') : tr('stats.devices');
-  // The period name is not a device-filter detail. Gating it on `scoped` left the
+  // The period name is not a device-filter detail. Gating it on the device count left the
   // page with no statement of which window its figures describe whenever all
   // devices were selected, which is the default.
-  const deviceScope = scoped ? `${scopedDeviceCount} ${deviceCountLabel.toLowerCase()}` : '';
+  const deviceScope = showScopeRow ? `${scopedDeviceCount} ${deviceCountLabel.toLowerCase()}` : '';
   const scopeMeta = [periodLabel, deviceScope, dataAsOf].filter(Boolean).join(' · ');
   const desc = String(viewDescription() || '').replace(/[。.]+$/u, '');
   const kicker = viewKicker();
-  if (els.desktopScopeMeta) els.desktopScopeMeta.textContent = scoped ? scopeMeta : '';
+  if (els.desktopScopeMeta) els.desktopScopeMeta.textContent = showScopeRow ? scopeMeta : '';
   state.presentation?.chrome?.({ scopeMeta, scoped, range: presetRangesEnabled(), live: els.streamStatusText?.textContent });
-  els.pageMeta.textContent = [scoped ? '' : kicker, desc, scopeMeta].filter(Boolean).join(' · ');
+  els.pageMeta.textContent = [showScopeRow ? '' : kicker, desc, scopeMeta].filter(Boolean).join(' · ');
   if (els.deviceFilter) {
     const current = state.prefs.deviceFilter || '';
     const selectedDeviceId = allDevices.some((device) => device.deviceId === current) ? current : '';
