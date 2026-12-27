@@ -84,6 +84,17 @@ test('row commands capture stable values and return focus to the visible menu tr
   assert.equal(rowCommand(button), null);
 });
 
+test('only opted-in presentations route the fifth Usage segment to fingerprints', () => {
+  const events = [];
+  const state = { presentation: {} };
+  const commands = createWorkspaceActions({ state, switchView: (...args) => events.push(args) });
+  commands.selectUsageTab('fingerprints');
+  assert.deepEqual(events, []);
+  state.presentation.fingerprintsInUsage = true;
+  commands.selectUsageTab('fingerprints');
+  assert.deepEqual(events, [['usage', { tab: 'fingerprints', clearDetail: true }]]);
+});
+
 test('usage navigation compares the previous tab before clearing detail in the route commit', () => {
   const state = { prefs: { view: 'usage', usageTab: 'models', selectedModelId: 'old' } };
   const events = [];

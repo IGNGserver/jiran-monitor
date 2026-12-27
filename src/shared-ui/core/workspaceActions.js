@@ -1,3 +1,10 @@
+const standardTabs = Object.freeze(['tools', 'models', 'projects', 'sessions']);
+const tabsWithFingerprints = Object.freeze([...standardTabs, 'fingerprints']);
+
+export function usageTabs(presentation) {
+  return presentation?.fingerprintsInUsage ? tabsWithFingerprints : standardTabs;
+}
+
 // Commands do not read a widget. The adapters pass stable values, never a
 // native menu index or a reference to a control that may have been replaced.
 export function createWorkspaceActions({
@@ -35,7 +42,7 @@ export function createWorkspaceActions({
   }
 
   function selectUsageTab(tab) {
-    if (!['tools', 'models', 'projects', 'sessions'].includes(tab)) return;
+    if (!usageTabs(state.presentation).includes(tab)) return;
     switchView('usage', { tab, clearDetail: true });
   }
 

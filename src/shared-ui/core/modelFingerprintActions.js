@@ -59,6 +59,17 @@ export function supportsFingerprints(capabilities) {
   return capabilities?.hubModelFingerprints === true && capabilities?.modelFingerprintVersion === 1;
 }
 
+export function canUseFingerprints({ authorization, managementStatus }) {
+  return managementStatus !== 'loading' && managementStatus !== 'failed'
+    && authorization?.authenticated === true && supportsFingerprints(authorization.capabilities);
+}
+
+export function isFingerprintPage(prefs, presentation) {
+  return presentation?.fingerprintsInUsage
+    ? prefs?.view === 'usage' && prefs.usageTab === 'fingerprints'
+    : prefs?.view === 'settings' && prefs.managementSection === 'model-fingerprints';
+}
+
 export function fingerprintErrorKey(code) {
   const value = String(code || '').trim();
   if (ERROR_CODE_SET.has(value)) return `fingerprints.error.${value}`;
@@ -79,6 +90,7 @@ export function normalizeFingerprintOptions(options) {
   const intervalsMinutes = Array.isArray(o.intervalsMinutes) && o.intervalsMinutes.length ? o.intervalsMinutes : DEFAULT_INTERVALS;
   return {
     version: Number(o.version) || 1,
+    insightsVersion: o.insightsVersion === 1 ? 1 : null,
     protocols,
     protocolPaths: { ...DEFAULT_PROTOCOL_PATHS, ...(o.protocolPaths || {}) },
     recipes,
@@ -117,6 +129,8 @@ export function createFingerprintState() {
     status: null,
     profiles: [],
     profilesAsOf: null,
+    insights: null,
+    insightReferenceId: '',
     runs: [],
     runsNextCursor: null,
     runsAsOf: null,
@@ -134,11 +148,11 @@ export function createFingerprintState() {
     scheduleSheet: null,
     referenceSheet: null,
     loading: {
-      capabilities: false, options: false, status: false, profiles: false,
+      capabilities: false, options: false, status: false, profiles: false, insights: false,
       runs: false, alerts: false, runDetail: false, alertDetail: false
     },
     errors: {
-      capabilities: null, options: null, status: null, profiles: null,
+      capabilities: null, options: null, status: null, profiles: null, insights: null,
       runs: null, alerts: null, runDetail: null, alertDetail: null
     },
     knownPlans: {},
@@ -490,6 +504,7 @@ export function createModelFingerprintController(deps = {}) {
   let pageActive = false;
   let suspended = false;
   let generation = 0;
+  let insightRequest = 0;
   let statusTimer = null;
   let visibilityListening = false;
   const inflight = new Map();
@@ -501,21 +516,8 @@ export function createModelFingerprintController(deps = {}) {
 
   const mf = () => state.modelFingerprints;
 
-  function isSupported() {
-    return supportsFingerprints(state.authorization?.capabilities);
-  }
-
-  function hasSession() {
-    return state.authorization?.authenticated !== false;
-  }
-
   function pageWanted() {
-    return Boolean(
-      state.prefs?.view === 'settings'
-      && state.prefs?.managementSection === 'model-fingerprints'
-      && isSupported()
-      && hasSession()
-    );
+    return isFingerprintPage(state.prefs, state.presentation) && canUseFingerprints(state);
   }
 
   function isVisible() {
@@ -640,25 +642,15 @@ export function createModelFingerprintController(deps = {}) {
       const payload = await requestResource('capabilities', '/api/capabilities', { method: 'GET' });
       if (gen !== generation) return false;
       noteSuccess('capabilities');
-      const caps = payload?.capabilities && typeof payload.capabilities === 'object' ? payload.capabilities : null;
-      if (caps) {
-        const base = state.authorization && typeof state.authorization === 'object' ? state.authorization : {};
-        state.authorization = {
-          ...base,
-          ...payload,
-          capabilities: { ...caps }
-        };
-      }
+      // A successful response without this capability revokes the previous
+      // grant. Never retain an open editor or consent from the old session.
+      const caps = payload?.capabilities && typeof payload.capabilities === 'object' ? payload.capabilities : {};
+      state.authorization = { ...state.authorization, ...payload, capabilities: { ...caps } };
       current.loading.capabilities = false;
       current.errors.capabilities = null;
       current.connected = true;
-      const supported = isSupported();
-      if (!supported) {
-        pageActive = false;
-        current.active = false;
-        resetRuntime();
-        clearSecretInputs();
-      }
+      const supported = canUseFingerprints(state);
+      if (!supported) deactivate({ keepData: false });
       deps.onCapabilities?.(supported);
       return supported;
     } catch (error) {
@@ -684,6 +676,11 @@ export function createModelFingerprintController(deps = {}) {
       if (gen !== generation) return;
       noteSuccess('options');
       mf().options = normalizeFingerprintOptions(data);
+      if (!mf().options.insightsVersion) {
+        if (mf().tab === 'insights') mf().tab = 'profiles';
+        clearInsights();
+        mf().insightReferenceId = '';
+      }
       mf().loading.options = false;
       mf().errors.options = null;
       mf().lastUpdatedAt = now();
@@ -715,6 +712,11 @@ export function createModelFingerprintController(deps = {}) {
       current.errors.profiles = null;
       current.profiles = Array.isArray(data?.items) ? data.items : [];
       current.profilesAsOf = data?.asOf || null;
+      if (current.insightReferenceId && !current.profiles.some(p => p.referenceId === current.insightReferenceId)) {
+        current.insightReferenceId = '';
+        clearInsights();
+      }
+      if (current.tab === 'insights') void loadInsights({ manual });
       current.lastUpdatedAt = now();
       for (const profile of current.profiles) {
         if (!profile?.id) continue;
@@ -728,6 +730,45 @@ export function createModelFingerprintController(deps = {}) {
       mf().loading.profiles = false;
       if (info.code !== 'aborted') mf().errors.profiles = info;
       render({ quiet: true });
+    }
+  }
+
+  function clearInsights() {
+    insightRequest += 1;
+    mf().loading.insights = false;
+    mf().errors.insights = null;
+    mf().insights = null;
+  }
+
+  async function loadInsights({ manual = false } = {}) {
+    const state = mf();
+    if (!pageActive || suspended || state.tab !== 'insights' || !state.options?.insightsVersion) return;
+    if (!manual && !canRetry('insights')) return;
+    const ref = state.insightReferenceId;
+    const key = 'insights:' + ref;
+    const requestId = ++insightRequest;
+    const gen = generation;
+    const current = () => gen === generation && requestId === insightRequest && !suspended;
+    const query = ref ? '?referenceId=' + encodeURIComponent(ref) : '';
+    state.loading.insights = true;
+    state.errors.insights = null;
+    render({ quiet: true });
+    try {
+      const data = await requestResource(key, FINGERPRINT_API + '/insights' + query, { method: 'GET' }, { force: manual });
+      if (!current()) return;
+      if (!Array.isArray(data?.items) || (data.reference?.id || '') !== ref) throw new Error('Invalid comparison');
+      noteSuccess('insights');
+      state.insights = data;
+    } catch (error) {
+      if (!current()) return;
+      state.insights = null;
+      const info = noteFailure('insights', error);
+      if (info.code !== 'aborted') state.errors.insights = info;
+    } finally {
+      if (current()) {
+        state.loading.insights = false;
+        render({ quiet: true });
+      }
     }
   }
 
@@ -1089,7 +1130,9 @@ export function createModelFingerprintController(deps = {}) {
 
   function pause() {
     if (!pageActive) return;
+    clearSecretInputs();
     suspended = true;
+    clearInsights();
     clearStatusTimer();
     for (const poll of activeRunPolls.values()) {
       if (poll.timer !== null) timers.clearTimeout(poll.timer);
@@ -1113,6 +1156,7 @@ export function createModelFingerprintController(deps = {}) {
       resetRuntime();
       clearSecretInputs();
       if (state.modelFingerprints) {
+        clearInsights();
         state.modelFingerprints.active = false;
         state.modelFingerprints.form = null;
         state.modelFingerprints.runConfirm = null;
@@ -1345,26 +1389,29 @@ export function createModelFingerprintController(deps = {}) {
     }
   }
 
-  async function openRun(runId, { open = true } = {}) {
+  async function openRun(runId, { fromInsights = false } = {}) {
     if (!runId) return;
     const current = mf();
     current.runDetailId = runId;
-    if (open) {
+    if (!fromInsights) {
+      clearInsights();
       current.tab = 'history';
-      current.alertDetailId = '';
-      current.alertDetail = null;
-      current.runDetail = current.runDetail?.run?.id === runId ? current.runDetail : null;
-      deps.syncRoute?.();
-      render();
     }
+    current.alertDetailId = '';
+    current.alertDetail = null;
+    current.runDetail = current.runDetail?.run?.id === runId ? current.runDetail : null;
+    deps.syncRoute?.();
+    render();
     await loadRunDetail(runId);
     if (mf().runDetail?.run && ACTIVE_RUN_STATES.has(mf().runDetail.run.state)) ensureRunPoll(runId);
     render({ quiet: true });
   }
 
   function closeRun() {
-    mf().runDetailId = '';
-    mf().runDetail = null;
+    const current = mf();
+    current.runDetailId = '';
+    current.runDetail = null;
+    if (current.tab === 'history' && !current.runs.length && !current.loading.runs) void loadRuns();
     deps.syncRoute?.();
     render();
   }
@@ -1836,11 +1883,32 @@ export function createModelFingerprintController(deps = {}) {
         render();
         break;
       case 'tab':
-        current.tab = ['profiles', 'history', 'alerts'].includes(dataset.tab) ? dataset.tab : 'profiles';
+        if (current.runDetailId && (current.tab === 'insights' || dataset.tab === 'insights')) {
+          current.runDetailId = '';
+          current.runDetail = null;
+          deps.syncRoute?.();
+        }
+        if (dataset.tab === 'insights' && current.options?.insightsVersion) {
+          current.tab = 'insights';
+          void loadInsights({ manual: true });
+        } else {
+          current.tab = ['profiles', 'history', 'alerts'].includes(dataset.tab) ? dataset.tab : 'profiles';
+          clearInsights();
+        }
         if (current.tab === 'history' && !current.runs.length && !current.loading.runs) void loadRuns();
         if (current.tab === 'alerts' && !current.alerts.length && !current.loading.alerts) void loadAlerts();
         render();
         break;
+      case 'compare-reference': {
+        const ref = dataset.referenceId || '';
+        if (current.tab !== 'insights' || (ref && !current.profiles.some(p => p.referenceId === ref))) break;
+        if (current.insightReferenceId === ref) break;
+        current.insightReferenceId = ref;
+        clearInsights();
+        void loadInsights({ manual: true });
+        render();
+        break;
+      }
       case 'new-profile':
         openCreateForm();
         break;
@@ -1865,7 +1933,8 @@ export function createModelFingerprintController(deps = {}) {
         await reconcileRun();
         break;
       case 'open-run':
-        await openRun(dataset.runId);
+        await openRun(dataset.runId, { fromInsights: current.tab === 'insights'
+          && current.insights?.items.some(item => item.recent.some(step => step.id === dataset.runId)) });
         break;
       case 'close-run':
         closeRun();
@@ -1917,7 +1986,11 @@ export function createModelFingerprintController(deps = {}) {
         await clearCredential(dataset.profileId);
         break;
       case 'view-history':
+        clearInsights();
+        current.runDetailId = '';
+        current.runDetail = null;
         current.tab = 'history';
+        deps.syncRoute?.();
         current.runFilters = { ...current.runFilters, profileId: dataset.profileId || '', source: '', state: '', identity: '', behavior: '' };
         await loadRuns({ manual: true });
         render();
@@ -1993,6 +2066,11 @@ export function createModelFingerprintController(deps = {}) {
     if (!control) return;
     if (control.matches?.('[data-fingerprint-secret]')) return;
     readFormFields(control);
+    if (control.name === 'baseUrl' && mf().form) {
+      const preview = form.querySelector('[data-fp-preview] code');
+      const paths = normalizeFingerprintOptions(mf().options).protocolPaths;
+      if (preview) preview.textContent = operationPreview(control.value, mf().form.fields.protocol, paths) || '—';
+    }
     if (control.name === 'requestedModel' && mf().form?.fields.expectedTouched !== true) {
       mf().form.fields.expectedModel = String(control.value ?? '');
       const expected = form.querySelector('[name="expectedModel"]');
@@ -2000,34 +2078,32 @@ export function createModelFingerprintController(deps = {}) {
     }
   }
 
+  function setFilter(list, key, selected) {
+    const current = mf();
+    const runs = list === 'runs';
+    const filters = runs ? current.runFilters : current.alertFilters;
+    if (!Object.hasOwn(filters, key)) return;
+    const value = String(selected || '');
+    filters[key] = value === '__all__' ? '' : value;
+    current[list] = [];
+    current[list + 'NextCursor'] = null;
+    if (runs) void loadRuns({ manual: true });
+    else void loadAlerts({ manual: true });
+    render();
+  }
+
   function onChange(event) {
     const current = mf();
+    const reference = event.target?.closest?.('[data-fp-insight-reference]');
+    if (reference) {
+      const value = String(reference.value || '');
+      if (value) void handleAction('compare-reference', { referenceId: value === '__all__' ? '' : value });
+      return;
+    }
     const runFilter = event.target?.closest?.('[data-fp-run-filter]');
-    if (runFilter) {
-      const key = runFilter.dataset.fpRunFilter;
-      if (Object.hasOwn(current.runFilters, key)) {
-        const value = String(runFilter.value || '');
-        current.runFilters[key] = value === '__all__' ? '' : value;
-        current.runs = [];
-        current.runsNextCursor = null;
-        void loadRuns({ manual: true });
-        render();
-      }
-      return;
-    }
+    if (runFilter) return setFilter('runs', runFilter.dataset.fpRunFilter, runFilter.value);
     const alertFilter = event.target?.closest?.('[data-fp-alert-filter]');
-    if (alertFilter) {
-      const key = alertFilter.dataset.fpAlertFilter;
-      if (Object.hasOwn(current.alertFilters, key)) {
-        const value = String(alertFilter.value || '');
-        current.alertFilters[key] = value === '__all__' ? '' : value;
-        current.alerts = [];
-        current.alertsNextCursor = null;
-        void loadAlerts({ manual: true });
-        render();
-      }
-      return;
-    }
+    if (alertFilter) return setFilter('alerts', alertFilter.dataset.fpAlertFilter, alertFilter.value);
     const scheduleEnable = event.target?.closest?.('[data-fp-schedule-enable]');
     if (scheduleEnable) {
       if (current.scheduleSheet) {
@@ -2079,50 +2155,13 @@ export function createModelFingerprintController(deps = {}) {
     if (!formState || formState.saving) return;
     if (control.matches?.('[data-fingerprint-secret]')) return;
     const name = control.name;
-    if (name === 'allowPrivateNetwork') {
-      formState.fields.allowPrivateNetwork = Boolean(control.checked);
-      render();
-      return;
-    }
+    if (name === 'allowPrivateNetwork') return applyFormField(name, control.checked);
     if (['protocol', 'preset', 'recipeId', 'outputCap', 'credentialMode'].includes(name)) {
-      if (name === 'credentialMode') {
-        clearSecretInputs();
-        formState.credentialMode = ['keep', 'replace', 'remove'].includes(control.value) ? control.value : 'keep';
-        formState.errors = {};
-        formState.errorCode = null;
-        render();
-        return;
-      }
-      clearSecretInputs();
-      if (name === 'outputCap') {
-        formState.fields.outputCap = Number(control.value);
-      } else if (name === 'protocol') {
-        formState.fields.protocol = String(control.value || '');
-        if (formState.fields.preset === 'legacy' && formState.fields.protocol !== 'openai_chat') {
-          formState.fields.preset = 'standard';
-          formState.fields.outputCap = normalizeFingerprintOptions(current.options).defaultOutputCaps.standard || 128;
-        }
-      } else if (name === 'preset') {
-        formState.fields.preset = String(control.value || 'standard');
-        const defaults = normalizeFingerprintOptions(current.options).defaultOutputCaps;
-        if (defaults[formState.fields.preset]) formState.fields.outputCap = defaults[formState.fields.preset];
-      } else if (name === 'recipeId') {
-        formState.fields.recipeId = String(control.value || 'identity_v1');
-      }
-      formState.errors = {};
-      formState.errorCode = null;
-      render();
-      return;
+      return applyFormField(name, control.value);
     }
     if (name === 'name' || name === 'baseUrl' || name === 'requestedModel' || name === 'expectedModel' || name === 'acceptedAliases') {
       readFormFields(control);
       if (name === 'expectedModel') formState.fields.expectedTouched = true;
-      // Re-render only the preview/error-free form is not needed; keep focus.
-      const preview = form.querySelector('[data-fp-preview]');
-      if (preview && (name === 'baseUrl' || name === 'requestedModel' || name === 'expectedModel')) {
-        // The next user render refreshes the preview; reading it live avoids a
-        // focus-tearing rebuild on every keystroke.
-      }
     }
   }
 
@@ -2151,10 +2190,13 @@ export function createModelFingerprintController(deps = {}) {
     };
   }
 
-  function applyNativeField(field, value) {
+  function applyFormField(field, value) {
     const form = mf().form;
     if (!form || form.saving) return;
     const options = normalizeFingerprintOptions(mf().options);
+    clearSecretInputs();
+    form.errors = {};
+    form.errorCode = null;
     if (field === 'credentialMode') {
       form.credentialMode = ['keep', 'replace', 'remove'].includes(value) ? value : 'keep';
       render();
@@ -2184,15 +2226,18 @@ export function createModelFingerprintController(deps = {}) {
         form.fields.expectedModel = String(value ?? '');
       }
     }
-    form.errors = {};
-    form.errorCode = null;
     render();
   }
 
   /** Native (WinUI/Swift) command bridge: dispatch by stable action name. */
   function command(action, ...args) {
+    if (action === 'set-run-filter') return setFilter('runs', args[0], args[1]);
+    if (action === 'set-alert-filter') return setFilter('alerts', args[0], args[1]);
+    if (action === 'set-insight-reference') {
+      return handleAction('compare-reference', { referenceId: args[0] === '__all__' ? '' : args[0] });
+    }
     if (action === 'set-form-field') {
-      applyNativeField(args[0], args[1]);
+      applyFormField(args[0], args[1]);
       return undefined;
     }
     if (action === 'submit-form-with-secret') {

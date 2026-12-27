@@ -37,6 +37,12 @@ const popups = {
   motion: '[name="reduceMotion"]',
   channel: '[name="updateChannel"]'
 };
+// The shared controller owns the active tab, filters and capability checks.
+// Only the labels and the allowed selection identifiers go to AppKit.
+const fingerprintGroups = {
+  fingerprints: ['.fp-tabs', 'fpTab', 'aria-selected'],
+  fpalerts: ['.fp-segmented', 'state', 'aria-pressed']
+};
 const navigationKeys = [
   'view', 'usageTab', 'managementSection', 'managementTab', 'selectedModelId', 'selectedSessionId',
   'selectedDeviceId', 'selectedToolId', 'modelCompare', 'period', 'deviceFilter',
@@ -45,7 +51,7 @@ const navigationKeys = [
 ];
 const slots = [
   'comparebar', 'usage', 'modelback', 'sessionback', 'device', 'calendar', 'filter', 'refresh', 'navigation',
-  ...Object.keys(switches), ...Object.keys(choices), ...Object.keys(popups)
+  ...Object.keys(switches), ...Object.keys(choices), ...Object.keys(popups), ...Object.keys(fingerprintGroups)
 ];
 
 export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, controls, prefs, toggleSidebar) {
@@ -206,6 +212,13 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     } else if (slot === 'usage') {
       const tabs = usageBar()?.querySelectorAll('[data-usage-tab]') || [];
       if (Array.from(tabs).some(tab => tab.dataset.usageTab === value)) dispatchAction('selectUsageTab', value);
+    } else if (Object.hasOwn(fingerprintGroups, slot)) {
+      const [, key, selected] = fingerprintGroups[slot];
+      const button = [...owners.get(slot).querySelectorAll('[data-fp-action]')]
+        .find(item => item.dataset[key] === value);
+      if (!button || isDisabled(button) || button.getAttribute(selected) === 'true') return;
+      if (slot === 'fingerprints') dispatchAction('fingerprints', 'tab', { tab: value });
+      else dispatchAction('fingerprints', 'set-alert-state', { state: value });
     } else if (slot === 'device' || Object.hasOwn(popups, slot)) {
       const field = popup(slot);
       if (!field || isDisabled(field) || field.closest('[hidden], .hidden, [inert]:not([data-native-owner])')) return;
@@ -428,6 +441,21 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
       });
     }
 
+    const fingerprints = content.querySelector('[data-model-fingerprints]');
+    if (fingerprints) {
+      for (const [slot, [selector, key, attribute]] of Object.entries(fingerprintGroups)) {
+        const group = fingerprints.querySelector(selector);
+        if (!group) continue;
+        const buttons = [...group.querySelectorAll('[data-fp-action]')];
+        const selected = buttons.find(button => button.getAttribute(attribute) === 'true');
+        if (!selected || buttons.some(isDisabled) || buttons.some(item => item.offsetTop !== buttons[0].offsetTop)) continue;
+        add(slot, group, {
+          items: buttons.map(button => ({ value: button.dataset[key], title: button.textContent.trim() })),
+          selected: selected.dataset[key],
+          label: group.getAttribute('aria-label'), interactive
+        }, true);
+      }
+    }
     const filter = filterButton();
     if (filter) {
       add('filter', filter, {
@@ -736,6 +764,9 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     const back = detailBack();
     if (back && hasNewCandidate(backSlot(back), back)) return true;
     if (hasNewCandidate('usage', usageBar()?.querySelector('.page-tabs'))) return true;
+    for (const [slot, [selector]] of Object.entries(fingerprintGroups)) {
+      if (hasNewCandidate(slot, content.querySelector(selector))) return true;
+    }
     if (hasNewCandidate('filter', filterButton())) return true;
     if (hasNewCandidate('comparebar', content.querySelector('.model-compare-bar'))) return true;
     return false;

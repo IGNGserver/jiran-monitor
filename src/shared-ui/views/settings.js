@@ -34,7 +34,7 @@ import { renderDesktopSettings } from './settingsDesktop.js';
 import { renderTransferPanel } from './transfer.js';
 import { renderAccounts } from './accounts.js';
 import { renderModelFingerprintSection } from './modelFingerprints.js';
-import { supportsFingerprints } from '../core/modelFingerprintActions.js';
+import { canUseFingerprints } from '../core/modelFingerprintActions.js';
 
 function section(id, title, body, { active = false } = {}) {
   return `<section class="panel settings-section" data-settings-section="${escapeHtml(id)}"${active ? ' data-settings-active' : ''}>
@@ -60,21 +60,17 @@ const KNOWN_MANAGEMENT_SECTIONS = Object.freeze([
   'accounts', 'consumption', 'preferences', 'model-fingerprints', 'advanced'
 ]);
 
-function modelFingerprintsCapable() {
-  const { authorization, managementStatus } = appState();
-  return managementStatus !== 'loading' && managementStatus !== 'failed'
-    && authorization?.authenticated === true && supportsFingerprints(authorization.capabilities);
-}
-
 export function isKnownManagementSection(id) {
   return KNOWN_MANAGEMENT_SECTIONS.includes(id);
 }
 
 export function managementSections() {
+  const state = appState();
   if (isCapable('desktopSettings')) {
-    return modelFingerprintsCapable() ? DESKTOP_FINGERPRINT_SECTIONS : DESKTOP_MANAGEMENT_SECTIONS;
+    return !state.presentation?.fingerprintsInUsage && canUseFingerprints(state)
+      ? DESKTOP_FINGERPRINT_SECTIONS : DESKTOP_MANAGEMENT_SECTIONS;
   }
-  return modelFingerprintsCapable() ? WEB_FINGERPRINT_SECTIONS : WEB_MANAGEMENT_SECTIONS;
+  return canUseFingerprints(state) ? WEB_FINGERPRINT_SECTIONS : WEB_MANAGEMENT_SECTIONS;
 }
 
 export function canRenderManagementSection(id) {
@@ -208,8 +204,7 @@ export function renderSettingsPage({ consumption = '' } = {}) {
   // The active marker is a web-host routing concern. On desktop the rail also
   // owns the device groups (显示/行为/连接) that have no route, so it keeps
   // remembering the last clicked section instead.
-  // Model Fingerprint is the one routed desktop section; the other device
-  // groups have no URL and keep remembering the last clicked section.
+  // Presentations that put fingerprints in Usage have only local groups here.
   const active = (id) => ((!desktopHost || id === 'model-fingerprints') && currentSection === id ? { active: true } : {});
   return `${pageIntro(desktopHost ? tr('settings.desktopDescription') : tr('page.settings.description'))}
     <div class="settings-layout">

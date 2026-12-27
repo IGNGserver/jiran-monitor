@@ -424,9 +424,14 @@ test('only unmodified Return and keypad Enter submit the native range editor', (
   for (const bit of [17, 18, 19, 20]) assert.equal(isRangeReturn(36, 1 << bit), false);
 });
 
-test('all six segment groups keep their roles and acquire one glass host on both generations', () => {
+test('native segment groups keep their roles and acquire one glass host on both generations', () => {
+  const groups = {
+    periods: ['today', 'month'], activity: ['all', 'year'], heatmap: ['tokens', 'cost'],
+    sync: ['local', 'client'], usage: ['tools', 'models', 'projects', 'sessions', 'fingerprints'], columns: ['compact', 'full'],
+    fingerprints: ['profiles', 'insights', 'history', 'alerts'], fpalerts: ['open', 'acknowledged', 'resolved']
+  };
   for (const nativeTabRole of [false, true]) {
-    for (const [slot, values] of Object.entries({ periods: ['today', 'month'], activity: ['all', 'year'], heatmap: ['tokens', 'cost'], sync: ['local', 'client'], usage: ['tools', 'models'], columns: ['compact', 'full'] })) {
+    for (const [slot, values] of Object.entries(groups)) {
       const harness = createMockObjcHarness({ enableMinimizeBridge: true, nativeTabRole });
       const api = createMacosGlassApi(harness.koffi);
       const { NATIVE_VIEW, SEGMENTS } = harness.constants;

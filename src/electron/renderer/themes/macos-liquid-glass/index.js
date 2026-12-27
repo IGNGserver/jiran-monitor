@@ -1,5 +1,6 @@
 import { isRangeScopeSelection } from '../../../../shared-ui/core/dateRanges.js';
 import { appState, tr } from '../../../../shared-ui/core/viewContext.js';
+import { dispatchAction } from '../../../../shared-ui/core/presentation.js';
 import { installListNavigation } from '../../platform/listNavigation.js';
 import { reportedCosts } from '../../platform/modelCosts.js';
 import { installMacWorkspace, installMacSidebarFooter } from '../../platform/macos/workspace.js';
@@ -16,6 +17,7 @@ const controls = {};
 const historyDays = {};
 let readingPage;
 let usageLocation;
+let fingerprintPage;
 
 // The calendar leaves prefs.period unchanged. Match the same reporting
 // window for both a detail's return target and an expanded list row.
@@ -50,6 +52,18 @@ function prepareDetail(fragment) {
 function readingSnapshot(root, prefs, snapshot) {
   const previous = usageLocation;
   usageLocation = undefined;
+  const lastFingerprintPage = fingerprintPage;
+  fingerprintPage = undefined;
+  if (prefs.view === 'usage' && prefs.usageTab === 'fingerprints') {
+    const sheet = root.querySelector('[data-model-fingerprint-sheet]');
+    const section = root.querySelector('[data-model-fingerprints]');
+    if (!section) return;
+    fingerprintPage = sheet ? 'editor' : section.dataset.fpTabActive;
+    if (!snapshot.quiet && fingerprintPage !== lastFingerprintPage) {
+      return { ...snapshot, mainScrollTop: 0, scrollRegions: [], openDetails: [] };
+    }
+    return;
+  }
   // When the picker stays in view, expose the new detail heading without
   // scrolling the user past it to the metrics. Compact navigation owns Back.
   if (prefs.view === 'devices' || (prefs.view === 'usage' && prefs.usageTab === 'tools')) {
@@ -215,6 +229,12 @@ export const presentation = {
     const detail = meta.view === 'usage' && (meta.tab === 'models' || meta.tab === 'sessions');
     const prepare = meta.view === 'devices' ? prepareDevices : detail ? prepareDetail : undefined;
     commitContent(root, html, meta, prepare);
+    if (meta.view === 'usage' && meta.tab === 'fingerprints') {
+      // Editors occupy the Usage panel. Do not leave a second
+      // set of focusable actions or a paid Run button behind the editor.
+      const editor = root.querySelector('[data-model-fingerprint-sheet-host]');
+      if (editor) editor.parentElement.replaceChildren(editor);
+    }
   },
   revealSection, filters: 'popover', rangeFocus: 'invoker', enterView: false, animateDisclosure: false,
   modelControls, searchIcon: true, suggestions: true, containCompareBar: true
@@ -228,6 +248,16 @@ export function mount({ bridge, transport, own }) {
   // retry. Retire that scroll request even for a quick A → B → A switch.
   installMacWorkspace(() => { readingPage = { view: 'settings', tab: null }; });
   installMacSidebarFooter();
+  const cancelEditor = event => {
+    if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
+    const sheet = document.querySelector('[data-model-fingerprint-sheet]');
+    if (!sheet?.getClientRects().length || document.querySelector(':popover-open, dialog[open], .nav-open') ||
+        [...document.querySelectorAll('[aria-modal="true"]')].some(dialog => dialog.getClientRects().length)) return;
+    event.preventDefault();
+    dispatchAction('fingerprints', 'close-sheet');
+  };
+  document.addEventListener('keydown', cancelEditor);
+  own(() => document.removeEventListener('keydown', cancelEditor));
   installMacMotion();
   const showFilter = installMacPanels(bridge, { nativeOverlays: true, own });
   own(installMacPopups(bridge));

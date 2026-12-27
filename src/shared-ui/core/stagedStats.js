@@ -2,6 +2,7 @@
 // that requested it, never to a later device/period selection or another login.
 export function detailRequest(stats, prefs) {
   if (stats?.detail !== 'summary') return null;
+  if (prefs.view === 'usage' && prefs.usageTab === 'fingerprints') return null;
   const selected = stats.devices?.find((device) => device.deviceId === prefs.selectedDeviceId);
   const first = [...(stats.devices || [])].sort((a, b) =>
     Number(b.periods?.[prefs.period || 'today']?.totalTokens || 0) - Number(a.periods?.[prefs.period || 'today']?.totalTokens || 0)

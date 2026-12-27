@@ -65,11 +65,13 @@ enabled, the Hub has a configured owner, and the request uses HTTPS (or a truste
 proxy). Public health/stats never carry that flag. The feature fails closed for an unconfigured
 anonymous local-owner Hub and does not accept query credentials.
 
-The client page lives at **Settings → Model fingerprints** (`/settings?section=model-fingerprints`)
-on Web/PWA, connected desktop (Classic, Liquid Glass, WinUI Mica), Android (**More → Model
-fingerprints**) and iOS/iPadOS (**More → Model fingerprints**). All clients read and mutate the
-same Hub resources under `/api/model-fingerprints/*`. Older clients keep working; older Hubs hide
-the page. Every valid owner session can manage profiles, spend and acknowledgement; there is no
+On macOS, open **Usage → Model Fingerprints** (`#/usage?tab=fingerprints`) after Sessions.
+The tab stays visible in Classic and Liquid Glass and offers connection guidance when the
+Hub is unavailable or lacks support. Earlier links to the Management section still open this tab.
+Web/PWA and other connected desktops use **Settings → Model fingerprints**
+(`/settings?section=model-fingerprints`). Android and iOS/iPadOS use **More → Model fingerprints**.
+All clients read and mutate the same Hub resources under `/api/model-fingerprints/*`.
+Every valid owner session can manage profiles, spend and acknowledgement. There is no
 read-only role in this release.
 
 ### Profiles and credentials

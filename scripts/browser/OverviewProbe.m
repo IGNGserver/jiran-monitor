@@ -11,6 +11,20 @@ static NSView *find(NSView *root, Class type, NSString *name) {
     return nil;
 }
 
+// Exercise the AppKit command path on a synthetic device without accessing
+// the user's current window, keyboard, mouse, or Accessibility settings.
+int deviceMenuProbe(NSView *view, int choice) {
+    NSPopUpButton *more = (id)find(view.window.contentView, NSPopUpButton.class, @"jiran.device.more");
+    if (!more) return 0;
+    if (!more.pullsDown || !more.showsBorderOnlyWhileMouseInside || more.numberOfItems != 3 ||
+        !more.menu.itemArray.firstObject.image || !more.accessibilityLabel.length ||
+        more.bounds.size.width < 32 || more.bounds.size.height < 32) return -1;
+    if (!more.menu.itemArray[1].action || !more.menu.itemArray[2].action ||
+        !more.menu.itemArray[1].target || !more.menu.itemArray[2].target) return -2;
+    if (choice == 1 || choice == 2) [more.menu performActionForItemAtIndex:choice];
+    return 1;
+}
+
 static NSSegmentedControl *segment(NSView *root, int *skip) {
     if ([root isKindOfClass:NSSegmentedControl.class] && (*skip)-- == 0) return (id)root;
     for (NSView *child in root.subviews) {

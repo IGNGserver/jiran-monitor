@@ -25,6 +25,8 @@ import { renderAnalysisScopeBar, renderAnalysisFilterTrigger } from './analysis.
 import { sessionTrace, traceBadge } from './trace.js';
 import { summarize } from '../core/modelTrace.js';
 import { renderModelWorkspace } from './models.js';
+import { usageTabs } from '../core/workspaceActions.js';
+import { renderFingerprintWorkspace } from './modelFingerprints.js';
 
 const viewStats = (...args) => viewHelper('viewStats')(...args);
 const activePeriod = (...args) => viewHelper('activePeriod')(...args);
@@ -121,12 +123,15 @@ export function renderTokenMix(metrics = {}) {
   </div>`;
 }
 
+function currentUsageTab() {
+  const { prefs, presentation } = appState();
+  return usageTabs(presentation).includes(prefs.usageTab) ? prefs.usageTab : 'tools';
+}
+
 export function renderUsageSubnav() {
-  const current = ['tools', 'models', 'projects', 'sessions'].includes(appState().prefs.usageTab)
-    ? appState().prefs.usageTab
-    : 'tools';
+  const current = currentUsageTab();
   return `<tm-tablist class="page-tabs" aria-label="${escapeHtml(tr('nav.usage'))}" role="tablist">
-    ${['tools', 'models', 'projects', 'sessions'].map((tab) => `<fluent-tab id="usage-tab-${tab}" role="tab" aria-controls="usage-tabpanel" aria-selected="${current === tab ? 'true' : 'false'}" class="page-tab${current === tab ? ' active' : ''}" data-usage-tab="${tab}">${escapeHtml(tr(`usage.tabs.${tab}`))}</fluent-tab>`).join('')}
+    ${usageTabs(appState().presentation).map((tab) => `<fluent-tab id="usage-tab-${tab}" role="tab" aria-controls="usage-tabpanel" aria-selected="${current === tab ? 'true' : 'false'}" class="page-tab${current === tab ? ' active' : ''}" data-usage-tab="${tab}">${escapeHtml(tr(`usage.tabs.${tab}`))}</fluent-tab>`).join('')}
   </tm-tablist>`;
 }
 
@@ -230,10 +235,14 @@ export function renderUsageSessions(period) {
 }
 
 export function renderUsage({ detailStatus = '' } = {}) {
+  const tab = currentUsageTab();
+  if (tab === 'fingerprints') {
+    return `<header class="usage-header-bar">${renderUsageSubnav()}</header>
+      <section class="usage-tabpanel" id="usage-tabpanel" role="tabpanel" aria-labelledby="usage-tab-fingerprints" tabindex="0">
+        ${panel(tr('usage.tabs.fingerprints'), renderFingerprintWorkspace())}
+      </section>`;
+  }
   const period = activePeriod();
-  const tab = ['tools', 'models', 'projects', 'sessions'].includes(appState().prefs.usageTab)
-    ? appState().prefs.usageTab
-    : 'tools';
   const body = period.unresolved ? rangeStatus() : detailStatus || (tab === 'tools'
     ? renderTools()
     : tab === 'models'

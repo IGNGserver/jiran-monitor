@@ -23,6 +23,10 @@ if (process.argv.includes('--glass-workspace-sample')) {
   ] }] };
 }
 const overview = process.argv.includes('--overview-sample');
+const fingerprints = process.argv.includes('--fingerprint-sample');
+if (fingerprints) {
+  stats.devices.push({ ...stats.devices[0], deviceId: 'sample-other', hostname: 'Another Mac' });
+}
 if (overview) {
   for (const remainingPercent of [43, 85]) {
     stats.limits.providers.push({ provider: 'codex', status: 'ok', accountLabel: 'Sample ' + remainingPercent,
@@ -34,17 +38,29 @@ const daily = Array.from({ length: overview ? 90 : 14 }, (_, day) => ({
   tokens: 10000 + (day * 7919) % 40000, cost: 0.1 * (day + 1)
 }));
 const noop = () => () => {};
-const settings = { language: overview ? 'zh-CN' : 'en', theme: 'system', hubMode: 'local' };
+const settings = { language: overview || fingerprints ? 'zh-CN' : 'en', theme: 'system', hubMode: fingerprints ? 'client' : 'local' };
 
 contextBridge.exposeInMainWorld('tokenMonitor', {
-  ...(overview ? {
-    scrollSample: y => ipcRenderer.sendSync('smoke:scroll', y),
+  ...(fingerprints ? {
+    prompt: async (_, device) => {
+      document.body.dataset.renamePrompt = device;
+      return { value: null };
+    },
+    confirm: async () => {
+      document.body.dataset.deletePrompt = 'cancelled';
+      return false;
+    }
+  } : {}),
+  ...(overview || fingerprints ? {
     setWorkspaceControls: request => ipcRenderer.sendSync('smoke:controls', request),
     onWorkspaceControl: callback => {
       const listener = (_, ...args) => callback(...args);
       ipcRenderer.on('smoke:control', listener);
       return () => ipcRenderer.removeListener('smoke:control', listener);
-    },
+    }
+  } : {}),
+  ...(overview ? {
+    scrollSample: y => ipcRenderer.sendSync('smoke:scroll', y),
     setNativeOverview: request => ipcRenderer.sendSync('smoke:overview', request),
     onOverviewAction: callback => {
       const listener = (_, id, index) => callback(id, index);
@@ -74,7 +90,10 @@ contextBridge.exposeInMainWorld('tokenMonitor', {
   moveGlassToolbar: positions => ipcRenderer.invoke('smoke:toolbar', { positions }),
   setGlassToolbarSync: layouts => ipcRenderer.sendSync('smoke:toolbarSync', layouts),
   setLiquidGlassSidebar: bounds => ipcRenderer.invoke('smoke:sidebar', bounds),
-  request: async url => {
+  request: async (url, options) => {
+    if (fingerprints && /^\/api\/(capabilities|model-fingerprints|devices)\b/.test(url)) {
+      return ipcRenderer.invoke('smoke:fingerprints', url, options?.method || 'GET');
+    }
     if (overview && url.startsWith('/api/model-evidence/history')) return { ok: true, data: { runs: [] } };
     return { ok: true, data: url.startsWith('/api/stats') ? stats : url.startsWith('/api/history') ? { daily } : {} };
   }

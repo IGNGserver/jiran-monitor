@@ -9,6 +9,7 @@ test('summary uses explicit device/session details; a full/old Hub never needs h
   const { detailRequest, withStatsDetail } = await load();
   const stats = { detail: 'summary', updatedAt: 'one', devices: [{ deviceId: 'a/b' }], periods: { today: { totalTokens: 100 } } };
   assert.equal(detailRequest(stats, { view: 'overview' }), null);
+  assert.equal(detailRequest(stats, { view: 'usage', usageTab: 'fingerprints', deviceFilter: 'a/b' }), null);
   assert.equal(detailRequest({ ...stats, detail: undefined }, { view: 'devices' }), null);
   const device = detailRequest(stats, { view: 'devices' });
   assert.equal(device.path, '/api/devices/a%2Fb');
