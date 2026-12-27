@@ -136,7 +136,10 @@ function normalizeWindowCurrency(value) {
 function normalizeIsoTimestamp(value) {
   if (value === null || value === undefined || value === '') return null;
   let date;
-  if (typeof value === 'number' && Number.isFinite(value)) {
+  if (value instanceof Date) {
+    // mysql2 returns DATETIME(3) as Date. String(Date) drops milliseconds.
+    date = value;
+  } else if (typeof value === 'number' && Number.isFinite(value)) {
     date = new Date(value < 20_000_000_000 ? value * 1000 : value);
   } else {
     date = new Date(String(value));

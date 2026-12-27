@@ -159,12 +159,16 @@ test('report authorization is exclusive, write-only, rate-limited and redacted',
   for (const path of [sourcesPath, '/api/stats', '/api/accounts', '/api/ingest']) {
     assert.equal((await request(path, path === '/api/ingest' ? 'POST' : 'GET', undefined, headers)).status, 401);
   }
-  for (const extra of [{}, owner, { authorization: 'JiranQuota invalid' }, { ...headers, cookie: 'a=b' },
+  const wrongSecret = crypto.randomBytes(32).toString('base64url');
+  const wrongKey = { authorization: 'JiranQuota ' + key.split('.')[0] + '.' + wrongSecret };
+  for (const extra of [{}, owner, wrongKey, { authorization: 'JiranQuota invalid' }, { ...headers, cookie: 'a=b' },
     { ...headers, 'x-jiran-secret': 'other' }, { ...headers, 'x-token-monitor-secret': 'other' },
     { ...headers, 'x-jiran-session': 'other' }]) {
     assert.equal((await request(reportPath, 'POST', {}, extra)).status, 401);
   }
   assert.equal((await request(reportPath + '?sourceId=x', 'POST', {}, headers)).status, 401);
+  assert.equal((await request(reportPath + '?secret=x', 'POST', {}, headers)).status, 401);
+  assert.equal((await request(reportPath, 'POST', { ...batch(account()), sourceId: 'other' }, headers)).status, 422);
   assert.equal((await request(reportPath, 'POST', {}, { ...headers, 'content-encoding': 'gzip' })).status, 415);
   assert.equal((await request(reportPath, 'POST', 'x'.repeat(262145), headers)).status, 413);
   const marker = 'never-echo-this';
@@ -207,6 +211,7 @@ test('atomic attempt ordering, independent sources, stable identity, last-good r
   assert.equal(syncLimits(after.limits).providers.length, 0);
   assert.equal(normalizeLimitProvider(providers[0]).reporting, undefined);
   assert.equal((await a.send(account())).data.summary.unchanged, 1);
+  assert.equal((await a.send(account(0, { status: 'ok', observedAt: iso(0).replace('.000', '') }))).data.summary.unchanged, 1);
   assert.equal((await a.send(account(-1))).data.summary.outdated, 1);
   assert.strictEqual(hub.getCachedStats(), after);
   assert.equal((await a.send(account(1), { ...balance, displayName: 'Changed' })).status, 409);
@@ -218,6 +223,7 @@ test('atomic attempt ordering, independent sources, stable identity, last-good r
   assert.equal(failed.status, 'unavailable');
   assert.equal(failed.stale, true);
   assert.equal(failed.updatedAt, iso(0));
+  assert.equal(failed.lastAttemptAt, iso(5));
   assert.equal(failed.windows[0].usedPercent, 25);
   advance(900000);
   assert.ok((await hub.getStatsSummary()).limits.providers.every(p => p.stale));
@@ -251,7 +257,11 @@ test('disable, rotate, revoke, reissue and cascade delete never change report ow
   assert.equal((await hub.getStats()).limits.providers.length, 0);
   await request(a.path, 'PATCH', { enabled: true });
   assert.equal((await submitWith(key)).status, 200);
-  assert.equal((await hub.getStats()).limits.providers[0].accountId, failed.accountId);
+  const restored = (await hub.getStats()).limits.providers[0];
+  assert.equal(restored.accountId, failed.accountId);
+  assert.equal(restored.updatedAt, iso(1));
+  assert.equal(restored.reporting.staleAt, iso(900001));
+  assert.equal(restored.reporting.expiresAt, iso(86400001));
   await request(a.path + '/revoke-key', 'POST');
   assert.equal(store.sources[0].key_digest, null);
   assert.equal((await submitWith(key)).status, 401);
@@ -350,4 +360,30 @@ test('the global report budget and weighted source admission are enforced atomic
   }
   assert.equal((await other.send(...accounts)).status, 409);
   assert.equal(store.reports.length, 500);
+});
+
+test('a delayed visibility query cannot restore a revoked source', async t => {
+  const { store, create, request, hub } = await setup(t, { accountsEnabled: false });
+  const source = await create();
+  await source.send(account());
+  const before = await hub.getStats();
+  assert.equal(before.limits.providers.length, 1);
+  const originalRead = store.visible;
+  let resume;
+  const blocked = new Promise(resolve => { resume = resolve; });
+  store.visible = async now => {
+    const snapshot = await originalRead(now);
+    await blocked;
+    return snapshot;
+  };
+  await source.send(account(1));
+  const pending = hub.getStats();
+  await nextTurn();
+  store.visible = originalRead;
+  await request(source.path + '/revoke-key', 'POST');
+  const current = hub.getStatsSummary();
+  resume();
+  await pending;
+  assert.deepEqual((await current).limits.providers, []);
+  assert.deepEqual((await hub.getStats()).limits.providers, []);
 });

@@ -22,7 +22,11 @@ function createReportSummary({ store, invalidate, logger, clock = Date.now }) {
       deadline = Math.min(deadline, +row.expires_at);
     }
     if (!stopped && Number.isFinite(deadline)) {
-      timer = setTimeout(check, Math.max(1, deadline - now));
+      timer = setTimeout(() => {
+        // A wall-clock adjustment can leave a monotonic timer firing early.
+        if (clock() < deadline) arm();
+        else check();
+      }, Math.max(1, deadline - now));
       timer.unref?.();
     }
   }
