@@ -372,18 +372,21 @@ body[data-window-surface="liquid-glass"] #rangePopover[data-native-loading] .ran
 
 /* The layout anchor stays in the document until AppKit releases ownership. */
 body[data-window-surface="liquid-glass"] {
+  & .device-list-row .row-action-menu:not([open]) > summary:not(:hover, :focus-visible, [data-menu-open]) {
+    background: transparent;
+  }
   & [data-workspace-native]:not(fluent-text-input),
   & .model-search-field:has([data-workspace-native]) > svg,
   & fluent-text-input[data-workspace-native]::part(root) {
     opacity: 0;
     pointer-events: none;
   }
-  & :is(.table-scroll, .trends-table-wrap)[data-table-viewport] {
+  & :is(.table-scroll, .trends-table-wrap, .fp-table-wrap)[data-table-viewport] {
     --mac-table-height: 320px;
     height: min(var(--mac-table-height), max(160px, 54vh));
     overflow: auto;
   }
-  & :is(.table-scroll, .trends-table-wrap):has(> [data-workspace-native]) {
+  & :is(.table-scroll, .trends-table-wrap, .fp-table-wrap):has(> [data-workspace-native]) {
     overflow: clip;
   }
 }

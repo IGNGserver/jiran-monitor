@@ -316,6 +316,7 @@ body[data-window-surface="liquid-glass"][data-native-glass-navigation] #menuTogg
 body[data-window-surface="liquid-glass"][data-native-glass-periods] #compactPeriod,
 body[data-window-surface="liquid-glass"][data-native-glass-periods] #periodTabs,
 body[data-window-surface="liquid-glass"][data-native-glass-usage] .usage-header-bar .page-tabs,
+body[data-window-surface="liquid-glass"] .fp-root :is([data-native-owner="fingerprints"], [data-native-owner="fpalerts"]),
 body[data-window-surface="liquid-glass"]:is([data-native-glass-activity], [data-mac-pending-controls~="activity"]) fluent-radio-group[name="activeDaysWindow"],
 body[data-window-surface="liquid-glass"]:is([data-native-glass-heatmap], [data-mac-pending-controls~="heatmap"]) fluent-radio-group[name="heatmapMetric"],
 body[data-window-surface="liquid-glass"][data-native-glass-columns] fluent-radio-group[name="modelColumns"],
@@ -503,6 +504,46 @@ body[data-design="macos"][data-window-surface="liquid-glass"] {
   & .sidebar .nav-btn.active .nav-ico { color: var(--mac-navigation-tint); }
   & .sidebar .nav-btn:focus-visible { outline: 2px solid var(--mac-focus); outline-offset: -2px; }
   & .settings-section-link { transition: none; }
+  /* The native tabs and buttons own their glass. The editor and results
+     share the same opaque reading surface as other Usage panels. */
+  & .fp-root {
+    --good: var(--mac-ok);
+    --bad: var(--mac-critical);
+    --warn: var(--mac-caution);
+    grid-template-columns: minmax(0, 1fr);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+    & .fp-header { align-items: start; gap: 12px; }
+    & .fp-header:has(~ .fp-empty) [data-fp-action="new-profile"] { display: none; }
+    & .fp-header-main { max-width: 100%; }
+    & :is(.fp-tabs, .fp-segmented) {
+      width: fit-content;
+      max-width: 100%;
+      min-width: 0;
+      min-height: 34px;
+      align-items: center;
+      gap: 4px;
+    }
+    & .fp-header-meta { color: var(--muted); font-size: 12px; }
+    & :is(.fp-facts, .fp-channel-metrics) { font-variant-numeric: tabular-nums; }
+    & :is(.fp-sheet, .fp-fieldset, .fp-detail-block, .fp-profile, .fp-alert) {
+      border-color: var(--mac-separator);
+      box-shadow: none;
+    }
+    & .fp-sheet { padding: 0; border: 0; background: transparent; }
+    & .fp-fieldset { gap: 12px; padding: 14px; }
+    & .fp-fieldset legend { color: var(--text); font-size: 13px; font-weight: 600; }
+    & .fp-form-grid { gap: 12px 16px; }
+    & .fp-check { display: flex; flex-direction: row; align-items: flex-start; gap: 8px; }
+    & .fp-check input { flex: 0 0 18px; width: 18px; height: 18px; margin: 0; }
+    & :is(.fp-filter, .field, .fp-sheet, .fp-detail-grid, .fp-table-wrap) { min-width: 0; }
+    & fluent-dropdown { width: 100%; min-width: 0; }
+    & fluent-button { min-height: 28px; }
+    & .fp-sheet-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; }
+    & .fp-sheet-actions [appearance="primary"] { order: 1; }
+    & .fp-table-wrap { border: 1px solid var(--mac-separator); border-radius: var(--mac-inset); }
+    & .fp-sheet-head [data-fp-action="close-sheet"] { display: none; }
+  }
   & .settings-section-link[aria-current] { background: var(--mac-secondary-selected); font-weight: 600; }
   & .brand-mark { width: 28px; height: 28px; }
   & .page-title { font-size: 22px; line-height: 28px; }

@@ -29,6 +29,8 @@ const {
 const { configureViewContext } = require('../../src/shared-ui/core/viewContext.js');
 const { t, MESSAGE_KEYS, SUPPORTED_LOCALES } = require('../../src/shared-ui/core/i18n.js');
 const { renderModelFingerprintSection } = require('../../src/shared-ui/views/modelFingerprints.js');
+const { renderUsage, renderUsageSubnav } = require('../../src/shared-ui/views/usage.js');
+const { usageTabs } = require('../../src/shared-ui/core/workspaceActions.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const APP_SOURCE = fs.readFileSync(path.join(ROOT, 'src/shared-ui/app.js'), 'utf8');
@@ -235,7 +237,7 @@ test('secret input is excluded from drafts, render snapshots and HTML', () => {
     APP_SOURCE.indexOf('function renderDeferred(')
   );
   const transientContext = {
-    state: { searchComposing: false, formDrafts: new Map(), hubSecretDraft: '' },
+    state: { searchComposing: false, formDrafts: new Map(), hubSecretDraft: '', modelFingerprints: { form: {} } },
     els: {
       app: { hasAttribute: () => false },
       content: {
@@ -247,8 +249,31 @@ test('secret input is excluded from drafts, render snapshots and HTML', () => {
   vm.createContext(transientContext);
   vm.runInContext(`${transientSource}\nthis.hasOpenTransientInteraction = hasOpenTransientInteraction;`, transientContext);
   assert.equal(transientContext.hasOpenTransientInteraction(), true);
+  transientContext.state.modelFingerprints.form = null;
+  assert.equal(transientContext.hasOpenTransientInteraction(), false, 'an abandoned form must not block the next section');
+  transientContext.state.modelFingerprints.runConfirm = {};
+  assert.equal(transientContext.hasOpenTransientInteraction(), true, 'keep a pending cost confirmation stable');
   assert.match(APP_SOURCE, /rememberFormDraft[\s\S]{0,200}data-model-fingerprint-form/);
   assert.match(APP_SOURCE, /isKnownManagementSection\(params\.get\('section'\)\)/);
+});
+
+test('old fingerprint links and new Usage links resolve to one destination per presentation', () => {
+  const route = APP_SOURCE.slice(APP_SOURCE.indexOf('function routeFromLocation()'), APP_SOURCE.indexOf('function viewFromLocation()'));
+  const resolve = (path, query, fingerprintsInUsage) => vm.runInNewContext(route + '\nrouteFromLocation()', {
+    readRoute: () => ({ path, params: new URLSearchParams(query) }),
+    LEGACY_ROUTE_ALIASES: {}, VIEW_PATHS: { settings: '/settings', usage: '/usage' },
+    presentation: () => ({ fingerprintsInUsage }), usageTabs,
+    isKnownManagementSection: section => section === 'model-fingerprints'
+  });
+  const saved = 'section=model-fingerprints&run=a1b2';
+  for (const nav of [resolve('/settings', saved, true), resolve('/usage', 'tab=fingerprints&run=a1b2', true)]) {
+    assert.equal(nav.view, 'usage');
+    assert.equal(nav.usageTab, 'fingerprints');
+    assert.equal(nav.managementSection, undefined);
+    assert.equal(nav.fingerprintRunId, 'a1b2');
+  }
+  assert.equal(resolve('/settings', saved, false).managementSection, 'model-fingerprints');
+  assert.equal(resolve('/usage', 'tab=fingerprints', false).usageTab, undefined);
 });
 
 test('boot seeds routes before view context setup and a saved section cannot override a deep link', async () => {
@@ -263,6 +288,7 @@ test('boot seeds routes before view context setup and a saved section cannot ove
       initialRoute: { view: 'settings', managementSection: section },
       storedPrefs: {},
       presentation: () => ({}),
+      usageTabs,
       readFlag: () => '',
       createFingerprintState,
       loadPrefs: async () => ({ view: 'devices', managementSection: 'accounts', currency: 'CNY' })
@@ -422,6 +448,91 @@ function controllerFixture({ request, document: doc, profileOverrides = {}, conf
   });
   return { state, controller, renders, toasts, requests, profiles: [profile(profileOverrides)] };
 }
+
+test('Usage keeps the fifth tab visible without a grant and never paints stale profiles', () => {
+  const state = {
+    prefs: { view: 'usage', usageTab: 'fingerprints' },
+    desktopSettings: { hubMode: 'client' },
+    presentation: { fingerprintsInUsage: true },
+    modelFingerprints: { ...createFingerprintState(), profiles: [profile()] },
+    authorization: { authenticated: true, capabilities: {} }
+  };
+  for (const locale of SUPPORTED_LOCALES) {
+    configureViewContext({ state, tr: (key, params) => t(locale, key, params), escapeHtml: String });
+    state.managementStatus = 'ready';
+    const html = renderUsage();
+    assert.ok(html.includes(t(locale, 'usage.tabs.fingerprints')));
+    assert.ok(html.includes(t(locale, 'fingerprints.unavailable')));
+    assert.match(html, /aria-labelledby="usage-tab-fingerprints"/);
+    assert.match(html, /data-retry-management/);
+    assert.doesNotMatch(html, /Primary route|usage-metric-strip|data-fp-action|data-analysis-toggle/);
+    state.managementStatus = 'loading';
+    assert.doesNotMatch(renderUsage(), /data-retry-management/);
+    state.managementStatus = 'failed';
+    assert.ok(renderUsage().includes(t(locale, 'management.failed')));
+    state.desktopSettings.hubMode = 'local';
+    assert.ok(renderUsage().includes(t(locale, 'fingerprints.connectHub')));
+    state.desktopSettings.hubMode = 'client';
+  }
+  state.presentation = {};
+  assert.doesNotMatch(renderUsageSubnav(), /data-usage-tab="fingerprints"/);
+});
+
+test('the fingerprint controller follows its one visible destination and clears editors on exit', async () => {
+  const ctx = controllerFixture({ request: async path => {
+    if (path === '/api/capabilities') return ctx.state.authorization;
+    if (path.endsWith('/options')) return OPTIONS;
+    return { items: [profile()] };
+  } });
+  const { state, controller, requests } = ctx;
+  try {
+    state.presentation = { fingerprintsInUsage: true };
+    controller.sync();
+    state.prefs = { view: 'usage', usageTab: 'fingerprints' };
+    state.authorization.authenticated = false;
+    controller.sync();
+    assert.deepEqual(requests, []);
+    state.authorization.authenticated = true;
+    controller.sync();
+    await waitFor(() => state.modelFingerprints.profiles.length === 1);
+    await controller.command('new-profile');
+    assert.ok(state.modelFingerprints.form);
+    state.prefs.usageTab = 'sessions';
+    controller.sync();
+    assert.equal(state.modelFingerprints.active, false);
+    assert.equal(state.modelFingerprints.form, null);
+    assert.ok(requests.every(entry => entry.method === 'GET'));
+  } finally {
+    controller.reset();
+  }
+});
+
+test('a revoked Hub grant clears profile data and pending consent without issuing a run', async () => {
+  let granted = true;
+  const ctx = controllerFixture({ request: async path => {
+    if (path === '/api/capabilities') return granted
+      ? { authenticated: true, capabilities: { hubModelFingerprints: true, modelFingerprintVersion: 1 } }
+      : { authenticated: false };
+    if (path.endsWith('/options')) return OPTIONS;
+    if (path.includes('/profiles?')) return { items: [profile()] };
+    return { items: [] };
+  } });
+  try {
+    ctx.controller.sync();
+    await waitFor(() => ctx.state.modelFingerprints.profiles.length === 1);
+    await ctx.controller.command('run-now', { profileId: profile().id });
+    assert.ok(ctx.state.modelFingerprints.runConfirm);
+    granted = false;
+    await ctx.controller.refreshAll();
+    const next = ctx.state.modelFingerprints;
+    assert.equal(next.active, false);
+    assert.equal(next.runConfirm, null);
+    assert.deepEqual(next.profiles, []);
+    assert.equal(ctx.requests.every(entry => entry.method === 'GET'), true);
+  } finally {
+    ctx.controller.reset();
+  }
+});
 
 test('controller fetches capabilities first, uses single-flight and discards stale replies after reset', async () => {
   let releaseProfiles;
@@ -714,7 +825,9 @@ test('background visibilitychange aborts in-flight work and resume refreshes fre
       return { items: [] };
     }
   });
-  const root = { addEventListener() {}, removeEventListener() {} };
+  const keyField = { value: '' };
+  const root = { addEventListener() {}, removeEventListener() {},
+    querySelectorAll: selector => selector === '[data-fingerprint-secret]' ? [keyField] : [] };
   try {
     ctx.controller.bind(root);
     ctx.controller.sync();
@@ -722,8 +835,10 @@ test('background visibilitychange aborts in-flight work and resume refreshes fre
     const before = ctx.requests.filter((entry) => entry.path === '/api/capabilities').length;
     const detail = ctx.controller.loadRunDetail('33333333-3333-4333-8333-333333333333');
     await flush(2);
+    keyField.value = 'fixture-only';
     doc.hidden = true;
     listeners.get('visibilitychange')?.();
+    assert.equal(keyField.value, '', 'discard unsaved API keys before suspending');
     assert.equal(abortSeen, true, 'background cancels in-flight requests');
     release?.({ run: { id: '33333333-3333-4333-8333-333333333333', state: 'queued' }, samples: [] });
     await detail;
@@ -734,4 +849,159 @@ test('background visibilitychange aborts in-flight work and resume refreshes fre
   } finally {
     ctx.controller.reset();
   }
+});
+
+test('comparison is capability-gated and selecting a new pin cannot display a late report or issue a POST', async () => {
+  const base = profile({ referenceId: 'reference-a' });
+  const other = profile({ id: 'other', referenceId: 'reference-b' });
+  let complete;
+  let show = false;
+  const request = async path => {
+    if (path === '/api/capabilities') return { authenticated: true, capabilities: { hubModelFingerprints: true, modelFingerprintVersion: 1 } };
+    if (path.endsWith('/options')) return { ...OPTIONS, insightsVersion: show ? 1 : null };
+    if (path.includes('/status')) return { revision: '1' };
+    if (path.includes('/profiles?')) return { items: [base, other] };
+    if (path.endsWith('/insights?referenceId=reference-a')) return new Promise(resolve => { complete = resolve; });
+    if (path.endsWith('/insights?referenceId=reference-b')) return { items: [], reference: { id: 'reference-b' } };
+    return { items: [] };
+  };
+  const ctx = controllerFixture({ request });
+  try {
+    ctx.controller.sync();
+    const mf = ctx.state.modelFingerprints;
+    await waitFor(() => mf.profiles.length === 2);
+    await ctx.controller.command('tab', { tab: 'insights' });
+    assert.equal(mf.tab, 'profiles');
+    assert.equal(ctx.requests.some(r => r.path.includes('insights')), false);
+    show = true;
+    await ctx.controller.refreshAll();
+    await waitFor(() => mf.options?.insightsVersion === 1);
+    await ctx.controller.command('tab', { tab: 'insights' });
+    await waitFor(() => mf.insights);
+    await ctx.controller.command('set-insight-reference', 'reference-a');
+    await waitFor(() => complete);
+    assert.equal(mf.insights, null);
+    await ctx.controller.command('compare-reference', { referenceId: 'reference-b' });
+    await waitFor(() => mf.insights?.reference?.id === 'reference-b');
+    complete({ items: [], reference: { id: 'reference-a' } });
+    await flush();
+    assert.equal(mf.insights.reference.id, 'reference-b');
+    await ctx.controller.command('set-insight-reference', 'unknown');
+    assert.equal(mf.insightReferenceId, 'reference-b');
+    assert.equal(ctx.requests.every(r => r.method === 'GET'), true);
+    ctx.controller.pause();
+    assert.equal(mf.insights, null);
+  } finally {
+    ctx.controller.reset();
+  }
+});
+
+test('recent checks return to the selected comparison and keep the original verdict separate', async () => {
+  const channel = profile({ referenceId: 'pin' });
+  const run = { id: 'recent', profileId: channel.id, state: 'completed', source: 'manual',
+    behavior: 'no_reference', changed: null, comparable: null };
+  const report = {
+    reference: { id: 'pin', name: 'Direct', comparable: 6 },
+    items: [{ profileId: channel.id, recent: [{ id: run.id, behavior: 'drift_candidate', changed: 4, changedTasks: [1, 2, 4, 6] }] }]
+  };
+  const ctx = controllerFixture({ request: async path => {
+    if (path === '/api/capabilities') return ctx.state.authorization;
+    if (path.endsWith('/options')) return { ...OPTIONS, insightsVersion: 1 };
+    if (path.includes('/status')) return { revision: '1' };
+    if (path.includes('/profiles?')) return { items: [channel] };
+    if (path.endsWith('/insights?referenceId=pin')) return report;
+    if (path.endsWith('/runs/recent')) return { run, samples: [
+      { ordinal: 0, taskId: 'task_0', state: 'completed' },
+      { ordinal: 6, taskId: 'task_0', state: 'completed' }
+    ] };
+    return { items: [] };
+  } });
+  try {
+    ctx.controller.sync();
+    const mf = ctx.state.modelFingerprints;
+    await waitFor(() => mf.profiles.length && mf.options?.insightsVersion);
+    await ctx.controller.command('tab', { tab: 'insights' });
+    await ctx.controller.command('set-insight-reference', 'pin');
+    await waitFor(() => mf.insights?.reference?.id === 'pin');
+    await ctx.controller.command('open-run', { runId: run.id });
+    configureViewContext({
+      state: ctx.state, tr: (key, params) => t('en', key, params),
+      escapeHtml: String, routeUrl: () => '#'
+    });
+    const detail = renderModelFingerprintSection();
+    assert.match(detail, /Back to channel comparison/);
+    assert.match(detail, /Direct.*4 of 6 stable tasks changed/);
+    assert.match(detail, /Changed tasks · 1, 2, 4, 6/);
+    assert.match(detail, /Task 1 · Different/);
+    assert.match(detail, /Repeat of task 1/);
+    assert.equal(detail.match(/class="fp-sample-changed"/g).length, 1);
+    assert.ok(detail.includes(t('en', 'fingerprints.behavior.noReference')));
+    assert.doesNotMatch(detail, /0 of 0 stable tasks/);
+    await ctx.controller.command('close-run');
+    assert.equal(mf.tab, 'insights');
+    assert.equal(mf.insights.reference.id, 'pin');
+    assert.equal(mf.runDetailId, '');
+    await ctx.controller.command('open-run', { runId: run.id });
+    await ctx.controller.command('tab', { tab: 'history' });
+    assert.equal(mf.runDetailId, '');
+    assert.equal(mf.insights, null);
+    await ctx.controller.openRoute({ runId: run.id });
+    assert.match(renderModelFingerprintSection(), /Back to run history/);
+  } finally {
+    ctx.controller.reset();
+  }
+});
+
+test('channel comparison renders coverage, zero, unknown, signals and run links in every locale', () => {
+  const row = {
+    profileId: 'abc', name: 'Channel A <unsafe>', expectedModel: 'atlas-3', protocol: 'openai_responses',
+    recipe: 'comparison_v1', preset: 'standard', outputCap: 128,
+    runs: 5, successful: 4, medianMs: 0, timedRequests: 32, mixedLabels: 1, unexpectedLabels: 2,
+    stableRuns: 4, alternating: true, comparison: 'compatible', matching: 12, comparable: 24,
+    inputMedian: 88, meteredRuns: 4, inputDelta: 0.375,
+    patternEvidence: { first: 2, second: 2, differentTasks: [1, 2, 5, 6] },
+    taskAgreement: Array.from({ length: 6 }, (_, index) => ({ task: index + 1, matching: 2, comparable: 4 })),
+    excluded: { failed: 1, unavailable: 0, unscorable: 0, unstable: 0 },
+    recent: [{ id: 'run-42', at: '2026-12-22T09:00:00.000Z', ok: true, behavior: 'drift_candidate', changed: 4 }]
+  };
+  const mf = {
+    ...createFingerprintState(), tab: 'insights', options: { ...OPTIONS, insightsVersion: 1 },
+    profiles: [profile({ referenceId: 'foo' })], insightReferenceId: 'foo',
+    insights: {
+      days: 14, reference: { id: 'foo', profileId: 'abc', host: 'example.test', inputTotal: 64, comparable: 6, review: 'drift_candidate' },
+      items: [row, { ...row, profileId: 'second', name: 'Channel B', comparison: 'incompatible',
+        alternating: false, patternEvidence: null, taskAgreement: [] }]
+    }
+  };
+  for (const locale of SUPPORTED_LOCALES) {
+    configureViewContext({
+      state: { locale, modelFingerprints: mf }, tr: (key, params) => t(locale, key, params),
+      escapeHtml: value => String(value ?? '').replaceAll('<', '&lt;')
+    });
+    const html = renderModelFingerprintSection();
+    assert.match(html, /data-fp-insight-reference/);
+    assert.match(html, /data-run-id="run-42"/);
+    assert.match(html, /80%/);
+    assert.match(html, /50%/);
+    assert.match(html, /0 ms/);
+    assert.equal(html.split('+37.5%').length, 2);
+    assert.ok(html.includes(t(locale, 'fingerprints.insights.alternating')));
+    assert.ok(html.includes(t(locale, 'fingerprints.insights.incompatible')));
+    assert.ok(html.includes(t(locale, 'fingerprints.insights.reviewDrift')));
+    assert.ok(html.includes(t(locale, 'fingerprints.insights.byTask')));
+    assert.ok(html.includes(t(locale, 'fingerprints.insights.failed') + ' × 1'));
+    assert.ok(html.includes(t(locale, 'fingerprints.insights.differences', { tasks: '1, 2, 5, 6' })));
+    assert.equal(html.match(/<meter /g).length, 6);
+    assert.match(html, /data-row-key="fp-evidence-abc"/);
+    assert.doesNotMatch(html, /× 0/);
+    assert.doesNotMatch(html, /<unsafe>|undefined|NaN|fingerprints\.insights\.|data-fp-action="run-now"/);
+  }
+  row.inputDelta = null;
+  row.comparable = 0;
+  delete mf.insights.reference.review;
+  delete row.taskAgreement;
+  delete row.excluded;
+  delete row.patternEvidence;
+  assert.doesNotMatch(renderModelFingerprintSection(), /fp-review|fp-task-list|fp-evidence-abc/);
+  assert.doesNotMatch(renderModelFingerprintSection(), /\+37.5%|NaN|Infinity/);
 });

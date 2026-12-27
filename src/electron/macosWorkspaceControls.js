@@ -30,6 +30,24 @@ function validFrame(frame) {
     && frame.bottom > frame.top && frame.bottom <= frame.y + frame.height + 0.001;
 }
 
+function validItem(item, id) {
+  if (item?.id !== id) return false;
+  if (item.kind === 'secure') return !Object.hasOwn(item, 'value');
+  if (item.kind === 'check') return typeof item.checked === 'boolean';
+  if (item.kind === 'deviceMenu') {
+    return typeof item.label === 'string' && item.label.trim().length > 0 && item.label.length <= 512
+      && Array.isArray(item.options) && item.options.length === 2
+      && item.options.every(title => typeof title === 'string' && title.trim().length > 0 && title.length <= 128)
+      && Object.keys(item).every(key => ['id', 'kind', 'label', 'options'].includes(key));
+  }
+  if (item.kind === 'popup') {
+    return Array.isArray(item.options) && item.options.length <= 512
+      && item.options.every(title => typeof title === 'string' && title.length <= 512)
+      && Number.isInteger(item.selected) && item.selected >= 0 && item.selected < item.options.length;
+  }
+  return ['search', 'text', 'number', 'button', 'table'].includes(item.kind);
+}
+
 function clearWorkspaceControls(win) {
   const state = windows.get(win);
   if (!state) return;
@@ -48,7 +66,7 @@ function syncWorkspaceControls(win, request, zoom, send) {
   if (items == null) {
     if (!old || frames.some(frame => !old.ids.has(frame.id))) return fail();
   } else if (!Array.isArray(items) || items.length !== frames.length ||
-    !items.every((item, i) => item?.id === frames[i].id && (item.kind !== 'secure' || !Object.hasOwn(item, 'value')))) {
+    !items.every((item, i) => validItem(item, frames[i].id))) {
     return fail();
   }
   if (!load()) return fail();

@@ -2,11 +2,13 @@ import { monitorActions } from './core/monitorActions.js';
 import { buildTrace, localEvidence } from './core/modelTrace.js';
 import { bindModelEvidence } from './core/modelEvidenceActions.js';
 import {
+  canUseFingerprints,
+  isFingerprintPage,
   createFingerprintState,
   createModelFingerprintController
 } from './core/modelFingerprintActions.js';
 import { presentation, bindWorkspaceActions, renderPage, publishControl } from './core/presentation.js';
-import { createWorkspaceActions, rowCommand } from './core/workspaceActions.js';
+import { createWorkspaceActions, rowCommand, usageTabs } from './core/workspaceActions.js';
 import { setupBrowserPwa } from './core/browserPwa.js';
 let browserPwaControls = null;
 import {
@@ -266,15 +268,18 @@ function routeFromLocation() {
       ? { view: Object.entries(VIEW_PATHS).find(([, targetPath]) => targetPath === path)[0] }
       : null);
   if (!target) return { view: 'overview' };
+  // Preserve links issued while this presentation used a Management section.
+  const moveFingerprint = presentation().fingerprintsInUsage
+    && target.view === 'settings' && params.get('section') === 'model-fingerprints';
   return {
-    view: target.view,
-    usageTab: ['tools', 'models', 'projects', 'sessions'].includes(params.get('tab'))
+    view: moveFingerprint ? 'usage' : target.view,
+    usageTab: moveFingerprint ? 'fingerprints' : usageTabs(presentation()).includes(params.get('tab'))
       ? params.get('tab')
       : target.usageTab,
     // Accept every known section id here, not only the ones visible before
     // authentication: `/settings?section=model-fingerprints` must survive a
     // reload and be normalized again once the Hub capabilities arrive.
-    managementSection: isKnownManagementSection(params.get('section'))
+    managementSection: !moveFingerprint && isKnownManagementSection(params.get('section'))
       ? params.get('section')
       : target.managementSection,
     fingerprintRunId: /^[a-f0-9-]{1,64}$/i.test(String(params.get('run') || ''))
@@ -306,7 +311,7 @@ function syncUrlForView(viewId, { replace = false, tab = '' } = {}) {
       : viewId === 'limits'
         ? (state?.prefs?.limitTab === 'health' ? 'health' : '')
         : '');
-    if (nextTab && ((viewId === 'usage' && ['tools', 'models', 'projects', 'sessions'].includes(nextTab))
+    if (nextTab && ((viewId === 'usage' && usageTabs(state.presentation).includes(nextTab))
       || (viewId === 'limits' && nextTab === 'health'))) {
       params.set('tab', nextTab);
     }
@@ -315,14 +320,17 @@ function syncUrlForView(viewId, { replace = false, tab = '' } = {}) {
     // desktop host writes a section only for a routed Hub page.
     if (viewId === 'settings' && managementSections().includes(state?.prefs?.managementSection)) {
       params.set('section', state.prefs.managementSection);
+    }
+    const fingerprintPage = isFingerprintPage(state.prefs, state.presentation);
+    if (fingerprintPage && canUseFingerprints(state)) {
       const fingerprintRun = state?.modelFingerprints?.runDetailId;
-      if (state.prefs.managementSection === 'model-fingerprints' && fingerprintRun) params.set('run', fingerprintRun);
+      if (fingerprintRun) params.set('run', fingerprintRun);
       const fingerprintAlert = state?.modelFingerprints?.alertDetailId;
-      if (state.prefs.managementSection === 'model-fingerprints' && fingerprintAlert) params.set('alert', fingerprintAlert);
+      if (fingerprintAlert) params.set('alert', fingerprintAlert);
     }
     // Analysis routes carry object/filter identity only — never credentials,
     // account ids or raw session content. They are valid on both path and hash hosts.
-    if (['overview', 'usage', 'trends'].includes(viewId)) {
+    if (!fingerprintPage && ['overview', 'usage', 'trends'].includes(viewId)) {
       for (const [key, param] of [['analysisClient', 'client'], ['analysisModel', 'modelFilter'], ['analysisProject', 'project']]) {
         if (state.prefs[key]) params.set(param, state.prefs[key]);
       }
@@ -1132,7 +1140,8 @@ function openRange(open) {
 }
 
 function viewUsesUsageScope(view = state.prefs.view) {
-  return ['overview', 'usage', 'devices'].includes(view);
+  return ['overview', 'usage', 'devices'].includes(view)
+    && !(view === 'usage' && isFingerprintPage(state.prefs, state.presentation));
 }
 
 function viewKicker(view = state.prefs.view) {
@@ -2231,14 +2240,17 @@ function hasOpenTransientInteraction() {
   if (content.querySelector('#analysis-filter-panel:popover-open')) return true;
   if (content.querySelector('dialog.usage-detail-pane[open]')) return true;
   if (content.querySelector('[data-model-evidence-form]')) return true;
-  if (content.querySelector('[data-model-fingerprint-form], [data-model-fingerprint-sheet]')) return true;
+  // The settings rail hides sections in place. A previous editor can still
+  // be in the DOM after its controller has discarded the draft.
+  const fp = state.modelFingerprints;
+  if ((fp?.form || fp?.runConfirm || fp?.scheduleSheet || fp?.referenceSheet)
+    && content.querySelector('[data-model-fingerprint-form], [data-model-fingerprint-sheet]')) return true;
   if (content.querySelector('fluent-dropdown fluent-listbox:popover-open')) return true;
   if (content.querySelector('.management-drawer:not(.hidden)')) return true;
   // Only the scope the focused control belongs to counts: a draft abandoned by
   // clicking elsewhere must not suppress updates for the rest of the session.
   const active = document?.activeElement;
   if (active?.closest) {
-    if (active.closest('[data-model-fingerprint-form], [data-fingerprint-secret]')) return true;
     if (active.closest('[data-hub-secret-input]') && state.hubSecretDraft) return true;
     const scope = active.closest('[data-draft-key]');
     const key = String(scope?.dataset?.draftKey || '').trim();
@@ -2377,7 +2389,7 @@ function render({ quiet = false } = {}) {
     // Keep the hero update before the view render: it is useful to show the
     // latest aggregate even when a secondary view has a local rendering bug.
     renderHero();
-    if (state.modelEvidenceAvailable) {
+    if (state.modelEvidenceAvailable && !isFingerprintPage(state.prefs, state.presentation)) {
       state.trace = localEvidence(state)?.enabled ? buildTrace(state, activePeriod()) : null;
       if (!state.trace) state.traceOnly = false;
     }
@@ -3090,7 +3102,7 @@ function openPendingFingerprintRoute() {
   if (pendingFingerprintRoute && (pendingFingerprintRoute.runId || pendingFingerprintRoute.alertId)) {
     const route = pendingFingerprintRoute;
     pendingFingerprintRoute = { runId: '', alertId: '' };
-    if (state.prefs.view === 'settings' && state.prefs.managementSection === 'model-fingerprints') {
+    if (isFingerprintPage(state.prefs, state.presentation)) {
       fingerprints?.openRoute?.(route);
     }
   }
@@ -3768,7 +3780,7 @@ function switchView(viewId, { updateHistory = true, replace = false, tab = '', s
   const nextUsageTab = tab || legacy?.usageTab || state.prefs.usageTab;
   const nextManagementSection = section || legacy?.managementSection || state.prefs.managementSection;
   const nextLimitTab = tab || legacy?.limitTab || state.prefs.limitTab;
-  const usageTab = ['tools', 'models', 'projects', 'sessions'].includes(nextUsageTab) ? nextUsageTab : 'tools';
+  const usageTab = usageTabs(state.presentation).includes(nextUsageTab) ? nextUsageTab : 'tools';
   const managementSection = isCapable('desktopSettings') && !nextManagementSection
     ? '' : state.managementStatus === 'ready'
       ? normalizeManagementSection(nextManagementSection)
@@ -3842,6 +3854,11 @@ async function refreshWorkspace() {
   els.refreshBtn.disabled = true;
   els.refreshBtn.setAttribute('aria-busy', 'true');
   try {
+    if (state.prefs.view === 'usage' && isFingerprintPage(state.prefs, state.presentation)) {
+      if (canUseFingerprints(state)) await fingerprints.refreshAll();
+      else if (state.managementStatus !== 'loading') await refreshAuthorizationAfterConnectionChange();
+      return;
+    }
     await refreshStats();
     // Keep the painted document: the manual refresh updates it in place
     // instead of collapsing the page while `/api/history` answers.
@@ -3853,7 +3870,7 @@ async function refreshWorkspace() {
     const caps = state.authorization?.capabilities || state.health?.capabilities || {};
     const hubManagement = managementSections().length > 0;
     const owner = state.authorization?.authenticated === true;
-    if (state.prefs.view === 'settings' && state.prefs.managementSection === 'model-fingerprints') {
+    if (state.prefs.view === 'settings' && isFingerprintPage(state.prefs, state.presentation) && canUseFingerprints(state)) {
       refreshTasks.push(fingerprints?.refreshAll?.());
     }
     if (hubManagement) {
@@ -4145,7 +4162,7 @@ function bindEvents() {
       tab: route.usageTab || route.limitTab,
       section: route.managementSection || ''
     });
-    if (route.view === 'settings' && route.managementSection === 'model-fingerprints') {
+    if (isFingerprintPage(route, state.presentation)) {
       fingerprints?.openRoute?.({ runId: route.fingerprintRunId || '', alertId: route.fingerprintAlertId || '', replace: true });
     }
   });
@@ -5268,16 +5285,17 @@ async function init() {
     render,
     showToast,
     confirm: confirmAction,
-    onCapabilities: () => {
+    onCapabilities: (supported) => {
       const changed = reconcileManagementSection();
-      if (changed && state.prefs.view === 'settings') {
-        syncUrlForView('settings', { replace: true });
+      const revoked = !supported && state.prefs.view === 'usage' && isFingerprintPage(state.prefs, state.presentation);
+      if (revoked || (changed && state.prefs.view === 'settings')) {
+        syncUrlForView(state.prefs.view, { replace: true });
         render({ quiet: true });
       }
     },
     syncRoute: () => {
-      if (state.prefs.view === 'settings' && state.prefs.managementSection === 'model-fingerprints') {
-        syncUrlForView('settings', { replace: true });
+      if (isFingerprintPage(state.prefs, state.presentation)) {
+        syncUrlForView(state.prefs.view, { replace: true });
       }
     }
   });
@@ -5294,6 +5312,14 @@ async function init() {
       if (initialRoute[key]) delete prefsPatch[key];
     }
     Object.assign(state.prefs, prefsPatch);
+    if (!usageTabs(state.presentation).includes(state.prefs.usageTab)) state.prefs.usageTab = 'tools';
+    if (state.presentation.fingerprintsInUsage && state.prefs.managementSection === 'model-fingerprints') {
+      if (state.prefs.view === 'settings' && !routeView) {
+        state.prefs.view = 'usage';
+        state.prefs.usageTab = 'fingerprints';
+      }
+      state.prefs.managementSection = '';
+    }
   }
   const loadedSecret = await loadSecret();
   if (!isCapable('desktopSettings') && loadedSecret !== undefined && loadedSecret !== null) {

@@ -28,6 +28,13 @@ const mac = require('../../src/electron/macosGlassNative');
 const root = process.argv[2];
 app.setPath('userData', root);
 app.setPath('sessionData', root);
+// Offscreen fallback screenshots should not depend on an active display GPU.
+// The separate AppKit test still exercises the normal window compositor.
+const fallbackShots = process.env.JIRAN_GLASS_RENDERER_SMOKE === '1' && process.env.JIRAN_GLASS_SCREENSHOTS;
+if (process.platform === 'darwin' && fallbackShots) {
+  app.disableHardwareAcceleration();
+}
+console.log('Starting Electron smoke test', process.platform, process.arch);
 app.dock?.hide();
 app.on('window-all-closed', () => {});
 
@@ -370,6 +377,17 @@ async function checkClassicDevices() {
       fs.writeFileSync(path.join(dir, 'classic-devices.png'), image.toPNG());
     }
     console.log('PASS Classic device tools and model ranking');
+    if (process.platform === 'darwin') {
+      await read("window.location.hash = '#/settings?section=model-fingerprints'");
+      await waitFor(win, "!!document.querySelector('#usage-tab-fingerprints.active') && !!document.querySelector('[data-fp-unavailable]')");
+      assert.equal(await read("document.querySelector('#usage-tab-fingerprints').textContent.trim()"), 'Model Fingerprints');
+      assert.equal(await read("!!document.querySelector('[data-settings-section=model-fingerprints], [data-fp-action]')"), false);
+      await read("document.querySelector('#usage-tab-tools').click()");
+      await waitFor(win, "!!document.querySelector('#usage-tab-tools.active')");
+      await read("document.querySelector('#usage-tab-fingerprints').click()");
+      await waitFor(win, "location.hash === '#/usage?tab=fingerprints'");
+      console.log('PASS Classic Mac fingerprint navigation and legacy link');
+    }
   } finally {
     win.destroy();
     ipcMain.removeHandler('smoke:info');
@@ -568,11 +586,21 @@ async function checkWinUI() {
 // Exercise the real Electron renderer with synthetic data even on hosts that
 // cannot load AppKit. No native attachment is acknowledged in this check.
 async function checkGlassRenderer() {
+  // The renderer-only fixture needs fresh frames even on a locked CI desktop.
+  // The separate AppKit run still uses the real window and native controls.
+  const dir = process.env.JIRAN_GLASS_SCREENSHOTS;
+  console.log('Preparing renderer fallback window');
   const win = new BrowserWindow({
     width: 1180, height: 780, show: false,
-    webPreferences: { preload: path.join(__dirname, 'theme-smoke-preload.js'), backgroundThrottling: false }
+    webPreferences: {
+      preload: path.join(__dirname, 'theme-smoke-preload.js'), backgroundThrottling: false,
+      offscreen: Boolean(dir)
+    }
   });
   const errors = [];
+  win.webContents.on('render-process-gone', (_, details) => {
+    console.error('Fallback renderer exited', details.reason, details.exitCode);
+  });
   win.webContents.on('console-message', event => {
     if (event.level === 'error') errors.push(event.message);
   });
@@ -586,8 +614,8 @@ async function checkGlassRenderer() {
   ipcMain.on('smoke:toolbarSync', syncFallbackToolbar);
   const read = expression => win.webContents.executeJavaScript(expression);
   async function capture(name) {
-    const dir = process.env.JIRAN_GLASS_SCREENSHOTS;
     if (!dir) return;
+    console.log('Capturing Liquid Glass fallback', name);
     fs.mkdirSync(dir, { recursive: true });
     await read(`(async () => {
       await document.fonts.ready;
@@ -600,8 +628,7 @@ async function checkGlassRenderer() {
   }
   try {
     await win.loadFile(path.resolve(__dirname, '../../src/electron/renderer/index.html'));
-    // A hidden window can keep the first compositor frame even after the DOM is ready.
-    if (process.env.JIRAN_GLASS_SCREENSHOTS) win.showInactive();
+    console.log('Loaded renderer fallback document');
     win.setContentSize(1180, 780);
     await waitFor(win, "innerWidth > 860 && !!document.querySelector('.overview-workspace [data-jump-tool]')");
     assert.equal(await read("getComputedStyle(document.body).getPropertyValue('--mac-system-accent').trim()"), '#0066cc');
@@ -718,13 +745,15 @@ async function checkGlassSettings(win) {
 
 async function run() {
   if (process.env.JIRAN_GLASS_RENDERER_SMOKE === '1') return checkGlassRenderer();
-  if (!process.env.JIRAN_OVERVIEW_TEST) await checkClassicDevices();
+  const fingerprints = process.env.JIRAN_FINGERPRINT_TEST === '1';
+  if (!process.env.JIRAN_OVERVIEW_TEST && !fingerprints) await checkClassicDevices();
   if (process.platform === 'win32' && process.env.WINUI_SMOKE_ONLY === '1') return checkWinUI();
   const benchmark = process.env.JIRAN_OVERVIEW_TEST;
   const platform = process.platform;
   const osRelease = benchmark && process.env.JIRAN_OVERVIEW_GEN === '26' ? '25.6.0' : os.release();
   const macosGen = macosLiquidGlassGeneration({ platform, osRelease });
   const liquidSupported = platform === 'darwin' && mac.macosLiquidGlassSupported();
+  if (fingerprints) assert.ok(liquidSupported && !benchmark, 'Run the fingerprint test on a Mac with native glass');
   if (macosGen) assert.ok(liquidSupported, 'AppKit glass support');
   if (platform === 'win32') {
     if (Number(osRelease.split('.')[2]) >= 22621) await checkWinUI();
@@ -732,24 +761,29 @@ async function run() {
   const appearance = windowAppearance({ platform, osRelease, liquidSupported });
   for (const id of appearance.options) {
     const profile = appearance.profile(id);
-    if (profile.nativeWorkspace || (benchmark && !profile.nativeToolbar)) continue;
+    if (profile.nativeWorkspace || ((benchmark || fingerprints) && !profile.nativeToolbar)) continue;
     const win = new BrowserWindow({
       width: 1180, height: 780, show: false,
       ...(profile.design === 'macos' ? { transparent: true, titleBarStyle: 'hiddenInset', visualEffectState: 'followWindow' } : {}),
       ...(profile.backgroundMaterial ? { backgroundMaterial: profile.backgroundMaterial } : {}),
       webPreferences: {
         preload: path.join(__dirname, 'theme-smoke-preload.js'), backgroundThrottling: false,
-        additionalArguments: profile.nativeToolbar ? ['--glass-workspace-sample', ...(benchmark ? ['--overview-sample', '--device-workspace-sample'] : [])] : []
+        additionalArguments: profile.nativeToolbar ? ['--glass-workspace-sample',
+          ...(fingerprints ? ['--fingerprint-sample'] : []),
+          ...(benchmark ? ['--overview-sample', '--device-workspace-sample'] : [])] : []
       }
     });
     let toolbarState, sidebarState;
     const overview = require('../../src/electron/macosOverview');
     const workspaceControls = require('../../src/electron/macosWorkspaceControls');
+    const sample = fingerprints && require('./macos-fingerprints-smoke')(win, waitFor);
+    if (sample) ipcMain.handle('smoke:fingerprints', sample.request);
     const onControls = (event, request) => {
-      event.returnValue = benchmark === 'native' && workspaceControls.syncWorkspaceControls(win, request, 1,
+      if (sample) sample.observe(request);
+      event.returnValue = (benchmark === 'native' || fingerprints) && workspaceControls.syncWorkspaceControls(win, request, 1,
         (...args) => win.webContents.send('smoke:control', ...args));
     };
-    if (benchmark) ipcMain.on('smoke:controls', onControls);
+    if (benchmark || fingerprints) ipcMain.on('smoke:controls', onControls);
     let overviewColors;
     const onOverview = (event, request) => {
       check(event);
@@ -800,6 +834,10 @@ async function run() {
       }
       if (profile.nativeToolbar) {
         await waitFor(win, "document.querySelector('#periodTabs').inert");
+        if (sample) {
+          await sample.run();
+          continue;
+        }
         if (benchmark) {
           const inset = await win.webContents.executeJavaScript("document.querySelector('#navigationPane').getBoundingClientRect().x");
           assert.equal(inset, macosGen === '26' ? 8 : 0);
@@ -856,7 +894,8 @@ async function run() {
         overview.clearMacosOverview(win);
         mac.clearMacosGlass(win);
       }
-      if (benchmark) ipcMain.removeListener('smoke:controls', onControls);
+      if (sample) ipcMain.removeHandler('smoke:fingerprints');
+      if (benchmark || fingerprints) ipcMain.removeListener('smoke:controls', onControls);
       if (benchmark) ipcMain.removeListener('smoke:overview', onOverview);
       win.destroy();
       ipcMain.removeListener('smoke:toolbarSync', handleToolbarSync);
@@ -865,7 +904,10 @@ async function run() {
   }
 }
 
-app.whenReady().then(run).then(() => app.exit(0), error => {
+app.whenReady().then(() => {
+  console.log('Electron ready');
+  return run();
+}).then(() => app.exit(0), error => {
   console.error(error);
   app.exit(1);
 });

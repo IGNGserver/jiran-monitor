@@ -1433,7 +1433,9 @@ const switchSlots = ['compare', 'login', 'hidden', 'tray', 'insecure', 'monitor'
 const segmentValues = {
   columns: ['compact', 'full'],
   periods: ['today', 'yesterday', 'week', 'month', 'allTime', 'custom'],
-  usage: ['tools', 'models', 'projects', 'sessions'],
+  usage: ['tools', 'models', 'projects', 'sessions', 'fingerprints'],
+  fingerprints: ['profiles', 'insights', 'history', 'alerts'],
+  fpalerts: ['open', 'acknowledged', 'resolved'],
   activity: ['all', 'year'],
   heatmap: ['tokens', 'cost'],
   sync: ['local', 'client']

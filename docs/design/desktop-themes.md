@@ -70,6 +70,9 @@ export function mount({ bridge, own }) {
 - A menu returns an index, dismissal or a request for HTML fallback. Resolve the index
   against the menu snapshot. Native row actions retain a focus key. For a generic Fluent
   dropdown its own selection API still owns change events and keyboard state.
+- Liquid Glass device rows use a native AppKit pull-down with the system ellipsis
+  and a border on hover. The renderer verifies both actions against the device
+  before dispatch. A covered, clipped or focused trigger keeps its HTML control.
 - Liquid Glass owns the fallback control only after a successful attachment. Obsolete
   replies cannot claim new controls. A focused DOM control, modal ancestor, covered region
   or scrolling content keeps its HTML interaction. Suspend quiet refreshes during tracking.
@@ -291,6 +294,15 @@ Run `JIRAN_GLASS_RENDERER_SMOKE=1 node scripts/browser/native-theme-smoke.js` fo
 Electron renderer check with synthetic data. This verifies tab and metric identity,
 layout, accent selection, reduced motion and the compact breakpoint. On headless Linux,
 prefix the Node command with `xvfb-run -a`.
+
+Run `JIRAN_FINGERPRINT_TEST=1 node scripts/browser/native-theme-smoke.js` on a Mac
+with the native helper built. It uses a temporary Electron profile and a simulated
+Hub to check **Usage → Model Fingerprints**, retry before access is granted,
+the absence of a duplicate Management entry, the history table, filters,
+cost confirmation and secure editor. No provider account or paid run is needed.
+Set `JIRAN_GLASS_SCREENSHOTS` to an output directory to capture the synthetic
+[device actions](macos-device-actions.png) and [fingerprint profiles](macos-model-fingerprints.png)
+windows with their AppKit controls.
 
 Run `node scripts/browser/native-theme-smoke.js` on each host with Electron installed.
 Build the corresponding helper first with `node scripts/build-macos-menu.js` on macOS

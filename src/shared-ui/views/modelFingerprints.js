@@ -1,4 +1,4 @@
-// Model Fingerprint settings section (Web + connected Desktop).
+// Model Fingerprint workspace (Web + Desktop).
 //
 // Pure renderer over `appState().modelFingerprints`; all mutations, polling and
 // secret handling live in core/modelFingerprintActions.js. The API key is never
@@ -12,6 +12,7 @@ import {
   settingsOptionList
 } from '../core/viewContext.js';
 import {
+  canUseFingerprints,
   normalizeFingerprintOptions,
   operationPreview,
   fingerprintRunPlan,
@@ -23,6 +24,10 @@ import {
   validationErrorKey,
   runIsActive
 } from '../core/modelFingerprintActions.js';
+
+import {
+  referenceOptions, referenceReview, insightMetrics, insightSignals, insightEvidence, insightRunStep, insightRunSummary, stepEvidence
+} from '../core/fingerprintInsights.js';
 
 const IDENTITY_KEYS = {
   expected: 'fingerprints.identity.expected',
@@ -274,7 +279,8 @@ function renderHeader(mf) {
   return `<div class="fp-header">
     <div class="fp-header-main">
       <div class="fp-tabs" role="tablist" aria-label="${escapeAttr(tr('management.section.modelFingerprints'))}">
-        ${[['profiles', 'fingerprints.tab.profiles'], ['history', 'fingerprints.tab.history'], ['alerts', 'fingerprints.tab.alerts']].map(([tab, key]) => {
+        ${['profiles', ...(options.insightsVersion ? ['insights'] : []), 'history', 'alerts'].map(tab => {
+    const key = 'fingerprints.tab.' + tab;
     const active = mf.tab === tab;
     const suffix = tab === 'alerts' && open > 0 ? ` (${open})` : '';
     return `<button type="button" role="tab" class="fp-tab${active ? ' active' : ''}" aria-selected="${active ? 'true' : 'false'}" data-fp-tab="${tab}" data-fp-action="tab">${esc(tr(key))}${esc(suffix)}</button>`;
@@ -410,6 +416,100 @@ function renderProfileCard(profile, mf, options) {
   </article>`;
 }
 
+function renderComparisonEvidence(item) {
+  const { notes, tasks } = insightEvidence(item);
+  if (!notes.length && !tasks.length) return '';
+  return `<details class="fp-comparison-evidence" data-row-key="fp-evidence-${escapeAttr(item.profileId)}">
+    <summary>${esc(tr('fingerprints.insights.evidence'))}</summary>
+    ${notes.map(note => `<p>${esc(note)}</p>`).join('')}
+    ${tasks.length ? `<p class="fp-sub">${esc(tr('fingerprints.insights.byTask'))}</p>
+      <dl class="fp-task-list">${tasks.map(task => `<div>
+        <dt>${esc(task.title)}</dt>
+        <dd>${esc(task.value)}<meter aria-hidden="true" min="0" max="${escapeAttr(task.total)}" value="${escapeAttr(task.matching)}"></meter></dd>
+      </div>`).join('')}</dl>` : ''}
+  </details>`;
+}
+
+function renderComparisonCard(item, reference) {
+  const signals = insightSignals(item);
+  const metrics = insightMetrics(item).map(([title, value, detail]) =>
+    `<div><dt>${esc(title)}</dt><dd>${esc(value)}</dd><dd class="fp-sub">${esc(detail)}</dd></div>`).join('');
+  const steps = item.recent.map(step => {
+    const state = !step.ok ? 'failed' : step.behavior || 'completed';
+    const message = !step.ok || !step.behavior ? stateText(state) : mapped(BEHAVIOR_KEYS, state);
+    const score = Number.isInteger(step.changed) && reference
+      ? ' · ' + tr('fingerprints.run.changedTasks', { changed: step.changed, comparable: reference.comparable }) : '';
+    const evidence = stepEvidence(step);
+    const info = [formatTime(step.at), message + score, evidence !== message ? evidence : ''].filter(Boolean).join(' · ');
+    const symbol = ({ failed: '×', drift_candidate: '!', consistent: '✓', inconclusive: '?' })[state] || '·';
+    return `<button type="button" class="fp-step" data-result="${escapeAttr(state)}" data-fp-action="open-run"
+      data-run-id="${escapeAttr(step.id)}" title="${escapeAttr(info)}" aria-label="${escapeAttr(info)}">${symbol}</button>`;
+  }).join('');
+  const flags = signals.map(signal => statusChip('warning', signal));
+  if (item.profileId === reference?.profileId) flags.unshift(statusChip('', tr('fingerprints.insights.reference')));
+  if (item.comparison === 'incompatible') flags.push(statusChip('', tr('fingerprints.insights.incompatible')));
+  const last = item.recent.at(-1);
+  const stable = item.recipe !== 'identity_v1' && item.runs
+    ? tr('fingerprints.insights.stable', { count: item.stableRuns }) : '';
+  return `<article class="fp-channel">
+    <header class="fp-profile-head">
+      <div class="fp-profile-title">
+        <div class="fp-channel-title"><h3>${esc(item.name)}</h3>${flags.join('')}</div>
+        <span class="fp-sub">${esc([item.expectedModel, protocolShortLabel(item.protocol), recipeText({ id: item.recipe, preset: item.preset, outputCap: item.outputCap })].join(' · '))}</span>
+      </div>
+      <fluent-button appearance="transparent" type="button" data-fp-action="view-history" data-profile-id="${escapeAttr(item.profileId)}">${esc(tr('fingerprints.viewHistory'))}</fluent-button>
+    </header>
+    ${last ? `<dl class="fp-channel-metrics">${metrics}</dl>
+    <div class="fp-channel-trend">
+      <span class="fp-sub">${esc(tr('fingerprints.insights.recent'))}</span>
+      <div class="fp-steps" role="group" aria-label="${escapeAttr(item.name)}">${steps}</div>
+      <span class="fp-sub">${esc([stable, formatTime(last.at)].filter(Boolean).join(' · '))}</span>
+    </div>
+    ${renderComparisonEvidence(item)}` : `<span class="fp-sub">${esc(tr('fingerprints.insights.noRuns'))}</span>`}
+  </article>`;
+}
+
+function renderInsightsPanel(mf) {
+  if (mf.runDetailId) return renderRunDetail(mf);
+  const report = mf.insights;
+  const ref = report?.reference;
+  const choices = referenceOptions(mf.profiles);
+  const value = mf.insightReferenceId || '__all__';
+  const selected = choices.length > 1 ? `<label class="field fp-reference-select">
+    <span>${esc(tr('fingerprints.insights.reference'))}</span>
+    <fluent-dropdown data-fp-insight-reference value="${escapeAttr(value)}">${settingsOptionList(choices, value)}</fluent-dropdown>
+  </label>` : '';
+  const description = ref ? [ref.host, ref.expectedModel, formatTime(ref.createdAt), tr('fingerprints.insights.baseline', {
+    count: ref.comparable, input: ref.inputTotal ?? '—'
+  })].join(' · ') : tr(choices.length > 1 ? 'fingerprints.insights.choose' : 'fingerprints.insights.setup');
+  const review = referenceReview(ref);
+  const reviewText = [ref?.reviewAt ? formatTime(ref.reviewAt) : '', review].filter(Boolean).join(' · ');
+  const rows = report?.items || [];
+  const order = item => item.profileId === ref?.profileId ? 0 : item.comparison === 'incompatible' ? 2 : 1;
+  return `<section class="fp-insights" aria-busy="${Boolean(mf.loading.insights)}">
+    <div class="fp-insights-heading">
+      <div><h3>${esc(tr('fingerprints.insights.title', { days: report?.days || 14 }))}</h3>
+        <p class="fp-sub">${esc(tr('fingerprints.insights.readOnly'))}</p></div>
+      ${selected}
+    </div>
+    <div class="fp-baseline">${esc(description)}
+      ${review ? `<div class="fp-review" data-review="${escapeAttr(ref.review)}">${esc(reviewText)}</div>` : ''}
+    </div>
+    ${errorBanner(mf.errors.insights, 'refresh-fingerprints')}
+    ${mf.loading.insights && !report ? `<p class="fp-sub" role="status">${esc(tr('loading'))}</p>` : ''}
+    ${report && !rows.length ? `<p class="fp-sub">${esc(tr('fingerprints.empty.title'))}</p>` : ''}
+    ${rows.slice().sort((a, b) => order(a) - order(b)).map(item => renderComparisonCard(item, ref)).join('')}
+    <div class="fp-insights-footer">
+      <p class="fp-sub">${esc(tr('fingerprints.insights.caution'))}</p>
+      <details data-fp-method data-row-key="fp-method"><summary>${esc(tr('fingerprints.insights.method'))}</summary>
+        <p>${esc(tr('fingerprints.insights.criteria'))}</p>
+        <p>${esc(tr('fingerprints.insights.pattern'))}</p>
+        <p>${esc(tr('fingerprints.insights.tokens'))}</p>
+      </details>
+    </div>
+  </section>`;
+}
+
 function filterOptions(allLabelKey, entries, selected) {
   const options = [[`__all__`, label(allLabelKey)]].concat(entries);
   return settingsOptionList(options, selected === '' ? '__all__' : selected);
@@ -494,7 +594,7 @@ function renderRunDetail(mf) {
   const run = detail?.run || null;
   const error = mf.errors.runDetail;
   const back = `<div class="fp-detail-head">
-    <fluent-button appearance="transparent" type="button" class="ghost-btn" data-fp-action="close-run">${esc(tr('fingerprints.run.back'))}</fluent-button>
+    <fluent-button appearance="transparent" type="button" class="ghost-btn" data-fp-action="close-run">${esc(tr(mf.tab === 'insights' ? 'fingerprints.insights.back' : 'fingerprints.run.back'))}</fluent-button>
   </div>`;
   if (!run) {
     if (error) return `${back}${errorBanner(error, 'retry-detail')}`;
@@ -502,8 +602,11 @@ function renderRunDetail(mf) {
   }
   const profile = (mf.profiles || []).find((entry) => entry.id === run.profileId);
   const active = runIsActive(run.state);
+  const summary = insightRunSummary(mf, behavior => mapped(BEHAVIOR_KEYS, behavior));
   const routeUrl = viewHelper('routeUrl');
-  const permalink = routeUrl('settings', { section: 'model-fingerprints', run: run.id });
+  const permalink = appState().presentation?.fingerprintsInUsage
+    ? routeUrl('usage', { tab: 'fingerprints', run: run.id })
+    : routeUrl('settings', { section: 'model-fingerprints', run: run.id });
   const duration = (() => {
     if (!run.startedAt) return '—';
     const start = Date.parse(run.startedAt);
@@ -536,10 +639,18 @@ function renderRunDetail(mf) {
         <fluent-button appearance="secondary" type="button" data-fp-action="cancel-run" data-run-id="${escapeAttr(run.id)}">${esc(tr('fingerprints.run.cancel'))}</fluent-button>
       </div>`
     : '';
-  const sampleRows = samples.map((sample) => `<tr>
-    <td>${esc(String(sample.ordinal ?? ''))}</td>
-    <td>${esc(String(sample.taskId ?? '—'))}</td>
-    <td>${esc(String(sample.state ?? ''))}</td>
+  const changedTasks = new Set(insightRunStep(mf)?.changedTasks || []);
+  const sampleRows = samples.map(sample => {
+    const ordinal = Number.isInteger(sample.ordinal) ? sample.ordinal + 1 : null;
+    const task = /^task_[0-5]$/.test(sample.taskId) ? Number(sample.taskId.slice(5)) + 1 : null;
+    const taskLabel = task
+      ? tr(ordinal > 6 ? 'fingerprints.insights.repeat' : 'fingerprints.insights.task', { task })
+      : sample.taskId || '—';
+    const changed = changedTasks.has(ordinal);
+    return `<tr${changed ? ' class="fp-sample-changed"' : ''}>
+    <td>${esc(String(ordinal ?? '—'))}</td>
+    <td title="${escapeAttr(sample.taskId || '')}">${esc(taskLabel)}${changed ? ' · ' + esc(tr('fingerprints.insights.different')) : ''}</td>
+    <td>${esc(stateText(sample.state))}</td>
     <td>${esc(String(sample.model ?? '—'))}</td>
     <td>${esc(String(sample.choice ?? '—'))}</td>
     <td>${esc(String(sample.finishReason ?? '—'))}</td>
@@ -548,7 +659,8 @@ function renderRunDetail(mf) {
     <td>${esc(`${sample.inputUnits ?? '—'} / ${sample.outputUnits ?? '—'} / ${sample.reasoningUnits ?? '—'}`)}</td>
     <td>${esc(`${sample.elapsedMs ?? '—'} ms`)}</td>
     <td>${esc(formatTime(sample.sentAt))}</td>
-  </tr>`).join('');
+  </tr>`;
+  }).join('');
   return `<div class="fp-run-detail" data-fp-run-detail="${escapeAttr(run.id)}">
     ${back}
     <div class="fp-detail-title">
@@ -557,11 +669,12 @@ function renderRunDetail(mf) {
       <a class="fp-permalink" data-fp-permalink href="${escapeAttr(permalink)}">${esc(tr('fingerprints.run.permalink'))}</a>
     </div>
     <p class="row-sub">${esc(profile?.name || run.profileId || '')} · ${esc(tr('fingerprints.source.' + (run.source === 'scheduled' ? 'scheduled' : 'manual')))} · ${esc(formatTime(run.queuedAt))}${run.finishedAt ? ' → ' + esc(formatTime(run.finishedAt)) : ''}</p>
+    ${summary ? `<p class="fp-baseline">${esc(summary)}</p>` : ''}
     ${progress}
     ${detail.samplesExpired ? `<p class="fp-warning" role="status">${esc(tr('fingerprints.run.samplesExpired'))}</p>` : ''}
     <div class="fp-detail-grid">
       <section class="fp-detail-block">
-        <h4>${esc(tr('fingerprints.run.evidence'))}</h4>
+        <h4>${esc(tr(summary ? 'fingerprints.insights.original' : 'fingerprints.run.evidence'))}</h4>
         <dl class="fp-facts">
           <div><dt>${esc(tr('fingerprints.run.invocation'))}</dt><dd>${esc(outcomeText(run.outcome))} · ${esc(tr('fingerprints.run.coverage', { sent: Number(run.sent) || 0, planned: Number(run.planned) || 0, valid: Number(run.valid) || 0 }))}</dd></div>
           <div><dt>${esc(tr('fingerprints.expected'))}</dt><dd>${esc(snapshot.expectedModel || '—')}</dd></div>
@@ -571,7 +684,7 @@ function renderRunDetail(mf) {
           <div><dt>${esc(tr('fingerprints.behaviorAxis'))}</dt><dd>${behaviorChip(run.behavior || null)}</dd></div>
           <div><dt>${esc(tr('fingerprints.run.aliases'))}</dt><dd>${esc(snapshot.acceptedAliases.length ? snapshot.acceptedAliases.join(', ') : '—')}</dd></div>
           <div><dt>${esc(tr('fingerprints.run.reasonCodes'))}</dt><dd>${esc(reasonCodes.length ? reasonCodes.join(', ') : '—')}</dd></div>
-          <div><dt>${esc(tr('fingerprints.run.reference'))}</dt><dd>${esc(referenceId || label('fingerprints.reference.none'))}${Number.isFinite(Number(run.changed)) ? ' · ' + esc(tr('fingerprints.run.changedTasks', { changed: Number(run.changed), comparable: Number(run.comparable) || 0 })) : ''}</dd></div>
+          <div><dt>${esc(tr('fingerprints.run.reference'))}</dt><dd>${esc(referenceId || label('fingerprints.reference.none'))}${Number.isInteger(run.changed) && run.comparable > 0 ? ' · ' + esc(tr('fingerprints.run.changedTasks', { changed: Number(run.changed), comparable: Number(run.comparable) || 0 })) : ''}</dd></div>
         </dl>
       </section>
       <section class="fp-detail-block">
@@ -967,7 +1080,21 @@ function renderReferenceSheet(mf) {
   </section>`;
 }
 
-/** The section body rendered inside Management → Model Fingerprint. */
+// Keep the destination discoverable even before a Hub grants access. A retry
+// goes through the same authorization path as a change of connection.
+export function renderFingerprintWorkspace() {
+  const state = appState();
+  if (canUseFingerprints(state)) return renderModelFingerprintSection();
+  const local = state.desktopSettings?.hubMode === 'local';
+  const pending = state.managementStatus === 'loading';
+  const message = local ? 'fingerprints.connectHub' : pending ? 'management.loading'
+    : state.managementStatus === 'failed' ? 'management.failed' : 'fingerprints.unavailable';
+  return `<div class="fp-root" data-fp-unavailable>
+    <p class="muted" role="status">${esc(tr(message))}</p>
+    ${local || pending ? '' : `<div><fluent-button appearance="outline" type="button" data-retry-management>${esc(tr('actions.retry'))}</fluent-button></div>`}
+  </div>`;
+}
+
 export function renderModelFingerprintSection() {
   const mf = appState().modelFingerprints;
   if (!mf) return `<p class="muted">${esc(tr('loading'))}</p>`;
@@ -977,6 +1104,7 @@ export function renderModelFingerprintSection() {
     : '';
   let panel;
   if (mf.tab === 'history') panel = renderHistoryPanel(mf);
+  else if (mf.tab === 'insights' && options.insightsVersion) panel = renderInsightsPanel(mf);
   else if (mf.tab === 'alerts') panel = renderAlertsPanel(mf);
   else panel = renderProfilesPanel(mf, options);
   const sheets = [

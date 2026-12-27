@@ -1,13 +1,20 @@
 import { tr } from '../../../../shared-ui/core/viewContext.js';
+import { dispatchAction } from '../../../../shared-ui/core/presentation.js';
+import { rowCommand } from '../../../../shared-ui/core/workspaceActions.js';
 
 // Project the display strings and action targets from the localized document.
 // Native controls never receive the settings document, saved secrets or raw usage.
+const deviceMore = '.device-list-row .row-action-menu > summary';
 const fields = [
+  deviceMore,
   'input[data-model-search]', 'input[data-usage-search]',
   '[data-desktop-group="connection"] fluent-text-input',
-  '[data-desktop-group="connection"] fluent-button[data-desktop-action]'
+  '[data-desktop-group="connection"] fluent-button[data-desktop-action]',
+  '.fp-root fluent-button:not(.fp-segmented *, table *)', '.fp-root fluent-dropdown',
+  '.fp-sheet input:not(.fp-reference-list *)'
 ].join(',');
-const tables = '.model-workspace-table, .model-compare-table, .trends-breakdown-table, .mac-chart-details table';
+const tables = '.model-workspace-table, .model-compare-table, .trends-breakdown-table, .mac-chart-details table, .fp-table';
+const tableWrappers = '.table-scroll,.trends-table-wrap,.fp-table-wrap';
 const text = element => element?.textContent.trim() || '';
 const event = type => new Event(type, { bubbles: true });
 
@@ -16,8 +23,10 @@ function projectTable(node) {
   const rows = node.tBodies[0]?.rows;
   if (!headers.length || !rows?.length || rows.length > 2000) return;
   const sorts = headers.map(th => th.querySelector('[data-model-sort]'));
+  const fingerprint = node.matches('.fp-table');
   const leadingWidth = node.closest('.mac-chart-details') ? 112 : 235;
   const columns = headers.map(th => {
+    if (fingerprint) return { title: text(th), leading: true, width: th.cellIndex === 0 ? 172 : 142 };
     const leading = th.matches('.col-primary') || (!th.cellIndex && !th.matches('.col-check'));
     const width = th.matches('.col-check,.col-action') ? 64 : leading ? leadingWidth : 135;
     return { title: text(th), sort: th.getAttribute('aria-sort'), leading, width };
@@ -28,7 +37,12 @@ function projectTable(node) {
   const data = Array.from(rows, row => {
     const actions = [];
     const cells = Array.from(row.cells, cell => {
-      const button = cell.querySelector('[data-select-model], [data-compare-model]');
+      const button = cell.querySelector('[data-select-model], [data-compare-model], [data-fp-action="open-run"]');
+      if (fingerprint) {
+        actions.push(button);
+        return button ? { text: text(button), action: 'open', menu: text(button), disabled: !!button.disabled }
+          : { text: text(cell) };
+      }
       actions.push(button);
       const sub = cell.querySelector('.model-num-sub, small');
       const trace = cell.querySelector('.trace-status');
@@ -62,21 +76,60 @@ function projectTable(node) {
     sorts.push(null);
     for (const row of [columns, sorts, ...data, ...targets]) row.splice(1, 0, ...row.splice(-2));
   }
+  if (fingerprint && node.querySelector('[data-fp-run-row]')) {
+    // Keep the run detail action accessible alongside the date on narrow Macs.
+    columns.at(-1).width = 84;
+    for (const row of [columns, sorts, ...data, ...targets]) row.splice(1, 0, row.pop());
+  }
   const label = node.getAttribute('aria-label') || node.parentElement.getAttribute('aria-label')
+    || (fingerprint && text(node.closest('.fp-root').querySelector('[aria-selected="true"]')))
     || text(node.caption) || text(document.getElementById('model-compare-title')) || columns[0].title;
   return { item: { kind: 'table', label, table: { columns, rows: data } }, sorts, targets };
+}
+
+// Keep the device identity and command targets in the renderer. AppKit only
+// needs the visible labels and a short-lived slot ID.
+function projectDeviceMenu(node) {
+  const row = node.closest('.device-list-row');
+  const device = row?.querySelector('[data-select-device]');
+  const buttons = [...node.parentElement.querySelectorAll('.row-action-popover fluent-button')];
+  const commands = buttons.map(rowCommand);
+  if (!device?.dataset.selectDevice || buttons.length !== 2 || buttons.some(button => button.hidden || !text(button))
+    || commands[0]?.name !== 'rename-device' || commands[1]?.name !== 'delete-device'
+    || commands.some(command => command.value !== device.dataset.selectDevice)) return;
+  const label = [node.getAttribute('aria-label'), text(device.querySelector('.row-name'))].filter(Boolean).join(' · ');
+  if (!label || label.length > 512) return;
+  return { item: { kind: 'deviceMenu', label, options: buttons.map(text) }, commands };
 }
 
 function projectField(node) {
   const disabled = !!node.disabled || node.matches(':disabled, [disabled]');
   if (node.matches('fluent-button')) {
-    return { kind: 'button', label: text(node), primary: node.getAttribute('appearance') === 'primary', disabled };
+    const appearance = node.getAttribute('appearance');
+    const item = { kind: 'button', label: text(node), primary: appearance === 'primary', disabled };
+    if (node.closest('.fp-root')) {
+      if (node.closest('.fp-profile')) item.primary = false;
+      item.link = appearance === 'transparent';
+      item.destructive = node.classList.contains('fp-danger');
+    }
+    return item;
   }
   const type = node.getAttribute('type');
   const kind = { password: 'secure', search: 'search', number: 'number' }[type] || 'text';
   const placeholder = node.getAttribute('placeholder') || '';
   const label = text(node.closest('label')?.querySelector('span')) || text(node) || placeholder;
+  if (type === 'checkbox') return { kind: 'check', checked: node.checked, label, disabled };
+  if (node.matches('fluent-dropdown')) {
+    const choices = [...node.querySelectorAll('fluent-option')];
+    const selected = choices.findIndex(option => option.value === node.value);
+    if (selected < 0 || choices.length > 512 || node.multiple || node.isCombobox
+      || choices.some(option => option.hidden || option.disabled)) return;
+    // Selection is by index. Neither profile IDs nor stored credentials are
+    // needed to draw an AppKit menu.
+    return { kind: 'popup', options: choices.map(text), selected, label, disabled };
+  }
   const item = { kind, label, placeholder, disabled, limit: kind === 'search' ? 256 : Math.max(0, node.maxLength || 0) };
+  if (node.closest('[data-model-fingerprint-form]')) item.cancellable = true;
   if (kind !== 'secure') item.value = String(node.value ?? '');
   return item;
 }
@@ -89,14 +142,51 @@ function release(entry) {
 function route(entry, type, value) {
   const { node, item, targets, sorts } = entry;
   if (!node.isConnected || node.disabled || node.parentElement.closest('[inert], [hidden]')) return;
+  if (type === 'cancel') {
+    if (item.cancellable) dispatchAction('fingerprints', 'close-sheet');
+    return;
+  }
+  if (item.kind === 'deviceMenu') {
+    if (type !== 'select' || (value !== '0' && value !== '1') || !node.hasAttribute('data-workspace-native')) return;
+    const live = projectDeviceMenu(node);
+    const command = live?.commands[value];
+    const original = entry.commands[value];
+    if (command && command.name === original.name && command.value === original.value
+      && live.item.options[value] === item.options[value]) dispatchAction('handleRowAction', command);
+    return;
+  }
   if (item.kind === 'table') {
     const [row, column] = value.split(',').map(Number);
     const target = type === 'cell' ? targets[row]?.[column] : type === 'sort' ? sorts[row] : null;
     if (target?.isConnected && node.contains(target) && !target.disabled) target.click();
     return;
   }
+  if (item.kind === 'popup') {
+    const index = Number(value);
+    const choice = node.querySelectorAll('fluent-option')[index];
+    if (type !== 'select' || !choice || choice.disabled || choice.hidden || item.options[index] !== text(choice)
+      || node.value === choice.value) return;
+    if (node.closest('[data-model-fingerprint-form]')) {
+      dispatchAction('fingerprints', 'set-form-field', node.name, choice.value);
+    } else if (node.hasAttribute('data-fp-schedule-interval')) {
+      dispatchAction('fingerprints', 'set-schedule-interval', choice.value);
+    } else if (node.hasAttribute('data-fp-insight-reference')) {
+      dispatchAction('fingerprints', 'set-insight-reference', choice.value);
+    } else if (node.dataset.fpRunFilter) {
+      dispatchAction('fingerprints', 'set-run-filter', node.dataset.fpRunFilter, choice.value);
+    } else if (node.dataset.fpAlertFilter) {
+      dispatchAction('fingerprints', 'set-alert-filter', node.dataset.fpAlertFilter, choice.value);
+    }
+    return;
+  }
+  if (item.kind === 'check') {
+    if (type === 'check' && (value === '1' || value === '0') && node.checked !== (value === '1')) node.click();
+    return;
+  }
   if (item.kind === 'button') {
-    if (type === 'click') node.click();
+    if (type !== 'click') return;
+    if (node.matches('[data-fp-form-submit]')) node.closest('form')?.requestSubmit();
+    else node.click();
     return;
   }
   if (type === 'input') {
@@ -129,7 +219,7 @@ export function installWorkspaceControls(bridge, available, own) {
       if (!wrapper.isConnected || !wrapper.querySelector(':scope > table')) restoreSize(wrapper);
     }
     for (const node of candidates) {
-      if (!node.matches('table') || !node.parentElement.matches('.table-scroll,.trends-table-wrap')) continue;
+      if (!node.matches('table') || !node.parentElement.matches(tableWrappers)) continue;
       const wrapper = node.parentElement;
       const rows = node.tBodies[0]?.rows.length;
       if (!rows || rows > 2000) continue;
@@ -180,15 +270,19 @@ export function installWorkspaceControls(bridge, available, own) {
         ? document.querySelector('.topbar')?.getBoundingClientRect().bottom || 0 : 0);
       const bottom = Math.min(innerHeight, viewport.bottom);
       for (const node of candidates) {
-        if (drawer && !drawer.contains(node)) continue;
+        if ((drawer && !drawer.contains(node)) || (document.hidden && node.closest('.fp-root'))) continue;
         // A closed details subtree can still report its last layout rectangle.
-        if (node.closest('details:not([open])') || !node.checkVisibility({ visibilityProperty: true })) continue;
+        // The visible summary is the one control in a closed device menu.
+        const more = node.matches(deviceMore);
+        const closed = node.closest('details:not([open])');
+        if ((closed && (!more || closed !== node.parentElement)) || !node.checkVisibility({ visibilityProperty: true })) continue;
         if (node.parentElement.closest('[inert], [hidden], .hidden, [aria-hidden=true]') ||
             node.matches('[inert]:not([data-workspace-native])')) continue;
         const table = node.matches('table');
-        const anchor = table && node.parentElement.matches('.table-scroll,.trends-table-wrap') ? node.parentElement : node;
+        const anchor = table && node.parentElement.matches(tableWrappers) ? node.parentElement : node;
         const rect = anchor.getBoundingClientRect();
-        if (rect.width < 24 || rect.height < 16 || rect.left < viewport.left - 1 || rect.right > viewport.right + 1) continue;
+        if (rect.width < (node.matches('input[type=checkbox]') ? 16 : 24) || rect.height < 16
+          || rect.left < viewport.left - 1 || rect.right > viewport.right + 1) continue;
         let y = rect.top;
         let height = rect.height;
         if (node.matches('fluent-text-input')) {
@@ -209,8 +303,16 @@ export function installWorkspaceControls(bridge, available, own) {
         const previous = Array.from(active.values()).find(entry => entry.node === node ||
           (node.matches('input[type=search]') && node.id && entry.node.id === node.id));
         let projection = cache.get(node);
-        if (!table) {
+        if (more) {
+          if (document.hidden || document.activeElement === node || node.parentElement.open
+            || clip > y || edge < y + height || rect.left < 0 || rect.right > innerWidth) continue;
+          const hit = document.elementFromPoint(rect.x + rect.width / 2, y + height / 2);
+          if (!node.parentElement.contains(hit)) continue;
+          projection = projectDeviceMenu(node);
+          if (!projection) continue;
+        } else if (!table) {
           const item = projectField(node);
+          if (!item) continue;
           // A draft started in the fallback stays there until cleared.
           if (item.kind === 'secure' && node.value && !previous) continue;
           if (item.kind === 'secure') item.reset = !node.value && previous?.hasDraft === true;
@@ -223,7 +325,10 @@ export function installWorkspaceControls(bridge, available, own) {
           if (!projection) continue;
           cache.set(node, projection);
         }
-        const id = previous?.id || ++serial;
+        // A recycled row can retain the same title after its device changes.
+        const sameTarget = !more || previous?.commands[0].value === projection.commands[0].value;
+        const id = (sameTarget && previous?.id) || ++serial;
+        if (!sameTarget) dirty = true;
         if (!previous || (table ? previous.item !== projection.item : JSON.stringify(previous.item) !== JSON.stringify(projection.item))) dirty = true;
         const entry = { ...projection, id, node, hasDraft: projection.item.kind === 'secure' && !!node.value };
         next.set(id, entry);
@@ -286,25 +391,33 @@ export function installWorkspaceControls(bridge, available, own) {
     schedule();
   });
   changes.observe(content, { subtree: true, childList: true, attributes: true,
-    attributeFilter: ['disabled', 'open', 'hidden', 'aria-hidden', 'checked', 'aria-sort'] });
+    attributeFilter: ['disabled', 'open', 'hidden', 'aria-hidden', 'checked', 'aria-sort',
+      'data-select-device', 'data-rename-device', 'data-delete-device'] });
   const size = new ResizeObserver(schedule);
   size.observe(main);
   size.observe(content);
   document.addEventListener('scroll', schedule, true);
+  // Retire the secure field (including its field editor) before Chromium
+  // suspends animation frames for a background window.
+  document.addEventListener('visibilitychange', sync);
   document.addEventListener('toggle', schedule, true);
   document.addEventListener('transitionend', schedule, true);
   document.addEventListener('transitioncancel', schedule, true);
   content.addEventListener('focusout', schedule);
+  // Chromium can drop the DOM focus while the host window is inactive.
+  window.addEventListener('focus', schedule);
   own(() => {
     disposed = true;
     changes.disconnect();
     size.disconnect();
     cancelAnimationFrame(pending);
     document.removeEventListener('scroll', schedule, true);
+    document.removeEventListener('visibilitychange', sync);
     document.removeEventListener('toggle', schedule, true);
     document.removeEventListener('transitionend', schedule, true);
     document.removeEventListener('transitioncancel', schedule, true);
     content.removeEventListener('focusout', schedule);
+    window.removeEventListener('focus', schedule);
     for (const wrapper of sized) restoreSize(wrapper);
     if (active.size) bridge.setWorkspaceControls(null);
     for (const entry of active.values()) release(entry);

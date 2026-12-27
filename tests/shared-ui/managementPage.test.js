@@ -13,6 +13,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const { installDom } = require('../helpers/domShim');
+const { canUseFingerprints } = require('../../src/shared-ui/core/modelFingerprintActions.js');
 
 const viewPath = path.join(__dirname, '..', '..', 'src', 'shared-ui', 'views', 'settings.js');
 
@@ -20,6 +21,7 @@ const viewPath = path.join(__dirname, '..', '..', 'src', 'shared-ui', 'views', '
 // test stays a pure unit test of the page composition.
 function loadView({
   desktop = false,
+  presentation = {},
   managementStatus = 'ready',
   authenticated = true,
   capabilities = { hubAccounts: true, pricing: true },
@@ -30,6 +32,7 @@ function loadView({
 } = {}) {
   installDom(globalThis);
   const state = {
+    presentation,
     prefs: { managementSection: 'accounts', ...prefs },
     secret: '',
     authorization: { authenticated, capabilities },
@@ -62,11 +65,10 @@ function loadView({
     .replace(/^import \{ renderAccounts \} from '\.\/accounts\.js';/m, "const renderAccounts = () => '<accounts-body></accounts-body>';")
     .replace(/^import \{ renderModelFingerprintSection \} from '\.\/modelFingerprints\.js';/m,
       "const renderModelFingerprintSection = () => '<fingerprints-body></fingerprints-body>';")
-    .replace(/^import \{ supportsFingerprints \} from '\.\.\/core\/modelFingerprintActions\.js';/m,
-      'const supportsFingerprints = (caps) => Boolean(caps && caps.hubModelFingerprints === true && caps.modelFingerprintVersion === 1);');
-  const factory = new Function(`${source.replace(/^export /gm, '')}
+    .replace(/^import \{ canUseFingerprints \} from '\.\.\/core\/modelFingerprintActions\.js';/m, '');
+  const factory = new Function('canUseFingerprints', `${source.replace(/^export /gm, '')}
     return { renderSettingsPage, managementSections, normalizeKnownManagementSection, normalizeManagementSection, isKnownManagementSection };`);
-  return factory();
+  return factory(canUseFingerprints);
 }
 
 const sectionIds = (html) => [...html.matchAll(/data-settings-section="([a-z-]+)"/g)].map(([, id]) => id);
@@ -190,6 +192,17 @@ test('an older or unknown Hub version hides Model Fingerprint instead of adverti
     assert.doesNotMatch(html, /data-settings-section="model-fingerprints"/);
     assert.equal(normalizeManagementSection('model-fingerprints'), 'accounts');
   }
+});
+
+test('a dedicated Usage tab removes the Management section even with a grant and an old preference', () => {
+  const view = loadView({
+    desktop: true, presentation: { fingerprintsInUsage: true },
+    capabilities: { hubModelFingerprints: true, modelFingerprintVersion: 1 },
+    prefs: { managementSection: 'model-fingerprints' }
+  });
+  assert.deepEqual(view.managementSections(), []);
+  assert.equal(view.normalizeManagementSection('model-fingerprints'), '');
+  assert.doesNotMatch(view.renderSettingsPage(), /model-fingerprints|<fingerprints-body>/);
 });
 
 test('connected desktop exposes the Model Fingerprint section and deep-link seed independent of web sections', () => {
