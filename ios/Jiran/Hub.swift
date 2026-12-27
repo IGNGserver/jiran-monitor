@@ -7,7 +7,7 @@ enum Failure: LocalizedError {
         switch self {
         case .http(401,_), .http(403,_): return tr("Sign in again")
         case .http(409,_): return tr("Changed on Hub. Reload before saving.")
-        case let .http(code,_): return "HTTP \(code)"
+        case let .http(code,_): return String(format: tr("http.error"), Int64(code))
         case .invalid: return tr("Invalid response")
         case .insecure: return tr("Use HTTPS or allow local HTTP")
         case .storage: return tr("Keychain unavailable")

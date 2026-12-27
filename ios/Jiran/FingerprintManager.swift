@@ -274,9 +274,6 @@ struct FingerprintManager: View {
         } else if feed.profiles.isEmpty {
             EmptyState(symbol: "point.3.connected.trianglepath.dotted",
                        message: "Create a profile to check the model reported by a service. Saving makes no requests.")
-            Text(tr("Supported protocols: Chat Completions, Responses and Messages. The Hub holds the API key and performs checks; schedules run on the Hub."))
-                .font(.footnote)
-                .foregroundStyle(.secondary)
             Button {
                 feed.dismissMessage()
                 sheet = .editor(FingerprintEditorTarget(existing: .null))
@@ -461,8 +458,8 @@ private struct FingerprintFilterGrid<Content: View>: View {
     var body: some View {
         let columns = type.isAccessibilitySize
             ? [GridItem(.flexible(), alignment: .leading)]
-            : [GridItem(.adaptive(minimum: 150), spacing: 10, alignment: .leading)]
-        LazyVGrid(columns: columns, alignment: .leading, spacing: 10, content: content)
+            : [GridItem(.adaptive(minimum: 140), spacing: 8, alignment: .leading)]
+        LazyVGrid(columns: columns, alignment: .leading, spacing: 8, content: content)
     }
 }
 
@@ -486,7 +483,7 @@ private struct FingerprintFilterMenu: View {
                 }
             }
         } label: {
-            Label("\(title): \(current)", systemImage: "line.3.horizontal.decrease.circle")
+            Label(String(format: tr("fp.filter.format"), title, current), systemImage: "line.3.horizontal.decrease.circle")
                 .lineLimit(1)
         }
         .buttonStyle(.bordered)
@@ -529,18 +526,26 @@ struct FingerprintProfileCard: View {
 
     var body: some View {
         let skip = profile["schedule"]["lastSkip"].text
+        let openCount = feed.openIncidentCount(profile)
         Card {
             VStack(alignment: .leading, spacing: 2) {
-                Text(profile["name"].text.isEmpty ? tr("Profile") : profile["name"].text)
-                    .font(.headline)
-                Text(hostText)
-                    .font(.subheadline)
+                HStack(alignment: .firstTextBaseline) {
+                    Text(profile["name"].text.isEmpty ? tr("Profile") : profile["name"].text)
+                        .font(.headline)
+                        .lineLimit(1)
+                    Spacer(minLength: 6)
+                    if openCount > 0 {
+                        Text(String(format: tr("%lld need attention"), Int64(openCount)))
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.orange)
+                    }
+                }
+                Text([hostText, summaryLine].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(2)
             }
-            Text(summaryLine)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
                 LabeledContent(tr("Requested"), value: profile["requestedModel"].text)
                 LabeledContent(tr("Expected"), value: profile["expectedModel"].text)
                 LabeledContent(tr("Reported"), value: FingerprintPresentation.lastReported(profile))
@@ -548,23 +553,23 @@ struct FingerprintProfileCard: View {
                 LabeledContent(tr("Behavior"), value: FingerprintPresentation.profileBehavior(profile))
                 LabeledContent(tr("Last check"), value: FingerprintPresentation.lastCheck(profile))
                 LabeledContent(tr("Schedule"), value: FingerprintPresentation.scheduleSummary(profile))
-                LabeledContent(tr("Open incidents"), value: "\(feed.openIncidentCount(profile))")
             }
+            .font(.subheadline)
             if !skip.isEmpty {
-                Text(tr("Last scheduled slot skipped") + ": " + FingerprintPresentation.outcomeLabel(skip))
-                    .font(.footnote)
+                Text(tr("Last scheduled slot skipped") + "：" + FingerprintPresentation.outcomeLabel(skip))
+                    .font(.caption)
                     .foregroundStyle(.secondary)
             }
             if !activeRunId.isEmpty {
                 Label(tr("A run is active. View it to follow progress or cancel."), systemImage: "arrow.triangle.2.circlepath")
-                    .font(.footnote)
+                    .font(.caption)
             }
             if !configured {
                 Label(tr("Add an API key before running checks."), systemImage: "key")
-                    .font(.footnote)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            AdaptiveRow {
+            HStack(spacing: 8) {
                 Button {
                     if activeRunId.isEmpty { onRun() } else { onOpenRun(activeRunId) }
                 } label: {
@@ -574,24 +579,25 @@ struct FingerprintProfileCard: View {
                 .primaryAction()
                 .disabled(activeRunId.isEmpty && !canRun)
                 .accessibilityIdentifier("fp.profile.run." + profile.id)
-                Button(tr("Edit")) { onEdit() }
-                    .accessibilityIdentifier("fp.profile.edit." + profile.id)
                 Button(scheduleEnabled ? tr("Pause schedule") : tr("Enable schedule")) { onSchedule() }
                     .accessibilityIdentifier("fp.profile.schedule." + profile.id)
-                Button(tr("View history")) { onHistory() }
-                    .accessibilityIdentifier("fp.profile.history." + profile.id)
                 Menu {
+                    Button(tr("Edit")) { onEdit() }
+                        .accessibilityIdentifier("fp.profile.edit." + profile.id)
+                    Button(tr("View history")) { onHistory() }
+                        .accessibilityIdentifier("fp.profile.history." + profile.id)
                     Button(tr("Reference")) { onReference() }
                     Button(tr("Clear credential"), role: .destructive) { onClearCredential() }
                         .disabled(!configured || feed.stale || feed.busy)
                     Button(tr("Delete"), role: .destructive) { onDelete() }
                         .disabled(feed.stale || feed.busy)
                 } label: {
-                    Label(tr("More actions"), systemImage: "ellipsis.circle")
+                    Label(tr("More actions"), systemImage: "ellipsis.circle").labelStyle(.iconOnly)
                 }
                 .accessibilityIdentifier("fp.profile.more." + profile.id)
             }
             .buttonStyle(.bordered)
+            .controlSize(.small)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("fp.profile." + profile.id)
@@ -696,9 +702,9 @@ struct FingerprintAlertCard: View {
                 LabeledContent(tr("Occurrences"), value: "\(alert["occurrences"].count ?? 0)")
                 LabeledContent(tr("Suggested action"), value: FingerprintPresentation.suggestedActionLabel(alert["suggestedAction"].text))
             }
-            let reasons = alert["summary"]["reasonCodes"].rows.map(\.text).filter { !$0.isEmpty }
+            let reasons = alert["summary"]["reasonCodes"].rows.map { FingerprintPresentation.reasonCodeLabel($0.text) }.filter { !$0.isEmpty }
             if !reasons.isEmpty {
-                Text(reasons.joined(separator: ", "))
+                Text(reasons.joined(separator: " · "))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

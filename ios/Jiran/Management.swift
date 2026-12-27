@@ -15,26 +15,36 @@ struct Accounts: View {
             else if doc["accounts"].rows.isEmpty { EmptyState(symbol: "person.2", message: "No accounts") }
             ForEach(doc["accounts"].rows,id:\.id) { account in
                 Card {
-                    HStack {
-                        VStack(alignment:.leading) {
-                            Text(account.first("label","name","provider")).font(.headline)
-                            Text(Tool.name(account["provider"].text)+" · "+account["status"].text).font(.caption)
+                    HStack(alignment: .center, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(account.first("label","name","provider")).font(.subheadline.weight(.semibold)).lineLimit(1)
+                            Text(Tool.name(account["provider"].text) + " · " + DisplayFormat.accountStatusLabel(account["status"].text))
+                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
-                        Spacer()
+                        Spacer(minLength: 4)
+                        Button {
+                            Task { await mutate(account, "POST", suffix: "/refresh") }
+                        } label: {
+                            Label(tr("Refresh"), systemImage: "arrow.clockwise").labelStyle(.iconOnly)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                         Toggle(tr("Enabled") + " " + account.first("label","name","provider"),isOn:Binding(get:{ account["enabled"].yes },set:{ value in Task { await mutate(account, "PATCH", body: .map(["enabled":.flag(value)])) }})).labelsHidden()
                     }
                     let limits = account["limits"]
                     if limits != .null {
-                        QuotaRow(provider:limits,compact:true)
+                        Divider()
+                        QuotaRow(provider: limits, compact: true)
                     }
-                    AdaptiveRow {
+                    HStack(spacing: 8) {
                         Button(tr("Edit")) { editing = account; showForm = true }
-                        Button(tr("Refresh")) { Task { await mutate(account, "POST", suffix: "/refresh") } }
                         Menu {
                             Button(tr("Clear credential"), role:.destructive) { removing = account; clearOnly = true }
                             Button(tr("Delete"),role:.destructive) { removing = account; clearOnly = false }
                         } label: { Label(tr("More actions"),systemImage:"ellipsis.circle") }
-                    }.buttonStyle(.bordered)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                 }
             }
         }

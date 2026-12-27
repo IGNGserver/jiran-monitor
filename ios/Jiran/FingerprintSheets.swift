@@ -46,14 +46,15 @@ struct FingerprintRunPlanSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 12) {
                     if let acceptedRunId {
                         FingerprintRunDetailBody(feed: feed, runId: acceptedRunId)
                     } else {
                         planContent
                     }
                 }
-                .padding()
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
                 .frame(maxWidth: 720)
                 .frame(maxWidth: .infinity)
             }
@@ -87,7 +88,6 @@ struct FingerprintRunPlanSheet: View {
             LabeledContent(tr("Expected"), value: profile["expectedModel"].text)
             LabeledContent(tr("Check"), value: FingerprintPresentation.recipeLabel(recipeId))
             LabeledContent(tr("Output cap per call"), value: outputCap.formatted())
-            LabeledContent(tr("Reported"), value: tr("Unknown"))
         }
         if requiresReview {
             Card {
@@ -168,7 +168,7 @@ struct FingerprintRunPlanSheet: View {
         .primaryAction()
         .disabled(!canRun)
         .accessibilityIdentifier("fp.runPlan.run")
-        Text(tr("One explicit Run action authorizes this plan only. Closing the sheet does not cancel a run."))
+        Text(tr("fp.runPlan.note"))
             .font(.footnote)
             .foregroundStyle(.secondary)
     }
@@ -290,7 +290,7 @@ struct FingerprintRunDetailBody: View {
     private var profileId: String { run["profileId"].text }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 12) {
             if detail == .null {
                 if error.isEmpty {
                     ProgressView(tr("Loading"))
@@ -349,7 +349,7 @@ struct FingerprintRunDetailBody: View {
             LabeledContent(tr("Outcome"), value: FingerprintPresentation.outcomeLabel(run["outcome"].text))
             let errorCode = run["errorCode"].text
             if !errorCode.isEmpty {
-                LabeledContent(tr("Error"), value: errorCode)
+                LabeledContent(tr("Error"), value: FingerprintPresentation.reasonCodeLabel(errorCode))
             }
             LabeledContent(tr("Requested"), value: run["requestedModel"].text)
             LabeledContent(tr("Expected"), value: run["expectedModel"].text)
@@ -360,9 +360,9 @@ struct FingerprintRunDetailBody: View {
             if !aliases.isEmpty {
                 LabeledContent(tr("Accepted aliases"), value: aliases.joined(separator: ", "))
             }
-            let reasons = run["reasonCodes"].rows.map(\.text).filter { !$0.isEmpty }
+            let reasons = run["reasonCodes"].rows.map { FingerprintPresentation.reasonCodeLabel($0.text) }.filter { !$0.isEmpty }
             if !reasons.isEmpty {
-                Text(tr("Reason codes") + ": " + reasons.joined(separator: ", "))
+                Text(String(format: tr("fp.filter.format"), tr("Reason codes"), reasons.joined(separator: " · ")))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -458,15 +458,15 @@ struct FingerprintRunDetailBody: View {
                     .font(.caption)
             }
             if !sample["errorCode"].text.isEmpty {
-                Text(tr("Error") + ": " + sample["errorCode"].text)
+                Text(String(format: tr("fp.filter.format"), tr("Error"), FingerprintPresentation.reasonCodeLabel(sample["errorCode"].text)))
                     .font(.caption)
             }
             if !sample["finishReason"].text.isEmpty {
-                Text(tr("Finish reason") + ": " + sample["finishReason"].text)
+                Text(String(format: tr("fp.filter.format"), tr("Finish reason"), FingerprintPresentation.finishReasonLabel(sample["finishReason"].text)))
                     .font(.caption)
             }
             if !sample["choice"].text.isEmpty {
-                Text(tr("Choice") + ": " + sample["choice"].text)
+                Text(String(format: tr("fp.filter.format"), tr("Choice"), sample["choice"].text))
                     .font(.caption)
             }
             let input = sample["inputUnits"].count
@@ -617,15 +617,21 @@ struct FingerprintScheduleSheet: View {
                     .disabled(busy || feed.busy || feed.stale)
                     .accessibilityIdentifier("fp.schedule.toggle")
                     LabeledContent(tr("Current schedule"), value: FingerprintPresentation.scheduleSummary(profile))
+                    if let nextDate {
+                        LabeledContent(tr("Next check"), value: FingerprintTime.local(nextDate))
+                    }
+                    if !serverTime.isEmpty {
+                        LabeledContent(tr("Hub time"), value: FingerprintTime.local(serverTime))
+                    }
                 } header: {
                     Text(tr("Schedule"))
-                } footer: {
-                    Text(tr("The Hub keeps running when this app is closed."))
                 }
 
                 if initialized && outdated {
-                    Label(tr("Changed on Hub. Reload before saving."), systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange)
+                    Section {
+                        Label(tr("Changed on Hub. Reload before saving."), systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.orange)
+                    }
                 } else if !blockedReason.isEmpty || manualBlocked {
                     Section {
                         Label(FingerprintPresentation.repairHint(
@@ -634,8 +640,6 @@ struct FingerprintScheduleSheet: View {
                             .foregroundStyle(.orange)
                     } header: {
                         Text(tr("Prerequisite"))
-                    } footer: {
-                        Text(tr("Schedules stay off until the blocked prerequisite is repaired."))
                     }
                 }
 
@@ -648,15 +652,7 @@ struct FingerprintScheduleSheet: View {
                         }
                         .disabled(busy || feed.busy)
                         planPreview
-                    } header: {
-                        Text(tr("Plan"))
-                    } footer: {
                         if interval != currentInterval {
-                            Text(tr("Changing the interval requires new consent for the selected plan."))
-                        }
-                    }
-                    if interval != currentInterval {
-                        Section {
                             Button {
                                 Task { await enable() }
                             } label: {
@@ -665,26 +661,25 @@ struct FingerprintScheduleSheet: View {
                             .disabled(!canEnable)
                             .accessibilityIdentifier("fp.schedule.update")
                         }
-                    }
-                    Section {
-                        Button(tr("Pause schedule"), role: .destructive) {
-                            Task { await pause() }
-                        }
-                        .disabled(!canPause)
-                        .accessibilityIdentifier("fp.schedule.pause")
-                    } footer: {
-                        Text(tr("Pausing keeps schedule consent off until you enable it again. The Hub keeps running when this app is closed."))
-                    }
-                } else if enabled && !wantEnabled {
-                    Section {
-                        Label(tr("Turning off the switch pauses scheduled checks."), systemImage: "pause.circle")
                         Button(tr("Pause schedule"), role: .destructive) {
                             Task { await pause() }
                         }
                         .disabled(!canPause)
                         .accessibilityIdentifier("fp.schedule.pause")
                     } header: {
-                        Text(tr("Pause"))
+                        Text(tr("Plan"))
+                    } footer: {
+                        Text(interval != currentInterval
+                             ? tr("Changing the interval requires new consent for the selected plan.")
+                             : tr("fp.schedule.note"))
+                    }
+                } else if enabled && !wantEnabled {
+                    Section {
+                        Button(tr("Pause schedule"), role: .destructive) {
+                            Task { await pause() }
+                        }
+                        .disabled(!canPause)
+                        .accessibilityIdentifier("fp.schedule.pause")
                     } footer: {
                         Text(tr("Pausing cancels only scheduled work. Already accepted requests may still bill."))
                     }
@@ -697,12 +692,6 @@ struct FingerprintScheduleSheet: View {
                         }
                         .disabled(busy || feed.busy)
                         planPreview
-                    } header: {
-                        Text(tr("Plan"))
-                    } footer: {
-                        Text(tr("The first check is scheduled one interval after enabling. The Hub keeps running when this app is closed."))
-                    }
-                    Section {
                         Button {
                             Task { await enable() }
                         } label: {
@@ -710,41 +699,19 @@ struct FingerprintScheduleSheet: View {
                         }
                         .disabled(!canEnable)
                         .accessibilityIdentifier("fp.schedule.enable")
+                    } header: {
+                        Text(tr("Plan"))
                     } footer: {
-                        Text(tr("Alerts appear only in this app's inbox while it is open. Schedules share rolling budgets with other profiles on the same route and Hub; other enabled schedules may use capacity first."))
+                        Text(tr("fp.schedule.note"))
                     }
                 } else {
                     Section {
                         Text(tr("Scheduled checks are off for this profile. Turn on the switch to review interval, cost and consent."))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
+                    } footer: {
+                        Text(tr("fp.schedule.note"))
                     }
-                }
-
-                if let nextDate {
-                    Section(tr("Next check")) {
-                        LabeledContent(tr("Local"), value: FingerprintTime.local(nextDate))
-                        LabeledContent(tr("UTC"), value: FingerprintTime.utc(nextDate))
-                    }
-                } else {
-                    Section(tr("Next check")) {
-                        Text(tr("Not scheduled"))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                if !serverTime.isEmpty {
-                    Section(tr("Hub time")) {
-                        LabeledContent(tr("Local"), value: FingerprintTime.local(serverTime))
-                        LabeledContent(tr("UTC"), value: FingerprintTime.utc(serverTime))
-                    }
-                }
-                Section {
-                    Label(tr("The Hub keeps running when this app is closed."), systemImage: "server.rack")
-                    Text(tr("Alerts appear only in this app's inbox while it is open. Schedules share rolling budgets with other profiles on the same route and Hub; other enabled schedules may use capacity first."))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                } header: {
-                    Text(tr("Good to know"))
                 }
                 if !notice.isEmpty {
                     Section {
@@ -779,28 +746,20 @@ struct FingerprintScheduleSheet: View {
     }
 
     @ViewBuilder private var planPreview: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            LabeledContent(tr("Interval"), value: FingerprintSchedule.intervalLabel(interval))
+        VStack(alignment: .leading, spacing: 6) {
             if acceptedPlan == nil {
                 Label(tr("Plan unavailable. Refresh the profile before enabling."),
                       systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange)
             } else {
                 Label(tr("Plan ready"), systemImage: "checkmark.seal")
+                    .font(.footnote)
                     .foregroundStyle(.secondary)
             }
             Text(eachCheckText)
                 .font(.footnote)
             Text(perDayText)
                 .font(.footnote)
-            Text(tr("Worst-case ceilings only. Actual provider usage and prices can be higher. Schedules share rolling budgets with other profiles on the same route and Hub."))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            if enabled && interval != currentInterval {
-                Text(tr("Changing the interval requires new consent for the selected plan."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
         }
     }
 
@@ -922,8 +881,6 @@ struct FingerprintReferenceSheet: View {
                     }
                 } header: {
                     Text(tr("Pinned reference"))
-                } footer: {
-                    Text(tr("Pinning compares exactly two eligible completed manual comparison runs. It does not call the provider."))
                 }
 
                 Section {
@@ -937,13 +894,6 @@ struct FingerprintReferenceSheet: View {
                             candidateRow(run)
                         }
                     }
-                } header: {
-                    Text(String(format: tr("Eligible runs (%lld)"), Int64(selected.count)))
-                } footer: {
-                    Text(tr("Select exactly two runs from the same evidence revision and reference lineage."))
-                }
-
-                Section {
                     Button {
                         Task { await pin() }
                     } label: {
@@ -958,6 +908,10 @@ struct FingerprintReferenceSheet: View {
                         .disabled(!canRetire)
                         .accessibilityIdentifier("fp.reference.retire")
                     }
+                } header: {
+                    Text(String(format: tr("Eligible runs (%lld)"), Int64(selected.count)))
+                } footer: {
+                    Text(tr("fp.reference.hint"))
                 }
 
                 if !notice.isEmpty {
@@ -1103,35 +1057,33 @@ struct FingerprintAlertDetailSheet: View {
                     LabeledContent(tr("Last seen"), value: FingerprintTime.local(current["lastSeen"].text))
                     LabeledContent(tr("Occurrences"), value: "\(current["occurrences"].count ?? 0)")
                     LabeledContent(tr("Suggested action"), value: FingerprintPresentation.suggestedActionLabel(current["suggestedAction"].text))
-                }
-                Section(tr("Details")) {
-                    LabeledContent(tr("Revision"), value: FingerprintJSON.revisionText(current["revision"]))
-                    if !current["acknowledgedAt"].text.isEmpty {
-                        LabeledContent(tr("Acknowledged"), value: FingerprintTime.local(current["acknowledgedAt"].text))
-                    }
-                    if !current["resolvedAt"].text.isEmpty {
-                        LabeledContent(tr("Resolved"), value: FingerprintTime.local(current["resolvedAt"].text))
-                    }
-                    if !current["resolution"].text.isEmpty {
-                        LabeledContent(tr("Resolution"), value: current["resolution"].text)
-                    }
-                    let reasons = current["summary"]["reasonCodes"].rows.map(\.text).filter { !$0.isEmpty }
-                    if !reasons.isEmpty {
-                        LabeledContent(tr("Reason codes"), value: reasons.joined(separator: ", "))
-                    }
-                    let planned = current["summary"]["planned"].count
-                    if planned != nil {
-                        LabeledContent(tr("Planned"), value: "\(planned ?? 0)")
-                    }
-                    let valid = current["summary"]["valid"].count
-                    if valid != nil {
-                        LabeledContent(tr("Valid"), value: "\(valid ?? 0)")
-                    }
-                    let runIds = current["runIds"].rows.map(\.text).filter(FingerprintID.isValid)
-                    if !runIds.isEmpty {
-                        Text(tr("Supporting runs") + ": " + runIds.joined(separator: ", "))
-                            .font(.caption)
-                            .textSelection(.enabled)
+                    DisclosureGroup(tr("Technical details")) {
+                        LabeledContent(tr("Revision"), value: FingerprintJSON.revisionText(current["revision"]))
+                        if !current["acknowledgedAt"].text.isEmpty {
+                            LabeledContent(tr("Acknowledged"), value: FingerprintTime.local(current["acknowledgedAt"].text))
+                        }
+                        if !current["resolvedAt"].text.isEmpty {
+                            LabeledContent(tr("Resolved"), value: FingerprintTime.local(current["resolvedAt"].text))
+                        }
+                        if !current["resolution"].text.isEmpty {
+                            LabeledContent(tr("Resolution"), value: FingerprintPresentation.resolutionLabel(current["resolution"].text))
+                        }
+                        let reasons = current["summary"]["reasonCodes"].rows.map { FingerprintPresentation.reasonCodeLabel($0.text) }.filter { !$0.isEmpty }
+                        if !reasons.isEmpty {
+                            LabeledContent(tr("Reason codes"), value: reasons.joined(separator: " · "))
+                        }
+                        if let planned = current["summary"]["planned"].count {
+                            LabeledContent(tr("Planned"), value: "\(planned)")
+                        }
+                        if let valid = current["summary"]["valid"].count {
+                            LabeledContent(tr("Valid"), value: "\(valid)")
+                        }
+                        let runIds = current["runIds"].rows.map(\.text).filter(FingerprintID.isValid)
+                        if !runIds.isEmpty {
+                            Text(String(format: tr("fp.filter.format"), tr("Supporting runs"), runIds.joined(separator: ", ")))
+                                .font(.caption)
+                                .textSelection(.enabled)
+                        }
                     }
                 }
                 if !notice.isEmpty {
@@ -1167,7 +1119,7 @@ struct FingerprintAlertDetailSheet: View {
                         .disabled(busy || feed.busy || feed.stale)
                         .accessibilityIdentifier("fp.alertDetail.ack")
                     } footer: {
-                        Text(tr("Acknowledging is Hub-wide and does not disable monitoring. Navigating away never acknowledges an alert."))
+                        Text(tr("fp.alert.ack.hint"))
                     }
                 }
             }

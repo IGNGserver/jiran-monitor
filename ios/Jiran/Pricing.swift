@@ -82,24 +82,45 @@ struct Pricing: View {
             if doc != .null && rows.isEmpty && error.isEmpty {
                 EmptyState(symbol: "tag", message: search.isEmpty ? "No data" : "No matches")
             }
-            ReadingGrid {
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    Card(row["model"].text) {
-                        LabeledContent(tr("Device"), value: scopeValue(row["deviceId"].text))
-                        LabeledContent(tr("Client"), value: scopeValue(row["client"].text))
-                        LabeledContent(tr("Provider"), value: scopeValue(row["provider"].text))
-                        Text(tr("USD per million tokens")).font(.caption)
-                        ForEach(PriceDraft.fields.indices, id: \.self) { i in
-                            LabeledContent(tr(PriceDraft.labels[i]), value: row[PriceDraft.fields[i]].decimal?.description ?? "—")
+            if !rows.isEmpty {
+                Card {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(tr("pricing")).font(.headline)
+                        Spacer()
+                        Text(tr("USD per million tokens")).font(.caption).foregroundStyle(.secondary)
+                    }
+                    ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                        if index > 0 { Divider() }
+                        HStack(alignment: .center, spacing: 8) {
+                            Button { editing = PriceDraft(row) } label: {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(row["model"].text).font(.subheadline.weight(.semibold)).lineLimit(1)
+                                    let scopeLine = [
+                                        tr("Device") + " " + scopeValue(row["deviceId"].text),
+                                        tr("Client") + " " + scopeValue(row["client"].text),
+                                        tr("Provider") + " " + scopeValue(row["provider"].text)
+                                    ].joined(separator: " · ")
+                                    Text(scopeLine).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    let pricesLine = PriceDraft.fields.indices.map { i in
+                                        tr(PriceDraft.labels[i]) + " " + (row[PriceDraft.fields[i]].decimal?.description ?? "—")
+                                    }.joined(separator: " · ")
+                                    let updated = row["updatedAt"].text.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    let detailLine = updated.isEmpty
+                                        ? pricesLine
+                                        : pricesLine + " · " + DisplayFormat.relativeTime(updated)
+                                    Text(detailLine).font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(2)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.vertical, 2)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            Button(role: .destructive) { deleting = row } label: {
+                                Image(systemName: "trash").font(.subheadline)
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel(tr("Delete"))
                         }
-                        if !row["updatedAt"].text.isEmpty {
-                            Text(row["updatedAt"].text).font(.caption).foregroundStyle(.secondary)
-                        }
-                        AdaptiveRow {
-                            Button(tr("Edit")) { editing = PriceDraft(row) }
-                            Button(tr("Delete"), role: .destructive) { deleting = row }
-                        }
-                        .buttonStyle(.bordered)
                     }
                 }
             }
@@ -218,17 +239,15 @@ private struct PriceEditor: View {
     @ViewBuilder private func suggestionsView(_ field: String, select: @escaping (String) -> Void) -> some View {
         let values = chipValues(for: field)
         if !values.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(tr("Suggested values")).font(.caption).foregroundStyle(.secondary)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(values, id: \.self) { value in
-                            Button(value) { select(value) }
-                                .buttonStyle(.bordered)
-                        }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(values, id: \.self) { value in
+                        Button(value) { select(value) }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
                     }
-                    .padding(.vertical, 2)
                 }
+                .padding(.vertical, 2)
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(tr("Suggested values"))

@@ -40,9 +40,15 @@ struct Snapshot: Codable, Sendable {
             return offset == 0 ? period["totalTokens"].count : days.first { $0["date"].text == key }?["tokens"].count
         }
         quotas = stats.quotas.prefix(4).map { p in
-            let window = p["windows"].rows.max { ($0.percent ?? -1) < ($1.percent ?? -1) } ?? .null
-            return Quota(title:[p["provider"].text,p["accountLabel"].text].filter { !$0.isEmpty }.joined(separator:" "),usage:window.percent,
-                         status:p["status"].text)
+            let window = DisplayFormat.meteredWindows(p).max { ($0.percent ?? -1) < ($1.percent ?? -1) }
+                ?? p["windows"].rows.max { ($0.percent ?? -1) < ($1.percent ?? -1) }
+                ?? .null
+            let remaining = window.percent.map { min(100, max(0, 100 - $0)) }
+            let providerName = DisplayFormat.providerName(p["provider"].text)
+            let label = p["accountLabel"].text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = [providerName, label].filter { !$0.isEmpty }.joined(separator: " · ")
+            let status = DisplayFormat.limitStatus(remainingPercent: remaining, providerStatus: p["status"].text).label
+            return Quota(title: title, usage: window.percent, status: status)
         }
         online = stats.onlineCount
         total = stats.devices.count

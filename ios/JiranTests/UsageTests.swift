@@ -137,4 +137,117 @@ extension UsageTests {
         ])
         XCTAssertEqual(period.mix("x").first,Value.null)
     }
+
+    func testQuotaStatusAndWindowLocalizationHelpers() {
+        XCTAssertEqual(DisplayFormat.limitStatus(remainingPercent: 80, providerStatus: "unauthorized"),
+                       QuotaStatusInfo(label: tr("limit.status.unauthorized"), tone: .critical))
+        XCTAssertEqual(DisplayFormat.limitStatus(remainingPercent: 80, providerStatus: "rateLimited"),
+                       QuotaStatusInfo(label: tr("limit.status.rateLimited"), tone: .warn))
+        XCTAssertEqual(DisplayFormat.limitStatus(remainingPercent: 80, providerStatus: "sourceRateLimited"),
+                       QuotaStatusInfo(label: tr("limit.status.rateLimited"), tone: .warn))
+        XCTAssertEqual(DisplayFormat.limitStatus(remainingPercent: 80, providerStatus: "unavailable"),
+                       QuotaStatusInfo(label: tr("limit.status.error"), tone: .warn))
+        XCTAssertEqual(DisplayFormat.limitStatus(remainingPercent: 80, providerStatus: "notConfigured"),
+                       QuotaStatusInfo(label: tr("limit.status.notConfigured"), tone: .neutral))
+        XCTAssertEqual(DisplayFormat.limitStatus(remainingPercent: 80, providerStatus: "disabled"),
+                       QuotaStatusInfo(label: tr("limit.status.disabled"), tone: .neutral))
+        XCTAssertEqual(DisplayFormat.limitStatus(remainingPercent: 0, providerStatus: "ok"),
+                       QuotaStatusInfo(label: tr("limit.status.exhausted"), tone: .critical))
+        XCTAssertEqual(DisplayFormat.limitStatus(remainingPercent: 12, providerStatus: "ok"),
+                       QuotaStatusInfo(label: tr("limit.status.critical"), tone: .warn))
+        XCTAssertEqual(DisplayFormat.limitStatus(remainingPercent: 35, providerStatus: "ok"),
+                       QuotaStatusInfo(label: tr("limit.status.warn"), tone: .warn))
+        XCTAssertEqual(DisplayFormat.limitStatus(remainingPercent: 75, providerStatus: "ok"),
+                       QuotaStatusInfo(label: tr("limit.status.ok"), tone: .ok))
+        XCTAssertEqual(DisplayFormat.limitStatus(remainingPercent: nil, providerStatus: "ok"),
+                       QuotaStatusInfo(label: tr("Unknown"), tone: .neutral))
+
+        XCTAssertEqual(DisplayFormat.windowKindLabel("session"), tr("limit.window.session"))
+        XCTAssertEqual(DisplayFormat.windowKindLabel("weekly"), tr("limit.window.weekly"))
+        XCTAssertEqual(DisplayFormat.windowKindLabel("billing"), tr("limit.window.billing"))
+        XCTAssertEqual(DisplayFormat.windowKindLabel("named"), tr("limit.window.named"))
+        XCTAssertEqual(DisplayFormat.windowKindLabel("credits"), tr("limit.window.credits"))
+        XCTAssertEqual(DisplayFormat.windowKindLabel("5-hour"), tr("limit.window.fiveHour"))
+
+        let agWindows: [Value] = [
+            .map(["kind": .string("session"), "label": .string("Gemini 3 Pro 5-hour"), "usedPercent": .number(20)]),
+            .map(["kind": .string("weekly"), "label": .string("Gemini 3 Pro weekly"), "usedPercent": .number(40)]),
+            .map(["kind": .string("named"), "label": .string("Bonus"), "usedPercent": .number(10)])
+        ]
+        let grouped = DisplayFormat.groupAntigravityWindows(agWindows)
+        XCTAssertEqual(grouped?.groups.count, 1)
+        XCTAssertEqual(grouped?.groups.first?.title, "Gemini 3 Pro")
+        XCTAssertEqual(grouped?.groups.first?.items.map { $0["label"].text },
+                       [tr("limit.window.session"), tr("limit.window.weekly")])
+        XCTAssertEqual(grouped?.ungrouped.count, 1)
+    }
+
+    func testResetCreditsRelativeTimeAndStatusFormatters() throws {
+        let credits = Value.map([
+            "availableCount": .number(120), "totalCount": .number(500),
+            "available": .number(120), "total": .number(500),
+            "remaining": .number(120), "limit": .number(500)
+        ])
+        let resetText = try XCTUnwrap(DisplayFormat.resetCreditsText(credits))
+        XCTAssertFalse(resetText.contains("Credits"))
+        XCTAssertEqual(resetText, String(format: tr("limit.resetCredits"), "120 / 500"))
+
+        let now = try XCTUnwrap(DisplayFormat.parseISO("2026-12-27T10:00:00Z"))
+        let futureWindow = Value.map([
+            "resetDescription": .string("Resets in 2h"),
+            "resetsAt": .string("2026-12-27T12:00:00Z")
+        ])
+        let resetLabel = try XCTUnwrap(DisplayFormat.resetLabel(futureWindow, now: now, timeZone: TimeZone(identifier: "UTC")!))
+        XCTAssertFalse(resetLabel.contains("2026-12-27T"))
+        XCTAssertFalse(resetLabel.contains("Resets in 2h"))
+        XCTAssertNil(DisplayFormat.resetLabel(.map(["resetDescription": .string("Resets in 2h")]), now: now))
+
+        XCTAssertEqual(DisplayFormat.providerName("claude"), "Claude")
+        XCTAssertEqual(DisplayFormat.providerName("thirdparty"), tr("Third party"))
+        XCTAssertEqual(DisplayFormat.providerName("customprovider"), "Customprovider")
+
+        XCTAssertEqual(DisplayFormat.clientStatusLabel("active"), tr("client.status.active"))
+        XCTAssertEqual(DisplayFormat.clientStatusLabel("waiting"), tr("client.status.waiting"))
+        XCTAssertEqual(DisplayFormat.clientStatusLabel("missing"), tr("client.status.missing"))
+        XCTAssertEqual(DisplayFormat.wslStatusLabel("no-data"), tr("wsl.status.noData"))
+        XCTAssertEqual(DisplayFormat.wslStatusLabel("not-running"), tr("wsl.status.notRunning"))
+        XCTAssertEqual(DisplayFormat.wslStatusLabel("not-installed"), tr("wsl.status.notInstalled"))
+        XCTAssertEqual(DisplayFormat.meterLabel("credits"), tr("Credits"))
+        XCTAssertEqual(DisplayFormat.meterLabel("requests"), tr("meter.requests"))
+        XCTAssertEqual(DisplayFormat.tokensShort(1_500_000), "1.5M")
+    }
+
+    func testSnapshotLocalizesQuotaProviderAndStatus() {
+        let stats = Value.map([
+            "periods": .map(["today": .map(["totalTokens": .number(100)])]),
+            "limits": .map(["providers": .list([
+                .map([
+                    "provider": .string("claude"),
+                    "accountLabel": .string("Work"),
+                    "status": .string("unauthorized"),
+                    "windows": .list([])
+                ])
+            ])])
+        ])
+        let snapshot = Snapshot(stats, money: Money(), hide: false)
+        XCTAssertEqual(snapshot.quotas.first?.title, "Claude · Work")
+        XCTAssertEqual(snapshot.quotas.first?.status, tr("limit.status.unauthorized"))
+    }
+
+    func testZhHansLocalizationContainsCredentialKeysAndSettings() throws {
+        let zhBundle = try XCTUnwrap(Bundle.main.path(forResource: "zh-Hans", ofType: "lproj").flatMap(Bundle.init(path:)))
+        let requiredKeys = [
+            "accessToken", "refreshToken", "apiKey", "cookie", "site", "csrfToken",
+            "endpoint", "webAccessToken", "enterpriseHost", "serviceToken", "userId",
+            "region", "org", "project", "accessKeyId", "secretAccessKey", "adapter", "baseUrl"
+        ]
+        for key in requiredKeys {
+            let value = zhBundle.localizedString(forKey: key, value: "__MISSING__", table: nil)
+            XCTAssertNotEqual(value, "__MISSING__", "Missing zh-Hans key: \(key)")
+            XCTAssertFalse(value.isEmpty, "Empty zh-Hans key: \(key)")
+        }
+        XCTAssertEqual(zhBundle.localizedString(forKey: "Settings", value: "", table: nil), "设置")
+        XCTAssertEqual(zhBundle.localizedString(forKey: "limit.status.ok", value: "", table: nil), "充裕")
+        XCTAssertEqual(zhBundle.localizedString(forKey: "limit.status.exhausted", value: "", table: nil), "已用尽")
+    }
 }

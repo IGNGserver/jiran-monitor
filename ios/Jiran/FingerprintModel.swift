@@ -785,6 +785,30 @@ enum FingerprintPresentation {
         return String(format: tr("%lld stable answers changed"), changed)
     }
 
+    static func finishReasonLabel(_ raw: String) -> String {
+        let key = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !key.isEmpty else { return tr("Unknown") }
+        let localized = tr("fp.finish." + key)
+        return localized == "fp.finish." + key ? raw : localized
+    }
+
+    static func resolutionLabel(_ raw: String) -> String {
+        let key = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !key.isEmpty else { return tr("Unknown") }
+        let localized = tr("fp.resolution." + key)
+        return localized == "fp.resolution." + key ? outcomeLabel(raw) : localized
+    }
+
+    static func reasonCodeLabel(_ raw: String) -> String {
+        let key = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return "" }
+        let cause = causeLabel(key)
+        if cause != key { return cause }
+        let outcome = outcomeLabel(key)
+        if outcome != key { return outcome }
+        return key
+    }
+
     static func duration(run: Value, now: Date = .now) -> String? {
         guard let start = FingerprintTime.date(run["startedAt"].text)
                 ?? FingerprintTime.date(run["queuedAt"].text) else { return nil }
@@ -792,8 +816,8 @@ enum FingerprintPresentation {
             ?? (runIsPending(run) ? now : nil)
         guard let end, end >= start else { return nil }
         let seconds = end.timeIntervalSince(start)
-        if seconds < 1 { return String(format: "%.0f ms", seconds * 1000) }
-        if seconds < 60 { return String(format: "%.1f s", seconds) }
-        return "\(Int(seconds) / 60)m \(Int(seconds) % 60)s"
+        if seconds < 1 { return String(format: tr("fp.duration.ms"), Int64((seconds * 1000).rounded())) }
+        if seconds < 60 { return String(format: tr("fp.duration.sec"), seconds) }
+        return String(format: tr("fp.duration.minSec"), Int64(Int(seconds) / 60), Int64(Int(seconds) % 60))
     }
 }
