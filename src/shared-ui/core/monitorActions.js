@@ -1,6 +1,7 @@
 import { fetchJson, confirmAction } from '../transport/index.js';
 import { tr } from './viewContext.js';
 import { localEvidence } from './modelTrace.js';
+import { presentation } from './presentation.js';
 
 // Local model records only: indexing, aliases and read-only legacy history.
 // Paid local endpoint probes (authorize/stop/manual audit) are retired and are
@@ -8,13 +9,13 @@ import { localEvidence } from './modelTrace.js';
 // check that may incur charges.
 const url = '/api/model-evidence/monitor';
 const RETIRED_ACTIONS = new Set(['setup', 'start', 'authorize', 'stop']);
-const ALLOWED_CHANGES = new Set(['enabled', 'days', 'alias', 'clear']);
+const ALLOWED_CHANGES = new Set(['enabled', 'days', 'alias', 'clear', 'member']);
 
-export function monitorActions(state, { render, selectRecord, showToast, switchView }) {
+export function monitorActions(state, { render, selectRecord, showToast, switchView, promptForValue }) {
   let sequence = 0;
   let pending = false;
   const local = () => state.modelEvidenceAvailable && state.desktopSettings?.hubMode === 'local';
-  async function poll() {
+  async function poll(refresh = false) {
     if (!local()) {
       if (state.monitor) {
         sequence++;
@@ -23,16 +24,19 @@ export function monitorActions(state, { render, selectRecord, showToast, switchV
       }
       return;
     }
-    if (pending) return;
+    if (pending && !refresh) return;
     pending = true;
-    const generation = sequence;
+    const generation = refresh ? ++sequence : sequence;
     try {
-      const result = await fetchJson(url, { body: { revision: state.monitor?.revision } });
+      const membership = refresh || (presentation().fingerprintsInUsage
+        ? state.prefs?.view === 'usage' && state.prefs.usageTab === 'fingerprints'
+        : state.prefs?.view === 'settings');
+      const result = await fetchJson(url, { body: { revision: state.monitor?.revision, membership, refresh } });
       if (generation === sequence && local() && result?.records) {
         state.monitor = result;
         render({ quiet: true });
       }
-    } catch { /* Retry on the next poll, including during local mode startup. */ }
+    } catch (error) { if (refresh) throw error; }
     finally { pending = false; }
   }
 
@@ -72,7 +76,9 @@ export function monitorActions(state, { render, selectRecord, showToast, switchV
     } catch { showToast(tr('evidence.invalid')); }
   }
 
+  const member = presentation().memberActions?.(state, { render, showToast, change, promptForValue, refresh: () => poll(true) });
   function bind(root) {
+    member?.bind(root);
     void poll();
     setInterval(poll, 5000);
     root.addEventListener('click', event => {
@@ -95,5 +101,5 @@ export function monitorActions(state, { render, selectRecord, showToast, switchV
       if (field) void command(field.dataset.monitorField, field.matches('fluent-switch') ? field.checked : field.value);
     });
   }
-  return { command, change, poll, bind };
+  return { command, change, poll, bind, member: member?.command };
 }

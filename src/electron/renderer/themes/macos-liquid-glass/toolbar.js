@@ -20,6 +20,11 @@ const choices = {
   sync: 'fluent-radio-group[name="hubMode"]'
 };
 const popups = {
+  memberclient: '[data-member-choice="client"]',
+  membermodel: '[data-member-choice="model"]',
+  membereffort: '[data-member-choice="effort"]',
+  memberroute: '[data-member-choice="route"]',
+  memberfilter: '[data-member-choice="filter"]',
   retention: '[name="monitorDays"]',
   probes: '[name="probeCount"]',
   baseline: '[name="referenceId"]',
@@ -226,6 +231,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
       const effectiveCurrent = pendingPopupValues.has(slot) ? pendingPopupValues.get(slot) : field.value;
       if (effectiveCurrent === value || !field.enabledOptions.some(option => (option.value || option.getAttribute('value')) === value)) return;
       if (slot === 'device' || slot === 'trenddevice') dispatchAction('selectDevice', value);
+      else if (field.dataset.memberChoice) dispatchAction('member', field.dataset.memberChoice, value);
       else if (slot === 'retention') dispatchAction('trace', 'days', value);
       else if (slot === 'probes' || slot === 'baseline') {
         field.value = value;
