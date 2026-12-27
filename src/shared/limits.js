@@ -468,6 +468,22 @@ function normalizeLimitProvider(input) {
   };
 }
 
+// Only the Hub report repository supplies this projection. The normal device
+// normalizer deliberately ignores reporting metadata.
+function normalizeReportedProvider(input, reporting) {
+  const provider = normalizeLimitProvider(input);
+  const { sourceId, sourceName, sourceKind, receivedAt, staleAt, expiresAt } = reporting;
+  provider.reporting = {
+    sourceId, sourceName, sourceKind, receivedAt: normalizeIsoTimestamp(receivedAt),
+    staleAt: normalizeIsoTimestamp(staleAt), expiresAt: normalizeIsoTimestamp(expiresAt)
+  };
+  // Keep the synthesized credits window for older clients without forwarding
+  // provider-specific financial fields or suggesting any credential exists.
+  if (provider.balance) provider.balance = { amount: provider.balance.amount, currency: provider.balance.currency };
+  delete provider.credentialOrigin;
+  return provider;
+}
+
 function normalizeRefreshMs(value) {
   const parsed = asNumber(value);
   return parsed && parsed > 0 ? Math.round(parsed) : DEFAULT_LIMITS_REFRESH_MS;
@@ -908,8 +924,15 @@ function aggregateLimits(devices, staleAfterMs = 0, nowMs = Date.now()) {
   return aggregate;
 }
 
-function publicLimits(limits) {
+function transferableLimits(limits) {
   const normalized = normalizeLimitsSummary(limits);
+  normalized.providers = normalized.providers.filter(row =>
+    !row.accountKey.startsWith('reported:') && !row.accountId?.startsWith('reported:'));
+  return normalized;
+}
+
+function publicLimits(limits) {
+  const normalized = transferableLimits(limits);
   return {
     updatedAt: normalized.updatedAt,
     refreshMs: normalized.refreshMs,
@@ -940,7 +963,7 @@ function publicLimits(limits) {
 // the PUBLIC surface is still scrubbed by publicLimits() above, which drops all
 // account and plan labels together with the account identifiers.
 function syncLimits(limits) {
-  const normalized = normalizeLimitsSummary(limits);
+  const normalized = transferableLimits(limits);
   return {
     updatedAt: normalized.updatedAt,
     refreshMs: normalized.refreshMs,
@@ -953,6 +976,7 @@ module.exports = {
   aggregateLimits,
   mergeCodexTransientWindows,
   normalizeLimitProvider,
+  normalizeReportedProvider,
   normalizeCredentialOrigin,
   normalizeLimitsSummary,
   normalizeLimitWindow,

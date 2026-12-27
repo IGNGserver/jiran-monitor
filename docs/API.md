@@ -1,6 +1,6 @@
 # API
 
-The hub exposes a JSON HTTP API and serves a same-origin web dashboard (PWA) from the hub root (`/`). Static UI assets and `/api/health` are public; private API routes require the owner key or a device session issued from it. Remote connections use HTTPS by default. Docker Compose Hub/agent/desktop require `JIRAN_ALLOW_INSECURE_HTTP=1` for an intentional non-loopback HTTP deployment. The Android client supports the same intentional LAN/VPN plain-HTTP Hub behind an explicit opt-in: the platform permits cleartext (so the OS does not silently contradict the in-app switch), while `HubApiFactory` rejects a non-HTTPS URL unless that switch is on. User-installed CAs are trusted in debug builds only.
+The hub exposes a JSON HTTP API and serves a same-origin web dashboard (PWA) from the hub root (`/`). Static UI assets and `/api/health` are public; private API routes require the owner key or a device session issued from it, except for the [write-only quota submission route](#external-quota-reporting). Remote connections use HTTPS by default. Docker Compose Hub/agent/desktop require `JIRAN_ALLOW_INSECURE_HTTP=1` for an intentional non-loopback HTTP deployment. The Android client supports the same intentional LAN/VPN plain-HTTP Hub behind an explicit opt-in: the platform permits cleartext (so the OS does not silently contradict the in-app switch), while `HubApiFactory` rejects a non-HTTPS URL unless that switch is on. User-installed CAs are trusted in debug builds only.
 
 ## Authentication
 
@@ -8,7 +8,7 @@ For the single-user deployment, configure one key:
 
 - `JIRAN_SECRET`: the owner key. It grants read, ingest, and every administrative mutation, including manually managed Hub accounts. It is also the provisioning credential that issues per-device sessions; current desktop/Android/browser clients store the session, not this key. The headless agent continues to use the key directly.
 
-Old split admin/viewer/device variables are not accepted as alternate users. Existing deployments must migrate to `JIRAN_SECRET`; a configured owner key always has every product capability.
+Old split admin/viewer/device variables are not accepted as alternate users. Existing deployments must migrate to `JIRAN_SECRET`; a configured owner key administers all reporting sources.
 `JIRAN_HUB_CREDENTIAL_KEY` remains an optional override for encrypting manually added Hub account credentials at rest.
 
 An unconfigured Docker Compose Hub is restricted to loopback. A remote Hub refuses all private routes until at least one unified or split credential is configured.
@@ -330,7 +330,7 @@ The hub normalizes records before storing them. The Node hub accepts JSON ingest
 Device `limits` and `limitsOnly` fields are accepted only for mixed-version
 compatibility and are discarded before persistence. Devices and agents do not
 probe or report local provider accounts. Quota data shown by `/api/stats` is
-owned by the Hub account service.
+published by the Hub from managed accounts and optional external reports.
 
 The MySQL Node hub stores each change between a device's cumulative all-time snapshots in an append-only `usage_events` ledger. A row records the time that the difference was recorded (`recorded_at`), not an individual provider API request time. The synchronized protocol intentionally omits unbounded `allTime.sessions`; in that case the hub uses a `snapshot:<client>:<model>` session id to preserve the client/model aggregate without implying an original conversation id. Counter resets never produce negative events: the newly reported cumulative value is recorded as the start of a new counter cycle.
 
@@ -346,13 +346,13 @@ Current agents and the desktop app include `osName` and, when known, `osVersion`
 
 `periodWindows` is optional. Agents and the desktop app stamp each snapshot with the UTC instant its `today`/`month` windows end, computed in the device's own local time (`endsAt` = next local midnight / next local month start; `key` is the day/month for reference), plus the IANA `timeZone` that produced the keys when the host can resolve one (a payload that omits it is still accepted). When the Hub advertised a `fleetTimeZone`, the device uses that calendar instead of its own OS zone — the shape is identical, only the zone that defines `key`/`endsAt` changes — so every device's window closes at the same instant. The hub uses `endsAt` to expire a device's `today`/`month` from both the aggregate and the per-device view once `now >= endsAt`, so a device that goes offline before re-posting does not keep contributing or displaying a stale day/month snapshot (`allTime` never expires). Aligned devices therefore expire together at the fleet's midnight instead of dropping out one at a time at their own local midnights. Payloads without `periodWindows` fall back to a UTC day/month comparison against `updatedAt`.
 
-`limits` is optional for mixed-version compatibility but is ignored by current device ingest. AI Tool Limits are owned and refreshed by the Hub account service; current agents and the desktop app do not probe local provider accounts or upload credentials. Raw OAuth credentials, access tokens, refresh tokens, and provider response bodies must never be sent.
+`limits` is optional for mixed-version compatibility but is ignored by current device ingest. The Hub account service refreshes managed accounts only. External sources submit measurements separately. Current agents and the desktop app do not probe local provider accounts or upload credentials. Raw OAuth credentials, access tokens, refresh tokens, and provider response bodies must never be sent.
 
-`limits.providers[].provider` is one of `claude`, `codex`, `opencode`, `cursor`, `antigravity`, `kimi`, `grok`, `copilot`, `commandcode`, `mimo`, `zai`, `zaiteam`, `kiro`, `qoder`, `deepseek`, `openrouter`, `minimax`, `volcengine`, `ollama`, or `thirdparty`.
-`limits.providers[].accountKey` is a stable hashed account identifier (`sha256:…`) used to dedupe the same account across devices. `accountEmail` is the account email when available, and `accountName` is a sanitized display/profile name. Codex may additionally send `workspaceKind: "personal"` when the workspace has no provider-supplied name, allowing account-management UI to localize the Personal label without persisting translated text. `accountLabel` is the legacy provider-defined short label retained for mixed-version compatibility: older OpenCode renderers use it as the profile name, while existing providers may use it for the plan. `planLabel` is the explicit plan label (for example `Plus`, `Go`, or `Zen`) when identity and plan must be carried separately; readers fall back to `accountLabel` for payloads produced before `planLabel` existed. These fields MAY be sent to the authenticated hub so devices can identify each account and its plan. Hub ingest requires an admin, explicitly elevated legacy, or device-bound credential; the **public** stats endpoints (`publicLimits`) strip `accountKey`, `accountEmail`, `accountName`, `accountLabel`, `planLabel`, and `workspaceKind` so neither account identity nor plan labels are exposed publicly.
+`limits.providers[].provider` is a canonical provider ID from [the display registry](../src/shared/limitProviders.js).
+`limits.providers[].accountKey` is a stable identifier. External reports use `reported:<uuid>`. Managed rows can use a hash (`sha256:…`) used to dedupe the same account across devices. `accountEmail` is the account email when available, and `accountName` is a sanitized display/profile name. Codex may additionally send `workspaceKind: "personal"` when the workspace has no provider-supplied name, allowing account-management UI to localize the Personal label without persisting translated text. `accountLabel` is the legacy provider-defined short label retained for mixed-version compatibility: older OpenCode renderers use it as the profile name, while existing providers may use it for the plan. `planLabel` is the explicit plan label (for example `Plus`, `Go`, or `Zen`) when identity and plan must be carried separately; readers fall back to `accountLabel` for payloads produced before `planLabel` existed. These fields MAY be sent to the authenticated hub so devices can identify each account and its plan. Hub ingest requires an admin, explicitly elevated legacy, or device-bound credential; the **public** stats endpoints (`publicLimits`) strip `accountKey`, `accountEmail`, `accountName`, `accountLabel`, `planLabel`, and `workspaceKind` so neither account identity nor plan labels are exposed publicly.
 `limits.providers[].source` is one of `oauth`, `cli`, `web`, `rpc`, `local`, or `api`; it describes how the Hub-side provider probe obtained the result. It does not imply that a device discovered or uploaded a local account.
 `limits.providers[].credentialOrigin` is `manual` for accounts created through the Hub account API. `automatic` is retained only for mixed-version records and must not be produced by the new device path.
-`limits.providers[].stale` is optional and only ever `true`: the row still carries the last successfully observed `windows`, but the latest probe failed, so renderers must label the values as last known rather than as a fresh measurement. Its `updatedAt` is the time those values were observed, not the failed attempt.
+`limits.providers[].stale` is optional and only ever `true`: the last successful measurements have aged past the reporting threshold or a later check failed, so renderers must label the values as last known rather than as a fresh measurement. Its `updatedAt` is the time those values were observed, not the failed attempt.
 `limits.providers[].errorDetail` is an optional bounded diagnostic for a failed probe: an HTTP status (`HTTP 500`) or a transport code (`ECONNRESET`, `timeout`). It never contains response bodies, URLs, or credentials, and the public stats endpoints strip it.
 `limits.providers[].lastAttemptAt`, `lastSuccessAt` and `nextRefreshAt` are optional ISO timestamps emitted by the Hub account service. `lastAttemptAt` is the start of the latest probe (successful or not), `lastSuccessAt` the latest successful observation, and `nextRefreshAt` the scheduler's next due time. A client may use them to explain a stale card and show the next retry without reading the owner-only accounts API; `nextRefreshAt` is a target, not a promise, so a slow probe can move it.
 
@@ -589,6 +589,126 @@ No authentication. Returns the display exchange rates the UI uses to render
 costs outside USD: `{ ok, rates, date, source }`. `date` is the day the block was
 fetched (rates refresh daily), and `source` reports whether the numbers came from
 the live provider or the built-in fallback.
+
+## External quota reporting
+
+Set `JIRAN_QUOTA_REPORTS_ENABLED=1` on the MySQL Hub after migration
+`012_hub_quota_reports.sql`. The default is off. Configure an owner key and
+HTTPS. The LAN HTTP exception does not apply. Behind a TLS proxy, enable
+`JIRAN_TRUST_PROXY=1` only when clients cannot reach the upstream directly
+and the proxy overwrites the forwarded protocol and client address headers.
+Authenticated HTTPS `GET /api/capabilities` advertises `hubQuotaReports: true`
+and `quotaReportVersion: 1`. All reporting responses use `Cache-Control: no-store`.
+
+### Owner operations
+
+Use the normal owner key or session over HTTPS. Cookie mutations require
+same-origin requests. Send JSON for creation and changes.
+
+| Method and path | Result |
+| --- | --- |
+| `POST /api/quota-sources` | Creates a source and returns `{ ok, source, key }` |
+| `GET /api/quota-sources` | Returns `{ ok, sources }` with key state, revision, last receipt/change time and retained, fresh and stale counts |
+| `GET /api/quota-sources/:id` | Returns `{ ok, source }` |
+| `PATCH /api/quota-sources/:id` | Applies supplied settings and recalculates deadlines from the original observation |
+| `POST /api/quota-sources/:id/rotate-key` | Issues a replacement, including after revocation, and immediately invalidates the old key |
+| `POST /api/quota-sources/:id/revoke-key` | Clears the digest and hides the source's rows |
+| `DELETE /api/quota-sources/:id` | Permanently removes the source and its reports |
+
+Create a source with `{"sourceName":"Pool A","sourceKind":"account_pool"}`.
+Only `sourceName` is required (up to 64 characters). Optional settings are
+`sourceKind` (`custom` by default, `account_pool` or `quota_checker`),
+`enabled` (true), `accountLimit` (64, range 1–512), `staleAfterSeconds`
+(900, range 60–86400) and `expireAfterSeconds` (86400, range 900–604800,
+strictly greater than the stale threshold). Disabling blocks writes and
+hides existing rows. Re-enabling shows unexpired rows with a configured key.
+Only create and rotate return `key`. Save it directly in the reporter's
+secret store. It cannot be recovered from the Hub.
+
+### Submit observations
+
+Send `POST /api/quota-reports` with exactly one
+`Authorization: JiranQuota <key>` header and `Content-Type: application/json`.
+Omit cookies, operator/session headers, query parameters and source selectors.
+The key only authorizes writes to its issuing source. Replace the illustrative
+timestamps with the actual UTC observation times.
+
+```json
+{
+  "schemaVersion": 1,
+  "accounts": [
+    {
+      "externalId": "slot-001",
+      "provider": "codex",
+      "displayName": "Worker 01",
+      "planLabel": "Plus",
+      "observedAt": "2026-12-27T08:30:00.000Z",
+      "windows": [{"kind":"session","usedPercent":25,"windowMinutes":300}]
+    },
+    {
+      "externalId": "slot-002",
+      "provider": "deepseek",
+      "observedAt": "2026-12-27T08:30:00Z",
+      "balance": {"amount":0,"currency":"CNY"}
+    }
+  ]
+}
+```
+
+- Submit 1–100 unique accounts. Use a canonical `provider`, a case-sensitive
+  opaque `externalId` matching `^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$` and a UTC
+  `observedAt` with a Z suffix and up to three fractional digits. Observations
+  may be up to one hour old or two minutes ahead and must be unexpired.
+  Use UUIDs or short pool slots. The Hub rejects long opaque sequences,
+  recognizable credentials, email addresses, URLs and control characters.
+  Optional `displayName` and `planLabel` are non-personal aliases up to 64
+  and 32 characters. Never submit provider identifiers, personal data,
+  credentials, diagnostics or raw responses. Unknown fields are rejected.
+- `status` defaults to `ok` and requires a measurement. Use `unavailable`
+  without measurements for a failed check. Failure preserves the last
+  successful reading and deadlines. Without a success the first failure
+  anchors visibility, and the UI shows no meter.
+- Each of up to eight windows has `kind` (`session`, `weekly`, `billing`,
+  `named`, `credits`) and one measurement shape. Use `usedPercent` (0–100),
+  `used` and `limit`, `remaining` and `limit`, or `remaining` alone for
+  absolute credits. Amounts are numbers from 0 through 10¹². Limits must
+  be positive and at least the measured amount. Optional fields include
+  `label` (short ASCII alias required for named windows), `resetsAt` (UTC),
+  `windowMinutes` (1–525600) and `metric` (only `credits`). A `balance`
+  accepts only `amount` and `currency` (`USD` or `CNY`). Do not also supply
+  a credits window for that balance.
+- A successful transaction returns HTTP 200 with `ok`, `schemaVersion`,
+  `receivedAt`, `summary` (received, created, updated, unchanged, outdated)
+  and `results` (zero-based index and outcome). Identity is source, provider
+  and external ID. A newer attempt replaces the snapshot. Older attempts
+  are ignored. Retry the identical batch with the original timestamps.
+  Different content at the same time rejects the entire batch with 409
+  `observation_conflict`. Omitted accounts remain unchanged.
+- Limits are 256 KiB uncompressed JSON, ten seconds per body, one concurrent
+  write and 30 requests or 1,000 observations per minute per source. The Hub
+  allows eight sources, 512 retained reports and 2 MiB of projected reports.
+  Expired rows count toward capacity until hourly cleanup removes them in
+  batches of 100 after seven days. Capacity failures return 409
+  `source_capacity_exceeded`. An invalid key returns 401. Invalid JSON or
+  version returns 400, invalid fields 422 with up to 20 redacted issues,
+  and oversized or compressed bodies 413 or 415. Honor `Retry-After` on 429
+  and retry 408 or 503 with backoff.
+
+### Reading reports and rollback
+
+Full and summary stats and both SSE shapes include reported rows only in
+`limits.providers`. Their `accountId` and `accountKey` use the same stable
+`reported:<uuid>` identity. The external ID stays private. The acquisition
+`source` is `api` and the optional `reporting` object supplies `sourceId`,
+`sourceName`, `sourceKind`, `receivedAt`, `staleAt` and `expiresAt`.
+`updatedAt` is the successful measurement time, nullable before first success.
+Use updated clients for source grouping, filtering and offline expiry.
+Older clients may display readings without attribution. Refresh actions
+apply to Hub-managed accounts only. Reports never feed usage or pricing.
+
+To stop reporting, turn off the switch and restart the Hub. Keep migration
+012 unchanged in rollback builds. The migration runner rejects missing or
+modified applied migrations.
 
 ## Hub account management
 
