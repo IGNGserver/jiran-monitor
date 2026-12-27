@@ -28,6 +28,13 @@ const mac = require('../../src/electron/macosGlassNative');
 const root = process.argv[2];
 app.setPath('userData', root);
 app.setPath('sessionData', root);
+// Offscreen fallback screenshots should not depend on an active display GPU.
+// The separate AppKit test still exercises the normal window compositor.
+const fallbackShots = process.env.JIRAN_GLASS_RENDERER_SMOKE === '1' && process.env.JIRAN_GLASS_SCREENSHOTS;
+if (process.platform === 'darwin' && fallbackShots) {
+  app.disableHardwareAcceleration();
+}
+console.log('Starting Electron smoke test', process.platform, process.arch);
 app.dock?.hide();
 app.on('window-all-closed', () => {});
 
@@ -582,6 +589,7 @@ async function checkGlassRenderer() {
   // The renderer-only fixture needs fresh frames even on a locked CI desktop.
   // The separate AppKit run still uses the real window and native controls.
   const dir = process.env.JIRAN_GLASS_SCREENSHOTS;
+  console.log('Preparing renderer fallback window');
   const win = new BrowserWindow({
     width: 1180, height: 780, show: false,
     webPreferences: {
@@ -590,6 +598,9 @@ async function checkGlassRenderer() {
     }
   });
   const errors = [];
+  win.webContents.on('render-process-gone', (_, details) => {
+    console.error('Fallback renderer exited', details.reason, details.exitCode);
+  });
   win.webContents.on('console-message', event => {
     if (event.level === 'error') errors.push(event.message);
   });
@@ -617,6 +628,7 @@ async function checkGlassRenderer() {
   }
   try {
     await win.loadFile(path.resolve(__dirname, '../../src/electron/renderer/index.html'));
+    console.log('Loaded renderer fallback document');
     win.setContentSize(1180, 780);
     await waitFor(win, "innerWidth > 860 && !!document.querySelector('.overview-workspace [data-jump-tool]')");
     assert.equal(await read("getComputedStyle(document.body).getPropertyValue('--mac-system-accent').trim()"), '#0066cc');
@@ -892,7 +904,10 @@ async function run() {
   }
 }
 
-app.whenReady().then(run).then(() => app.exit(0), error => {
+app.whenReady().then(() => {
+  console.log('Electron ready');
+  return run();
+}).then(() => app.exit(0), error => {
   console.error(error);
   app.exit(1);
 });
