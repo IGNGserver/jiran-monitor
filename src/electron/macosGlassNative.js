@@ -1441,6 +1441,7 @@ const segmentValues = {
   sync: ['local', 'client']
 };
 const popupSlots = [
+  'memberclient', 'membermodel', 'membereffort', 'memberroute', 'memberfilter',
   'device', 'provider', 'quotasource', 'usagesort', 'modelsort', 'trenddevice', 'trendrange', 'trendmetric', 'trendstack',
   'language', 'theme', 'currency', 'surface', 'motion', 'channel', 'retention', 'probes', 'baseline'
 ];

@@ -1,4 +1,5 @@
 import { traceTools } from './trace.js';
+import { memberCards } from '../../../../shared-ui/core/memberChecks.js';
 import { CURRENCY_OPTIONS, LANGUAGE_OPTIONS, THEME_OPTIONS } from '../../../../shared-ui/core/data.js';
 import { tr } from '../../../../shared-ui/core/viewContext.js';
 import { primarySyncHealthFailure } from '../../../../shared-ui/core/syncHealth.js';
@@ -401,6 +402,19 @@ export function settings(state, page, bind) {
   }
   page.cards.push(sync);
   traceTools(state, page, bind);
+  if (mode === 'local' && state.monitor?.antigravity) {
+    for (const card of memberCards(state)) {
+      page.cards.push({
+        title: card.title, note: [card.note, card.hint].filter(Boolean).join(' · '),
+        rows: [...(card.metrics || []).map(([title, value]) => ({ title, value })),
+          ...(card.rows || []).map(({ title, value, sub }) => ({ title, value, sub }))],
+        settings: (card.settings || []).map(field => ({ ...field, kind: 'choice', id: 'member-' + field.id,
+          key: bind('member', [field.id], v => field.items.some(item => item.value === v)) })),
+        buttons: (card.buttons || []).map(item => ({ title: item.title, primary: item.primary,
+          key: bind('member', [item.action], v => v == null) }))
+      });
+    }
+  }
   if (mode === 'client' && ['loading', 'failed'].includes(state.managementStatus)) {
     const failed = state.managementStatus === 'failed';
     page.cards.push({

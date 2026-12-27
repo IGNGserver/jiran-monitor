@@ -4,6 +4,7 @@
 // secret handling live in core/modelFingerprintActions.js. The API key is never
 // part of this markup, drafts or render snapshots.
 
+import { presentation } from '../core/presentation.js';
 import {
   tr,
   escapeHtml as esc,
@@ -1087,6 +1088,11 @@ export function renderFingerprintWorkspace() {
   if (canUseFingerprints(state)) return renderModelFingerprintSection();
   const local = state.desktopSettings?.hubMode === 'local';
   const pending = state.managementStatus === 'loading';
+  if (local && state.modelEvidenceAvailable && state.monitor?.antigravity && presentation().renderMemberChecks) {
+    return `<div class="member-workspace"><h3>${esc(tr('member.title'))}</h3>
+      ${presentation().renderMemberChecks()}
+      <p class="muted">${esc(tr('fingerprints.connectHub'))}</p></div>`;
+  }
   const message = local ? 'fingerprints.connectHub' : pending ? 'management.loading'
     : state.managementStatus === 'failed' ? 'management.failed' : 'fingerprints.unavailable';
   return `<div class="fp-root" data-fp-unavailable>
