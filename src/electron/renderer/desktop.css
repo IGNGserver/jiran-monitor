@@ -593,8 +593,11 @@ html[data-motion="reduce"] .surface-transition-spinner {
   }
 }
 
-/* Local membership checks share the desktop Settings rail and native menus. */
-[data-desktop-group="membership"] .desktop-settings-body { grid-template-columns: minmax(0, 1fr); }
+/* Membership and API checks share the desktop fingerprint heading. */
+.panel-head:has(> .fp-sources) { justify-content: flex-start; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
+.fp-sources { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-width: 0; min-height: 34px; }
+.fp-sources [aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.member-workspace > h3 { margin: 0 0 6px; font-size: 15px; }
 .member-checks { container: member / inline-size; min-width: 0; font-variant-numeric: tabular-nums; }
 .member-section { padding-block: 16px; overflow-wrap: anywhere; }
 .member-section:first-child { padding-top: 0; }

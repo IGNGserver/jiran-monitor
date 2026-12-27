@@ -413,7 +413,11 @@ async function checkClassicDevices() {
     console.log('PASS Classic device tools and model ranking');
     if (process.platform === 'darwin') {
       await read("window.location.hash = '#/settings?section=model-fingerprints'");
-      await waitFor(win, "!!document.querySelector('#usage-tab-fingerprints.active') && !!document.querySelector('[data-fp-unavailable]')");
+      await waitFor(win, "!!document.querySelector('#usage-tab-fingerprints.active') && !!document.querySelector('.member-workspace')");
+      await read("document.querySelector('[data-fp-source=api]').click()");
+      await waitFor(win, "!!document.querySelector('[data-fp-unavailable]')");
+      await read("document.querySelector('[data-fp-source=membership]').click()");
+      await waitFor(win, "!!document.querySelector('.member-workspace')");
       assert.equal(await read("document.querySelector('#usage-tab-fingerprints').textContent.trim()"), 'Model Fingerprints');
       assert.equal(await read("!!document.querySelector('[data-settings-section=model-fingerprints], [data-fp-action]')"), false);
       await checkUsageTabPosition(win);

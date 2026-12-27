@@ -202,7 +202,7 @@ test('scanning ignores symlinks, limits huge lines, and does not resurrect a sto
   assert.equal(monitor.snapshot().antigravity.rows.length, 0);
 });
 
-test('the membership read and write path never proxies to a connected Hub', async () => {
+test('the full local monitor remains inaccessible in client mode, even for membership payloads', async () => {
   let contacts = 0;
   const router = createRequestRouter({
     getCapabilities: () => ({ capabilities: { modelEvidence: false } }),
@@ -213,6 +213,89 @@ test('the membership read and write path never proxies to a connected Hub', asyn
       { method, body: { membership: true, action: 'member', value: { op: 'begin' } } }), { code: 'not_supported' });
   }
   assert.equal(contacts, 0);
+});
+
+test('connected membership uses only device IPC and preserves local scores without exposing traces', async t => {
+  const unexpected = () => assert.fail('no Hub, legacy store, or full evidence read');
+  const ctx = setup(t, { store: { prune: unexpected, list: unexpected } });
+  const { monitor } = ctx;
+  const router = createRequestRouter({ modelMonitor: monitor, getCapabilities: unexpected, hubRequest: unexpected });
+  const path = '/api/model-evidence/membership';
+  const get = (body = {}) => router.route(path, { body });
+  const change = (op, value = null, id) => router.route(path, { method: 'POST',
+    body: { action: 'member', value: { client: 'antigravity', op, value, id } } });
+  await assert.rejects(get(), { code: 'not_supported' });
+  monitor.start(true, { membershipOnly: true });
+  ctx.device.limits.providers = [{ provider: 'antigravity', accountKey: 'private-key', accountEmail: 'private-email',
+    windows: [{ label: 'Gemini', kind: 'weekly', remainingPercent: 95, detail: 'private-details' }] },
+  { provider: 'other', plan: 'private-plan', windows: [] }];
+  ctx.append(prompt(), step('gemini-a-high'));
+  const first = await get();
+  assert.equal(first.antigravity.rows[0].clientModel, 'gemini-a');
+  assert.equal(first.limits.providers[0].windows[0].remainingPercent, 95);
+  assert.deepEqual(await get({ revision: first.revision }), { revision: first.revision });
+  ctx.device.limits.providers[0].windows[0].remainingPercent = 90;
+  assert.equal((await get({ revision: first.revision })).limits.providers[0].windows[0].remainingPercent, 90);
+  const { pending } = (await change('begin')).memberChecks.antigravity;
+  ctx.append(prompt(pending.prompt), step('gemini-a-high', { content: answer(pending.id) }));
+  const matched = await get({ refresh: true });
+  assert.deepEqual(matched.memberChecks.antigravity.pending.marks, [1, 1, 1, 1, 1, 1]);
+  const saved = await change('save', {}, pending.id);
+  assert.equal(saved.memberChecks.antigravity.history[0].recorded, 'gemini-a');
+  for (const data of [first, matched, saved]) {
+    assert.doesNotMatch(JSON.stringify(data), /private|sessionId|accountKey|aliases|"runs"|"jobs"|"trial"/);
+    assert.ok(!JSON.stringify(data).includes(uuid));
+  }
+  assert.doesNotMatch(fs.readFileSync(ctx.file, 'utf8'), /private|JIRAN|CBACBA/);
+  for (const action of ['authorize', 'stop', 'clear', 'alias', 'days', undefined]) {
+    await assert.rejects(router.route(path, { method: 'POST', body: { action } }), { code: 'not_supported' });
+  }
+  await assert.rejects(router.route(path, { method: 'DELETE' }), { code: 'not_supported' });
+  monitor.start(false, { membershipOnly: true });
+  assert.equal((await get()).memberChecks, null);
+  await assert.rejects(change('begin'), { code: 'invalid_monitor_action' });
+  monitor.start(true, { membershipOnly: true });
+  assert.equal((await get()).memberChecks.antigravity.history.length, 1);
+});
+
+test('scoped checks respect disabled analysis and discard in-flight reads across a mode change', async t => {
+  let resume;
+  let scans = 0;
+  const ctx = setup(t, { scan: () => { scans++; return new Promise(resolve => { resume = resolve; }); } });
+  const { monitor } = ctx;
+  monitor.change({ action: 'enabled', value: false });
+  monitor.start(true, { membershipOnly: true });
+  assert.equal((await monitor.membership({})).memberChecks, null);
+  assert.equal(scans, 0);
+  monitor.membership({ action: 'enabled', value: true });
+  const response = monitor.membership({});
+  assert.equal(scans, 1);
+  monitor.start(true);
+  resume({ entries: [] });
+  await assert.rejects(response);
+  assert.equal(monitor.snapshot().antigravity.scanned, false);
+  assert.throws(() => monitor.membership({}), { code: 'not_supported' });
+});
+
+test('connected scans use the collector’s Codex and Claude sessions only and retain alias and group semantics', async t => {
+  const ctx = setup(t, {
+    scan: () => ({ entries: [] }),
+    read: ({ batch }) => {
+      assert.deepEqual(batch.map(r => r.client).sort(), ['claude', 'codex']);
+      return batch.map(() => [{ timestamp, exchange: 1, declaredModel: 'a', observedModel: 'b',
+        metadataMatch: false, provider: 'example', requestId: 'private-id' },
+      { timestamp, exchange: 1, observedModel: 'c' }, { timestamp, exchange: 2, observedModel: 'd' }]);
+    }
+  });
+  ctx.device.today = { sessions: ['claude', 'codex', 'opencode'].map(client => ({ client, sessionId: 'private-' + client })) };
+  ctx.monitor.change({ action: 'alias', value: ['claude', 'example', 'a', 'b'] });
+  ctx.monitor.start(true, { membershipOnly: true });
+  const { records } = await ctx.monitor.membership({});
+  assert.equal(records.length, 6);
+  assert.equal(records.filter(r => r.alias).length, 1);
+  assert.equal(records[0].group, records[1].group);
+  assert.notEqual(records[1].group, records[2].group);
+  assert.doesNotMatch(JSON.stringify(records), /private|example|opencode/);
 });
 
 test('invalid stored summaries are ignored and cannot surface unexpected fields or more than 60 results', t => {

@@ -1,5 +1,12 @@
 // Row order is English, Simplified Chinese, Traditional Chinese, Japanese, Korean.
 const rows = {
+  device: ['Local membership', '本机会员', '本機會員', 'この端末の契約', '이 기기의 구독'],
+  channels: ['API channels', 'API 渠道', 'API 管道', 'API チャネル', 'API 채널'],
+  deviceOnly: ['Last {days} days on this device. Check results stay here.', '仅查看这台设备近 {days} 天的记录。检测结果只保存在本机。', '僅查看這台裝置近 {days} 天的記錄。檢測結果僅儲存在本機。', 'この端末の過去 {days} 日間の記録です。確認結果は端末内にのみ保存されます。', '이 기기의 최근 {days}일 기록입니다. 결과는 이 기기에만 저장됩니다.'],
+  noReading: ['No local reading. Use Quota only to record the remaining percentage before and after use.', '暂无本机额度读数。点「仅核对额度」可手动记录使用前后的剩余百分比。', '暫無本機額度讀數。可手動記錄使用前後的剩餘百分比。', '端末に残量の記録がありません。利用前後の残りの割合を手動で記録できます。', '이 기기에 할당량 기록이 없습니다. 사용 전후의 잔여 비율을 직접 기록할 수 있습니다.'],
+  resume: ['Resume collection to check this device.', '采集已暂停。恢复采集后即可检测本机会员。', '收集已暫停。恢復收集後即可檢測本機會員。', 'この端末で確認するには収集を再開してください。', '이 기기에서 확인하려면 수집을 다시 시작하세요.'],
+  disabled: ['Local model records are off. Enable them to read model labels on this device.', '本机模型记录已关闭。开启后可读取本机的模型标签。', '本機模型記錄已關閉。開啟後可讀取本機的模型標籤。', 'ローカル記録を有効にすると、この端末のモデル名を確認できます。', '로컬 기록을 켜면 이 기기의 모델 이름을 확인할 수 있습니다.'],
+  enable: ['Enable local model records', '开启本机模型记录', '開啟本機模型記錄', 'ローカルのモデル記録を有効にする', '로컬 모델 기록 켜기'],
   title: ['Membership checks', '会员模型检测', '會員模型檢測', '会員モデルの確認', '구독 모델 확인'],
   scope: ['Local records · last {days} days. Set the expected model and effort to compare labels.', '近 {days} 天的本机记录。选择预期模型和推理档位后，可核对每条记录。', '近 {days} 天的本機記錄。選擇預期模型和推理強度後，可核對每筆記錄。', '過去 {days} 日のローカル記録。期待するモデルと推論レベルを選択して照合します。', '최근 {days}일의 로컬 기록입니다. 예상 모델과 추론 수준을 선택해 비교하세요.'],
   limits: ['Labels alone cannot verify the subscription, underlying model or charges.', '标签无法独立证明会员状态、底层模型或实际扣费。', '標籤無法單獨證明會員狀態、底層模型或實際扣款。', 'ラベルだけでは契約、実際のモデル、課金は確認できません。', '표시 이름만으로 구독 상태, 실제 모델, 청구 내역을 확인할 수 없습니다.'],

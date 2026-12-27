@@ -299,12 +299,14 @@ Run `JIRAN_FINGERPRINT_TEST=1 node scripts/browser/native-theme-smoke.js` on a M
 with the native helper built. It uses a temporary Electron profile and a simulated
 Hub to check **Usage → Model Fingerprints**, retry before access is granted,
 the absence of a duplicate Management entry, the history table, filters,
-cost confirmation and secure editor. All five Usage tabs must stay in place when
+cost confirmation and secure editor. An isolated Antigravity transcript exercises
+**Local membership** before a grant and after returning from **API channels**.
+The test checks local refresh, grading, saving and both control positions. All five Usage tabs must stay in place when
 switching between Sessions and Model Fingerprints. The inactive filters retain
 their layout but leave keyboard navigation and the native toolbar.
 No provider account or paid run is needed.
 Set `JIRAN_GLASS_SCREENSHOTS` to an output directory to capture the synthetic
-[device actions](macos-device-actions.png), [sessions](macos-usage-sessions.png) and [fingerprint profiles](macos-model-fingerprints.png)
+[device actions](macos-device-actions.png), [sessions](macos-usage-sessions.png), [membership checks](desktop-membership-checks.png) and [fingerprint profiles](macos-model-fingerprints.png)
 windows with their AppKit controls.
 
 Run `node scripts/browser/native-theme-smoke.js` on each host with Electron installed.

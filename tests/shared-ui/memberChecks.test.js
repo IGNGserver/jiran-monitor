@@ -8,7 +8,9 @@ const { t } = require('../../src/shared-ui/core/i18n');
 const { memberCards, memberIndex, compareChecks } = require('../../src/shared-ui/core/memberChecks');
 const { memberActions } = require('../../src/shared-ui/core/memberActions');
 const { renderMemberChecks } = require('../../src/shared-ui/views/memberChecks');
-const { renderFingerprintWorkspace } = require('../../src/shared-ui/views/modelFingerprints');
+const { renderFingerprintSources, renderFingerprintWorkspace } = require('../../src/shared-ui/views/modelFingerprints');
+const { monitorActions } = require('../../src/shared-ui/core/monitorActions');
+const { localEvidence } = require('../../src/shared-ui/core/modelTrace');
 const { configureTransport } = require('../../src/shared-ui/transport/index');
 const { configureViewContext } = require('../../src/shared-ui/core/viewContext');
 const { bindWorkspaceActions, configurePresentation } = require('../../src/shared-ui/core/presentation');
@@ -72,19 +74,108 @@ test('comparison picks the earliest compatible baseline and reports changed task
   }
 });
 
-test('Mac workspace localizes the checks in five languages and excludes local evidence from the Hub page', () => {
+test('Mac workspace localizes both sources in five languages and isolates membership from the API pane', () => {
   for (const locale of ['zh-CN', 'zh-TW', 'en', 'ko', 'ja']) {
     const { state } = local(locale);
     configureViewContext({ state, tr: (key, params) => t(locale, key, params),
       escapeHtml: value => String(value).replaceAll('<', '&lt;') });
     configurePresentation({ fingerprintsInUsage: true, renderMemberChecks });
+    state.presentation = { fingerprintsInUsage: true };
+    state.prefs = { view: 'usage', usageTab: 'fingerprints' };
     const html = renderFingerprintWorkspace();
     assert.ok(html.includes(t(locale, 'member.title')));
     assert.match(html, /data-member-action="withQuota"/);
     assert.doesNotMatch(html, /member\.[a-z]|secret-session|undefined/);
     state.desktopSettings.hubMode = 'client';
     assert.doesNotMatch(renderFingerprintWorkspace(), /member-checks|gemini-X/);
+    const sources = renderFingerprintSources();
+    assert.ok(sources.includes(t(locale, 'member.device')) && sources.includes(t(locale, 'member.channels')));
+    assert.match(sources, /aria-pressed="true" data-fp-source="api"/);
+    state.fingerprintSource = 'membership';
+    state.managementStatus = 'failed';
+    assert.match(renderFingerprintSources(), /aria-pressed="true" data-fp-source="membership"/);
+    assert.doesNotMatch(renderFingerprintWorkspace(), /gemini-X|data-retry-management/);
+    state.membershipMonitor = { ...state.monitor, limits: { providers: [] } };
+    assert.match(renderFingerprintWorkspace(), /gemini-X/);
+    assert.equal(localEvidence(state), null);
+    state.memberClient = 'codex';
+    assert.deepEqual(memberCards(state)[2].rows, [], 'must not show the 32% fleet reading');
+    state.membershipMonitor.limits = { providers: [{ provider: 'codex', status: 'ok',
+      windows: [{ label: 'Weekly', remainingPercent: 25 }] }] };
+    assert.equal(memberCards(state)[2].rows[0].value, '25%');
+    state.membershipMonitor = { enabled: false, memberChecks: null };
+    assert.match(renderFingerprintWorkspace(), /data-member-action="enable"/);
+    state.desktopSettings.collectionPaused = true;
+    assert.doesNotMatch(renderFingerprintWorkspace(), /data-member-action/);
+    state.modelEvidenceAvailable = false;
+    assert.equal(renderFingerprintSources(), '');
+    assert.doesNotMatch(renderFingerprintWorkspace(), /member-checks/);
   }
+  configurePresentation();
+});
+
+test('membership polling stops on source change and ignores stale results while preserving local mode isolation', async () => {
+  const { state } = local();
+  state.presentation = { fingerprintsInUsage: true };
+  state.prefs = { view: 'usage', usageTab: 'fingerprints' };
+  state.desktopSettings.hubMode = 'client';
+  const snapshot = state.monitor;
+  const requests = [];
+  const renders = [];
+  configureTransport({ request(path, options) {
+    return new Promise(resolve => requests.push({ path, options, resolve }));
+  } });
+  const monitor = monitorActions(state, { render: options => renders.push(options) });
+  monitor.sync();
+  assert.equal(state.monitor, null);
+  assert.equal(requests.length, 0);
+  state.fingerprintSource = 'membership';
+  monitor.sync();
+  assert.equal(requests.length, 1);
+  state.fingerprintSource = 'api';
+  monitor.sync();
+  requests[0].resolve(snapshot);
+  await monitor.poll();
+  assert.equal(state.membershipMonitor, null);
+  assert.equal(renders.length, 0);
+  state.fingerprintSource = 'membership';
+  monitor.sync();
+  requests[1].resolve(snapshot);
+  await Promise.resolve();
+  assert.equal(state.membershipMonitor, snapshot);
+  assert.equal(localEvidence(state), null);
+  await assert.rejects(monitor.change('clear'), { code: 'invalid_monitor_action' });
+  const save = monitor.change('member', { client: 'codex', op: 'effort', value: 'low' });
+  requests[2].resolve(snapshot);
+  await save;
+  assert.equal(requests[2].options.method, 'POST');
+  assert.ok(requests.every(r => r.path === '/api/model-evidence/membership'));
+  assert.deepEqual(renders, [{ quiet: true }, { quiet: true }]);
+  state.prefs.usageTab = 'sessions';
+  monitor.sync();
+  await monitor.poll(true);
+  assert.equal(requests.length, 3);
+  assert.equal(state.membershipMonitor, null);
+});
+
+test('WinUI can select local checks when the Hub has no fingerprint grant', () => {
+  const { state, registry, page } = local();
+  state.desktopSettings.hubMode = 'client';
+  state.managementStatus = 'failed';
+  state.membershipMonitor = state.monitor;
+  state.monitor = null;
+  const events = [];
+  bindWorkspaceActions({ selectFingerprintSource: value => events.push(value) });
+  const settings = page('settings', { managementSection: 'model-fingerprints' });
+  const choice = settings.cards.flatMap(card => card.settings || []).find(field => field.id === 'fp-source');
+  assert.equal(choice.selected, 'api');
+  registry.invoke(choice.key, 'invalid');
+  registry.invoke(choice.key, 'membership');
+  assert.deepEqual(events, ['membership']);
+  state.fingerprintSource = 'membership';
+  const html = JSON.stringify(page('settings'));
+  assert.match(html, /gemini-X/);
+  assert.doesNotMatch(html, /secret-session|retry-management/);
   configurePresentation();
 });
 
@@ -137,6 +228,8 @@ test('copy and paste stay local, validate the exact code before IPC and handle a
 
 test('a native menu selection during refresh is applied immediately', async () => {
   const { state } = local();
+  state.prefs = { view: 'usage', usageTab: 'fingerprints' };
+  state.presentation = { fingerprintsInUsage: true };
   const changes = [];
   let finish;
   const { command } = memberActions(state, {

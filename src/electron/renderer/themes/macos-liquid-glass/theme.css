@@ -316,6 +316,7 @@ body[data-window-surface="liquid-glass"][data-native-glass-navigation] #menuTogg
 body[data-window-surface="liquid-glass"][data-native-glass-periods] #compactPeriod,
 body[data-window-surface="liquid-glass"][data-native-glass-periods] #periodTabs,
 body[data-window-surface="liquid-glass"][data-native-glass-usage] .usage-header-bar .page-tabs,
+body[data-window-surface="liquid-glass"] .fp-sources[data-native-owner="fpsource"],
 body[data-window-surface="liquid-glass"] .fp-root :is([data-native-owner="fingerprints"], [data-native-owner="fpalerts"]),
 body[data-window-surface="liquid-glass"]:is([data-native-glass-activity], [data-mac-pending-controls~="activity"]) fluent-radio-group[name="activeDaysWindow"],
 body[data-window-surface="liquid-glass"]:is([data-native-glass-heatmap], [data-mac-pending-controls~="heatmap"]) fluent-radio-group[name="heatmapMetric"],

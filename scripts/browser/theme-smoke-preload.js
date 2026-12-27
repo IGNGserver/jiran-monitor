@@ -42,6 +42,8 @@ const settings = { language: overview || fingerprints ? 'zh-CN' : 'en', theme: '
 
 contextBridge.exposeInMainWorld('tokenMonitor', {
   ...(fingerprints ? {
+    // Exercise copy without replacing the user's pasteboard.
+    copyText: async text => { document.body.dataset.testCopied = String(text.includes('JIRAN-V1-')); },
     prompt: async (_, device) => {
       document.body.dataset.renamePrompt = device;
       return { value: null };
@@ -91,6 +93,9 @@ contextBridge.exposeInMainWorld('tokenMonitor', {
   setGlassToolbarSync: layouts => ipcRenderer.sendSync('smoke:toolbarSync', layouts),
   setLiquidGlassSidebar: bounds => ipcRenderer.invoke('smoke:sidebar', bounds),
   request: async (url, options) => {
+    if (fingerprints && url === '/api/model-evidence/membership') {
+      return ipcRenderer.invoke('smoke:fingerprints', url, options?.method || 'GET', options?.body);
+    }
     if (fingerprints && /^\/api\/(capabilities|model-fingerprints|devices)\b/.test(url)) {
       return ipcRenderer.invoke('smoke:fingerprints', url, options?.method || 'GET');
     }
