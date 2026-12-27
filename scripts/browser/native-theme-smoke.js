@@ -579,9 +579,15 @@ async function checkWinUI() {
 // Exercise the real Electron renderer with synthetic data even on hosts that
 // cannot load AppKit. No native attachment is acknowledged in this check.
 async function checkGlassRenderer() {
+  // The renderer-only fixture needs fresh frames even on a locked CI desktop.
+  // The separate AppKit run still uses the real window and native controls.
+  const dir = process.env.JIRAN_GLASS_SCREENSHOTS;
   const win = new BrowserWindow({
     width: 1180, height: 780, show: false,
-    webPreferences: { preload: path.join(__dirname, 'theme-smoke-preload.js'), backgroundThrottling: false }
+    webPreferences: {
+      preload: path.join(__dirname, 'theme-smoke-preload.js'), backgroundThrottling: false,
+      offscreen: Boolean(dir)
+    }
   });
   const errors = [];
   win.webContents.on('console-message', event => {
@@ -597,8 +603,8 @@ async function checkGlassRenderer() {
   ipcMain.on('smoke:toolbarSync', syncFallbackToolbar);
   const read = expression => win.webContents.executeJavaScript(expression);
   async function capture(name) {
-    const dir = process.env.JIRAN_GLASS_SCREENSHOTS;
     if (!dir) return;
+    console.log('Capturing Liquid Glass fallback', name);
     fs.mkdirSync(dir, { recursive: true });
     await read(`(async () => {
       await document.fonts.ready;
@@ -611,8 +617,6 @@ async function checkGlassRenderer() {
   }
   try {
     await win.loadFile(path.resolve(__dirname, '../../src/electron/renderer/index.html'));
-    // A hidden window can keep the first compositor frame even after the DOM is ready.
-    if (process.env.JIRAN_GLASS_SCREENSHOTS) win.showInactive();
     win.setContentSize(1180, 780);
     await waitFor(win, "innerWidth > 860 && !!document.querySelector('.overview-workspace [data-jump-tool]')");
     assert.equal(await read("getComputedStyle(document.body).getPropertyValue('--mac-system-accent').trim()"), '#0066cc');
