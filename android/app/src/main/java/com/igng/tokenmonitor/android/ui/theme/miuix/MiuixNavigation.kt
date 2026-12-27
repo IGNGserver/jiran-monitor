@@ -84,7 +84,7 @@ internal fun MiuixNavigation(
     // A measured sibling keeps the last row and snackbar above the navigation bar.
     Box(Modifier.weight(1f).fillMaxWidth()) { content() }
     if (visible) BoxWithConstraints(
-      Modifier.fillMaxWidth().background(colors.surfaceContainerLow).selectableGroup()
+      Modifier.fillMaxWidth().selectableGroup()
     ) {
       val minimum = maxOf(TouchMin, 26.dp * LocalDensity.current.fontScale + 6.dp)
       val scroll = maxWidth < minimum * destinations.size
@@ -115,7 +115,7 @@ internal fun MiuixRail(
   kit: MiuixComponents, route: String?, expanded: Boolean, select: (Destination) -> Unit, content: @Composable () -> Unit
 ) {
   Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).safeDrawingPadding().imePadding()) {
-    kit.RailSurface(expanded) {
+    kit.RailSurface(route, select, expanded) {
       Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp).selectableGroup(),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Destinations.all.forEach { item ->
@@ -127,8 +127,7 @@ internal fun MiuixRail(
   }
 }
 
-// 0.9.1's bar items have a fixed 64dp height and both built-in item types use
-// 40% opacity for unselected text. Keep the kit surfaces and measure the label.
+// Measured destinations for large type, reduced motion and compact vertical rails.
 @Composable
 private fun DestinationItem(
   item: Destination, route: String?, select: (Destination) -> Unit, expanded: Boolean, modifier: Modifier
@@ -181,7 +180,7 @@ private fun DestinationItem(
   }
 }
 
-private fun Destination.glyph(selected: Boolean) = when (route) {
+internal fun Destination.glyph(selected: Boolean) = when (route) {
   "overview" -> if (selected) R.drawable.miuix_nav_home_selected else R.drawable.miuix_nav_home
   "analytics" -> if (selected) R.drawable.miuix_nav_analytics_selected else R.drawable.miuix_nav_analytics
   "status" -> if (selected) R.drawable.miuix_nav_status_selected else R.drawable.miuix_nav_status

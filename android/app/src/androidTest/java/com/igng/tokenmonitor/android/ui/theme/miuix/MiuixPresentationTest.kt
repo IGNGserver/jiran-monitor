@@ -31,6 +31,7 @@ import androidx.window.testing.layout.FoldingFeature
 import androidx.window.testing.layout.TestWindowLayoutInfo
 import androidx.window.testing.layout.WindowLayoutInfoPublisherRule
 import com.igng.tokenmonitor.android.R
+import com.igng.tokenmonitor.android.ui.Destination
 import com.igng.tokenmonitor.android.data.local.*
 import com.igng.tokenmonitor.android.data.model.*
 import com.igng.tokenmonitor.android.ui.AdaptiveNavigation
@@ -311,6 +312,66 @@ class MiuixPresentationTest {
     compose.runOnIdle { assertEquals(listOf("back", "manage", "home"), actions) }
   }
 
+  @Test fun kitNavigationCommitsOnceAndKeepsTheLiveDestinationWhenTheBarDisappears() {
+    assumeNotNull(miuixStyle)
+    val route = mutableStateOf("analytics/trends")
+    val calls = mutableListOf<String>()
+    val show = mutableStateOf(true)
+    compose.setContent {
+      TestSurface(motion = true) {
+        val navigate = requireNotNull(LocalComponentStyle.current.presentation.compactNavigation)
+        Box(Modifier.width(320.dp)) {
+          navigate(route.value, show.value, { calls += it.route; route.value = it.route }) {
+            var draft by remember { mutableIntStateOf(0) }
+            val clearance = LocalFloatingNavigationInset.current
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = clearance)) {
+              ActionButton("编辑 $draft", { draft++ })
+              Spacer(Modifier.height(1200.dp))
+              ActionButton("最后一项", {})
+            }
+          }
+        }
+      }
+    }
+    compose.onNodeWithContentDescription("分析").assertIsSelected()
+    compose.onNodeWithText("编辑 0").performClick()
+    val devices = compose.onNodeWithContentDescription("设备")
+    devices.performTouchInput { click(center) }
+    devices.assertIsSelected().performClick()
+    val last = compose.onNodeWithText("最后一项")
+    compose.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+    last.assertIsDisplayed()
+    assertTrue(last.fetchSemanticsNode().boundsInRoot.bottom <= devices.fetchSemanticsNode().boundsInRoot.top)
+    compose.runOnIdle {
+      assertEquals(listOf("devices"), calls)
+      show.value = false
+    }
+    devices.assertDoesNotExist()
+    compose.onNodeWithText("编辑 1").performScrollTo().assertIsDisplayed()
+  }
+
+  @Test fun kitChoicesRespectAnUnlistedPeriodAndOneActionPerSelection() {
+    assumeNotNull(miuixStyle)
+    val changes = mutableListOf<Int>()
+    compose.setContent {
+      TestSurface(motion = true) {
+        var index by remember { mutableIntStateOf(-1) }
+        Column(Modifier.width(320.dp)) {
+          OptionGroup(listOf("今日", "本周", "本月"), index, { index = it; changes += it })
+          SectionTabs(listOf("工具", "模型", "趋势"), index.coerceAtLeast(0),
+            { index = it; changes += it }, showTrack = true)
+          RadioRow(index == 0, { index = 0; changes += 0 }, "默认范围", description = "按报告时区")
+        }
+      }
+    }
+    compose.onNodeWithText("今日").assertIsNotSelected()
+    compose.onNodeWithText("本周").performClick().assertIsSelected()
+    compose.onNodeWithText("本月").performClick().assertIsSelected().performClick()
+    compose.onNodeWithText("模型").assertHeightIsAtLeast(TouchMin).performClick().assertIsSelected()
+    compose.onNodeWithText("默认范围").performClick().assertIsSelected()
+    compose.runOnIdle { assertEquals(listOf(1, 2, 1, 0), changes) }
+  }
+
   @Test fun compactNavigationAndSwitchKeepOneLiveBodyAndOneActionPerTap() {
     var toggles = 0
     val visible = mutableStateOf(true)
@@ -344,6 +405,25 @@ class MiuixPresentationTest {
     }
     compose.onNodeWithText("分析").assertIsSelected()
     compose.onNodeWithText("同步选项").assertIsOn()
+  }
+
+  @Test fun expandedKitRailKeepsNestedSelectionAndDispatchesOneKeyboardAction() {
+    assumeNotNull(miuixStyle)
+    val calls = mutableListOf<String>()
+    compose.setContent {
+      TestSurface(motion = true) {
+        val rail = requireNotNull(LocalComponentStyle.current.presentation.wideNavigation)
+        var route by remember { mutableStateOf("device/studio") }
+        rail(route, true, { calls += it.route; route = it.route }) { Text("当前 $route") }
+      }
+    }
+    compose.onNodeWithContentDescription("设备").assertIsSelected()
+    val overview = compose.onNodeWithContentDescription("总览")
+    overview.performSemanticsAction(SemanticsActions.RequestFocus)
+    overview.performKeyInput { pressKey(Key.Enter) }
+    overview.assertIsSelected()
+    compose.onNodeWithText("当前 overview").assertIsDisplayed()
+    compose.runOnIdle { assertEquals(listOf("overview"), calls) }
   }
 
   @Test fun bothRailWidthsKeepTheLiveBodyAndDoNotReselectTheCurrentRoute() {
@@ -465,7 +545,9 @@ class MiuixPresentationTest {
       override fun NavigationSurface(content: @Composable RowScope.() -> Unit) { Row(content = content) }
 
       @Composable
-      override fun RailSurface(expanded: Boolean, content: @Composable ColumnScope.() -> Unit) {
+      override fun RailSurface(
+        route: String?, select: (Destination) -> Unit, expanded: Boolean, content: @Composable ColumnScope.() -> Unit
+      ) {
         Column(Modifier.width(if (expanded) 240.dp else 88.dp).verticalScroll(rememberScrollState()), content = content)
       }
 

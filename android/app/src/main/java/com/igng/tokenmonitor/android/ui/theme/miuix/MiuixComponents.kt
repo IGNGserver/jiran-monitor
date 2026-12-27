@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.igng.tokenmonitor.android.R
+import com.igng.tokenmonitor.android.ui.Destination
 import com.igng.tokenmonitor.android.ui.components.*
 import com.igng.tokenmonitor.android.ui.theme.ThemePages
 
@@ -37,10 +38,17 @@ internal abstract class MiuixComponents : MaterialComponents() {
   abstract fun Provide(scheme: ColorScheme, dark: Boolean, motion: Boolean, content: @Composable () -> Unit)
 
   @Composable
+  open fun CompactNavigation(
+    route: String?, showBar: Boolean, select: (Destination) -> Unit, content: @Composable () -> Unit
+  ) = MiuixNavigation(this, route, showBar, select, content)
+
+  @Composable
   abstract fun NavigationSurface(content: @Composable RowScope.() -> Unit)
 
   @Composable
-  abstract fun RailSurface(expanded: Boolean, content: @Composable ColumnScope.() -> Unit)
+  abstract fun RailSurface(
+    route: String?, select: (Destination) -> Unit, expanded: Boolean, content: @Composable ColumnScope.() -> Unit
+  )
 
   @Composable
   abstract fun Messages(host: SnackbarHostState)

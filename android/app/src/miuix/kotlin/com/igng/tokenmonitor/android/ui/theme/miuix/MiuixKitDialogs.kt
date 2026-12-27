@@ -136,7 +136,7 @@ internal fun MiuixFormDialog(
       onDismissRequest = onDismissRequest, insideMargin = DpSize(20.dp, 20.dp), content = contents
     )
   } else {
-    // WindowDialog 0.9.1 has no animation switch. Keep a real kit surface in
+    // WindowDialog has no animation switch. Keep a real kit surface in
     // a platform window when the user requests immediate transitions.
     Dialog(onDismissRequest, DialogProperties(usePlatformDefaultWidth = false)) {
       Box(Modifier.safeDrawingPadding().imePadding().padding(16.dp), contentAlignment = Alignment.Center) {

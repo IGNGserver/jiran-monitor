@@ -268,7 +268,7 @@ internal fun MoreHubContent(
       Modifier
         .fillMaxSize()
         .verticalScroll(scrollState)
-        .padding(bottom = Space.xxxl)
+        .padding(bottom = Space.xxxl + LocalFloatingNavigationInset.current)
     ) {
       PageHeading(title = "管理")
       groupsContent()
@@ -2110,7 +2110,7 @@ fun StatusScreen(
           start = Space.l,
           end = Space.l,
           top = Space.m,
-          bottom = Space.xxxl
+          bottom = Space.xxxl + LocalFloatingNavigationInset.current
         )
       }
       LazyColumn(

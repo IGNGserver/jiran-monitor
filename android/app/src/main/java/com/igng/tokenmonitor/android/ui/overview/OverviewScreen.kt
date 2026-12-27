@@ -244,7 +244,7 @@ fun OverviewScreen(
           val listPadding = if (coui != null) {
             rememberCouiContentPadding(innerPadding, top = 4.dp, bottom = Space.xxxl)
           } else {
-            PaddingValues(bottom = Space.xxxl)
+            PaddingValues(bottom = Space.xxxl + LocalFloatingNavigationInset.current)
           }
           LazyColumn(
             state = listState,

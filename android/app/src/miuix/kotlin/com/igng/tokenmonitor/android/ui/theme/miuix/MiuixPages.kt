@@ -16,6 +16,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.igng.tokenmonitor.android.data.model.PeriodDto
 import com.igng.tokenmonitor.android.ui.components.*
+import com.igng.tokenmonitor.android.ui.theme.LocalFloatingNavigationInset
 import com.igng.tokenmonitor.android.ui.theme.ThemePages
 import com.igng.tokenmonitor.android.ui.theme.motionEnabled
 import java.text.NumberFormat
@@ -24,7 +25,7 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.DropdownImpl
-import top.yukonga.miuix.kmp.basic.FloatingToolbar as KitToolbar
+import top.yukonga.miuix.kmp.glass.GlassFloatingToolbar
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -41,14 +42,16 @@ internal object MiuixPages : ThemePages {
   @Composable
   override fun Scaffold(snackbarHost: @Composable () -> Unit, content: @Composable () -> Unit) {
     // The adaptive host consumes gestures, system bars and the IME exactly once.
-    KitScaffold(contentWindowInsets = WindowInsets(0), snackbarHost = snackbarHost) { padding ->
+    KitScaffold(contentWindowInsets = WindowInsets(0), snackbarHost = {
+      Box(Modifier.padding(bottom = LocalFloatingNavigationInset.current)) { snackbarHost() }
+    }) { padding ->
       Box(Modifier.fillMaxSize().padding(padding)) { content() }
     }
   }
 
   @Composable
   override fun FloatingToolbar(content: @Composable RowScope.() -> Unit) {
-    KitToolbar(outSidePadding = PaddingValues(0.dp), shadowElevation = 0.dp, showDivider = true) {
+    GlassFloatingToolbar(outSidePadding = PaddingValues(0.dp), fill = MaterialTheme.colorScheme.surfaceContainerLow) {
       Row(
         Modifier.horizontalScroll(rememberScrollState()).padding(start = 4.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically, content = content
@@ -209,9 +212,10 @@ internal object MiuixPages : ThemePages {
     Box {
       IconButton(
         onClick = { onOpenChange(true) }, holdDownState = open, minHeight = TouchMin, minWidth = TouchMin,
-        cornerRadius = 16.dp, backgroundColor = scheme.surfaceContainerLow
+        cornerRadius = TouchMin / 2, backgroundColor = if (open) scheme.primaryContainer else scheme.surfaceContainerLow
       ) {
-        Icon(painterResource(Symbols.Calendar), "更多时间范围 · " + choices[selected], Modifier.size(23.dp), tint = scheme.primary)
+        Icon(painterResource(Symbols.Calendar), "更多时间范围 · " + choices[selected], Modifier.size(23.dp),
+          tint = if (open) scheme.onPrimaryContainer else scheme.primary)
       }
       if (motion) {
         WindowListPopup(show = open, alignment = PopupPositionProvider.Align.End, onDismissRequest = { onOpenChange(false) }) {

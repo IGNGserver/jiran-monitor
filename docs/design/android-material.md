@@ -90,7 +90,11 @@ without editing the shared registry. Keep theme imports within their own package
 | --- | --- | --- |
 | Material 3 Expressive | `m3e/MaterialStyle.kt` | Keep fresh installs and fallback on `m3e`. Check expressive controls, wallpaper colours, transitions and wide navigation. |
 | ColorOS 17 | `coui/CouiStyle.kt` | Keep saved `coui17` selections. Check the pre-31 fallback, kit provider on 31+, floating bar clearance, IME and wide rails. |
-| MIUIX | `miuix/MiuixStyle.kt` | Use the optional 0.9.1 provider. Check opaque grouped surfaces, form and picker behavior, rail navigation, and restoration when the kit becomes available again. |
+| MIUIX | `miuix/MiuixStyle.kt` | Use the [MIUIX UI, Preference and Glass provider](../../android/app/src/miuix/INTEGRATION.md). Check the floating bar, opaque fallback, scaled tabs, grouped preferences, rail navigation and restoration after reinstalling the kit. |
+
+[MIUIX analysis](android-miuix-analytics.png) and [management](android-miuix-management.png)
+show the phone layout with sample data in light and dark modes. These software-rendered
+captures show the opaque navigation fallback.
 
 For each branch, switch from the other installed styles through Appearance and back, cold-start
 and verify the saved choice, mode, seed and device filter. Check the same fixture for totals,
