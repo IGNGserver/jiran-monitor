@@ -1,5 +1,6 @@
 'use strict';
 
+const { historyScopeKey } = require('./syncHistory');
 const { watchUploadDigest } = require('./syncPayload');
 const {
   createSyncUploadScheduler,
@@ -14,11 +15,6 @@ function withSyncUploadMetadata(summary, intervalMs) {
     ...summary,
     syncUploadIntervalMs: normalizeSyncUploadIntervalMs(intervalMs)
   };
-}
-
-function isWatchMeta(meta) {
-  const reason = typeof meta?.reason === 'string' ? meta.reason : '';
-  return (reason === 'watch' || reason.startsWith('watch:')) && meta?.source !== 'limits';
 }
 
 /**
@@ -42,12 +38,33 @@ function createSyncUploadSink(options = {}) {
   const compared = new WeakMap();
   let lastDeliveredAt = 0;
 
+  function digestFor(summary) {
+    let digest = compared.get(summary);
+    if (!digest) {
+      digest = watchUploadDigest(summary);
+      compared.set(summary, digest);
+    }
+    return digest;
+  }
+
+  function shouldSkipWatch(summary) {
+    if (!lastDeliveredDigest) return false;
+    const elapsed = Number(now()) - lastDeliveredAt;
+    if (elapsed < 0 || elapsed >= heartbeatMaxAgeMs) return false;
+    const digest = digestFor(summary);
+    return digest.data === lastDeliveredDigest.data
+      && (digest.history === undefined || digest.history === lastDeliveredDigest.history);
+  }
+
   async function trackedUpload(summary, context) {
     const result = await rawUpload(summary, context);
     const responseStatus = Number(result?.status ?? result?.response?.status);
     if (!Number.isInteger(responseStatus) || (responseStatus >= 200 && responseStatus < 300)) {
       if (dedupeWatchUnchanged && !context.signal?.aborted) {
-        lastDeliveredDigest = compared.get(summary) || watchUploadDigest(summary);
+        const digest = digestFor(summary);
+        const scope = historyScopeKey(summary);
+        const history = digest.history ?? (lastDeliveredDigest?.scope === scope ? lastDeliveredDigest.history : undefined);
+        lastDeliveredDigest = { data: digest.data, history, scope };
         lastDeliveredAt = Number(now());
       }
     }
@@ -58,6 +75,7 @@ function createSyncUploadSink(options = {}) {
     ...options,
     intervalMs,
     watchIntervalMs,
+    shouldSkipWatch: dedupeWatchUnchanged ? shouldSkipWatch : null,
     upload: trackedUpload
   });
 
@@ -67,20 +85,6 @@ function createSyncUploadSink(options = {}) {
       const allowed = await options.beforeEnqueue(visibleSummary, revision, meta);
       if (allowed === false) {
         return { queued: false, skipped: true, reason: 'before_enqueue', revision };
-      }
-    }
-    if (dedupeWatchUnchanged && isWatchMeta(meta) && lastDeliveredDigest !== null) {
-      const diag = scheduler.getDiagnostics();
-      const elapsed = Number(now()) - lastDeliveredAt;
-      // A -> B (uploading) -> A must deliver the final A. A pending revision
-      // alone cannot detect that race, especially for revision-less callers.
-      if (diag.state === 'idle' && elapsed >= 0 && elapsed < heartbeatMaxAgeMs) {
-        const digest = watchUploadDigest(visibleSummary);
-        if (digest?.data === lastDeliveredDigest.data
-          && (digest.history === undefined || digest.history === lastDeliveredDigest.history)) {
-          return { queued: false, skipped: true, reason: 'unchanged_watch', revision };
-        }
-        if (digest) compared.set(visibleSummary, digest);
       }
     }
     return scheduler.enqueue(visibleSummary, revision, meta);

@@ -10,8 +10,10 @@ const {
 const { createMysqlFingerprintStore, hydrateProfile } = require('./repository');
 const { worker, admit, cancel, iso } = require('./jobs');
 const { mutate, profileView, only } = require('./profiles');
+const { insights } = require('./insights');
 
 const RESOURCE_FILTERS = Object.freeze({
+  insights: ['referenceId'],
   runs: ['profileId', 'source', 'state', 'identity', 'behavior', 'operationId', 'from', 'to', 'cursor', 'limit'],
   alerts: ['state', 'severity', 'profileId', 'family', 'from', 'to', 'cursor', 'limit']
 });
@@ -207,6 +209,7 @@ async function readOptions(store, options) {
   else if (!workerReady) { state = 'paused'; blockedReason = 'worker_unavailable'; }
   return {
     version: 1,
+    insightsVersion: 1,
     protocols: Object.keys(PROTOCOLS),
     protocolPaths: paths,
     recipes: Object.keys(RECIPES),
@@ -263,6 +266,11 @@ async function handle(store, options, method, path, params, body) {
       : resource === 'profiles' ? (id ? [] : ['limit', 'cursor'])
         : Object.hasOwn(RESOURCE_FILTERS, resource) ? RESOURCE_FILTERS[resource] : []);
     if (resource === 'options' && !id) return readOptions(store, options);
+    if (resource === 'insights' && !id) {
+      const referenceId = params.get('referenceId');
+      check(referenceId === null || isId(referenceId), 'invalid_reference', 400);
+      return insights(store, referenceId);
+    }
     if (resource === 'status' && !id) {
       const status = await store.readStatus();
       const keyringReady = Boolean(options.ring);

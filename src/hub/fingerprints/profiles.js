@@ -9,6 +9,7 @@ const {
   plan, schedulePlan, schedulePlans, LIMITS
 } = require('./policy');
 const { hydrateProfile } = require('./repository');
+const { referenceInput, currentBatch } = require('./insights');
 const { reference, EVALUATOR_VERSION } = require('./evaluation');
 const { cancel, nextSlot, originKey, iso } = require('./jobs');
 const { activeKey, resolveProfileIncidents } = require('./incidents');
@@ -460,10 +461,11 @@ async function mutate(store, options, method, id, action, body) {
         check(run.snapshot?.planVersion === plan(p)
           && Number(run.evidenceRevision) === Number(p.evidenceRev)
           && (run.snapshot?.referenceId || null) === (p.referenceId || null), 'invalid_reference');
-        runs.push(run);
+        const rows = await tx.listSamples(run.id);
+        check(run.bindingRevision === p.bindingRev && currentBatch(run, rows, now), 'invalid_reference');
+        runs.push({ ...run, samples: rows.map(row => row.observation) });
       }
-      const left = (await tx.listSamples(runs[0].id)).map(sample => sample.observation);
-      const right = (await tx.listSamples(runs[1].id)).map(sample => sample.observation);
+      const [left, right] = runs.map(run => run.samples);
       const computed = reference(left, right);
       const nextEvidence = Number(p.evidenceRev) + 1;
       if (p.referenceId) await tx.retireReference(p.referenceId);
@@ -471,6 +473,7 @@ async function mutate(store, options, method, id, action, body) {
       const recipeVersion = runs[0].snapshot?.recipeVersion || runs[0].snapshot?.recipe?.id || 'comparison_v1';
       const features = {
         choices: computed.choices,
+        inputTotal: referenceInput(left, right),
         comparable: computed.comparable,
         recipeVersion,
         evaluatorVersion: EVALUATOR_VERSION,

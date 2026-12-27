@@ -186,12 +186,72 @@ service, browser notification permission, native system notification, widget pay
 popup. Clients poll foreground status and active-run progress; there is no background client
 worker and no client-side scheduler.
 
+### Compare channels
+
+On clients with **Model fingerprints → Compare channels**, the report uses
+existing Hub checks and makes no paid requests. The read-only endpoint is
+`GET /api/model-fingerprints/insights`. Clients can check for `insightsVersion: 1`
+in fingerprint options before showing the report.
+With no reference selected, review batch success, median time for individual
+successful requests, reported input counts and unusual model labels.
+
+To compare a gateway with a direct provider, configure each as a separate profile.
+Choose **Behavior comparison** for both. Use the same expected model, protocol,
+preset and output cap. The requested alias may differ. Run two qualifying manual
+batches on the trusted route and pin the reference there. These initial checks
+can incur charges. Choose that reference in the comparison view. The Hub displays
+its source host and uses the frozen answers without replacing any other pin.
+The operator chooses which service to trust. A matching response does not
+authenticate a model, an endpoint or a historical request.
+
+The reference banner reports the most recent finished source check against
+the frozen pin. No follow-up appears as unchecked. A failed, unscorable or
+ambiguous check, or one with a missing model name, leaves the review
+inconclusive. A reported name outside the accepted set takes precedence over
+an answer match. Review a divergent source before interpreting other routes.
+The comparison still uses the pin until the owner changes it. Creating a new
+pin requires two batches from the current credential revision and current
+task and evaluator versions. Each must retain all eight observations in the
+expected order within the 14-day retention period.
+
+- The window covers the last 14 days by queue time. It counts finished, dispatched
+  batches of the current evidence and credential revisions. Cancelled, interrupted
+  and unsent runs are excluded. The two batches used to create a new pin belong
+  to the prior revision. A channel can therefore show no runs immediately after
+  pinning. Median request time includes the full response, including successful
+  calls in a batch that later failed.
+- Answer agreement divides matching answers by comparable answers across complete
+  stable batches. Repeats check consistency and never add points. Only matching
+  task and evaluator versions participate. Recent checks link to original runs,
+  whose stored behavior verdict always uses the reference active at run time.
+  Expand **Comparison details** to see each stable task's match count and the
+  batches left out of answer scoring. Each excluded batch has one reason,
+  in priority order of failed invocation, unavailable or incompatible samples,
+  invalid answer format, then inconsistent repeats. A complete set of input
+  token readings can still be useful when the answers do not score.
+- A routing review hint requires two stable answer patterns that differ on at
+  least four of six tasks. Each must recur at least twice with a switch back.
+  A single deployment change does not trigger the hint. Fewer than four stable
+  batches leave alternation unknown. Sampling or configuration differences can
+  also explain changes. The report shows how often the first qualifying pair
+  occurred and which tasks differed, even with no reference selected. This
+  hint does not open an incident.
+- Input differences compare the median of complete eight-request input totals
+  with the pinned input total. Both source batches must have identical positive
+  counts at every position. New pins store the resulting total with the existing
+  reference features. For older pins the Hub can derive it while both original
+  manual batches remain in the window and match the source profile, credential
+  revision and task versions. Unknown counts stay blank. Tokenizers, prompt
+  templates and reporting conventions may differ. This comparison has no
+  effect on usage totals, pricing or quota records.
+
 ### API summary and operator settings
 
 All routes are relative to `/api/model-fingerprints` and require owner authentication, HTTPS and
 JSON-only mutations bounded to 16 KiB. Responses are `Cache-Control: no-store`. Lists use bounded
 cursor pagination. Key endpoints: `GET /options`, `GET /status?since=`, profiles CRUD,
-`DELETE /profiles/{id}/credential?baseRevision=`, `PUT /profiles/{id}/schedule`,
+`GET /insights` (optional `referenceId`), `DELETE /profiles/{id}/credential?baseRevision=`,
+`PUT /profiles/{id}/schedule`,
 `PUT /profiles/{id}/reference`, `POST /profiles/{id}/review-hold`, `POST /profiles/{id}/runs`,
 `GET /runs`, `GET /runs/{id}`, `POST /runs/{id}/cancel`, `GET /alerts`, `GET /alerts/{id}` and
 `POST /alerts/{id}/ack`. Errors use a stable `code` (mirrored in `error`); provider failures are

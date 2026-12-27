@@ -16,6 +16,12 @@ These requests are processed under the privacy policy of the service receiving t
 
 ## Optional model fingerprint checks
 
+Channel comparisons use existing Hub observations. Pinning a reference keeps the
+stable aggregate input token count with the frozen choices when both source runs
+agree. The report shows task numbers, counts and reasons for exclusions.
+It omits the prompts, answers and credentials. Viewing the report sends no
+extra requests to providers and uploads no local session data.
+
 In desktop local mode, a background worker reads changed Claude Code, Codex and OpenCode sessions to index model metadata locally. This defaults on and can be disabled. The in-memory index excludes conversation text and makes no network requests; legacy desktop-local active probes are retired. Active checks are Hub Model Fingerprint profiles: the Hub stores the encrypted API key (dedicated fingerprint keyring), sends only built-in tasks, the selected model and bounded parameters to the endpoint you configure, and runs manually or on an explicitly authorized schedule while clients are closed. They may incur charges. The key is never returned to clients or written to logs; client input is cleared after submit/navigation/background/error. The Hub stores bounded run/incident/audit projections and encrypted bindings, not raw prompts, replies or provider error bodies; retention is described with the profile and inbox. Local desktop files hold preferences, aliases, a clear cutoff and legacy history summaries (no raw replies or keys). Original transcripts remain. See [model records and model fingerprints](MODEL_EVIDENCE.md).
 
 ## Multi-device sync

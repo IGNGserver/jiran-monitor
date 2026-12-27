@@ -34,13 +34,15 @@ test('Model Fingerprint requests reject redirects while ordinary requests keep d
     await transport.request('/api/model-fingerprints/profiles/p1/runs', {
       method: 'POST', body: { operationId: 'op', baseRevision: 1, acceptedPlanVersion: 'plan' }
     });
+    await transport.request('/api/model-fingerprints/insights?referenceId=50fb3b44-414a-4c89-9ed4-17d6109d8b66');
     await transport.request('/api/stats');
     assert.equal(calls[0].options.redirect, 'error');
     assert.equal(calls[1].options.redirect, 'error');
     assert.equal(calls[1].options.method, 'POST');
     assert.equal(calls[1].options.headers['content-type'], 'application/json');
     assert.equal(JSON.parse(calls[1].options.body).operationId, 'op');
-    assert.equal(calls[2].options.redirect, undefined);
+    assert.equal(calls[2].options.redirect, 'error');
+    assert.equal(calls[3].options.redirect, undefined);
   } finally {
     global.fetch = originalFetch;
   }

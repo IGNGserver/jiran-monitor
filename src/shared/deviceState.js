@@ -2,6 +2,7 @@
 
 const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value || {}, key);
 const { filterReasonixSyntheticSessions } = require('./reasonixSessionGuard');
+const { carryUsageHistory } = require('./syncHistory');
 
 const PARTIAL_USAGE_CARRY_FIELDS = Object.freeze([
   'month',
@@ -9,6 +10,8 @@ const PARTIAL_USAGE_CARRY_FIELDS = Object.freeze([
   'clientStatus',
   'wslStatus',
   'periodWindows',
+  'trackedClients',
+  'historyAvailable',
   'projectsEnabled',
   'allTimeProjectsOmitted',
   'allTimeProjectsIncomplete',
@@ -86,19 +89,16 @@ function mergeUsagePart(previous, incoming) {
   delete next.limits;
   if (!previous) return next;
 
-  if (!hasOwn(next, 'history') && hasOwn(previous, 'history')) {
-    next.history = previous.history;
-  }
-
   const partial = !hasOwn(next, 'month') || !hasOwn(next, 'allTime');
   if (partial) {
+    if (!next.deviceId && !next.id && previous.deviceId) next.deviceId = previous.deviceId;
     for (const field of PARTIAL_USAGE_CARRY_FIELDS) {
       if (!hasOwn(next, field) && hasOwn(previous, field)) {
         next[field] = previous[field];
       }
     }
   }
-  return next;
+  return carryUsageHistory(previous, next);
 }
 
 function createDeviceState(options = {}) {

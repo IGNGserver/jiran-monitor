@@ -577,6 +577,12 @@ function createMemoryFingerprintStore(options = {}) {
     async getIncident(id) {
       return incidentWithName(state.incidents.get(id));
     },
+    async listInsightRuns(from, to) {
+      const runs = [...state.runs.values()].filter(row => row.queuedAt >= from
+        && row.finishedAt <= to && row.sent > 0 && ['completed', 'failed'].includes(row.state))
+        .sort((a, b) => a.finishedAt - b.finishedAt || a.id.localeCompare(b.id));
+      return Promise.all(runs.map(async row => ({ ...clone(row), samples: await this.listSamples(row.id) })));
+    },
     async listRuns(filters = {}) {
       return listRunsIn(state, filters);
     },

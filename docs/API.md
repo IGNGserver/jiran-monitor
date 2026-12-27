@@ -117,6 +117,57 @@ bounded mutations and `Cache-Control: no-store`. See [Model records and model
 fingerprints](MODEL_EVIDENCE.md) for the full contract, private/LAN allowlist,
 crypto binding, scheduling, budget ledger, incidents and retention.
 
+### Fingerprint channel comparison
+
+`GET /api/model-fingerprints/options` advertises `insightsVersion: 1` when the
+owner can read channel reports. Clients hide this view when the field is absent.
+`GET /api/model-fingerprints/insights` returns `asOf`, `days`, a nullable
+`reference` and one entry in `items` per active profile. Pass an optional
+`referenceId` from the profile list to compare against that specific pin.
+For example, `GET /api/model-fingerprints/insights?referenceId=50fb3b44-414a-4c89-9ed4-17d6109d8b66`
+uses that reference for this read only. A malformed ID returns 400 and a
+retired or unavailable pin returns 409 with `invalid_reference`. Omit the
+parameter entirely for the overview. Empty values, duplicate parameters
+and unknown filters return 400. The endpoint remains readable while the
+worker or keyring is unavailable.
+
+An enabled Hub without active profiles returns an empty report.
+
+```json
+{
+  "asOf": "2026-12-27T00:00:00.000Z",
+  "days": 14,
+  "reference": null,
+  "items": []
+}
+```
+
+Each item includes the profile ID and name, expected model, protocol, recipe,
+preset, output cap, batch counts (`successful`, `runs`), timing (`medianMs`,
+`timedRequests`), label counts, `stableRuns`, nullable `alternating`, comparison
+status (`none`, `compatible` or `incompatible`), answer counts (`matching`,
+`comparable`), `inputMedian`, `meteredRuns`, `inputDelta` and up to twelve
+`recent` run summaries ordered oldest first. A delta of 0.25 means 25% more
+reported input tokens. Missing metrics are null. A zero denominator means
+the rate is unknown. See [comparison rules](MODEL_EVIDENCE.md#compare-channels).
+
+Additional fields support inspecting a comparison. Older clients can ignore
+them. Older reports without these fields have no review or breakdown.
+
+- `reference.review` is `not_checked`, `consistent`, `inconclusive`,
+  `drift_candidate` or `label_mismatch`. `reviewAt` is the finish time of the
+  last source batch in the window, or null when there is none.
+- `taskAgreement` contains one `{ task, matching, comparable }` per stable
+  reference task, or an empty array without a compatible reference. Task
+  numbers start at 1. `recent[].changedTasks` lists those that differed,
+  with an empty array for a full match and null for an unscored batch.
+- `excluded` counts unscored comparison batches by reason. Each affected
+  `recent[].exclusion` is one of `failed`, `unavailable`, `unscorable` or
+  `unstable`. Identity checks have null exclusion fields.
+- When `alternating` is true, `patternEvidence` gives the occurrence counts
+  (`first`, `second`) and one-based `differentTasks` of a qualifying pair.
+  Otherwise it is null. This comparison is independent of any selected pin.
+
 ## Device-session endpoints
 
 `POST /api/auth/login` is public except for the owner-secret check in its body.

@@ -182,11 +182,13 @@ test('Model Fingerprint namespace proxies exact prefix only, preserving method, 
   });
   await instance.route('/api/model-fingerprints/profiles/p1?baseRevision=3', { method: 'DELETE' });
   await instance.route('/api/model-fingerprints/alerts?state=open&severity=high');
+  await instance.route('/api/model-fingerprints/insights?referenceId=50fb3b44-414a-4c89-9ed4-17d6109d8b66');
   assert.deepEqual(calls.map((call) => `${call.options.method} ${call.path}`), [
     'GET /api/model-fingerprints/options',
     'POST /api/model-fingerprints/profiles/p1/runs',
     'DELETE /api/model-fingerprints/profiles/p1?baseRevision=3',
-    'GET /api/model-fingerprints/alerts?state=open&severity=high'
+    'GET /api/model-fingerprints/alerts?state=open&severity=high',
+    'GET /api/model-fingerprints/insights?referenceId=50fb3b44-414a-4c89-9ed4-17d6109d8b66'
   ]);
   assert.deepEqual(calls[1].options.body, { operationId: 'op-1', baseRevision: 2, acceptedPlanVersion: 'plan' });
 });
@@ -201,7 +203,11 @@ test('Model Fingerprint lookalike paths are never proxied', async () => {
 
 test('Model Fingerprint routes are refused in local mode and require client settings', async () => {
   const { instance, calls } = router({ getSettings: () => ({ hubMode: 'local' }) });
-  for (const [path, method] of [['/api/model-fingerprints/options', 'GET'], ['/api/model-fingerprints/profiles', 'POST']]) {
+  for (const [path, method] of [
+    ['/api/model-fingerprints/options', 'GET'],
+    ['/api/model-fingerprints/insights', 'GET'],
+    ['/api/model-fingerprints/profiles', 'POST']
+  ]) {
     await assert.rejects(() => instance.route(path, { method, body: {} }), { code: 'not_supported' });
   }
   assert.deepEqual(calls, []);
