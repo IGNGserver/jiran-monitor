@@ -6,7 +6,7 @@
 // reports `capabilities.desktopSettings` — so the same shared settings page
 // renders correctly in both hosts.
 //
-// Device groups include an optional local membership evidence panel.
+// Membership checks share the Model Fingerprints workspace.
 // Collector, export, view-preference and JSON-mapping keys stay configurable
 // through env vars and settings.json — they remain part of the settings
 // document and its normalizers, they just have no GUI anymore.
@@ -22,7 +22,6 @@
 
 import { localEvidence } from '../core/modelTrace.js';
 import { monitorTools } from './trace.js';
-import { presentation } from '../core/presentation.js';
 import { sectionHeading } from './sections.js';
 import { tr, escapeHtml, appState, settingsOptionList } from '../core/viewContext.js';
 import { CURRENCY_OPTIONS, LANGUAGE_OPTIONS, THEME_OPTIONS } from '../core/data.js';
@@ -325,9 +324,6 @@ export function renderDesktopSettings(settings = {}, info = {}) {
   ]));
   groups.push(group('connection', 'desktop.settings.groupSync', connectionRows.join('')));
 
-  if (monitor?.antigravity && presentation().renderMemberChecks && !presentation().fingerprintsInUsage) {
-    groups.push(group('membership', 'member.title', presentation().renderMemberChecks()));
-  }
   return groups.join('');
 }
 

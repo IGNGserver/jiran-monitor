@@ -235,7 +235,7 @@ user-enabled features: the update check, the exchange-rate lookup, the Hub you d
 provider endpoints for quotas you configured, and optional [model fingerprint checks](docs/MODEL_EVIDENCE.md). Quota accounts are configured on the Hub and probed
 there — the only raw credential the desktop app stores is the Hub key. Desktop local mode automatically analyzes supported model records on this device without contacting endpoints. Hub Model Fingerprint profiles send built-in prompts and a Hub-encrypted API key to the endpoint you configure, manually or on an explicitly authorized schedule, and may incur charges.
 
-Desktop local mode also supports [membership checks](docs/MODEL_EVIDENCE.md#membership-checks) for Antigravity, Codex and Claude Code. Compare model labels, effort and remaining quota, then optionally send six fixed questions yourself to track scores. Sending through your client may use quota or incur charges. Results stay on this device.
+Desktop [membership checks](docs/MODEL_EVIDENCE.md#membership-checks) work for Antigravity, Codex and Claude Code even while connected to a Hub. Choose **Local membership** in **Usage → Model Fingerprints** on Mac or **Settings → Model Fingerprint** on Windows and Linux. Compare model labels, effort and remaining quota, then optionally send six fixed questions yourself to track scores. Sending through your client may use quota or incur charges. Results stay on this device.
 [Compare channels](docs/MODEL_EVIDENCE.md#compare-channels) uses the last 14 days of existing checks to show success rates, request times, answer agreement and reported input token differences. Viewing the report makes no additional provider calls. See [privacy details](docs/privacy.md).
 
 ## Configuration

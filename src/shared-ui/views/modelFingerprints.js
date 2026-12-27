@@ -14,6 +14,7 @@ import {
 } from '../core/viewContext.js';
 import {
   canUseFingerprints,
+  membershipSelected,
   normalizeFingerprintOptions,
   operationPreview,
   fingerprintRunPlan,
@@ -1081,18 +1082,26 @@ function renderReferenceSheet(mf) {
   </section>`;
 }
 
-// Keep the destination discoverable even before a Hub grants access. A retry
-// goes through the same authorization path as a change of connection.
+export function renderFingerprintSources() {
+  const state = appState();
+  if (!state.modelEvidenceAvailable || !presentation().renderMemberChecks) return '';
+  const selected = membershipSelected(state) ? 'membership' : 'api';
+  return `<div class="fp-sources" role="group" aria-label="${escapeAttr(tr('management.section.modelFingerprints'))}">
+    ${[['membership', 'member.device'], ['api', 'member.channels']].map(([source, title]) =>
+    `<button type="button" id="fp-source-${source}" class="fp-tab" aria-pressed="${source === selected}" data-fp-source="${source}">${esc(tr(title))}</button>`).join('')}
+  </div>`;
+}
+
+// A failed or missing Hub grant only affects the API pane.
 export function renderFingerprintWorkspace() {
   const state = appState();
-  if (canUseFingerprints(state)) return renderModelFingerprintSection();
   const local = state.desktopSettings?.hubMode === 'local';
   const pending = state.managementStatus === 'loading';
-  if (local && state.modelEvidenceAvailable && state.monitor?.antigravity && presentation().renderMemberChecks) {
+  if (membershipSelected(state) && presentation().renderMemberChecks) {
     return `<div class="member-workspace"><h3>${esc(tr('member.title'))}</h3>
-      ${presentation().renderMemberChecks()}
-      <p class="muted">${esc(tr('fingerprints.connectHub'))}</p></div>`;
+      ${presentation().renderMemberChecks()}</div>`;
   }
+  if (!local && canUseFingerprints(state)) return renderModelFingerprintSection();
   const message = local ? 'fingerprints.connectHub' : pending ? 'management.loading'
     : state.managementStatus === 'failed' ? 'management.failed' : 'fingerprints.unavailable';
   return `<div class="fp-root" data-fp-unavailable>

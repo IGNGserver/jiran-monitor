@@ -1434,6 +1434,7 @@ const segmentValues = {
   columns: ['compact', 'full'],
   periods: ['today', 'yesterday', 'week', 'month', 'allTime', 'custom'],
   usage: ['tools', 'models', 'projects', 'sessions', 'fingerprints'],
+  fpsource: ['membership', 'api'],
   fingerprints: ['profiles', 'insights', 'history', 'alerts'],
   fpalerts: ['open', 'acknowledged', 'resolved'],
   activity: ['all', 'year'],

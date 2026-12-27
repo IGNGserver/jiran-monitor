@@ -7,6 +7,8 @@ import { desktopUpdateModel, REDUCE_MOTION, UPDATE_CHANNEL_OPTIONS } from '../..
 import {
   fingerprintErrorKey,
   fingerprintRunPlan,
+  canUseFingerprints,
+  membershipSelected,
   normalizeFingerprintOptions,
   operationPreview,
   profileReportedLabels,
@@ -402,7 +404,15 @@ export function settings(state, page, bind) {
   }
   page.cards.push(sync);
   traceTools(state, page, bind);
-  if (mode === 'local' && state.monitor?.antigravity) {
+  if (state.modelEvidenceAvailable) {
+    const items = [{ value: 'membership', title: tr('member.device') }, { value: 'api', title: tr('member.channels') }];
+    page.cards.push({ title: tr('management.section.modelFingerprints'), settings: [{
+      id: 'fp-source', kind: 'radio', title: tr('management.section.modelFingerprints'),
+      selected: membershipSelected(state) ? 'membership' : 'api', items,
+      key: bind('selectFingerprintSource', [], value => items.some(item => item.value === value))
+    }] });
+  }
+  if (membershipSelected(state)) {
     for (const card of memberCards(state)) {
       page.cards.push({
         title: card.title, note: [card.note, card.hint].filter(Boolean).join(' · '),
@@ -414,12 +424,18 @@ export function settings(state, page, bind) {
           key: bind('member', [item.action], v => v == null) }))
       });
     }
+    return;
   }
-  if (mode === 'client' && ['loading', 'failed'].includes(state.managementStatus)) {
+  if (mode === 'local' && state.modelEvidenceAvailable) {
+    page.cards.push({ title: tr('fingerprints.connectHub') });
+  } else if (mode === 'client' && ['loading', 'failed'].includes(state.managementStatus)) {
     const failed = state.managementStatus === 'failed';
     page.cards.push({
       title: tr(failed ? 'management.failed' : 'management.loading'),
       buttons: failed ? [{ title: tr('actions.retry'), key: bind('desktopAction', ['retry-management']) }] : []
     });
+  } else if (mode === 'client' && state.modelEvidenceAvailable && !canUseFingerprints(state)) {
+    page.cards.push({ title: tr('fingerprints.unavailable'),
+      buttons: [{ title: tr('actions.retry'), key: bind('desktopAction', ['retry-management']) }] });
   } else fingerprintSettings(state, page, bind);
 }

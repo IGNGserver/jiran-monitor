@@ -1,7 +1,7 @@
 import { confirmAction, copyText } from '../transport/index.js';
 import { tr } from './viewContext.js';
-import { MEMBER_CLIENTS } from './memberChecks.js';
-import { localEvidence } from './modelTrace.js';
+import { MEMBER_CLIENTS, membershipEvidence } from './memberChecks.js';
+import { isMembershipPage } from './modelFingerprintActions.js';
 
 const label = key => tr('member.' + key);
 
@@ -9,7 +9,7 @@ export function memberActions(state, { render, showToast, promptForValue, change
   let busy = false;
   let refreshing = false;
   const active = () => state.memberClient || 'antigravity';
-  const current = () => localEvidence(state)?.memberChecks?.[active()];
+  const current = () => membershipEvidence(state)?.memberChecks?.[active()];
 
   async function percentage(key) {
     const raw = await promptForValue(label(key), '');
@@ -22,17 +22,25 @@ export function memberActions(state, { render, showToast, promptForValue, change
   }
 
   async function command(action, value) {
-    if (busy || !current()) return;
+    if (busy) return;
+    if (action === 'enable' && membershipEvidence(state)?.enabled === false) {
+      busy = true;
+      try { await change('enabled', true); await refresh(); }
+      catch { showToast(label('error')); }
+      finally { busy = false; }
+      return;
+    }
     // A refresh can wait on a worker. It must not swallow an immediate
     // menu selection. The monitor discards an out-of-date poll result.
     if (action === 'refresh') {
-      if (refreshing) return;
+      if (refreshing || !isMembershipPage(state) || state.desktopSettings?.collectionPaused) return;
       refreshing = true;
-      try { await refresh(); showToast(label('refreshed')); }
-      catch { showToast(label('error')); }
+      try { await refresh(); if (isMembershipPage(state)) showToast(label('refreshed')); }
+      catch { if (isMembershipPage(state)) showToast(label('error')); }
       finally { refreshing = false; }
       return;
     }
+    if (!current()) return;
     const client = active();
     const trial = current().pending;
     const stillHere = () => client === active() && current() && current().pending?.id === trial?.id;

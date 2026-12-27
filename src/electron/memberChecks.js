@@ -24,6 +24,20 @@ function percent(value) {
   return Number.isFinite(value) && value >= 0 && value <= 100;
 }
 
+// Percentage cards in a connected window must never fall back to fleet
+// limits. Keep account identities, balances and unrelated providers out.
+function membershipLimits(device) {
+  const providers = device?.limits?.providers;
+  if (!Array.isArray(providers)) return { providers: [] };
+  return { providers: providers.filter(p => CLIENTS.includes(p?.provider)).map(p => ({
+    provider: p.provider, plan: p.planLabel || p.plan || p.planType, status: p.status, stale: p.stale, updatedAt: p.updatedAt,
+    reporting: p.reporting && { staleAt: p.reporting.staleAt, expiresAt: p.reporting.expiresAt },
+    windows: (Array.isArray(p.windows) ? p.windows : [])
+      .filter(w => w && !w.metric && w.showMeter !== false && (percent(w.remainingPercent) || percent(w.usedPercent)))
+      .map(({ label, kind, usedPercent, remainingPercent }) => ({ label, kind, usedPercent, remainingPercent }))
+  })) };
+}
+
 // Keep account identity in memory only. A missing identity is not a match.
 // Only compare two independent readings of the same unexpired reset window.
 function meters(device, client, now) {
@@ -189,4 +203,4 @@ function createMemberChecks({ device, now, records, get, save, changed }) {
   return { snapshot, command, hasPending: () => pending.size > 0, reset: () => pending.clear() };
 }
 
-module.exports = { createMemberChecks, histories, meters, reading };
+module.exports = { createMemberChecks, histories, meters, reading, membershipLimits };

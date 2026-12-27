@@ -100,6 +100,18 @@ function createRequestRouter(deps) {
       return call(deps.getSessionDetail, options?.body || options);
     }
     if (path === '/model-evidence' || path.startsWith('/model-evidence/')) {
+      // This device-only IPC path must work even when the Hub is offline.
+      // Never consult remote capabilities or forward a membership payload.
+      if (path === '/model-evidence/membership') {
+        const body = options.body || {};
+        if (method === 'GET') {
+          return call(deps.modelMonitor?.membership, { revision: body.revision, refresh: body.refresh === true });
+        }
+        if (method === 'POST' && (body.action === 'member' || body.action === 'enabled')) {
+          return call(deps.modelMonitor?.membership, { action: body.action, value: body.value });
+        }
+        throw Object.assign(new Error('Unsupported membership request'), { code: 'not_supported' });
+      }
       const caps = await call(deps.getCapabilities);
       if (caps?.capabilities?.modelEvidence !== true) {
         throw Object.assign(new Error('Local mode required'), { code: 'not_supported' });

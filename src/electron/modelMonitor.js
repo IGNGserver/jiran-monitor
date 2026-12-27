@@ -1,6 +1,6 @@
 'use strict';
 
-// Local model records (desktop local mode).
+// Device-local model records and on-demand membership checks.
 //
 // Active paid endpoint probes were retired: this service only indexes local
 // session metadata for trace/aliases and reads legacy fingerprint history
@@ -10,7 +10,7 @@
 const fs = require('node:fs');
 const { writePrivateJsonAtomic } = require('../shared/credentialStore');
 const { loadCallEvidence } = require('./callEvidence');
-const { createMemberChecks, histories } = require('./memberChecks');
+const { createMemberChecks, histories, membershipLimits } = require('./memberChecks');
 
 const DAY = 86400000;
 const SUPPORTED = new Set(['claude', 'codex', 'opencode']);
@@ -37,8 +37,20 @@ function monitorError(message, code) {
   return Object.assign(new Error(message), { code });
 }
 
-// This service is owned by the desktop local mode, independently of any window.
-// Only allowlisted summaries leave it; it never contacts a provider.
+// Scope each group to an opaque number for this snapshot. Raw session IDs,
+// per-call test codes and marks, account keys and legacy runs stay in main.
+function membershipRows(rows, aliases) {
+  const groups = new Map();
+  return rows.map(row => {
+    const { client, at, exchange, clientModel, declaredModel, observedModel, metadataMatch, label, effort } = row;
+    const key = JSON.stringify([client, row.sessionId, row.group ?? exchange]);
+    if ((row.group || exchange) && !groups.has(key)) groups.set(key, groups.size + 1);
+    const alias = metadataMatch === false && aliases.has(JSON.stringify([client, row.provider, declaredModel, observedModel]));
+    return { client, at, exchange, group: groups.get(key), clientModel, declaredModel, observedModel,
+      metadataMatch, label, effort, alias };
+  });
+}
+
 function createModelMonitor({ file, home, store, device, read = loadCallEvidence, now = Date.now,
   scan = (options, signal) => loadCallEvidence({ antigravity: options }, signal) }) {
   let prefs;
@@ -47,7 +59,9 @@ function createModelMonitor({ file, home, store, device, read = loadCallEvidence
   let partial = false;
   let revision = 0;
   let active = false;
-  let scanning = false;
+  let membershipOnly = false;
+  let lastLimits;
+  let scanning;
   let controller;
   let timer;
   let lastPrune = 0;
@@ -89,6 +103,7 @@ function createModelMonitor({ file, home, store, device, read = loadCallEvidence
     agy.clear();
     agyRecords = [];
     lastScan = 0;
+    lastLimits = undefined;
     inFlight = null;
     agyPartial = false;
     records = [];
@@ -98,26 +113,28 @@ function createModelMonitor({ file, home, store, device, read = loadCallEvidence
 
   function schedule(ms) {
     clearTimeout(timer);
-    if (active) timer = setTimeout(() => void tick().catch(() => { partial = true; revision++; }), ms);
+    if (active && !membershipOnly) timer = setTimeout(() => void tick().catch(() => { partial = true; revision++; }), ms);
   }
 
-  function start(enabled) {
-    if (enabled && active) return;
+  function start(enabled, { membershipOnly: scoped = false } = {}) {
+    if (enabled && active && membershipOnly === scoped) return;
+    if (membershipOnly !== scoped) lastPrune = 0;
+    membershipOnly = scoped;
     active = enabled;
     reset();
     schedule(1500);
   }
 
   async function tick() {
-    if (!active || scanning) return;
-    scanning = true;
+    if (!active || scanning === controller.signal) return;
     let more = false;
     const signal = controller.signal;
+    scanning = signal;
     try {
       const { days, enabled, after } = settings();
       const since = Math.max(after, now() - days * DAY);
       if (now() - lastPrune >= DAY) {
-        store.prune(since);
+        if (!membershipOnly) store.prune(since);
         if (settings().members) {
           const members = history();
           if (Object.keys(members).some(k => members[k].history.length !== settings().members[k]?.history?.length)) save({ members });
@@ -128,7 +145,7 @@ function createModelMonitor({ file, home, store, device, read = loadCallEvidence
       if (!enabled) return;
       const source = device();
       if (!source) return;
-      const all = candidates(source, since);
+      const all = candidates(source, since).filter(row => !membershipOnly || row.client === 'codex' || row.client === 'claude');
       const sessions = all.slice(0, MAX_SESSIONS);
       const pending = sessions.filter(row => cache.get(row.key)?.stamp !== row.stamp);
       const batch = pending.slice(0, 24);
@@ -157,8 +174,8 @@ function createModelMonitor({ file, home, store, device, read = loadCallEvidence
       cache = next;
       partial = incomplete;
     } finally {
-      scanning = false;
-      schedule(more ? 400 : 15000);
+      if (scanning === signal) scanning = undefined;
+      if (!signal.aborted) schedule(more ? 400 : 15000);
     }
   }
 
@@ -179,7 +196,7 @@ function createModelMonitor({ file, home, store, device, read = loadCallEvidence
     const since = Math.max(settings().after, now() - settings().days * DAY);
     const known = Object.fromEntries([...agy].map(([id, entry]) => [id, entry.stamp]));
     async function load() {
-      const [result] = await Promise.all([scan({ home, since, known }, signal), force ? tick() : null]);
+      const [result] = await Promise.all([scan({ home, since, known }, signal), force || membershipOnly ? tick() : null]);
       signal.throwIfAborted();
       const next = new Map();
       let dirty = false;
@@ -215,6 +232,20 @@ function createModelMonitor({ file, home, store, device, read = loadCallEvidence
   }
 
   function snapshot(previous) {
+    if (membershipOnly) {
+      const { enabled, days, aliases } = settings();
+      const available = active && enabled;
+      const limits = membershipLimits(available ? device() : null);
+      const stamp = JSON.stringify(limits);
+      if (stamp !== lastLimits) { lastLimits = stamp; revision++; }
+      if (previous === revision) return { revision };
+      const known = new Set(aliases.map(pair => JSON.stringify(pair)));
+      return { enabled, days, paused: !active, revision, partial, limits,
+        memberChecks: available ? members.snapshot() : null,
+        records: membershipRows(records, known),
+        antigravity: { rows: membershipRows(agyRecords, known), partial: agyPartial, scanned: Boolean(lastScan || agyRecords.length) }
+      };
+    }
     if (previous === revision) return { revision };
     const { enabled, days, aliases } = settings();
     // `runs` is legacy read-only history; no new paid audit runs are created.
@@ -226,6 +257,9 @@ function createModelMonitor({ file, home, store, device, read = loadCallEvidence
   }
 
   function change({ action, value } = {}) {
+    if (membershipOnly && action !== 'enabled' && action !== 'member') {
+      throw monitorError('Unsupported membership action', 'invalid_monitor_action');
+    }
     const current = settings();
     if (action === 'enabled' && typeof value === 'boolean') {
       save({ enabled: value });
@@ -257,7 +291,14 @@ function createModelMonitor({ file, home, store, device, read = loadCallEvidence
     return snapshot();
   }
 
-  return { start, snapshot, change, tick, inspect };
+  // Fail closed during mode changes, including before the first start().
+  // The scoped route must never return the local-mode trace document.
+  function membership({ revision, refresh, action, value }) {
+    if (!membershipOnly) throw monitorError('Membership view is inactive', 'not_supported');
+    return action ? change({ action, value }) : inspect(revision, refresh);
+  }
+
+  return { start, snapshot, change, tick, inspect, membership };
 }
 
 module.exports = { createModelMonitor, candidates };

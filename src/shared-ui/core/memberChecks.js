@@ -2,6 +2,7 @@
 // labels and a person's chosen expectation visibly distinct.
 import { tr } from './viewContext.js';
 import { localEvidence } from './modelTrace.js';
+import { isMembershipPage } from './modelFingerprintActions.js';
 import { limitCards } from './data.js';
 
 export const MEMBER_CLIENTS = ['antigravity', 'codex', 'claude'];
@@ -17,19 +18,26 @@ const nameOf = r => r.clientModel || r.observedModel || r.declaredModel || '';
 const keyFor = row => JSON.stringify([row.sessionId, row.group ?? row.exchange]);
 const cache = new WeakMap();
 
+export function membershipEvidence(state) {
+  if (state.desktopSettings?.hubMode === 'client') {
+    return isMembershipPage(state) ? state.membershipMonitor : null;
+  }
+  return localEvidence(state);
+}
+
 export function memberIndex(monitor, client) {
   let stored = cache.get(monitor);
   if (!stored) { stored = new Map(); cache.set(monitor, stored); }
   if (stored.has(client)) return stored.get(client);
   const prefs = monitor.memberChecks[client];
-  const aliases = new Set(monitor.aliases.map(pair => JSON.stringify(pair)));
+  const aliases = new Set((monitor.aliases || []).map(pair => JSON.stringify(pair)));
   const calls = client === 'antigravity' ? monitor.antigravity.rows : monitor.records.filter(r => r.client === client);
   const models = new Set();
   const groups = new Map();
   const breakdown = new Map();
   const rows = calls.map(r => {
     const model = nameOf(r);
-    const alias = r.metadataMatch === false && aliases.has(JSON.stringify([client, r.provider, r.declaredModel, r.observedModel]));
+    const alias = r.metadataMatch === false && (r.alias === true || aliases.has(JSON.stringify([client, r.provider, r.declaredModel, r.observedModel])));
     const differ = Boolean((r.metadataMatch === false && !alias)
       || (model && prefs.model && model !== prefs.model && !(alias && r.declaredModel === prefs.model)));
     const effortDiffers = Boolean(prefs.effort && r.effort && prefs.effort !== r.effort);
@@ -113,7 +121,15 @@ function callRow({ r, key, model, differ, effortDiffers, alias, source }, index,
 // This small presentation vocabulary is projected into host-native controls
 // in WinUI. It never includes a session ID, question, raw reply or account key.
 export function memberCards(state) {
-  const monitor = localEvidence(state);
+  const monitor = membershipEvidence(state);
+  const connected = state.desktopSettings?.hubMode === 'client';
+  const button = (action, primary = false) => ({ title: label(action), action, primary });
+  if (isMembershipPage(state)) {
+    if (state.desktopSettings.collectionPaused || monitor?.paused) return [{ title: label('title'), note: label('resume') }];
+    if (!monitor) return [{ title: label('title'), note: state.membershipFailed ? label('error') : label('scanning'),
+      buttons: state.membershipFailed ? [button('refresh')] : [] }];
+    if (monitor.enabled === false) return [{ title: label('title'), note: label('disabled'), buttons: [button('enable', true)] }];
+  }
   if (!monitor) return [];
   if (!monitor.memberChecks) return [{ title: label('title'), note: label('paused') }];
   const client = MEMBER_CLIENTS.includes(state.memberClient) ? state.memberClient : 'antigravity';
@@ -123,7 +139,6 @@ export function memberCards(state) {
   const date = at => dateFormat.format(new Date(at));
   const index = memberIndex(monitor, client);
   const latest = index.rows[0];
-  const button = (action, primary = false) => ({ title: label(action), action, primary });
   const choice = (id, selected, options) => ({ id, title: label(id), selected, items: options.map(([value, title]) => ({ value, title })) });
   const fields = [choice('client', client, MEMBER_CLIENTS.map(id => [id, names[id]]))];
   if (!trial) {
@@ -136,7 +151,7 @@ export function memberCards(state) {
   const partial = client === 'antigravity' ? monitor.antigravity.partial : monitor.partial;
   const canRead = client !== 'antigravity' || monitor.antigravity.scanned;
   const summary = {
-    title: label('title'), note: join(label('scope', { days: monitor.days }), partial && label('partial')),
+    title: label('title'), note: join(label(connected ? 'deviceOnly' : 'scope', { days: monitor.days }), partial && label('partial')),
     settings: fields, buttons: [button('refresh')], metrics: [
       [label('lastModel'), latest?.model || '—'], [label('lastEffort'), effort(latest?.r.effort) || '—'],
       [label('calls'), String(index.rows.length)], [label('multi'), String(index.multi.size)]
@@ -144,7 +159,7 @@ export function memberCards(state) {
     hint: join(latest ? date(latest.r.at) : canRead ? label('empty') : label('scanning'),
       index.differences.length && label('review', { n: index.differences.length }), label('limits'))
   };
-  const quotaRows = limitCards(state.stats, state.locale).filter(card => card.provider === client).flatMap((card, i) =>
+  const quotaRows = limitCards(connected ? monitor : state.stats, state.locale).filter(card => card.provider === client).flatMap((card, i) =>
     card.windows.filter(w => w.showMeter && w.remaining != null && !w.metric).map(w => ({
       title: join('#' + (i + 1), card.plan, w.label),
       value: amount(w.remaining) + '%', sub: join(card.stale || card.status !== 'ok' ? tr('limits.stale') : '',
@@ -165,7 +180,8 @@ export function memberCards(state) {
     if (!trial.ambiguous) measure.buttons.push(button(trial.quotaOnly || trial.marks ? 'save' : 'paste', true));
     measure.buttons.push(button('cancel'));
   } else measure.buttons.push(button('begin', true), button('withQuota'), button('quota'));
-  const quota = { title: label('meter'), note: join(label(client + 'Guide'), label('meterHint')), rows: quotaRows };
+  const quota = { title: label('meter'), note: join(label(client + 'Guide'),
+    label(connected && !quotaRows.length ? 'noReading' : 'meterHint')), rows: quotaRows };
   const filter = state.memberFilter || 'all';
   const list = filter === 'breakdown' ? index.breakdown : filter === 'mixed' ? index.multiple
     : filter === 'different' ? index.differences : index.rows;

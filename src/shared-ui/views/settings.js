@@ -33,12 +33,12 @@ import {
 import { renderDesktopSettings } from './settingsDesktop.js';
 import { renderTransferPanel } from './transfer.js';
 import { renderAccounts } from './accounts.js';
-import { renderModelFingerprintSection } from './modelFingerprints.js';
+import { renderFingerprintSources, renderFingerprintWorkspace, renderModelFingerprintSection } from './modelFingerprints.js';
 import { canUseFingerprints } from '../core/modelFingerprintActions.js';
 
-function section(id, title, body, { active = false } = {}) {
+function section(id, title, body, { active = false, action = '' } = {}) {
   return `<section class="panel settings-section" data-settings-section="${escapeHtml(id)}"${active ? ' data-settings-active' : ''}>
-      ${sectionHeading(title)}
+      ${sectionHeading(title, { action })}
       <div class="settings-section-body">${body}</div>
     </section>`;
 }
@@ -67,7 +67,7 @@ export function isKnownManagementSection(id) {
 export function managementSections() {
   const state = appState();
   if (isCapable('desktopSettings')) {
-    return !state.presentation?.fingerprintsInUsage && canUseFingerprints(state)
+    return !state.presentation?.fingerprintsInUsage && (state.modelEvidenceAvailable || canUseFingerprints(state))
       ? DESKTOP_FINGERPRINT_SECTIONS : DESKTOP_MANAGEMENT_SECTIONS;
   }
   return canUseFingerprints(state) ? WEB_FINGERPRINT_SECTIONS : WEB_MANAGEMENT_SECTIONS;
@@ -218,7 +218,9 @@ export function renderSettingsPage({ consumption = '' } = {}) {
         : ''}
       ${notice}
       ${fingerprintsVisible
-        ? section('model-fingerprints', tr('management.section.modelFingerprints'), renderModelFingerprintSection(), active('model-fingerprints'))
+        ? section('model-fingerprints', tr('management.section.modelFingerprints'),
+          desktopHost ? renderFingerprintWorkspace() : renderModelFingerprintSection(),
+          { ...active('model-fingerprints'), action: desktopHost ? renderFingerprintSources() : '' })
         : ''}
       ${!desktopHost && owner
         ? section('advanced', tr('management.section.advanced'), renderTransferPanel(), { active: currentSection === 'advanced' })

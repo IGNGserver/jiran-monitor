@@ -5,7 +5,7 @@ Jiran separates two things that are easy to confuse:
 1. **Local model records** — what Claude Code, Codex, OpenCode and the other supported tools
    recorded on this device. Desktop local mode indexes session metadata off the collector path and
    shows differences in the local trace. It makes no network requests.
-2. **Model fingerprints** — owner-configured Hub profiles that ask a service for its reported
+2. **API channel fingerprints** — owner-configured Hub profiles that ask a service for its reported
    model identifier and, optionally, compare forced-choice answers over time. The Hub runs them
    manually or on an explicitly authorized schedule while all clients are closed.
 
@@ -43,9 +43,14 @@ immediately reappear. Original transcripts remain untouched.
 
 ### Membership checks
 
-In desktop **local mode**, open **Usage → Model Fingerprints → Membership checks** on macOS
-or **Settings → Membership checks** on Windows and Linux. Enable local model records and resume
-collection first. Connected clients continue to use the Hub workspace.
+On macOS, open **Usage → Model Fingerprints → Local membership** in Classic or Liquid Glass.
+On Windows and Linux, use **Settings → Model Fingerprint → Local membership**.
+Resume collection and enable local model records if prompted.
+
+You can stay connected to the Hub. A connected window starts on **API channels**. Select
+**Local membership** to read this computer's records, even if the Hub lacks fingerprint support.
+Switching panes keeps a pending exercise and stops the other pane's polling. Hub schedules
+continue independently. The device and date filters do not affect either pane.
 
 1. Select Antigravity, Codex or Claude Code. In the client, check the signed-in account, quota,
    payment source and selected model. Choose the corresponding billing source in Jiran. Leave it
@@ -64,6 +69,8 @@ collection first. Connected clients continue to use the Hub workspace.
    **Quota only** can also record ordinary use. Use the same account, model group and reset
    window both times. Discard the check if any changed. Where local readings already exist,
    a standard exercise can compare two fresh samples for one account in the same window.
+   When no device reading is available, enter the percentages yourself. The desktop never
+   probes accounts or fills a missing reading with a Hub quota.
    Shared quota changes in percentage points cannot be attributed to an individual request.
 5. Repeat with the same model, effort and billing choice. Jiran compares the earliest retained
    compatible score and shows changed question numbers. Pasted and matched answers stay
@@ -79,7 +86,7 @@ when viewing the local checks or refreshing. It uses completed planner responses
 user input boundaries. The scan covers up to 500 recent transcripts, the last 4 MiB and 2,000
 responses per file, and 10,000 responses overall. Logs can be missing, incomplete or rotated.
 The monitor keeps a pending exercise in memory. Changing retention, pausing, disabling analysis,
-leaving local mode or quitting drops pending checks. Saved results are limited to 60 per app
+switching between local and connected modes or quitting drops pending checks. Saved results are limited to 60 per app
 within the selected 7, 30 or 90 days. Clear one app's checks to remove its preferences, pending
 test and saved results. Original conversations remain in the client.
 
@@ -94,8 +101,13 @@ clients proxy that Hub page; no provider traffic originates from the connected d
 Under desktop user data, `model-monitor.json` holds local analysis preferences, aliases, membership
 expectations, saved result summaries and the clear cutoff; legacy watermarks, if present, are kept only to avoid re-reading old records.
 `model-evidence-runs.json` is retained read-only as legacy history where present. Neither file
-contains raw replies or keys. Local IPC namespaces remain for local records
+contains raw replies or keys. Full trace IPC stays restricted to local mode
 (`/api/model-evidence/monitor`, `/api/model-evidence/calls`, `/api/model-evidence/history`).
+
+Connected membership uses `/api/model-evidence/membership` over desktop IPC only. The main
+process reads local collector sessions for Codex and Claude Code and independently checks
+Antigravity transcripts on demand. It omits session IDs, account keys, alias rules, legacy runs
+and raw responses from the membership result. This route has no Hub HTTP counterpart.
 
 ## Hub model fingerprints
 
@@ -108,8 +120,9 @@ proxy). Public health/stats never carry that flag. The feature fails closed for 
 anonymous local-owner Hub and does not accept query credentials.
 
 On macOS, open **Usage → Model Fingerprints** (`#/usage?tab=fingerprints`) after Sessions.
-The tab stays visible in Classic and Liquid Glass. Local mode shows membership checks.
-Connected mode offers connection guidance when the Hub is unavailable or lacks support. Earlier links to the Management section still open this tab.
+The tab stays visible in Classic and Liquid Glass. Choose **API channels** for Hub profiles,
+comparisons, run history and alerts. This pane shows connection guidance when the Hub is
+unavailable or lacks support. Earlier links to the Management section still open this tab.
 Web/PWA and other connected desktops use **Settings → Model fingerprints**
 (`/settings?section=model-fingerprints`). Android and iOS/iPadOS use **More → Model fingerprints**.
 All clients read and mutate the same Hub resources under `/api/model-fingerprints/*`.

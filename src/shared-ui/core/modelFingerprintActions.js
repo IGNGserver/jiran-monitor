@@ -70,6 +70,20 @@ export function isFingerprintPage(prefs, presentation) {
     : prefs?.view === 'settings' && prefs.managementSection === 'model-fingerprints';
 }
 
+// Never auto-scan a connected device on startup, an API deep link or a
+// failed Hub grant. The choice belongs to this window, not synced prefs.
+export function membershipSelected(state) {
+  const mode = state.desktopSettings?.hubMode;
+  return Boolean(state.modelEvidenceAvailable && (mode === 'client' || mode === 'local')
+    && (state.fingerprintSource || (mode === 'local' ? 'membership' : 'api')) === 'membership');
+}
+
+export function isMembershipPage(state) {
+  // WinUI stacks the device groups on one Settings page without a section rail.
+  const stacked = state.presentation?.backgroundController && state.prefs?.view === 'settings';
+  return (stacked || isFingerprintPage(state.prefs, state.presentation)) && membershipSelected(state);
+}
+
 export function fingerprintErrorKey(code) {
   const value = String(code || '').trim();
   if (ERROR_CODE_SET.has(value)) return `fingerprints.error.${value}`;
@@ -517,7 +531,7 @@ export function createModelFingerprintController(deps = {}) {
   const mf = () => state.modelFingerprints;
 
   function pageWanted() {
-    return isFingerprintPage(state.prefs, state.presentation) && canUseFingerprints(state);
+    return isFingerprintPage(state.prefs, state.presentation) && !membershipSelected(state) && canUseFingerprints(state);
   }
 
   function isVisible() {
@@ -1866,6 +1880,7 @@ export function createModelFingerprintController(deps = {}) {
   }
 
   async function handleAction(action, dataset = {}) {
+    if (isMembershipPage(state)) return;
     const current = mf();
     switch (action) {
       case 'refresh-fingerprints':
@@ -2231,6 +2246,7 @@ export function createModelFingerprintController(deps = {}) {
 
   /** Native (WinUI/Swift) command bridge: dispatch by stable action name. */
   function command(action, ...args) {
+    if (isMembershipPage(state)) return;
     if (action === 'set-run-filter') return setFilter('runs', args[0], args[1]);
     if (action === 'set-alert-filter') return setFilter('alerts', args[0], args[1]);
     if (action === 'set-insight-reference') {

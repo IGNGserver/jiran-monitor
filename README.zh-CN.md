@@ -203,7 +203,7 @@ transcript / 会话  ──▶  采集器  ────────────�
 更新、拉取汇率、你部署的 Hub，以及你配置的额度账号对应的服务商接口。额度账号配置在 Hub 上，也由
 Hub 去探测——桌面应用保存的唯一原始凭据就是那个 Hub 密钥。桌面本机模式默认自动分析支持的模型记录，不会向服务商接口发请求。Hub 侧的[模型指纹](docs/MODEL_EVIDENCE.md)配置会向指定接口发送内置短题和由 Hub 加密保存的 API 密钥，可手动运行或按明确授权的计划在后台运行，可能产生费用。
 
-桌面本机模式还支持为 Antigravity、Codex 和 Claude Code 做[会员模型检测](docs/MODEL_EVIDENCE.md#membership-checks)。可核对模型标签、推理档位和剩余额度，也可自行发送 6 道固定题跟踪成绩。发送可能消耗额度或产生费用，复测结果只保存在本机。
+桌面端连接中枢后也能为 Antigravity、Codex 和 Claude Code 做[会员模型检测](docs/MODEL_EVIDENCE.md#membership-checks)。在 Mac 的「使用情况 → 模型指纹」或 Windows、Linux 的「管理 → 模型指纹」中选择「本机会员」。可核对模型标签、推理档位和剩余额度，也可自行发送 6 道固定题跟踪成绩。发送可能消耗额度或产生费用，复测结果只保存在本机。
 [渠道对比](docs/MODEL_EVIDENCE.md#compare-channels)使用近 14 天的已有记录，展示成功率、请求耗时、答案一致率和输入 Token 差异。查看报告不会额外调用服务商接口。详见[隐私说明](docs/privacy.md)。
 
 ## 配置

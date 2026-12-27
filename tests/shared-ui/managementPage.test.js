@@ -21,6 +21,7 @@ const viewPath = path.join(__dirname, '..', '..', 'src', 'shared-ui', 'views', '
 // test stays a pure unit test of the page composition.
 function loadView({
   desktop = false,
+  modelEvidenceAvailable = false,
   presentation = {},
   managementStatus = 'ready',
   authenticated = true,
@@ -32,6 +33,7 @@ function loadView({
 } = {}) {
   installDom(globalThis);
   const state = {
+    modelEvidenceAvailable,
     presentation,
     prefs: { managementSection: 'accounts', ...prefs },
     secret: '',
@@ -63,8 +65,8 @@ function loadView({
     .replace(/^import \{ renderDesktopSettings \} from '\.\/settingsDesktop\.js';/m, "const renderDesktopSettings = () => '<desktop-settings></desktop-settings>';")
     .replace(/^import \{ renderTransferPanel \} from '\.\/transfer\.js';/m, "const renderTransferPanel = () => '<transfer-panel></transfer-panel>';")
     .replace(/^import \{ renderAccounts \} from '\.\/accounts\.js';/m, "const renderAccounts = () => '<accounts-body></accounts-body>';")
-    .replace(/^import \{ renderModelFingerprintSection \} from '\.\/modelFingerprints\.js';/m,
-      "const renderModelFingerprintSection = () => '<fingerprints-body></fingerprints-body>';")
+    .replace(/^import \{ [^}]+ \} from '\.\/modelFingerprints\.js';/m,
+      "const renderModelFingerprintSection = () => '<fingerprints-body></fingerprints-body>', renderFingerprintWorkspace = () => '<desktop-fingerprints/>', renderFingerprintSources = () => '';")
     .replace(/^import \{ canUseFingerprints \} from '\.\.\/core\/modelFingerprintActions\.js';/m, '');
   const factory = new Function('canUseFingerprints', `${source.replace(/^export /gm, '')}
     return { renderSettingsPage, managementSections, normalizeKnownManagementSection, normalizeManagementSection, isKnownManagementSection };`);
@@ -222,7 +224,17 @@ test('connected desktop exposes the Model Fingerprint section and deep-link seed
   assert.match(html, /data-settings-section="model-fingerprints" data-settings-active/);
 });
 
-test('desktop hides the Model Fingerprint section when the Hub does not advertise it', () => {
+test('desktop keeps local membership available on older Hubs without showing the Hub-only renderer', () => {
+  for (const managementStatus of ['ready', 'loading', 'failed']) {
+    const view = loadView({ desktop: true, modelEvidenceAvailable: true, managementStatus, capabilities: {} });
+    assert.deepEqual(view.managementSections(), ['model-fingerprints']);
+    const html = view.renderSettingsPage();
+    assert.match(html, /<desktop-fingerprints\/>/);
+    assert.doesNotMatch(html, /<fingerprints-body>/);
+  }
+});
+
+test('desktop without local checks hides the section when the Hub does not advertise it', () => {
   const { renderSettingsPage, managementSections } = loadView({ desktop: true, capabilities: { hubAccounts: true } });
   assert.deepEqual(managementSections(), []);
   const html = renderSettingsPage();
@@ -263,7 +275,7 @@ test('delayed capabilities never insert a row ahead of device controls or expose
     }
   }
   const html = loadView({ desktop: true, capabilities }).renderSettingsPage();
-  assert.ok(html.indexOf('<desktop-settings>') < html.indexOf('<fingerprints-body>'));
+  assert.ok(html.indexOf('<desktop-settings>') < html.indexOf('<desktop-fingerprints/>'));
   assert.doesNotMatch(html, /data-management-status/);
   assert.deepEqual(loadView({ desktop: true, capabilities, authenticated: false }).managementSections(), []);
 });
