@@ -138,7 +138,7 @@ const zh = {
     stayTitle: '始终留在本地磁盘，绝不上传',
     staySub: '仅在本机读取 · 不进入任何网络请求',
     stay: [
-      { k: '提示词与模型回复正文', d: '5 款工具支持本机会话明细。本机模式默认自动分析 3 款工具的模型记录。手动或单独授权的自动指纹检测只向指定接口发送内置短题、模型参数和可选密钥，可能产生费用。' },
+      { k: '提示词与模型回复正文', d: '5 款工具支持本机会话明细。本机模式默认自动分析 3 款工具的模型记录。Hub 手动或经授权的定时指纹检测向指定接口发送内置短题、模型参数和 API 密钥，可能产生费用。渠道对比只使用近 14 天的已有记录，不会额外调用模型。' },
       { k: '源代码、Git 改动与终端输出', d: '计然不扫描项目源码目录，也不会收集任何代码片段或命令行输出。' },
       { k: '完整磁盘路径与系统用户名', d: '按项目归类时只截取工作目录最后一级文件夹名（basename），完整路径不出本机。' },
       { k: '本地工具登录态与私钥文件', d: '桌面端与无头采集器不会上传本机 CLI 的 OAuth 令牌、浏览器 Cookie 或环境变量密钥。' },
@@ -433,7 +433,7 @@ const en: typeof zh = {
     stayTitle: 'Stays on Your Local Disk Forever',
     staySub: 'Read locally · Never sent over the network',
     stay: [
-      { k: 'Prompts & model responses', d: 'Session Details support 5 tools. Desktop local mode automatically analyzes model records for 3 tools. Manual or explicitly authorized automatic checks send built-in prompts, model parameters and an optional key to your chosen endpoint. Charges may apply.' },
+      { k: 'Prompts & model responses', d: 'Session Details support 5 tools. Desktop local mode automatically analyzes model records for 3 tools. Manual or authorized scheduled Hub fingerprint checks send built-in prompts, model parameters and an API key to your chosen endpoint. Charges may apply. Comparing channels uses the last 14 days of checks without additional model calls.' },
       { k: 'Source code, Git diffs & terminal output', d: 'Jiran never scans project source trees or transmits code snippets.' },
       { k: 'Full file paths & OS usernames', d: 'Project grouping uses only the final folder name (basename); full paths never leave your machine.' },
       { k: 'Local CLI logins & secret files', d: 'Desktop and headless agents never upload your local CLI OAuth tokens, cookies, or environment variables.' },

@@ -6,6 +6,9 @@ const test = require('node:test');
 const { createHub } = require('../../src/hub/server');
 const { randomUUID } = require('node:crypto');
 const { createMysqlFingerprintStore } = require('../../src/hub/fingerprints/repository');
+const { insights } = require('../../src/hub/fingerprints/insights');
+const { ORDER, TASKS, TASK_MANIFEST_VERSION } = require('../../src/hub/fingerprints/providers');
+const { EVALUATOR_VERSION } = require('../../src/hub/fingerprints/evaluation');
 const { createMySqlPool, createRepository } = require('../../src/hub/repository');
 const { runMigrations } = require('../../migrations/run');
 const { createSyncHistoryTracker, postSyncPayload } = require('../../src/shared/syncPayload');
@@ -42,10 +45,11 @@ function payload(totalTokens, updatedAt = '2026-07-18T00:00:00.000Z') {
   };
 }
 
-test('MySQL ingest snapshots prices and preserves baseline identity across delete and re-ingest', { skip: !enabled && 'set MYSQL_TEST_PASSWORD and start docker-compose.test.yml' }, async () => {
+test('MySQL fingerprint reports use ordered samples and preserve reservation and lease limits', {
+  skip: !enabled && 'set MYSQL_TEST_PASSWORD and start docker-compose.test.yml'
+}, async () => {
   const pool = createTestPool();
   const repository = createRepository(pool);
-  const hub = createHub({ repository, logger: { error() {} } });
   try {
     await runMigrations(pool);
     // Exercise both the reservation column and the lease query on real MySQL.
@@ -54,25 +58,94 @@ test('MySQL ingest snapshots prices and preserves baseline identity across delet
     const rollback = new Error('rollback fingerprint fixtures');
     await assert.rejects(fingerprints.write(async tx => {
       const originKey = randomUUID();
+      const activeRunId = randomUUID();
+      const referenceId = randomUUID();
+      const sourceId = randomUUID();
+      const snapshot = {
+        protocol: 'openai_chat', expectedModel: 'atlas-3', planned: ORDER.length,
+        recipe: { id: 'comparison_v1', preset: 'standard', outputCap: 128 },
+        taskManifestVersion: TASK_MANIFEST_VERSION, evaluatorVersion: EVALUATOR_VERSION
+      };
       for (const first of [true, false]) {
-        const profileId = randomUUID();
-        const runId = randomUUID();
-        await tx.insertProfile({ id: profileId, configRevision: 1 }, {}, null);
+        const profileId = first ? sourceId : randomUUID();
+        const runId = first ? activeRunId : randomUUID();
+        await tx.insertProfile({
+          ...snapshot, id: profileId, name: 'Test route', baseUrl: 'https://gateway.example/v1',
+          configRevision: 1, bindingRev: 1, referenceId: first ? referenceId : null
+        }, {}, null);
         await tx.insertRun({
           id: runId, profileId, activeProfileId: profileId, source: 'manual',
           configRevision: 1, evidenceRevision: 1, bindingRevision: 1,
-          snapshot: {}, planned: 1, queuedAt: tx.now
+          snapshot, planned: ORDER.length, queuedAt: tx.now
         });
         await tx.insertReservation({
           runId, originKey, routeKey: randomUUID(), reservedAt: tx.now,
-          requestCount: 1, outputCeiling: 128, manual: true
+          requestCount: ORDER.length, outputCeiling: 128 * ORDER.length, manual: true
         });
         const ledger = await tx.listReservationsSince(tx.now - 1000);
         assert.equal(ledger.find(row => row.runId === runId)?.manual, true);
         assert.equal(await tx.claimRun(runId, randomUUID(), 90_000), first);
       }
+      // Read uncommitted observations through this same connection, then
+      // roll them back along with the lease fixtures.
+      await tx.insertReference({
+        id: referenceId, profileId: sourceId, evidenceRevision: 1, sourceRunIds: [randomUUID(), randomUUID()],
+        recipeVersion: snapshot.recipe.id, evaluatorVersion: EVALUATOR_VERSION,
+        features: { taskManifestVersion: TASK_MANIFEST_VERSION, choices: ['A', 'B', 'A', 'B', 'A', null], inputTotal: 24 }
+      });
+      for (const ordinal of [...ORDER.keys()].reverse()) {
+        await tx.insertDispatchMarker({ runId: activeRunId, ordinal, taskId: TASKS[ORDER[ordinal]].id });
+        await tx.updateSampleObservation(activeRunId, ordinal, {
+          model: 'atlas-3', choice: 'C', input: ordinal + 1, elapsedMs: 42
+        }, 'completed');
+        await tx.incrementSent(activeRunId);
+      }
+      await tx.finishRun(activeRunId, { state: 'completed', valid: ORDER.length, outcome: 'ok', identity: 'expected', behavior: 'no_reference' });
+      const reads = [];
+      const local = createMysqlFingerprintStore({
+        pool: {
+          async execute(sql, args) {
+            assert.match(sql, /^SELECT /i);
+            assert.doesNotMatch(sql, /hub_fp_bindings|FOR UPDATE/i);
+            reads.push(sql);
+            return [await tx.query(sql, args)];
+          }
+        },
+        transaction: repository.transaction
+      });
+      const observed = (await local.listInsightRuns(tx.now - 1000, tx.now)).find(row => row.id === activeRunId);
+      assert.equal(observed.state, 'completed');
+      assert.deepEqual(observed.samples.map(item => item.observation.input), [1, 2, 3, 4, 5, 6, 7, 8]);
+      reads.length = 0;
+      const overview = await insights(local);
+      assert.equal(overview.reference, null);
+      assert.equal(overview.items.find(row => row.profileId === sourceId).runs, 1);
+      assert.equal(reads.length, 3, 'clock, active profiles and one ordered batch read');
+      reads.length = 0;
+      const report = await insights(local, referenceId);
+      assert.equal(reads.length, 4, 'choosing a reference adds only its lookup');
+      const source = report.items.find(row => row.profileId === sourceId);
+      assert.equal(report.reference.review, 'drift_candidate');
+      assert.equal(source.inputDelta, 0.5);
+      assert.equal(source.comparable, 5);
+      assert.deepEqual(source.recent[0].changedTasks, [1, 2, 3, 4, 5]);
+      assert.equal(source.medianMs, 42);
+      assert.equal(source.timedRequests, 8);
+      assert.equal(source.inputMedian, 36);
+      assert.deepEqual(await local.listInsightRuns(tx.now + 1, tx.now + 2), []);
       throw rollback;
     }), error => error === rollback);
+  } finally {
+    await pool.end();
+  }
+});
+
+test('MySQL ingest snapshots prices and preserves baseline identity across delete and re-ingest', { skip: !enabled && 'set MYSQL_TEST_PASSWORD and start docker-compose.test.yml' }, async () => {
+  const pool = createTestPool();
+  const repository = createRepository(pool);
+  const hub = createHub({ repository, logger: { error() {} } });
+  try {
+    await runMigrations(pool);
     await pool.query('DELETE FROM usage_events');
     await pool.query('DELETE FROM sessions');
     await pool.query('DELETE FROM device_ingest_state');

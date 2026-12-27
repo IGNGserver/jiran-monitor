@@ -146,6 +146,16 @@ test('capabilities advertise fingerprints only for an authenticated secure confi
     assert.equal(options.body.destinations.allowPrivateNetworkOptIn, true);
     assert.equal(options.body.ready, true);
     assert.equal(options.body.execution.keyringReady, true);
+    assert.equal(options.body.insightsVersion, 1);
+    const insights = await readJson(port, '/api/model-fingerprints/insights');
+    assert.equal(insights.status, 200);
+    assert.equal(insights.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(insights.body.items, []);
+    assert.equal(insights.body.reference, null);
+    assert.equal(insights.body.days, 14);
+    assert.equal((await readJson(port, '/api/model-fingerprints/insights', {
+      headers: { authorization: '' }
+    })).status, 401);
 
     const status = await readJson(port, '/api/model-fingerprints/status');
     assert.equal(status.status, 200);
@@ -155,6 +165,44 @@ test('capabilities advertise fingerprints only for an authenticated secure confi
     const unchanged = await readJson(port, `/api/model-fingerprints/status?since=${status.body.revision}`);
     assert.equal(unchanged.status, 200);
     assert.equal(unchanged.body.unchanged, true);
+  } finally {
+    await hub.stop();
+  }
+});
+
+test('channel reports enforce HTTPS and read-only queries without a working fingerprint keyring', async t => {
+  const { service, store } = makeService(t, { env: { JIRAN_FP_KEY: '' } });
+  assert.equal(service.ring, null);
+  const hub = createHub({
+    port: 0, host: '127.0.0.1', secret: 'owner-secret', trustProxy: true,
+    repository: new MemoryRepository(), fingerprints: service,
+    logger: { error() {}, warn() {}, info() {} }
+  });
+  await hub.start();
+  try {
+    const before = structuredClone(store.state);
+    const port = hub.server.address().port;
+    const endpoint = '/api/model-fingerprints/insights';
+    const missing = crypto.randomUUID();
+    const options = await readJson(port, '/api/model-fingerprints/options');
+    assert.equal(options.body.insightsVersion, 1);
+    assert.equal(options.body.execution.keyringReady, false);
+    assert.equal((await readJson(port, endpoint)).status, 200);
+    for (const [suffix, request, status, code] of [
+      ['', { headers: { 'x-forwarded-proto': 'http' } }, 403, 'secure_hub_required'],
+      ['?referenceId=', {}, 400, 'invalid_reference'],
+      ['?referenceId=' + missing, {}, 409, 'invalid_reference'],
+      ['?referenceId=' + missing + '&referenceId=' + missing, {}, 400, 'duplicate_query'],
+      ['?profileId=' + missing, {}, 400, 'invalid_query'],
+      ['/' + missing, {}, 404, 'not_found'],
+      ['', { method: 'POST', body: {} }, 404, 'not_found']
+    ]) {
+      const error = await readJson(port, endpoint + suffix, request);
+      assert.equal(error.status, status);
+      assert.equal(error.body.code, code);
+      assert.match(error.headers.get('cache-control'), /no-store/);
+    }
+    assert.deepEqual(store.state, before);
   } finally {
     await hub.stop();
   }

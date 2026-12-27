@@ -280,6 +280,33 @@ function createMysqlFingerprintStore({ pool, transaction }) {
     const config = parseJson(row.profile_name_source, {});
     return mapIncident({ ...row, profile_name: typeof config?.name === 'string' ? config.name : null });
   }
+  // The rolling Hub budget bounds dispatched rows in this window. Fetch
+  // observations in one ordered read without a query per profile or run.
+  async function listInsightRuns(from, to) {
+    const rows = await query(`SELECT r.id, r.profile_id, r.evidence_rev, r.binding_rev, r.snapshot,
+      r.source, r.state AS run_state, r.planned, r.sent, r.valid, r.identity, r.outcome, r.finished_at,
+      s.run_id, s.ordinal, s.task_id, s.state, s.observation, s.sent_at
+      FROM hub_fp_runs r
+      JOIN hub_fp_profiles p ON p.id=r.profile_id AND p.deleted_at IS NULL
+      LEFT JOIN hub_fp_samples s ON s.run_id=r.id
+      WHERE r.queued_at>=? AND r.finished_at<=? AND r.sent>0 AND r.state IN ('completed','failed')
+      ORDER BY r.finished_at, r.id, s.ordinal`, [date(from), date(to)]);
+    const runs = [];
+    for (const row of rows) {
+      if (runs.at(-1)?.id !== row.id) {
+        runs.push({
+          id: row.id, profileId: row.profile_id, source: row.source, state: row.run_state,
+          evidenceRevision: Number(row.evidence_rev), bindingRevision: Number(row.binding_rev),
+          planned: Number(row.planned), sent: Number(row.sent), valid: Number(row.valid),
+          identity: row.identity, outcome: row.outcome, finishedAt: ms(row.finished_at),
+          snapshot: parseJson(row.snapshot, {}), samples: []
+        });
+      }
+      if (row.ordinal !== null) runs.at(-1).samples.push(mapSample(row));
+    }
+    return runs;
+  }
+
   async function listRuns(filters = {}) {
     const clauses = [];
     const args = [];
@@ -689,6 +716,7 @@ function createMysqlFingerprintStore({ pool, transaction }) {
     listSamples,
     getIncident,
     listRuns,
+    listInsightRuns,
     listIncidents,
     listQueuedRuns,
     listDueProfileIds,
