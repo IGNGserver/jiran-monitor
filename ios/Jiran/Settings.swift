@@ -49,12 +49,12 @@ struct Settings: View {
             Toggle(tr("Allow local HTTP"), isOn: $allowHTTP)
                 .accessibilityIdentifier("hub.http")
         } header: {
-            VStack(alignment: .leading, spacing: 10) {
-                Image(systemName: "network").font(.largeTitle).foregroundStyle(.tint).accessibilityHidden(true)
-                Text(tr("Hub connection")).font(.title2.bold()).foregroundStyle(.primary)
-                Text(tr("Connect description")).font(.body)
+            VStack(alignment: .leading, spacing: 6) {
+                Image(systemName: "network").font(.title).foregroundStyle(.tint).accessibilityHidden(true)
+                Text(tr("Hub connection")).font(.title3.bold()).foregroundStyle(.primary)
+                Text(tr("Connect description")).font(.subheadline)
             }
-            .textCase(nil).padding(.bottom)
+            .textCase(nil).padding(.bottom, 4)
         } footer: {
             if allowHTTP { Label(tr("HTTP warning"), systemImage: "exclamationmark.triangle") }
         }
@@ -98,13 +98,17 @@ struct Settings: View {
                 Text(tr("Light")).tag("light")
                 Text(tr("Dark")).tag("dark")
             }
-            Picker(tr("Currency"),selection:$currency){ForEach(["USD","CNY","TWD","HKD"],id:\.self){Text($0).tag($0)}}
+            Picker(tr("Currency"), selection: $currency) {
+                ForEach(["USD","CNY","TWD","HKD"], id: \.self) { Text(DisplayFormat.currencyLabel($0)).tag($0) }
+            }
             Picker(tr("Motion"),selection:$motion){ForEach(["system","reduced","full"],id:\.self){Text(tr($0)).tag($0)}}
             Picker(tr("Haptics"),selection:$haptics){ForEach(["off","standard","enhanced"],id:\.self){Text(tr($0)).tag($0)}}
         }
         Section(tr("Widgets")) {
             Toggle(tr("Hide cost"),isOn:$hideCost)
-            Stepper(value:$minutes,in:15...180,step:15){Text(tr("Refresh")+" \(minutes) min")}
+            Stepper(value: $minutes, in: 15...180, step: 15) {
+                Text(tr("Refresh interval") + " · " + String(format: tr("Every %lld minutes"), Int64(minutes)))
+            }
         }
     }
 
@@ -121,4 +125,25 @@ struct Settings: View {
         } catch { self.error = error.localizedDescription }
     }
 }
-struct WidgetPreferences: View { var body: some View { Settings() } }
+struct WidgetPreferences: View {
+    @Environment(Workspace.self) var app
+    @AppStorage("minutes") var minutes = 30
+    @AppStorage("hideCost") var hideCost = false
+
+    var body: some View {
+        Form {
+            Section(tr("Widgets")) {
+                Toggle(tr("Hide cost"), isOn: $hideCost)
+                Stepper(value: $minutes, in: 15...180, step: 15) {
+                    Text(tr("Refresh interval") + " · " + String(format: tr("Every %lld minutes"), Int64(minutes)))
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(maxWidth: 680)
+        .frame(maxWidth: .infinity)
+        .background(Color(uiColor: .systemGroupedBackground))
+        .navigationTitle(tr("Widgets"))
+        .onChange(of: [String(minutes), String(hideCost)]) { app.publish(force: true) }
+    }
+}

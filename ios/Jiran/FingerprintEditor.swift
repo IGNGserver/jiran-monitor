@@ -117,12 +117,11 @@ struct FingerprintEditor: View {
             Text(tr("Connection"))
         } footer: {
             if draft.allowPrivateNetwork {
-                Label(tr("Private network destinations can reach trusted LAN gateways. Cloud metadata addresses remain blocked."),
-                      systemImage: "exclamationmark.triangle")
+                Label(tr("fp.editor.connection.private"), systemImage: "exclamationmark.triangle")
             } else if draft.requiresPrivateOptIn {
-                Text(tr("HTTP, custom ports and private LAN destinations require Allow private network."))
+                Text(tr("fp.editor.connection.needPrivate"))
             } else {
-                Text(tr("Use a public HTTPS API base on port 443."))
+                Text(tr("fp.editor.connection.public"))
             }
         }
     }
@@ -141,18 +140,13 @@ struct FingerprintEditor: View {
             .accessibilityIdentifier("fp.editor.expected")
             TextField(tr("Accepted aliases, comma separated"), text: $draft.aliasesText)
                 .accessibilityIdentifier("fp.editor.aliases")
-            if !draft.previewText.isEmpty {
-                Text(draft.previewText)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
         } header: {
             Text(tr("Identity"))
         } footer: {
             if draft.aliasesInvalid {
                 Text(FingerprintDraftIssue.aliases.message).foregroundStyle(.orange)
             } else {
-                Text(tr("Up to 10 exact identifiers. Alias changes affect future runs only."))
+                Text(tr("fp.editor.aliases.hint"))
             }
         }
     }
@@ -182,7 +176,7 @@ struct FingerprintEditor: View {
         } header: {
             Text(tr("Test"))
         } footer: {
-            Text(tr("Saving makes no requests. Running a check is a separate, explicit action."))
+            Text(tr("fp.editor.test.hint"))
         }
     }
 
@@ -212,7 +206,7 @@ struct FingerprintEditor: View {
         } header: {
             Text(tr("Credentials"))
         } footer: {
-            Text(tr("The API key is write-only. It is sent to the Hub only when saving and is cleared from this device."))
+            Text(tr("fp.editor.credential.hint"))
         }
     }
 

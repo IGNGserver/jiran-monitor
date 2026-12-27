@@ -102,16 +102,29 @@ struct WidgetCard: View {
     @ViewBuilder private func quotas(_ snapshot: Snapshot, limit: Int) -> some View {
         if snapshot.quotas.isEmpty { Text(tr("No data")) }
         ForEach(Array(snapshot.quotas.prefix(limit).enumerated()),id:\.offset) { _, quota in
+            let remaining = quota.usage.map { min(100, max(0, 100 - $0)) }
+            let statusInfo = DisplayFormat.limitStatus(remainingPercent: remaining, providerStatus: quota.status)
+            let displayStatus = statusInfo.label == tr("Unknown") && !quota.status.isEmpty ? quota.status : statusInfo.label
+            let tint: Color = switch statusInfo.tone {
+            case .critical: .red
+            case .warn: .orange
+            case .ok: JiranBrand.selection
+            case .neutral: .secondary
+            }
             VStack(alignment:.leading,spacing:2) {
                 HStack {
                     Text(quota.title).lineLimit(1)
                     Spacer()
-                    if let usage = quota.usage {
-                        Text((usage/100).formatted(.percent.precision(.fractionLength(0)))).fixedSize()
-                    } else { Text(quota.status) }
+                    if let remaining {
+                        Text(String(format: tr("limit.remaining"), (remaining/100).formatted(.percent.precision(.fractionLength(0)))))
+                            .monospacedDigit()
+                            .fixedSize()
+                    } else {
+                        Text(displayStatus).foregroundStyle(tint).lineLimit(1)
+                    }
                 }
-                if let usage = quota.usage {
-                    ProgressView(value:min(100,max(0,usage)),total:100).tint(usage >= 90 ? Color.orange : JiranBrand.selection)
+                if let remaining {
+                    ProgressView(value: remaining, total: 100).tint(tint)
                 }
             }.font(.caption2)
         }

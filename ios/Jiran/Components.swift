@@ -78,9 +78,10 @@ struct Surface<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 20, content: content)
+            LazyVStack(alignment: .leading, spacing: 12, content: content)
                 .frame(maxWidth: wide ? 1024 : 720)
-                .padding()
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
                 .frame(maxWidth: .infinity)
         }
         .background(Color(uiColor: .systemGroupedBackground))
@@ -98,8 +99,8 @@ struct ReadingGrid<Content: View>: View {
 
     var body: some View {
         let column: GridItem.Size = type.isAccessibilitySize ? .flexible() : .adaptive(minimum: max(340, minimum))
-        LazyVGrid(columns: [GridItem(column, spacing: 16, alignment: .top)],
-                  alignment: .leading, spacing: 16, content: content)
+        LazyVGrid(columns: [GridItem(column, spacing: 12, alignment: .top)],
+                  alignment: .leading, spacing: 12, content: content)
     }
 }
 
@@ -113,15 +114,15 @@ struct Card<Content: View>: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        VStack(alignment: .leading, spacing: 14) {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        VStack(alignment: .leading, spacing: 8) {
             if !title.isEmpty {
-                Text(title).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                Text(title).font(.headline).accessibilityAddTraits(.isHeader)
             }
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
+        .padding(14)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: shape)
         .overlay {
             if contrast == .increased { shape.strokeBorder(.secondary) }
@@ -130,12 +131,14 @@ struct Card<Content: View>: View {
 }
 
 struct AdaptiveRow<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var type
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(content: content).fixedSize(horizontal: true, vertical: false)
-            VStack(alignment: .leading, content: content)
+        if type.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 8, content: content)
+        } else {
+            HStack(spacing: 8, content: content)
         }
     }
 }

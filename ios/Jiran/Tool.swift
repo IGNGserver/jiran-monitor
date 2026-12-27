@@ -8,7 +8,7 @@ struct Tool: View {
               let data = try? Data(contentsOf:url) else { return [:] }
         return (try? JSONDecoder().decode([String:[String:String]].self,from:data)) ?? [:]
     }()
-    static func name(_ id: String) -> String { branding[id]?["label"] ?? id }
+    static func name(_ id: String) -> String { branding[id]?["label"] ?? DisplayFormat.providerName(id) }
     var body: some View {
         HStack {
             if Self.branding[id] != nil {

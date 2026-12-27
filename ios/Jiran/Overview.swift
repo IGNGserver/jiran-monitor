@@ -7,9 +7,13 @@ struct PeriodControls: View {
     @State var start = Date.now
     @State var end = Date.now
     var body: some View {
-        AdaptiveRow { scope; device }
-            .controlSize(.large)
-            .filterActions()
+        HStack(spacing: 8) {
+            scope
+            device
+            Spacer(minLength: 0)
+        }
+        .controlSize(.regular)
+        .filterActions()
         .sheet(isPresented:$picking) {
             NavigationStack {
                 Form {
@@ -48,6 +52,7 @@ struct PeriodControls: View {
             }
         } label: {
             Label(app.scope == .custom ? app.clock.day(app.start)+" – "+app.clock.day(app.end) : tr(app.scope.rawValue),systemImage:"calendar")
+                .lineLimit(1)
         }.accessibilityIdentifier("period.scope")
     }
     var device: some View {
@@ -59,6 +64,7 @@ struct PeriodControls: View {
             }
         } label: {
             Label(app.filter.isEmpty ? tr("All devices") : app.device.name,systemImage:"desktopcomputer")
+                .lineLimit(1)
         }.disabled(app.scope.range).accessibilityIdentifier("period.device")
     }
 }
@@ -89,7 +95,7 @@ struct Overview: View {
                     Card(tr("Quota")) {
                         ForEach(Array(quotas.prefix(limitCount).enumerated()), id: \.offset) { index, provider in
                             if index > 0 { Divider() }
-                            QuotaRow(provider: provider, compact: true)
+                            QuotaRow(provider: provider, peers: quotas, compact: true)
                         }
                         NavigationLink(tr("View all"), value: Route.limits)
                             .accessibilityLabel(tr("Quota") + " · " + tr("View all"))

@@ -11,17 +11,18 @@ struct Analysis: View {
                 ForEach(["Tools","Models","Trend"],id:\.self) { Text(tr($0)).tag($0) }
             }
             .accessibilityIdentifier("analysis.mode")
-            AdaptiveRow {
-                NavigationLink(value: Route.sessions()) { Label(tr("Sessions"), systemImage: "text.bubble") }
-                    .accessibilityIdentifier("analysis.sessions")
-                NavigationLink(value: Route.projects) { Label(tr("Projects"), systemImage: "folder") }
-                    .accessibilityIdentifier("analysis.projects")
-            }
-            .buttonStyle(.bordered)
             if tab == "Trend" {
                 History()
             } else {
                 Ranking(models:tab == "Models",search:search)
+            }
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarLeading) {
+                NavigationLink(value: Route.sessions()) { Label(tr("Sessions"), systemImage: "text.bubble") }
+                    .accessibilityIdentifier("analysis.sessions")
+                NavigationLink(value: Route.projects) { Label(tr("Projects"), systemImage: "folder") }
+                    .accessibilityIdentifier("analysis.projects")
             }
         }
         .modifier(AnalysisSearch(enabled: tab != "Trend", search: $search))
@@ -177,22 +178,34 @@ struct Ranking: View {
                                 .foregroundStyle(JiranBrand.selection)
                                 .cornerRadius(4)
                         }
-                        .frame(height: CGFloat(top.count) * 44)
+                        .frame(height: CGFloat(top.count) * 32)
                         Divider()
                     }
                 }
-                LazyVStack(spacing:16) {
+                LazyVStack(spacing: 10) {
                     ForEach(shown,id:\.self) { id in
                         HStack {
                             NavigationLink(value: Route.breakdown(id, model: models)) {
-                                VStack(alignment:.leading,spacing:6) {
-                                    if models { Text(id) } else { Tool(id) }
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack(alignment: .firstTextBaseline) {
+                                        if models {
+                                            Text(id).font(.subheadline).lineLimit(1)
+                                        } else {
+                                            Tool(id).font(.subheadline).lineLimit(1)
+                                        }
+                                        Spacer(minLength: 6)
+                                        if let total = denominator.double, total > 0, let part = values[id].double {
+                                            Text((part / total).formatted(.percent.precision(.fractionLength(1))))
+                                                .font(.caption.monospacedDigit())
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
                                     LabeledContent(values[id].formatted, value: money(costs[id]))
-                                        .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
-                                    if let total = denominator.double,total > 0,let part = values[id].double {
-                                        ProgressView(value:min(1,max(0,part/total))) {
-                                            Text((part/total).formatted(.percent.precision(.fractionLength(1)))).font(.caption2)
-                                        }.tint(JiranBrand.selection)
+                                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                    if let total = denominator.double, total > 0, let part = values[id].double {
+                                        ProgressView(value: min(1, max(0, part / total)))
+                                            .tint(JiranBrand.selection)
+                                            .accessibilityHidden(true)
                                     }
                                 }
                             }
@@ -287,10 +300,11 @@ struct Breakdown: View {
                     Tool(id)
                     LabeledContent(tr("Tokens"),value:p["clients"][id].formatted)
                     LabeledContent(tr("Cost"),value:money(p["clientCosts"][id]))
-                    if let credits = p["clientCredits"][id].decimal { LabeledContent("Credits",value:credits.formatted()) }
+                    let hasCredits = p["clientCredits"][id].decimal != nil
+                    if let credits = p["clientCredits"][id].decimal { LabeledContent(tr("Credits"), value: credits.formatted()) }
                     if p["clientEstimated"][id].yes || p["clientMeasurements"][id]["tokens"].text == "estimated" { Text(tr("Estimated")) }
-                    ForEach(p["clientMeasurements"][id]["meters"].ranked,id:\.self) { key in
-                        LabeledContent(key,value:p["clientMeasurements"][id]["meters"][key]["value"].decimal?.formatted() ?? "—")
+                    ForEach(p["clientMeasurements"][id]["meters"].ranked.filter { !(hasCredits && $0.lowercased() == "credits") }, id: \.self) { key in
+                        LabeledContent(DisplayFormat.meterLabel(key), value: p["clientMeasurements"][id]["meters"][key]["value"].decimal?.formatted() ?? "—")
                     }
                 }
             }

@@ -39,15 +39,37 @@ struct Sessions: View {
             } else if identity == key && !loading && error.isEmpty && !missingRange && app.period != .null {
                 EmptyState(symbol: "text.bubble", message: search.isEmpty ? "No sessions" : "No matches")
             }
-            ForEach(rows,id:\.sessionKey) { row in
-                NavigationLink(value: SessionLink(row: row)) {
-                    Card {
-                        Tool(row["client"].text)
-                        Text(row.first("projectLabel","projectId","sessionId","key")).lineLimit(2)
-                        LabeledContent(row["totalTokens"].formatted+" tokens",value:money(row["costUsd"]))
-                        Text(row.name+" "+row.first("lastUsedAt","startedAt")).font(.caption).foregroundStyle(.secondary)
+            if !rows.isEmpty {
+                Card {
+                    ForEach(Array(rows.enumerated()), id: \.element.sessionKey) { index, row in
+                        if index > 0 { Divider() }
+                        NavigationLink(value: SessionLink(row: row)) {
+                            let ts = row.first("lastUsedAt", "startedAt")
+                            let meta = [row.name, ts.isEmpty ? "" : DisplayFormat.relativeTime(ts)]
+                                .filter { !$0.isEmpty }.joined(separator: " · ")
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Tool(row["client"].text).font(.subheadline.weight(.medium)).lineLimit(1)
+                                    Spacer(minLength: 4)
+                                    Text(money(row["costUsd"])).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                }
+                                Text(row.first("projectLabel","projectId","sessionId","key"))
+                                    .font(.subheadline).lineLimit(1)
+                                HStack(spacing: 8) {
+                                    Text(DisplayFormat.tokensWithUnit(row["totalTokens"]))
+                                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                    Spacer(minLength: 4)
+                                    if !meta.isEmpty {
+                                        Text(meta).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                }
+                            }
+                            .padding(.vertical, 2)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
-                }.buttonStyle(.plain)
+                }
             }
             if !cursor.isEmpty { Button(tr("Load more")) { page = cursor }.buttonStyle(.bordered).disabled(loading) }
         }
@@ -123,12 +145,15 @@ struct SessionDetail: View {
                 Tool(row["client"].text)
                 Text(row.first("sessionId","key")).textSelection(.enabled)
                 Text(row.first("projectLabel","projectId"))
-                Text(row["startedAt"].text+" – "+row["lastUsedAt"].text).font(.caption)
+                let startText = DisplayFormat.compactDateTime(row["startedAt"].text)
+                let endText = DisplayFormat.compactDateTime(row["lastUsedAt"].text)
+                let rangeText = [startText, endText].filter { !$0.isEmpty }.joined(separator: " – ")
+                if !rangeText.isEmpty { Text(rangeText).font(.caption).foregroundStyle(.secondary) }
                 LabeledContent(tr("Cost"),value:money(row["costUsd"]))
                 ForEach(["totalTokens","messageCount","inputTokens","outputTokens","cacheReadTokens","cacheWriteTokens","reasoningTokens"],id:\.self) { key in
                     LabeledContent(tr(key),value:row[key].formatted)
                 }
-                if let n = row["credits"].decimal { LabeledContent("Credits",value:n.formatted()) }
+                if let n = row["credits"].decimal { LabeledContent(tr("Credits"),value:n.formatted()) }
             }
             Card(tr("Models")) {
                 ForEach(row["models"].ranked,id:\.self) { id in
@@ -171,16 +196,31 @@ struct Projects: View {
                     EmptyState(symbol: "folder", message: projects.isEmpty ? "No projects" : "No matches")
                 }
             }
-            ReadingGrid {
-                ForEach(matches, id: \.self) { key in
-                    let p = projects[key] ?? .null
-                    let name = p["label"].text.isEmpty ? key : p["label"].text
-                    Card(name) {
-                        LabeledContent(p["tokens"].formatted+" tokens",value:money(p["costUsd"]))
-                        ForEach(p["clients"].ranked,id:\.self) { id in
-                            LabeledContent(Tool.name(id),value:p["clients"][id].formatted)
+            if !matches.isEmpty {
+                Card {
+                    ForEach(Array(matches.enumerated()), id: \.element) { index, key in
+                        let p = projects[key] ?? .null
+                        let name = p["label"].text.isEmpty ? key : p["label"].text
+                        let clientNames = p["clients"].ranked.map { Tool.name($0) }.joined(separator: " · ")
+                        if index > 0 { Divider() }
+                        NavigationLink(value: Route.sessions(project: name)) {
+                            HStack(alignment: .center, spacing: 10) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                                    if !clientNames.isEmpty {
+                                        Text(clientNames).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                }
+                                Spacer(minLength: 8)
+                                VStack(alignment: .trailing, spacing: 2) {
+                                    Text(DisplayFormat.tokensWithUnit(p["tokens"])).font(.subheadline.monospacedDigit())
+                                    Text(money(p["costUsd"])).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                }
+                            }
+                            .padding(.vertical, 2)
+                            .contentShape(Rectangle())
                         }
-                        NavigationLink(tr("Sessions"), value: Route.sessions(project: name))
+                        .buttonStyle(.plain)
                     }
                 }
             }
