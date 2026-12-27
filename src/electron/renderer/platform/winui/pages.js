@@ -1,5 +1,5 @@
 import {
-  ALL_DEVICES_OPTION_VALUE, ALL_PROVIDERS_OPTION_VALUE, clientLabel, countActiveDays,
+  ALL_DEVICES_OPTION_VALUE, clientLabel, countActiveDays,
   clampHomeLimitAccountCount, deviceOptionValue, historyDaily, limitCards, modelRows,
   quotaAttentionLevel, toolRows
 } from '../../../../shared-ui/core/data.js';
@@ -7,11 +7,11 @@ import { analysisFilters, filterHistoryForAnalysis, topNWithOther } from '../../
 import { currentRates, formatCompact, formatReset, formatNumber, formatRelative, toDatetimeLocalValue } from '../../../../shared-ui/core/format.js';
 import { syncHealthStateLabel, syncHealthFailureLabel } from '../../../../shared-ui/core/syncHealth.js';
 import { appState, tr, viewHelper } from '../../../../shared-ui/core/viewContext.js';
-import { quotaSummary } from '../../../../shared-ui/core/overviewModel.js';
+import { quotaSummary, reportedAmount } from '../../../../shared-ui/core/overviewModel.js';
 import { antigravityReadings, homeDeviceRows, overviewAlert } from '../../../../shared-ui/views/home.js';
 import { optionsFor } from '../../../../shared-ui/views/analysis.js';
 import { historySource, rangeScopeNotice } from '../../../../shared-ui/views/trends.js';
-import { groupAntigravityWindows, groupLimitCards, limitStatusRank, formatLimitHint, formatLimitNextRetry, localizeWindowLabel } from '../../../../shared-ui/views/limits.js';
+import { groupAntigravityWindows, limitPageModel, limitStatusRank, formatLimitHint, formatLimitNextRetry, localizeWindowLabel, reportTimeLabel } from '../../../../shared-ui/views/limits.js';
 import { reportedCosts } from '../modelCosts.js';
 import { usage, devices, quantity, money } from './records.js';
 import { buildTrace } from '../../../../shared-ui/core/modelTrace.js';
@@ -175,7 +175,9 @@ function quota(card, locale) {
     title: card.name, value: card.lowestRemaining == null ? '' : Math.round(card.lowestRemaining) + '%',
     note: [card.plan, card.status === 'ok' && !warning ? tr('accounts.statusOk') : '',
       card.status === 'disabled' ? tr('accounts.statusDisabled') : '', formatLimitNextRetry(card, locale),
-      card.updatedAt && formatRelative(card.updatedAt, locale)].filter(Boolean).join(' · '),
+      card.isReported && card.stale && tr('limits.stale'),
+      card.isReported && card.status === 'unavailable' && tr('limits.statusUnavailable'),
+      card.isReported ? reportTimeLabel(card, locale) : card.updatedAt && formatRelative(card.updatedAt, locale)].filter(Boolean).join(' · '),
     warning,
     warningText: formatLimitHint(card) || tr('limits.attention'),
     meters: windows.map(window => ({
@@ -189,17 +191,23 @@ function quota(card, locale) {
 }
 
 function limits(state, page, stats, bind) {
-  const all = limitCards(stats, state.locale);
-  const cards = all.filter(card => !state.limitProvider || card.provider === state.limitProvider)
-    .sort((a, b) => limitStatusRank(a) - limitStatusRank(b) || a.name.localeCompare(b.name, state.locale));
-  const { groups, ...counts } = groupLimitCards(cards);
-  const items = [{ title: tr('filters.allProviders'), value: ALL_PROVIDERS_OPTION_VALUE },
-    ...[...new Set(all.map(card => card.provider))].map(value => ({ title: clientLabel(value), value }))];
-  page.fields = [{ title: tr('limits.filter'), items, selected: state.limitProvider || ALL_PROVIDERS_OPTION_VALUE,
-    key: bind('selectProvider', [], value => items.some(item => item.value === value)) }];
+  const { cards, groups, counts, providerOptions, sourceOptions } = limitPageModel(stats, state);
+  function selector(title, options, selected, action) {
+    const items = options.map(([value, title]) => ({ value, title }));
+    return { title, items, selected: selected || items[0].value,
+      key: bind(action, [], value => items.some(item => item.value === value)) };
+  }
+  page.fields = [selector(tr('limits.filter'), providerOptions, state.limitProvider, 'selectProvider')];
+  if (sourceOptions.length) {
+    page.fields.push(selector(tr('limits.sourceFilter'), sourceOptions, state.limitSource, 'selectQuotaSource'));
+  }
   page.metrics = Object.entries(counts).map(([key, value]) => ({ title: tr('limits.' + key), value }));
-  for (const [provider, entries] of groups) {
-    page.cards.push({ title: clientLabel(provider), rows: entries.map(card => quota(card, state.locale)) });
+  for (const [provider, { sections }] of groups) {
+    const rows = sections.flatMap(({ title, rows }) => [
+      ...(title ? [{ title, value: tr('limits.accountsCount', { count: rows.length }) }] : []),
+      ...rows.map(card => quota(card, state.locale))
+    ]);
+    page.cards.push({ title: clientLabel(provider), rows });
   }
   if (!cards.length) page.notice = tr('empty.limits');
 }
@@ -242,7 +250,8 @@ function overview(state, page, stats, period, bind) {
         }));
         const note = [!summary.duplicate && summary.provider, summary.detail,
           !meters.length && summary.reset && tr('limits.reset') + ' ' + formatReset(summary.reset, locale)].filter(Boolean).join(' · ');
-        return { ...quota(card, locale), note, meters, percent: meters.length ? null : card.lowestRemaining };
+        const row = quota(card, locale);
+        return { ...row, value: reportedAmount(card) || row.value, note, meters, percent: meters.length ? null : card.lowestRemaining };
       }) },
     { title: tr('home.tools'), key: jump('tool'), rows: reportedCosts(toolRows(period).slice(0, 5), period.clientCosts).map(row => ({
       ...quantity(row), key: bind('openListRow', [{ selectTool: row.key }])

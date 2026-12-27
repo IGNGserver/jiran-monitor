@@ -2022,6 +2022,19 @@ html:not([data-motion="full"]) fluent-spinner { --duration: 0s; opacity: 0.72; }
 }
 .provider-limit-group .panel-title { display: flex; align-items: center; gap: 8px; }
 .provider-limit-groups { display: grid; gap: var(--spacingVerticalXL); }
+.limit-source-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 8px 4px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.limit-list + .limit-source-heading { border-top: 1px solid var(--line); }
+.view-toolbar .inline-field:has([data-limit-source]) { min-width: 0; max-width: min(100%, 320px); }
+.view-toolbar .inline-field [data-limit-source] { min-width: 0; }
 .limit-list { display: grid; margin: 0; padding: 0; list-style: none; }
 .limit-account-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 8px; min-width: 0; }
 .limit-account-meta .badge { flex: none; white-space: nowrap; }

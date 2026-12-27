@@ -112,6 +112,21 @@ test('a quiet render is deferred while a dropdown popover is open, then replayed
   assert.equal(handle.renderPending(), false);
 });
 
+test('a quota source selection survives quiet updates while its picker is open', () => {
+  const handle = loadRender({ popoverOpen: true, view: 'limits' });
+  handle.context.state.limitSource = 'source-a';
+  handle.context.renderLimits = () => handle.context.state.limitSource + '-' + handle.context.state.stats.value;
+  for (const value of [1, 2]) {
+    handle.stats(value);
+    handle.context.render({ quiet: true });
+  }
+  assert.equal(handle.writes(), 0);
+  handle.closePopover();
+  handle.context.renderDeferred();
+  assert.equal(handle.html(), 'source-a-2');
+  assert.equal(handle.writes(), 1);
+});
+
 for (const marker of ['data-popup-open', 'data-toolbar-menu-open', 'data-filter-open']) {
   test(marker + ' holds background refresh until dismissal', () => {
     const handle = loadRender();

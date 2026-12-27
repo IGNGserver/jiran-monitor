@@ -1,4 +1,4 @@
-import { quotaSummary } from '../core/overviewModel.js';
+import { quotaSummary, reportedAmount } from '../core/overviewModel.js';
 // Overview view: the fleet summary a user lands on.
 //
 // Extracted from app.js so a view can be read and tested on its own. Renders from
@@ -250,7 +250,10 @@ export function renderHome({ groupActivity = false } = {}) {
           ? (attention === 'critical' ? 'critical' : 'warn')
           : (remaining == null ? 'unknown' : limitRemainingTone(remaining));
         const pools = renderAntigravityMeters(card);
-        const meter = pools ? { value: '', bar: pools } : homeMeter(remaining, tone, card.stale);
+        const amount = reportedAmount(card);
+        const meter = card.isReported && remaining == null
+          ? { value: amount ? `<span class="row-value">${escapeHtml(amount)}</span>` : '', bar: '' }
+          : pools ? { value: '', bar: pools } : homeMeter(remaining, tone, card.stale);
         const badgeHtml = isAbnormal ? formatLimitBadge(card) : '';
         const hintText = isAbnormal ? formatLimitHint(card) : '';
         const summary = quotaSummary(card, clientLabel(card.provider), hintText);
