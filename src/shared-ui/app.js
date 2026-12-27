@@ -4072,7 +4072,7 @@ function isEditableSetting(name) {
   return name === 'hubUrl' || name === 'deviceId';
 }
 
-const monitor = monitorActions(state, { render, selectRecord, showToast, switchView });
+const monitor = monitorActions(state, { render, selectRecord, showToast, switchView, promptForValue });
 const workspace = createWorkspaceActions({
   state, savePrefs, render, animateDataUpdate, ensureHistory, switchView,
   deviceIdFromOptionValue, periodTabs, presetRangeWindow, fleetTimeZone,
@@ -4081,6 +4081,7 @@ const workspace = createWorkspaceActions({
 
 bindWorkspaceActions({
   trace: monitor.command,
+  member: monitor.member,
   navigate: switchView,
   openListRow: row => selectListRow(row, true),
   retryHistory,

@@ -10,6 +10,7 @@
 const fs = require('node:fs');
 const { writePrivateJsonAtomic } = require('../shared/credentialStore');
 const { loadCallEvidence } = require('./callEvidence');
+const { createMemberChecks, histories } = require('./memberChecks');
 
 const DAY = 86400000;
 const SUPPORTED = new Set(['claude', 'codex', 'opencode']);
@@ -38,7 +39,8 @@ function monitorError(message, code) {
 
 // This service is owned by the desktop local mode, independently of any window.
 // Only allowlisted summaries leave it; it never contacts a provider.
-function createModelMonitor({ file, home, store, device, read = loadCallEvidence, now = Date.now }) {
+function createModelMonitor({ file, home, store, device, read = loadCallEvidence, now = Date.now,
+  scan = (options, signal) => loadCallEvidence({ antigravity: options }, signal) }) {
   let prefs;
   let cache = new Map();
   let records = [];
@@ -49,6 +51,16 @@ function createModelMonitor({ file, home, store, device, read = loadCallEvidence
   let controller;
   let timer;
   let lastPrune = 0;
+  let agy = new Map();
+  let agyRecords = [];
+  let agyPartial = false;
+  let lastScan = 0;
+  let inFlight;
+  const history = () => histories(settings().members, Math.max(settings().after, now() - settings().days * DAY), now());
+  const members = createMemberChecks({
+    device, now, records: () => records.concat(agyRecords), get: history,
+    save: members => save({ members }), changed: () => { revision++; }
+  });
 
   function settings() {
     if (!prefs) {
@@ -73,6 +85,12 @@ function createModelMonitor({ file, home, store, device, read = loadCallEvidence
     controller?.abort();
     controller = new AbortController();
     cache.clear();
+    members.reset();
+    agy.clear();
+    agyRecords = [];
+    lastScan = 0;
+    inFlight = null;
+    agyPartial = false;
     records = [];
     partial = false;
     revision++;
@@ -100,6 +118,10 @@ function createModelMonitor({ file, home, store, device, read = loadCallEvidence
       const since = Math.max(after, now() - days * DAY);
       if (now() - lastPrune >= DAY) {
         store.prune(since);
+        if (settings().members) {
+          const members = history();
+          if (Object.keys(members).some(k => members[k].history.length !== settings().members[k]?.history?.length)) save({ members });
+        }
         lastPrune = now();
         revision++;
       }
@@ -140,12 +162,67 @@ function createModelMonitor({ file, home, store, device, read = loadCallEvidence
     }
   }
 
+  // Antigravity's transcript index is independent of the usage collector.
+  // Read it on a workspace with membership checks or on refresh, never on a
+  // stats frame. Bounded worker batches can resume on the next poll.
+  async function inspect(previous, force = false) {
+    if (!active || !settings().enabled) return snapshot(previous);
+    if (inFlight) {
+      // Each caller has its own revision, including a newly opened window.
+      const signal = controller.signal;
+      await inFlight;
+      signal.throwIfAborted();
+      return snapshot(previous);
+    }
+    if (!force && lastScan && now() - lastScan < 15000) return snapshot(previous);
+    const signal = controller.signal;
+    const since = Math.max(settings().after, now() - settings().days * DAY);
+    const known = Object.fromEntries([...agy].map(([id, entry]) => [id, entry.stamp]));
+    async function load() {
+      const [result] = await Promise.all([scan({ home, since, known }, signal), force ? tick() : null]);
+      signal.throwIfAborted();
+      const next = new Map();
+      let dirty = false;
+      for (const entry of result.entries) {
+        const { sessionId, stamp } = entry;
+        if (!entry.rows) {
+          if (agy.has(sessionId)) next.set(sessionId, agy.get(sessionId));
+          continue;
+        }
+        dirty = true;
+        const rows = entry.rows.map((row, ordinal) => ({ ...row, ordinal, at: Date.parse(row.timestamp),
+          client: 'antigravity', sessionId })).filter(row => row.at >= since && row.at <= now());
+        next.set(sessionId, { stamp, rows, partial: entry.partial });
+      }
+      const all = [...next.values()].flatMap(entry => entry.rows).filter(row => row.at >= since)
+        .sort((a, b) => b.at - a.at || b.ordinal - a.ordinal);
+      const partial = result.partial || result.more || all.length > MAX_RECORDS || [...next.values()].some(entry => entry.partial);
+      const visible = all.slice(0, MAX_RECORDS);
+      const keep = new Set(visible);
+      for (const entry of next.values()) entry.rows = entry.rows.filter(row => keep.has(row));
+      if (dirty || !lastScan || agy.size !== next.size || partial !== agyPartial || visible.length !== agyRecords.length
+          || force || members.hasPending()) revision++;
+      agy = next;
+      agyPartial = partial;
+      agyRecords = visible;
+      lastScan = result.more ? 0 : now();
+      return snapshot(previous);
+    }
+    const request = load();
+    inFlight = request;
+    try { return await request; }
+    finally { if (request === inFlight) inFlight = null; }
+  }
+
   function snapshot(previous) {
     if (previous === revision) return { revision };
     const { enabled, days, aliases } = settings();
     // `runs` is legacy read-only history; no new paid audit runs are created.
     // `jobs` stays an empty array for older renderers.
-    return { enabled, days, aliases, partial, revision, records, runs: store.list(200), jobs: [] };
+    return { enabled, days, aliases, partial, revision, records, runs: store.list(200), jobs: [],
+      memberChecks: active && enabled ? members.snapshot() : null,
+      antigravity: { rows: agyRecords, partial: agyPartial, scanned: Boolean(lastScan || agyRecords.length) }
+    };
   }
 
   function change({ action, value } = {}) {
@@ -154,12 +231,12 @@ function createModelMonitor({ file, home, store, device, read = loadCallEvidence
       save({ enabled: value });
       reset();
     } else if (action === 'days' && [7, 30, 90].includes(value)) {
-      save({ days: value });
+      save({ days: value, members: histories(settings().members, now() - value * DAY, now()) });
       store.prune(now() - value * DAY);
       reset();
     } else if (action === 'clear') {
       reset();
-      save({ aliases: [], after: now() + 1 });
+      save({ aliases: [], after: now() + 1, members: {} });
       store.prune(Infinity);
     } else if (action === 'alias' && Array.isArray(value) && value.length === 4
         && value.every(item => typeof item === 'string' && item.length <= 256) && value[2] && value[3]) {
@@ -167,6 +244,9 @@ function createModelMonitor({ file, home, store, device, read = loadCallEvidence
       const aliases = current.aliases.filter(item => JSON.stringify(item) !== key);
       if (aliases.length === current.aliases.length) aliases.push(value);
       save({ aliases: aliases.slice(-100) });
+    } else if (action === 'member' && active && current.enabled && value) {
+      members.command(value);
+      return snapshot();
     } else if (action === 'authorize' || action === 'stop') {
       // Retired local paid probe actions. Reject without side effects.
       throw monitorError('Local active probes are retired', 'invalid_monitor_action');
@@ -177,7 +257,7 @@ function createModelMonitor({ file, home, store, device, read = loadCallEvidence
     return snapshot();
   }
 
-  return { start, snapshot, change, tick };
+  return { start, snapshot, change, tick, inspect };
 }
 
 module.exports = { createModelMonitor, candidates };

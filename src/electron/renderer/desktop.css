@@ -569,3 +569,45 @@ html[data-motion="reduce"] .surface-transition-spinner {
     border-top-color: Highlight;
   }
 }
+
+/* Local membership checks share the desktop Settings rail and native menus. */
+[data-desktop-group="membership"] .desktop-settings-body { grid-template-columns: minmax(0, 1fr); }
+.member-checks { container: member / inline-size; min-width: 0; font-variant-numeric: tabular-nums; }
+.member-section { padding-block: 16px; overflow-wrap: anywhere; }
+.member-section:first-child { padding-top: 0; }
+.member-section + .member-section { border-top: 1px solid var(--line); }
+.member-section h3 { font-size: 15px; margin: 0 0 5px; }
+.member-section p, .member-list small, .member-metrics dt {
+  color: var(--muted); font-size: 13px; line-height: 1.55; margin: 0;
+}
+.member-fields {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px 16px; margin-block: 14px;
+}
+.member-fields .field { min-width: 0; display: grid; grid-template-columns: minmax(0,1fr); gap: 4px; }
+.member-fields fluent-dropdown { max-width: 100%; min-width: 0; }
+.member-metrics {
+  display: grid; grid-template-columns: 2fr 1.15fr .85fr 1.5fr; gap: 14px;
+  margin: 16px 0 10px; background: var(--bg-soft); padding: 14px 16px; border-radius: var(--radius);
+}
+.member-metrics div { min-width: 0; }
+.member-metrics dd { font-size: 17px; font-weight: 600; margin: 5px 0 0; }
+.member-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.member-actions fluent-button { max-width: 100%; }
+.member-list { list-style: none; padding: 0; margin: 8px 0 0; }
+.member-list li { padding: 9px 0; font-size: 13px; }
+.member-list li + li { border-block-start: 1px solid var(--line); }
+.member-list li > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
+.member-list strong { font-weight: 600; color: var(--text); }
+.member-list small { display: block; margin-top: 3px; }
+.member-list .member-attention small { color: var(--warn); }
+@container member (max-width: 630px) {
+  .member-metrics { grid-template-columns: repeat(2, minmax(0,1fr)); }
+}
+@container member (max-width: 430px) {
+  .member-fields { grid-template-columns: minmax(0,1fr); }
+  .member-metrics dd { font-size: 15px; }
+}
+@media (prefers-contrast: more) {
+  .member-checks :is(p, small, dt) { color: var(--text); }
+  .member-metrics { border: 1px solid currentColor; }
+}

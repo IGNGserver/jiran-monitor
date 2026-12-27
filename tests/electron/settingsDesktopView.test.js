@@ -20,6 +20,7 @@ function loadView(state = {}) {
   const source = fs.readFileSync(viewPath, 'utf8')
     .replace("import { localEvidence } from '../core/modelTrace.js';", 'const localEvidence = state => state.monitor;')
     .replace("import { monitorTools } from './trace.js';", 'const monitorTools = () => "";')
+    .replace("import { presentation } from '../core/presentation.js';", 'const presentation = () => ({});')
     .replace("import { sectionHeading } from './sections.js';", 'const sectionHeading = (title) => "<h2>" + escapeHtml(title) + "</h2>";')
     .replace(/^import \{[\s\S]*?\} from '\.\.\/core\/viewContext\.js';/m, `
       const tr = (key) => key;

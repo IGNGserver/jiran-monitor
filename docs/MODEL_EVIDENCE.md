@@ -38,19 +38,61 @@ Distinct connections can share a provider or have no identifying information.
 interface. Mica places these controls directly in Settings. Indexing defaults to 30 days, with 7
 and 90 day options. The in-memory index covers up to 500 recent supported sessions, 2,000 calls
 per session and 10,000 calls overall. A partial indicator covers pending, unavailable or limited
-data. Clear removes aliases and legacy summaries and sets a cutoff so old calls do not
+data. Clear removes aliases, membership settings, saved checks and legacy summaries. It sets a cutoff so old calls do not
 immediately reappear. Original transcripts remain untouched.
+
+### Membership checks
+
+In desktop **local mode**, open **Usage → Model Fingerprints → Membership checks** on macOS
+or **Settings → Membership checks** on Windows and Linux. Enable local model records and resume
+collection first. Connected clients continue to use the Hub workspace.
+
+1. Select Antigravity, Codex or Claude Code. In the client, check the signed-in account, quota,
+   payment source and selected model. Choose the corresponding billing source in Jiran. Leave it
+   unverified when unsure. A client record cannot verify an active subscription or the invoice.
+2. Optionally choose the expected model ID and effort. For Antigravity, select the base label
+   separately from a recognized effort suffix. Refresh after receiving a reply. The records
+   distinguish client labels, request names and response metadata. Missing fields stay unknown.
+   Use the filters to inspect differences, a breakdown by model and effort, or multiple labels
+   within one question. Aliases, automatic routing and background agents can explain changes.
+3. Select **Copy test** for a fixed six-question exercise covering programming, logic and math.
+   Send the copied text yourself in a new chat with one model selected. Sending can consume quota
+   or cost money. Jiran never sends the exercise. Refresh and review the matched result, then
+   save it. If no answer was recorded, paste just the numbered line and six answer letters.
+   A code lasts one hour. Discard and restart when a code matches multiple questions.
+4. **Test with quota readings** adds manual remaining percentages before and after the exercise.
+   **Quota only** can also record ordinary use. Use the same account, model group and reset
+   window both times. Discard the check if any changed. Where local readings already exist,
+   a standard exercise can compare two fresh samples for one account in the same window.
+   Shared quota changes in percentage points cannot be attributed to an individual request.
+5. Repeat with the same model, effort and billing choice. Jiran compares the earliest retained
+   compatible score and shows changed question numbers. Pasted and matched answers stay
+   separate. Mixed labels and missing model or effort exclude a score from comparison.
+   Six fixed questions have a low ceiling and can be memorized. Keep results as repeatable
+   observations. They cannot identify the backend model or prove a downgrade.
+
+![Membership checks on macOS with sample data](design/desktop-membership-checks.png)
+
+Antigravity coverage is separate from the three background session readers. The worker checks
+`~/.gemini/{antigravity,antigravity-ide,antigravity-cli}/brain/<uuid>/.system_generated/logs/transcript.jsonl`
+when viewing the local checks or refreshing. It uses completed planner responses and explicit
+user input boundaries. The scan covers up to 500 recent transcripts, the last 4 MiB and 2,000
+responses per file, and 10,000 responses overall. Logs can be missing, incomplete or rotated.
+The monitor keeps a pending exercise in memory. Changing retention, pausing, disabling analysis,
+leaving local mode or quitting drops pending checks. Saved results are limited to 60 per app
+within the selected 7, 30 or 90 days. Clear one app's checks to remove its preferences, pending
+test and saved results. Original conversations remain in the client.
 
 ### Legacy desktop-local active probes are retired
 
 Earlier desktop versions could send paid endpoint tests and automatic local probe batches from
-local mode. Those entry points are retired: local mode now only indexes records and reads legacy
+local mode. Those entry points are retired: local mode reads records, scores user-run exercises and displays legacy
 history. It makes zero provider requests, keeps keys out of storage, and never uploads local
 evidence to the Hub. Use a Hub Model Fingerprint profile for active checks. Connected desktop
 clients proxy that Hub page; no provider traffic originates from the connected desktop itself.
 
-Under desktop user data, `model-monitor.json` holds local analysis preferences, aliases and the
-clear cutoff; legacy watermarks, if present, are kept only to avoid re-reading old records.
+Under desktop user data, `model-monitor.json` holds local analysis preferences, aliases, membership
+expectations, saved result summaries and the clear cutoff; legacy watermarks, if present, are kept only to avoid re-reading old records.
 `model-evidence-runs.json` is retained read-only as legacy history where present. Neither file
 contains raw replies or keys. Local IPC namespaces remain for local records
 (`/api/model-evidence/monitor`, `/api/model-evidence/calls`, `/api/model-evidence/history`).
@@ -66,8 +108,8 @@ proxy). Public health/stats never carry that flag. The feature fails closed for 
 anonymous local-owner Hub and does not accept query credentials.
 
 On macOS, open **Usage → Model Fingerprints** (`#/usage?tab=fingerprints`) after Sessions.
-The tab stays visible in Classic and Liquid Glass and offers connection guidance when the
-Hub is unavailable or lacks support. Earlier links to the Management section still open this tab.
+The tab stays visible in Classic and Liquid Glass. Local mode shows membership checks.
+Connected mode offers connection guidance when the Hub is unavailable or lacks support. Earlier links to the Management section still open this tab.
 Web/PWA and other connected desktops use **Settings → Model fingerprints**
 (`/settings?section=model-fingerprints`). Android and iOS/iPadOS use **More → Model fingerprints**.
 All clients read and mutate the same Hub resources under `/api/model-fingerprints/*`.

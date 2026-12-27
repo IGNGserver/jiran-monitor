@@ -104,7 +104,12 @@ function createRequestRouter(deps) {
       if (caps?.capabilities?.modelEvidence !== true) {
         throw Object.assign(new Error('Local mode required'), { code: 'not_supported' });
       }
-      if (path === '/model-evidence/monitor' && method === 'GET') return deps.modelMonitor.snapshot(options.body?.revision);
+      if (path === '/model-evidence/monitor' && method === 'GET') {
+        if (options.body?.membership === true) {
+          return deps.modelMonitor.inspect(options.body.revision, options.body.refresh === true);
+        }
+        return deps.modelMonitor.snapshot(options.body?.revision);
+      }
       if (path === '/model-evidence/monitor' && method === 'POST') {
         const body = options.body || {};
         // Local paid probes are retired: no authorization/stop job may be

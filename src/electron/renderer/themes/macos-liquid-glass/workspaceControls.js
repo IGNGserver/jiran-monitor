@@ -9,6 +9,7 @@ const fields = [
   deviceMore,
   'input[data-model-search]', 'input[data-usage-search]',
   '[data-desktop-group="connection"] fluent-text-input',
+  '.member-checks fluent-button[data-member-action]',
   '[data-desktop-group="connection"] fluent-button[data-desktop-action]',
   '.fp-root fluent-button:not(.fp-segmented *, table *)', '.fp-root fluent-dropdown',
   '.fp-sheet input:not(.fp-reference-list *)'
