@@ -274,18 +274,19 @@ jobs:
   # the gate; every job above must succeed (`skipped` is tolerated because an
   # event may legitimately leave a job unrun).
   macos_runner:
-    name: Select macOS/iOS runner (load check)
+    name: Select macOS/iOS runner (load and desktop session)
     needs: changes
     if: ${{ !cancelled() && vars.FORCE_OFFICIAL_MACOS != 'true' && vars.FORCE_SELF_HOSTED_IOS != 'true' && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') }}
     runs-on: [self-hosted, macOS, X64, ios27-sdk]
     timeout-minutes: 5
     outputs:
       use_self_hosted: ${{ steps.probe.outputs.use_self_hosted }}
+      use_self_hosted_macos: ${{ steps.probe.outputs.use_self_hosted_macos }}
       load_1m: ${{ steps.probe.outputs.load_1m }}
       ncpu: ${{ steps.probe.outputs.ncpu }}
     steps:
       - id: probe
-        name: Check macos26-dev load average
+        name: Check macos26-dev load and desktop session
         env:
           SELF_HOSTED_MAX_LOAD_PER_CPU: ${{ vars.SELF_HOSTED_MAX_LOAD_PER_CPU || '1.0' }}
         run: |
@@ -298,6 +299,15 @@ jobs:
           echo "load_1m=$load_1m" >> "$GITHUB_OUTPUT"
           echo "ncpu=$ncpu" >> "$GITHUB_OUTPUT"
           echo "use_self_hosted=$use" >> "$GITHUB_OUTPUT"
+
+          # Xcode can run in a background session. Electron needs a logged-in
+          # desktop owned by the runner user, even for offscreen screenshots.
+          desktop=false
+          if [[ "$(stat -f %u /dev/console)" == "$(id -u)" ]] && launchctl print "gui/$(id -u)" >/dev/null 2>&1; then
+            desktop=$use
+          fi
+          echo "macos26-dev use_self_hosted_macos=$desktop"
+          echo "use_self_hosted_macos=$desktop" >> "$GITHUB_OUTPUT"
 
   ios_self_hosted:
     name: ios (self-hosted macos26-dev)
@@ -402,7 +412,7 @@ jobs:
   test-macos-self-hosted:
     name: test (macos-26, self-hosted macos26-dev)
     needs: [changes, macos_runner]
-    if: ${{ always() && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') && vars.FORCE_OFFICIAL_MACOS != 'true' && (vars.FORCE_SELF_HOSTED_IOS == 'true' || needs.macos_runner.outputs.use_self_hosted == 'true') }}
+    if: ${{ always() && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') && vars.FORCE_OFFICIAL_MACOS != 'true' && (vars.FORCE_SELF_HOSTED_IOS == 'true' || needs.macos_runner.outputs.use_self_hosted_macos == 'true') }}
     runs-on: [self-hosted, macOS, X64, ios27-sdk]
     timeout-minutes: 25
     steps:
@@ -433,7 +443,7 @@ jobs:
   test-macos-official:
     name: test (macos-26, official fallback)
     needs: [changes, macos_runner, test-macos-self-hosted]
-    if: ${{ always() && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') && vars.FORCE_SELF_HOSTED_IOS != 'true' && (vars.FORCE_OFFICIAL_MACOS == 'true' || needs.macos_runner.outputs.use_self_hosted != 'true' || (needs.test-macos-self-hosted.result != 'success' && needs.test-macos-self-hosted.result != 'skipped')) }}
+    if: ${{ always() && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') && vars.FORCE_SELF_HOSTED_IOS != 'true' && (vars.FORCE_OFFICIAL_MACOS == 'true' || needs.macos_runner.outputs.use_self_hosted_macos != 'true' || (needs.test-macos-self-hosted.result != 'success' && needs.test-macos-self-hosted.result != 'skipped')) }}
     runs-on: macos-26
     timeout-minutes: 25
     steps:
