@@ -310,7 +310,7 @@ body[data-window-surface="liquid-glass"] {
     border: 0;
     box-shadow: none;
   }
-  & .mac-toolbar > .scope-commandbar:has(> .period-tabs.hidden) {
+  & .mac-toolbar > .scope-commandbar:has(.period-tabs.hidden) {
     display: none;
   }
   & .scope-commandbar[data-single-device] .device-filter {

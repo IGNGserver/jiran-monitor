@@ -124,6 +124,29 @@ body.is-mac .period-tabs {
   -webkit-app-region: no-drag;
 }
 
+/* Keep the real filter geometry, including wrapped rows and compact pickers.
+   Only the scope explanation is available while viewing Model Fingerprints. */
+.scope-fields { display: contents; }
+.fingerprint-scope { display: none; }
+.scope-commandbar:has(> .scope-fields[inert]) {
+  position: relative;
+  & .scope-fields { visibility: hidden; }
+  & .fingerprint-scope {
+    position: absolute;
+    inset-inline: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    display: block;
+    padding-inline: inherit;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 18px;
+  }
+}
+.topbar:has(+ .scope-commandbar > .scope-fields[inert]) :is(.desktop-scope-meta, .page-meta) {
+  visibility: hidden;
+}
+
 .stream-status-detail {
   margin-left: auto;
   color: var(--muted);

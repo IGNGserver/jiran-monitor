@@ -346,6 +346,40 @@ async function checkGlassLayout(win, moves) {
   await waitFor(win, "innerWidth === 1180 && document.getElementById('periodTabs').inert");
 }
 
+// Fingerprints has no usage metrics, but its tab strip must stay under the
+// pointer when the device and date controls disappear and return.
+async function checkUsageTabPosition(win, select) {
+  const read = expression => win.webContents.executeJavaScript(expression);
+  const viewport = await read('innerWidth');
+  const frame = () => read(`(async () => {
+    await document.fonts.ready;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const { x, y, width, height } = document.querySelector('.usage-header-bar .page-tabs').getBoundingClientRect();
+    const fields = document.querySelector('.scope-fields');
+    const note = document.querySelector('.fingerprint-scope');
+    return {
+      rect: { x, y, width, height },
+      inactive: fields.inert && getComputedStyle(fields).visibility === 'hidden',
+      explained: note.offsetHeight > 0 && !!note.textContent.trim(),
+      attached: !!fields.querySelector('[data-native-owner]')
+    };
+  })()`);
+  let initial;
+  for (const tab of ['sessions', 'fingerprints', 'sessions', 'tools', 'models', 'projects', 'fingerprints']) {
+    if (select) await select(tab);
+    else await read(`document.getElementById('usage-tab-${tab}').click()`);
+    await waitFor(win, `!!document.querySelector('#usage-tab-${tab}[aria-selected="true"]')`);
+    const { rect, inactive, explained, attached } = await frame();
+    assert.ok(rect.width > 0 && rect.height > 0);
+    initial ??= rect;
+    assert.deepEqual(rect, initial, 'Usage tabs moved on ' + tab + ' at width ' + viewport);
+    assert.equal(inactive, tab === 'fingerprints');
+    assert.equal(explained, tab === 'fingerprints');
+    if (select) assert.equal(attached, tab !== 'fingerprints');
+  }
+  console.log('PASS Usage tab position', viewport, initial);
+}
+
 async function checkClassicDevices() {
   const win = new BrowserWindow({
     show: false, width: 1180, height: 900,
@@ -382,9 +416,7 @@ async function checkClassicDevices() {
       await waitFor(win, "!!document.querySelector('#usage-tab-fingerprints.active') && !!document.querySelector('[data-fp-unavailable]')");
       assert.equal(await read("document.querySelector('#usage-tab-fingerprints').textContent.trim()"), 'Model Fingerprints');
       assert.equal(await read("!!document.querySelector('[data-settings-section=model-fingerprints], [data-fp-action]')"), false);
-      await read("document.querySelector('#usage-tab-tools').click()");
-      await waitFor(win, "!!document.querySelector('#usage-tab-tools.active')");
-      await read("document.querySelector('#usage-tab-fingerprints').click()");
+      await checkUsageTabPosition(win);
       await waitFor(win, "location.hash === '#/usage?tab=fingerprints'");
       console.log('PASS Classic Mac fingerprint navigation and legacy link');
     }
@@ -659,6 +691,7 @@ async function checkGlassRenderer() {
     for (const point of result) {
       assert.deepEqual(point, { tab: point.tab, correctMotion: true, sameRow: true, sameTabs: true, stable: true, selected: point.tab, motion: 0 });
     }
+    await checkUsageTabPosition(win);
     await read("document.querySelector('#nav-settings').click()");
     await waitFor(win, "document.querySelectorAll('.settings-section-nav .settings-section-ico .ui-icon').length === 3");
     await delay(200);
@@ -776,7 +809,7 @@ async function run() {
     let toolbarState, sidebarState;
     const overview = require('../../src/electron/macosOverview');
     const workspaceControls = require('../../src/electron/macosWorkspaceControls');
-    const sample = fingerprints && require('./macos-fingerprints-smoke')(win, waitFor);
+    const sample = fingerprints && require('./macos-fingerprints-smoke')(win, waitFor, checkUsageTabPosition);
     if (sample) ipcMain.handle('smoke:fingerprints', sample.request);
     const onControls = (event, request) => {
       if (sample) sample.observe(request);
