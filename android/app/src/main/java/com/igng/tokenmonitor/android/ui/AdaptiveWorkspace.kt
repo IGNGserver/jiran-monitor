@@ -109,12 +109,15 @@ internal fun Workspace(
   content: @Composable () -> Unit
 ) {
   val kind = route.substringBefore('/')
-  AdaptivePanes(
-    kind = kind,
-    companion = { CompanionPane(kind, state, nav, vm) },
-    extra = { SessionLinks(state, nav) },
-    content = content
-  )
+  val quotas = if (kind == "status" || kind == "quota") rememberQuotaPage(state.stats?.limits) else null
+  CompositionLocalProvider(LocalQuotaPage provides quotas) {
+    AdaptivePanes(
+      kind = kind,
+      companion = { CompanionPane(kind, state, nav, vm) },
+      extra = { SessionLinks(state, nav) },
+      content = content
+    )
+  }
 }
 
 @Composable
@@ -211,6 +214,7 @@ private fun CompanionPane(kind: String, state: HubUiState, nav: NavHostControlle
 private fun ContextPanel(kind: String, state: HubUiState, nav: NavHostController, vm: HubViewModel) {
   val fromOverview = nav.currentBackStackEntry?.arguments?.getBoolean("fleet") == true
   val account = LocalQuotaSelection.current?.value
+  val quotaPage = LocalQuotaPage.current
   val fleet = kind == "overview" || kind == "devices"
   val period = ScopePeriod.resolve(if (fleet) state.copy(deviceFilter = null) else state)
   val history = if (fleet) state.history?.takeIf { state.historyIdentity.isEmpty() } ?: state.stats?.historyPreview
@@ -227,7 +231,7 @@ private fun ContextPanel(kind: String, state: HubUiState, nav: NavHostController
     when (kind) {
       "status", "quota" -> {
         item { PageHeading("账号详情") }
-        val providers = sortLimitProvidersByUrgency(state.stats?.limits?.providers.orEmpty())
+        val providers = quotaPage?.projection?.rows.orEmpty()
         val index = providers.indices.firstOrNull { limitRowIdentity(providers[it], it) == account } ?: 0
         val provider = providers.getOrNull(index)
         if (provider == null) item { Text("暂未收到账号额度") }
@@ -237,7 +241,7 @@ private fun ContextPanel(kind: String, state: HubUiState, nav: NavHostController
             AccountLimitDetailsBody(provider)
           }
         }
-        item { ActionButton("管理账号", { nav.navigate("accounts") }) }
+        if (provider?.reporting == null) item { ActionButton("管理账号", { nav.navigate("accounts") }) }
       }
       "client", "model", "models" -> {
         item { PageHeading(if (model) "模型" else "工具", subtitle = scopePeriodLabel(state)) }

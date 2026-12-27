@@ -38,6 +38,8 @@ const {
 const { createMySqlPool, createRepository } = require('./repository');
 const { poolMetrics, retryTransient } = require('./databaseConfig');
 const { calculateUsageEventDeltas, summarizeSessions, usageCandidates } = require('./usage-events');
+const { createQuotaStore } = require('./quotaReports/repository');
+const { createQuotaRoutes } = require('./quotaReports/routes');
 const { createFingerprints } = require('./fingerprints/routes');
 const { createHubAccountService } = require('./accountService');
 const { createOAuthSessionManager } = require('./oauthService');
@@ -270,6 +272,9 @@ function createHub({
   updateService = null,
   // Injectable fingerprint service for tests/repositories without a MySQL pool.
   fingerprints: injectedFingerprints = null,
+  quotaReportsEnabled = /^(1|true|yes|on)$/i.test(process.env.JIRAN_QUOTA_REPORTS_ENABLED || ''),
+  quotaStore = null,
+  quotaClock = Date.now,
   // The one calendar the fleet buckets usage days into (IANA name). Unset keeps
   // every device on its own OS zone, which is the pre-fleet behaviour; when set,
   // the Hub advertises it to devices and uses it for its own clock fallbacks.
@@ -366,6 +371,15 @@ function createHub({
       logger
     })
     : null);
+  const quotas = quotaReportsEnabled && auth.configured && (quotaStore || activePool)
+    ? createQuotaRoutes({
+      store: quotaStore || createQuotaStore(activePool, store.transaction),
+      logger, clock: quotaClock,
+      invalidate() {
+        invalidateStatsCache({ fleet: false, limits: true });
+        void broadcastStats('quota-update');
+      }
+    }) : null;
   const oauthManager = createOAuthSessionManager();
   const usageAnalytics = createUsageAnalyticsService({ store, fleetTimeZone: resolvedFleetTimeZone });
   const capabilities = Object.freeze({
@@ -437,11 +451,13 @@ function createHub({
   }
 
   async function getLimits(minimumGeneration = limitsGeneration) {
-    if (!accountService) return normalizeLimitsSummary({});
+    quotas?.summary.check();
+    if (!accountService && !quotas) return normalizeLimitsSummary({});
     if (limitsCache && limitsCacheGeneration >= minimumGeneration) return limitsCache;
     if (!limitsInFlight) {
       const generation = limitsGeneration;
-      limitsInFlight = accountService.getLimitsSummary().then((result) => {
+      const managed = accountService ? accountService.getLimitsSummary() : Promise.resolve(normalizeLimitsSummary({}));
+      limitsInFlight = (quotas ? managed.then(quotas.summary.combine) : managed).then((result) => {
         if (generation === limitsGeneration) { limitsCache = result; limitsCacheGeneration = generation; }
         return { value: result, generation };
       }).finally(() => { limitsInFlight = null; });
@@ -456,7 +472,7 @@ function createHub({
     ]);
     for (const device of stats.devices) delete device.limits;
     stats.limits = centralLimits;
-    stats.limitsAuthority = accountService ? 'hub' : 'none';
+    stats.limitsAuthority = accountService || quotas ? 'hub' : 'none';
     stats.staleAfterMs = staleAfterMs;
     stats.historyPreview = history.preview;
     stats.historyRevision = history.revision;
@@ -471,6 +487,7 @@ function createHub({
   }
 
   async function getStatsBundle(summary = false, minimumGeneration = statsCacheGeneration) {
+    quotas?.summary.check();
     const now = Date.now();
     const mode = summary ? 'summary' : 'full';
     const cached = envelopes.get(mode);
@@ -1213,6 +1230,16 @@ function createHub({
     };
     const secureRequest = () => requestIsSecure(req, tlsOptions, isTrustProxy);
 
+    const reporting = url.pathname === '/api/quota-reports';
+    if (reporting || url.pathname === '/api/quota-sources' || url.pathname.startsWith('/api/quota-sources/')) {
+      if (!quotaReportsEnabled) return sendJson(res, 404, { ok: false, error: 'not_found' });
+      if (!auth.configured) return sendJson(res, 403, { ok: false, error: 'owner_auth_required' });
+      if (!quotas) return sendJson(res, 404, { ok: false, error: 'not_found' });
+      if (!secureRequest()) return sendJson(res, 403, { ok: false, error: 'secure_hub_required' });
+      if (!reporting && !authorize(AUTHENTICATED_SCOPE)) return;
+      return quotas.route(req, res, url, requestPeer(req, isTrustProxy));
+    }
+
     if (url.pathname.startsWith('/api/model-fingerprints/')) {
       if (!auth.configured) {
         return sendJson(res, 403, { error: 'owner_auth_required', code: 'owner_auth_required' });
@@ -1349,8 +1376,11 @@ function createHub({
       if (!result) return;
       return sendJson(res, 200, {
          apiVersion: HUB_API_VERSION,
-         capabilities: fingerprints && auth.configured && secureRequest()
-           ? { ...capabilities, hubModelFingerprints: true, modelFingerprintVersion: 1 } : capabilities,
+         capabilities: auth.configured && secureRequest() ? {
+           ...capabilities,
+           ...(fingerprints ? { hubModelFingerprints: true, modelFingerprintVersion: 1 } : {}),
+           ...(quotas ? { hubQuotaReports: true, quotaReportVersion: 1 } : {})
+         } : capabilities,
          authenticated: true
       }, { 'x-jiran-accept-ingest-encoding': 'gzip' });
     }
@@ -1942,6 +1972,7 @@ function createHub({
         server.off('error', onError);
         accountService?.start();
         fingerprints?.start();
+        quotas?.summary.start();
         resolve();
       };
       server.once('error', onError);
@@ -1954,6 +1985,7 @@ function createHub({
     stopped = true;
     if (boundaryTimer) clearTimeout(boundaryTimer);
     boundaryTimer = null;
+    await quotas?.summary.stop();
     await publisher.close();
     jsonResponses.clear();
     await fingerprints?.stop();

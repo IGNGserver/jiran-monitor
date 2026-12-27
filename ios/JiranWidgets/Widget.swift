@@ -18,7 +18,16 @@ struct Provider: TimelineProvider {
         let clock = FleetClock(entry.snapshot?.zone ?? "")
         let nextDay = clock.calendar.dateInterval(of:.day,for:entry.date)?.end ?? .distantFuture
         let next = min(nextDay,entry.date.addingTimeInterval(interval))
-        completion(Timeline(entries:[entry],policy:.after(next)))
+        var entries = [entry]
+        if let snapshot = entry.snapshot, !snapshot.stale(entry.date) {
+            // WidgetKit may defer a reload. Pre-schedule all local transitions
+            // through the lifetime of this snapshot without a network request.
+            let expiry = min(nextDay, snapshot.timestamp.addingTimeInterval(interval * 2))
+            entries += (snapshot.quotaTransitions(after: entry.date) + [expiry]).map {
+                Entry(date: $0, snapshot: snapshot)
+            }
+        }
+        completion(Timeline(entries:entries,policy:.after(next)))
     }
 }
 
@@ -100,11 +109,12 @@ struct WidgetCard: View {
     }
 
     @ViewBuilder private func quotas(_ snapshot: Snapshot, limit: Int) -> some View {
-        if snapshot.quotas.isEmpty { Text(tr("No data")) }
-        ForEach(Array(snapshot.quotas.prefix(limit).enumerated()),id:\.offset) { _, quota in
+        let rows = snapshot.visibleQuotas(at: entry.date)
+        if rows.isEmpty { Text(tr("No data")) }
+        ForEach(Array(rows.prefix(limit).enumerated()),id:\.offset) { _, quota in
+            let warning = quota.warning(at: entry.date)
             let remaining = quota.usage.map { min(100, max(0, 100 - $0)) }
-            let statusInfo = DisplayFormat.limitStatus(remainingPercent: remaining, providerStatus: quota.status)
-            let displayStatus = statusInfo.label == tr("Unknown") && !quota.status.isEmpty ? quota.status : statusInfo.label
+            let statusInfo = DisplayFormat.limitStatus(remainingPercent: warning == nil ? remaining : nil)
             let tint: Color = switch statusInfo.tone {
             case .critical: .red
             case .warn: .orange
@@ -113,15 +123,20 @@ struct WidgetCard: View {
             }
             VStack(alignment:.leading,spacing:2) {
                 HStack {
-                    Text(quota.title).lineLimit(1)
+                    Text(quota.title).lineLimit(1).truncationMode(.middle)
                     Spacer()
-                    if let remaining {
+                    if let warning {
+                        Text(warning).fixedSize()
+                    } else if let remaining {
                         Text(String(format: tr("limit.remaining"), (remaining/100).formatted(.percent.precision(.fractionLength(0)))))
                             .monospacedDigit()
                             .fixedSize()
                     } else {
-                        Text(displayStatus).foregroundStyle(tint).lineLimit(1)
+                        Text(quota.absolute ?? quota.status).foregroundStyle(tint).lineLimit(1)
                     }
+                }
+                if let source = quota.sourceName {
+                    Text(source).foregroundStyle(.secondary).lineLimit(1)
                 }
                 if let remaining {
                     ProgressView(value: remaining, total: 100).tint(tint)

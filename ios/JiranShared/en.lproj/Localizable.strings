@@ -505,6 +505,14 @@
 "Delete pricing rule?" = "Delete pricing rule?";
 "Leave device, client or provider blank to match any." = "Leave device, client or provider blank to match any.";
 "Third party" = "Third party";
+"limit.allSources" = "All sources";
+"limit.allProviders" = "All providers";
+"limit.managed" = "Hub-managed";
+"limit.status.stale" = "Stale";
+"limit.status.current" = "Current";
+"limit.reported" = "Reported %@";
+"limit.lastKnown" = "Last known quota · %@";
+"limit.waiting" = "Waiting for a new report";
 "limit.status.unauthorized" = "Unauthorized";
 "limit.status.rateLimited" = "Rate limited";
 "limit.status.error" = "Unavailable";

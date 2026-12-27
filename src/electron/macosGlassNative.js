@@ -1439,7 +1439,7 @@ const segmentValues = {
   sync: ['local', 'client']
 };
 const popupSlots = [
-  'device', 'provider', 'usagesort', 'modelsort', 'trenddevice', 'trendrange', 'trendmetric', 'trendstack',
+  'device', 'provider', 'quotasource', 'usagesort', 'modelsort', 'trenddevice', 'trendrange', 'trendmetric', 'trendstack',
   'language', 'theme', 'currency', 'surface', 'motion', 'channel', 'retention', 'probes', 'baseline'
 ];
 const toolbarSlots = [...Object.keys(segmentValues), ...switchSlots, ...popupSlots, 'calendar', 'filter', 'refresh', 'comparebar', 'navigation', 'modelback', 'sessionback'];

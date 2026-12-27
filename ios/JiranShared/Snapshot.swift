@@ -7,6 +7,18 @@ struct Snapshot: Codable, Sendable {
         let title: String
         let usage: Double?
         let status: String
+        // Additive fields keep pre-report snapshots readable.
+        let sourceName: String?
+        let absolute: String?
+        let staleAt: Date?
+        let expiresAt: Date?
+        let unavailable: Bool?
+
+        func warning(at now: Date) -> String? {
+            if unavailable == true { return tr("limit.status.error") }
+            if let staleAt, now >= staleAt { return tr("limit.status.stale") }
+            return nil
+        }
     }
     let timestamp: Date
     let zone: String
@@ -39,16 +51,20 @@ struct Snapshot: Codable, Sendable {
             let key = clock.day(clock.calendar.date(byAdding:.day,value:offset,to:now)!)
             return offset == 0 ? period["totalTokens"].count : days.first { $0["date"].text == key }?["tokens"].count
         }
-        quotas = stats.quotas.prefix(4).map { p in
+        quotas = stats.quotas(at: now).prefix(4).map { row in
+            let p = row.value
             let window = DisplayFormat.meteredWindows(p).max { ($0.percent ?? -1) < ($1.percent ?? -1) }
                 ?? p["windows"].rows.max { ($0.percent ?? -1) < ($1.percent ?? -1) }
                 ?? .null
-            let remaining = window.percent.map { min(100, max(0, 100 - $0)) }
             let providerName = DisplayFormat.providerName(p["provider"].text)
-            let label = p["accountLabel"].text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let label = (row.reported ? p.first("accountName", "accountLabel") : p["accountLabel"].text)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
             let title = [providerName, label].filter { !$0.isEmpty }.joined(separator: " · ")
-            let status = DisplayFormat.limitStatus(remainingPercent: remaining, providerStatus: p["status"].text).label
-            return Quota(title: title, usage: window.percent, status: status)
+            return Quota(title: title, usage: window.percent, status: row.status.label,
+                         sourceName: row.reported ? row.sourceName : nil,
+                         absolute: hide && p["balance"]["amount"] != .null ? nil : DisplayFormat.absoluteQuota(p),
+                         staleAt: row.stale ? now : row.staleAt, expiresAt: row.expiresAt,
+                         unavailable: row.unavailable)
         }
         online = stats.onlineCount
         total = stats.devices.count
@@ -60,6 +76,13 @@ struct Snapshot: Codable, Sendable {
     func stale(_ now: Date) -> Bool {
         let clock = FleetClock(zone)
         return clock.day(now) != clock.day(timestamp) || now.timeIntervalSince(timestamp) >= Double(minutes*120)
+    }
+    func visibleQuotas(at now: Date) -> [Quota] {
+        quotas.filter { ($0.expiresAt ?? .distantFuture) > now }
+    }
+    func quotaTransitions(after now: Date) -> [Date] {
+        let dates = quotas.flatMap { [$0.staleAt, $0.expiresAt] }.compactMap { $0 }
+        return Set(dates.filter { now < $0 && !stale($0) }).sorted()
     }
     static var file: URL? {
         guard let id = Bundle.main.object(forInfoDictionaryKey:"JiranAppGroup") as? String,

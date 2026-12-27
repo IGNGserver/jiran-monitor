@@ -11,13 +11,15 @@ import {
 } from '../core/format.js';
 import {
   ALL_PROVIDERS_OPTION_VALUE,
+  ALL_QUOTA_SOURCES,
+  MANAGED_QUOTA_SOURCE,
   clientLabel,
   limitCards,
   limitRemainingTone,
   quotaAttentionLevel,
   statusRows
 } from '../core/data.js';
-import { tr, escapeHtml, appState, toolIconHtml, viewHelper } from '../core/viewContext.js';
+import { tr, escapeHtml, appState, toolIconHtml, viewHelper, optionList } from '../core/viewContext.js';
 import { canRenderManagementSection } from './settings.js';
 
 const emptyHtml = (key) => viewHelper('emptyHtml')(key);
@@ -62,10 +64,10 @@ export function groupAntigravityWindows(windows = []) {
   };
 }
 
-export function renderSingleLimitWindow(window) {
+export function renderSingleLimitWindow(window, stale = false) {
   const isBalanceKind = window.kind === 'balance' || window.kind === 'balanceUsd';
   const showMeter = window.showMeter !== false && window.remaining != null && !isBalanceKind;
-  const tone = showMeter ? limitRemainingTone(window.remaining) : 'unknown';
+  const tone = showMeter && !stale ? limitRemainingTone(window.remaining) : 'unknown';
   // The bar can read either way round, but the tone keeps describing how much is
   // left, so "low quota" stays red whichever way the number is phrased.
   const meterFill = window.remaining;
@@ -87,13 +89,15 @@ export function renderSingleLimitWindow(window) {
       <span>${escapeHtml(label)}${metricHint && metricHint !== label ? ` · ${escapeHtml(metricHint)}` : ''}</span>
       <strong class="remaining-tone remaining-tone-${tone}">${escapeHtml(String(primary))}</strong>
     </div>
-    ${showMeter ? `<div class="meter meter-${tone}"><span style="width:${Math.max(0, Math.min(100, meterFill))}%"></span></div>` : ''}
+    ${showMeter ? `<div class="meter meter-${tone}${stale ? ' meter-stale' : ''}"><span style="width:${Math.max(0, Math.min(100, meterFill))}%"></span></div>` : ''}
     ${detail ? `<div class="row-sub limit-window-detail">${escapeHtml(detail)}</div>` : ''}
   </div>`;
 }
 
 export function renderLimitCardWindows(card) {
+  const renderWindow = window => renderSingleLimitWindow(window, card.isReported && card.stale);
   if (!card.windows || !card.windows.length) {
+    if (card.isReported) return '';
     return renderSingleLimitWindow({ label: '—', remaining: null, showMeter: false });
   }
 
@@ -104,22 +108,25 @@ export function renderLimitCardWindows(card) {
         <div class="limit-window-group">
           <div class="limit-window-group-title">${escapeHtml(group.title)}</div>
           <div class="limit-window-group-items">
-            ${group.items.map(renderSingleLimitWindow).join('')}
+            ${group.items.map(renderWindow).join('')}
           </div>
         </div>
       `).join('');
       const ungroupedHtml = agyGrouped.ungrouped.length
-        ? `<div class="limit-window-group-items" style="margin-top:8px">${agyGrouped.ungrouped.map(renderSingleLimitWindow).join('')}</div>`
+        ? `<div class="limit-window-group-items" style="margin-top:8px">${agyGrouped.ungrouped.map(renderWindow).join('')}</div>`
         : '';
       return `<div class="limit-windows limit-windows-antigravity-grouped">${groupsHtml}${ungroupedHtml}</div>`;
     }
   }
 
-  return `<div class="limit-windows">${card.windows.map(renderSingleLimitWindow).join('')}</div>`;
+  return `<div class="limit-windows">${card.windows.map(renderWindow).join('')}</div>`;
 }
 
 export function formatLimitBadge(card) {
   const status = String(card.status || '').toLowerCase();
+  if (card.isReported && card.stale && status === 'ok') {
+    return `<span class="badge stale">${escapeHtml(tr('limits.stale'))}</span>`;
+  }
   let badge;
   if (status === 'ok') {
     badge = quotaAttentionLevel(card) === 'critical' && !card.stale
@@ -157,6 +164,12 @@ export function formatLimitBadge(card) {
  */
 export function formatLimitHint(card) {
   const status = String(card.status || '').toLowerCase();
+  if (card.isReported) {
+    return [
+      status === 'unavailable' && tr('limits.awaitingReport'),
+      card.stale && card.windows?.length && tr('limits.lastKnownQuota')
+    ].filter(Boolean).join(' · ');
+  }
   const staleHint = card.stale ? tr('limits.hintStale') : '';
   let hint = '';
   if (status === 'ok' || status === 'disabled') {
@@ -182,7 +195,7 @@ export function formatLimitHint(card) {
  */
 export function formatLimitNextRetry(card, locale = 'en') {
   const status = String(card?.status || '').toLowerCase();
-  if (!card?.nextRefreshAt) return '';
+  if (card?.isReported || !card?.nextRefreshAt) return '';
   if (!card.stale && (status === 'ok' || status === 'disabled')) return '';
   return tr('limits.nextRetry', { time: formatRelative(card.nextRefreshAt, locale) });
 }
@@ -192,16 +205,26 @@ function canManageLimitAccounts() {
   return canRenderManagementSection('accounts') && auth?.authenticated === true && auth.capabilities?.hubAccounts !== false;
 }
 
+export function reportTimeLabel(card, locale) {
+  const observed = card.reportedAt || card.receivedAt;
+  return observed ? tr('limits.reportedAt', { time: formatRelative(observed, locale) }) : '';
+}
+
 function renderLimitRow(card, { compact, hideProvider, canManage }) {
   const locale = appState().locale;
   const account = card.accountEmail !== card.name ? card.accountEmail : '';
-  const description = [hideProvider ? '' : clientLabel(card.provider), card.plan, String(card.source || '').toUpperCase(), account]
+  const source = card.isReported
+    ? (!hideProvider && tr('limits.reportedBy', { source: card.reportingSourceName }))
+    : String(card.source || '').toUpperCase();
+  const description = [hideProvider ? '' : clientLabel(card.provider), card.plan, source, account]
     .filter(Boolean).join(' · ');
   const hint = formatLimitHint(card);
-  const action = canManage && card.status !== 'ok'
+  const action = canManage && !card.isReported && card.status !== 'ok'
     ? `<fluent-button appearance="transparent" type="button" class="limit-account-action" data-jump-view="settings" data-jump-section="accounts">${tr('management.section.accounts')}</fluent-button>`
     : '';
   const nextRetry = formatLimitNextRetry(card, locale);
+  const time = card.isReported ? reportTimeLabel(card, locale)
+    : tr('limits.lastFetched', { time: formatRelative(card.updatedAt, locale) });
   return `<li class="limit-card${compact ? ' limit-card-compact' : ''}">
     <div class="limit-head">
       ${hideProvider ? '' : toolIconHtml(card.provider)}
@@ -213,7 +236,7 @@ function renderLimitRow(card, { compact, hideProvider, canManage }) {
     <div class="limit-card-windows">${renderLimitCardWindows(card)}</div>
     ${hint || action ? `<div class="limit-card-followup">${hint ? `<p class="muted tiny limit-card-hint">${escapeHtml(hint)}</p>` : ''}${action}</div>` : ''}
     <div class="limit-card-foot" title="${escapeHtml(card.updatedAt ? formatReset(card.updatedAt, locale) : '')}">
-      ${escapeHtml(tr('limits.lastFetched', { time: formatRelative(card.updatedAt, locale) }))}${nextRetry ? ` · ${escapeHtml(nextRetry)}` : ''}
+      ${escapeHtml(time)}${nextRetry ? ` · ${escapeHtml(nextRetry)}` : ''}
     </div>
   </li>`;
 }
@@ -228,6 +251,17 @@ export function limitStatusRank(card) {
   if (card.stale) return 1;
   if (quotaAttentionLevel(card) !== 'none') return 0;
   return String(card.status).toLowerCase() === 'disabled' ? 3 : 2;
+}
+
+function quotaSources(cards, locale) {
+  const names = new Map();
+  for (const card of cards) {
+    if (card.isReported) names.set(card.reportingSourceId, card.reportingSourceName);
+  }
+  const sources = [...names].sort(([id, name], [otherId, other]) =>
+    name.localeCompare(other, locale) || id.localeCompare(otherId));
+  if (cards.some(card => !card.isReported)) sources.unshift([MANAGED_QUOTA_SOURCE, tr('limits.hubManaged')]);
+  return sources;
 }
 
 // Health is an attribute of an account. Even exhausted accounts stay with
@@ -248,52 +282,100 @@ export function groupLimitCards(cards) {
   return { groups, stale, attention, healthy };
 }
 
-function accountSection(provider, cards) {
-  const meta = tr('limits.accountsCount', { count: cards.length });
+// Preserve urgency within each source. Renaming a source or reusing a display
+// alias cannot merge accounts since their source IDs stay distinct.
+function sourceSections(cards, sources) {
+  const bySource = new Map();
+  for (const card of cards) {
+    const id = card.reportingSourceId;
+    if (!bySource.has(id)) bySource.set(id, []);
+    bySource.get(id).push(card);
+  }
+  const sections = [];
+  for (const [id, name] of sources) {
+    const rows = bySource.get(id);
+    if (!rows) continue;
+    const managedTitle = bySource.size > 1 ? name : '';
+    const title = id === MANAGED_QUOTA_SOURCE ? managedTitle : `${name} · ${tr('limits.externalReport')}`;
+    sections.push({ id, title, rows });
+  }
+  return sections;
+}
+
+// One selection and grouping model for the browser and native workspace.
+export function limitPageModel(stats, state) {
+  const all = limitCards(stats, state.locale);
+  const providers = [...new Set(all.map(card => card.provider))].sort();
+  const sources = quotaSources(all, state.locale);
+  const hasReports = all.some(card => card.isReported);
+  if (!providers.includes(state.limitProvider)) state.limitProvider = '';
+  if (!hasReports || !sources.some(([id]) => id === state.limitSource)) state.limitSource = '';
+  const cards = all.filter(card => (!state.limitProvider || card.provider === state.limitProvider)
+    && (!state.limitSource || card.reportingSourceId === state.limitSource))
+    .sort((a, b) => limitStatusRank(a) - limitStatusRank(b) || a.name.localeCompare(b.name, state.locale)
+      || a.key.localeCompare(b.key));
+  const { groups: providersWithCards, ...counts } = groupLimitCards(cards);
+  const groups = new Map();
+  for (const [provider, rows] of providersWithCards) {
+    groups.set(provider, { count: rows.length, sections: sourceSections(rows, sources) });
+  }
+  return {
+    cards, groups, counts,
+    providerOptions: [[ALL_PROVIDERS_OPTION_VALUE, tr('filters.allProviders')], ...providers.map(id => [id, clientLabel(id)])],
+    sourceOptions: hasReports ? [[ALL_QUOTA_SOURCES, tr('limits.allSources')], ...sources] : []
+  };
+}
+
+function accountSection(provider, { sections, count }) {
+  const meta = tr('limits.accountsCount', { count });
   return `<section class="panel provider-limit-group">
     ${sectionHeading(clientLabel(provider), { icon: toolIconHtml(provider), meta })}
-    ${renderLimitCards(cards, { compact: true, hideProvider: true })}
+    ${sections.map(({ title, rows }) => {
+      const heading = title ? `<h3 class="limit-source-heading"><span>${escapeHtml(title)}</span>
+        <span class="panel-meta">${tr('limits.accountsCount', { count: rows.length })}</span></h3>` : '';
+      return heading + renderLimitCards(rows, { compact: true, hideProvider: true });
+    }).join('')}
   </section>`;
 }
 
 export function renderLimits({ filterFirst = false } = {}) {
-  const allCards = limitCards(viewStats(), appState().locale);
-  const providers = [...new Set(allCards.map((card) => card.provider))].sort();
-  const cards = allCards.filter((card) => !appState().limitProvider || card.provider === appState().limitProvider)
-    .sort((a, b) => limitStatusRank(a) - limitStatusRank(b) || String(a.name).localeCompare(String(b.name), appState().locale));
-  const { groups, stale, attention, healthy } = groupLimitCards(cards);
+  const { cards, groups, counts, sourceOptions, providerOptions } = limitPageModel(viewStats(), appState());
+  const { healthy, attention, stale } = counts;
   const healthSummary = `<div class="usage-metric-strip limit-health-strip">
     ${usageMetricCard(tr('limits.healthy'), healthy, '', healthy > 0 ? 'is-healthy' : '')}
     ${usageMetricCard(tr('limits.attention'), attention, '', attention > 0 ? 'is-attention' : '')}
     ${usageMetricCard(tr('limits.stale'), stale, '', stale > 0 ? 'is-stale' : '')}
   </div>`;
-  const refreshAction = canManageLimitAccounts()
-    ? `<fluent-button appearance="transparent" type="button" class="ghost-btn" data-limits-refresh-all ${appState().limitsRefreshing ? 'disabled' : ''}>${tr('limits.refreshAll')}</fluent-button>`
+  const refreshAction = canManageLimitAccounts() && cards.some(card => !card.isReported)
+    ? `<fluent-button appearance="transparent" type="button" class="ghost-btn" data-limits-refresh-all ${appState().limitsRefreshing ? 'disabled' : ''}>${tr(sourceOptions.length ? 'limits.refreshHub' : 'limits.refreshAll')}</fluent-button>`
     : '';
   const filter = `
     <div class="toolbar-row view-toolbar">
       <label class="field inline-field">
         <span>${tr('limits.filter')}</span>
         <fluent-dropdown data-limit-provider>
-          <fluent-listbox>
-            <fluent-option value="${ALL_PROVIDERS_OPTION_VALUE}"${appState().limitProvider ? '' : ' selected'}>${tr('filters.allProviders')}</fluent-option>
-            ${providers.map((provider) => `<fluent-option value="${escapeHtml(provider)}"${provider === appState().limitProvider ? ' selected' : ''}>${escapeHtml(clientLabel(provider))}</fluent-option>`).join('')}
-          </fluent-listbox>
+          ${optionList(providerOptions, appState().limitProvider || ALL_PROVIDERS_OPTION_VALUE)}
         </fluent-dropdown>
       </label>
+      ${sourceOptions.length ? `<label class="field inline-field">
+        <span>${tr('limits.sourceFilter')}</span>
+        <fluent-dropdown data-limit-source>
+          ${optionList(sourceOptions, appState().limitSource || ALL_QUOTA_SOURCES)}
+        </fluent-dropdown>
+      </label>` : ''}
       <span class="panel-meta tiny">${tr('limits.accountsCount', { count: cards.length })}</span>
       ${refreshAction}
     </div>`;
   if (appState().prefs.limitTab === 'health') {
-    return `${healthSummary}${renderStatus()}`;
+    return `${healthSummary}${filter}${renderStatus(cards)}`;
   }
   const providerGroups = [...groups].map(([provider, rows]) => accountSection(provider, rows)).join('');
   const header = filterFirst ? filter + healthSummary : healthSummary + filter;
   return `${header}${providerGroups ? `<div class="provider-limit-groups">${providerGroups}</div>` : emptyHtml('empty.limits')}`;
 }
 
-export function renderStatus() {
-  const rows = statusRows(viewStats(), appState().locale);
+export function renderStatus(cards) {
+  const rows = statusRows(viewStats(), appState().locale, cards);
   if (!rows.length) return emptyHtml('empty.status');
   const summary = `
     <div class="summary-grid" style="margin-bottom:16px">

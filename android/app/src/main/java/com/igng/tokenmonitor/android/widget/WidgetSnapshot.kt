@@ -101,8 +101,16 @@ data class WidgetQuotaAccount(
   val resetDescription: String? = null,
   val balanceAmount: Double? = null,
   val balanceCurrency: String? = null,
-  val updatedAt: String? = null
+  val updatedAt: String? = null,
+  val sourceName: String? = null,
+  val stale: Boolean = false,
+  val staleAtMs: Long? = null,
+  val expiresAtMs: Long? = null
 ) {
+  fun visibleAt(nowMs: Long) = expiresAtMs == null || nowMs < expiresAtMs
+
+  fun staleAt(nowMs: Long) = stale || (staleAtMs != null && nowMs >= staleAtMs)
+
   val isUnauthorized: Boolean
     get() = status?.trim()?.lowercase(Locale.US) == "unauthorized"
 
@@ -117,6 +125,7 @@ data class WidgetQuotaAccount(
     get() = when {
       isUnauthorized -> 0
       isFetchError -> 1
+      stale -> 6
       remainingPercent != null && remainingPercent <= 10.0 -> 2
       remainingPercent != null && remainingPercent <= 25.0 -> 3
       remainingPercent != null -> 4

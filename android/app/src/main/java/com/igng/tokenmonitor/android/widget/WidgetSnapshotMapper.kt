@@ -6,7 +6,9 @@ import com.igng.tokenmonitor.android.data.model.LimitProviderDto
 import com.igng.tokenmonitor.android.data.model.LimitWindowDto
 import com.igng.tokenmonitor.android.data.model.PeriodDto
 import com.igng.tokenmonitor.android.data.model.StatsDto
+import com.igng.tokenmonitor.android.ui.components.absoluteCredits
 import com.igng.tokenmonitor.android.ui.components.fleetOnlineCount
+import com.igng.tokenmonitor.android.ui.components.parseInstant
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -66,7 +68,7 @@ object WidgetSnapshotMapper {
       },
       accounts = WidgetQuotaOrdering.sorted(
         stats.limits?.providers.orEmpty().mapIndexedNotNull { index, provider ->
-          provider.toWidgetAccount(index)
+          provider.toWidgetAccount(index)?.takeIf { it.visibleAt(now.toEpochMilli()) }
         }
       ),
       limitsAuthority = stats.limitsAuthority,
@@ -124,8 +126,14 @@ object WidgetSnapshotMapper {
       .maxByOrNull { it.second }
     val used = headline?.second
     val remaining = used?.let { (100.0 - it).coerceIn(0.0, 100.0) }
-    val balanceAmount = balance?.amount ?: balanceUsd
-    val balanceCurrency = balance?.currency ?: if (balanceUsd != null) "USD" else null
+    val credit = absoluteCredits.firstOrNull()
+    val balanceAmount = balance?.amount ?: balanceUsd ?: credit?.remaining
+    val balanceCurrency = when {
+      credit != null -> "积分"
+      balance?.currency != null -> balance.currency
+      balanceUsd != null -> "USD"
+      else -> null
+    }
 
     return WidgetQuotaAccount(
       id = identity(this, index),
@@ -145,7 +153,11 @@ object WidgetSnapshotMapper {
       resetDescription = headline?.first?.resetDescription?.takeIf { it.isNotBlank() },
       balanceAmount = balanceAmount,
       balanceCurrency = balanceCurrency,
-      updatedAt = updatedAt?.takeIf { it.isNotBlank() }
+      updatedAt = updatedAt?.takeIf { it.isNotBlank() },
+      sourceName = reporting?.sourceName,
+      stale = reporting != null && stale,
+      staleAtMs = parseInstant(reporting?.staleAt)?.toEpochMilli(),
+      expiresAtMs = parseInstant(reporting?.expiresAt)?.toEpochMilli()
     )
   }
 

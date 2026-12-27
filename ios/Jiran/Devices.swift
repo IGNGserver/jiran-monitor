@@ -228,14 +228,17 @@ struct Limits: View {
     @Environment(Workspace.self) var app
     @State private var expandedKeys: Set<String> = []
     @State private var didAutoExpand = false
+    @State private var source = ""
+    @State private var provider = ""
 
     var body: some View {
-        let providers = app.stats.quotas
+        let rows = app.stats.quotas(at: app.now)
+        let groups = QuotaGroups(rows, source: source, provider: provider)
         let updatedAt = app.stats["limits"]["updatedAt"].text
         Surface {
             if !app.stats.validStats {
                 if app.banner.isEmpty { ProgressView(tr("Loading")).frame(maxWidth: .infinity) }
-            } else if providers.isEmpty {
+            } else if rows.isEmpty {
                 EmptyState(symbol: "gauge.with.dots.needle.67percent", message: "No quotas")
             } else {
                 Card {
@@ -247,29 +250,47 @@ struct Limits: View {
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
-                    ForEach(Array(providers.enumerated()), id: \.offset) { index, provider in
-                        let rowId = DisplayFormat.limitAccountIdentity(provider, index: index)
-                        let peers = providers.filter {
-                            $0["provider"].text.caseInsensitiveCompare(provider["provider"].text) == .orderedSame
-                        }
-                        if index > 0 { Divider() }
-                        QuotaRow(
-                            provider: provider,
-                            peers: peers,
-                            expanded: expandedKeys.contains(rowId),
-                            onToggle: {
-                                withAnimation(.snappy(duration: 0.2)) {
-                                    if expandedKeys.contains(rowId) { expandedKeys.remove(rowId) }
-                                    else { expandedKeys.insert(rowId) }
+                    if groups.hasReports {
+                        AdaptiveRow {
+                            Picker(tr("Provider"), selection: Binding(get: { groups.provider }, set: { provider = $0 })) {
+                                Text(tr("limit.allProviders")).tag("")
+                                ForEach(groups.providers, id: \.self) { id in
+                                    Text(DisplayFormat.providerName(id)).tag(id)
                                 }
                             }
-                        )
+                            Picker(tr("Source"), selection: Binding(get: { groups.source }, set: { source = $0 })) {
+                                Text(tr("limit.allSources")).tag("")
+                                ForEach(groups.sources) { item in Text(item.name).tag(item.id) }
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .filterActions()
+                    } else {
+                        quotaRows(rows)
                     }
                 }
                 .onAppear {
-                    if !didAutoExpand && providers.count == 1 {
+                    if !didAutoExpand && rows.count == 1 {
                         didAutoExpand = true
-                        expandedKeys = [DisplayFormat.limitAccountIdentity(providers[0], index: 0)]
+                        expandedKeys = [rows[0].id]
+                    }
+                }
+                if groups.hasReports {
+                    if groups.sections.isEmpty {
+                        EmptyState(symbol: "line.3.horizontal.decrease", message: "No quotas")
+                    }
+                    ForEach(groups.sections) { section in
+                        Card(DisplayFormat.providerName(section.id)) {
+                            ForEach(section.groups) { group in
+                                if section.groups.count > 1 || group.id != QuotaReading.managed {
+                                    Text(group.source.name)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                        .accessibilityAddTraits(.isHeader)
+                                }
+                                quotaRows(group.rows)
+                            }
+                        }
                     }
                 }
             }
@@ -298,6 +319,8 @@ struct Limits: View {
                 }
             }
         }
+        .onChange(of: groups.source) { source = groups.source }
+        .onChange(of: groups.provider) { provider = groups.provider }
         .navigationTitle(tr("Quota"))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -305,6 +328,24 @@ struct Limits: View {
                     Label(tr("accounts"), systemImage: "person.2")
                 }
             }
+        }
+    }
+
+    @ViewBuilder private func quotaRows(_ rows: [QuotaReading]) -> some View {
+        let peers = rows.map(\.value)
+        ForEach(rows) { row in
+            if row.id != rows.first?.id { Divider() }
+            QuotaRow(
+                reading: row,
+                peers: peers,
+                expanded: expandedKeys.contains(row.id),
+                onToggle: {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        if expandedKeys.contains(row.id) { expandedKeys.remove(row.id) }
+                        else { expandedKeys.insert(row.id) }
+                    }
+                }
+            )
         }
     }
 }
@@ -337,7 +378,8 @@ struct QuotaStatusBadge: View {
 }
 
 struct QuotaRow: View {
-    var provider: Value
+    var reading: QuotaReading
+    private var provider: Value { reading.value }
     var peers: [Value] = []
     var compact = false
     var expanded = false
@@ -354,6 +396,7 @@ struct QuotaRow: View {
         if !brand.isEmpty && brand.caseInsensitiveCompare(displayName) != .orderedSame {
             parts.append(brand)
         }
+        if compact && reading.reported { parts.append(reading.sourceName) }
         if !plan.isEmpty { parts.append(plan) }
         if !email.isEmpty && email.caseInsensitiveCompare(displayName) != .orderedSame {
             parts.append(email)
@@ -363,7 +406,7 @@ struct QuotaRow: View {
 
     var body: some View {
         let remaining = DisplayFormat.headlineRemaining(provider)
-        let status = DisplayFormat.limitStatus(remainingPercent: remaining, providerStatus: provider["status"].text)
+        let status = reading.status
         VStack(alignment: .leading, spacing: 8) {
             if let onToggle, !compact {
                 Button(action: onToggle) {
@@ -372,6 +415,16 @@ struct QuotaRow: View {
                 .buttonStyle(.plain)
             } else {
                 summaryHeader(remaining: remaining, status: status, showChevron: false)
+            }
+            if reading.reported && !compact {
+                let observed = provider["updatedAt"].text
+                if !observed.isEmpty {
+                    let key = reading.stale ? tr("limit.lastKnown") : tr("limit.reported")
+                    Text(String(format: key, DisplayFormat.relativeTime(observed)))
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text(tr("limit.waiting")).font(.caption).foregroundStyle(.secondary)
+                }
             }
             if !compact && expanded {
                 detailsBody
@@ -382,37 +435,42 @@ struct QuotaRow: View {
     }
 
     private func summaryHeader(remaining: Double?, status: QuotaStatusInfo, showChevron: Bool) -> some View {
-        HStack(alignment: .center, spacing: 10) {
-            if Tool.branding[providerId] != nil {
-                Image("client-" + providerId)
-                    .resizable().scaledToFit()
-                    .frame(width: 24, height: 24)
-                    .accessibilityHidden(true)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(displayName)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                if !metaLine.isEmpty {
-                    Text(metaLine)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+        AdaptiveRow {
+            HStack(spacing: 8) {
+                if Tool.branding[providerId] != nil {
+                    Image("client-" + providerId)
+                        .resizable().scaledToFit()
+                        .frame(width: 24, height: 24)
+                        .accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(displayName)
+                        .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
+                    if !metaLine.isEmpty {
+                        Text(metaLine)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(reading.reported && compact ? 2 : 1)
+                    }
                 }
             }
-            Spacer(minLength: 6)
-            HStack(spacing: 6) {
+            .frame(maxWidth: .infinity, alignment: .leading)
+            AdaptiveRow {
                 if let remaining {
                     Text(String(format: tr("limit.remaining"), (remaining / 100).formatted(.percent.precision(.fractionLength(0)))))
                         .font(.caption.monospacedDigit().weight(.medium))
                         .foregroundStyle(.secondary)
-                        .fixedSize()
+                } else if (compact || !expanded), let amount = DisplayFormat.absoluteQuota(provider) {
+                    Text(amount).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
-                QuotaStatusBadge(status: status)
-                if showChevron {
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.tertiary)
+                HStack(spacing: 6) {
+                    QuotaStatusBadge(status: status)
+                    if showChevron {
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
                 }
             }
         }
@@ -433,6 +491,13 @@ struct QuotaRow: View {
             } else if provider["balanceUsd"] != .null {
                 LabeledContent(tr("Balance"), value: money(provider["balanceUsd"]))
                     .font(.caption)
+            }
+            ForEach(Array(DisplayFormat.creditWindows(provider).enumerated()), id: \.offset) { _, credit in
+                LabeledContent(DisplayFormat.windowDisplayLabel(credit), value: DisplayFormat.creditAmount(credit))
+                    .font(.caption)
+                if let reset = DisplayFormat.resetLabel(credit) {
+                    Text(reset).font(.caption2).foregroundStyle(.secondary)
+                }
             }
             if let resetCredits {
                 Text(resetCredits)
@@ -462,7 +527,7 @@ struct QuotaRow: View {
             }
 
             let nextRefresh = provider["nextRefreshAt"].text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !nextRefresh.isEmpty,
+            if !reading.reported, !nextRefresh.isEmpty,
                provider["stale"].yes || !["ok", "disabled", ""].contains(provider["status"].text.lowercased()) {
                 LabeledContent(tr("Next retry"), value: DisplayFormat.relativeTime(nextRefresh))
                     .font(.caption)
@@ -475,11 +540,11 @@ struct QuotaRow: View {
         let used = w.percent ?? 0
         let remaining = min(100, max(0, 100 - used))
         let status = DisplayFormat.limitStatus(remainingPercent: remaining)
-        let tint: Color = switch status.tone {
+        let tint: Color = switch reading.stale ? QuotaTone.neutral : status.tone {
         case .critical: .red
         case .warn: .orange
         case .ok: .green
-        case .neutral: JiranBrand.selection
+        case .neutral: .secondary
         }
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline) {

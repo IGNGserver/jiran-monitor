@@ -531,6 +531,24 @@ function firstOverviewQuotaCard() {
   return renderHome().match(/class="home-limit-card[^"]*"[\s\S]*?<\/fluent-button>/)[0];
 }
 
+test('compact Web and Liquid Glass readings include source and balance without an empty meter', () => {
+  const { stats, state } = setupContext();
+  stats.limits.providers = [{
+    provider: 'deepseek', accountName: 'Worker', status: 'ok',
+    reporting: { sourceId: 'pool', sourceName: 'Pool A' },
+    balance: { amount: 0, currency: 'CNY' },
+    windows: [{ kind: 'billing', metric: 'credits', remaining: 0, currency: 'CNY' }]
+  }];
+  for (const presentation of [undefined, liquidGlass]) {
+    state.presentation = presentation;
+    const html = firstOverviewQuotaCard();
+    assert.match(html, /class="home-limit-name">Worker/);
+    assert.match(html, /class="home-limit-sub">DeepSeek · Pool A/);
+    assert.match(html, /class="row-value">0 CNY/);
+    assert.doesNotMatch(html, /home-limit-bar/);
+  }
+});
+
 test('overview scopes Antigravity percentages to model groups within one account', () => {
   const { stats, state } = setupContext({
     tr: (key, params) => t('zh-CN', key, params),

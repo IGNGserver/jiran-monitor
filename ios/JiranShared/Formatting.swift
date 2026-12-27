@@ -133,6 +133,29 @@ enum DisplayFormat {
         provider["windows"].rows.filter { $0["showMeter"] != .flag(false) && $0.percent != nil }
     }
 
+    static func creditWindows(_ provider: Value) -> [Value] {
+        provider["windows"].rows.filter { window in
+            guard window.percent == nil, window["remaining"].decimal != nil else { return false }
+            // Older clients need the synthetic billing window for a balance.
+            if window["kind"].text == "billing", window["label"].text == "Balance",
+               provider["balance"]["amount"] != .null { return false }
+            return window["kind"].text == "credits" || window["metric"].text == "credits"
+        }
+    }
+
+    static func creditAmount(_ window: Value) -> String {
+        guard let amount = window["remaining"].decimal else { return "—" }
+        let currency = window["currency"].text
+        return amount.formatted() + " " + (currency.isEmpty ? tr("Credits") : currency)
+    }
+
+    static func absoluteQuota(_ provider: Value) -> String? {
+        if let amount = provider["balance"]["amount"].decimal {
+            return [amount.formatted(), provider["balance"]["currency"].text].filter { !$0.isEmpty }.joined(separator: " ")
+        }
+        return creditWindows(provider).first.map(creditAmount)
+    }
+
     static func headlineRemaining(_ provider: Value) -> Double? {
         guard let used = meteredWindows(provider).compactMap(\.percent).max() else { return nil }
         return min(100, max(0, 100 - used))
@@ -221,7 +244,7 @@ enum DisplayFormat {
     }
 
     static func limitAccountIdentity(_ provider: Value, index: Int) -> String {
-        let key = provider["accountKey"].text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = provider.first("accountKey", "accountId").trimmingCharacters(in: .whitespacesAndNewlines)
         if !key.isEmpty { return "key:" + key }
         let id = provider["provider"].text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let fields = ["accountEmail", "accountLabel", "accountName", "workspaceKind", "plan"]
@@ -244,12 +267,8 @@ enum DisplayFormat {
     static func parseISO(_ raw: String) -> Date? {
         let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return nil }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: value) { return date }
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        return plain.date(from: value)
+        let format = Date.ISO8601FormatStyle(includingFractionalSeconds: value.contains("."))
+        return try? format.parse(value)
     }
 
     static func compactDateTime(_ raw: String, timeZone: TimeZone = .current) -> String {

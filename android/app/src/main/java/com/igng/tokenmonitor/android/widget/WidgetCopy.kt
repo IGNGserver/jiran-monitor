@@ -180,21 +180,26 @@ object WidgetCopy {
         mostUrgent = null
       )
     }
+    // A previously successful snapshot may outlive a reporting source's deadlines.
+    val visible = snapshot.accounts.filter { it.visibleAt(nowMs) }.map {
+      if (!it.stale && it.staleAt(nowMs)) it.copy(stale = true) else it
+    }
     val filtered = if (selectedIds.isNullOrEmpty()) {
-      snapshot.accounts
+      visible
     } else {
-      val picked = snapshot.accounts.filter { it.id in selectedIds }
+      val picked = visible.filter { it.id in selectedIds }
       // A selected account that the Hub no longer reports must not leave the
       // widget blank; fall back to the urgency order the document already has.
-      picked.ifEmpty { snapshot.accounts }
+      picked.ifEmpty { visible }
     }
     val ordered = WidgetQuotaOrdering.sorted(filtered)
     val rows = ordered.map { row(it, nowMs, zone) }
     val unauthorized = ordered.count { it.isUnauthorized }
     val fetchErrors = ordered.count { it.isFetchError }
     val low = ordered.count {
-      it.remainingPercent != null && it.remainingPercent <= 25.0
+      !it.stale && it.remainingPercent != null && it.remainingPercent <= 25.0
     }
+    val stale = ordered.count { it.stale }
     val unknown = ordered.count {
       it.remainingPercent == null && !it.isBalanceOnly && !it.isUnauthorized && !it.isFetchError
     }
@@ -203,6 +208,7 @@ object WidgetCopy {
       unauthorized > 0 -> "$unauthorized 个凭证过期" to WidgetTone.Danger
       fetchErrors > 0 -> "$fetchErrors 个获取异常" to WidgetTone.Warning
       low > 0 -> "$low 项告急" to WidgetTone.Warning
+      stale > 0 -> "$stale 项待更新" to WidgetTone.Warning
       unknown > 0 -> "$unknown 项无数据" to WidgetTone.Neutral
       else -> "额度正常" to WidgetTone.Success
     }
@@ -307,7 +313,9 @@ object WidgetCopy {
   )
 
   fun row(account: WidgetQuotaAccount, nowMs: Long, zone: ZoneId): QuotaRowModel {
+    val stale = account.staleAt(nowMs)
     val severity = when {
+      stale -> WidgetSeverity.Warning
       account.isUnauthorized || (account.remainingPercent ?: 100.0) <= 10.0 -> WidgetSeverity.Danger
       account.isFetchError || (account.remainingPercent ?: 100.0) <= 25.0 -> WidgetSeverity.Warning
       else -> WidgetSeverity.Normal
@@ -315,7 +323,8 @@ object WidgetCopy {
     val statusWord = when {
       account.isUnauthorized -> "凭证过期"
       account.status?.trim()?.lowercase(Locale.US) in setOf("ratelimited", "sourceratelimited") -> "服务商限流"
-      account.isFetchError -> "获取失败"
+      account.isFetchError -> if (account.sourceName != null) "不可用" else "获取失败"
+      stale -> "待更新"
       else -> null
     }
     val remainingText = statusWord ?: when {
@@ -326,6 +335,7 @@ object WidgetCopy {
     val window = account.windowLabel?.takeIf { it.isNotBlank() }
       ?: account.windowKind?.let(::windowKindLabel)
     val plan = buildList {
+      account.sourceName?.let(::add)
       account.accountLabel?.takeIf { it.isNotBlank() }?.let(::add)
       account.planLabel?.takeIf { it.isNotBlank() }?.let(::add)
       window?.takeIf { it.isNotBlank() }?.let(::add)
@@ -337,7 +347,7 @@ object WidgetCopy {
       planLine = plan,
       remainingText = remainingText,
       resetText = resetText(account, nowMs, zone),
-      fraction = account.remainingPercent?.div(100.0)?.coerceIn(0.0, 1.0),
+      fraction = if (stale) null else account.remainingPercent?.div(100.0)?.coerceIn(0.0, 1.0),
       severity = severity,
       statusWord = statusWord
     )

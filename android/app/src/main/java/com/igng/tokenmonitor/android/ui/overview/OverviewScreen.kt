@@ -76,6 +76,7 @@ import com.igng.tokenmonitor.android.ui.components.UrgentLimitAlertBar
 import com.igng.tokenmonitor.android.ui.components.countActiveDays
 import com.igng.tokenmonitor.android.ui.components.deviceCountsAsOnline
 import com.igng.tokenmonitor.android.ui.components.findUrgentLimit
+import com.igng.tokenmonitor.android.ui.components.rememberActiveLimits
 import com.igng.tokenmonitor.android.ui.components.fleetOnlineCount
 import com.igng.tokenmonitor.android.ui.components.fleetSorted
 import com.igng.tokenmonitor.android.ui.components.formatTokensShort
@@ -143,7 +144,8 @@ fun OverviewScreen(
   val historyDays = fleetHistory?.daily.orEmpty().takeRange(TrendRange.Days7)
   val historyDailyAll = fleetHistory?.daily.orEmpty()
   val summary = fleetHistory?.summary
-  val urgentLimit = remember(state.stats?.limits) { findUrgentLimit(state.stats?.limits) }
+  val limits = rememberActiveLimits(state.stats?.limits)
+  val urgentLimit = remember(limits) { findUrgentLimit(limits) }
 
   var revealed by rememberSaveable { mutableStateOf(false) }
   LaunchedEffect(state.stats != null) {
@@ -358,7 +360,7 @@ fun OverviewScreen(
 
           item(key = "ov-limits") {
             LimitsSection(
-              state.stats?.limits,
+              limits,
               maxAccounts = prefs.homeLimitAccountCount,
               prioritizeUrgent = true,
               onFooterAction = onOpenLimits,
