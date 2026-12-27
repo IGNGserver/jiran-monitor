@@ -660,10 +660,12 @@ timestamps with the actual UTC observation times.
   `observedAt` with a Z suffix and up to three fractional digits. Observations
   may be up to one hour old or two minutes ahead and must be unexpired.
   Use UUIDs or short pool slots. The Hub rejects long opaque sequences,
-  recognizable credentials, email addresses, URLs and control characters.
-  Optional `displayName` and `planLabel` are non-personal aliases up to 64
-  and 32 characters. Never submit provider identifiers, personal data,
-  credentials, diagnostics or raw responses. Unknown fields are rejected.
+  recognizable credentials, credential-like words (including `token`,
+  `bearer`, `secret`, `password`, `cookie`, and `api key`), email addresses,
+  URLs and control characters. Optional `displayName` and `planLabel` are
+  non-personal aliases up to 64 and 32 characters. Never submit provider
+  identifiers, personal data, credentials, diagnostics or raw responses.
+  Unknown fields are rejected.
 - `status` defaults to `ok` and requires a measurement. Use `unavailable`
   without measurements for a failed check. Failure preserves the last
   successful reading and deadlines. Without a success the first failure

@@ -1232,10 +1232,10 @@ function createHub({
 
     const reporting = url.pathname === '/api/quota-reports';
     if (reporting || url.pathname === '/api/quota-sources' || url.pathname.startsWith('/api/quota-sources/')) {
-      if (!quotaReportsEnabled) return sendJson(res, 404, { error: 'not_found' });
-      if (!auth.configured) return sendJson(res, 403, { error: 'owner_auth_required' });
-      if (!quotas) return sendJson(res, 404, { error: 'not_found' });
-      if (!secureRequest()) return sendJson(res, 403, { error: 'secure_hub_required' });
+      if (!quotaReportsEnabled) return sendJson(res, 404, { ok: false, error: 'not_found' });
+      if (!auth.configured) return sendJson(res, 403, { ok: false, error: 'owner_auth_required' });
+      if (!quotas) return sendJson(res, 404, { ok: false, error: 'not_found' });
+      if (!secureRequest()) return sendJson(res, 403, { ok: false, error: 'secure_hub_required' });
       if (!reporting && !authorize(AUTHENTICATED_SCOPE)) return;
       return quotas.route(req, res, url, requestPeer(req, isTrustProxy));
     }

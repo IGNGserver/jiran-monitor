@@ -30,7 +30,20 @@ function createFixedWindowRateLimiter(options = {}) {
     });
   }
 
-  return Object.freeze({ take });
+  function check(rawKey, now = Date.now()) {
+    const key = String(rawKey || 'unknown');
+    const entry = entries.get(key);
+    if (!entry || entry.endsAt <= now) {
+      return Object.freeze({ ok: true, remaining: limit, retryAfterMs: 0 });
+    }
+    return Object.freeze({
+      ok: entry.count < limit,
+      remaining: Math.max(0, limit - entry.count),
+      retryAfterMs: Math.max(0, entry.endsAt - now)
+    });
+  }
+
+  return Object.freeze({ take, check });
 }
 
 module.exports = { createFixedWindowRateLimiter };

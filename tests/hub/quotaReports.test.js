@@ -144,8 +144,12 @@ test('strict schema preserves zeros, derives percentages, and canonicalizes amou
 test('report routes require explicit enablement, configured owner and trusted TLS', async t => {
   for (const [options, status] of [[{ quotaReportsEnabled: false }, 404], [{ secret: '' }, 403], [{ trustProxy: false }, 403]]) {
     const { request } = await setup(t, options);
-    assert.equal((await request(reportPath, 'POST', {})).status, status);
-    assert.equal((await request(sourcesPath, 'POST', {})).status, status);
+    const reportRes = await request(reportPath, 'POST', {});
+    assert.equal(reportRes.status, status);
+    assert.equal(reportRes.data.ok, false);
+    const sourceRes = await request(sourcesPath, 'POST', {});
+    assert.equal(sourceRes.status, status);
+    assert.equal(sourceRes.data.ok, false);
   }
 });
 
@@ -386,4 +390,74 @@ test('a delayed visibility query cannot restore a revoked source', async t => {
   await pending;
   assert.deepEqual((await current).limits.providers, []);
   assert.deepEqual((await hub.getStats()).limits.providers, []);
+});
+
+test('failed-auth lockout rejects before store lookup', async t => {
+  const { store, request, create } = await setup(t);
+  const { key, headers } = await create();
+  const wrongSecret = crypto.randomBytes(32).toString('base64url');
+  const wrongHeaders = { authorization: 'JiranQuota ' + key.split('.')[0] + '.' + wrongSecret };
+  let lookups = 0;
+  const originalLookup = store.lookup.bind(store);
+  store.lookup = async keyId => {
+    lookups++;
+    return originalLookup(keyId);
+  };
+  for (let i = 0; i < 30; i++) {
+    assert.equal((await request(reportPath, 'POST', batch(account()), wrongHeaders)).status, 401);
+  }
+  assert.equal(lookups, 30);
+  const lockedWrong = await request(reportPath, 'POST', batch(account()), wrongHeaders);
+  assert.equal(lockedWrong.status, 429);
+  assert.equal(lockedWrong.data.error, 'rate_limited');
+  assert.ok(Number(lockedWrong.retry) > 0);
+  const lockedValid = await request(reportPath, 'POST', batch(account()), headers);
+  assert.equal(lockedValid.status, 429);
+  assert.equal(lookups, 30, 'locked-out peers must not reach store.lookup');
+});
+
+test('strict JSON parsing rejects empty bodies and duplicate keys', async t => {
+  const { request, create } = await setup(t);
+  const { headers, path } = await create();
+  for (const raw of [
+    '',
+    '   ',
+    '{"schemaVersion":1,"schemaVersion":1,"accounts":[]}',
+    '{"schemaVersion":1,"accounts":[{"externalId":"slot-001","provider":"codex","observedAt":"2026-12-27T08:30:00.000Z","windows":[{"kind":"session","usedPercent":25,"usedPercent":50}]}]}',
+    '{"schemaVersion":1,"\\u0073chemaVersion":1,"accounts":[]}'
+  ]) {
+    const res = await request(reportPath, 'POST', raw, headers);
+    assert.equal(res.status, 400);
+    assert.equal(res.data.ok, false);
+    assert.equal(res.data.error, 'invalid_json');
+  }
+  const emptyPatch = await request(path, 'PATCH', '');
+  assert.equal(emptyPatch.status, 400);
+  assert.equal(emptyPatch.data.error, 'invalid_json');
+  const dupPatch = await request(path, 'PATCH', '{"sourceName":"A","sourceName":"B"}');
+  assert.equal(dupPatch.status, 400);
+  assert.equal(dupPatch.data.error, 'invalid_json');
+});
+
+test('failed authenticated report and management requests record sourceId in audit logs without leaking secrets', async t => {
+  const { request, create, logs, base } = await setup(t);
+  const { source, key, headers, path } = await create();
+  const marker = 'secret-payload-marker';
+  const badReport = await request(reportPath, 'POST', batch(account(0, { [marker]: marker })), headers);
+  assert.equal(badReport.status, 422);
+  const badPatch = await request(path, 'PATCH', { sourceName: 'https://invalid' });
+  assert.equal(badPatch.status, 422);
+  const missingId = crypto.randomUUID();
+  const missingDelete = await request(sourcesPath + '/' + missingId, 'DELETE');
+  assert.equal(missingDelete.status, 404);
+  const parsedLogs = logs
+    .filter(line => line.startsWith('[hub-quota] {'))
+    .map(line => JSON.parse(line.slice('[hub-quota] '.length)));
+  assert.ok(parsedLogs.some(entry => entry.action === 'report' && entry.sourceId === source.sourceId && entry.result === 'invalid_quota_report'));
+  assert.ok(parsedLogs.some(entry => entry.action === 'manage' && entry.sourceId === source.sourceId && entry.result === 'invalid_quota_report'));
+  assert.ok(parsedLogs.some(entry => entry.action === 'manage' && entry.sourceId === missingId && entry.result === 'not_found'));
+  const serialized = JSON.stringify(logs);
+  assert.ok(!serialized.includes(marker) && !serialized.includes(key));
+  const corsCheck = await fetch(base + path, { method: 'OPTIONS' });
+  assert.match(corsCheck.headers.get('access-control-allow-methods') || '', /\bPATCH\b/);
 });

@@ -287,7 +287,7 @@ function fetchBufferedWithTimeout(fetchFn, url, options = {}, timeoutMs = DEFAUL
 function corsHeaders(extraHeaders = {}) {
   return {
     'access-control-allow-origin': '*',
-    'access-control-allow-methods': 'GET,POST,PUT,DELETE,OPTIONS',
+    'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
     'access-control-allow-headers': 'authorization,content-encoding,content-type,prefer,x-jiran-secret,x-token-monitor-secret',
     ...extraHeaders
   };
