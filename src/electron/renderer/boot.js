@@ -306,7 +306,8 @@ function loadStyle(file, track) {
 
 function applyMacColors(style, palette) {
   const hex = /^#[a-f0-9]{8}$/i;
-  for (const role of ['accent', 'label', 'focus', 'window', 'canvas', 'panel', 'separator', 'blue', 'purple', 'teal',
+  for (const role of ['accent', 'label', 'focus', 'selection', 'selection-ink',
+    'window', 'canvas', 'panel', 'separator', 'blue', 'purple', 'teal',
     'orange', 'pink', 'green', 'indigo', 'brown', 'red']) {
     const light = palette?.light?.[role];
     const dark = palette?.dark?.[role];

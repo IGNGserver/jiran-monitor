@@ -1,7 +1,7 @@
 'use strict';
 
 // Hub requests use route and method only. Exercise membership IPC against
-// an isolated device and a synthetic transcript, never the user's profile.
+// an isolated device and synthetic transcripts, never the user's profile.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -49,13 +49,40 @@ module.exports = function fingerprintSmoke(win, waitFor, checkUsageTabPosition) 
     fs.appendFileSync(path.join(logs, 'transcript.jsonl'), rows.map(r => JSON.stringify(r)).join('\n') + '\n');
   }
   append('synthetic question', 'synthetic reply');
-  const device = { limits: { providers: [{ provider: 'antigravity', status: 'ok', updatedAt: new Date().toISOString(),
-    windows: [{ label: 'Gemini', kind: 'weekly', remainingPercent: 83 }] }] } };
+  const sessions = path.join(home, '.codex/sessions');
+  fs.mkdirSync(sessions, { recursive: true });
+  const codex = [
+    { type: 'turn_context', payload: { model: 'gpt-demo', reasoning_effort: 'max' } },
+    { type: 'event_msg', payload: { type: 'user_message', message: 'synthetic question' } },
+    ...Array.from({ length: 12 }, (_, i) => ({
+      type: 'event_msg', timestamp: new Date(Date.now() - (12 - i) * 1000).toISOString(),
+      payload: { type: 'token_count', info: { last_token_usage: { output_tokens: 10 } } }
+    }))
+  ];
+  fs.writeFileSync(path.join(sessions, runId + '.jsonl'), codex.map(row => JSON.stringify(row)).join('\n') + '\n');
+  const device = {
+    limits: { providers: [{ provider: 'antigravity', status: 'ok', updatedAt: new Date().toISOString(),
+      windows: [{ label: 'Gemini', kind: 'weekly', remainingPercent: 83 }] }] },
+    today: { sessions: [{ client: 'codex', sessionId: runId }] }
+  };
   const modelMonitor = createModelMonitor({ home, file: () => path.join(home, 'checks.json'), device: () => device });
   modelMonitor.start(true, { membershipOnly: true });
   const router = createRequestRouter({ modelMonitor, getSettings: () => ({ hubMode: 'client' }) });
   const scroll = selector => read(element(selector) + '.scrollIntoView({block:"center", behavior:"instant"})');
   let controls = [];
+  let reader;
+  let reports = 0;
+  const lib = path.join(home, 'fingerprint-probe.dylib');
+  require('node:child_process').execFileSync('xcrun', ['clang', '-fobjc-arc', '-dynamiclib', '-framework', 'AppKit',
+    path.join(__dirname, 'OverviewProbe.m'), '-o', lib]);
+  const probes = require('koffi').load(lib);
+  const probeMembership = probes.func('double membershipProbe(uintptr_t, const char *, double, int)');
+  const handle = win.getNativeWindowHandle().readBigUInt64LE();
+  const member = (title = null, offset = -1, action = -1) => probeMembership(handle, title, offset, action);
+  function observeReader(request) {
+    reports++;
+    reader = request?.membership ? request : null;
+  }
   async function capture(name) {
     const dir = process.env.JIRAN_GLASS_SCREENSHOTS;
     if (!dir) return;
@@ -95,6 +122,13 @@ module.exports = function fingerprintSmoke(win, waitFor, checkUsageTabPosition) 
     win.webContents.send('smoke:control', control.id, type, value);
   }
   async function button(selector) {
+    if (selector.startsWith('[data-member-action')) {
+      await wait('.main[data-native-membership] ' + selector);
+      const label = await read(element(selector) + '.textContent.trim()');
+      const result = member(label, -1, 0);
+      assert.ok(result >= 0, 'Expected membership button ' + label + ', probe ' + result);
+      return;
+    }
     selector += '[data-workspace-native="button"]';
     await wait(selector);
     const label = await read(element(selector) + '.textContent.trim()');
@@ -117,52 +151,184 @@ module.exports = function fingerprintSmoke(win, waitFor, checkUsageTabPosition) 
     await wait('[data-fp-source="' + value + '"][aria-pressed="true"]');
     await wait('.fp-sources[data-native-owner="fpsource"]');
   }
+  async function expectMembership() {
+    await wait('.fp-sources[data-native-owner="fpsource"]');
+    await wait('[data-fp-source="membership"][aria-pressed="true"]');
+    await wait('.main[data-native-membership] #member-client');
+    assert.equal(await read('!!document.querySelector("[data-model-fingerprints], [data-fp-unavailable]")'), false);
+  }
   const positions = () => read(`['.usage-header-bar .page-tabs', '.fp-sources'].map(selector => {
     const { x, y, width, height } = document.querySelector(selector).getBoundingClientRect();
     return [x, y, width, height];
   })`);
+  async function checkMemberScroll() {
+    await wait('.main[data-native-membership]');
+    await read('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+    const header = await positions();
+    const range = member(null, -2);
+    assert.ok(range > 140, 'Expected scrollable membership document, got ' + range);
+    const [summary, exercise, , calls] = reader.membership;
+    const controls = [...summary.buttons, ...exercise.buttons, ...summary.fields, ...calls.fields];
+    const count = reports;
+    for (const { title: label } of controls) {
+      for (const fraction of [0, 0.1, 0.4, 0.9, 1, 0.63, 0.2, 0.58, 0.15, 0.4]) {
+        await read('new Promise(requestAnimationFrame)');
+        const offset = Math.floor(range * fraction) + (fraction > 0 && fraction < 1 ? 0.5 : 0);
+        const actual = member(label, offset);
+        assert.ok(Math.abs(actual - offset) <= 0.5, label + ' should track ' + offset + ', probe ' + actual);
+      }
+    }
+    assert.equal(await read('document.querySelector(".main").scrollTop'), 0);
+    assert.deepEqual(await positions(), header);
+    assert.equal(reports, count, 'a scroll must not reproject the native document');
+    assert.equal(member(summary.buttons[0].title, 0), 0);
+    console.log('PASS membership scroll reversals, native hit testing and stationary header',
+      summary.fields[0].options[summary.fields[0].selected], win.getContentSize(), controls.length);
+  }
   async function checkMembership() {
-    await wait('.fp-sources[data-native-owner="fpsource"]');
     const before = await positions();
     const initialReads = fingerprintReads;
     const initialCapabilities = capabilityReads;
-    await source('membership');
-    await wait('#member-client[data-native-owner="memberclient"]');
     await waitFor(win, element('.member-metrics') + '.textContent.includes("gemini-demo")');
     assert.equal(await read(element('.member-checks') + '.textContent.includes("83%")'), true);
     assert.equal(await read('!!document.querySelector("[data-model-fingerprints]")'), false);
     assert.deepEqual(await positions(), before);
     await capture('desktop-membership-checks');
+    await checkMemberScroll();
+    const client = reader.membership[0].fields[0];
+    for (const [index, id] of [[1, 'codex'], [0, 'antigravity']]) {
+      assert.equal(member(client.title, 0, index), 0);
+      await waitFor(win, element('#member-client') + '.value === "' + id + '"');
+      if (id === 'codex') {
+        await wait('[data-member-action="more"]');
+        const { revision } = reader;
+        const [width, height] = win.getContentSize();
+        win.setContentSize(1470, 844);
+        await waitFor(win, 'innerWidth === ' + win.getContentSize()[0]);
+        await checkMemberScroll();
+        assert.equal(reader.revision, revision, 'resize keeps the current membership callbacks');
+        await button('[data-member-action="begin"]');
+        await wait('[data-member-action="paste"]');
+        await wait('body[data-test-copied="true"]');
+        await read('delete document.body.dataset.testCopied');
+        const { id: code } = modelMonitor.snapshot().memberChecks.codex.pending;
+        const paste = await read(element('[data-member-action="paste"]') + '.textContent.trim()');
+        assert.equal(member(paste, 80), 80);
+        await button('[data-member-action="paste"]');
+        await wait('.inline-prompt-input');
+        await waitFor(win, '!document.querySelector(".main[data-native-membership]")');
+        await read(`(() => {
+          const input = document.querySelector('.inline-prompt-input');
+          input.value = 'JIRAN-V1-${code} CBACBA';
+          input.form.requestSubmit();
+        })()`);
+        await wait('.main[data-native-membership] .member-section:first-child .member-result');
+        await read('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+        const result = reader.membership[0].result;
+        assert.equal(result.score, '6/6');
+        assert.match(result.context, /Codex.*手动粘贴答案/);
+        assert.match(result.title, /全对/);
+        assert.equal(member(), 0, 'pasting brings the result into view');
+        await capture('macos-membership-score-codex');
+        assert.equal(member(client.title, 80), 80);
+        await button('[data-member-action="refresh"]');
+        await waitFor(win, element('#toast') + '.textContent.includes("已刷新本机记录")');
+        assert.equal(member(), 80, 'later refreshes keep the reading position');
+        assert.equal(member(client.title, 0), 0);
+        // Immediately switch back during the resize. A late layout report
+        // must not drop the queued menu action.
+        win.setContentSize(width, height);
+        await waitFor(win, 'innerWidth === ' + width + ' && innerHeight === ' + height);
+      }
+    }
+    async function cancelPrompt() {
+      await wait('.inline-prompt-input');
+      await waitFor(win, '!document.querySelector(".main[data-native-membership]")');
+      assert.equal(member(), -1, 'the native document must not obscure the prompt');
+      await click('.inline-prompt .ghost-btn');
+      await wait('.main[data-native-membership]');
+    }
+    const model = reader.membership[0].fields[1];
+    assert.equal(reader.membership[0].result, undefined, 'scores belong to one client');
+    assert.equal(member(model.title, 0, model.options.length - 1), 0);
+    await cancelPrompt();
+    assert.equal(member(model.title, -3), model.selected, 'cancel restores the model choice');
+    const refresh = reader.membership[0].buttons[0].title;
+    const offset = member(refresh, 123.5);
+    assert.ok(Math.abs(offset - 123.5) <= 0.5);
+    await capture('macos-membership-scrolled');
+    win.setContentSize(1180, 360);
+    await waitFor(win, 'innerHeight === 360 && !document.querySelector(".main[data-native-membership]")');
+    assert.equal(member(), -1);
+    assert.ok(await read(`[...document.querySelectorAll('[data-member-action], [data-member-choice]')]
+      .every(el => !el.closest('[inert]') && el.checkVisibility({visibilityProperty:true}))`));
+    assert.ok(Math.abs(await read('document.querySelector(".main").scrollTop') - offset) <= 1);
+    win.setContentSize(1180, 780);
+    await wait('.main[data-native-membership]');
+    assert.ok(Math.abs(member() - offset) <= 1, 'native reader reclaims the reading position');
     const beforeRefresh = membershipReads;
     win.webContents.send('smoke:action', 'refresh');
     await waitFor(win, element('#toast') + '.textContent.includes("已刷新本机记录")');
     assert.ok(membershipReads > beforeRefresh);
+    assert.ok(Math.abs(member() - offset) <= 1, 'refresh preserves native scroll');
+    for (const action of ['withQuota', 'quota']) {
+      await button('[data-member-action="' + action + '"]');
+      await cancelPrompt();
+      assert.ok(Math.abs(member() - offset) <= 1, 'cancel preserves native scroll');
+      assert.ok(!modelMonitor.snapshot().memberChecks.antigravity.pending);
+    }
     await button('[data-member-action="begin"]');
     await wait('body[data-test-copied="true"]');
     const { pending } = modelMonitor.snapshot().memberChecks.antigravity;
     append(pending.prompt, 'JIRAN-V1-' + pending.id + ' CBACBA');
     await button('[data-member-action="refresh"]');
     await wait('[data-member-action="save"]');
+    await wait('.member-section[data-member-section="1"] .member-result');
+    assert.equal(reader.membership[1].result.score, '6/6');
+    assert.match(reader.membership[1].result.context, /待保存/);
     await button('[data-member-action="save"]');
-    await waitFor(win, element('.member-checks') + '.textContent.includes("6/6")');
+    await wait('.member-section:first-child .member-result');
+    assert.equal(reader.membership[0].result.score, '6/6');
+    assert.deepEqual(reader.membership[0].result.subjects.map(item => item.value), ['2/2', '2/2', '2/2']);
+    assert.equal(member(), 0, 'save brings the result into view');
+    await capture('macos-membership-score-gemini');
+    // Repeat on the same client and effort. A lower score is a reason to
+    // repeat the exercise, and the actual missed tasks should be visible.
+    assert.equal(member(refresh, 160), 160);
+    await button('[data-member-action="begin"]');
+    await wait('[data-member-action="paste"]');
+    assert.equal(reader.membership[0].result, undefined, 'pending check hides the previous score');
+    const again = modelMonitor.snapshot().memberChecks.antigravity.pending;
+    append(again.prompt, 'JIRAN-V1-' + again.id + ' ABAABA');
+    await button('[data-member-action="refresh"]');
+    await wait('[data-member-action="save"]');
+    await button('[data-member-action="save"]');
+    await wait('.member-section:first-child .member-result');
+    const lower = reader.membership[0].result;
+    assert.equal(lower.score, '4/6');
+    assert.match(lower.title, /少答对 2 题/);
+    assert.match(lower.detail, /第 1、4 题.*6\/6/);
+    assert.equal(member(), 0);
+    await capture('macos-membership-score-lower');
+    if (process.env.JIRAN_GLASS_SCREENSHOTS) {
+      const end = member(null, -2);
+      assert.ok(Math.abs(member(refresh, end) - end) < 1);
+      await capture('macos-membership-score-history');
+    }
     assert.equal(fingerprintReads, initialReads);
     assert.equal(capabilityReads, initialCapabilities);
     assert.deepEqual(writes, []);
     assert.ok(membershipReads > 0);
     await source('api');
+    assert.equal(member(), -1, 'the API pane retires the membership document');
     assert.equal(await read(element('#toast') + '.classList.contains("hidden")'), true);
     await wait('.fp-sources[data-native-owner="fpsource"]');
     assert.deepEqual(await positions(), before);
     assert.equal(await read('!!document.querySelector(".member-checks")'), false);
-    console.log('PASS connected membership scan, local quota, exercise, save and stationary AppKit segments');
+    console.log('PASS connected membership scan, quota, prompt cancellation, exercise, save and stationary AppKit segments');
   }
   async function checkDeviceMenus() {
-    const path = require('node:path');
-    const lib = path.join(require('electron').app.getPath('userData'), 'device-probe.dylib');
-    require('node:child_process').execFileSync('xcrun', ['clang', '-fobjc-arc', '-dynamiclib', '-framework', 'AppKit',
-      path.join(__dirname, 'OverviewProbe.m'), '-o', lib]);
-    const probe = require('koffi').load(lib).func('int deviceMenuProbe(uintptr_t, int)');
-    const handle = win.getNativeWindowHandle().readBigUInt64LE();
+    const probe = probes.func('int deviceMenuProbe(uintptr_t, int)');
     const selector = '.device-list-row summary[data-workspace-native="deviceMenu"]';
     await click('#nav-devices');
     await wait(selector);
@@ -202,6 +368,8 @@ module.exports = function fingerprintSmoke(win, waitFor, checkUsageTabPosition) 
     await read('document.querySelector(".device-list").scrollIntoView({block: "center", behavior: "instant"})');
     await waitFor(win, summary + '.inert');
     await click('#nav-usage');
+    await expectMembership();
+    await source('api');
     await wait('.fp-profile');
     assert.equal(probe(handle, 0), 0);
     send(menus[0], 'select', '1');
@@ -217,11 +385,11 @@ module.exports = function fingerprintSmoke(win, waitFor, checkUsageTabPosition) 
     await wait('#usage-tab-fingerprints');
     assert.deepEqual(await read('[...document.querySelectorAll("[data-usage-tab]")].map(el => el.textContent.trim())'),
       ['工具', '模型', '项目', '会话', '模型指纹']);
+    assert.equal(membershipReads, 0, 'no device reads before opening Model Fingerprints');
     await usageTab('fingerprints');
-    await wait('[data-fp-unavailable] [data-retry-management]');
+    await expectMembership();
     assert.equal(await read('location.hash'), '#/usage?tab=fingerprints');
     assert.equal(fingerprintReads, 0);
-    assert.equal(membershipReads, 0);
     await checkMembership();
     await wait('[data-fp-unavailable] [data-retry-management]');
     assert.equal(await read('!!document.querySelector(".usage-metric-strip, .usage-header-bar [data-analysis-toggle], .scope-commandbar [data-native-owner], .scope-fields:not([inert])")'), false);
@@ -229,23 +397,49 @@ module.exports = function fingerprintSmoke(win, waitFor, checkUsageTabPosition) 
     await button('[data-retry-management]');
     await wait('.fp-profile');
     await wait('.fp-tabs[data-native-owner="fingerprints"]');
+    const readsBeforeRefresh = fingerprintReads;
+    const localReadsBeforeRefresh = membershipReads;
+    win.webContents.send('smoke:action', 'refresh');
+    await waitFor(win, '!document.getElementById("refreshBtn").disabled');
+    await wait('[data-fp-source="api"][aria-pressed="true"]');
+    assert.ok(fingerprintReads > readsBeforeRefresh, 'refresh stays on the selected API pane');
+    assert.equal(membershipReads, localReadsBeforeRefresh);
+    await source('membership');
+    await expectMembership();
+    await source('api');
+    await wait('.fp-profile');
     if (process.env.JIRAN_GLASS_SCREENSHOTS) {
       await usageTab('sessions');
       await capture('macos-usage-sessions');
     }
     await checkUsageTabPosition(win, usageTab);
-    await wait('.fp-profile');
-    await capture('macos-model-fingerprints');
-    await source('membership');
-    await waitFor(win, element('.member-checks') + '.textContent.includes("6/6")');
+    await expectMembership();
+    await waitFor(win, element('.member-score') + '?.textContent === "4/6"');
+    const [width, height] = win.getContentSize();
+    win.setContentSize(width, 360);
+    await waitFor(win, 'innerHeight === 360 && !document.querySelector(".main[data-native-membership]")');
+    assert.ok(await read(`(() => {
+      const score = document.querySelector('.member-score');
+      const history = document.querySelector('.member-grade strong');
+      return score.checkVisibility({ visibilityProperty: true }) && parseFloat(getComputedStyle(score).fontSize) >= 36
+        && parseFloat(getComputedStyle(history).fontSize) >= 24;
+    })()`), 'the shared fallback also enlarges the latest and previous scores');
+    win.setContentSize(width, height);
+    await wait('.main[data-native-membership]');
     await source('api');
     await wait('.fp-profile');
+    await capture('macos-model-fingerprints');
     await checkDeviceMenus();
     await click('#nav-settings');
     await wait('[data-settings-nav="display"]');
     assert.equal(await read('!!document.querySelector(\'[data-settings-nav="model-fingerprints"], [data-model-fingerprints]\')'), false);
     await click('#nav-usage');
-    await wait('.fp-profile');
+    await expectMembership();
+    await read(`location.hash = '#/usage?tab=fingerprints&run=${runId}'`);
+    await wait('[data-fp-source="api"][aria-pressed="true"]');
+    await wait('[data-fp-run-detail]');
+    await press('close-run');
+    console.log('PASS local membership on entry and return, API refresh and run links');
     await tab('history');
     await wait('.fp-table[data-workspace-native="table"]');
     await wait('[data-fp-run-filter="profileId"][data-workspace-native="popup"]');
@@ -316,6 +510,8 @@ module.exports = function fingerprintSmoke(win, waitFor, checkUsageTabPosition) 
     await waitFor(win, '!' + element('[data-fingerprint-secret]') + '?.value');
     await wait('.usage-metric-strip');
     await usageTab('fingerprints');
+    await expectMembership();
+    await source('api');
     await wait('.fp-profile');
     send(stale, 'input', 'obsolete');
     assert.deepEqual(writes, []);
@@ -360,11 +556,11 @@ module.exports = function fingerprintSmoke(win, waitFor, checkUsageTabPosition) 
         win.setContentSize(width, 680);
         await waitFor(win, 'innerWidth === ' + width);
         await checkUsageTabPosition(win, usageTab);
-        await wait('.fp-profile');
-        await wait('.fp-sources[data-native-owner="fpsource"]');
+        await expectMembership();
         const before = await positions();
-        await source('membership');
         await wait('.member-metrics');
+        await checkMemberScroll();
+        if (width === 760) await capture('macos-membership-compact-dark');
         assert.deepEqual(await positions(), before);
         assert.ok(await read(`[...document.querySelectorAll('.fp-sources, .member-fields, .member-metrics, .member-checks')]
           .every(el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1)`), 'No clipped membership controls at ' + width);
@@ -376,11 +572,11 @@ module.exports = function fingerprintSmoke(win, waitFor, checkUsageTabPosition) 
         await click('#nav-devices');
         await wait('.device-list-row summary[data-workspace-native="deviceMenu"]');
         await click('#nav-usage');
-        await wait('.fp-profile');
+        await expectMembership();
       }
     } finally {
       inspector.detach();
     }
   }
-  return { request, observe, run };
+  return { request, observe, observeReader, run };
 };

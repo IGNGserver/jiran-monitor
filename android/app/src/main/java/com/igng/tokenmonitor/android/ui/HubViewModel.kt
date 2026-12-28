@@ -246,6 +246,7 @@ class HubViewModel @Inject constructor(
   // ─── Model fingerprint feature state ───────────────────────────────────────
   private var fingerprintStatusJob: Job? = null
   private var fingerprintOptionsJob: Job? = null
+  private var fingerprintInsightsJob: Job? = null
   private var fingerprintProfilesJob: Job? = null
   private var fingerprintProfileJob: Job? = null
   private var fingerprintRunsJob: Job? = null
@@ -1051,6 +1052,8 @@ class HubViewModel @Inject constructor(
     fingerprintStatusJob = null
     fingerprintOptionsJob?.cancel()
     fingerprintOptionsJob = null
+    fingerprintInsightsJob?.cancel()
+    fingerprintInsightsJob = null
     fingerprintProfilesJob?.cancel()
     fingerprintProfilesJob = null
     fingerprintProfileJob?.cancel()
@@ -1246,6 +1249,45 @@ class HubViewModel @Inject constructor(
           }
         }
       }
+    }
+  }
+
+  fun closeFingerprintInsights() {
+    fingerprintInsightsJob?.cancel()
+    fingerprintInsightsJob = null
+    fingerprintGuard.invalidate("insights")
+    val current = _state.value.fingerprints
+    if (current.insights != null || current.insightsError != null) {
+      _state.value = _state.value.copy(fingerprints = current.copy(insights = null, insightsError = null))
+    }
+  }
+
+  fun loadFingerprintInsights(referenceId: String?) {
+    if (!ensureFingerprintSupported() || !fingerprintFeatureVisible) return
+    val previous = _state.value.fingerprints
+    if (previous.options?.insightsVersion != 1 ||
+      (referenceId != null && previous.profiles.none { it.referenceId == referenceId })) return
+    fingerprintInsightsJob?.cancel()
+    val generation = connectionGeneration
+    val ticket = fingerprintGuard.begin("insights", generation)
+    _state.value = _state.value.copy(fingerprints = previous.copy(
+      insights = previous.insights?.takeIf { it.reference?.id == referenceId }, insightsError = null
+    ))
+    fingerprintInsightsJob = viewModelScope.launch {
+      val result = repository.fingerprintInsights(referenceId)
+      if (!isCurrent(generation) || !fingerprintGuard.accepts(ticket, generation) || !fingerprintFeatureVisible) return@launch
+      val current = _state.value.fingerprints
+      if (current.options?.insightsVersion != 1) return@launch
+      val next = when (result) {
+        is HubResult.Success -> {
+          val report = result.value
+          if (report.reference?.id != referenceId || report.items.distinctBy { it.profileId }.size != report.items.size) {
+            current.copy(insights = null, insightsError = "参考渠道已更改，请刷新后重试。")
+          } else current.copy(insights = report, insightsError = null)
+        }
+        is HubResult.Failure -> current.copy(insights = null, insightsError = result.error.message)
+      }
+      _state.value = _state.value.copy(fingerprints = next)
     }
   }
 

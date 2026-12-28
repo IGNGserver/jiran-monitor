@@ -2,6 +2,22 @@
 // sending scroll or accessibility events to the user's foreground window.
 #import <AppKit/AppKit.h>
 
+// Electron can keep reporting the requested inset while AppKit moves the
+// titlebar. Read the actual window controls relative to the content's top.
+int sidebarWindowButtons(NSView *view, double *positions) {
+    NSWindow *window = view.window;
+    NSView *content = window.contentView;
+    NSWindowButton kinds[] = { NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton };
+    for (int i = 0; i < 3; i++) {
+        NSButton *button = [window standardWindowButton:kinds[i]];
+        if (!button || button.hiddenOrHasHiddenAncestor || button.alphaValue < 1) return 0;
+        NSRect frame = [button convertRect:button.bounds toView:content];
+        positions[2*i] = NSMinX(frame);
+        positions[2*i+1] = content.flipped ? NSMinY(frame) : NSHeight(content.bounds) - NSMaxY(frame);
+    }
+    return 1;
+}
+
 static NSView *find(NSView *root, Class type, NSString *name) {
     if ([root isKindOfClass:type] && (!name || [root.identifier isEqual:name])) return root;
     for (NSView *child in root.subviews) {
@@ -32,6 +48,28 @@ static NSSegmentedControl *segment(NSView *root, int *skip) {
         if (tabs) return tabs;
     }
     return nil;
+}
+
+// Sample before returning to the event loop. Waiting for renderer IPC would
+// hide a one-frame jump over the toolbar when the window gets shorter.
+int overviewFitsWindow(NSView *view, double left, double top) {
+    NSView *parent = view.window.contentView;
+    NSView *reader = find(parent, NSScrollView.class, @"jiran.overview.scroll");
+    if (!reader || reader.hiddenOrHasHiddenAncestor) return -1;
+    NSRect expected = NSMakeRect(left, parent.isFlipped ? top : 0,
+                                 NSWidth(parent.bounds) - left, NSHeight(parent.bounds) - top);
+    if (!NSEqualRects(reader.frame, expected)) return -2;
+    NSRect toolbar = parent.bounds;
+    if (!parent.isFlipped) toolbar.origin.y = NSHeight(toolbar) - top;
+    toolbar.size.height = top;
+    int controls = 0;
+    for (NSView *child in parent.subviews) {
+        if (child.hidden || (![child isKindOfClass:NSButton.class] &&
+                             ![child isKindOfClass:NSGlassEffectView.class])) continue;
+        if (!NSContainsRect(toolbar, child.frame)) return -3;
+        controls++;
+    }
+    return controls;
 }
 
 // Electron exposes a separate accessibility hierarchy. Check that a
@@ -208,6 +246,47 @@ double overviewProbe(NSView *view, double offset, int choice) {
     }
     if (offset == -2) return scroll.documentView.frame.size.height - clip.bounds.size.height;
     return clip.bounds.origin.y;
+}
+
+static NSButton *memberButton(NSView *root, NSString *label) {
+    if ([root isKindOfClass:NSButton.class] && [root.accessibilityLabel isEqual:label]) return (id)root;
+    for (NSView *child in root.subviews) {
+        NSButton *button = memberButton(child, label);
+        if (button) return button;
+    }
+    return nil;
+}
+
+// Exercise the document directly, without waiting for a Chromium paint or
+// sending input to the user's window. A separate overlay cannot pass this.
+double membershipProbe(NSView *view, const char *title, double offset, int choice) {
+    NSScrollView *scroll = (id)find(view.window.contentView, NSScrollView.class, @"jiran.membership.scroll");
+    if (!scroll || scroll.hiddenOrHasHiddenAncestor) return -1;
+    NSClipView *clip = scroll.contentView;
+    if (offset == -2) return NSHeight(scroll.documentView.frame) - NSHeight(clip.bounds);
+    if (!title) return clip.bounds.origin.y;
+    NSButton *button = memberButton(scroll.documentView, [NSString stringWithUTF8String:title]);
+    if (!button || button.bezelStyle != NSBezelStyleGlass || !button.enabled) return -3;
+    if (offset == -3 && [button isKindOfClass:NSPopUpButton.class]) return [(NSPopUpButton *)button indexOfSelectedItem];
+    NSRect before = [button convertRect:button.bounds toView:scroll];
+    CGFloat previous = NSMinY(clip.bounds);
+    if (offset >= 0) {
+        [clip scrollToPoint:NSMakePoint(0, offset)];
+        [scroll reflectScrolledClipView:clip];
+    }
+    CGFloat y = NSMinY(clip.bounds);
+    NSRect after = [button convertRect:button.bounds toView:scroll];
+    if (fabs((NSMidY(after) - NSMidY(before)) - (scroll.isFlipped ? previous - y : y - previous)) > 0.5) return -4;
+    NSPoint center = NSMakePoint(NSMidX(after), NSMidY(after));
+    BOOL visible = NSPointInRect(center, clip.frame);
+    NSView *hit = [scroll hitTest:[scroll convertPoint:center toView:scroll.superview]];
+    if ((hit == button || [hit isDescendantOf:button]) != visible) return -5;
+    if (choice >= 0) {
+        if (!visible) return -6;
+        if ([button isKindOfClass:NSPopUpButton.class]) [(NSPopUpButton *)button selectItemAtIndex:choice];
+        if (![button sendAction:button.action to:button.target]) return -7;
+    }
+    return y;
 }
 
 int workspaceEditorProbe(NSView *view, int action) {

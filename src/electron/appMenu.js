@@ -7,9 +7,10 @@
 // standard Edit and View roles so clipboard shortcuts and zoom work. The
 // widget-era build had no menu at all because it also hid from the Dock and the taskbar.
 
-const { Menu, shell } = require('electron');
+const { Menu, shell, dialog, app } = require('electron');
+const { glassMenu } = require('./macMenu');
 
-const REPOSITORY_URL = 'https://github.com/IGNGserver/jiran';
+const REPOSITORY_URL = 'https://github.com/IGNGserver/jiran-monitor';
 
 // The shared UI's navigable views, in sidebar order, with the label key each one
 // already uses. Written as literals on purpose: `tests/electron/i18n.test.js`
@@ -47,9 +48,24 @@ function createAppMenu(deps) {
       return key;
     }
   };
+  if (glass) {
+    const menu = Menu.buildFromTemplate(glassMenu({
+      ...deps,
+      development: !app.isPackaged,
+      openExternal: url => { void shell.openExternal(url); },
+      showHelp(message, detail) {
+        const win = deps.getWindow();
+        const options = { message, detail, type: 'info' };
+        if (win && !win.isDestroyed() && win.isVisible()) void dialog.showMessageBox(win, options);
+        else void dialog.showMessageBox(options);
+      }
+    }, t, REPOSITORY_URL));
+    Menu.setApplicationMenu(menu);
+    return menu;
+  }
   const template = [];
   const settingsItem = {
-    label: glass ? t('settings.title') + '…' : t('nav.settings'),
+    label: t('nav.settings'),
     accelerator: isMac ? 'Cmd+,' : 'Ctrl+,',
     click: () => deps.openView('settings')
   };
@@ -63,7 +79,6 @@ function createAppMenu(deps) {
       submenu: [
         { role: 'about' },
         { type: 'separator' },
-        ...(glass ? [settingsItem] : []),
         {
           label: t('menu.checkUpdates'),
           click: () => { void deps.checkForUpdates(); }
@@ -87,7 +102,7 @@ function createAppMenu(deps) {
   template.push({
     label: t('menu.file'),
     submenu: [
-      ...(glass ? [] : [settingsItem, { type: 'separator' }]),
+      settingsItem, { type: 'separator' },
       ...(isMac
         ? [{ role: 'close' }]
         : [
@@ -120,17 +135,6 @@ function createAppMenu(deps) {
   template.push({
     label: t('menu.view'),
     submenu: [
-      ...(glass ? [{
-        id: 'toggle-sidebar',
-        label: t(deps.sidebarExpanded === false ? 'nav.showSidebar' : 'nav.hideSidebar'),
-        accelerator: 'Cmd+Ctrl+S',
-        click: () => {
-          const win = deps.getWindow();
-          if (win?.isFocused() && !win.webContents.isDestroyed()) {
-            win.webContents.send('window:toolbarAction', 'sidebarCommand', deps.sidebarExpanded === false);
-          }
-        }
-      }, { type: 'separator' }] : []),
       ...VIEW_MENU_ITEMS.map((item, index) => ({
         label: t(item.labelKey),
         ...(index < 9 ? { accelerator: `CmdOrCtrl+${index + 1}` } : {}),
@@ -162,7 +166,6 @@ function createAppMenu(deps) {
 
   template.push({
     role: 'help',
-    ...(glass ? { label: t('menu.help') } : {}),
     submenu: [
       {
         label: t('menu.repository'),

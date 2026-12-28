@@ -22,6 +22,7 @@ module.exports = async function benchmark(win, mode, moves, waitFor, palette) {
   const editors = library.func('int workspaceEditorProbe(uintptr_t, int)');
   const workspace = library.func('int workspaceGlassProbe(uintptr_t, int, int, int, int, int, int, int)');
   const accessible = library.func('int overviewAccessibilityProbe(uintptr_t view)');
+  const fitsWindow = library.func('int overviewFitsWindow(uintptr_t view, double left, double top)');
   const handle = win.getNativeWindowHandle().readBigUInt64LE();
   const native = mode === 'native';
   const mounted = "document.querySelector('.main').hasAttribute('data-native-overview')";
@@ -175,6 +176,18 @@ module.exports = async function benchmark(win, mode, moves, waitFor, palette) {
   await waitFor(win, "innerWidth === 1360 && !!document.querySelector('.overview-calendar .mac-chart-details')");
   if (native) await waitFor(win, mounted);
   await delay(400);
+  if (native && await read("document.body.dataset.macosGen === '27'")) {
+    const top = await read("document.querySelector('.main').getBoundingClientRect().top");
+    const controls = fitsWindow(handle, 232, top);
+    assert.ok(controls >= 4, 'sidebar toggle, refresh, periods and calendar in toolbar');
+    for (const [width, height] of [[1180, 722], [1180, 622], [1180, 722], [1360, 660]]) {
+      win.setContentSize(width, height);
+      assert.equal(fitsWindow(handle, 232, top), controls, 'AppKit pins chrome during resize');
+      await waitFor(win, 'innerWidth === ' + width + ' && innerHeight === ' + height + ' && ' + mounted);
+    }
+    await delay(200);
+    assert.equal(fitsWindow(handle, 232, top), controls, 'native and measured frames agree after resize');
+  }
   const maxWeb = await read("document.querySelector('.main').scrollHeight-document.querySelector('.main').clientHeight");
   assert.equal(sample() >= 0, native);
   assert.ok((native ? sample(-2) : maxWeb) >= 400);

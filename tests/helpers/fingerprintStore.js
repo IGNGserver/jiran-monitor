@@ -550,6 +550,13 @@ function createMemoryFingerprintStore(options = {}) {
       return [...state.profiles.values()].filter(row => !row.deletedAt)
         .sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0)).map(clone);
     },
+    async listProfilePage({ cursor, limit }) {
+      const rows = await this.listProfiles();
+      return rows.filter(row => !cursor || row.createdAt < cursor.at
+        || (row.createdAt === cursor.at && row.id < cursor.id))
+        .slice(0, limit + 1)
+        .map(row => ({ ...row, activeRunId: activeProfile(row.id)?.id || null }));
+    },
     async getBinding(profileId) {
       const row = state.bindings.get(profileId);
       return row ? clone(row) : null;

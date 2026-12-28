@@ -66,11 +66,10 @@ test('macOS Liquid Glass (macOS 26/27) owns its shell, controls, and native slot
   assert.match(liquid, /--mac-dropdown-radius:\s*999px/);
   assert.match(liquid, /--mac-navigation-tint:\s*var\(--mac-system-accent\)/);
   assert.match(liquid, /--mac-sidebar-selected:\s*var\(--mac-system-accent\)/);
-  assert.match(liquid, /\.nav-btn\.active \.nav-ico\s*\{[^}]*color:\s*inherit/);
-  assert.match(liquid, /& \.sidebar \.nav\s*\{[^}]*gap:\s*18px;/);
-  assert.match(liquid, /& \.sidebar \.nav-group\s*\{[^}]*gap:\s*1px;/);
-  assert.match(liquid, /& \.sidebar \.nav-btn\s*\{[^}]*gap:\s*6px;[^}]*font-size:\s*13px;[^}]*font-weight:\s*400;/);
-  assert.match(liquid, /& \.sidebar \.nav-btn \.nav-ico \.ui-icon\s*\{[^}]*width:\s*18px;[^}]*height:\s*18px;/);
+  assert.match(liquid, /@media \(width > 860px\)\s*\{\s*--sidebar-width:\s*232px;/);
+  assert.match(liquid, /--mac-nav-height:\s*32px;/);
+  assert.match(mac, /\.nav-btn\s*\{[^}]*font-size:\s*13px;[^}]*font-weight:\s*400;/);
+  assert.match(liquid, /:not\(\[data-window-inactive\]\) \.sidebar \.nav-btn\.active\s*\{[^}]*var\(--mac-native-selection,[^}]*var\(--mac-native-selection-ink,[^}]*\.nav-ico\s*\{\s*color:\s*inherit/);
   assert.match(liquid, /& \.sidebar \.nav-btn\.active::before\s*\{\s*box-shadow:\s*none;\s*\}/);
   assert.match(liquid, /&\[data-window-inactive\]\s*\{[^}]*--mac-sidebar-selected:/);
   assert.match(liquid, /--mac-secondary-selected:/);

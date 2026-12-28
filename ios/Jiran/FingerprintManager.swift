@@ -1,13 +1,14 @@
 import SwiftUI
 
 enum FingerprintTab: String, CaseIterable, Identifiable {
-    case profiles, runs, alerts
+    case profiles, insights, runs, alerts
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .profiles: tr("Profiles")
+        case .insights: tr("Compare")
         case .runs: tr("Run history")
         case .alerts: tr("Alerts")
         }
@@ -93,13 +94,20 @@ struct FingerprintManager: View {
             header
             if feed.supported {
                 ChoicePicker(title: tr("Sections"), selection: $tab) {
-                    ForEach(FingerprintTab.allCases) { item in
+                    ForEach(FingerprintTab.allCases.filter { $0 != .insights || feed.supportsInsights }) { item in
                         Text(tabTitle(item)).tag(item)
                     }
                 }
                 .accessibilityIdentifier("fingerprints.tabs")
                 switch tab {
                 case .profiles: profilesSection
+                case .insights:
+                    if feed.supportsInsights {
+                        FingerprintInsights(feed: feed) { sheet = .runDetail($0) }
+                            .id(ObjectIdentifier(feed))
+                    } else {
+                        profilesSection
+                    }
                 case .runs: runsSection
                 case .alerts: alertsSection
                 }
@@ -117,6 +125,9 @@ struct FingerprintManager: View {
                 .disabled(!feed.supported || feed.stale)
                 .accessibilityIdentifier("fingerprints.new")
             }
+        }
+        .onChange(of: feed.supportsInsights) { _, enabled in
+            if !enabled && tab == .insights { tab = .profiles }
         }
         .onAppear { feed.visible = true }
         .onDisappear { feed.visible = false }

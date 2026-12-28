@@ -115,6 +115,15 @@ config.afterPack = async (context) => {
     require('./build-macos-menu').buildMacMenu(path.join(context.appOutDir, app, 'Contents/Frameworks'));
     const { Arch } = require('electron-builder');
     require('./build-macos-overview').buildOverview(path.join(context.appOutDir, app, 'Contents/Frameworks'), Arch[context.arch]);
+    // AppKit owns the first menu title and About panel. Localize the short
+    // bundle name before signing, without changing the path or app identity.
+    const { t } = require('../src/shared-ui/core/i18n.js');
+    for (const locale of ['zh-CN', 'zh-TW']) {
+      const dir = path.join(context.appOutDir, app, 'Contents/Resources', locale.replace('-', '_') + '.lproj');
+      fs.mkdirSync(dir, { recursive: true });
+      const name = JSON.stringify(t(locale, 'brand.name'));
+      fs.writeFileSync(path.join(dir, 'InfoPlist.strings'), '"CFBundleName" = ' + name + ';\n');
+    }
     const icon = path.join(context.appOutDir, app, 'Contents/Resources/icon.icns');
     if (process.platform === 'darwin' && fs.existsSync(icon)) {
       require('./build-macos-icon').buildMacIcon(path.resolve(__dirname, '..', config.mac.icon), icon);

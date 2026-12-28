@@ -501,8 +501,19 @@ body[data-window-surface="liquid-glass"] .mac-workspace .main[data-native-overvi
   overflow: hidden;
 }
 
+/* Only the membership document scrolls. Keep the Usage and source tabs in
+   the shared header and leave the full document operable on handoff. */
+body[data-window-surface="liquid-glass"] .main[data-native-membership] {
+  overflow-y: clip;
+  & .member-workspace {
+    height: var(--mac-member-height, auto);
+    overflow: clip;
+    visibility: hidden;
+  }
+}
+
 /* Renderer notifications must stay above the native reading plane. */
-body[data-window-surface="liquid-glass"]:has(.main[data-native-overview]) #toast {
+body[data-window-surface="liquid-glass"]:has(.main:is([data-native-overview], [data-native-membership])) #toast {
   top: 10px;
   bottom: auto;
   pointer-events: none;

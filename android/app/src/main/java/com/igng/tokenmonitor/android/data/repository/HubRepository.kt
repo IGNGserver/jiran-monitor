@@ -17,6 +17,7 @@ import com.igng.tokenmonitor.android.data.model.FingerprintAlertAckResponseDto
 import com.igng.tokenmonitor.android.data.model.FingerprintAlertListDto
 import com.igng.tokenmonitor.android.data.model.FingerprintAlertResponseDto
 import com.igng.tokenmonitor.android.data.model.FingerprintHoldResponseDto
+import com.igng.tokenmonitor.android.data.model.FingerprintInsightsDto
 import com.igng.tokenmonitor.android.data.model.FingerprintOptionsDto
 import com.igng.tokenmonitor.android.data.model.FingerprintProfileCreateRequestDto
 import com.igng.tokenmonitor.android.data.model.FingerprintProfileListDto
@@ -417,6 +418,9 @@ class HubRepository @Inject constructor(
 
   suspend fun fingerprintOptions(): HubResult<FingerprintOptionsDto> =
     withConnection(fingerprintSafe = true) { apiFactory.fingerprints(it).fingerprintOptions() }
+
+  suspend fun fingerprintInsights(referenceId: String?): HubResult<FingerprintInsightsDto> =
+    withConnection(fingerprintSafe = true) { apiFactory.fingerprints(it).fingerprintInsights(referenceId) }
 
   suspend fun fingerprintStatus(since: String? = null): HubResult<FingerprintStatusDto> =
     withConnection(fingerprintSafe = true) { apiFactory.fingerprints(it).fingerprintStatus(since) }

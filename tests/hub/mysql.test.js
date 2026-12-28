@@ -6,6 +6,7 @@ const test = require('node:test');
 const { createHub } = require('../../src/hub/server');
 const { randomUUID } = require('node:crypto');
 const { createMysqlFingerprintStore } = require('../../src/hub/fingerprints/repository');
+const { handle: handleFingerprint } = require('../../src/hub/fingerprints/routes');
 const { insights } = require('../../src/hub/fingerprints/insights');
 const { ORDER, TASKS, TASK_MANIFEST_VERSION } = require('../../src/hub/fingerprints/providers');
 const { EVALUATOR_VERSION } = require('../../src/hub/fingerprints/evaluation');
@@ -61,6 +62,8 @@ test('MySQL fingerprint reports use ordered samples and preserve reservation and
     await assert.rejects(fingerprints.write(async tx => {
       const originKey = randomUUID();
       const activeRunId = randomUUID();
+      const queuedRunId = randomUUID();
+      const queuedProfileId = randomUUID();
       const referenceId = randomUUID();
       const sourceId = randomUUID();
       const snapshot = {
@@ -69,8 +72,8 @@ test('MySQL fingerprint reports use ordered samples and preserve reservation and
         taskManifestVersion: TASK_MANIFEST_VERSION, evaluatorVersion: EVALUATOR_VERSION
       };
       for (const first of [true, false]) {
-        const profileId = first ? sourceId : randomUUID();
-        const runId = first ? activeRunId : randomUUID();
+        const profileId = first ? sourceId : queuedProfileId;
+        const runId = first ? activeRunId : queuedRunId;
         await tx.insertProfile({
           ...snapshot, id: profileId, name: 'Test route', baseUrl: 'https://gateway.example/v1',
           configRevision: 1, bindingRev: 1, referenceId: first ? referenceId : null
@@ -115,6 +118,17 @@ test('MySQL fingerprint reports use ordered samples and preserve reservation and
         },
         transaction: repository.transaction
       });
+      const listProfiles = params => handleFingerprint(local, {}, 'GET', 'profiles', new URLSearchParams(params));
+      const profiles = await listProfiles({ limit: 100 });
+      assert.equal(profiles.items.find(p => p.id === sourceId).activeRunId, null);
+      assert.equal(profiles.items.find(p => p.id === queuedProfileId).activeRunId, queuedRunId);
+      assert.equal(reads.length, 2, 'one control read and one page read regardless of profile count');
+      // The fixtures share a creation timestamp. Page boundaries must also use the profile id.
+      const first = await listProfiles({ limit: 1 });
+      assert.ok(first.nextCursor);
+      const second = await listProfiles({ limit: 1, cursor: first.nextCursor });
+      assert.deepEqual([...first.items, ...second.items], profiles.items.slice(0, 2));
+      assert.equal(reads.length, 6);
       const observed = (await local.listInsightRuns(tx.now - 1000, tx.now)).find(row => row.id === activeRunId);
       assert.equal(observed.state, 'completed');
       assert.deepEqual(observed.samples.map(item => item.observation.input), [1, 2, 3, 4, 5, 6, 7, 8]);

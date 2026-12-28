@@ -565,6 +565,8 @@ const state = {
   desktopSyncHealth: null,
   desktopConnectionError: null,
   desktopSnapshotMeta: null,
+  fingerprintSource: initialRoute.usageTab === 'fingerprints'
+    && (initialRoute.fingerprintRunId || initialRoute.fingerprintAlertId) ? 'api' : undefined,
   modelFingerprints: createFingerprintState()
 };
 
@@ -2319,7 +2321,7 @@ function isSurfaceTransitionEntering() {
   return document.documentElement?.dataset?.surfaceTransition === 'entering';
 }
 
-function render({ quiet = false } = {}) {
+function render({ quiet = false, revealMemberResult = false } = {}) {
   // Continue accepting snapshots while hidden, but rebuild the DOM only once
   // with the latest state when the user returns to the window/tab. An entering
   // replacement window must still render before it signals `window:contentReady`.
@@ -2338,6 +2340,7 @@ function render({ quiet = false } = {}) {
   renderPending = false;
   const renderState = captureRenderState();
   renderState.quiet = quiet;
+  if (revealMemberResult) renderState.revealMemberResult = true;
   renderChrome();
   if (typeof renderDesktopSyncStatus === 'function') renderDesktopSyncStatus();
   // A browser has to wait for its authorized Hub snapshot. The desktop host
@@ -2468,7 +2471,12 @@ function writeContentHtml(html, renderState) {
   const next = state.presentation?.readingSnapshot?.(els.content, state.prefs, renderState);
   restoreRenderState(next ?? renderState);
   if (typeof renderDesktopConnectionError === 'function') renderDesktopConnectionError();
-  state.presentation?.afterRender?.({ view, quiet: Boolean(renderState.quiet), tab: state.prefs.usageTab, contentChanged: true });
+  const revealMemberResult = renderState.revealMemberResult;
+  state.presentation?.afterRender?.({ view, quiet: Boolean(renderState.quiet), tab: state.prefs.usageTab, contentChanged: true, revealMemberResult });
+  if (revealMemberResult) {
+    const card = els.content.querySelector('.member-section:first-child .member-result');
+    if (card?.checkVisibility({ visibilityProperty: true })) card.scrollIntoView({ block: 'center', behavior: 'instant' });
+  }
 }
 
 async function ensureHistory({ force = false, deviceId = state.prefs.deviceFilter || '' } = {}) {
@@ -3828,6 +3836,10 @@ function switchView(viewId, { updateHistory = true, replace = false, tab = '', s
     state.prefs.managementSection = managementSection;
   }
   if (validView === 'limits') state.prefs.limitTab = limitTab;
+  // An explicit source selection lasts for the current visit, including refreshes.
+  if (state.presentation?.fingerprintsInUsage && !isFingerprintPage(state.prefs, state.presentation)) {
+    state.fingerprintSource = undefined;
+  }
   savePrefs({
     view: validView,
     ...(resetDetail ? { selectedModelId: '', selectedSessionId: '' } : {}),

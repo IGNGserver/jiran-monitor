@@ -178,7 +178,7 @@ test('iOS/iPadOS exposes the feature under More with SecureField privacy, HTTPS 
   const editor = read('ios/Jiran/FingerprintEditor.swift');
   const manager = read('ios/Jiran/FingerprintManager.swift');
   const sheets = read('ios/Jiran/FingerprintSheets.swift');
-  const devices = read('ios/Jiran/Devices.swift');
+  const navigation = read('ios/Jiran/Navigation.swift');
   assert.match(hub, /func fingerprint\(/);
   assert.match(hub, /canManageFingerprints/);
   assert.match(hub, /scheme\?\.lowercased\(\) == "https"/);
@@ -196,7 +196,8 @@ test('iOS/iPadOS exposes the feature under More with SecureField privacy, HTTPS 
   assert.match(editor, /onDisappear \{ key = "" \}/);
   assert.match(manager, /\.onDisappear \{ feed\.visible = false \}/);
   assert.match(sheets, /schedulePlans|acceptedPlanVersion/);
-  assert.match(devices, /fingerprints/);
+  assert.match(navigation, /more\.fingerprints/);
+  assert.match(navigation, /case \.fingerprints: FingerprintManager\(\)/);
   for (const text of [editor, feed, manager, sheets]) {
     assert.doesNotMatch(text, /UserDefaults|kSecClassGenericPassword|Keychain|ServiceWorker|NotificationCenter|UNUserNotificationCenter/);
   }

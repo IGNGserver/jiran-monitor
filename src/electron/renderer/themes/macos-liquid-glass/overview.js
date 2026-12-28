@@ -1,6 +1,7 @@
 import { appState, tr } from '../../../../shared-ui/core/viewContext.js';
 import { formatNumber, formatCost } from '../../../../shared-ui/core/format.js';
 import { dispatchAction } from '../../../../shared-ui/core/presentation.js';
+import { memberCards } from '../../../../shared-ui/core/memberChecks.js';
 
 const text = (root, selector) => root.querySelector(selector)?.textContent.trim() || '';
 const join = (...parts) => parts.filter(Boolean).join(' · ') || undefined;
@@ -159,6 +160,32 @@ function project(root, history) {
   return { model, actions };
 }
 
+// The membership document shares the Overview scroll host. Only visible text
+// and indices cross IPC. Keep option values and command bindings here.
+export function projectMembership(cards, perform) {
+  if (!cards.length) return;
+  const actions = [];
+  const membership = cards.map(({ title, note, hint, result, settings, metrics, rows, buttons }) => ({
+    title, note, hint,
+    result: result && {
+      title: result.title, score: result.score, context: result.context, detail: result.detail, tone: result.tone,
+      subjects: result.subjects.map(({ title, value }) => ({ title, value }))
+    },
+    fields: (settings || []).map(field => {
+      const action = actions.length;
+      for (const { value } of field.items) actions.push(() => perform(field.id, value));
+      return { title: field.title, options: field.items.map(item => item.title),
+        selected: field.items.findIndex(item => item.value === field.selected), action };
+    }),
+    metrics: (metrics || []).map(([title, value]) => ({ title, value })),
+    rows: (rows || []).map(({ title, value, sub, warn, verdict }) => ({ title, value, sub, warn, verdict })),
+    buttons: (buttons || []).map(({ title, primary, action }) => ({
+      title, primary, action: actions.push(() => perform(action)) - 1
+    }))
+  }));
+  return { membership, actions };
+}
+
 export function installOverview(bridge, own, history) {
   if (!bridge.setNativeOverview || !bridge.onOverviewAction) return;
   const root = document.getElementById('content');
@@ -170,9 +197,15 @@ export function installOverview(bridge, own, history) {
   let suspended = false;
   let dirty = true;
   let report, last;
+  let membership = false;
+  function releaseDocument() {
+    main.removeAttribute('data-native-overview');
+    main.removeAttribute('data-native-membership');
+    main.style.removeProperty('--mac-member-height');
+  }
   function clear() {
     if (active || suspended) bridge.setNativeOverview(null);
-    if (active) main.removeAttribute('data-native-overview');
+    if (active) releaseDocument();
     suspended = active = false;
     report = last = undefined;
     dirty = true;
@@ -183,7 +216,7 @@ export function installOverview(bridge, own, history) {
     active = false;
     suspended = true;
     last = undefined;
-    main.removeAttribute('data-native-overview');
+    releaseDocument();
     if (Number.isFinite(state?.offset)) {
       // Restore document height before setting the offset. Otherwise the
       // closed tables clamp the reading position at the bottom of the card.
@@ -194,39 +227,69 @@ export function installOverview(bridge, own, history) {
   }
   own(clear);
   own(bridge.onOverviewAction((id, index) => {
-    if (active && id === revision && Number.isInteger(index)) report.actions[index]?.();
+    if (!active || id !== revision || !Number.isInteger(index)) return;
+    if (membership && !root.querySelector('.member-workspace')) return;
+    report.actions[index]?.();
   }));
   return {
     get active() { return active; },
     invalidate() { dirty = true; },
-    sync(available, reduce) {
-      if (!root.querySelector('.overview-workspace')) return clear();
-      if (!main.closest('.mac-workspace') || window.innerWidth <= 860) {
+    sync(available, reduce, revealMemberResult = false) {
+      const member = root.querySelector('#usage-tabpanel .member-workspace');
+      if (!member && !root.querySelector('.overview-workspace')) return clear();
+      if (membership !== !!member) {
+        clear();
+        membership = !!member;
+      }
+      if (!member && (!main.closest('.mac-workspace') || window.innerWidth <= 860)) {
         suspend();
         return clear();
       }
-      if (main.inert || !available()) return suspend();
-      if (dirty) report = project(root, history);
+      if (main.inert || !available() || member?.matches(':focus-within')) return suspend();
+      const viewport = main.getBoundingClientRect();
+      const bounds = member ? member.getBoundingClientRect() : viewport;
+      // Extend into the panel padding so the glass bezels and the scroll
+      // bar fit without indenting the text or covering the right column.
+      const x = member ? bounds.x - 6 : bounds.x;
+      const width = member ? bounds.width + 16 : bounds.width;
+      const y = member ? bounds.y + main.scrollTop : bounds.y;
+      const height = member ? Math.floor(Math.min(innerHeight, viewport.bottom) - y - 18) : bounds.height;
+      if (member && (height < 180 || width < 320 || x < 0 || x + width > innerWidth || y < viewport.top)) {
+        suspend();
+        return clear();
+      }
+      // A resize can arrive between menu tracking and delivery of the
+      // selection. The same mounted document still owns those commands.
+      const keepActions = member && active && !dirty;
+      if (dirty) report = member
+        ? projectMembership(memberCards(appState()), (...args) => dispatchAction('member', ...args))
+        : project(root, history);
       if (!report) {
         suspend();
         return clear();
       }
       dirty = false;
-      const { x, y, width, height } = main.getBoundingClientRect();
       const dark = html.dataset.theme === 'dark';
-      const request = { x, y, width, height, gutter: parseFloat(getComputedStyle(main).paddingLeft),
-        dark, reduce, model: { ...report.model, colors: palette(dark) } };
+      const request = member ? { x, y, width, height, gutter: 0, dark, reduce, membership: report.membership }
+        : { x, y, width, height, gutter: parseFloat(getComputedStyle(main).paddingLeft),
+          dark, reduce, model: { ...report.model, colors: palette(dark) } };
       const key = JSON.stringify(request);
-      if (last === key) return;
+      if (last === key && !revealMemberResult) return;
       const initial = active || suspended ? undefined : {
         initialOffset: Math.max(0, main.scrollTop),
         activityExpanded: !!root.querySelector(activityDetails)?.open,
         calendarExpanded: !!root.querySelector(calendarDetails)?.open
       };
-      active = bridge.setNativeOverview({ ...request, ...initial, revision: ++revision }) === true;
+      if (!keepActions) revision++;
+      active = bridge.setNativeOverview({ ...request, ...initial, revision, revealMemberResult }) === true;
       suspended = false;
       last = key;
-      main.toggleAttribute('data-native-overview', active);
+      if (!active) return releaseDocument();
+      if (member) {
+        main.style.setProperty('--mac-member-height', height + 'px');
+        main.scrollTop = 0;
+        main.setAttribute('data-native-membership', '');
+      } else main.setAttribute('data-native-overview', '');
     }
   };
 }

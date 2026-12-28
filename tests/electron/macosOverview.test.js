@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { projectDays, resolvedRGB } = require('../../src/electron/renderer/themes/macos-liquid-glass/overview');
+const { projectDays, projectMembership, resolvedRGB } = require('../../src/electron/renderer/themes/macos-liquid-glass/overview');
 const { presentation } = require('../../src/electron/renderer/themes/macos-liquid-glass');
 const { configureViewContext } = require('../../src/shared-ui/core/viewContext');
 const { syncMacosOverview } = require('../../src/electron/macosOverview');
@@ -49,6 +49,55 @@ test('unsafe frames and malformed calendar indices stay in the renderer', () => 
   const request = { width: 1000, height: 700, x: 0, y: 0, gutter: 24, revision: 1, model };
   for (const patch of [{ x: NaN }, { height: -1 }, { width: Infinity }, { model: { ...model, start: 7 } },
     { model: { ...model, weekdays: [] } }, { model: { ...model, heat: Array(91).fill({}) } }]) {
+    assert.equal(syncMacosOverview(win, { ...request, ...patch }, 1), false);
+  }
+});
+
+test('the membership reader receives display labels and local indices while actions stay in the renderer', () => {
+  const calls = [];
+  const score = { title: 'All correct', score: '6/6', context: 'Codex', detail: 'First test', tone: 'ok',
+    subjects: ['Coding', 'Logic', 'Math'].map(title => ({ title, value: '2/2' })) };
+  const result = projectMembership([{
+    title: 'Client', note: 'Local readings', prompt: 'private-prompt',
+    result: { ...score, prompt: 'private-prompt', subjects: score.subjects.map(item => ({ ...item, rawReply: 'private' })) },
+    settings: [{ id: 'client', title: 'Select', selected: 'b',
+      items: [{ title: 'Antigravity', value: 'a' }, { title: 'Codex', value: 'b' }] }],
+    buttons: [{ title: 'Refresh', primary: false, action: 'refresh' }]
+  }, {
+    title: 'Records', note: 'Last run',
+    rows: [{ title: 'Call', value: 'Gemini', session: 'private-session' }],
+    buttons: [{ title: 'Save', primary: true, action: 'save' }]
+  }], (...args) => calls.push(args));
+  assert.deepEqual(JSON.parse(JSON.stringify(result.membership)), [{
+    title: 'Client', note: 'Local readings', metrics: [], rows: [], result: score,
+    fields: [{ title: 'Select', options: ['Antigravity', 'Codex'], selected: 1, action: 0 }],
+    buttons: [{ title: 'Refresh', primary: false, action: 2 }]
+  }, {
+    title: 'Records', note: 'Last run', metrics: [], fields: [],
+    rows: [{ title: 'Call', value: 'Gemini' }],
+    buttons: [{ title: 'Save', primary: true, action: 3 }]
+  }]);
+  assert.deepEqual(calls, []);
+  for (const action of result.actions) action();
+  assert.deepEqual(calls, [['client', 'a'], ['client', 'b'], ['refresh'], ['save']]);
+});
+
+test('the scroll host rejects mixed documents, invalid membership indices and undersized frames', () => {
+  const win = { isDestroyed: () => false, getNativeWindowHandle: () => assert.fail('unexpected native call') };
+  const field = { title: 'Client', options: ['Antigravity'], selected: 0, action: 0 };
+  const button = { title: 'Refresh', primary: false, action: 1 };
+  const card = { title: 'Member', note: 'Local', fields: [field], buttons: [button], metrics: [], rows: [] };
+  const score = { title: 'Test', score: '6/6', context: 'Codex', detail: 'First test', tone: 'ok',
+    subjects: Array(3).fill({ title: 'Subject', value: '2/2' }) };
+  const request = { width: 800, height: 440, x: 0, y: 0, gutter: 0, revision: 1, membership: [card] };
+  const model = { weekdays: Array(7).fill('day'), start: 0, days: [], heat: [] };
+  for (const patch of [{ model }, { height: 179 }, { membership: [] }, { membership: [null] },
+    { membership: [{ ...card, result: { ...score, score: '7/6' } }] },
+    { membership: [{ ...card, result: { ...score, subjects: [] } }] },
+    { membership: [{ ...card, result: { ...score, tone: 'other' } }] },
+    { membership: [{ ...card, fields: [{ ...field, selected: 1 }] }] },
+    { membership: [{ ...card, buttons: [{ ...button, action: 0 }] }] },
+    { membership: [{ ...card, buttons: [{ ...button, action: 3 }] }] }]) {
     assert.equal(syncMacosOverview(win, { ...request, ...patch }, 1), false);
   }
 });

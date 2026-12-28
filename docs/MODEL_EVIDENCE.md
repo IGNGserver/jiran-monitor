@@ -43,12 +43,14 @@ immediately reappear. Original transcripts remain untouched.
 
 ### Membership checks
 
-On macOS, open **Usage → Model Fingerprints → Local membership** in Classic or Liquid Glass.
+On macOS, **Usage → Model Fingerprints** opens **Local membership** in Classic and Liquid Glass,
+even while connected to the Hub. If you select **API channels**, it stays selected during refreshes.
+Leaving the tab and returning opens **Local membership** again. Links to API runs and alerts
+open the corresponding API detail directly.
 On Windows and Linux, use **Settings → Model Fingerprint → Local membership**.
 Resume collection and enable local model records if prompted.
 
-You can stay connected to the Hub. A connected window starts on **API channels**. Select
-**Local membership** to read this computer's records, even if the Hub lacks fingerprint support.
+**Local membership** reads this computer's records even if the Hub lacks fingerprint support.
 Switching panes keeps a pending exercise and stops the other pane's polling. Hub schedules
 continue independently. The device and date filters do not affect either pane.
 
@@ -64,6 +66,9 @@ continue independently. The device and date filters do not affect either pane.
    Send the copied text yourself in a new chat with one model selected. Sending can consume quota
    or cost money. Jiran never sends the exercise. Refresh and review the matched result, then
    save it. If no answer was recorded, paste just the numbered line and six answer letters.
+   A matched score is marked as unsaved until you save it. Saving or grading a pasted answer
+   brings the latest result for that client into view, with the total, subject scores and missed
+   question numbers. Refreshing records keeps your reading position.
    A code lasts one hour. Discard and restart when a code matches multiple questions.
 4. **Test with quota readings** adds manual remaining percentages before and after the exercise.
    **Quota only** can also record ordinary use. Use the same account, model group and reset

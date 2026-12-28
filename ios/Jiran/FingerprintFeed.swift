@@ -220,6 +220,8 @@ final class FingerprintFeed {
 
     private var revision = ""
     private(set) var listsLoaded = false
+    // An explicit refresh also rechecks the rolling window with no status change.
+    private(set) var listRevision = 0
     private var connection: Hub?
     private var currentWrite: Task<Value, Error>?
     private var refreshTask: Task<Int, Never>?
@@ -445,6 +447,7 @@ final class FingerprintFeed {
                 alertsNextCursor = alertResult.cursor
                 openAlertCounts = counts
                 listsLoaded = true
+                listRevision += 1
                 runsToken += 1
                 alertsToken += 1
             }
@@ -625,6 +628,21 @@ final class FingerprintFeed {
         let doc = try await hub.fingerprint("profiles/" + (try FingerprintID.segment(id)))
         guard !invalid, doc["profile"].id == id else { throw Failure.invalid }
         return doc["profile"]
+    }
+
+    var supportsInsights: Bool { supported && options["insightsVersion"] == .number(1) }
+
+    func insights(reference: String) async throws -> Value {
+        guard let hub = connection, supportsInsights, !invalid,
+              reference.isEmpty || (FingerprintID.isValid(reference) &&
+                  profiles.contains { $0["referenceId"].text == reference }) else { throw Failure.invalid }
+        let generation = epoch
+        let query = reference.isEmpty ? [:] : ["referenceId": reference]
+        let doc = try await hub.fingerprint("insights", query: query)
+        try Task.checkCancellation()
+        guard generation == epoch, !invalid, supportsInsights else { throw Failure.invalid }
+        _ = try FingerprintInsight.rows(doc, reference: reference)
+        return doc
     }
 
     func referenceCandidates(profileId: String) async throws -> [Value] {

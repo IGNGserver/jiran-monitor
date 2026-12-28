@@ -117,6 +117,37 @@ bounded mutations and `Cache-Control: no-store`. See [Model records and model
 fingerprints](MODEL_EVIDENCE.md) for the full contract, private/LAN allowlist,
 crypto binding, scheduling, budget ledger, incidents and retention.
 
+### Fingerprint list refresh
+
+`GET /api/model-fingerprints/profiles`, `/runs` and `/alerts` can include a
+top-level `revision` alongside `items`, `nextCursor` and `asOf`. For example,
+an empty page can return
+
+```json
+{
+  "items": [],
+  "nextCursor": null,
+  "asOf": "2026-12-27T00:00:00.000Z",
+  "revision": "42"
+}
+```
+
+The Hub reads this decimal feed revision before selecting the page. It is
+a lower bound on the data observed by that read. A client can fetch lists
+in parallel with `GET /api/model-fingerprints/status` and compare the first
+page of each list with the next status revision. Even an `unchanged` status
+can be ahead of a page that started earlier. Keep the first page's revision
+when appending subsequent pages. Use each item's own revision for writes.
+
+`unchanged` refers only to the feed revision. A worker can pause or resume
+between polls. Use execution readiness from the newer of `/options` and
+`/status` by comparing their `asOf` timestamps. Fall back to `/options` if
+the status response lacks execution state or a valid timestamp.
+
+Older clients can ignore the extra field. When a Hub omits it, refresh the
+visible lists on a change to the status revision. Cursor format, ordering,
+access checks and polling intervals are unchanged.
+
 ### Fingerprint channel comparison
 
 `GET /api/model-fingerprints/options` advertises `insightsVersion: 1` when the

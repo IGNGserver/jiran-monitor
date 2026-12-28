@@ -36,51 +36,6 @@ body[data-window-surface="liquid-glass"] {
     background: var(--bg);
   }
 
-  & .sidebar .nav {
-    gap: 18px;
-    padding: 2px 0;
-  }
-  & .sidebar .nav-group {
-    gap: 1px;
-  }
-  & .sidebar .nav-group-label {
-    padding: 0 8px 4px;
-    font-size: 11px;
-    line-height: 14px;
-    font-weight: 600;
-    color: light-dark(rgb(0 0 0 / 0.55), rgb(255 255 255 / 0.55));
-    opacity: 1;
-  }
-  & .sidebar .nav-btn {
-    padding: 0 8px;
-    gap: 6px;
-    font-size: 13px;
-    line-height: 18px;
-    font-weight: 400;
-    color: light-dark(rgb(0 0 0 / 0.85), rgb(255 255 255 / 0.88));
-  }
-  & .sidebar .nav-btn .nav-ico {
-    flex: 0 0 18px;
-    width: 18px;
-    height: 18px;
-  }
-  & .sidebar .nav-btn .nav-ico .ui-icon {
-    width: 18px;
-    height: 18px;
-    stroke-width: 1.8;
-  }
-  & .sidebar .nav-btn.active {
-    font-weight: 500;
-    color: white;
-    /* Keep a light label on standard blue, and dark text on bright accents. */
-    color: contrast-color(color-mix(in srgb, var(--mac-sidebar-selected) 85%, black));
-  }
-  & .sidebar .nav-btn.active .nav-ico {
-    color: inherit;
-  }
-  &[data-window-inactive] .sidebar .nav-btn.active {
-    color: var(--text);
-  }
   & .sidebar-foot {
     padding: 8px 0 0;
     border-top: 0.5px solid light-dark(rgb(60 60 67 / 0.10), rgb(255 255 255 / 0.10));
@@ -341,11 +296,6 @@ body[data-window-surface="liquid-glass"]:is([data-native-glass-surface], [data-m
 body[data-window-surface="liquid-glass"]:is([data-native-glass-motion], [data-mac-pending-controls~="motion"]) fluent-dropdown[name="reduceMotion"],
 body[data-window-surface="liquid-glass"]:is([data-native-glass-channel], [data-mac-pending-controls~="channel"]) fluent-dropdown[name="updateChannel"],
 body[data-window-surface="liquid-glass"]:is([data-native-glass-retention], [data-mac-pending-controls~="retention"]) fluent-dropdown[name="monitorDays"],
-body[data-window-surface="liquid-glass"]:is([data-native-glass-memberclient], [data-mac-pending-controls~="memberclient"]) fluent-dropdown[data-member-choice="client"],
-body[data-window-surface="liquid-glass"]:is([data-native-glass-membermodel], [data-mac-pending-controls~="membermodel"]) fluent-dropdown[data-member-choice="model"],
-body[data-window-surface="liquid-glass"]:is([data-native-glass-membereffort], [data-mac-pending-controls~="membereffort"]) fluent-dropdown[data-member-choice="effort"],
-body[data-window-surface="liquid-glass"]:is([data-native-glass-memberroute], [data-mac-pending-controls~="memberroute"]) fluent-dropdown[data-member-choice="route"],
-body[data-window-surface="liquid-glass"]:is([data-native-glass-memberfilter], [data-mac-pending-controls~="memberfilter"]) fluent-dropdown[data-member-choice="filter"],
 body[data-window-surface="liquid-glass"]:is([data-native-glass-probes], [data-mac-pending-controls~="probes"]) fluent-dropdown[name="probeCount"],
 body[data-window-surface="liquid-glass"]:is([data-native-glass-baseline], [data-mac-pending-controls~="baseline"]) fluent-dropdown[name="referenceId"],
 body[data-window-surface="liquid-glass"][data-native-glass-monitor] fluent-switch[name="monitorEnabled"],
@@ -477,6 +427,7 @@ body[data-design="macos"][data-window-surface="liquid-glass"] {
   & :is(.badge.bad, .badge.error) { background: color-mix(in srgb, var(--mac-critical) 12%, transparent); }
   --mac-nav-height: 32px;
   --mac-nav-radius: 8px;
+  --mac-nav-icon: 18px;
   --mac-inset: 8px;
   --mac-card: 12px;
   --mac-card-hero: 14px;
@@ -501,14 +452,39 @@ body[data-design="macos"][data-window-surface="liquid-glass"] {
     & .app.nav-open .sidebar { transition-property: transform; }
   }
   & .sidebar .nav-group-label { display: none; }
-  /* Keep the primary icons in the window tint. The secondary selection
-     must never paint the same accent behind its own icon. */
   & .sidebar :is(.nav, .nav-group) { gap: 3px; }
   & .sidebar .nav { scroll-padding-block: 14px; }
-  & .sidebar .nav-btn { gap: 8px; font-weight: 400; }
+  & .sidebar .nav-btn {
+    padding: 0 8px;
+    gap: 8px;
+    font-weight: 400;
+    color: light-dark(rgb(0 0 0 / 0.85), rgb(255 255 255 / 0.88));
+  }
+  & .sidebar .nav-ico {
+    flex: 0 0 var(--mac-nav-icon);
+    width: var(--mac-nav-icon);
+    height: var(--mac-nav-icon);
+    & .ui-icon { width: 100%; height: 100%; stroke-width: 1.8; }
+  }
   & .sidebar .nav-btn.active { color: var(--text); box-shadow: none; font-weight: 600; }
   & .sidebar .nav-btn.active .nav-ico { color: var(--mac-navigation-tint); }
   & .sidebar .nav-btn:focus-visible { outline: 2px solid var(--mac-focus); outline-offset: -2px; }
+  &[data-macos-gen="27"] {
+    /* System Settings geometry at default zoom. A 24pt slot leaves room
+       for the glyph's own margins and starts the label at 46pt. */
+    --mac-nav-icon: 24px;
+    & .sidebar .nav { gap: 13px; }
+    & .sidebar .nav-group { gap: 0; }
+    & .sidebar .nav-btn { padding-inline: 7px; gap: 5px; font-size: 12.75px; }
+    @media (forced-colors: none) {
+      &:not([data-window-inactive]) .sidebar .nav-btn.active {
+        --mac-sidebar-selected: var(--mac-native-selection, var(--mac-selection-fill));
+        color: var(--mac-native-selection-ink, white);
+        & .nav-ico { color: inherit; }
+        &:focus-visible { outline-color: currentColor; outline-offset: -3px; }
+      }
+    }
+  }
   & .settings-section-link { transition: none; }
   /* The native tabs and buttons own their glass. The editor and results
      share the same opaque reading surface as other Usage panels. */
@@ -797,7 +773,9 @@ body[data-design="macos"][data-window-surface="liquid-glass"] {
     align-items: start;
   }
   & .overview-primary { container: overview-primary / inline-size; }
-  @container mac-content (width >= 900px) {
+  /* Match OverviewCards' two-column breakpoint in the available content
+     width so handing off to the renderer doesn't move the quota list. */
+  @container mac-content (width >= 860px) {
     & .overview-health[data-mac-pin-list] { position: sticky; top: 10px; }
   }
   & .overview-workspace .panel { height: auto; min-height: 0; }
@@ -914,7 +892,7 @@ body[data-design="macos"][data-window-surface="liquid-glass"] {
     gap: 8px 16px;
     & [data-limits-refresh-all] { margin-inline-start: auto; }
   }
-  @container mac-content (width < 900px) {
+  @container mac-content (width < 860px) {
     /* Keep the urgent account reachable when the health column moves
        below the charts. Reuse the existing localized action and shortcut. */
     & #app .overview-alert {
@@ -1380,7 +1358,7 @@ body[data-design="macos"][data-window-surface="liquid-glass"] {
     }
   }
   @media (width > 860px) {
-    --sidebar-width: clamp(196px, 15.5vw, 224px);
+    --sidebar-width: 232px;
     /* The window buttons stay in points when the user zooms out. */
     --mac-sidebar-action-x: max(98px, 98px / var(--mac-applied-zoom, 1));
     --mac-sidebar-action-size: max(32px, 28px / var(--mac-applied-zoom, 1));

@@ -17,6 +17,26 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FingerprintUiModelTest {
+  @Test fun reviewAndTaskLabelsKeepUnknownServerDataOutOfTheReport() {
+    assertNull(fingerprintReview(null))
+    assertTrue(fingerprintReview("drift_candidate")!!.contains("偏离"))
+    assertTrue(fingerprintReview("not_checked")!!.contains("没有"))
+    assertNull(fingerprintExclusion("not-from-server"))
+    assertEquals("重复题回答不一致", fingerprintExclusion("unstable"))
+    assertNull(fingerprintDifferences(null))
+    assertEquals("差异题号 · 1, 4, 6", fingerprintDifferences(listOf(1, 4, 6, 7, 8)))
+  }
+
+  @Test fun missingChannelEvidenceIsNotZero() {
+    assertNull(FingerprintOptionsDto().insightsVersion)
+    assertEquals("—", fingerprintRate(0, 0))
+    assertEquals("0% · 0/6", fingerprintRate(0, 6))
+    assertEquals("—", fingerprintPercent(null))
+    assertEquals("+37.5%", fingerprintPercent(0.375, signed = true))
+    assertEquals("-25%", fingerprintPercent(-0.25, signed = true))
+    assertEquals("0%", fingerprintPercent(0.0, signed = true))
+  }
+
   private val options = FingerprintOptionsDto(
     version = 1,
     protocols = listOf("openai_chat", "openai_responses", "anthropic_messages"),

@@ -53,9 +53,11 @@ struct Overview: Decodable {
 }
 struct Presentation: Decodable {
     let x, y, width, height, zoom, gutter: CGFloat
-    let model: Overview
+    let model: Overview?
+    let membership: [MemberSection]?
     let revision: Int32
     let initialOffset: CGFloat
+    let revealMemberResult: Bool
     let activityExpanded, calendarExpanded: Bool
     let dark, reduce: Bool
 }
@@ -79,20 +81,23 @@ private final class TopClip: NSClipView {
     override var isFlipped: Bool { true }
 }
 @MainActor private final class Reader: NSScrollView {
-    let host: OverviewDocument
     let edge = NSBox()
-    init(_ cards: OverviewCards) {
-        host = OverviewDocument(rootView: cards)
+    init<Content: View>(_ host: NSHostingView<Content>, membership: Bool = false) {
         super.init(frame: .zero)
-        identifier = NSUserInterfaceItemIdentifier("jiran.overview.scroll")
+        identifier = NSUserInterfaceItemIdentifier(membership ? "jiran.membership.scroll" : "jiran.overview.scroll")
         contentView = TopClip()
+        // Keep the toolbar and sidebar insets fixed during the AppKit resize,
+        // before the renderer can send the next measured content rectangle.
+        if #available(macOS 27, *) {
+            autoresizingMask = [.width, .height]
+        }
         // The floating glass selectors are siblings of the clip view. Clip
         // the whole reader so neither can draw over the fixed toolbar.
         clipsToBounds = true
-        drawsBackground = true
-        // Match the document backdrop supplied by JiranReadColors to the
-        // other pages. AppKit resolves it against this reader's appearance.
-        backgroundColor = .underPageBackgroundColor
+        // Membership is inset in an existing opaque panel. Only the
+        // full-page Overview reader supplies its own document backdrop.
+        drawsBackground = !membership
+        if !membership { backgroundColor = .underPageBackgroundColor }
         automaticallyAdjustsContentInsets = false
         hasVerticalScroller = true
         autohidesScrollers = true
@@ -144,9 +149,9 @@ public func suspendOverview(_ handle: UnsafeMutableRawPointer, _ activity: Unsaf
                             _ calendar: UnsafeMutablePointer<Bool>) -> Double {
     let view = Unmanaged<NSView>.fromOpaque(handle).takeUnretainedValue()
     guard let reader = objc_getAssociatedObject(view, &readerKey) as? Reader else { return -1 }
-    let details = reader.host.rootView.disclosures
-    activity.pointee = details.activity
-    calendar.pointee = details.calendar
+    let details = (reader.documentView as? OverviewDocument)?.rootView.disclosures
+    activity.pointee = details?.activity ?? false
+    calendar.pointee = details?.calendar ?? false
     reader.exposeToAccessibility(false)
     reader.isHidden = true
     return max(0, reader.contentView.bounds.minY)
@@ -159,19 +164,41 @@ public func syncOverview(_ handle: UnsafeMutableRawPointer, _ json: UnsafePointe
     let old = objc_getAssociatedObject(view, &readerKey) as? Reader
     guard let json, let parent = view.window?.contentView,
           let p = try? JSONDecoder().decode(Presentation.self, from: Data(bytes: json, count: strlen(json))),
-          p.model.metric?.isValid != false, p.model.window?.isValid != false,
-          NSClassFromString("JiranSegments") != nil else {
+          (p.model == nil) != (p.membership == nil),
+          p.model?.metric?.isValid != false, p.model?.window?.isValid != false,
+          p.membership?.allSatisfy(\.valid) != false,
+          p.model == nil || NSClassFromString("JiranSegments") != nil else {
         old?.exposeToAccessibility(false)
         old?.removeFromSuperview()
         objc_setAssociatedObject(view, &readerKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         return false
     }
     let revision = p.revision
-    let disclosures = old?.host.rootView.disclosures ?? OverviewDisclosures(p)
-    let cards = OverviewCards(model: p.model, width: p.width - 2 * p.gutter, gutter: p.gutter, reduce: p.reduce,
-                              disclosures: disclosures,
-                              activate: { if let index = Int32(exactly: $0) { callback(revision, index) } })
-    let reader = old ?? Reader(cards)
+    let activate: Activate = { if let index = Int32(exactly: $0) { callback(revision, index) } }
+    let reader: Reader
+    if let model = p.model {
+        let host = old?.documentView as? OverviewDocument
+        let cards = OverviewCards(model: model, width: p.width - 2 * p.gutter, gutter: p.gutter, reduce: p.reduce,
+                                  disclosures: host?.rootView.disclosures ?? OverviewDisclosures(p), activate: activate)
+        if let old, let host {
+            reader = old
+            host.rootView = cards
+        } else {
+            reader = Reader(OverviewDocument(rootView: cards))
+        }
+    } else if let sections = p.membership {
+        let cards = MembershipDocument(sections: sections, reduce: p.reduce, activate: activate, width: p.width)
+        if let old, let host = old.documentView as? NSHostingView<MembershipDocument> {
+            reader = old
+            host.rootView = cards
+        } else {
+            reader = Reader(NSHostingView(rootView: cards), membership: true)
+        }
+    } else { return false }
+    if old !== reader {
+        old?.exposeToAccessibility(false)
+        old?.removeFromSuperview()
+    }
     let rect = NSRect(x: p.x, y: p.y, width: p.width, height: p.height)
         .applying(CGAffineTransform(scaleX: p.zoom, y: p.zoom))
     let frame = NSRect(x: rect.minX, y: parent.isFlipped ? rect.minY : parent.bounds.height - rect.maxY,
@@ -183,17 +210,16 @@ public func syncOverview(_ handle: UnsafeMutableRawPointer, _ json: UnsafePointe
     if reader.appearance?.name != appearance { reader.appearance = NSAppearance(named: appearance) }
     if reader.frame != frame { reader.frame = frame }
     if reader.magnification != p.zoom { reader.magnification = p.zoom }
-    if old != nil { reader.host.rootView = cards }
     let entering = reader.isHidden || reader.superview !== parent
     reader.isHidden = false
     if reader.superview !== parent {
         parent.addSubview(reader, positioned: .above, relativeTo: nil)
         objc_setAssociatedObject(view, &readerKey, reader, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
-    if old == nil && p.initialOffset > 0 {
+    if p.revealMemberResult || (old !== reader && p.initialOffset > 0) {
         reader.layoutSubtreeIfNeeded()
         let clip = reader.contentView
-        let y = min(p.initialOffset, max(0, reader.host.frame.height - clip.bounds.height))
+        let y = p.revealMemberResult ? 0 : min(p.initialOffset, max(0, (reader.documentView?.frame.height ?? 0) - clip.bounds.height))
         clip.scroll(to: NSPoint(x: 0, y: y))
         reader.reflectScrolledClipView(clip)
     }

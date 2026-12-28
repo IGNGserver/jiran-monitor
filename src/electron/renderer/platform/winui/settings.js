@@ -1,3 +1,6 @@
+import {
+  insightMetrics, insightSignals, insightEvidence, referenceOptions, referenceReview, insightRunSummary, stepEvidence
+} from '../../../../shared-ui/core/fingerprintInsights.js';
 import { traceTools } from './trace.js';
 import { memberCards } from '../../../../shared-ui/core/memberChecks.js';
 import { CURRENCY_OPTIONS, LANGUAGE_OPTIONS, THEME_OPTIONS } from '../../../../shared-ui/core/data.js';
@@ -7,6 +10,8 @@ import { desktopUpdateModel, REDUCE_MOTION, UPDATE_CHANNEL_OPTIONS } from '../..
 import {
   fingerprintErrorKey,
   fingerprintRunPlan,
+  fingerprintExecutionIssue,
+  canConfirmFingerprintRun,
   canUseFingerprints,
   membershipSelected,
   normalizeFingerprintOptions,
@@ -68,12 +73,14 @@ function fingerprintSettings(state, page, bind) {
   if (!mf) return;
   const options = normalizeFingerprintOptions(mf.options);
   const profiles = Array.isArray(mf.profiles) ? mf.profiles : [];
+  const issue = fingerprintExecutionIssue(mf);
   const open = Number(mf.status?.unacknowledgedCount || 0);
   const alertState = mf.alertFilters?.state || 'open';
   const alertLabel = value => value === 'acknowledged'
     ? tr('fingerprints.state.acknowledged')
     : value === 'resolved' ? tr('fingerprints.state.resolved') : tr('fingerprints.state.needsAttention');
   const headerNote = [
+    issue ? tr(issue) : '',
     open > 0 ? tr('fingerprints.needsAttentionCount', { count: open }) : '',
     mf.errors?.profiles ? tr('fingerprints.stale') : ''
   ].filter(Boolean).join(' · ');
@@ -83,6 +90,14 @@ function fingerprintSettings(state, page, bind) {
       ? 'blocked'
       : profile.schedule?.enabled ? 'enabled' : profile.schedule?.pauseReason ? 'paused' : 'off';
     const plan = fingerprintRunPlan(profile, options);
+    const runActions = [];
+    if (profile.activeRunId) {
+      runActions.push({ title: tr('fingerprints.joinActiveRun'),
+        key: bind('fingerprints', ['open-run', { runId: profile.activeRunId }]) });
+    } else if (!issue) {
+      runActions.push({ title: tr('fingerprints.runNow'),
+        key: bind('fingerprints', ['run-now', { profileId: profile.id }], () => !fingerprintExecutionIssue(mf)) });
+    }
     return {
       title: String(profile.name || ''),
       note: [
@@ -92,7 +107,7 @@ function fingerprintSettings(state, page, bind) {
       ].join(' · '),
       value: `${plan.requests} · ${plan.outputUnits}`,
       menu: [
-        { title: tr('fingerprints.runNow'), key: bind('fingerprints', ['run-now', { profileId: profile.id }], () => true) },
+        ...runActions,
         { title: tr('fingerprints.edit'), key: bind('fingerprints', ['edit-profile', { profileId: profile.id }], () => true) },
         { title: tr('fingerprints.schedule.review'), key: bind('fingerprints', ['open-schedule', { profileId: profile.id }], () => true) },
         ...(profile.schedule?.enabled ? [{ title: tr('fingerprints.pauseSchedule'), key: bind('fingerprints', ['pause-schedule', { profileId: profile.id }], () => true) }] : []),
@@ -104,11 +119,65 @@ function fingerprintSettings(state, page, bind) {
     title: tr('management.section.modelFingerprints'),
     note: headerNote,
     buttons: [
+      ...(options.insightsVersion ? [{
+        title: tr('fingerprints.tab.insights'),
+        key: bind('fingerprints', ['tab', { tab: 'insights' }], () => true)
+      }] : []),
       { title: tr('fingerprints.newProfile'), primary: true, key: bind('fingerprints', ['new-profile'], () => true) },
       { title: tr('fingerprints.refresh'), key: bind('fingerprints', ['refresh-fingerprints'], () => true) }
     ],
     ...(profileRows.length ? { rows: profileRows } : {})
   });
+
+  if (options.insightsVersion && mf.tab === 'insights') {
+    const choices = referenceOptions(profiles);
+    const report = mf.insights;
+    const ref = report?.reference;
+    const formatter = new Intl.DateTimeFormat(state.locale || undefined, { dateStyle: 'short', timeStyle: 'short' });
+    const time = value => Number.isFinite(Date.parse(value)) ? formatter.format(new Date(value)) : '';
+    page.cards.push({
+      title: tr('fingerprints.insights.title', { days: report?.days || 14 }),
+      note: [
+        tr('fingerprints.insights.readOnly'),
+        ref ? [ref.host, ref.expectedModel, tr('fingerprints.insights.baseline', {
+          count: ref.comparable, input: ref.inputTotal ?? '—'
+        })].join(' · ') : tr(choices.length > 1 ? 'fingerprints.insights.choose' : 'fingerprints.insights.setup'),
+        time(ref?.reviewAt), referenceReview(ref),
+        tr('fingerprints.insights.caution'),
+        mf.loading.insights ? tr('loading') : fpErrorText(mf.errors?.insights?.code)
+      ].filter(Boolean).join(' · '),
+      settings: choices.length <= 1 ? [] : [{
+        id: 'fp-insight-reference', kind: 'choice', title: tr('fingerprints.insights.reference'),
+        selected: mf.insightReferenceId || '__all__',
+        items: choices.map(([value, title]) => ({ value, title })),
+        key: bind('fingerprints', ['set-insight-reference'], value => choices.some(([id]) => id === value))
+      }],
+      rows: (report?.items || []).map(item => {
+        const { notes, tasks } = insightEvidence(item);
+        const taskText = tasks.map(task => task.title + ' ' + task.value).join(', ');
+        return {
+          title: item.name,
+          note: [item.expectedModel, ...insightSignals(item),
+            item.comparison === 'incompatible' ? tr('fingerprints.insights.incompatible') : '',
+            ...(item.runs ? insightMetrics(item).map(([label, value]) => label + ' ' + value) : [tr('fingerprints.insights.noRuns')]),
+            ...notes, taskText ? tr('fingerprints.insights.byTask') + ' · ' + taskText : ''
+          ].filter(Boolean).join(' · '),
+          ...(item.recent.length ? {
+            more: item.name + ' · ' + tr('fingerprints.insights.recent'),
+            menu: item.recent.slice().reverse().map(step => {
+              const result = step.behavior ? fpLabel(FP_BEHAVIOR_KEYS, step.behavior)
+                : fpLabel(FP_STATE_KEYS, step.ok ? 'completed' : 'failed');
+              return {
+                title: [time(step.at), result, step.ok ? stepEvidence(step) : ''].filter(Boolean).join(' · '),
+                key: bind('fingerprints', ['open-run', { runId: step.id }], () => true)
+              };
+            })
+          } : {})
+        };
+      }),
+      buttons: [{ title: tr('fingerprints.tab.profiles'), key: bind('fingerprints', ['tab', { tab: 'profiles' }], () => true) }]
+    });
+  }
 
   if (mf.runConfirm) {
     const confirm = mf.runConfirm;
@@ -127,8 +196,8 @@ function fingerprintSettings(state, page, bind) {
       ],
       buttons: [
         { title: tr('fingerprints.run.confirm'), primary: true,
-          disabled: confirm.submitting || !confirm.chargeChecked || (confirm.extraReview && !confirm.extraChecked),
-          key: bind('fingerprints', ['confirm-run'], () => !confirm.submitting) },
+          disabled: !canConfirmFingerprintRun(mf),
+          key: bind('fingerprints', ['confirm-run'], () => canConfirmFingerprintRun(mf)) },
         { title: tr('actions.cancel'), key: bind('fingerprints', ['close-sheet'], () => true) }
       ]
     });
@@ -262,11 +331,12 @@ function fingerprintSettings(state, page, bind) {
           tr('fingerprints.reported') + ' ' + ((run.observed || []).map(entry => entry.model).filter(Boolean).join(', ') || tr('fingerprints.unknown')),
           fpLabel(FP_IDENTITY_KEYS, run.identity),
           fpLabel(FP_BEHAVIOR_KEYS, run.behavior),
+          insightRunSummary(mf, behavior => fpLabel(FP_BEHAVIOR_KEYS, behavior)),
           mf.runDetail?.samplesExpired ? tr('fingerprints.run.samplesExpired') : '',
           fpErrorText(mf.errors?.runDetail)
         ].filter(Boolean).join(' · '),
         buttons: [
-          { title: tr('fingerprints.run.back'), key: bind('fingerprints', ['close-run'], () => true) },
+          { title: tr(mf.tab === 'insights' ? 'fingerprints.insights.back' : 'fingerprints.run.back'), key: bind('fingerprints', ['close-run'], () => true) },
           ...(active ? [{ title: tr('fingerprints.run.cancel'), key: bind('fingerprints', ['cancel-run', { runId: run.id }], () => true) }] : [])
         ]
       });
@@ -414,10 +484,16 @@ export function settings(state, page, bind) {
   }
   if (membershipSelected(state)) {
     for (const card of memberCards(state)) {
+      if (card.result) {
+        const { score, title, context, detail, subjects } = card.result;
+        page.cards.push({ title: score + ' · ' + title, note: context + ' · ' + detail, rows: subjects });
+      }
       page.cards.push({
         title: card.title, note: [card.note, card.hint].filter(Boolean).join(' · '),
         rows: [...(card.metrics || []).map(([title, value]) => ({ title, value })),
-          ...(card.rows || []).map(({ title, value, sub }) => ({ title, value, sub }))],
+          ...(card.rows || []).map(({ title, value, sub, verdict }) => ({
+            title: verdict || title, value, sub: verdict ? [title, sub].filter(Boolean).join(' · ') : sub
+          }))],
         settings: (card.settings || []).map(field => ({ ...field, kind: 'choice', id: 'member-' + field.id,
           key: bind('member', [field.id], v => field.items.some(item => item.value === v)) })),
         buttons: (card.buttons || []).map(item => ({ title: item.title, primary: item.primary,

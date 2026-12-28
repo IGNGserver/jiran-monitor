@@ -45,6 +45,8 @@ contextBridge.exposeInMainWorld('tokenMonitor', {
     // Exercise copy without replacing the user's pasteboard.
     copyText: async text => { document.body.dataset.testCopied = String(text.includes('JIRAN-V1-')); },
     prompt: async (_, device) => {
+      // As in main.js, let the shared prompt collect membership inputs.
+      if (document.querySelector('.member-workspace')) return { unsupported: true };
       document.body.dataset.renamePrompt = device;
       return { value: null };
     },
@@ -59,10 +61,7 @@ contextBridge.exposeInMainWorld('tokenMonitor', {
       const listener = (_, ...args) => callback(...args);
       ipcRenderer.on('smoke:control', listener);
       return () => ipcRenderer.removeListener('smoke:control', listener);
-    }
-  } : {}),
-  ...(overview ? {
-    scrollSample: y => ipcRenderer.sendSync('smoke:scroll', y),
+    },
     setNativeOverview: request => ipcRenderer.sendSync('smoke:overview', request),
     onOverviewAction: callback => {
       const listener = (_, id, index) => callback(id, index);
@@ -70,6 +69,7 @@ contextBridge.exposeInMainWorld('tokenMonitor', {
       return () => ipcRenderer.removeListener('smoke:overviewAction', listener);
     }
   } : {}),
+  ...(overview ? { scrollSample: y => ipcRenderer.sendSync('smoke:scroll', y) } : {}),
   publishWorkspace: frame => ipcRenderer.send('smoke:frame', frame),
   onWorkspaceEvent: callback => {
     const listener = (_, event) => callback(event);
@@ -83,6 +83,12 @@ contextBridge.exposeInMainWorld('tokenMonitor', {
   hasSecret: async () => false, readFlag: () => null, writeFlag() {},
   onStatsPush: noop, onStreamStatus: noop, onFilterSelection: noop,
   onWindowRefresh: noop, onDeviceMenuTracking: noop, onSystemAppearance: noop,
+  setDataMenu: state => ipcRenderer.send('smoke:dataMenu', state),
+  onDataCommand: callback => {
+    const listener = (_, ...args) => callback(...args);
+    ipcRenderer.on('smoke:dataCommand', listener);
+    return () => ipcRenderer.removeListener('smoke:dataCommand', listener);
+  },
   onToolbarAction: callback => {
     const listener = (_, slot, value) => callback(slot, value);
     ipcRenderer.on('smoke:action', listener);

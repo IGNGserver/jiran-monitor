@@ -27,7 +27,7 @@ function buildOverview(dir, arch = process.arch) {
       '-target', cpu + '-apple-macosx26.0', '-module-name', 'JiranOverview',
       '-Xlinker', '-install_name', '-Xlinker', '@rpath/JiranOverview.dylib',
       '-import-objc-header', path.join(native, 'Overview.h'), generated,
-      ...['Overview.swift', 'OverviewCards.swift', 'WorkspaceControls.swift', 'WorkspaceTable.swift'].map(file => path.join(native, file)), '-o', out
+      ...['Overview.swift', 'OverviewCards.swift', 'Membership.swift', 'WorkspaceControls.swift', 'WorkspaceTable.swift'].map(file => path.join(native, file)), '-o', out
     ], { stdio: 'inherit' });
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

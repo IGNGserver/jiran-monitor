@@ -254,6 +254,17 @@ function createMysqlFingerprintStore({ pool, transaction }) {
     const rows = await query('SELECT * FROM hub_fp_profiles WHERE deleted_at IS NULL ORDER BY created_at DESC, id DESC');
     return rows.map(mapProfile);
   }
+  async function listProfilePage({ cursor, limit }) {
+    // fp_active_profile is unique, so a queued/running job cannot multiply a
+    // profile across pages. Only the job id is needed, never its snapshot.
+    const size = Math.max(1, Math.min(100, int(limit, 25)));
+    const args = cursor ? [date(cursor.at), cursor.id] : [];
+    const rows = await query(`SELECT p.*, r.id AS active_run_id
+      FROM hub_fp_profiles p LEFT JOIN hub_fp_runs r ON r.active_profile_id=p.id
+      WHERE p.deleted_at IS NULL${cursor ? ' AND (p.created_at, p.id)<(?, ?)' : ''}
+      ORDER BY p.created_at DESC, p.id DESC LIMIT ${size + 1}`, args);
+    return rows.map(row => ({ ...mapProfile(row), activeRunId: row.active_run_id || null }));
+  }
   async function getBinding(profileId) {
     return mapBinding(await one('SELECT * FROM hub_fp_bindings WHERE profile_id=?', [profileId]));
   }
@@ -708,6 +719,7 @@ function createMysqlFingerprintStore({ pool, transaction }) {
     readStatus,
     getProfile,
     listProfiles,
+    listProfilePage,
     getBinding,
     getRun,
     getRunByOperation,

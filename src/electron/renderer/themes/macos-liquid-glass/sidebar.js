@@ -1,3 +1,4 @@
+import { installDataMenu } from './dataMenu.js';
 import { t } from '../../../../shared-ui/core/i18n.js';
 import { installGlassToolbar } from './toolbar.js';
 
@@ -42,10 +43,12 @@ export function observeLiquidGlassSidebar(bridge, own, showFilter, controls, pre
     if (toggle.dataset.i18nAria !== key) toggle.dataset.i18nAria = key;
   }
 
-  function toggleSidebar() {
+  function toggleSidebar({ fromNativeButton = false } = {}) {
     if (compact.matches || !controlsAvailable()) return;
-    if (sidebar.contains(document.activeElement)) {
-      // Return keyboard focus before the source list leaves the layout.
+    // AppKit clicks don't change Chromium's last focused link. Keep the
+    // native button mounted, even if that link still has a keyboard ring.
+    const active = document.activeElement;
+    if (!fromNativeButton && sidebar.contains(active) && active.matches(':focus-visible')) {
       toggle.inert = false;
       toggle.focus({ preventScroll: true });
     }
@@ -180,6 +183,10 @@ export function observeLiquidGlassSidebar(bridge, own, showFilter, controls, pre
   compact.addEventListener('change', () => reportLayout());
   opaque.addEventListener('change', () => reportLayout(true));
   reportLayout.syncToolbar = (force = true) => reportToolbar(force);
-  reportLayout.syncToolbarImmediate = (meta) => reportToolbar.syncImmediate(meta);
+  const publishMenu = bridge.setDataMenu && installDataMenu(bridge, controls, controlsAvailable, own);
+  reportLayout.syncToolbarImmediate = meta => {
+    reportToolbar.syncImmediate(meta);
+    publishMenu?.(meta?.view);
+  };
   return reportLayout;
 }

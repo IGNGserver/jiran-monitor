@@ -17,6 +17,7 @@ import com.igng.tokenmonitor.android.data.model.FingerprintAlertAckResponseDto
 import com.igng.tokenmonitor.android.data.model.FingerprintAlertListDto
 import com.igng.tokenmonitor.android.data.model.FingerprintAlertResponseDto
 import com.igng.tokenmonitor.android.data.model.FingerprintHoldResponseDto
+import com.igng.tokenmonitor.android.data.model.FingerprintInsightsDto
 import com.igng.tokenmonitor.android.data.model.FingerprintOptionsDto
 import com.igng.tokenmonitor.android.data.model.FingerprintProfileCreateRequestDto
 import com.igng.tokenmonitor.android.data.model.FingerprintProfileListDto
@@ -149,6 +150,9 @@ interface HubApi {
 
   @GET("api/model-fingerprints/options")
   suspend fun fingerprintOptions(): FingerprintOptionsDto
+
+  @GET("api/model-fingerprints/insights")
+  suspend fun fingerprintInsights(@Query("referenceId") referenceId: String?): FingerprintInsightsDto
 
   @GET("api/model-fingerprints/status")
   suspend fun fingerprintStatus(

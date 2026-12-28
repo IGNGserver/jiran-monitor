@@ -85,22 +85,51 @@ function quotaText(entry) {
   return type + ' ' + amount(entry.before) + '% → ' + amount(entry.after) + '% (' + (delta === '0' ? '' : '−') + delta + ' pp)';
 }
 
-function scores(marks) {
-  return ['code', 'logic', 'math'].map((key, index) => label(key) + ' '
-    + (marks[index * 2] + marks[index * 2 + 1]) + '/2').join(' · ');
+function subjects(marks) {
+  return ['code', 'logic', 'math'].map((key, index) => ({
+    title: label(key), value: (marks[index * 2] + marks[index * 2 + 1]) + '/2'
+  }));
+}
+
+function outcome(total, mixed, comparison) {
+  if (mixed) return label('mixedScore');
+  if (!comparison) return label(total === 6 ? 'perfect' : 'retryScore');
+  if (comparison.delta === 0) return label('sameScore');
+  return label(comparison.delta < 0 ? 'fewer' : 'moreCorrect', { n: Math.abs(comparison.delta) });
+}
+
+function checkResult(run, { client, date, locale, comparison, preview = false }) {
+  const total = marksTotal(run.marks);
+  const missed = run.marks.flatMap((mark, i) => mark ? [] : [i + 1]);
+  const separator = /^(zh|ja)/.test(locale) ? '、' : ', ';
+  const baseline = comparison ? label('firstScore', { time: date(comparison.at), score: total - comparison.delta })
+    : preview || run.mixed ? '' : label('noComparison');
+  return {
+    score: total + '/6',
+    title: outcome(total, run.mixed, comparison),
+    context: join(label(preview ? 'notSaved' : 'latestCheck'), names[client],
+      !run.mixed && (preview ? run.model : run.recorded), !run.mixed && effort(preview ? run.effort : run.recordedEffort), date(run.at),
+      run.manual ? label('pasted') : run.source && label(run.source)),
+    detail: [missed.length && label('missed', { tasks: missed.join(separator) }), baseline, label('testLimit')].filter(Boolean).join(' '),
+    subjects: subjects(run.marks),
+    tone: run.mixed || comparison?.delta < 0 ? 'warn' : total === 6 ? 'ok' : 'neutral'
+  };
 }
 
 function historyRow(history, index, date) {
   const run = history[index];
   const comparison = compareChecks(history, index);
-  const badge = run.mixed ? label('multi') : label(run.source || 'manual');
+  const badge = run.source && run.source !== 'manual' ? label(run.source) : '';
+  const billing = label(run.route === 'unknown' ? 'unknownBilling' : run.route);
+  const breakdown = run.marks && subjects(run.marks).map(({ title, value }) => title + ' ' + value).join(' · ');
   const delta = comparison && (comparison.delta > 0 ? '+' : '') + comparison.delta;
   const note = comparison && join(label('delta', { time: date(comparison.at), delta }),
     comparison.changed.length && label('changed', { tasks: comparison.changed.join(', ') }));
   return {
-    title: join(date(run.at), run.recorded || run.model, effort(run.recordedEffort || run.effort), label(run.route)),
+    title: join(date(run.at), run.recorded || run.model, effort(run.recordedEffort || run.effort), billing),
     value: run.marks ? marksTotal(run.marks) + '/6' : label('quota'),
-    sub: join(run.marks && badge, run.marks && scores(run.marks), note,
+    verdict: run.marks ? outcome(marksTotal(run.marks), run.mixed, comparison) : undefined,
+    sub: join(run.marks && badge, breakdown, note,
       run.marks && run.manual && label('pasted'), run.quota.map(quotaText).join(' · ')),
     warn: run.mixed || comparison?.delta < 0
   };
@@ -167,19 +196,31 @@ export function memberCards(state) {
     }))).slice(0, 8);
   const measure = { title: label('test'), note: label('guide'), buttons: [], rows: [] };
   if (trial) {
-    measure.note = join(names[client], prefs.model, effort(prefs.effort), label(prefs.route),
+    measure.note = join(names[client], prefs.model, effort(prefs.effort), label(prefs.route === 'unknown' ? 'unknownBilling' : prefs.route),
       date(trial.at), trial.quotaOnly ? label('quota') : 'JIRAN-V1-' + trial.id, label('pending'));
     if (trial.before !== null) measure.rows.push({ title: label('before'), value: amount(trial.before) + '%' });
     for (const entry of trial.readings) measure.rows.push({ title: label('quota'), value: quotaText(entry) });
     if (!trial.quotaOnly) {
-      measure.rows.push({ title: trial.ambiguous ? label('ambiguous') : trial.marks ? label('found') : label('waiting'),
-        value: join(trial.model, effort(trial.effort), trial.mixed && label('multi')),
-        sub: trial.marks ? scores(trial.marks) : label('pasteHint'), warn: trial.mixed || trial.ambiguous });
+      if (trial.marks && !trial.ambiguous) {
+        measure.result = checkResult(trial, { client, date, locale: state.locale, preview: true });
+        measure.note = join(label('found'), 'JIRAN-V1-' + trial.id);
+      } else {
+        measure.rows.push({ title: trial.ambiguous ? label('ambiguous') : label('waiting'),
+          value: join(trial.model, effort(trial.effort), trial.mixed && label('multi')),
+          sub: trial.ambiguous ? '' : label('pasteHint'), warn: trial.mixed || trial.ambiguous });
+      }
       measure.buttons.push(button('copy'));
     }
     if (!trial.ambiguous) measure.buttons.push(button(trial.quotaOnly || trial.marks ? 'save' : 'paste', true));
     measure.buttons.push(button('cancel'));
-  } else measure.buttons.push(button('begin', true), button('withQuota'), button('quota'));
+  } else {
+    // An unanswered exercise must never show a previous score as its own.
+    const scored = prefs.history.findIndex(run => run.marks);
+    if (scored >= 0) summary.result = checkResult(prefs.history[scored], {
+      client, date, locale: state.locale, comparison: compareChecks(prefs.history, scored)
+    });
+    measure.buttons.push(button('begin', true), button('withQuota'), button('quota'));
+  }
   const quota = { title: label('meter'), note: join(label(client + 'Guide'),
     label(connected && !quotaRows.length ? 'noReading' : 'meterHint')), rows: quotaRows };
   const filter = state.memberFilter || 'all';

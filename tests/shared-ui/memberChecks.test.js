@@ -74,6 +74,76 @@ test('comparison picks the earliest compatible baseline and reports changed task
   }
 });
 
+test('the latest scored check stays visible above the call log and independent of billing and quota readings', () => {
+  const { state, page } = local();
+  const prefs = state.monitor.memberChecks.antigravity;
+  const run = { at, version: 1, marks: [1, 1, 1, 1, 1, 1], manual: true, route: 'unknown', source: 'manual', quota: [] };
+  prefs.history = [{ ...run, marks: null, quota: [{ kind: 'manual', before: 100, after: 70 }] }, run];
+  const cards = memberCards(state);
+  const result = cards[0].result;
+  assert.equal(result.score, '6/6');
+  assert.equal(result.tone, 'ok');
+  assert.match(result.title, /全对.*未见异常/);
+  assert.match(result.context, /Antigravity.*手动粘贴答案/);
+  assert.doesNotMatch(result.context, /gemini-X|尚未核对/);
+  assert.match(result.detail, /暂无同条件.*无法判断模型是否降级/);
+  assert.deepEqual(result.subjects.map(s => [s.title, s.value]), [['编程', '2/2'], ['逻辑', '2/2'], ['数学', '2/2']]);
+  assert.equal(cards[4].rows[0].verdict, undefined);
+  assert.match(cards[4].rows[1].title, /计费方式尚未核对/);
+  assert.equal(cards[4].rows[1].verdict, result.title);
+  assert.ok(page('settings').cards.some(card => card.title.includes('6/6') && card.title.includes(result.title)));
+  state.memberClient = 'codex';
+  assert.equal(memberCards(state)[0].result, undefined);
+  state.memberClient = 'antigravity';
+  prefs.history = [prefs.history[0]];
+  assert.equal(memberCards(state)[0].result, undefined);
+});
+
+test('observed drops, ties and gains use only the earliest comparable score', () => {
+  const { state } = local();
+  const prefs = state.monitor.memberChecks.antigravity;
+  const first = { version: 1, recorded: 'gemini-X', recordedEffort: 'high', route: 'plan',
+    manual: false, source: 'recorded', at: at - 5000, marks: [1, 1, 1, 1, 1, 0], quota: [] };
+  const latest = { ...first, at, marks: [0, 1, 1, 0, 1, 1] };
+  prefs.history = [latest, { ...latest, at: at - 2000 }, first];
+  const read = () => memberCards(state)[0].result;
+  assert.equal(read().score, '4/6');
+  assert.equal(read().tone, 'warn');
+  assert.match(read().title, /少答对 1 题.*复测/);
+  assert.match(read().detail, /第 1、4 题.*5\/6.*无法判断模型是否降级/);
+  assert.deepEqual(read().subjects.map(s => s.value), ['1/2', '1/2', '2/2']);
+  latest.marks = [1, 1, 1, 1, 0, 1];
+  assert.match(read().title, /持平/);
+  latest.marks = [1, 1, 1, 1, 1, 1];
+  assert.match(read().title, /多答对 1 题/);
+  latest.manual = true;
+  assert.match(read().detail, /暂无同条件/);
+  latest.mixed = true;
+  assert.match(read().title, /多个模型或档位/);
+  assert.doesNotMatch(read().title, /未见异常/);
+  assert.equal(read().tone, 'warn');
+});
+
+test('a fresh check never inherits a previous score, and only an unambiguous match gets a preview', () => {
+  const { state } = local();
+  const prefs = state.monitor.memberChecks.antigravity;
+  prefs.history = [{ at, version: 1, marks: [1, 1, 1, 1, 1, 1], route: 'unknown', quota: [] }];
+  const trial = { id: '0123456789', at, before: null, readings: [], prompt: 'not projected' };
+  prefs.pending = trial;
+  const read = () => memberCards(state);
+  assert.equal(read()[0].result, undefined);
+  assert.equal(read()[1].result, undefined);
+  trial.marks = [0, 0, 0, 0, 0, 0];
+  assert.equal(read()[1].result.score, '0/6');
+  assert.match(read()[1].result.context, /待保存/);
+  assert.doesNotMatch(JSON.stringify(read()[1].result), /not projected|0123456789/);
+  trial.ambiguous = true;
+  assert.equal(read()[1].result, undefined);
+  trial.ambiguous = false;
+  trial.quotaOnly = true;
+  assert.equal(read()[1].result, undefined);
+});
+
 test('Mac workspace localizes both sources in five languages and isolates membership from the API pane', () => {
   for (const locale of ['zh-CN', 'zh-TW', 'en', 'ko', 'ja']) {
     const { state } = local(locale);
@@ -82,15 +152,26 @@ test('Mac workspace localizes both sources in five languages and isolates member
     configurePresentation({ fingerprintsInUsage: true, renderMemberChecks });
     state.presentation = { fingerprintsInUsage: true };
     state.prefs = { view: 'usage', usageTab: 'fingerprints' };
+    const full = { version: 1, recorded: 'gemini-X', recordedEffort: 'high', route: 'plan', source: 'recorded',
+      at: at - 5000, marks: [1, 1, 1, 1, 1, 1], quota: [] };
+    state.monitor.memberChecks.antigravity.history = [{ ...full, at, marks: [0, 1, 1, 0, 1, 1] }, full];
     const html = renderFingerprintWorkspace();
     assert.ok(html.includes(t(locale, 'member.title')));
+    assert.ok(html.includes(t(locale, 'member.fewer', { n: 2 })));
+    assert.ok(html.includes(t(locale, 'member.testLimit')));
+    assert.match(html, /class="member-score">4\/6</);
+    assert.doesNotMatch(html, /\{(?:tasks|time|score|n)\}/);
     assert.match(html, /data-member-action="withQuota"/);
     assert.doesNotMatch(html, /member\.[a-z]|secret-session|undefined/);
     state.desktopSettings.hubMode = 'client';
-    assert.doesNotMatch(renderFingerprintWorkspace(), /member-checks|gemini-X/);
+    assert.match(renderFingerprintWorkspace(), /member-checks/);
+    assert.doesNotMatch(renderFingerprintWorkspace(), /gemini-X|data-retry-management/);
     const sources = renderFingerprintSources();
     assert.ok(sources.includes(t(locale, 'member.device')) && sources.includes(t(locale, 'member.channels')));
-    assert.match(sources, /aria-pressed="true" data-fp-source="api"/);
+    assert.match(sources, /aria-pressed="true" data-fp-source="membership"/);
+    state.fingerprintSource = 'api';
+    assert.match(renderFingerprintSources(), /aria-pressed="true" data-fp-source="api"/);
+    assert.doesNotMatch(renderFingerprintWorkspace(), /member-checks|gemini-X/);
     state.fingerprintSource = 'membership';
     state.managementStatus = 'failed';
     assert.match(renderFingerprintSources(), /aria-pressed="true" data-fp-source="membership"/);
@@ -117,7 +198,7 @@ test('Mac workspace localizes both sources in five languages and isolates member
 test('membership polling stops on source change and ignores stale results while preserving local mode isolation', async () => {
   const { state } = local();
   state.presentation = { fingerprintsInUsage: true };
-  state.prefs = { view: 'usage', usageTab: 'fingerprints' };
+  state.prefs = { view: 'usage', usageTab: 'sessions' };
   state.desktopSettings.hubMode = 'client';
   const snapshot = state.monitor;
   const requests = [];
@@ -129,9 +210,9 @@ test('membership polling stops on source change and ignores stale results while 
   monitor.sync();
   assert.equal(state.monitor, null);
   assert.equal(requests.length, 0);
-  state.fingerprintSource = 'membership';
+  state.prefs.usageTab = 'fingerprints';
   monitor.sync();
-  assert.equal(requests.length, 1);
+  assert.equal(requests.length, 1, 'opening the Usage tab selects the local check even when connected');
   state.fingerprintSource = 'api';
   monitor.sync();
   requests[0].resolve(snapshot);

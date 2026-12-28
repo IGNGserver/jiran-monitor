@@ -1,8 +1,10 @@
 package com.igng.tokenmonitor.android.ui.fingerprints
 
 import com.igng.tokenmonitor.android.data.model.FingerprintAlertDto
+import com.igng.tokenmonitor.android.data.model.FingerprintChannelDto
 import com.igng.tokenmonitor.android.data.model.FingerprintCredentialDto
 import com.igng.tokenmonitor.android.data.model.FingerprintObservedModelDto
+import com.igng.tokenmonitor.android.data.model.FingerprintInsightsDto
 import com.igng.tokenmonitor.android.data.model.FingerprintOptionsDto
 import com.igng.tokenmonitor.android.data.model.FingerprintProfileCreateRequestDto
 import com.igng.tokenmonitor.android.data.model.FingerprintProfileDto
@@ -135,11 +137,58 @@ data class FingerprintRunConfirmationState(
   fun planSummary(): String = "$plannedRequests 次请求 · 最多 $maxOutputUnits 输出单位 · 可能产生费用"
 }
 
+internal fun fingerprintPercent(value: Double?, signed: Boolean = false): String {
+  if (value == null || !value.isFinite()) return "—"
+  val prefix = if (signed && value > 0) "+" else ""
+  return prefix + String.format(Locale.ROOT, "%.1f%%", value * 100).replace(".0%", "%")
+}
+
+internal fun fingerprintRate(part: Int, total: Int): String {
+  if (total <= 0 || part !in 0..total) return "—"
+  return fingerprintPercent(part.toDouble() / total) + " · $part/$total"
+}
+
+internal fun fingerprintReview(value: String?) = when (value) {
+  "consistent" -> "参考渠道最近一次检测与固定基准一致。"
+  "not_checked" -> "本期没有固定基准后的参考渠道检测记录。"
+  "inconclusive" -> "参考渠道最近一次检测证据不足，建议查看该批次详情。"
+  "drift_candidate" -> "参考渠道最近一次检测已偏离固定基准。判断其他渠道前，请先复核基准。"
+  "label_mismatch" -> "参考渠道最近返回的模型名称与配置不符，请先复核参考渠道。"
+  else -> null
+}
+
+internal fun fingerprintExclusion(key: String?) = when (key) {
+  "failed" -> "检测失败"
+  "unavailable" -> "样本缺失或版本不符"
+  "unscorable" -> "回答格式不符"
+  "unstable" -> "重复题回答不一致"
+  else -> null
+}
+
+internal fun fingerprintDifferences(tasks: List<Int>?) =
+  tasks.orEmpty().filter { it in 1..6 }.takeIf { it.isNotEmpty() }?.let { "差异题号 · " + it.joinToString() }
+
+internal fun fingerprintEvidence(row: FingerprintChannelDto): List<String> = buildList {
+  val pair = row.patternEvidence
+  if (pair != null) {
+    add("两组交替答案分别出现 ${pair.first} 次和 ${pair.second} 次。")
+    fingerprintDifferences(pair.differentTasks)?.let { add(it) }
+  } else if (row.recipe == "comparison_v1" && row.alternating == null && row.runs > 0) {
+    add("稳定批次未满 4 批，暂时无法判断是否交替。")
+  }
+  val excluded = row.excluded.orEmpty().mapNotNull { (key, count) ->
+    if (count > 0) fingerprintExclusion(key)?.let { "$it × $count" } else null
+  }
+  if (excluded.isNotEmpty()) add("未计入答案统计的批次 · " + excluded.joinToString(" · "))
+}
+
 data class FingerprintUiState(
   val supported: Boolean = false,
   val status: FingerprintStatusDto? = null,
   val statusStale: Boolean = false,
   val options: FingerprintOptionsDto? = null,
+  val insights: FingerprintInsightsDto? = null,
+  val insightsError: String? = null,
   val profiles: List<FingerprintProfileDto> = emptyList(),
   val selectedProfileId: String? = null,
   val selectedProfile: FingerprintProfileDto? = null,
@@ -184,6 +233,8 @@ data class FingerprintUiState(
   val executionReady: Boolean get() = supported && !statusStale && status?.ready == true
 
   fun afterBackground(): FingerprintUiState = copy(
+    insights = null,
+    insightsError = null,
     stale = true,
     statusStale = true,
     optionsLoading = false,

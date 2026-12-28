@@ -20,11 +20,6 @@ const choices = {
   sync: 'fluent-radio-group[name="hubMode"]'
 };
 const popups = {
-  memberclient: '[data-member-choice="client"]',
-  membermodel: '[data-member-choice="model"]',
-  membereffort: '[data-member-choice="effort"]',
-  memberroute: '[data-member-choice="route"]',
-  memberfilter: '[data-member-choice="filter"]',
   retention: '[name="monitorDays"]',
   probes: '[name="probeCount"]',
   baseline: '[name="referenceId"]',
@@ -159,7 +154,10 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
   // Settings can hide a section without removing its controls. Check the
   // same eligibility at measurement, asynchronous handoff and activation.
   function canMount(element) {
-    return element && element.isConnected && !element.matches(':focus-within')
+    // Closing the compact drawer restores focus to the trigger even for a
+    // pointer click. Keep keyboard focus, but let AppKit reclaim that click.
+    const focus = element === navigation ? ':focus-visible' : ':focus-within';
+    return element && element.isConnected && !element.matches(focus)
       && !element.closest('[hidden], .hidden, [inert]:not([data-native-owner])');
   }
 
@@ -233,7 +231,6 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
       const effectiveCurrent = pendingPopupValues.has(slot) ? pendingPopupValues.get(slot) : field.value;
       if (effectiveCurrent === value || !field.enabledOptions.some(option => (option.value || option.getAttribute('value')) === value)) return;
       if (slot === 'device' || slot === 'trenddevice') dispatchAction('selectDevice', value);
-      else if (field.dataset.memberChoice) dispatchAction('member', field.dataset.memberChoice, value);
       else if (slot === 'retention') dispatchAction('trace', 'days', value);
       else if (slot === 'probes' || slot === 'baseline') {
         field.value = value;
@@ -253,7 +250,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     } else if (slot === 'refresh') {
       if (refresh && !refresh.disabled) dispatchAction('refresh');
     } else if (slot === 'navigation') {
-      if (main.closest('.mac-workspace')) return toggleSidebar();
+      if (main.closest('.mac-workspace')) return toggleSidebar({ fromNativeButton: true });
       dispatchAction('toggleNavigation');
       // The drawer can close before the next frame. Release the native
       // toolbar now so Escape can focus the renderer's menu button.
@@ -276,7 +273,11 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
   }
   function setOwner(slot, element) {
     const previous = owners.get(slot);
-    if (previous === element) return;
+    if (previous === element) {
+      // A breakpoint change can make the same trigger focusable temporarily.
+      if (element && !element.inert) element.inert = true;
+      return;
+    }
     if (previous) {
       previous.removeAttribute('data-native-owner');
       previous.inert = false;
@@ -366,7 +367,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
       }, slot !== 'device');
     }
 
-    if (navigation && !navigation.matches(':focus-visible')) {
+    if (navigation) {
       add('navigation', navigation, { label: navigation.getAttribute('aria-label'), interactive });
     }
     if (refresh && !refresh.classList.contains('hidden')) {
@@ -782,10 +783,12 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     return false;
   }
 
-  scheduleReport.syncImmediate = ({ quiet = false, contentChanged = true } = {}) => {
+  scheduleReport.syncImmediate = ({ quiet = false, contentChanged = true, revealMemberResult = false } = {}) => {
     if (disposed) return;
     controls.overview?.invalidate();
-    if (controls.overview?.active && quiet) controls.overview.sync(overviewAvailable, reduceMotion());
+    if (quiet && (controls.overview?.active || revealMemberResult)) {
+      controls.overview?.sync(overviewAvailable, reduceMotion(), revealMemberResult);
+    }
     if (quiet && contentChanged) syncWorkspace?.();
     if (quiet && (!contentChanged || !hasStructuralSlotChange())) return;
     void flushReport(false, { sync: true });
@@ -873,6 +876,14 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
   if (controls.overview) {
     // A new AppKit palette or a contrast change need not replace any content.
     observer.observe(body, { attributes: true, attributeFilter: ['style'] });
+    // Shared text prompts mount directly on the body, outside #content.
+    // Suspend the reader before the dialog paints and resume on dismissal.
+    const prompts = new MutationObserver(records => {
+      if (records.some(record => [...record.addedNodes, ...record.removedNodes]
+        .some(node => node.matches?.('.inline-prompt-backdrop')))) commitBeforePaint();
+    });
+    prompts.observe(body, { childList: true });
+    own(() => prompts.disconnect());
     listen(matchMedia('(prefers-contrast: more), (forced-colors: active)'), 'change', () => scheduleReport());
   }
   const liveLabel = document.getElementById('liveLabel');
@@ -924,7 +935,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
   listen(document, 'transitioncancel', finishOverlay, true);
   for (const type of ['focusin', 'focusout']) {
     listen(document, type, event => {
-      if (event.target === navigation || event.target.closest?.('.model-detail-back')
+      if (event.target === navigation || event.target.closest?.('.model-detail-back, .member-workspace')
         || event.target.closest?.('.model-compare-bar, [data-analysis-toggle], fluent-switch, fluent-radio-group, fluent-dropdown, .page-tabs, #customRangeBtn, #refreshBtn')) {
         if (type === 'focusin' && inFlight) commitBeforePaint();
         else scheduleReport();

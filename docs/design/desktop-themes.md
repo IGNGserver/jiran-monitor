@@ -100,6 +100,15 @@ Keep the glass button mounted when switching between Show Sidebar and Hide Sideb
 Check Control-Command-S in a wide window, then resize across 860px and back.
 The compact drawer is modal and independent of the wide sidebar's visibility.
 
+On macOS 27 the expanded column uses the 232 pt width measured in System
+Settings at default zoom. Keep 10 pt insets, 32 pt rows, and a 24 pt icon
+slot. Use AppKit's selected content background and list text colors together.
+When testing live resize, check the first frame after shrinking a window
+from 1180 × 722 to 1180 × 622. The native reader must stay below the toolbar
+and the controls must stay inside it before the renderer reports new bounds.
+At 860 px of available reading width, both Overview layouts can show the
+quota column. The 860 px window breakpoint for the drawer is independent.
+
 All six segment groups request the AppKit tabs role when available.
 On macOS 27, reserve the same height as the period tabs for the Usage tabs,
 model columns, connection mode and both activity selectors, including compact
@@ -151,6 +160,14 @@ it on suspension and teardown. AppKit owns the descendant controls.
 Suspend the reader behind temporary dialogs and theme transitions. The shared
 page stays available in compact windows, when a filter editor needs the DOM,
 or if the SDK or native module is unavailable.
+
+Local membership reuses the same native reader below the Usage and source
+selectors. `Membership.swift` places the readings, glass buttons and pop-up
+menus in one scrolling document. The renderer keeps the values and actions
+from `memberCards` and sends visible labels and revision-scoped indices.
+When the available space is too small or the reader is unavailable, the
+shared document handles all controls together. Keep these controls out of
+the toolbar and workspace overlays so scrolling never needs an IPC round trip.
 
 The theme projects visible model, project and session searches to
 `NSSearchField`. The Hub connection and model verification forms use AppKit
@@ -299,9 +316,12 @@ Run `JIRAN_FINGERPRINT_TEST=1 node scripts/browser/native-theme-smoke.js` on a M
 with the native helper built. It uses a temporary Electron profile and a simulated
 Hub to check **Usage → Model Fingerprints**, retry before access is granted,
 the absence of a duplicate Management entry, the history table, filters,
-cost confirmation and secure editor. An isolated Antigravity transcript exercises
+cost confirmation and secure editor. Isolated Antigravity and Codex transcripts exercise
 **Local membership** before a grant and after returning from **API channels**.
-The test checks local refresh, grading, saving and both control positions. All five Usage tabs must stay in place when
+The test checks local refresh, grading, saving and both control positions.
+It reverses direction at fractional scroll offsets, checks AppKit button
+positions and hit targets against the document, and transfers the reading
+position through a short-window fallback. All five Usage tabs must stay in place when
 switching between Sessions and Model Fingerprints. The inactive filters retain
 their layout but leave keyboard navigation and the native toolbar.
 No provider account or paid run is needed.

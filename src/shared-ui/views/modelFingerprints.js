@@ -14,6 +14,8 @@ import {
 } from '../core/viewContext.js';
 import {
   canUseFingerprints,
+  canConfirmFingerprintRun,
+  fingerprintExecutionIssue,
   membershipSelected,
   normalizeFingerprintOptions,
   operationPreview,
@@ -98,13 +100,6 @@ const BLOCKER_KEYS = {
   manual_check_required: 'fingerprints.blocker.manualCheckRequired',
   dispatch_disabled: 'fingerprints.blocker.dispatchDisabled',
   hold: 'fingerprints.blocker.hold'
-};
-const EXECUTION_KEYS = {
-  paused: 'fingerprints.execution.paused',
-  blocked: 'fingerprints.execution.blocked',
-  worker_unavailable: 'fingerprints.execution.workerUnavailable',
-  keyring_unavailable: 'fingerprints.execution.keyringUnavailable',
-  dispatch_disabled: 'fingerprints.execution.dispatchDisabled'
 };
 const FAMILY_KEYS = {
   identity: 'fingerprints.family.identity',
@@ -205,18 +200,6 @@ function blockerRepairText(reason) {
   return label(key, String(reason));
 }
 
-function executionBlockedText(options) {
-  const execution = options?.execution || {};
-  if (execution.dispatchEnabled === false) return label(EXECUTION_KEYS.dispatch_disabled);
-  if (execution.state && execution.state !== 'ready') {
-    const key = EXECUTION_KEYS[execution.state] || 'fingerprints.execution.blocked';
-    return label(key, execution.blockedReason || execution.state);
-  }
-  if (execution.workerReady === false) return label(EXECUTION_KEYS.worker_unavailable);
-  if (execution.keyringReady === false) return label(EXECUTION_KEYS.keyring_unavailable);
-  return '';
-}
-
 function statusChip(kind, text) {
   const cls = kind === 'high' || kind === 'unexpected' || kind === 'drift_candidate'
     ? 'fp-chip fp-chip-bad'
@@ -268,11 +251,9 @@ function intervalLabel(minutes) {
   return tr('fingerprints.schedule.hours', { count: value / 60 });
 }
 
-function renderHeader(mf) {
+function renderHeader(mf, options, blocked) {
   const status = mf.status || {};
   const open = Number(status.unacknowledgedCount || 0);
-  const options = normalizeFingerprintOptions(mf.options);
-  const blocked = executionBlockedText(options);
   const updated = mf.lastUpdatedAt ? formatTime(new Date(mf.lastUpdatedAt).toISOString()) : '';
   const stale = Object.values(mf.errors || {}).some(Boolean);
   const alertBadge = open > 0
@@ -310,11 +291,10 @@ function renderAmbiguousNotice(mf) {
   </div>`;
 }
 
-function renderProfilesPanel(mf, options) {
+function renderProfilesPanel(mf, options, blockedReason) {
   const profiles = Array.isArray(mf.profiles) ? mf.profiles : [];
   const loading = mf.loading.profiles;
   const error = mf.errors.profiles;
-  const blockedReason = executionBlockedText(options);
   let body;
   if (loading && !profiles.length) {
     body = `<p class="muted">${esc(tr('loading'))}</p>`;
@@ -331,19 +311,18 @@ function renderProfilesPanel(mf, options) {
       <fluent-button appearance="primary" type="button" class="primary-btn" data-fp-action="new-profile">${esc(tr('fingerprints.newProfile'))}</fluent-button>
     </div>`;
   } else {
-    body = `<div class="fp-profile-list">${profiles.map((profile) => renderProfileCard(profile, mf, options)).join('')}</div>`;
+    body = `<div class="fp-profile-list">${profiles.map((profile) => renderProfileCard(profile, mf, options, blockedReason)).join('')}</div>`;
   }
   const banner = error && profiles.length ? errorBanner(error, 'retry-profiles') : '';
   return `${banner}${body}`;
 }
 
-function renderProfileCard(profile, mf, options) {
+function renderProfileCard(profile, mf, options, blockedReason) {
   const schedule = profileScheduleState(profile);
   const scheduleLabel = scheduleStateLabel(profile);
   const reported = profileReportedLabels(profile);
   const last = profile.last || null;
   const activeRunId = profile.activeRunId || '';
-  const blockedReason = executionBlockedText(options);
   const plan = fingerprintRunPlan(profile, options);
   const canRun = !activeRunId && !blockedReason && profile.credentialConfigured !== false;
   const recipeId = profile.recipe?.id || 'identity_v1';
@@ -964,7 +943,7 @@ function renderRunConfirmSheet(mf) {
   const confirmState = mf.runConfirm;
   if (!confirmState) return '';
   const plan = confirmState.plan;
-  const canRun = confirmState.chargeChecked && (!confirmState.extraReview || confirmState.extraChecked) && !confirmState.submitting;
+  const canRun = canConfirmFingerprintRun(mf);
   return `<section class="panel fp-sheet" data-model-fingerprint-sheet data-fp-run-confirm data-profile-id="${escapeAttr(confirmState.profileId)}">
     <div class="fp-sheet-head">
       <h3>${esc(tr('fingerprints.run.confirmTitle', { name: confirmState.profileName || '' }))}</h3>
@@ -1114,6 +1093,8 @@ export function renderModelFingerprintSection() {
   const mf = appState().modelFingerprints;
   if (!mf) return `<p class="muted">${esc(tr('loading'))}</p>`;
   const options = normalizeFingerprintOptions(mf.options);
+  const issue = fingerprintExecutionIssue(mf);
+  const blocked = issue ? label(issue) : '';
   const capabilitiesError = mf.errors.capabilities
     ? errorBanner(mf.errors.capabilities, 'refresh-fingerprints')
     : '';
@@ -1121,7 +1102,7 @@ export function renderModelFingerprintSection() {
   if (mf.tab === 'history') panel = renderHistoryPanel(mf);
   else if (mf.tab === 'insights' && options.insightsVersion) panel = renderInsightsPanel(mf);
   else if (mf.tab === 'alerts') panel = renderAlertsPanel(mf);
-  else panel = renderProfilesPanel(mf, options);
+  else panel = renderProfilesPanel(mf, options, blocked);
   const sheets = [
     renderFormSheet(mf),
     renderRunConfirmSheet(mf),
@@ -1130,7 +1111,7 @@ export function renderModelFingerprintSection() {
   ].filter(Boolean).join('');
   const optionsError = mf.errors.options && !mf.options ? errorBanner(mf.errors.options, 'retry-options') : '';
   return `<div class="fp-root" data-model-fingerprints data-fp-tab-active="${escapeAttr(mf.tab)}">
-    ${renderHeader(mf)}
+    ${renderHeader(mf, options, blocked)}
     ${capabilitiesError}
     ${renderAmbiguousNotice(mf)}
     ${optionsError}

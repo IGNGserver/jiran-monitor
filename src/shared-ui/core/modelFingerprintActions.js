@@ -8,6 +8,10 @@
 
 import { fetchJson, confirmAction } from '../transport/index.js';
 import { tr } from './viewContext.js';
+import {
+  createFingerprintReader, createFingerprintPolling,
+  STATUS_INTERVAL_MS, FAST_RUN_POLL_MS, SLOW_RUN_POLL_MS
+} from './modelFingerprintReads.js';
 
 export const FINGERPRINT_API = '/api/model-fingerprints';
 const DEFAULT_PROTOCOLS = ['openai_chat', 'openai_responses', 'anthropic_messages'];
@@ -24,12 +28,6 @@ const DEFAULT_OUTPUT_CAP_BY_PRESET = { standard: 128, reasoning: 512, legacy: 12
 const DEFAULT_INTERVALS = [360, 720, 1440, 10080];
 const DEFAULT_PROTOCOL_PATHS_OPERATION = Object.values(DEFAULT_PROTOCOL_PATHS);
 const ACTIVE_RUN_STATES = new Set(['queued', 'running']);
-
-const STATUS_INTERVAL_MS = 15_000;
-const FAST_RUN_POLL_MS = 2_000;
-const FAST_RUN_WINDOW_MS = 30_000;
-const SLOW_RUN_POLL_MS = 5_000;
-const MAX_BACKOFF_MS = 300_000;
 
 export const FINGERPRINT_ERROR_CODES = Object.freeze([
   'stale_revision', 'profile_exists', 'already_active', 'operation_conflict', 'invalid_plan',
@@ -70,12 +68,13 @@ export function isFingerprintPage(prefs, presentation) {
     : prefs?.view === 'settings' && prefs.managementSection === 'model-fingerprints';
 }
 
-// Never auto-scan a connected device on startup, an API deep link or a
-// failed Hub grant. The choice belongs to this window, not synced prefs.
+// Usage has a dedicated fingerprint tab. Opening Settings alone on a
+// connected device must not start a membership scan.
 export function membershipSelected(state) {
   const mode = state.desktopSettings?.hubMode;
+  const defaultSource = mode === 'local' || state.presentation?.fingerprintsInUsage ? 'membership' : 'api';
   return Boolean(state.modelEvidenceAvailable && (mode === 'client' || mode === 'local')
-    && (state.fingerprintSource || (mode === 'local' ? 'membership' : 'api')) === 'membership');
+    && (state.fingerprintSource || defaultSource) === 'membership');
 }
 
 export function isMembershipPage(state) {
@@ -133,6 +132,30 @@ export function normalizeFingerprintOptions(options) {
     ready: o.ready !== false,
     asOf: o.asOf || null
   };
+}
+
+// The worker heartbeat changes independently of the list revision. Options
+// and status are fetched in parallel, so prefer the newer Hub timestamp.
+export function fingerprintExecutionIssue({ options, status }) {
+  const statusTime = Date.parse(status?.asOf);
+  const optionsTime = Date.parse(options?.asOf);
+  const live = typeof status?.ready === 'boolean' && status.executionState
+    && Number.isFinite(statusTime) && (!Number.isFinite(optionsTime) || statusTime >= optionsTime);
+  const execution = live ? status : options?.execution;
+  const state = live ? status.executionState : execution?.state;
+  if (execution?.keyringReady === false) return 'fingerprints.execution.keyringUnavailable';
+  if (execution?.dispatchEnabled === false) return 'fingerprints.execution.dispatchDisabled';
+  if (execution?.workerReady === false) return 'fingerprints.execution.workerUnavailable';
+  if (state === 'paused') return 'fingerprints.execution.paused';
+  if ((state && state !== 'ready') || (live ? status.ready : options?.ready) === false) {
+    return 'fingerprints.execution.blocked';
+  }
+  return '';
+}
+
+export function canConfirmFingerprintRun(mf, confirmation = mf.runConfirm) {
+  return Boolean(confirmation?.chargeChecked && !confirmation.submitting
+    && (!confirmation.extraReview || confirmation.extraChecked) && !fingerprintExecutionIssue(mf));
 }
 
 export function createFingerprintState() {
@@ -504,31 +527,49 @@ function fingerprintErrorMessage(info) {
 export function createModelFingerprintController(deps = {}) {
   const state = deps.state;
   if (!state.modelFingerprints) state.modelFingerprints = createFingerprintState();
-  const render = (options) => deps.render?.(options);
+  // Sibling reads start and often finish together. Share a quiet paint within
+  // the same turn, but never defer a user action behind that paint.
+  let pendingPaint = null;
+  function render(options) {
+    if (!options?.quiet) {
+      pendingPaint = null;
+      return deps.render?.(options);
+    }
+    if (pendingPaint) return;
+    const paint = () => {
+      if (pendingPaint !== paint) return;
+      pendingPaint = null;
+      deps.render?.({ quiet: true });
+    };
+    pendingPaint = paint;
+    queueMicrotask(paint);
+  }
   const showToast = (message) => deps.showToast?.(message);
   const confirm = (message, options) => (deps.confirm || confirmAction)(message, options);
   const request = deps.request || ((path, options = {}) => fetchJson(path, { ...options, secret: state.secret }));
-  const timers = deps.timers || {
-    setTimeout: (fn, ms) => setTimeout(fn, ms),
-    clearTimeout: (id) => clearTimeout(id)
-  };
   const now = deps.now || (() => Date.now());
 
   let root = null;
   let pageActive = false;
   let suspended = false;
   let generation = 0;
+  let manualRefresh = null;
   let insightRequest = 0;
-  let statusTimer = null;
   let visibilityListening = false;
-  const inflight = new Map();
-  const sequence = new Map();
-  const backoff = new Map();
-  const activeRunPolls = new Map();
+  const listRevisions = new Map();
   const announced = new Map();
   let alertsBaselineDone = false;
 
   const mf = () => state.modelFingerprints;
+  const active = () => pageActive && !suspended;
+  const reads = createFingerprintReader(request, active);
+  const polling = createFingerprintPolling({
+    timers: deps.timers,
+    now,
+    canPoll: () => active() && isVisible(),
+    pollStatus,
+    pollRun: runId => loadRunDetail(runId, { background: true })
+  });
 
   function pageWanted() {
     return isFingerprintPage(state.prefs, state.presentation) && !membershipSelected(state) && canUseFingerprints(state);
@@ -548,92 +589,28 @@ export function createModelFingerprintController(deps = {}) {
     });
   }
 
-  function clearStatusTimer() {
-    if (statusTimer !== null) {
-      timers.clearTimeout(statusTimer);
-      statusTimer = null;
-    }
-  }
-
-  function clearRunPolls() {
-    for (const poll of activeRunPolls.values()) {
-      if (poll.timer !== null) timers.clearTimeout(poll.timer);
-    }
-    activeRunPolls.clear();
-  }
-
   function abortInflight() {
-    for (const entry of inflight.values()) {
-      try { entry.controller.abort(); } catch { /* ignore */ }
-    }
-    inflight.clear();
+    reads.cancelAll();
+    manualRefresh = null;
+    pendingPaint = null;
+    // Some transports can still resolve after abort. Their completion handlers
+    // are now stale, so release the flags here, before a possible resume.
+    for (const key of Object.keys(mf().loading)) mf().loading[key] = false;
+    if (mf().form?.loading) mf().form.loading = false;
   }
 
   function resetRuntime() {
-    clearStatusTimer();
-    clearRunPolls();
+    polling.reset();
     abortInflight();
-    // In-flight callbacks from the previous generation skip their completion
-    // handlers. Do not retain their loading flags across navigation.
-    for (const key of Object.keys(mf().loading)) mf().loading[key] = false;
-    backoff.clear();
+    listRevisions.clear();
     announced.clear();
     alertsBaselineDone = false;
   }
 
   function noteFailure(key, error) {
     const info = normalizeFingerprintError(error);
-    if (info.code === 'aborted') return info;
-    const previous = backoff.get(key);
-    const failures = (previous?.failures || 0) + 1;
-    const delay = info.retryAfterSeconds > 0
-      ? info.retryAfterSeconds * 1000
-      : Math.min(MAX_BACKOFF_MS, 1000 * (2 ** Math.min(failures, 8)));
-    backoff.set(key, { failures, until: now() + delay });
+    polling.noteFailure(key, info);
     return info;
-  }
-
-  function noteSuccess(key) {
-    backoff.delete(key);
-  }
-
-  function retryDelayFor(key, fallbackMs) {
-    const entry = backoff.get(key);
-    if (!entry?.until) return fallbackMs;
-    return Math.max(fallbackMs, entry.until - now());
-  }
-
-  function canRetry(key) {
-    const entry = backoff.get(key);
-    return !entry?.until || now() >= entry.until;
-  }
-
-  function requestResource(key, path, options = {}, { force = false } = {}) {
-    const seen = inflight.get(key);
-    if (seen && !force) return seen.promise;
-    if (seen && force) {
-      return seen.promise.catch(() => {}).then(() => {
-        if (seen.gen !== generation || suspended || !pageActive) {
-          throw Object.assign(new Error('Read cancelled'), { name: 'AbortError' });
-        }
-        return requestResource(key, path, options, { force: false });
-      });
-    }
-    const gen = generation;
-    const seq = (sequence.get(key) || 0) + 1;
-    sequence.set(key, seq);
-    const controller = new AbortController();
-    const entry = { controller, seq, gen };
-    const promise = (async () => {
-      try {
-        return await request(path, { ...options, signal: controller.signal });
-      } finally {
-        if (inflight.get(key) === entry) inflight.delete(key);
-      }
-    })();
-    entry.promise = promise;
-    inflight.set(key, entry);
-    return promise;
   }
 
   function upsertProfile(profile) {
@@ -648,14 +625,14 @@ export function createModelFingerprintController(deps = {}) {
   }
 
   async function refreshCapabilities() {
-    const gen = generation;
+    const gen = reads.generation;
     const current = mf();
     current.loading.capabilities = true;
     render({ quiet: true });
     try {
-      const payload = await requestResource('capabilities', '/api/capabilities', { method: 'GET' });
-      if (gen !== generation) return false;
-      noteSuccess('capabilities');
+      const payload = await reads.get('capabilities', '/api/capabilities');
+      if (gen !== reads.generation) return false;
+      polling.noteSuccess('capabilities');
       // A successful response without this capability revokes the previous
       // grant. Never retain an open editor or consent from the old session.
       const caps = payload?.capabilities && typeof payload.capabilities === 'object' ? payload.capabilities : {};
@@ -668,7 +645,7 @@ export function createModelFingerprintController(deps = {}) {
       deps.onCapabilities?.(supported);
       return supported;
     } catch (error) {
-      if (gen !== generation) return false;
+      if (gen !== reads.generation) return false;
       const info = noteFailure('capabilities', error);
       current.loading.capabilities = false;
       if (info.code !== 'aborted') current.errors.capabilities = info;
@@ -677,53 +654,50 @@ export function createModelFingerprintController(deps = {}) {
     }
   }
 
-  async function loadOptions({ manual = false } = {}) {
-    if (!pageActive || suspended) return;
-    if (!manual && !canRetry('options')) return;
-    if (mf().loading.options && !manual) return;
-    const gen = generation;
-    mf().loading.options = true;
-    if (manual) mf().errors.options = null;
+  // Options and list pages share the same retry, loading and stale-response
+  // rules. A filter change can invalidate a page within the same generation.
+  async function loadSection(key, path, { manual, matches }, apply) {
+    const current = mf();
+    if (!active() || (!manual && (current.loading[key] || !polling.canRetry(key)))) return;
+    const gen = reads.generation;
+    const isCurrent = () => gen === reads.generation && (!matches || matches());
+    current.loading[key] = true;
+    if (manual) current.errors[key] = null;
     render({ quiet: true });
     try {
-      const data = await requestResource('options', `${FINGERPRINT_API}/options`, { method: 'GET' }, { force: Boolean(manual) });
-      if (gen !== generation) return;
-      noteSuccess('options');
-      mf().options = normalizeFingerprintOptions(data);
-      if (!mf().options.insightsVersion) {
-        if (mf().tab === 'insights') mf().tab = 'profiles';
-        clearInsights();
-        mf().insightReferenceId = '';
-      }
-      mf().loading.options = false;
-      mf().errors.options = null;
-      mf().lastUpdatedAt = now();
-      render({ quiet: true });
+      const data = await reads.get(key, path, { force: manual });
+      if (!isCurrent()) return;
+      polling.noteSuccess(key);
+      current.errors[key] = null;
+      apply(current, data);
+      current.lastUpdatedAt = now();
     } catch (error) {
-      if (gen !== generation) return;
-      const info = noteFailure('options', error);
-      mf().loading.options = false;
-      if (info.code !== 'aborted') mf().errors.options = info;
-      render({ quiet: true });
+      if (!isCurrent()) return;
+      const info = noteFailure(key, error);
+      if (info.code !== 'aborted') current.errors[key] = info;
+    } finally {
+      if (isCurrent()) {
+        current.loading[key] = false;
+        render({ quiet: true });
+      }
     }
   }
 
-  async function loadProfiles({ manual = false } = {}) {
-    if (!pageActive || suspended) return;
-    if (!manual && !canRetry('profiles')) return;
-    if (mf().loading.profiles && !manual) return;
-    const gen = generation;
-    mf().loading.profiles = true;
-    if (manual) mf().errors.profiles = null;
-    render({ quiet: true });
-    try {
-      // The Hub permits 50 profiles but defaults to a 25-row page.
-      const data = await requestResource('profiles', `${FINGERPRINT_API}/profiles?limit=100`, { method: 'GET' }, { force: Boolean(manual) });
-      if (gen !== generation) return;
-      noteSuccess('profiles');
-      const current = mf();
-      current.loading.profiles = false;
-      current.errors.profiles = null;
+  function loadOptions({ manual = false } = {}) {
+    return loadSection('options', `${FINGERPRINT_API}/options`, { manual }, (current, data) => {
+      current.options = normalizeFingerprintOptions(data);
+      if (!current.options.insightsVersion) {
+        if (current.tab === 'insights') current.tab = 'profiles';
+        clearInsights();
+        current.insightReferenceId = '';
+      }
+    });
+  }
+
+  function loadProfiles({ manual = false } = {}) {
+    // The Hub permits 50 profiles but defaults to a 25-row page.
+    return loadSection('profiles', `${FINGERPRINT_API}/profiles?limit=100`, { manual }, (current, data) => {
+      listRevisions.set('profiles', data?.revision);
       current.profiles = Array.isArray(data?.items) ? data.items : [];
       current.profilesAsOf = data?.asOf || null;
       if (current.insightReferenceId && !current.profiles.some(p => p.referenceId === current.insightReferenceId)) {
@@ -731,24 +705,17 @@ export function createModelFingerprintController(deps = {}) {
         clearInsights();
       }
       if (current.tab === 'insights') void loadInsights({ manual });
-      current.lastUpdatedAt = now();
       for (const profile of current.profiles) {
         if (!profile?.id) continue;
         if (!Object.hasOwn(current.knownPlans, profile.id)) current.knownPlans[profile.id] = profile.planVersion;
-        if (profile.activeRunId) ensureRunPoll(profile.activeRunId);
+        if (profile.activeRunId) polling.watchRun(profile.activeRunId);
       }
-      render({ quiet: true });
-    } catch (error) {
-      if (gen !== generation) return;
-      const info = noteFailure('profiles', error);
-      mf().loading.profiles = false;
-      if (info.code !== 'aborted') mf().errors.profiles = info;
-      render({ quiet: true });
-    }
+    });
   }
 
   function clearInsights() {
     insightRequest += 1;
+    reads.cancel('insights');
     mf().loading.insights = false;
     mf().errors.insights = null;
     mf().insights = null;
@@ -756,22 +723,21 @@ export function createModelFingerprintController(deps = {}) {
 
   async function loadInsights({ manual = false } = {}) {
     const state = mf();
-    if (!pageActive || suspended || state.tab !== 'insights' || !state.options?.insightsVersion) return;
-    if (!manual && !canRetry('insights')) return;
+    if (!active() || state.tab !== 'insights' || !state.options?.insightsVersion) return;
+    if (!manual && !polling.canRetry('insights')) return;
     const ref = state.insightReferenceId;
-    const key = 'insights:' + ref;
     const requestId = ++insightRequest;
-    const gen = generation;
-    const current = () => gen === generation && requestId === insightRequest && !suspended;
+    const gen = reads.generation;
+    const current = () => gen === reads.generation && requestId === insightRequest && !suspended;
     const query = ref ? '?referenceId=' + encodeURIComponent(ref) : '';
     state.loading.insights = true;
     state.errors.insights = null;
     render({ quiet: true });
     try {
-      const data = await requestResource(key, FINGERPRINT_API + '/insights' + query, { method: 'GET' }, { force: manual });
+      const data = await reads.get('insights', FINGERPRINT_API + '/insights' + query, { force: manual });
       if (!current()) return;
       if (!Array.isArray(data?.items) || (data.reference?.id || '') !== ref) throw new Error('Invalid comparison');
-      noteSuccess('insights');
+      polling.noteSuccess('insights');
       state.insights = data;
     } catch (error) {
       if (!current()) return;
@@ -786,47 +752,37 @@ export function createModelFingerprintController(deps = {}) {
     }
   }
 
-  async function loadRuns({ append = false, manual = false } = {}) {
-    if (!pageActive || suspended) return;
-    if (!manual && !canRetry('runs')) return;
-    const current = mf();
-    if (current.loading.runs && !manual) return;
+  const loadRuns = options => loadList('runs', options);
+  const loadAlerts = options => loadList('alerts', options);
+
+  function loadList(list, { append = false, manual = false } = {}) {
+    const filterKey = list === 'runs' ? 'runFilters' : 'alertFilters';
+    const filters = mf()[filterKey];
     const query = new URLSearchParams();
-    const filters = current.runFilters;
-    for (const key of ['profileId', 'source', 'state', 'identity', 'behavior']) {
-      if (filters[key]) query.set(key, filters[key]);
+    for (const [key, value] of Object.entries(filters)) {
+      if (value) query.set(key, value);
     }
-    if (append && current.runsNextCursor) query.set('cursor', current.runsNextCursor);
+    const cursor = mf()[list + 'NextCursor'];
+    if (append && cursor) query.set('cursor', cursor);
     query.set('limit', '25');
-    const gen = generation;
-    current.loading.runs = true;
-    if (manual) current.errors.runs = null;
-    render({ quiet: true });
-    try {
-      const data = await requestResource('runs', `${FINGERPRINT_API}/runs?${query.toString()}`, { method: 'GET' }, { force: Boolean(manual) });
-      if (gen !== generation) return;
-      noteSuccess('runs');
-      const next = mf();
-      next.loading.runs = false;
-      next.errors.runs = null;
+    // A -> B -> A must not revive the first A, even if abort was ignored.
+    const matches = () => mf()[filterKey] === filters;
+    return loadSection(list, `${FINGERPRINT_API}/${list}?${query}`, { manual, matches }, (current, data) => {
       const items = Array.isArray(data?.items) ? data.items : [];
       if (append) {
-        const seen = new Set(next.runs.map((run) => run.id));
-        next.runs = [...next.runs, ...items.filter((run) => run?.id && !seen.has(run.id))];
+        const seen = new Set(current[list].map(item => item.id));
+        current[list] = [...current[list], ...items.filter(item => item?.id && !seen.has(item.id))];
       } else {
-        next.runs = items;
+        current[list] = items;
+        listRevisions.set(list, data?.revision);
       }
-      next.runsNextCursor = data?.nextCursor || null;
-      next.runsAsOf = data?.asOf || null;
-      next.lastUpdatedAt = now();
-      render({ quiet: true });
-    } catch (error) {
-      if (gen !== generation) return;
-      const info = noteFailure('runs', error);
-      mf().loading.runs = false;
-      if (info.code !== 'aborted') mf().errors.runs = info;
-      render({ quiet: true });
-    }
+      current[list + 'NextCursor'] = data?.nextCursor || null;
+      current[list + 'AsOf'] = data?.asOf || null;
+      if (list === 'alerts' && !append && filters.state === 'open') {
+        observeAlerts(items, { baseline: !alertsBaselineDone });
+        alertsBaselineDone = true;
+      }
+    });
   }
 
   function observeAlerts(items, { baseline = false } = {}) {
@@ -853,85 +809,26 @@ export function createModelFingerprintController(deps = {}) {
     }
   }
 
-  async function loadAlerts({ append = false, manual = false } = {}) {
-    if (!pageActive || suspended) return;
-    if (!manual && !canRetry('alerts')) return;
-    const current = mf();
-    if (current.loading.alerts && !manual) return;
-    const query = new URLSearchParams();
-    const filters = current.alertFilters;
-    for (const key of ['state', 'severity', 'profileId']) {
-      if (filters[key]) query.set(key, filters[key]);
-    }
-    if (append && current.alertsNextCursor) query.set('cursor', current.alertsNextCursor);
-    query.set('limit', '25');
-    const gen = generation;
-    const baseline = !alertsBaselineDone;
-    current.loading.alerts = true;
-    if (manual) current.errors.alerts = null;
-    render({ quiet: true });
-    try {
-      const data = await requestResource('alerts', `${FINGERPRINT_API}/alerts?${query.toString()}`, { method: 'GET' }, { force: Boolean(manual) });
-      if (gen !== generation) return;
-      noteSuccess('alerts');
-      const next = mf();
-      next.loading.alerts = false;
-      next.errors.alerts = null;
-      const items = Array.isArray(data?.items) ? data.items : [];
-      if (append) {
-        const seen = new Set(next.alerts.map((alert) => alert.id));
-        next.alerts = [...next.alerts, ...items.filter((alert) => alert?.id && !seen.has(alert.id))];
-      } else {
-        next.alerts = items;
-      }
-      next.alertsNextCursor = data?.nextCursor || null;
-      next.alertsAsOf = data?.asOf || null;
-      next.lastUpdatedAt = now();
-      if (!append && next.alertFilters.state === 'open') {
-        observeAlerts(items, { baseline });
-        alertsBaselineDone = true;
-      }
-      render({ quiet: true });
-    } catch (error) {
-      if (gen !== generation) return;
-      const info = noteFailure('alerts', error);
-      mf().loading.alerts = false;
-      if (info.code !== 'aborted') mf().errors.alerts = info;
-      render({ quiet: true });
-    }
-  }
-
-  function scheduleStatus() {
-    if (statusTimer !== null) {
-      timers.clearTimeout(statusTimer);
-      statusTimer = null;
-    }
-    if (!pageActive || suspended || !isVisible()) return;
-    const delay = retryDelayFor('status', STATUS_INTERVAL_MS);
-    statusTimer = timers.setTimeout(() => {
-      statusTimer = null;
-      void pollStatus();
-    }, delay);
-  }
-
-  async function pollStatus({ manual = false } = {}) {
-    if (!pageActive || suspended || !isVisible()) return;
+  async function pollStatus({ manual = false, fullRefresh = false } = {}) {
+    if (!active() || !isVisible()) return;
     if (mf().loading.status) return;
-    const gen = generation;
+    const gen = reads.generation;
     const current = mf();
     const since = current.status?.revision ? `?since=${encodeURIComponent(current.status.revision)}` : '';
     current.loading.status = true;
     if (manual) current.errors.status = null;
     try {
-      const data = await requestResource('status', `${FINGERPRINT_API}/status${since}`, { method: 'GET' }, { force: Boolean(manual) });
-      if (gen !== generation) return;
-      noteSuccess('status');
+      const data = await reads.get('status', `${FINGERPRINT_API}/status${since}`, { force: manual });
+      if (gen !== reads.generation) return;
+      polling.noteSuccess('status');
       const next = mf();
+      const recovered = Boolean(next.errors.status);
+      const previousIssue = fingerprintExecutionIssue(next);
+      const previous = next.status || {};
+      const revisionChanged = Boolean(data && !data.unchanged && String(previous.revision ?? '') !== String(data.revision ?? ''));
       next.loading.status = false;
       next.errors.status = null;
       if (data && !data.unchanged) {
-        const previous = next.status || {};
-        const revisionChanged = String(previous.revision ?? '') !== String(data.revision ?? '');
         const countJump = Number(data.unacknowledgedCount || 0) > Number(previous.unacknowledgedCount || 0);
         next.status = data;
         next.asOf = data.asOf || next.asOf;
@@ -939,28 +836,51 @@ export function createModelFingerprintController(deps = {}) {
         if (countJump) {
           showToast(tr('fingerprints.toast.newAlerts', { count: Number(data.unacknowledgedCount) }));
         }
-        if (revisionChanged) void refreshVisibleData();
       } else if (data?.unchanged) {
         next.status = { ...(next.status || {}), ...data };
         next.lastUpdatedAt = now();
       }
-      scheduleStatus();
+      // Full refreshes already started all visible reads alongside /status.
+      // An independent poll also catches a list that raced a newer revision.
+      if (!fullRefresh) void refreshVisibleData({ revisionChanged });
+      if (revisionChanged || recovered || previousIssue !== fingerprintExecutionIssue(next)) render({ quiet: true });
     } catch (error) {
-      if (gen !== generation) return;
+      if (gen !== reads.generation) return;
       const info = noteFailure('status', error);
       const next = mf();
       next.loading.status = false;
       if (info.code !== 'aborted') next.errors.status = info;
-      scheduleStatus();
+      render({ quiet: true });
+    } finally {
+      if (gen === reads.generation) polling.scheduleStatus();
     }
   }
 
-  function refreshVisibleData() {
-    if (!pageActive || suspended) return;
-    void loadProfiles();
-    void loadAlerts();
+  function needsList(key, revisionChanged = false) {
+    // Older Hubs omit the list revision. Keep their status-change fallback.
+    if (!listRevisions.has(key) || mf().errors[key]) return true;
+    const revision = listRevisions.get(key);
+    if (revision == null) return revisionChanged;
+    return Number(revision) < Number(mf().status?.revision);
+  }
+
+  function refreshVisibleData({ manual = false, fullRefresh = false, revisionChanged = false } = {}) {
+    if (!active()) return;
     const current = mf();
-    if (current.tab === 'history' || current.runDetailId) void loadRuns();
+    const pending = [];
+    if (fullRefresh || needsList('profiles', revisionChanged)) pending.push(loadProfiles({ manual }));
+    if (fullRefresh || needsList('alerts', revisionChanged)) pending.push(loadAlerts({ manual }));
+    if (current.tab === 'history' || current.runDetailId) {
+      if (fullRefresh || needsList('runs', revisionChanged)) pending.push(loadRuns({ manual }));
+    } else if (fullRefresh || revisionChanged) {
+      listRevisions.delete('runs');
+    }
+    return Promise.all(pending);
+  }
+
+  function refreshOverview({ manual = false } = {}) {
+    void pollStatus({ manual, fullRefresh: true });
+    return refreshVisibleData({ manual, fullRefresh: true });
   }
 
   async function openRoute({ runId = '', alertId = '' } = {}) {
@@ -975,60 +895,17 @@ export function createModelFingerprintController(deps = {}) {
     render({ quiet: true });
   }
 
-  function ensureRunPoll(runId) {
-    if (!runId || !pageActive || suspended || !isVisible()) return;
-    let poll = activeRunPolls.get(runId);
-    if (!poll) {
-      poll = { runId, startedAt: now(), timer: null, running: false };
-      activeRunPolls.set(runId, poll);
-    }
-    if (poll.timer === null && !poll.running) scheduleRunPoll(runId, true);
-  }
-
-  function scheduleRunPoll(runId, immediate = false) {
-    const poll = activeRunPolls.get(runId);
-    if (!poll || !pageActive || suspended || !isVisible()) return;
-    if (poll.timer !== null) timers.clearTimeout(poll.timer);
-    const elapsed = now() - poll.startedAt;
-    const base = elapsed < FAST_RUN_WINDOW_MS ? FAST_RUN_POLL_MS : SLOW_RUN_POLL_MS;
-    const delay = immediate ? 0 : retryDelayFor(`runDetail:${runId}`, base);
-    poll.timer = timers.setTimeout(() => {
-      poll.timer = null;
-      void runPollTick(runId);
-    }, delay);
-  }
-
-  async function runPollTick(runId) {
-    const poll = activeRunPolls.get(runId);
-    if (!poll || !pageActive || suspended || !isVisible()) return;
-    poll.running = true;
-    try {
-      await loadRunDetail(runId, { background: true });
-    } finally {
-      poll.running = false;
-    }
-    if (!activeRunPolls.has(runId)) return;
-    scheduleRunPoll(runId);
-  }
-
-  function stopRunPoll(runId) {
-    const poll = activeRunPolls.get(runId);
-    if (!poll) return;
-    if (poll.timer !== null) timers.clearTimeout(poll.timer);
-    activeRunPolls.delete(runId);
-  }
-
   async function loadRunDetail(runId, { background = false } = {}) {
     if (!runId) return;
-    const gen = generation;
+    const gen = reads.generation;
     const current = mf();
     if (!background && current.runDetailId === runId) current.loading.runDetail = true;
     if (!background) current.errors.runDetail = null;
     if (!background) render({ quiet: true });
     try {
-      const data = await requestResource(`runDetail:${runId}`, `${FINGERPRINT_API}/runs/${encodeURIComponent(runId)}`, { method: 'GET' });
-      if (gen !== generation) return;
-      noteSuccess(`runDetail:${runId}`);
+      const data = await reads.get(`runDetail:${runId}`, `${FINGERPRINT_API}/runs/${encodeURIComponent(runId)}`);
+      if (gen !== reads.generation) return;
+      polling.noteSuccess(`runDetail:${runId}`);
       const next = mf();
       const run = data?.run || null;
       if (next.runDetailId === runId) {
@@ -1045,15 +922,14 @@ export function createModelFingerprintController(deps = {}) {
         const index = next.runs.findIndex((entry) => entry.id === run.id);
         if (index >= 0) next.runs[index] = { ...next.runs[index], ...run };
         if (run.state && ACTIVE_RUN_STATES.has(run.state)) {
-          ensureRunPoll(run.id);
-        } else if (activeRunPolls.has(run.id)) {
-          stopRunPoll(run.id);
-          void refreshAfterWrite();
+          polling.watchRun(run.id);
+        } else if (polling.stopRun(run.id)) {
+          refreshAfterWrite();
         }
       }
       render({ quiet: true });
     } catch (error) {
-      if (gen !== generation) return;
+      if (gen !== reads.generation) return;
       const info = noteFailure(`runDetail:${runId}`, error);
       const next = mf();
       if (next.runDetailId === runId) {
@@ -1077,23 +953,23 @@ export function createModelFingerprintController(deps = {}) {
 
   async function loadAlertDetail(alertId) {
     if (!alertId) return;
-    const gen = generation;
+    const gen = reads.generation;
     mf().loading.alertDetail = true;
     mf().errors.alertDetail = null;
     if (mf().alertDetailId !== alertId) mf().alertDetail = null;
     mf().alertDetailId = alertId;
     render({ quiet: true });
     try {
-      const data = await requestResource(`alertDetail:${alertId}`, `${FINGERPRINT_API}/alerts/${encodeURIComponent(alertId)}`, { method: 'GET' });
-      if (gen !== generation || mf().alertDetailId !== alertId) return;
-      noteSuccess(`alertDetail:${alertId}`);
+      const data = await reads.get(`alertDetail:${alertId}`, `${FINGERPRINT_API}/alerts/${encodeURIComponent(alertId)}`);
+      if (gen !== reads.generation || mf().alertDetailId !== alertId) return;
+      polling.noteSuccess(`alertDetail:${alertId}`);
       const next = mf();
       next.loading.alertDetail = false;
       next.errors.alertDetail = null;
       next.alertDetail = data?.alert || null;
       render({ quiet: true });
     } catch (error) {
-      if (gen !== generation || mf().alertDetailId !== alertId) return;
+      if (gen !== reads.generation || mf().alertDetailId !== alertId) return;
       const info = noteFailure(`alertDetail:${alertId}`, error);
       const next = mf();
       next.loading.alertDetail = false;
@@ -1102,12 +978,8 @@ export function createModelFingerprintController(deps = {}) {
     }
   }
 
-  async function refreshAfterWrite({ profiles = true, runs = true, alerts = true, status = true } = {}) {
-    if (!pageActive || suspended) return;
-    if (profiles) void loadProfiles({ manual: true });
-    if (alerts) void loadAlerts({ manual: true });
-    if (runs && (mf().tab === 'history' || mf().runDetailId)) void loadRuns({ manual: true });
-    if (status) void pollStatus({ manual: true });
+  function refreshAfterWrite() {
+    void refreshOverview({ manual: true });
   }
 
   function activate() {
@@ -1121,44 +993,52 @@ export function createModelFingerprintController(deps = {}) {
     void startPage();
   }
 
-  async function startPage() {
-    const gen = generation;
+  async function startPage({ manual = false } = {}) {
+    const gen = reads.generation;
     const supported = await refreshCapabilities();
-    if (gen !== generation || suspended) return;
+    if (gen !== reads.generation || suspended) return;
     if (!supported) {
-      pageActive = false;
-      mf().active = false;
+      if (!manual) {
+        pageActive = false;
+        mf().active = false;
+      }
       render({ quiet: true });
       return;
     }
-    void loadOptions();
-    void loadProfiles();
-    void loadAlerts();
     const current = mf();
-    if (current.tab === 'history' || current.runDetailId) void loadRuns();
-    if (current.runDetailId) void loadRunDetail(current.runDetailId);
-    if (current.alertDetailId) void loadAlertDetail(current.alertDetailId);
-    void pollStatus();
-    render({ quiet: true });
+    await Promise.all([
+      loadOptions({ manual }),
+      refreshOverview({ manual }),
+      current.runDetailId && loadRunDetail(current.runDetailId),
+      current.alertDetailId && loadAlertDetail(current.alertDetailId)
+    ]);
+  }
+
+  function refreshAll() {
+    if (!pageActive) {
+      if (pageWanted() && isVisible()) activate();
+      return;
+    }
+    if (suspended || manualRefresh) return manualRefresh;
+    const pending = startPage({ manual: true }).finally(() => {
+      if (manualRefresh === pending) manualRefresh = null;
+    });
+    manualRefresh = pending;
+    return pending;
   }
 
   function pause() {
-    if (!pageActive) return;
+    if (!active()) return;
     clearSecretInputs();
     suspended = true;
     clearInsights();
-    clearStatusTimer();
-    for (const poll of activeRunPolls.values()) {
-      if (poll.timer !== null) timers.clearTimeout(poll.timer);
-      poll.timer = null;
-    }
+    polling.pause();
     abortInflight();
   }
 
   function resume() {
-    if (!pageActive || !suspended) return;
+    if (!pageActive || !suspended || !isVisible() || !pageWanted()) return;
     suspended = false;
-    if (!isVisible() || !pageWanted()) return;
     void startPage();
   }
 
@@ -1263,10 +1143,10 @@ export function createModelFingerprintController(deps = {}) {
       loading: true
     };
     render();
-    const gen = generation;
+    const gen = reads.generation;
     try {
-      const data = await requestResource(`profile:${profileId}`, `${FINGERPRINT_API}/profiles/${encodeURIComponent(profileId)}`, { method: 'GET' });
-      if (gen !== generation) return;
+      const data = await reads.get(`profile:${profileId}`, `${FINGERPRINT_API}/profiles/${encodeURIComponent(profileId)}`);
+      if (gen !== reads.generation) return;
       const profile = data?.profile || existing;
       upsertProfile(profile);
       const form = mf().form;
@@ -1277,7 +1157,7 @@ export function createModelFingerprintController(deps = {}) {
       form.credentialMode = profile.credentialConfigured ? 'keep' : 'replace';
       render();
     } catch {
-      if (gen !== generation) return;
+      if (gen !== reads.generation) return;
       const form = mf().form;
       if (!form || form.profileId !== profileId) return;
       form.loading = false;
@@ -1377,7 +1257,7 @@ export function createModelFingerprintController(deps = {}) {
         clearSecretInputs();
         showToast(tr('fingerprints.toast.saved'));
       }
-      await refreshAfterWrite();
+      refreshAfterWrite();
       render();
     } catch (error) {
       if (gen !== generation) return;
@@ -1390,7 +1270,7 @@ export function createModelFingerprintController(deps = {}) {
             mf().knownPlans[data.profile.id] = data.profile.planVersion;
             mf().form = null;
             showToast(tr('fingerprints.toast.saved'));
-            await refreshAfterWrite();
+            refreshAfterWrite();
             render();
             return;
           }
@@ -1417,7 +1297,7 @@ export function createModelFingerprintController(deps = {}) {
     deps.syncRoute?.();
     render();
     await loadRunDetail(runId);
-    if (mf().runDetail?.run && ACTIVE_RUN_STATES.has(mf().runDetail.run.state)) ensureRunPoll(runId);
+    if (mf().runDetail?.run && ACTIVE_RUN_STATES.has(mf().runDetail.run.state)) polling.watchRun(runId);
     render({ quiet: true });
   }
 
@@ -1425,7 +1305,7 @@ export function createModelFingerprintController(deps = {}) {
     const current = mf();
     current.runDetailId = '';
     current.runDetail = null;
-    if (current.tab === 'history' && !current.runs.length && !current.loading.runs) void loadRuns();
+    if (current.tab === 'history' && needsList('runs')) void loadRuns();
     deps.syncRoute?.();
     render();
   }
@@ -1437,12 +1317,12 @@ export function createModelFingerprintController(deps = {}) {
       void openRun(profile.activeRunId);
       return;
     }
-    const options = normalizeFingerprintOptions(mf().options);
-    if (options.execution?.dispatchEnabled === false || options.ready === false) {
-      showToast(tr('fingerprints.error.fingerprint_unavailable'));
+    const issue = fingerprintExecutionIssue(mf());
+    if (issue) {
+      showToast(tr(issue));
       return;
     }
-    const plan = fingerprintRunPlan(profile, options);
+    const plan = fingerprintRunPlan(profile, mf().options);
     const known = mf().knownPlans[profile.id];
     const changed = Boolean(known && known !== profile.planVersion);
     mf().runConfirm = {
@@ -1468,10 +1348,7 @@ export function createModelFingerprintController(deps = {}) {
   }
 
   function canConfirmRun(confirmState) {
-    if (!confirmState || confirmState.submitting) return false;
-    if (!confirmState.chargeChecked) return false;
-    if (confirmState.extraReview && !confirmState.extraChecked) return false;
-    return true;
+    return canConfirmFingerprintRun(mf(), confirmState);
   }
 
   async function submitRun() {
@@ -1500,10 +1377,10 @@ export function createModelFingerprintController(deps = {}) {
       mf().knownPlans[confirmState.profileId] = confirmState.planVersion;
       const runId = result?.runId || result?.id;
       if (runId) {
-        ensureRunPoll(runId);
+        polling.watchRun(runId);
         await openRun(runId);
       }
-      await refreshAfterWrite();
+      refreshAfterWrite();
       render();
     } catch (error) {
       if (gen !== generation) return;
@@ -1513,7 +1390,7 @@ export function createModelFingerprintController(deps = {}) {
       if (info.code === 'already_active' && (payload.runId || payload.activeRunId)) {
         const runId = payload.runId || payload.activeRunId;
         mf().runConfirm = null;
-        ensureRunPoll(runId);
+        polling.watchRun(runId);
         await openRun(runId);
         render();
         return;
@@ -1544,9 +1421,9 @@ export function createModelFingerprintController(deps = {}) {
       if (item) {
         mf().ambiguousRun = null;
         mf().runConfirm = null;
-        ensureRunPoll(item.id);
+        polling.watchRun(item.id);
         await openRun(item.id);
-        await refreshAfterWrite();
+        refreshAfterWrite();
         render();
       } else {
         showToast(tr('fingerprints.run.notFound'));
@@ -1567,9 +1444,9 @@ export function createModelFingerprintController(deps = {}) {
       if (next.runDetail?.run?.id === runId) {
         next.runDetail = { ...next.runDetail, run: { ...next.runDetail.run, state: result?.state || 'cancelled', cancelRequested: result?.cancelRequested } };
       }
-      if (result?.state && !ACTIVE_RUN_STATES.has(result.state)) stopRunPoll(runId);
+      if (result?.state && !ACTIVE_RUN_STATES.has(result.state)) polling.stopRun(runId);
       showToast(tr('fingerprints.run.cancelRequested'));
-      await refreshAfterWrite();
+      refreshAfterWrite();
       render();
     } catch (error) {
       showToast(fingerprintErrorMessage(normalizeFingerprintError(error)));
@@ -1641,7 +1518,7 @@ export function createModelFingerprintController(deps = {}) {
       if (result?.profile) upsertProfile(result.profile);
       mf().scheduleSheet = null;
       showToast(tr(body.enabled ? 'fingerprints.toast.scheduleEnabled' : 'fingerprints.toast.schedulePaused'));
-      await refreshAfterWrite();
+      refreshAfterWrite();
       render();
     } catch (error) {
       if (gen !== generation) return;
@@ -1665,7 +1542,7 @@ export function createModelFingerprintController(deps = {}) {
       if (gen !== generation) return;
       if (result?.profile) upsertProfile(result.profile);
       showToast(tr('fingerprints.toast.schedulePaused'));
-      await refreshAfterWrite();
+      refreshAfterWrite();
       render();
     } catch (error) {
       showToast(fingerprintErrorMessage(normalizeFingerprintError(error)));
@@ -1683,13 +1560,13 @@ export function createModelFingerprintController(deps = {}) {
       if (gen !== generation) return;
       const next = mf();
       next.profiles = next.profiles.filter((entry) => entry.id !== profileId);
-      if (next.runFilters.profileId === profileId) next.runFilters.profileId = '';
-      if (next.alertFilters.profileId === profileId) next.alertFilters.profileId = '';
+      if (next.runFilters.profileId === profileId) resetList('runs', { ...next.runFilters, profileId: '' });
+      if (next.alertFilters.profileId === profileId) resetList('alerts', { ...next.alertFilters, profileId: '' });
       if (next.form?.profileId === profileId) next.form = null;
       if (next.scheduleSheet?.profileId === profileId) next.scheduleSheet = null;
       if (next.referenceSheet?.profileId === profileId) next.referenceSheet = null;
       showToast(tr('fingerprints.toast.deleted'));
-      await refreshAfterWrite();
+      refreshAfterWrite();
       render();
     } catch (error) {
       showToast(fingerprintErrorMessage(normalizeFingerprintError(error)));
@@ -1707,7 +1584,7 @@ export function createModelFingerprintController(deps = {}) {
       if (gen !== generation) return;
       if (result?.profile) upsertProfile(result.profile);
       showToast(tr('fingerprints.toast.credentialCleared'));
-      await refreshAfterWrite();
+      refreshAfterWrite();
       render();
     } catch (error) {
       showToast(fingerprintErrorMessage(normalizeFingerprintError(error)));
@@ -1780,7 +1657,7 @@ export function createModelFingerprintController(deps = {}) {
       if (result?.profile) upsertProfile(result.profile);
       mf().referenceSheet = null;
       showToast(tr('fingerprints.toast.referencePinned'));
-      await refreshAfterWrite();
+      refreshAfterWrite();
       render();
     } catch (error) {
       if (gen !== generation) return;
@@ -1805,7 +1682,7 @@ export function createModelFingerprintController(deps = {}) {
       if (gen !== generation) return;
       if (result?.profile) upsertProfile(result.profile);
       showToast(tr('fingerprints.toast.referenceRetired'));
-      await refreshAfterWrite();
+      refreshAfterWrite();
       render();
     } catch (error) {
       showToast(fingerprintErrorMessage(normalizeFingerprintError(error)));
@@ -1832,7 +1709,7 @@ export function createModelFingerprintController(deps = {}) {
       if (result?.profile) upsertProfile(result.profile);
       showToast(tr('fingerprints.toast.holdReviewed'));
       if (current.alertDetailId === alertId) void loadAlertDetail(alertId);
-      await refreshAfterWrite();
+      refreshAfterWrite();
       render({ quiet: true });
     } catch (error) {
       if (gen !== generation) return;
@@ -1862,7 +1739,7 @@ export function createModelFingerprintController(deps = {}) {
       if (index >= 0) next.alerts[index] = { ...next.alerts[index], ...acknowledged };
       if (next.alertDetailId === alertId) next.alertDetail = { ...next.alertDetail, ...acknowledged };
       showToast(tr('fingerprints.toast.acknowledged'));
-      await refreshAfterWrite();
+      refreshAfterWrite();
       render();
     } catch (error) {
       const info = normalizeFingerprintError(error);
@@ -1884,19 +1761,7 @@ export function createModelFingerprintController(deps = {}) {
     const current = mf();
     switch (action) {
       case 'refresh-fingerprints':
-        if (!pageActive && pageWanted() && isVisible()) {
-          activate();
-          break;
-        }
-        if (await refreshCapabilities()) {
-          void loadOptions({ manual: true });
-          void pollStatus({ manual: true });
-          await Promise.all([loadProfiles({ manual: true }), loadAlerts({ manual: true })]);
-          if (current.tab === 'history' || current.runDetailId) await loadRuns({ manual: true });
-          if (current.runDetailId) await loadRunDetail(current.runDetailId);
-        }
-        render();
-        break;
+        return refreshAll();
       case 'tab':
         if (current.runDetailId && (current.tab === 'insights' || dataset.tab === 'insights')) {
           current.runDetailId = '';
@@ -1910,8 +1775,8 @@ export function createModelFingerprintController(deps = {}) {
           current.tab = ['profiles', 'history', 'alerts'].includes(dataset.tab) ? dataset.tab : 'profiles';
           clearInsights();
         }
-        if (current.tab === 'history' && !current.runs.length && !current.loading.runs) void loadRuns();
-        if (current.tab === 'alerts' && !current.alerts.length && !current.loading.alerts) void loadAlerts();
+        if (current.tab === 'history' && needsList('runs')) void loadRuns();
+        if (current.tab === 'alerts' && needsList('alerts')) void loadAlerts();
         render();
         break;
       case 'compare-reference': {
@@ -1979,11 +1844,7 @@ export function createModelFingerprintController(deps = {}) {
         await acknowledgeAlert(dataset.alertId);
         break;
       case 'set-alert-state':
-        current.alertFilters.state = ['open', 'acknowledged', 'resolved', ''].includes(dataset.state) ? dataset.state : 'open';
-        current.alerts = [];
-        current.alertsNextCursor = null;
-        await loadAlerts({ manual: true });
-        render();
+        await setFilter('alerts', 'state', ['open', 'acknowledged', 'resolved', ''].includes(dataset.state) ? dataset.state : 'open');
         break;
       case 'open-schedule':
         openScheduleSheet(dataset.profileId);
@@ -2006,9 +1867,7 @@ export function createModelFingerprintController(deps = {}) {
         current.runDetail = null;
         current.tab = 'history';
         deps.syncRoute?.();
-        current.runFilters = { ...current.runFilters, profileId: dataset.profileId || '', source: '', state: '', identity: '', behavior: '' };
-        await loadRuns({ manual: true });
-        render();
+        await replaceFilters('runs', { profileId: dataset.profileId || '', source: '', state: '', identity: '', behavior: '' });
         break;
       case 'open-reference':
         await openReferenceSheet(dataset.profileId);
@@ -2093,18 +1952,31 @@ export function createModelFingerprintController(deps = {}) {
     }
   }
 
-  function setFilter(list, key, selected) {
+  function resetList(list, filters) {
     const current = mf();
-    const runs = list === 'runs';
-    const filters = runs ? current.runFilters : current.alertFilters;
-    if (!Object.hasOwn(filters, key)) return;
-    const value = String(selected || '');
-    filters[key] = value === '__all__' ? '' : value;
+    reads.cancel(list);
+    current[list === 'runs' ? 'runFilters' : 'alertFilters'] = filters;
+    current.loading[list] = false;
+    current.errors[list] = null;
     current[list] = [];
     current[list + 'NextCursor'] = null;
-    if (runs) void loadRuns({ manual: true });
-    else void loadAlerts({ manual: true });
+    current[list + 'AsOf'] = null;
+    listRevisions.delete(list);
+  }
+
+  function replaceFilters(list, filters) {
+    resetList(list, filters);
+    const pending = loadList(list, { manual: true });
     render();
+    return pending;
+  }
+
+  function setFilter(list, key, selected) {
+    const filters = list === 'runs' ? mf().runFilters : mf().alertFilters;
+    if (!Object.hasOwn(filters, key)) return;
+    const value = selected === '__all__' ? '' : String(selected || '');
+    if (filters[key] === value) return;
+    return replaceFilters(list, { ...filters, [key]: value });
   }
 
   function onChange(event) {
@@ -2306,7 +2178,7 @@ export function createModelFingerprintController(deps = {}) {
     // Test seams
     _internals: {
       canConfirmRun,
-      requestResource,
+      requestResource: (key, path, _options, refresh) => reads.get(key, path, refresh),
       statusIntervalMs: STATUS_INTERVAL_MS,
       fastRunPollMs: FAST_RUN_POLL_MS,
       slowRunPollMs: SLOW_RUN_POLL_MS

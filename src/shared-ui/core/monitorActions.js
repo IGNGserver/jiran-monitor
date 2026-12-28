@@ -82,7 +82,11 @@ export function monitorActions(state, { render, selectRecord, showToast, switchV
       state.traceOnly = false;
       state.traceTarget = null;
     }
-    render({ quiet: true });
+    const scored = action === 'member' && value?.op === 'save' && isMembershipPage(state)
+      && value.client === (state.memberClient || 'antigravity')
+      && result.memberChecks?.[value.client]?.history?.[0]?.marks;
+    if (scored) render({ quiet: true, revealMemberResult: true });
+    else render({ quiet: true });
   }
 
   async function command(action, value) {

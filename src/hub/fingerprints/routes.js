@@ -12,18 +12,34 @@ const { worker, admit, cancel, iso } = require('./jobs');
 const { mutate, profileView, only } = require('./profiles');
 const { insights } = require('./insights');
 
+const RUN_FILTERS = {
+  profileId: isId,
+  operationId: isId,
+  source: oneOf('manual', 'scheduled'),
+  state: oneOf('queued', 'running', 'completed', 'failed', 'cancelled', 'interrupted'),
+  identity: oneOf('expected', 'accepted_alias', 'unexpected', 'mixed', 'unknown'),
+  behavior: oneOf('not_requested', 'no_reference', 'inconclusive', 'consistent', 'drift_candidate')
+};
+const ALERT_FILTERS = {
+  profileId: isId,
+  state: oneOf('open', 'acknowledged', 'resolved'),
+  severity: oneOf('warning', 'high'),
+  family: oneOf('identity', 'behavior', 'availability', 'coverage', 'credential', 'destination', 'configuration', 'schedule')
+};
+const HISTORY_PARAMS = ['from', 'to', 'cursor', 'limit'];
 const RESOURCE_FILTERS = Object.freeze({
+  options: [],
+  status: ['since'],
   insights: ['referenceId'],
-  runs: ['profileId', 'source', 'state', 'identity', 'behavior', 'operationId', 'from', 'to', 'cursor', 'limit'],
-  alerts: ['state', 'severity', 'profileId', 'family', 'from', 'to', 'cursor', 'limit']
+  profiles: ['limit', 'cursor'],
+  runs: [...Object.keys(RUN_FILTERS), ...HISTORY_PARAMS],
+  alerts: [...Object.keys(ALERT_FILTERS), ...HISTORY_PARAMS]
 });
-const RUN_STATES = new Set(['queued', 'running', 'completed', 'failed', 'cancelled', 'interrupted']);
-const RUN_SOURCES = new Set(['manual', 'scheduled']);
-const IDENTITIES = new Set(['expected', 'accepted_alias', 'unexpected', 'mixed', 'unknown']);
-const BEHAVIORS = new Set(['not_requested', 'no_reference', 'inconclusive', 'consistent', 'drift_candidate']);
-const ALERT_STATES = new Set(['open', 'acknowledged', 'resolved']);
-const SEVERITIES = new Set(['warning', 'high']);
-const FAMILIES = new Set(['identity', 'behavior', 'availability', 'coverage', 'credential', 'destination', 'configuration', 'schedule']);
+
+function oneOf(...values) {
+  const allowed = new Set(values);
+  return value => allowed.has(value);
+}
 
 function normalizeRevision(value) {
   const n = Number(value);
@@ -31,7 +47,6 @@ function normalizeRevision(value) {
 }
 
 function ensureQuery(params, allowed) {
-  check(new Set(params.keys()).size === params.size, 'duplicate_query', 400);
   for (const key of params.keys()) check(allowed.includes(key), 'invalid_query', 400);
 }
 
@@ -56,9 +71,43 @@ function parseCursor(value) {
   return { at: Number(match[1]), id: match[2] };
 }
 
-function nextCursorToString(item, timeField) {
-  const at = Number(item[timeField]);
-  return Number.isFinite(at) ? `${at}.${item.id}` : null;
+function historyFilters(params, validators) {
+  const filters = {};
+  for (const [key, accepts] of Object.entries(validators)) {
+    if (!params.has(key)) continue;
+    const value = params.get(key);
+    check(accepts(value), 'invalid_query', 400);
+    filters[key] = value;
+  }
+  if (params.has('from')) filters.fromMs = parseDateParam(params.get('from'));
+  if (params.has('to')) filters.toMs = parseDateParam(params.get('to'));
+  if (filters.fromMs !== undefined && filters.toMs !== undefined) {
+    check(filters.fromMs < filters.toMs, 'invalid_query', 400);
+  }
+  if (params.has('cursor')) filters.cursor = parseCursor(params.get('cursor'));
+  filters.limit = parseLimit(params.get('limit'));
+  return filters;
+}
+
+// The store reads one extra row to signal another page. Only the last
+// returned row can supply the cursor, including when timestamps tie.
+function listPage(control, rows, limit, timeField, project) {
+  const page = rows.slice(0, limit);
+  const last = page.at(-1);
+  const at = Number(last?.[timeField]);
+  return {
+    items: page.map(project),
+    revision: String(control.feedRev),
+    nextCursor: rows.length > limit && Number.isFinite(at) ? `${at}.${last.id}` : null,
+    asOf: iso(control.now)
+  };
+}
+
+function profileSummary(row, control, activeRunId) {
+  const { p, runtime } = hydrateProfile(row);
+  return profileView(p, runtime, {
+    activeRunId, control, createdAt: row.createdAt, updatedAt: row.updatedAt
+  });
 }
 
 function suggestedAction(alert) {
@@ -195,8 +244,7 @@ function sampleView(row) {
   };
 }
 
-async function readOptions(store, options) {
-  const control = await store.readControl();
+function executionStatus(control, options) {
   const keyringReady = Boolean(options.ring);
   const dispatchEnabled = control.dispatchEnabled !== false;
   const workerReady = dispatchEnabled
@@ -207,6 +255,12 @@ async function readOptions(store, options) {
   if (!keyringReady) { state = 'blocked'; blockedReason = 'keyring_unavailable'; }
   else if (!dispatchEnabled) { state = 'paused'; blockedReason = 'dispatch_disabled'; }
   else if (!workerReady) { state = 'paused'; blockedReason = 'worker_unavailable'; }
+  return { state, blockedReason, dispatchEnabled, workerReady, keyringReady };
+}
+
+async function readOptions(store, options) {
+  const control = await store.readControl();
+  const execution = executionStatus(control, options);
   return {
     version: 1,
     insightsVersion: 1,
@@ -243,10 +297,39 @@ async function readOptions(store, options) {
       allowPrivateNetworkOptIn: true,
       lanAllowlistConfigured: Boolean(options.allowlist?.size)
     },
-    execution: { state, blockedReason, dispatchEnabled, workerReady, keyringReady },
-    ready: state === 'ready',
+    execution,
+    ready: execution.state === 'ready',
     asOf: iso(control.now)
   };
+}
+
+async function readStatus(store, options, params) {
+  const status = await store.readStatus();
+  const { state, blockedReason, workerReady, dispatchEnabled, keyringReady } = executionStatus(status, options);
+  const payload = {
+    revision: String(status.feedRev),
+    asOf: iso(status.now),
+    executionState: state,
+    blockedReason,
+    ready: state === 'ready',
+    workerReady,
+    dispatchEnabled,
+    keyringReady,
+    openCount: status.openCount,
+    unacknowledgedCount: status.unacknowledgedCount,
+    acknowledgedCount: status.acknowledgedCount,
+    highestSeverity: status.highestSeverity,
+    activeRunCount: status.activeRunCount,
+    nextDueAt: iso(status.nextDueAt),
+    recentIncidentIds: status.recentIncidentIds
+  };
+  const since = params.get('since');
+  if (since !== null) {
+    check(/^\d+$/.test(since), 'invalid_query', 400);
+    // The worker heartbeat can change even when the feed does not.
+    if (payload.revision === since) payload.unchanged = true;
+  }
+  return payload;
 }
 
 async function handle(store, options, method, path, params, body) {
@@ -261,141 +344,34 @@ async function handle(store, options, method, path, params, body) {
   if (action !== undefined) check(Boolean(id), 'not_found', 404);
 
   if (method === 'GET' && action === undefined) {
-    ensureQuery(params, resource === 'options' ? []
-      : resource === 'status' ? ['since']
-      : resource === 'profiles' ? (id ? [] : ['limit', 'cursor'])
-        : Object.hasOwn(RESOURCE_FILTERS, resource) ? RESOURCE_FILTERS[resource] : []);
+    const allowed = Object.hasOwn(RESOURCE_FILTERS, resource) ? RESOURCE_FILTERS[resource] : [];
+    ensureQuery(params, resource === 'profiles' && id ? [] : allowed);
     if (resource === 'options' && !id) return readOptions(store, options);
     if (resource === 'insights' && !id) {
       const referenceId = params.get('referenceId');
       check(referenceId === null || isId(referenceId), 'invalid_reference', 400);
       return insights(store, referenceId);
     }
-    if (resource === 'status' && !id) {
-      const status = await store.readStatus();
-      const keyringReady = Boolean(options.ring);
-      const dispatchEnabled = status.dispatchEnabled !== false;
-      const workerReady = dispatchEnabled
-        && (status.lastTickAt === null || status.lastTickAt === undefined
-          || status.now - status.lastTickAt <= LIMITS.workerStaleMs);
-      let executionStateValue = 'ready';
-      let blockedReason = null;
-      if (!keyringReady) { executionStateValue = 'blocked'; blockedReason = 'keyring_unavailable'; }
-      else if (!dispatchEnabled) { executionStateValue = 'paused'; blockedReason = 'dispatch_disabled'; }
-      else if (!workerReady) { executionStateValue = 'paused'; blockedReason = 'worker_unavailable'; }
-      const payload = {
-        revision: String(status.feedRev),
-        asOf: iso(status.now),
-        executionState: executionStateValue,
-        blockedReason,
-        ready: executionStateValue === 'ready',
-        workerReady,
-        dispatchEnabled,
-        keyringReady,
-        openCount: status.openCount,
-        unacknowledgedCount: status.unacknowledgedCount,
-        acknowledgedCount: status.acknowledgedCount,
-        highestSeverity: status.highestSeverity,
-        activeRunCount: status.activeRunCount,
-        nextDueAt: iso(status.nextDueAt),
-        recentIncidentIds: status.recentIncidentIds
-      };
-      if (params.has('since')) {
-        check(/^\d+$/.test(String(params.get('since'))), 'invalid_query', 400);
-        if (String(status.feedRev) === String(params.get('since'))) payload.unchanged = true;
-      }
-      return payload;
-    }
+    if (resource === 'status' && !id) return readStatus(store, options, params);
     if (resource === 'profiles' && !id) {
-      const control = await store.readControl();
-      const rows = await store.listProfiles();
-      let cursor = null;
-      if (params.has('cursor')) cursor = parseCursor(params.get('cursor'));
+      const cursor = params.has('cursor') ? parseCursor(params.get('cursor')) : null;
       const limit = parseLimit(params.get('limit'));
-      const filtered = cursor
-        ? rows.filter(row => {
-          const at = Number(row.createdAt);
-          return at < cursor.at || (at === cursor.at && row.id < cursor.id);
-        })
-        : rows;
-      const page = filtered.slice(0, limit);
-      const items = [];
-      for (const row of page) {
-        const active = await store.getActiveRun(row.id);
-        const { p, runtime } = hydrateProfile(row);
-        items.push(profileView(p, runtime, {
-          activeRunId: active?.id || null,
-          control,
-          createdAt: row.createdAt,
-          updatedAt: row.updatedAt
-        }));
-      }
-      const last = page.at(-1);
-      return {
-        items,
-        nextCursor: filtered.length > limit && last ? nextCursorToString(last, 'createdAt') : null,
-        asOf: iso(control.now)
-      };
+      const control = await store.readControl();
+      const rows = await store.listProfilePage({ cursor, limit });
+      return listPage(control, rows, limit, 'createdAt', row => profileSummary(row, control, row.activeRunId));
     }
     if (resource === 'profiles' && id) {
       const control = await store.readControl();
       const row = await store.getProfile(id);
       check(row, 'profile_missing', 404);
-      const { p, runtime } = hydrateProfile(row);
       const active = await store.getActiveRun(id);
-      return {
-        profile: profileView(p, runtime, {
-          activeRunId: active?.id || null,
-          control,
-          createdAt: row.createdAt,
-          updatedAt: row.updatedAt
-        }),
-        asOf: iso(control.now)
-      };
+      return { profile: profileSummary(row, control, active?.id || null), asOf: iso(control.now) };
     }
     if (resource === 'runs' && !id) {
       const control = await store.readControl();
-      const filters = {};
-      if (params.has('profileId')) {
-        check(isId(params.get('profileId')), 'invalid_query', 400);
-        filters.profileId = params.get('profileId');
-      }
-      if (params.has('operationId')) {
-        check(isId(params.get('operationId')), 'invalid_query', 400);
-        filters.operationId = params.get('operationId');
-      }
-      if (params.has('source')) {
-        check(RUN_SOURCES.has(params.get('source')), 'invalid_query', 400);
-        filters.source = params.get('source');
-      }
-      if (params.has('state')) {
-        check(RUN_STATES.has(params.get('state')), 'invalid_query', 400);
-        filters.state = params.get('state');
-      }
-      if (params.has('identity')) {
-        check(IDENTITIES.has(params.get('identity')), 'invalid_query', 400);
-        filters.identity = params.get('identity');
-      }
-      if (params.has('behavior')) {
-        check(BEHAVIORS.has(params.get('behavior')), 'invalid_query', 400);
-        filters.behavior = params.get('behavior');
-      }
-      if (params.has('from')) filters.fromMs = parseDateParam(params.get('from'));
-      if (params.has('to')) filters.toMs = parseDateParam(params.get('to'));
-      if (filters.fromMs !== undefined && filters.toMs !== undefined && filters.fromMs >= filters.toMs) {
-        check(false, 'invalid_query', 400);
-      }
-      if (params.has('cursor')) filters.cursor = parseCursor(params.get('cursor'));
-      const limit = parseLimit(params.get('limit'));
-      filters.limit = limit;
+      const filters = historyFilters(params, RUN_FILTERS);
       const rows = await store.listRuns(filters);
-      const page = rows.slice(0, limit);
-      const last = page.at(-1);
-      return {
-        items: page.map(runView),
-        nextCursor: rows.length > limit && last ? nextCursorToString(last, 'queuedAt') : null,
-        asOf: iso(control.now)
-      };
+      return listPage(control, rows, filters.limit, 'queuedAt', runView);
     }
     if (resource === 'runs' && id) {
       const control = await store.readControl();
@@ -414,39 +390,9 @@ async function handle(store, options, method, path, params, body) {
     }
     if (resource === 'alerts' && !id) {
       const control = await store.readControl();
-      const filters = {};
-      if (params.has('profileId')) {
-        check(isId(params.get('profileId')), 'invalid_query', 400);
-        filters.profileId = params.get('profileId');
-      }
-      if (params.has('state')) {
-        check(ALERT_STATES.has(params.get('state')), 'invalid_query', 400);
-        filters.state = params.get('state');
-      }
-      if (params.has('severity')) {
-        check(SEVERITIES.has(params.get('severity')), 'invalid_query', 400);
-        filters.severity = params.get('severity');
-      }
-      if (params.has('family')) {
-        check(FAMILIES.has(params.get('family')), 'invalid_query', 400);
-        filters.family = params.get('family');
-      }
-      if (params.has('from')) filters.fromMs = parseDateParam(params.get('from'));
-      if (params.has('to')) filters.toMs = parseDateParam(params.get('to'));
-      if (filters.fromMs !== undefined && filters.toMs !== undefined && filters.fromMs >= filters.toMs) {
-        check(false, 'invalid_query', 400);
-      }
-      if (params.has('cursor')) filters.cursor = parseCursor(params.get('cursor'));
-      const limit = parseLimit(params.get('limit'));
-      filters.limit = limit;
+      const filters = historyFilters(params, ALERT_FILTERS);
       const rows = await store.listIncidents(filters);
-      const page = rows.slice(0, limit);
-      const last = page.at(-1);
-      return {
-        items: page.map(alertView),
-        nextCursor: rows.length > limit && last ? nextCursorToString(last, 'lastSeen') : null,
-        asOf: iso(control.now)
-      };
+      return listPage(control, rows, filters.limit, 'lastSeen', alertView);
     }
     if (resource === 'alerts' && id) {
       const control = await store.readControl();
