@@ -12,7 +12,9 @@ plugins {
 
 android {
   namespace = "com.igng.tokenmonitor.android"
-  compileSdk = 37
+  compileSdk {
+    version = release(37) { minorApiLevel = 2 }
+  }
 
   defaultConfig {
     applicationId = "com.igng.tokenmonitor.android"
@@ -120,7 +122,16 @@ dependencies {
   testImplementation(libs.kotlinx.coroutines.test)
   debugImplementation(libs.compose.ui.tooling)
   debugImplementation("androidx.compose.ui:ui-test-manifest")
-  implementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.1")
+
+  val miuixVersion = "0.9.5-rc03"
+  implementation("top.yukonga.miuix.kmp:miuix-ui-android:$miuixVersion")
+  implementation("top.yukonga.miuix.kmp:miuix-preference-android:$miuixVersion")
+  implementation("top.yukonga.miuix.kmp:miuix-glass-android:$miuixVersion")
+
+  constraints {
+    // Keep the target APK and Compose UI tests on the same futures API.
+    implementation("androidx.concurrent:concurrent-futures:1.2.0")
+  }
   androidTestImplementation(platform(libs.compose.bom))
   androidTestImplementation("androidx.compose.ui:ui-test-junit4")
   androidTestImplementation("androidx.test:runner:1.7.0")

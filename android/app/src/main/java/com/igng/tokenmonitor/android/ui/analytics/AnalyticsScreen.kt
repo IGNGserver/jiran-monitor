@@ -579,7 +579,7 @@ private fun ShareAnalyticsTab(
         }
       }
       else -> Column(Modifier.weight(1f).fillMaxWidth()) {
-        val couiBottomClearance = LocalCouiBottomClearance.current
+        val bottomClearance = LocalCouiBottomClearance.current + LocalFloatingNavigationInset.current
         val listPadding = if (innerPadding != null) {
           remember(innerPadding, showCompareDock) {
             object : PaddingValues {
@@ -597,7 +597,7 @@ private fun ShareAnalyticsTab(
             start = Space.l,
             end = Space.l,
             top = Space.xs,
-            bottom = if (showCompareDock) Space.s else Space.xxxl + couiBottomClearance
+            bottom = if (showCompareDock) Space.s else Space.xxxl + bottomClearance
           )
         }
         LazyColumn(
@@ -685,8 +685,8 @@ private fun ShareAnalyticsTab(
             },
             onStartCompare = onOpenCompare
           )
-          if (couiBottomClearance > 0.dp) {
-            Spacer(Modifier.height(couiBottomClearance))
+          if (bottomClearance > 0.dp) {
+            Spacer(Modifier.height(bottomClearance))
           }
         }
       }
@@ -1184,7 +1184,7 @@ private fun TrendAnalyticsTab(
       start = Space.l,
       end = Space.l,
       top = Space.m,
-      bottom = Space.xxxl + LocalCouiBottomClearance.current
+      bottom = Space.xxxl + LocalCouiBottomClearance.current + LocalFloatingNavigationInset.current
     )
   }
   LazyColumn(

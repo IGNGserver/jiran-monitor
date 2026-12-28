@@ -40,6 +40,42 @@ test('documentation-only CI keeps the required verify gate and the full fallback
   assert.match(gate.run, /success\|skipped/);
 });
 
+test('Electron needs a desktop session while iOS can use a background runner', {
+  skip: process.platform === 'win32'
+}, () => {
+  const { jobs } = load('.github/workflows/ci.yml');
+  const probe = jobs.macos_runner.steps.find(step => step.id === 'probe');
+  const mocks = `
+    GITHUB_OUTPUT=$(mktemp) || exit 1
+    trap 'cat "$GITHUB_OUTPUT"; rm -f "$GITHUB_OUTPUT"' EXIT
+    sysctl() { if [[ "$2" == hw.ncpu ]]; then echo 4; else echo "{ $LOAD 1 1 }"; fi; }
+    stat() { echo "$CONSOLE_UID"; }
+    id() { echo 501; }
+    launchctl() { [[ "$2" == gui/501 && "$GUI" == true ]]; }
+  `;
+  function route(load, owner, gui) {
+    const result = spawnSync('bash', ['-c', mocks + probe.run], {
+      encoding: 'utf8',
+      env: {
+        ...process.env, SELF_HOSTED_MAX_LOAD_PER_CPU: '1',
+        LOAD: String(load), CONSOLE_UID: String(owner), GUI: String(gui)
+      }
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.match(/^use_self_hosted(?:_macos)?=.*$/gm);
+  }
+  const background = ['use_self_hosted=true', 'use_self_hosted_macos=false'];
+  assert.deepEqual(route(1, 0, false), background);
+  assert.deepEqual(route(1, 502, true), background);
+  assert.deepEqual(route(1, 501, false), background);
+  assert.deepEqual(route(1, 501, true), ['use_self_hosted=true', 'use_self_hosted_macos=true']);
+  assert.deepEqual(route(5, 501, true), ['use_self_hosted=false', 'use_self_hosted_macos=false']);
+  assert.match(jobs['test-macos-self-hosted'].if, /use_self_hosted_macos == 'true'/);
+  assert.match(jobs['test-macos-official'].if, /use_self_hosted_macos != 'true'/);
+  assert.match(jobs.ios_self_hosted.if, /use_self_hosted == 'true'/);
+  assert.match(jobs.ios_official.if, /use_self_hosted != 'true'/);
+});
+
 test('the verify gate accepts only the intended skipped jobs and fails closed', {
   skip: process.platform === 'win32' ? 'POSIX shell behavior is exercised on Linux/macOS' : false
 }, () => {

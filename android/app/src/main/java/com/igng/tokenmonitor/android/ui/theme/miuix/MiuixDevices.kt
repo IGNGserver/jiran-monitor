@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.igng.tokenmonitor.android.data.model.DeviceDto
 import com.igng.tokenmonitor.android.ui.components.*
+import com.igng.tokenmonitor.android.ui.theme.LocalFloatingNavigationInset
 import com.igng.tokenmonitor.android.ui.theme.DevicesPage
 
 /** Both the full destination and the companion pane receive the same ordered snapshot. */
@@ -27,7 +28,7 @@ internal fun MiuixDevices(page: DevicesPage) {
   val cost = rememberCostFormatter()
   LazyColumn(
     Modifier.fillMaxSize(),
-    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 36.dp)
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 36.dp + LocalFloatingNavigationInset.current)
   ) {
     item("heading") {
       Column(Modifier.padding(start = 8.dp, bottom = 18.dp)) {

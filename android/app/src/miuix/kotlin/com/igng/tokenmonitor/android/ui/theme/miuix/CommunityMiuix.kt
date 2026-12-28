@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -31,6 +32,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -38,6 +41,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.igng.tokenmonitor.android.R
+import com.igng.tokenmonitor.android.ui.Destination
 import com.igng.tokenmonitor.android.ui.components.*
 import com.igng.tokenmonitor.android.ui.theme.GroupShapes
 import com.igng.tokenmonitor.android.ui.theme.ThemePages
@@ -53,7 +57,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.NavigationBar
-import top.yukonga.miuix.kmp.basic.NavigationRail
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.RadioButton
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
@@ -63,6 +66,12 @@ import top.yukonga.miuix.kmp.basic.TabRowDefaults
 import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.basic.TextFieldDefaults
+import top.yukonga.miuix.kmp.glass.GlassTabRow
+import top.yukonga.miuix.kmp.glass.GlassTabRowDefaults
+import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.RadioButtonLocation
+import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.theme.LocalContentColor as KitContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
@@ -90,6 +99,7 @@ internal class CommunityMiuix : MiuixComponents() {
         background = scheme.surface, onBackground = scheme.onSurface,
         onBackgroundVariant = scheme.onSurfaceVariant,
         surface = scheme.surface, onSurface = scheme.onSurface,
+        onSurfaceVariantActions = scheme.onSurfaceVariant,
         onSurfaceSecondary = scheme.onSurfaceVariant, onSurfaceVariantSummary = scheme.onSurfaceVariant,
         surfaceContainer = scheme.surfaceContainerLow, onSurfaceContainer = scheme.onSurface,
         surfaceContainerHighest = scheme.surfaceContainerHigh, onSurfaceContainerHighest = scheme.onSurface,
@@ -103,7 +113,7 @@ internal class CommunityMiuix : MiuixComponents() {
       defaultTextStyles(
         main = type.bodyLarge, body1 = type.bodyLarge, body2 = type.bodyMedium,
         button = type.titleMedium, title1 = type.headlineLarge, title2 = type.headlineMedium,
-        title3 = type.titleLarge, title4 = type.titleLarge, headline1 = type.titleMedium, subtitle = type.labelMedium,
+        title3 = type.titleLarge, title4 = type.titleLarge, headline1 = type.titleMedium, subtitle = type.titleSmall,
         footnote1 = type.bodySmall, footnote2 = type.labelSmall
       )
     }
@@ -119,18 +129,21 @@ internal class CommunityMiuix : MiuixComponents() {
 
   @Composable
   override fun NavigationSurface(content: @Composable RowScope.() -> Unit) {
-    // The compact shell has already consumed the display cutout, system bars and IME.
-    NavigationBar(color = MaterialTheme.colorScheme.surfaceContainerLow, showDivider = false,
+    NavigationBar(color = MiuixTheme.colorScheme.surfaceContainer, showDivider = false,
       defaultWindowInsetsPadding = false, content = content)
   }
 
   @Composable
-  override fun RailSurface(expanded: Boolean, content: @Composable ColumnScope.() -> Unit) {
-    NavigationRail(
-      color = MaterialTheme.colorScheme.surfaceContainerLow, showDivider = false,
-      defaultWindowInsetsPadding = false, minWidth = if (expanded) 240.dp else 88.dp, content = content
-    )
+  override fun CompactNavigation(
+    route: String?, showBar: Boolean, select: (Destination) -> Unit, content: @Composable () -> Unit
+  ) {
+    MiuixCompactFrame(this, route, showBar, select, content)
   }
+
+  @Composable
+  override fun RailSurface(
+    route: String?, select: (Destination) -> Unit, expanded: Boolean, content: @Composable ColumnScope.() -> Unit
+  ) = MiuixSideBar(route, select, expanded, content)
 
   @Composable
   override fun Messages(host: SnackbarHostState) = MiuixMessageHost(host)
@@ -168,10 +181,33 @@ internal class CommunityMiuix : MiuixComponents() {
   override fun SettingRow(
     primary: String, secondary: String?, leading: @Composable (() -> Unit)?, disclosure: Boolean, padding: Dp
   ) {
-    BasicComponent(
-      title = primary, summary = secondary?.takeIf { it.isNotBlank() }, startAction = leading,
-      insideMargin = PaddingValues(horizontal = padding, vertical = 13.dp),
-      endActions = if (disclosure) { { DisclosureChevron(tintOverride = MaterialTheme.colorScheme.onSurfaceVariant) } } else null
+    val margin = PaddingValues(horizontal = padding, vertical = 13.dp)
+    val summary = secondary?.takeIf { it.isNotBlank() }
+    // DataRow owns the single click, long press and focus target.
+    if (disclosure) {
+      ArrowPreference(title = primary, summary = summary, startAction = leading, insideMargin = margin)
+    } else {
+      BasicComponent(title = primary, summary = summary, startAction = leading, insideMargin = margin)
+    }
+  }
+
+  @Composable
+  override fun RadioRow(
+    selected: Boolean, onSelect: () -> Unit, label: String, modifier: Modifier,
+    description: String?, leading: @Composable (() -> Unit)?
+  ) {
+    if (!motionEnabled()) {
+      super.RadioRow(selected, onSelect, label, modifier, description, leading)
+      return
+    }
+    val interaction = remember { MutableInteractionSource() }
+    val shape = MaterialTheme.shapes.medium
+    RadioButtonPreference(
+      title = label, summary = description, selected = selected, startAction = leading,
+      modifier = modifier.fillMaxWidth().clip(shape).focusOutline(interaction, shape)
+        .selectable(selected, interactionSource = interaction, role = Role.RadioButton, onClick = onSelect),
+      onClick = null, radioButtonLocation = RadioButtonLocation.End,
+      insideMargin = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
     )
   }
 
@@ -193,28 +229,68 @@ internal class CommunityMiuix : MiuixComponents() {
   }
 
   @Composable
+  override fun OptionGroup(
+    options: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier, scrollable: Boolean
+  ) {
+    if (!useKitTabs(options, selectedIndex)) {
+      super.OptionGroup(options, selectedIndex, onSelect, modifier, scrollable)
+      return
+    }
+    KitTabs(options, selectedIndex, onSelect, modifier, section = false)
+  }
+
+  @Composable
   override fun SectionTabs(
     options: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier,
     contentPadding: Dp, showTrack: Boolean
   ) {
-    // TabRowWithContour always animates, requires a valid index and truncates long labels.
-    // The measured strip supports reduced motion, large type and unselected states.
-    if (!motionEnabled() || !showTrack || selectedIndex !in options.indices || LocalDensity.current.fontScale > 1.25f ||
-      options.any { it.length > 3 }) {
-      super.SectionTabs(options, selectedIndex, onSelect, modifier, contentPadding, showTrack)
+    val inset = maxOf(16.dp, contentPadding)
+    if (!useKitTabs(options, selectedIndex)) {
+      super.SectionTabs(options, selectedIndex, onSelect, modifier, inset, showTrack)
       return
     }
-    val scheme = MaterialTheme.colorScheme
-    Box(modifier.padding(horizontal = contentPadding)) {
-      TabRowWithContour(
-        tabs = options, selectedTabIndex = selectedIndex, onTabSelected = { if (it != selectedIndex) onSelect(it) },
-        colors = TabRowDefaults.tabRowColors(
-          backgroundColor = scheme.surfaceContainerHighest, contentColor = scheme.onSurfaceVariant,
-          selectedBackgroundColor = scheme.surfaceContainerLow, selectedContentColor = scheme.primary
-        ),
-        minWidth = if (options.any { it.length > 2 }) 94.dp else 68.dp, height = 58.dp,
-        cornerRadius = 12.dp, indication = LocalIndication.current
-      )
+    KitTabs(options, selectedIndex, onSelect, modifier.padding(horizontal = inset), section = showTrack)
+  }
+
+  // Both kit strips always animate and coerce a missing selection to the first item.
+  // A date outside the quick presets must leave all of them unselected.
+  @Composable
+  private fun useKitTabs(options: List<String>, index: Int) =
+    motionEnabled() && index in options.indices && LocalDensity.current.fontScale <= 1.25f
+
+  @Composable
+  private fun KitTabs(
+    options: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier, section: Boolean
+  ) {
+    val measure = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val label = MiuixTheme.textStyles.body2
+    val width = remember(options, measure, density, label) {
+      val bold = label.copy(fontWeight = FontWeight.Bold)
+      with(density) { options.maxOf { measure.measure(it, bold, softWrap = false).size.width }.toDp() }
+    }
+    val colors = MiuixTheme.colorScheme
+    val choose: (Int) -> Unit = { if (it != selectedIndex) onSelect(it) }
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+      val gap = 6.dp
+      val pillWidth = maxOf(TouchMin, width + GlassTabRowDefaults.TabPaddingHorizontal * 2)
+      if (section && pillWidth * options.size + gap * (options.size - 1) <= maxWidth) {
+        GlassTabRow(
+          tabs = options, selectedIndex = selectedIndex, onSelect = choose, backdrop = null,
+          height = TouchMin, tabGap = gap, shadow = null
+        )
+      } else {
+        // The kit centres the current item even when the selected tab is off screen.
+        TabRowWithContour(
+          tabs = options, selectedTabIndex = selectedIndex, onTabSelected = choose,
+          colors = TabRowDefaults.tabRowColors(
+            backgroundColor = colors.surfaceContainerHighest, contentColor = colors.onSurfaceVariantSummary,
+            selectedBackgroundColor = colors.surfaceContainer, selectedContentColor = colors.primary
+          ),
+          minWidth = maxOf(TouchMin, width + 16.dp), height = TouchMin + 10.dp,
+          cornerRadius = TouchMin / 2, itemSpacing = 2.dp, indication = LocalIndication.current
+        )
+      }
     }
   }
 
@@ -268,7 +344,7 @@ internal class CommunityMiuix : MiuixComponents() {
         },
         enabled = enabled, readOnly = readOnly, singleLine = singleLine,
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = if (enabled) scheme.onSurface else scheme.onSurfaceVariant),
-        borderColor = if (errorText != null) scheme.error else scheme.primary,
+        colors = TextFieldDefaults.textFieldColors(borderColor = if (errorText != null) scheme.error else scheme.primary),
         keyboardOptions = KeyboardOptions(
           keyboardType = if (isPassword) KeyboardType.Password else keyboardType,
           autoCorrectEnabled = if (isPassword) false else null
@@ -387,13 +463,20 @@ internal class CommunityMiuix : MiuixComponents() {
     val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val rounded = if (shape == GroupShapes.cardCorner) MaterialTheme.shapes.large else shape
-    // MIUIX Card exposes a uniform radius. Outer clipping preserves any asymmetric
-    // or custom shape and keeps keyboard focus, touch feedback and fill in sync.
-    val target = if (onClick == null) modifier.clip(rounded) else modifier.heightIn(min = TouchMin)
-      .clip(rounded).focusOutline(interaction, rounded)
-      .clickable(interaction, LocalIndication.current, role = Role.Button, onClick = onClick)
+    // Let Card draw its continuous corners. Custom outlines still need the caller's clip.
+    val radius = when (rounded) {
+      MaterialTheme.shapes.large -> 20.dp
+      MaterialTheme.shapes.extraLarge -> 28.dp
+      else -> null
+    }
+    val target = when {
+      onClick != null -> modifier.heightIn(min = TouchMin).clip(rounded).focusOutline(interaction, rounded)
+        .clickable(interaction, LocalIndication.current, role = Role.Button, onClick = onClick)
+      radius == null -> modifier.clip(rounded)
+      else -> modifier
+    }
     Card(
-      modifier = target.fillMaxWidth(), cornerRadius = 0.dp, insideMargin = PaddingValues(contentPadding),
+      modifier = target.fillMaxWidth(), cornerRadius = radius ?: 0.dp, insideMargin = PaddingValues(contentPadding),
       colors = CardDefaults.defaultColors(
         color = if (filled) scheme.surfaceContainerLow else Color.Transparent, contentColor = scheme.onSurface
       ),

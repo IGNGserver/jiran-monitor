@@ -8,7 +8,9 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavBackStackEntry
 import com.igng.tokenmonitor.android.data.local.ThemeSeedId
 import com.igng.tokenmonitor.android.data.model.DeviceDto
@@ -17,6 +19,9 @@ import com.igng.tokenmonitor.android.ui.Destination
 import com.igng.tokenmonitor.android.ui.components.MaterialComponents
 import com.igng.tokenmonitor.android.ui.components.TrendMetric
 import com.igng.tokenmonitor.android.ui.core.LateralArrival
+
+/** Extra scroll padding for a floating bar. A rail or a measured sibling consumes its own space. */
+internal val LocalFloatingNavigationInset = compositionLocalOf { 0.dp }
 
 /** The widget worker and seed previews only read [scheme]. Providers run in composition. */
 internal class ThemeEnvironment(
