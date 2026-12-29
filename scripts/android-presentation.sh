@@ -97,4 +97,6 @@ fi
 adb shell pm clear "$app"
 instrument 'ComponentStyleTest#mochiToManufacturerAndBackKeepsTheOriginalChoiceAndOtherSettings' || result=1
 instrument MochiWorkspaceTest || result=1
+instrument 'theme.miuix.MiuixPresentationTest#switchingToMiuixAndBackKeepsTheLiveNavigationDraft' || result=1
+instrument 'theme.miuix.MiuixPresentationTest#widgetAndPreviewUseTheInstalledPaletteAcrossModesAndSeeds' || result=1
 exit "$result"

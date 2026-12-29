@@ -2,6 +2,7 @@ name: Android presentation
 on:
   pull_request:
     paths:
+      - 'android/app/build.gradle.kts'
       - 'android/app/src/main/java/**/ui/mochi/**'
       - 'android/app/src/main/java/**/ui/theme/FrontendCatalog.kt'
       - 'android/app/src/androidTest/**/ManufacturerFrameTest.kt'
