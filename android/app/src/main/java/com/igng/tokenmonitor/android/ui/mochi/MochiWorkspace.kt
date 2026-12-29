@@ -205,7 +205,7 @@ internal fun Confirm(
   title: String, message: String, action: String, cancel: () -> Unit,
   destructive: Boolean = true, accept: () -> Unit
 ) {
-  MochiDialog(
+  MochiConfirmationDialog(
     visible = true, title = title, message = message, onDismissRequest = cancel,
     actions = persistentListOf(
       MochiDialogAction("取消", MochiDialogActionRole.Cancel, onClick = cancel),

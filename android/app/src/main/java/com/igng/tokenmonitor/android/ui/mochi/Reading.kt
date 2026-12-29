@@ -14,6 +14,7 @@ import ui.feice.mochi.navigation.*
 import ui.feice.mochi.theme.MochiTheme
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import ui.feice.mochi.effect.glow.mochiPressIndication
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
@@ -90,7 +91,9 @@ private fun RangeEditor(s: HubUiState, apply: (LocalDate, LocalDate, Int, Int) -
 internal fun Readout(label: String, tokens: Long, cost: Double?) {
   var precise by rememberSaveable { mutableStateOf(false) }
   val money = rememberCostFormatter()
-  Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "切换精度") { precise = !precise }) {
+  Column(Modifier.fillMaxWidth().clickable(
+    interactionSource = null, indication = mochiPressIndication(), role = Role.Button, onClickLabel = "切换精度"
+  ) { precise = !precise }) {
     Text(label, color = MochiTheme.colorScheme.onSurfaceVariant, style = MochiTheme.textStyles.subhead)
     MochiCounterText(value = tokens, style = MochiTheme.textStyles.largeTitle.copy(fontFeatureSettings = "tnum"),
       format = { formatTokens(it, compact = !precise) })

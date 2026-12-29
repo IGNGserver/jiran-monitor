@@ -154,7 +154,7 @@ private fun LazyListScope.history(f: FingerprintUiState, vm: HubViewModel) {
     rows(f.runs, key = { it.id }) { r ->
       Link(f.profile(r.profileId)?.name ?: r.requestedModel, fingerprintRunStateLabel(r.state),
         listOfNotNull(r.queuedAt, fingerprintIdentityLabel(r.identity), fingerprintBehaviorLabel(r.behavior))
-          .joinToString(" · ")) { vm.loadFingerprintRun(r.id) }
+          .joinToString("，")) { vm.loadFingerprintRun(r.id) }
     }
   }
   if (f.runsNextCursor != null) item {
@@ -213,7 +213,7 @@ private fun RunDetail(id: String, f: FingerprintUiState, vm: HubViewModel) {
         rows(detail.samples, key = { it.ordinal }) { sample ->
           MochiListRow(sample.taskId ?: "#${sample.ordinal}", value = sample.model,
             subtitle = listOfNotNull(sample.choice, sample.errorCode, sample.finishReason,
-              sample.elapsedMs?.let { "$it ms" }).joinToString(" · "))
+              sample.elapsedMs?.let { "$it ms" }).joinToString("，"))
         }
       }
     }

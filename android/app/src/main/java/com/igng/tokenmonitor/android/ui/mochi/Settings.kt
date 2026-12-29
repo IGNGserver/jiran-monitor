@@ -90,6 +90,18 @@ internal fun SettingsPage(prefs: UserPreferences, vm: PreferencesViewModel, open
 }
 
 @Composable
+internal fun MochiStyleShortcutDialog(select: (String) -> Unit, dismiss: () -> Unit) {
+  val alternatives = installedFrontends.available.filter { !it.isMochi && it.family != StyleFamily.Debug }
+  MochiConfirmationDialog(
+    visible = true, title = stringResource(R.string.style_shortcut), onDismissRequest = dismiss,
+    message = "当前使用 Mochi。切换后，长按桌面图标可再次选择。",
+    actions = (alternatives.map { style ->
+      MochiDialogAction(style.shortLabel, onClick = { select(style.id) })
+    } + MochiDialogAction("取消", MochiDialogActionRole.Cancel)).toImmutableList()
+  )
+}
+
+@Composable
 internal fun Appearance(prefs: UserPreferences, vm: PreferencesViewModel, back: Boolean = true) {
   var glass by remember { mutableStateOf(false) }
   val reveal = LocalReveal.current
@@ -103,7 +115,7 @@ internal fun Appearance(prefs: UserPreferences, vm: PreferencesViewModel, back: 
           else -> null
         }) {
           entries.forEach { style ->
-            MochiListRow(style.label.substringBefore(" · "), checked = style == selected,
+            MochiListRow(style.shortLabel, checked = style == selected,
               selected = style == selected, role = androidx.compose.ui.semantics.Role.RadioButton,
               onClick = { if (prefs.componentStyleId != style.id) vm.setComponentStyle(style.id) })
           }

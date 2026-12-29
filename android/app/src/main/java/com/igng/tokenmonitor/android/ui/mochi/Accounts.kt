@@ -64,7 +64,8 @@ internal fun Accounts(s: HubUiState, vm: HubViewModel, open: (String) -> Unit) {
     if (s.accountsLoading || s.accountBusy) item { MochiActivityIndicator() }
     s.accountsError?.let { item { Failure(it) { vm.refreshAccounts() } } }
     if (probes) item {
-      MochiListSection(header = "Hub 托管 · " + s.accounts.size) {
+      MochiListSection(header = "Hub 托管") {
+        MochiListRow(stringResource(R.string.probe_accounts), value = s.accounts.size.toString())
         MochiListRow(stringResource(R.string.probe_quota), value = s.accounts.count { it.quotaProbeEnabled }.toString())
         MochiListRow(stringResource(R.string.probe_fingerprint), value = s.accounts.count { it.fingerprintProbeEnabled }.toString())
         MochiListRow(stringResource(R.string.probe_alerts), value = s.accountAlerts.size.toString())
@@ -76,7 +77,7 @@ internal fun Accounts(s: HubUiState, vm: HubViewModel, open: (String) -> Unit) {
         MochiListSection {
           MochiListRow(a.displayTitle(), enabled = validAccountId(a.id), chevron = true,
             onClick = { open("account/" + a.id) }, value = stringResource(R.string.probe_configure),
-            subtitle = listOfNotNull(providerDisplayName(a.provider), a.lastError ?: a.status).joinToString(" · "))
+            subtitle = listOfNotNull(providerDisplayName(a.provider), a.lastError ?: a.status).joinToString("，"))
           if (probes) {
             AccountAlerts(a.id, s, vm)
             MochiListRow(stringResource(R.string.probe_quota),

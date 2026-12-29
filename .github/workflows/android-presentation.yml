@@ -6,6 +6,11 @@ on:
       - 'android/app/src/main/java/**/ui/mochi/**'
       - 'android/app/src/main/java/**/ui/theme/FrontendCatalog.kt'
       - 'android/app/src/androidTest/**/ManufacturerFrameTest.kt'
+      - 'android/app/src/androidTest/**/StyleShortcutTest.kt'
+      - 'android/app/src/androidTest/**/MochiWorkspaceTest.kt'
+      - 'android/app/src/main/res/xml/shortcuts.xml'
+      - 'android/app/src/main/java/**/MainActivity.kt'
+      - 'android/app/src/main/java/**/ui/more/ComponentStylePicker.kt'
       - '.github/workflows/android-presentation.yml'
       - 'scripts/android-presentation.sh'
 permissions:
@@ -34,3 +39,25 @@ jobs:
           cache: gradle
       - name: Compare ColorOS frames and switch between presentations
         run: bash candidate/scripts/android-presentation.sh
+      - name: Check Mochi design rules and run the standalone JVM suite
+        if: ${{ !cancelled() }}
+        working-directory: candidate
+        run: |
+          bash android/gradlew -p android --build-cache :app:runUnitTests :app:lintDebug
+          report=android/app/build/reports/lint-results-debug.xml
+          python3 - "$report" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          warnings = []
+          for issue in ET.parse(sys.argv[1]).iter('issue'):
+              if not issue.get('id', '').startswith('Mochi'):
+                  continue
+              for loc in issue.findall('location'):
+                  if '/ui/mochi/' in loc.get('file', ''):
+                      print(loc.get('file'), loc.get('line'), issue.get('id'), issue.get('message'))
+                      if issue.get('severity') in ('Warning', 'Error', 'Fatal'):
+                          warnings.append(issue.get('id'))
+          if warnings:
+              sys.exit(f'Mochi checks failed: {warnings}')
+          print('No Mochi design warnings in the default frontend.')
+          PY

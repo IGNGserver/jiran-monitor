@@ -159,7 +159,7 @@ private fun ProbeSettings(account: HubAccountDto, state: HubUiState, vm: HubView
       }
     }
     if (draft.fingerprint) {
-      MochiListSection(header = stringResource(R.string.probe_models) + " · " + config.models.size + "/10") {
+      MochiListSection(header = stringResource(R.string.probe_models) + " (" + config.models.size + "/10)") {
         config.models.forEach { model ->
           MochiListRow(model.requestedModel, subtitle = (listOf(model.expectedModel) + model.acceptedAliases).joinToString(", "),
             trailing = { MochiButton(onClick = { update(config.copy(models = config.models - model)) }) {
@@ -193,7 +193,7 @@ private fun ProbeSettings(account: HubAccountDto, state: HubUiState, vm: HubView
       if (runs.isEmpty()) MochiListRow(stringResource(R.string.probe_unknown))
       runs.forEach { run ->
         MochiListRow(run.requestedModel, value = probeStatus(run.status),
-          subtitle = listOf(run.reportedModel, formatRelativeTime(run.startedAt)).filter { it.isNotBlank() }.joinToString(" · "))
+          subtitle = listOf(run.reportedModel, formatRelativeTime(run.startedAt)).filter { it.isNotBlank() }.joinToString("，"))
       }
     }
   }

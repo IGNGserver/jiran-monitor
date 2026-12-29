@@ -6,6 +6,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.res.stringResource
+import com.igng.tokenmonitor.android.R
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import com.igng.tokenmonitor.android.ui.components.RadioRow
@@ -14,10 +17,26 @@ import androidx.compose.runtime.*
 import com.igng.tokenmonitor.android.ui.components.FormDialog
 import com.igng.tokenmonitor.android.ui.theme.LocalComponentStyle
 import com.igng.tokenmonitor.android.ui.theme.componentStyles
+import com.igng.tokenmonitor.android.ui.theme.installedFrontends
+import com.igng.tokenmonitor.android.ui.theme.StyleFamily
+
+@Composable
+internal fun StyleShortcutDialog(select: (String) -> Unit, dismiss: () -> Unit) {
+  val current = LocalComponentStyle.current
+  FormDialog(title = stringResource(R.string.style_shortcut), onDismissRequest = dismiss, dismissText = "取消") {
+    Column(Modifier.selectableGroup()) {
+      installedFrontends.available.filter { it.family != StyleFamily.Debug }.forEach { style ->
+        RadioRow(selected = style.id == current.id, label = style.label, description = style.family.title,
+          onSelect = { select(style.id) })
+      }
+    }
+  }
+}
 
 @Composable
 internal fun ComponentStylePicker(onSelect: (String) -> Unit) {
   val current = LocalComponentStyle.current
+  val returnLabel = stringResource(R.string.style_return)
   var chooseDefault by remember { mutableStateOf(false) }
   // The selected row used to have no action. Preserve every row and its geometry.
   if (chooseDefault) {
@@ -39,6 +58,8 @@ internal fun ComponentStylePicker(onSelect: (String) -> Unit) {
       componentStyles.available.forEach { style ->
         RadioRow(
           selected = style == current,
+          modifier = if (style == current) Modifier.semantics { onClick(label = returnLabel, action = null) }
+            else Modifier,
           onSelect = { if (style != current) onSelect(style.id) else chooseDefault = true },
           label = style.label,
           description = style.description

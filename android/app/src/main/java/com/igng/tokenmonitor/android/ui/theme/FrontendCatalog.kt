@@ -9,6 +9,7 @@ internal enum class StyleFamily(val title: String) {
 }
 
 internal data class Frontend(val id: String, val label: String, val family: StyleFamily) {
+  val shortLabel get() = label.substringBefore(" · ")
   val isMochi get() = id == MOCHI_STYLE_ID
 }
 

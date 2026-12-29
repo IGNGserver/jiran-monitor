@@ -23,6 +23,9 @@ Device brand never changes the selection. Only a user action writes the ID.
 The manufacturer label groups bundled adaptations. It makes no claim that the
 phone vendor supplies or endorses them.
 
+On launchers with app shortcuts, long-press the app icon and choose 切换界面风格
+to change the interface even before connecting a Hub. Only an explicit tap in the
+app changes the preference. The shortcut takes no style ID from the caller.
 In Mochi, open 管理 → 设置 → 外观. In the [existing presentations](android-material.md),
 tap the already selected 组件风格 row and confirm 使用 Mochi. This keeps the original
 list, labels and insets in ColorOS. Crossing the Mochi boundary recreates the window
