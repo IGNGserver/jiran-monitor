@@ -1,3 +1,4 @@
+import { STORAGE_MESSAGES } from './i18nStorage.js';
 import { ACCOUNT_MESSAGES } from './i18nAccounts.js';
 import { MODEL_FINGERPRINT_MESSAGES } from './i18nModelFingerprints.js';
 
@@ -3386,7 +3387,7 @@ const BROWSER_PWA_MESSAGES = {
   }
 };
 for (const [locale, messages] of Object.entries(BROWSER_PWA_MESSAGES)) Object.assign(MESSAGES[locale], messages);
-for (const [locale, messages] of Object.entries(MODEL_FINGERPRINT_MESSAGES)) Object.assign(MESSAGES[locale], messages, ACCOUNT_MESSAGES[locale]);
+for (const [locale, messages] of Object.entries(MODEL_FINGERPRINT_MESSAGES)) Object.assign(MESSAGES[locale], messages, ACCOUNT_MESSAGES[locale], STORAGE_MESSAGES[locale]);
 export const SUPPORTED_LOCALES = Object.keys(MESSAGES);
 
 // Per-locale key lists, so a test can catch a string that only exists in English

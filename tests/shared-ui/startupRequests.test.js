@@ -25,6 +25,7 @@ function bootContext(prefs = {}, desktop = false) {
     isCapable: () => desktop, saveSecret: async () => {}, testSecret: async () => ({}),
     reconcileManagementSection: () => false, syncFingerprints() {},
     accountController: { reset() {}, refresh() {} },
+    storageController: { reset() {}, sync() { requests.push('storage'); } },
     fingerprints: { reset() {}, sync() {} },
     pendingFingerprintRoute: { runId: '', alertId: '' },
     els: { authError: { classList: { add() {}, remove() {} } }, secretInput: {}, settingsSecret: {} }
@@ -132,4 +133,13 @@ test('a desktop snapshot failure keeps a usable dashboard retry and the confirme
   assert.equal(context.state.loading, false);
   assert.equal(context.state.managementStatus, 'ready');
   assert.equal(context.state.authorization.authenticated, true);
+});
+
+test('a storage deep link requests storage on Web, not on desktop', async () => {
+  for (const desktop of [false, true]) {
+    const { context, requests } = bootContext({ view: 'settings', managementSection: 'storage' }, desktop);
+    context.state.authorization.capabilities.hubStorage = true;
+    await context.bootstrapAuthorized();
+    assert.deepEqual(requests, desktop ? ['stats'] : ['stats', 'storage']);
+  }
 });

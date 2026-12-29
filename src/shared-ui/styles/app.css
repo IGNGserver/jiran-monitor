@@ -1561,6 +1561,21 @@ fluent-listbox[popover]:popover-open {
 .settings-form { display: flex; flex-direction: column; gap: 16px; }
 .settings-advanced-body { display: grid; gap: 12px; padding-top: 4px; }
 .settings-advanced-body .transfer-form { display: grid; gap: 12px; }
+.storage-policy, .storage-preview { display: grid; gap: 12px; min-width: 0; }
+.storage-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+  gap: 12px 20px;
+  margin: 0;
+}
+.storage-metrics dt { color: var(--muted); font-size: 12px; }
+.storage-metrics dd { margin: 4px 0 0; font-weight: 600; font-size: 17px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.storage-preview { padding: 14px; border: 1px solid var(--line); border-radius: var(--borderRadiusMedium); }
+.storage-preview fluent-button { justify-self: start; }
+.storage-actions { flex-wrap: wrap; }
+.storage-job, .storage-diagnostics { border-top: 1px solid var(--line); padding-top: 14px; }
+.storage-diagnostics summary { cursor: pointer; }
+.storage-diagnostics .storage-metrics, .storage-diagnostics .settings-session-list { margin-top: 12px; }
 .settings-section-body { display: grid; gap: 14px; padding-top: 4px; }
 .settings-section-toolbar { display: flex; justify-content: flex-end; }
 .settings-form-hint { margin: 0; max-width: 70ch; }

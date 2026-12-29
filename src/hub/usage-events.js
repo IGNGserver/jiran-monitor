@@ -13,17 +13,17 @@ function hasOwn(object, key) {
   return Object.prototype.hasOwnProperty.call(object || {}, key);
 }
 
-const NUMERIC_FIELDS = [
+const COUNTER_FIELDS = [
   'totalTokens',
   'inputTokens',
   'outputTokens',
   'cacheReadTokens',
   'cacheWriteTokens',
   'reasoningTokens',
-  'messageCount',
-  'payloadCostUsd',
-  'credits'
+  'messageCount'
 ];
+const METER_FIELDS = ['payloadCostUsd', 'credits'];
+const NUMERIC_FIELDS = [...COUNTER_FIELDS, ...METER_FIELDS];
 
 function number(value) {
   const parsed = Number(value);
@@ -236,6 +236,32 @@ function deltaValue(current, previous) {
   return currentValue >= previousValue ? currentValue - previousValue : currentValue;
 }
 
+// Both usage_events meters are DECIMAL(24,10). Subtract the rounded cumulative
+// amounts in integer units, so fractional ticks carry forward instead of being
+// independently rounded away. A valid cumulative value scaled by 1e10 can
+// exceed Number.MAX_SAFE_INTEGER. Only the resulting delta goes to the ledger.
+function meterUnits(value) {
+  if (value >= 1e14) {
+    throw Object.assign(new RangeError('usage meter exceeds DECIMAL(24,10)'), { code: 'invalid_payload' });
+  }
+  return BigInt(value.toFixed(10).replace('.', ''));
+}
+
+function meterDelta(current, previous, counterReset) {
+  if (current === previous) return 0;
+  // A MySQL JSON round trip can move a double by one ULP, even across a
+  // rounding boundary. This must never replay the entire cumulative charge.
+  // A null delta distinguishes precision noise from unchanged meters.
+  if (Math.abs(current - previous) <= Number.EPSILON * Math.max(current, previous)) return null;
+  const now = meterUnits(current);
+  const before = meterUnits(previous);
+  if (now === before) return null;
+  // Repricing/attribution corrections can lower a meter without a reinstall.
+  // Only restart a declining meter if its underlying token counter also reset.
+  if (now < before && !counterReset) return 0;
+  return Number(`${now < before ? now : now - before}e-10`);
+}
+
 // A shared model's component ratios can shift when a feed appears or
 // disappears. A drop in an estimated component is not a counter reset.
 // For inconsistent snapshot splits, distribute the actual token increase
@@ -262,19 +288,27 @@ function calculateUsageEventDeltas(previousRecord, currentRecord, options = {}) 
   const previousByKey = new Map(usageCandidates(previousRecord, options).map((candidate) => [eventKey(candidate), candidate]));
   const candidates = usageCandidates(currentRecord, options);
   const events = [];
+  const diagnostics = { written: 0, filteredZero: 0, precisionNoise: 0, costOnly: 0 };
   for (const candidate of candidates) {
     const previous = previousByKey.get(eventKey(candidate));
+    const counterReset = Boolean(previous && candidate.totalTokens < previous.totalTokens);
     const delta = {};
-    for (const field of NUMERIC_FIELDS) delta[field] = deltaValue(candidate[field], previous?.[field]);
+    for (const field of COUNTER_FIELDS) delta[field] = deltaValue(candidate[field], previous?.[field]);
+    let precisionNoise = false;
+    for (const field of METER_FIELDS) {
+      const change = meterDelta(candidate[field], previous?.[field] ?? 0, counterReset);
+      if (change === null) precisionNoise = true;
+      delta[field] = change ?? 0;
+    }
+    if (precisionNoise) diagnostics.precisionNoise++;
     reconcileSnapshotDelta(delta, candidate, previous);
-    if (!NUMERIC_FIELDS.some((field) => delta[field] > 0)) continue;
-    events.push({
-      ...candidate,
-      ...delta,
-      counterReset: Boolean(previous && number(candidate.totalTokens) < number(previous.totalTokens))
-    });
+    if (!NUMERIC_FIELDS.some((field) => delta[field] > 0)) {
+      if (precisionNoise) diagnostics.filteredZero++;
+      continue;
+    }
+    events.push({ ...candidate, ...delta, counterReset });
   }
-  return { candidates, events };
+  return { candidates, events, diagnostics };
 }
 
 function summarizeSessions(candidates) {

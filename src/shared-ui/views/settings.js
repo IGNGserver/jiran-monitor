@@ -1,4 +1,4 @@
-// Pricing, preferences and data transfer on Web. Device settings on desktop.
+// Pricing, preferences, storage and data transfer on Web. Device settings on desktop.
 // The settings-scaffolding classes (`settings-layout`, `settings-form`,
 // `[data-settings-section]`) are what `settingsNavigation()` in core/fluent.js
 // turns into the left-hand section rail, so every section is a top-level child
@@ -17,6 +17,7 @@ import {
   THEME_OPTIONS
 } from '../core/data.js';
 import { renderDesktopSettings } from './settingsDesktop.js';
+import { renderStoragePanel } from './storage.js';
 import { renderTransferPanel } from './transfer.js';
 
 function section(id, title, body, { active = false } = {}) {
@@ -27,12 +28,13 @@ function section(id, title, body, { active = false } = {}) {
 }
 
 const WEB_MANAGEMENT_SECTIONS = Object.freeze(['consumption', 'preferences', 'advanced']);
+const STORAGE_MANAGEMENT_SECTIONS = Object.freeze([...WEB_MANAGEMENT_SECTIONS, 'storage']);
 const DESKTOP_MANAGEMENT_SECTIONS = Object.freeze([]);
 // Every routed section id, independent of the current capability so a deep link
 // survives the reload that precedes authentication. Visibility still comes from
 // managementSections() alone.
 const KNOWN_MANAGEMENT_SECTIONS = Object.freeze([
-  'accounts', 'consumption', 'preferences', 'model-fingerprints', 'advanced'
+  'accounts', 'model-fingerprints', ...STORAGE_MANAGEMENT_SECTIONS
 ]);
 
 export function isKnownManagementSection(id) {
@@ -40,7 +42,10 @@ export function isKnownManagementSection(id) {
 }
 
 export function managementSections() {
-  return isCapable('desktopSettings') ? DESKTOP_MANAGEMENT_SECTIONS : WEB_MANAGEMENT_SECTIONS;
+  if (isCapable('desktopSettings')) return DESKTOP_MANAGEMENT_SECTIONS;
+  const auth = appState().authorization;
+  return auth?.authenticated === true && auth.capabilities?.hubStorage === true
+    ? STORAGE_MANAGEMENT_SECTIONS : WEB_MANAGEMENT_SECTIONS;
 }
 
 export function canRenderManagementSection(id) {
@@ -177,6 +182,9 @@ export function renderSettingsPage({ consumption = '' } = {}) {
         ? `<div class="settings-desktop-stack" data-desktop-settings data-draft-key="desktop-settings">${renderDesktopSettings(appState().desktopSettings || {}, appState().desktopInfo || {})}</div>`
         : ''}
       ${notice}
+      ${canRenderManagementSection('storage')
+        ? section('storage', tr('management.section.storage'), renderStoragePanel(), active('storage'))
+        : ''}
       ${!desktopHost && owner
         ? section('advanced', tr('management.section.advanced'), renderTransferPanel(), { active: currentSection === 'advanced' })
         : ''}

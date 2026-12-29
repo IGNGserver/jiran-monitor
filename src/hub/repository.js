@@ -1,5 +1,6 @@
 'use strict';
 
+const { moveRollups } = require('./usageRollups');
 const { createPricingRepository } = require('./pricingRepository');
 const mysql = require('mysql2/promise');
 const { isDeepStrictEqual } = require('node:util');
@@ -10,6 +11,12 @@ const {
 } = require('./databaseConfig');
 
 const RESERVED_DYNAMIC_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+
+function precisionUnavailable() {
+  return Object.assign(new Error('Requested interval splits retained usage buckets'), {
+    code: 'usage_precision_unavailable', status: 422
+  });
+}
 
 function hasOwn(object, key) {
   return Object.prototype.hasOwnProperty.call(object || {}, key);
@@ -1047,21 +1054,42 @@ function createRepository(pool) {
     const { clauses, values } = analyticsFilterSql(filters, { events: true, alias: 'e' });
     clauses.push('e.recorded_at >= ?', 'e.recorded_at < ?');
     values.push(date(from), date(to));
-    const [rows] = await executor.execute(`SELECT
-      DATE_FORMAT(e.recorded_at, '%Y-%m-%d %H:00:00.000') AS hour_bucket,
-      e.device_id, e.client, e.session_id, e.model, COALESCE(e.provider, '') AS provider,
-      COALESCE(e.project_id, '') AS project_id, COALESCE(e.project_label, '') AS project_label,
-      SUM(e.input_tokens + e.output_tokens + e.cache_read_tokens + e.cache_write_tokens) AS total_tokens,
-      SUM(e.input_tokens) AS input_tokens, SUM(e.output_tokens) AS output_tokens,
-      SUM(e.cache_read_tokens) AS cache_read_tokens, SUM(e.cache_write_tokens) AS cache_write_tokens,
-      0 AS unclassified_tokens, SUM(e.cost_usd) AS cost_usd,
-      SUM(e.message_count_delta) AS message_count, SUM(e.credits) AS credits
+    // One consistent read across the compaction boundary. Aggregate the
+    // potentially large raw branch before UNION materializes its results.
+    const [rows] = await executor.execute(`WITH ledger AS (
+      SELECT DATE_FORMAT(e.recorded_at, '%Y-%m-%d %H:00:00.000') AS hour_bucket,
+        e.device_id, e.client, e.session_id, e.model, COALESCE(e.provider, '') AS provider,
+        COALESCE(e.project_id, '') AS project_id, COALESCE(e.project_label, '') AS project_label,
+        SUM(e.input_tokens) AS input_tokens, SUM(e.output_tokens) AS output_tokens,
+        SUM(e.cache_read_tokens) AS cache_read_tokens, SUM(e.cache_write_tokens) AS cache_write_tokens,
+        SUM(e.cost_usd) AS cost_usd, SUM(e.message_count_delta) AS message_count, SUM(e.credits) AS credits,
+        0 AS daily, MIN(e.recorded_at) AS first_at, MAX(e.recorded_at) AS last_at
       FROM usage_events e
       JOIN devices active_device ON active_device.device_id = e.device_id AND active_device.deleted_at IS NULL
       WHERE ${clauses.join(' AND ')}
-      GROUP BY hour_bucket, e.device_id, e.client, e.session_id, e.model, provider, project_id, project_label
-      ORDER BY hour_bucket, e.device_id, e.client, e.session_id, e.model, provider, project_id
-      LIMIT ${Math.max(1, Math.floor(limit) + 1)}`, values);
+      GROUP BY hour_bucket, e.device_id, e.client, e.session_id, e.model, e.provider, e.project_id, e.project_label
+      UNION ALL
+      SELECT DATE_FORMAT(r.first_at, '%Y-%m-%d %H:00:00.000'), r.device_id, d.client, d.session_id, d.model,
+        d.provider, d.project_id, d.project_label, r.input_tokens, r.output_tokens,
+        r.cache_read_tokens, r.cache_write_tokens, r.cost_usd, r.message_count_delta, r.credits,
+        r.grain = 'day', r.first_at, r.last_at
+      FROM usage_rollups r JOIN usage_dimensions d ON d.id = r.dimension_id
+      JOIN devices a ON a.device_id = r.device_id AND a.deleted_at IS NULL
+      WHERE ${clauses.join(' AND ').replaceAll('e.recorded_at >=', 'r.last_at >=')
+        .replaceAll('e.recorded_at <', 'r.first_at <').replaceAll('e.device_id', 'r.device_id').replaceAll('e.', 'd.')}
+    )
+    SELECT hour_bucket, device_id, client, session_id, model, provider, project_id, project_label,
+      SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens) AS total_tokens,
+      SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens,
+      SUM(cache_read_tokens) AS cache_read_tokens, SUM(cache_write_tokens) AS cache_write_tokens,
+      0 AS unclassified_tokens, SUM(cost_usd) AS cost_usd, SUM(message_count) AS message_count,
+      SUM(credits) AS credits, MAX(daily) AS daily, MIN(first_at) AS first_at, MAX(last_at) AS last_at
+      FROM ledger GROUP BY hour_bucket, device_id, client, session_id, model, provider, project_id, project_label
+      ORDER BY hour_bucket, device_id, client, session_id, model, provider, project_id, project_label
+      LIMIT ${Math.max(1, Math.floor(limit) + 1)}`, [...values, ...values]);
+    for (const row of rows) {
+      if (row.first_at < date(from) || row.last_at >= date(to)) throw precisionUnavailable();
+    }
     return { rows, truncated: rows.length > limit };
   }
 
@@ -1154,6 +1182,7 @@ function createRepository(pool) {
 
   async function moveDeviceUsageEvents(previousDeviceId, nextDeviceId, executor = pool) {
     await executor.execute('UPDATE usage_events SET device_id = ? WHERE device_id = ?', [nextDeviceId, previousDeviceId]);
+    await moveRollups(executor, previousDeviceId, nextDeviceId);
     await executor.execute('UPDATE usage_daily_facts SET device_id = ? WHERE device_id = ?', [nextDeviceId, previousDeviceId]);
     await executor.execute(`INSERT INTO usage_daily_fact_days (
       device_id, day_key, source, time_basis, time_zone, fact_count, truncated
@@ -1223,6 +1252,7 @@ function createRepository(pool) {
       await saveIngestBaseline(nextId, nextBaseline, { transferred: true }, executor);
     }
     await executor.execute('UPDATE usage_events SET device_id = ? WHERE device_id = ?', [nextId, previousId]);
+    await executor.execute('UPDATE usage_rollups SET device_id = ? WHERE device_id = ?', [nextId, previousId]);
     await executor.execute('UPDATE usage_daily_facts SET device_id = ? WHERE device_id = ?', [nextId, previousId]);
     await executor.execute('UPDATE usage_daily_fact_days SET device_id = ? WHERE device_id = ?', [nextId, previousId]);
     await executor.execute('UPDATE sessions SET device_id = ? WHERE device_id = ?', [nextId, previousId]);
@@ -1233,7 +1263,7 @@ function createRepository(pool) {
   }
 
   async function listKnownModels(executor = pool) {
-    const [rows] = await executor.query("SELECT DISTINCT model FROM usage_events WHERE model <> 'unknown' ORDER BY model");
+    const [rows] = await executor.query("SELECT DISTINCT model FROM usage_events WHERE model <> 'unknown' UNION SELECT model FROM usage_dimensions WHERE model <> 'unknown' ORDER BY model");
     const models = new Set(rows.map((row) => row.model));
     for (const record of await listDeviceRecords(executor)) {
       for (const model of allPeriodModels(record)) if (model && model !== 'unknown') models.add(model);
@@ -1248,19 +1278,26 @@ function createRepository(pool) {
     if (!(fromAt.getTime() < toAt.getTime())) return result;
 
     const [rows] = await executor.execute(`
-      SELECT
-        client,
-        model,
-        COUNT(*) AS event_count,
+      WITH bounds AS (SELECT CAST(? AS DATETIME(3)) AS lo, CAST(? AS DATETIME(3)) AS hi)
+      SELECT client, model, COUNT(*) AS event_count,
         SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens) AS tokens,
-        SUM(cost_usd) AS cost_usd,
-        SUM(credits) AS credits
-      FROM usage_events
-      WHERE recorded_at >= ? AND recorded_at < ?
+        SUM(cost_usd) AS cost_usd, SUM(credits) AS credits, 0 AS partial_bucket
+      FROM usage_events e JOIN devices a ON a.device_id = e.device_id AND a.deleted_at IS NULL
+      CROSS JOIN bounds
+      WHERE recorded_at >= lo AND recorded_at < hi
       GROUP BY client, model
+      UNION ALL
+      SELECT d.client, d.model, SUM(r.event_count),
+        SUM(r.input_tokens + r.output_tokens + r.cache_read_tokens + r.cache_write_tokens),
+        SUM(r.cost_usd), SUM(r.credits), MAX(r.first_at < lo OR r.last_at >= hi)
+      FROM usage_rollups r JOIN usage_dimensions d ON d.id = r.dimension_id
+      JOIN devices a ON a.device_id = r.device_id AND a.deleted_at IS NULL CROSS JOIN bounds
+      WHERE r.last_at >= lo AND r.first_at < hi
+      GROUP BY d.client, d.model
     `, [fromAt, toAt]);
 
     for (const row of rows) {
+      if (Number(row.partial_bucket)) throw precisionUnavailable();
       result.eventCount += number(row.event_count);
       const tokens = Math.round(number(row.tokens));
       const cost = number(row.cost_usd);

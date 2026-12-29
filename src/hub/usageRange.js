@@ -358,6 +358,7 @@ function createUsageRangeService({ store, getStats, getHistory, resolvedFleetTim
               response.coverage.head = 'ledger';
             }
           } catch (error) {
+            if (error.code === 'usage_precision_unavailable') throw error;
             logger.warn?.(`[hub-range] head fill failed: ${error?.message || error}`);
           }
         }
