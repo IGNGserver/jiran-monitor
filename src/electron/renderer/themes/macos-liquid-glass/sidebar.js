@@ -174,9 +174,21 @@ export function observeLiquidGlassSidebar(bridge, own, showFilter, controls, pre
     }
     body.removeAttribute('data-native-glass-sidebar-mode');
   });
-  document.addEventListener('visibilitychange', () => reportLayout());
-  window.addEventListener('resize', () => reportLayout());
-  window.addEventListener('focus', () => reportLayout(true));
+  function onWindowFocus() {
+    // A focus change doesn't move a mounted sidebar. Only bypass the normal
+    // geometry checks when a previous native attachment needs another try.
+    const missingSidebar = !collapsed && !compact.matches && !opaque.matches
+      && !body.hasAttribute('data-native-glass-sidebar');
+    reportLayout(missingSidebar || reportToolbar.needsRetry());
+  }
+  document.addEventListener('visibilitychange', reportLayout);
+  window.addEventListener('resize', reportLayout);
+  window.addEventListener('focus', onWindowFocus);
+  own(() => {
+    document.removeEventListener('visibilitychange', reportLayout);
+    window.removeEventListener('resize', reportLayout);
+    window.removeEventListener('focus', onWindowFocus);
+  });
   compact.addEventListener('change', () => reportLayout());
   opaque.addEventListener('change', () => reportLayout(true));
   reportLayout.syncToolbar = (force = true) => reportToolbar(force);

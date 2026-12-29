@@ -252,6 +252,22 @@ function mountToolbar(sidebar, { compact = false, attach = Object.keys, move, mo
   };
 }
 
+test('reactivation retries rejected native controls but reuses a mounted toolbar', async () => {
+  let available = false;
+  const { report, flush, sent } = mountToolbar(true, {
+    attach: next => available ? Object.keys(next) : []
+  });
+  await flush();
+  assert.equal(report.needsRetry(), true);
+  available = true;
+  await report(report.needsRetry());
+  assert.equal(report.needsRetry(), false);
+  assert.equal(sent.length, 2);
+  report(report.needsRetry());
+  await flush();
+  assert.equal(sent.length, 2, 'unchanged controls do not require another native attachment');
+});
+
 function mountThemePicker(sidebar) {
   const pending = new Set();
   const toolbar = mountToolbar(sidebar, { timers: {

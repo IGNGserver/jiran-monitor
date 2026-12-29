@@ -183,7 +183,7 @@ test('macOS toolbar mounts all Liquid Glass slots while scrolling and animates c
   assert.equal(glassEntry.presentation.enterView, false);
   assert.equal(typeof glassEntry.presentation.afterRender, 'function');
   assert.equal(typeof glassEntry.presentation.decorateSettingsNav, 'function');
-  assert.match(readLayer('themes/macos-liquid-glass/sidebar.js'), /window\.addEventListener\('focus',\s*\(\) => reportLayout\(true\)\)/);
+  assert.match(readLayer('themes/macos-liquid-glass/sidebar.js'), /window\.addEventListener\('focus',\s*onWindowFocus\)/);
 });
 
 test('Classic loads only the shared UI and desktop shell and has no retired transparent/acrylic/vibrancy rules', () => {

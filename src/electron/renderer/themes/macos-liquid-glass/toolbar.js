@@ -747,6 +747,8 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     return scheduleFrame();
   }
 
+  scheduleReport.needsRetry = () => rejected.size > 0;
+
   function scheduleFrame() {
     if (!pendingFrame) {
       pendingFrame = requestAnimationFrame(() => {
