@@ -16,13 +16,14 @@ const {
   renameDeviceOnHub,
   writeDeviceIdentity
 } = require('../shared/deviceIdentity');
-const { createSyncHistoryTracker, postSyncPayload } = require('../shared/syncPayload');
+const { createSessionUploadTracker, createSyncHistoryTracker, postSyncPayload } = require('../shared/syncPayload');
 const { createSyncSummaryTransformer } = require('../shared/syncSummary');
-const { normalizeSyncUploadIntervalMs } = require('../shared/syncUploadScheduler');
+const { normalizeSyncUploadIntervalMs, uploadResponseError } = require('../shared/syncUploadScheduler');
 const { withSyncUploadMetadata } = require('../shared/syncUploadSink');
 const { requireSafeHubTransport } = require('../shared/hubTransport');
 const { learnFleetTimeZone, resolveFleetTimeZone } = require('../shared/fleetTimeZone');
 const { runAgent, runAgentOnce } = require('./runtime');
+const { createAgentCompressionHint } = require('./ingestCompression');
 const { createAgentShutdown } = require('./processLifecycle');
 
 const DEFAULT_HEADLESS_WATCH_UPLOAD_INTERVAL_MS = 5000;
@@ -116,6 +117,8 @@ function summaryForSync(summary, reason, meta) {
 
 let deviceIdentity = readDeviceIdentity();
 const historyTracker = createSyncHistoryTracker();
+const sessionTracker = once ? null : createSessionUploadTracker();
+const compression = dryRun ? null : createAgentCompressionHint(hubUrl);
 
 async function postUsage(summary, context = {}) {
   const previousDeviceId = deviceIdentity.lastPostedDeviceId;
@@ -129,18 +132,18 @@ async function postUsage(summary, context = {}) {
       { signal: context.signal, timeoutMs: usageOptions.uploadTimeoutMs }
     );
   }
-  const { response } = await postSyncPayload(fetch, `${hubUrl}/api/ingest`, {
+  const { response, gzipSupported } = await postSyncPayload(fetch, `${hubUrl}/api/ingest`, {
     headers: { 'content-type': 'application/json', ...(secret ? { authorization: `Bearer ${secret}` } : {}) },
     summary,
     historyTracker,
+    sessionTracker,
+    gzip: compression.gzip,
     signal: context.signal,
     timeoutMs: usageOptions.uploadTimeoutMs,
     logger: (message) => console.warn(`[sync] ${message}`)
   });
   if (!response.ok) {
-    const error = new Error(`Hub responded ${response.status}: ${(await response.text()).slice(0, 300)}`);
-    error.status = response.status;
-    throw error;
+    throw uploadResponseError(response, `Hub responded ${response.status}: ${(await response.text()).slice(0, 300)}`);
   }
   if (previousDeviceId !== summary.deviceId) {
     deviceIdentity = { version: 1, lastPostedDeviceId: summary.deviceId };
@@ -148,6 +151,7 @@ async function postUsage(summary, context = {}) {
     catch (error) { console.warn(`[identity] state write failed: ${error.message}`); }
   }
   const payload = await response.json();
+  if (payload?.ok === true) compression.acknowledge(gzipSupported);
   // The Hub is the one place the fleet calendar is configured; remember what it
   // advertised so the next collector tick buckets in it. A local state-write
   // failure must not turn an accepted upload into a reported sync failure.

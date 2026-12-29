@@ -148,16 +148,18 @@ test('a fake Hub 503 is retained for retry, then a complete 200 body clears the 
   const scheduler = createSyncUploadScheduler({
     intervalMs: 0,
     retryBaseMs: 1000,
-    retryMaxMs: 60_000,
     random: () => 0,
     upload: network.upload
   });
   t.after(() => scheduler.stop());
 
+  const started = Date.now();
   await assert.rejects(scheduler.enqueue(summary('retryable')), /upload returned 503/);
   assert.equal(scheduler.getDiagnostics().failureCode, 'hub_server_error');
   assert.equal(scheduler.getDiagnostics().status, 503);
   assert.equal(scheduler.getDiagnostics().pendingRevision, 1);
+  assert.ok(Date.parse(scheduler.getDiagnostics().nextRetryAt) >= started + 60_000,
+    'a 60 s Retry-After survives the fetch wrapper and the normal 30 s backoff cap');
 
   const retried = await scheduler.retryNow();
   assert.equal(retried.ok, true);

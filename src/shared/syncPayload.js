@@ -7,6 +7,7 @@ const { fetchBufferedWithTimeout, MAX_JSON_BODY_BYTES } = require('./http');
 const { filterReasonixSyntheticSessions } = require('./reasonixSessionGuard');
 const { projectRollupFromSessions } = require('./usage');
 const { computeHistoryDigest, createSyncHistoryTracker } = require('./syncHistory');
+const { createSessionUploadTracker } = require('./syncSessionDelta');
 
 const gzipAsync = promisify(zlib.gzip);
 const SYNC_PAYLOAD_MARGIN_BYTES = 16 * 1024;
@@ -324,6 +325,7 @@ async function postSyncPayload(fetchFn, url, {
   headers = {},
   summary,
   historyTracker,
+  sessionTracker,
   gzip,
   logger,
   signal,
@@ -351,7 +353,8 @@ async function postSyncPayload(fetchFn, url, {
     logger(`project detail omitted for sync (${omitted}); payload reduced to ${serialized.bytes} bytes (budget ${SYNC_PAYLOAD_BUDGET_BYTES})`);
   }
 
-  const sendOnce = async (currentSerialized, allowGzip) => {
+  let session = sessionTracker?.prepare(serialized, targetKey);
+  const sendOnce = async (currentSerialized, allowGzip, delta = false) => {
     let requestBody = currentSerialized.body;
     let sentGzip = false;
     if (allowGzip && currentSerialized.bytes >= GZIP_MIN_BYTES) {
@@ -364,15 +367,16 @@ async function postSyncPayload(fetchFn, url, {
     const requestHeaders = {
       prefer: 'return=minimal',
       ...headers,
+      ...(session && !delta ? { 'x-jiran-session-delta': '1' } : {}),
       ...(sentGzip ? { 'content-encoding': 'gzip' } : {})
     };
-    const res = await fetchBufferedWithTimeout(fetchFn, url, {
+    const res = await fetchBufferedWithTimeout(fetchFn, delta ? `${url}/session-delta` : url, {
       method: 'POST',
       headers: requestHeaders,
       body: requestBody,
       ...(signal ? { signal } : {})
     }, timeoutMs);
-    if (responseAdvertisesGzipIngest(res) && negotiatedGzipTargets.get(targetKey) !== false) {
+    if (res.ok && !signal?.aborted && responseAdvertisesGzipIngest(res) && negotiatedGzipTargets.get(targetKey) !== false) {
       rememberNegotiatedGzip(targetKey, true);
     }
     return { response: res, sentGzip };
@@ -380,9 +384,20 @@ async function postSyncPayload(fetchFn, url, {
 
   try {
     const negotiated = negotiatedGzipTargets.get(targetKey);
+    let rejectedGzip = false;
     const useGzip = gzip !== false && negotiated !== false && (gzip === true || negotiated === true);
-    let { response, sentGzip } = await sendOnce(serialized, useGzip);
+    let { response, sentGzip } = session?.delta
+      ? await sendOnce(session.delta, useGzip, true)
+      : await sendOnce(serialized, useGzip);
+    // A new route and an envelope without a top-level device ID keep an older
+    // Hub from interpreting a partial session list as a complete snapshot.
+    // Never amplify an outage, a rate limit or an authentication failure.
+    if (session?.delta && [400, 404, 405, 409, 413, 415].includes(response.status) && !signal?.aborted) {
+      if (!session.rebase(response.status)) session = null;
+      ({ response, sentGzip } = await sendOnce(serialized, useGzip));
+    }
     if (sentGzip && (response.status === 415 || response.status === 400)) {
+      rejectedGzip = true;
       rememberNegotiatedGzip(targetKey, false);
       try { await response.arrayBuffer(); } catch (_) { /* best-effort drain before uncompressed retry */ }
       if (typeof logger === 'function') {
@@ -408,11 +423,19 @@ async function postSyncPayload(fetchFn, url, {
         && (gzip === true || negotiatedGzipTargets.get(targetKey) === true);
       ({ response } = await sendOnce(serialized, retryGzip));
     }
+    if (response.ok && !signal?.aborted && !canRetryReduced) session?.commitAck(response);
     if (tracked) {
       if (response.ok && !signal?.aborted) tracked.commitAck();
       else tracked.handleFailure({ status: response.status });
     }
-    return { response, payload: serialized.payload, retried: canRetryReduced };
+    // Only an acknowledged upload can teach a later process. A proxy's
+    // rejection takes priority over a header on the successful plain retry.
+    let gzipSupported;
+    if (response.ok && !signal?.aborted) {
+      if (rejectedGzip) gzipSupported = false;
+      else if (negotiatedGzipTargets.get(targetKey) === true && responseAdvertisesGzipIngest(response)) gzipSupported = true;
+    }
+    return { response, payload: serialized.payload, retried: canRetryReduced, gzipSupported };
   } catch (error) {
     tracked?.handleFailure(error);
     throw error;
@@ -422,6 +445,7 @@ async function postSyncPayload(fetchFn, url, {
 module.exports = {
   SYNC_REQUEST_TIMEOUT_MS,
   SYNC_PAYLOAD_BUDGET_BYTES,
+  createSessionUploadTracker,
   createSyncHistoryTracker,
   postSyncPayload,
   resetNegotiatedGzipTargets,

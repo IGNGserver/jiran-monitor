@@ -1,12 +1,11 @@
 // HTTP/SSE transport for the Hub dashboard.
 //
-// Extracted from the dashboard's original `js/api.js`; the SSE client is moved
-// verbatim because its reconnect/backoff/idle-watchdog behaviour is load-bearing
-// (a half-open socket otherwise leaves the UI advertising stale numbers under a
-// "live" badge). Only the request target became injectable.
+// Share retry and polling state with the desktop stream. The fetch reader,
+// cookie authentication and connection watchdog belong to this transport.
 
 const STORAGE_SECRET = 'token-monitor.hub.secret';
 import { createSseFrameSplitter } from '../core/sseFrames.js';
+import { createSseRecovery } from '../core/sseRecovery.js';
 import { copyTextWithFallback } from './clipboard.js';
 const STORAGE_SECRET_SESSION = 'token-monitor.hub.secret.session';
 const STORAGE_PREFS = 'token-monitor.hub.prefs';
@@ -217,19 +216,15 @@ export function createHttpTransport(options = {}) {
     }
   }
 
-  function openStream({ secret, detail = 'full', onStats, onStatus, onRetry } = {}) {
+  function openStream({ secret, detail = 'full', onStats, onStatus, onRetry, onFallback } = {}) {
     const controller = new AbortController();
     let closed = false;
     let retryTimer = null;
     let retryResolve = null;
-    let retryAttempt = 0;
+    const recovery = createSseRecovery({ poll: onFallback, firstPollMs: 8_000 });
     // Timestamp of the last frame the server sent. Reported so the UI can show how
     // old the displayed data is instead of implying it is current.
     let lastEventAt = null;
-
-    function retryDelay(attempt) {
-      return Math.min(30_000, Math.round(1_000 * (2 ** Math.min(attempt, 5)) * (0.8 + Math.random() * 0.4)));
-    }
 
     /** Abort the current socket after `timeoutMs` without progress. */
     function watchdog(timeoutMs, arm) {
@@ -245,7 +240,8 @@ export function createHttpTransport(options = {}) {
 
     async function run() {
       while (!closed) {
-        onStatus?.(retryAttempt ? 'retrying' : 'connecting');
+        onStatus?.(recovery.attempt ? 'retrying' : 'connecting');
+        let retryInfo;
         let cleanupAttempt = () => {};
         try {
           // Bound the handshake too: a proxy that accepts the TCP connection but
@@ -274,15 +270,18 @@ export function createHttpTransport(options = {}) {
             clearTimeout(connectTimer);
           }
           if (res.status === 401) {
+            recovery.reset();
             onStatus?.('unauthorized');
             return;
           }
           if (!res.ok || !res.body) {
+            retryInfo = { status: res.status, retryAfter: res.headers?.get?.('retry-after') };
             const error = new Error(`stream_${res.status}`);
             error.status = res.status;
             throw error;
           }
-          lastEventAt = Date.now();
+          let hasStatsFrame = false;
+          recovery.schedulePoll();
           // Status is only 'live' once a frame has actually arrived: the old code
           // announced live on the response headers alone.
           const reader = res.body.getReader();
@@ -297,10 +296,11 @@ export function createHttpTransport(options = {}) {
           try {
             while (!closed) {
               const { done, value } = await reader.read();
-              if (done) break;
-              idle.reset();
+              if (done || closed) break;
+              if (hasStatsFrame) idle.reset();
               lastEventAt = Date.now();
               for (const chunk of splitFrames(decoder.decode(value, { stream: true }))) {
+                if (closed) break;
                 const lines = chunk.split(/\r?\n/);
                 let event = 'message';
                 const dataLines = [];
@@ -314,9 +314,16 @@ export function createHttpTransport(options = {}) {
                 if (event === 'heartbeat') continue;
                 try {
                   const payload = JSON.parse(dataLines.join('\n'));
-                  if (event === 'snapshot' || event === 'stats' || payload?.stats) {
-                    retryAttempt = 0;
-                    onStats?.(payload.stats || payload, event, { at: payload.at || null, lastEventAt });
+                  const stats = payload && Object.hasOwn(payload, 'stats') ? payload.stats : payload;
+                  if ((event === 'snapshot' || event === 'stats' || payload?.stats)
+                    && stats && typeof stats === 'object' && !Array.isArray(stats)) {
+                    if (!hasStatsFrame) {
+                      hasStatsFrame = true;
+                      recovery.received();
+                      idle.reset();
+                    }
+                    onStats?.(stats, event, { at: payload.at || null, lastEventAt });
+                    if (closed) break;
                     onStatus?.('live', { lastEventAt });
                   }
                 } catch {
@@ -339,9 +346,9 @@ export function createHttpTransport(options = {}) {
         }
 
         if (closed) return;
-        const delay = retryDelay(retryAttempt);
-        retryAttempt += 1;
+        const delay = recovery.disconnected(retryInfo);
         onRetry?.(delay);
+        if (closed) return;
         await new Promise((resolve) => {
           retryResolve = resolve;
           retryTimer = setTimeout(() => {
@@ -356,6 +363,7 @@ export function createHttpTransport(options = {}) {
     run();
     return () => {
       closed = true;
+      recovery.reset();
       if (retryTimer) {
         clearTimeout(retryTimer);
         retryTimer = null;

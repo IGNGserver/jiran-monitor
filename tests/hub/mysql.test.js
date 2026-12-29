@@ -11,7 +11,8 @@ const { ORDER, TASKS, TASK_MANIFEST_VERSION } = require('../../src/hub/fingerpri
 const { EVALUATOR_VERSION } = require('../../src/hub/fingerprints/evaluation');
 const { createMySqlPool, createRepository } = require('../../src/hub/repository');
 const { runMigrations } = require('../../migrations/run');
-const { createSyncHistoryTracker, postSyncPayload } = require('../../src/shared/syncPayload');
+const { createSessionUploadTracker, createSyncHistoryTracker, postSyncPayload } = require('../../src/shared/syncPayload');
+const { makeFixture, nextPayload } = require('../../scripts/benchmark-hub-resources');
 const { migrateQuotaFixtures, exerciseQuotaStore } = require('./quotaMysql');
 const { loadDotEnv } = require('../../src/shared/config');
 
@@ -506,6 +507,61 @@ test('MySQL applies a history correction after a lost ingest response without do
       [deviceId]
     );
     assert.equal(Number(ledger[0].tokens), 130);
+  } finally {
+    await hub.stop();
+    await pool.end();
+  }
+});
+
+test('MySQL session deltas and a lost acknowledgement preserve the cumulative ledger', {
+  skip: !enabled && 'set MYSQL_TEST_PASSWORD and start docker-compose.test.yml'
+}, async () => {
+  const pool = createTestPool();
+  const repository = createRepository(pool);
+  const hub = createHub({ port: 0, host: '127.0.0.1', secret: '', repository, accountsEnabled: false });
+  const [fixture] = makeFixture({ sessions: 40 });
+  const deviceId = fixture.deviceId = 'delta-' + randomUUID();
+  const sessionTracker = createSessionUploadTracker();
+  const historyTracker = createSyncHistoryTracker();
+  const paths = [];
+  try {
+    await runMigrations(pool);
+    await hub.start();
+    const url = 'http://127.0.0.1:' + hub.server.address().port + '/api/ingest';
+    async function send(increment, loseResponse = false) {
+      const summary = nextPayload(fixture, increment, new Date(Date.parse(fixture.updatedAt) + increment * 1000).toISOString());
+      const { response } = await postSyncPayload(async (path, options) => {
+        paths.push(path);
+        const result = await fetch(path, options);
+        assert.equal(result.status, 200);
+        if (!loseResponse) return result;
+        await result.arrayBuffer();
+        throw new Error('lost after commit');
+      }, url, { headers: { 'content-type': 'application/json' }, summary, sessionTracker, historyTracker });
+      assert.equal((await response.json()).deviceId, deviceId);
+    }
+    await send(0);
+    await assert.rejects(send(7, true), /lost after commit/);
+    await send(7);
+    await send(12);
+    assert.deepEqual(paths, [url, url + '/session-delta', url, url + '/session-delta']);
+    const record = await repository.getDeviceRecord(deviceId);
+    const { snapshot } = await repository.getIngestBaseline(deviceId);
+    assert.deepEqual(snapshot.periods, record.periods);
+    const expected = nextPayload(fixture, 12, fixture.updatedAt);
+    for (const name of ['today', 'month']) {
+      assert.equal(record.periods[name].totalTokens, expected[name].totalTokens);
+      assert.equal(record.periods[name].costUsd, expected[name].costUsd);
+      assert.equal(Object.keys(record.periods[name].sessions).length, 40);
+      for (const [id, row] of Object.entries(expected[name].sessions)) {
+        assert.equal(record.periods[name].sessions[id].totalTokens, row.totalTokens);
+      }
+    }
+    const [events] = await pool.query(
+      'SELECT input_tokens + output_tokens + cache_read_tokens + cache_write_tokens AS tokens FROM usage_events WHERE device_id = ? ORDER BY id',
+      [deviceId]
+    );
+    assert.deepEqual(events.map((entry) => Number(entry.tokens)), [fixture.allTime.totalTokens, 7, 5]);
   } finally {
     await hub.stop();
     await pool.end();

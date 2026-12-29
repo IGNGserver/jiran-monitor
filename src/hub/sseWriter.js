@@ -5,13 +5,21 @@ const { negotiateEncoding } = require('../shared/http');
 
 const SSE_WRITE_TIMEOUT_MS = 45 * 1000;
 
+// A typical summary fits inside DEFLATE's 32 KiB history window. Searching
+// that window for unchanged fields pays off across updates. Spend less CPU
+// on larger summaries and on full streams that can grow to several MiB.
+function compressionLevel(summaryBytes) {
+  if (!summaryBytes || summaryBytes > 128 * 1024) return 2;
+  return summaryBytes <= 32 * 1024 ? 6 : 5;
+}
+
 // One continuous gzip stream per connection. Flush at every SSE boundary,
 // including heartbeats, so EventSource and streaming fetch see each event
 // immediately. Independent gzip members would break single-member decoders.
-function createSseWriter(res, { timeoutMs = SSE_WRITE_TIMEOUT_MS } = {}) {
+function createSseWriter(res, { timeoutMs = SSE_WRITE_TIMEOUT_MS, summaryBytes = null } = {}) {
   const gzip = negotiateEncoding(res, { brotli: false }) === 'gzip';
   const output = gzip ? createGzip({
-    level: constants.Z_BEST_SPEED,
+    level: compressionLevel(summaryBytes),
     memLevel: 6,
     flush: constants.Z_SYNC_FLUSH,
     // Every non-empty write applies backpressure until the transform accepts

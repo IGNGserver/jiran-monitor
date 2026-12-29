@@ -204,6 +204,13 @@ When a fleet calendar is configured, both response shapes carry `fleetTimeZone`
 (the minimal body gains only that one field), which is how a device learns the
 Hub's calendar without a second request.
 
+Direct HTTP/1.1 connections advertise a 15-second idle lifetime so consecutive
+5-second watch uploads can reuse one connection. A reverse proxy may advertise
+a different lifetime. Retryable upload failures honor `Retry-After` dates and
+delays for up to five minutes, including the Hub's one-minute rate window.
+A new sample replaces the queued snapshot without bypassing that wait.
+An explicit manual retry can still send it immediately.
+
 Example payload:
 
 ```json
@@ -365,6 +372,44 @@ Qoder usage is always tracked as two independent clients: `qodercn` for the Chin
 The transcript tree is the exception to that blanket estimate: Qoder publishes a per-request `credits` meter there (alongside `original_credits` and a `billable` flag) while leaving `input_tokens`, `output_tokens` and both cache fields at `0`, so the credit total reported in `periods.*.clientCredits` is exact and is not covered by the `estimated` flag. Only the transcript source carries it; a device whose usage came entirely from the SQLite sources reports no entry for that client rather than a zero.
 
 `qoderDiagnostics` is an optional, bounded, non-secret map keyed by tracked client id (`qodercn`, `qoder`). Each entry reports that site's source selection, candidate/read counts, byte/event counts, last-data time, truncation, fallback, and stable failure codes. `qoderCnDiagnostics` is retained as the `qodercn` entry of that map so existing consumers keep working, but a device running both installers must be read through `qoderDiagnostics` — one field can only describe one site. Neither field ever contains transcript paths, content, cookies, account credentials, or session identifiers.
+
+### Optional session deltas
+
+Long-running collectors can send `X-Jiran-Session-Delta: 1` together with
+`Prefer: return=minimal` on a full `POST /api/ingest`. A successful response
+may include an opaque `X-Jiran-Session-Base` UUID. Only that acknowledgement
+allows the collector to use `POST /api/ingest/session-delta` for the same
+device and destination. Older Hubs keep receiving ordinary snapshots.
+The new route has the same authentication, rate limit and gzip support.
+
+The envelope contains `base` (the last acknowledged UUID), `digest` (unpadded
+base64url SHA-256 of the UTF-8 bytes of the complete compact JSON snapshot)
+and `record` (the snapshot with each supplied `today.sessions` or
+`month.sessions` map expressed as an ordered list). For example, given the
+previous keys A, B and C, this list keeps A and C, removes B and appends D.
+
+```json
+[[0,1],[2,1],["codex:D",{"client":"codex","sessionId":"D","totalTokens":21}]]
+```
+
+Each `[offset, count]` copies consecutive entries from the previous map in
+the same period, starting at zero. Each `[key, row]` supplies a literal entry.
+Keys must be unique. An empty list clears the map. An omitted map remains
+omitted. All other fields, including explicit history clears and omission
+counts, retain their normal meanings. The collector applies privacy settings
+and the normal payload budget before computing references.
+
+The Hub checks the reconstructed size (1 MiB), digest and existing wire
+validation before ingest. The device ledger and stored baselines are unchanged
+by a rejection. A missing base returns `409 session_base_missing`. An invalid
+range or digest returns 400. The collector can retry once with a complete
+snapshot on an incompatible route or missing base. It observes normal backoff
+on authentication, throttling, transport and server failures. A blocked route
+or consecutive misses suspend delta negotiation for ten minutes.
+
+The Hub keeps only acknowledged session maps in process memory for up to ten
+minutes, one set per device, with an 8 MiB and 64-device total bound. Eviction
+and restart require no database changes. The upload response body is unchanged.
 
 ## `GET /api/stats`
 
@@ -558,6 +603,14 @@ every change, so a client never polls to stay live.
 - Streams are bounded. At capacity the Hub answers `503` with
   `{"error":"too_many_streams"}` and a `Retry-After: 30` header rather than
   evicting an existing viewer.
+
+Web and desktop clients report a live connection on the first stats frame.
+Short disconnects retain exponential backoff until a stream delivers data and
+stays open for ten seconds. The normal delay has jitter and a 30-second cap.
+A server-supplied `Retry-After` can extend that wait to five minutes.
+While disconnected, one fallback read can run every minute. The first read
+waits eight seconds on a visible web page and one minute on desktop. Hidden
+web pages skip those reads. A new live frame retires the pending fallback.
 
 The response sets `x-accel-buffering: no` and `no-cache, no-transform` so
 proxies do not coalesce frames. Behind a reverse proxy, buffer-free delivery
