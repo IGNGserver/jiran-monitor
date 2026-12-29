@@ -276,7 +276,7 @@ async function checkGlassLayout(win, moves) {
         return valid && !group.open;
       });
     })()`), 'daily chart readings fit the pane and keep the same number of observations');
-    assert.equal(await read("!!document.querySelector('.overview-alert.is-critical[data-jump-view=limits]').offsetWidth"),
+    assert.equal(await read("!!document.querySelector('.overview-alert.is-critical[data-jump-view=accounts]').offsetWidth"),
       width === 520, 'surface urgent quota above the chart only in a single column');
     assert.match(await read("document.querySelector('.home-limit-sub').textContent"), /\d/, 'show the weekly reset');
     assert.equal(await read("document.querySelectorAll('.overview-primary .chart-svg-heat').length"), 1);
@@ -308,7 +308,7 @@ async function checkGlassLayout(win, moves) {
   await waitFor(win, "document.getElementById('compactPeriod').inert");
   for (const [page, selector, columns] of [
     ['usage', '.usage-metric-strip', 2], ['trends', '.trend-summary', 2],
-    ['devices', '.device-summary-strip', 3], ['limits', '.limit-health-strip', 3],
+    ['devices', '.device-summary-strip', 3], ['accounts', '.limit-health-strip', 3],
     ['settings', '.settings-section-nav', 0], ['overview', '.overview-workspace', 0]
   ]) {
     // A focused renderer button deliberately retains keyboard ownership.
@@ -355,27 +355,17 @@ async function checkUsageTabPosition(win, select) {
     await document.fonts.ready;
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const { x, y, width, height } = document.querySelector('.usage-header-bar .page-tabs').getBoundingClientRect();
-    const fields = document.querySelector('.scope-fields');
-    const note = document.querySelector('.fingerprint-scope');
-    return {
-      rect: { x, y, width, height },
-      inactive: fields.inert && getComputedStyle(fields).visibility === 'hidden',
-      explained: note.offsetHeight > 0 && !!note.textContent.trim(),
-      attached: !!fields.querySelector('[data-native-owner]')
-    };
+    return { rect: { x, y, width, height } };
   })()`);
   let initial;
-  for (const tab of ['sessions', 'fingerprints', 'sessions', 'tools', 'models', 'projects', 'fingerprints']) {
+  for (const tab of ['sessions', 'tools', 'models', 'projects', 'sessions']) {
     if (select) await select(tab);
     else await read(`document.getElementById('usage-tab-${tab}').click()`);
     await waitFor(win, `!!document.querySelector('#usage-tab-${tab}[aria-selected="true"]')`);
-    const { rect, inactive, explained, attached } = await frame();
+    const { rect } = await frame();
     assert.ok(rect.width > 0 && rect.height > 0);
     initial ??= rect;
     assert.deepEqual(rect, initial, 'Usage tabs moved on ' + tab + ' at width ' + viewport);
-    assert.equal(inactive, tab === 'fingerprints');
-    assert.equal(explained, tab === 'fingerprints');
-    if (select) assert.equal(attached, tab !== 'fingerprints');
   }
   console.log('PASS Usage tab position', viewport, initial);
 }
@@ -413,12 +403,12 @@ async function checkClassicDevices() {
     console.log('PASS Classic device tools and model ranking');
     if (process.platform === 'darwin') {
       await read("window.location.hash = '#/settings?section=model-fingerprints'");
-      await waitFor(win, "!!document.querySelector('#usage-tab-fingerprints.active') && !!document.querySelector('[data-fp-unavailable]')");
-      assert.equal(await read("document.querySelector('#usage-tab-fingerprints').textContent.trim()"), 'Model Fingerprints');
+      await waitFor(win, "!!document.querySelector('#nav-accounts.active') && location.hash.startsWith('#/accounts')");
       assert.equal(await read("!!document.querySelector('[data-settings-section=model-fingerprints], [data-fp-action]')"), false);
+      await read("document.querySelector('#nav-usage').click()");
+      await waitFor(win, "!!document.querySelector('#usage-tab-tools[aria-selected=\"true\"]')");
       await checkUsageTabPosition(win);
-      await waitFor(win, "location.hash === '#/usage?tab=fingerprints'");
-      console.log('PASS Classic Mac fingerprint navigation and legacy link');
+      console.log('PASS Classic Mac unified Accounts redirect and Usage tab position');
     }
   } finally {
     win.destroy();
@@ -540,7 +530,7 @@ async function checkGlassLists(win) {
       await waitFor(win, "!!document.querySelector('.tools-layout') && !document.body.hasAttribute('data-native-glass-usagesort')");
     }
   }
-  await read("document.querySelector('#nav-limits').click()");
+  await read("document.querySelector('#nav-accounts').click()");
   await waitFor(win, "!!document.querySelector('[data-native-owner=provider]')");
   assert.ok(await read(`(() => {
     const meter = document.querySelector('.limit-windows > .limit-window:only-child');
