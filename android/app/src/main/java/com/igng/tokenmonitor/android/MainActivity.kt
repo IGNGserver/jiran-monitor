@@ -129,8 +129,11 @@ class MainActivity : ComponentActivity() {
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
-    setIntent(intent)
     choosingStyle = intent.action == CHOOSE_STYLE
+    // A one-shot chooser is not a navigation destination. Keep the original
+    // launch identity and any pending widget or notification across recreation.
+    if (choosingStyle) return
+    setIntent(intent)
     widgetDestination = destination(intent)
   }
 }
