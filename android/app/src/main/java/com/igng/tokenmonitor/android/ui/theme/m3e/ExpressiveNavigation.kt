@@ -50,7 +50,7 @@ private fun ExpressiveBar(route: String?, select: (Destination) -> Unit) {
   val items = Destinations.all
   val active = topDestination(route)
   val label = MaterialTheme.typography.labelMedium
-  val widths = labelWidths(items.map { it.label }, label)
+  val widths = labelWidths(items.map { it.localizedLabel() }, label)
   val haptics = rememberAppHaptics()
   val choose: (Destination) -> Unit = { item ->
     if (item.route != route) {
@@ -73,7 +73,7 @@ private fun ExpressiveBar(route: String?, select: (Destination) -> Unit) {
           ShortNavigationBarItem(
             selected = selected, onClick = { choose(item) },
             icon = { ExpressiveNavigationIcon(item, selected) },
-            label = { Text(item.label, Modifier.fillMaxWidth(), style = label, textAlign = TextAlign.Center) }
+            label = { Text(item.localizedLabel(), Modifier.fillMaxWidth(), style = label, textAlign = TextAlign.Center) }
           )
         }
       }
@@ -84,7 +84,7 @@ private fun ExpressiveBar(route: String?, select: (Destination) -> Unit) {
           NavigationBarItem(
             selected = selected, onClick = { choose(item) },
             icon = { ExpressiveNavigationIcon(item, selected) },
-            label = { Text(item.label, Modifier.fillMaxWidth(), style = label, textAlign = TextAlign.Center) }
+            label = { Text(item.localizedLabel(), Modifier.fillMaxWidth(), style = label, textAlign = TextAlign.Center) }
           )
         }
       }
@@ -109,7 +109,7 @@ private fun scrollableStrip(active: String, width: Int): Modifier {
 internal fun selectedNavigationIcon(item: Destination): Int = when (item.icon) {
   Symbols.Home -> R.drawable.m3e_home_filled
   Symbols.Poll -> R.drawable.m3e_analytics_filled
-  Symbols.Heart -> R.drawable.m3e_monitor_heart_filled
+  Symbols.Wallet -> R.drawable.account_wallet_selected
   Symbols.PhoneLaptop -> R.drawable.m3e_devices_filled
   // The standard and filled tune outlines are identical, so use the heavier Rounded glyph.
   Symbols.Apps -> R.drawable.m3e_tune_selected

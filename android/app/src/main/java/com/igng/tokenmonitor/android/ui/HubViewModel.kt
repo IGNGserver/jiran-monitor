@@ -6,6 +6,13 @@ import com.igng.tokenmonitor.android.data.local.UserPreferencesStore
 import com.igng.tokenmonitor.android.data.model.DeviceDto
 import com.igng.tokenmonitor.android.data.model.FleetCalendar
 import com.igng.tokenmonitor.android.data.model.AccountRequestDto
+import com.igng.tokenmonitor.android.data.model.AccountAlert
+import com.igng.tokenmonitor.android.data.model.AccountRun
+import com.igng.tokenmonitor.android.data.model.AccountsResponseDto
+import com.igng.tokenmonitor.android.data.model.ProbeDraft
+import com.igng.tokenmonitor.android.data.model.ProbeRequest
+import com.igng.tokenmonitor.android.data.model.supportsAccountProbes
+import com.igng.tokenmonitor.android.data.model.validAccountId
 import com.igng.tokenmonitor.android.data.model.FingerprintAckRequestDto
 import com.igng.tokenmonitor.android.data.model.FingerprintProfileDto
 import com.igng.tokenmonitor.android.data.model.FingerprintReferenceRequestDto
@@ -140,6 +147,9 @@ data class HubUiState(
   /** Hub-owned quota accounts.  Read scope is enough to list them; admin is needed to
     * change them, and the UI gates on the authenticated owner connection. */
   val accounts: List<HubAccountDto> = emptyList(),
+  val accountAlerts: List<AccountAlert> = emptyList(),
+  val accountRuns: Map<String, List<AccountRun>> = emptyMap(),
+  val accountBusy: Boolean = false,
   val accountsLoading: Boolean = false,
   val accountsError: String? = null,
   /** Pending OAuth sign-in started on the Hub; the user finishes it in a browser. */
@@ -233,6 +243,10 @@ class HubViewModel @Inject constructor(
     clearOAuthSession()
   }
 
+  private var oauthSequence = 0L
+  private var alertSequence = 0L
+  private var accountSequence = 0L
+  private var runSequence = 0L
   private var connectionGeneration = 0L
   /** Validator for the fleet history document, so a repeat read can be a 304. */
   private var historyEtag: String? = null
@@ -2771,83 +2785,116 @@ class HubViewModel @Inject constructor(
 // ─── Accounts (Hub-owned quota credentials) ──────────────────────────────────
 
   fun refreshAccounts() = launchRequest { generation ->
+    val sequence = ++accountSequence
     _state.value = _state.value.copy(accountsLoading = true, accountsError = null)
-    when (val result = repository.accounts()) {
-      is HubResult.Success -> if (isCurrent(generation)) _state.value = _state.value.copy(
-        accounts = result.value.accounts,
-        accountsLoading = false
-      )
-      is HubResult.Failure -> if (isCurrent(generation)) _state.value = _state.value.copy(
-        accountsLoading = false,
-        accountsError = result.error.message
-      )
+    val result = repository.accounts()
+    if (!isCurrent(generation) || sequence != accountSequence) return@launchRequest
+    _state.value = when (result) {
+      is HubResult.Success -> _state.value.copy(accounts = result.value.accounts, accountsLoading = false)
+      is HubResult.Failure -> _state.value.copy(accountsLoading = false, accountsError = result.error.message)
     }
   }
 
-  /**
-   * Add or update an account.  [credential] is assembled by the caller and dropped
-   * here: the Hub never echoes it, so the client must not keep a copy in UI state
-   * either.  A response carries the whole redacted list, which is why this assigns
-   * rather than appending.
-   */
-  fun saveAccount(
-    accountId: String?,
-    provider: String,
-    name: String?,
-    label: String?,
-    enabled: Boolean?,
-    credential: kotlinx.serialization.json.JsonObject?
-  ) = launchRequest { generation ->
-    val request = AccountRequestDto(
-      provider = provider,
-      name = name?.trim()?.ifEmpty { null },
-      label = label?.trim()?.ifEmpty { null },
-      enabled = enabled,
-      credential = credential?.takeIf { !it.isEmpty() }
-    )
-    val result = if (accountId == null) {
-      repository.addAccount(request)
-    } else {
-      repository.patchAccount(accountId, request)
+  // Called from a RESUMED-only composition effect. A stale poll cannot undo an ack.
+  suspend fun pollAccountAlerts() {
+    if (!fingerprintForeground || !_state.value.authorization.supportsAccountProbes) return
+    val generation = connectionGeneration
+    val sequence = ++alertSequence
+    val result = repository.accountAlerts()
+    if (isCurrent(generation) && sequence == alertSequence && fingerprintForeground && result is HubResult.Success) {
+      val open = result.value.mismatches()
+      val changed = open != _state.value.accountAlerts
+      _state.value = _state.value.copy(accountAlerts = open)
+      if (changed && _state.value.accounts.isNotEmpty() && !_state.value.accountBusy) refreshAccounts()
     }
+  }
+
+  fun acknowledgeAccountAlert(id: String) = launchRequest { generation ->
+    if (!_state.value.authorization.supportsAccountProbes || _state.value.accountAlerts.none { it.alertId == id }) return@launchRequest
+    val result = repository.acknowledgeAccountAlert(id)
+    if (!isCurrent(generation)) return@launchRequest
     when (result) {
-      is HubResult.Success -> if (isCurrent(generation)) _state.value = _state.value.copy(
-        accounts = result.value.accounts,
-        accountsError = null
-      )
-      is HubResult.Failure -> if (isCurrent(generation)) _state.value = _state.value.copy(
-        accountsError = result.error.message
-      )
+      is HubResult.Success -> {
+        alertSequence++
+        _state.value = _state.value.copy(accountAlerts = _state.value.accountAlerts.filterNot { it.alertId == id })
+      }
+      is HubResult.Failure -> _state.value = _state.value.copy(accountsError = result.error.message)
     }
   }
 
-  fun deleteAccount(accountId: String) = launchRequest { generation ->
-    when (val result = repository.deleteAccount(accountId)) {
-      is HubResult.Success -> if (isCurrent(generation)) _state.value = _state.value.copy(
-        accounts = result.value.accounts,
-        accountsError = null
-      )
-      is HubResult.Failure -> if (isCurrent(generation)) _state.value = _state.value.copy(
-        accountsError = result.error.message
-      )
+  fun refreshAccountRuns(id: String) = launchRequest { generation ->
+    if (!_state.value.authorization.supportsAccountProbes || !validAccountId(id)) return@launchRequest
+    val sequence = ++runSequence
+    val result = repository.accountRuns(id)
+    if (!isCurrent(generation) || sequence != runSequence) return@launchRequest
+    _state.value = when (result) {
+      is HubResult.Success -> _state.value.copy(accountRuns = mapOf(id to result.value.runs))
+      is HubResult.Failure -> _state.value.copy(accountsError = result.error.message)
     }
   }
 
-  fun refreshAccountQuota(accountId: String) = launchRequest { generation ->
-    when (val result = repository.refreshAccount(accountId)) {
-      is HubResult.Success -> if (isCurrent(generation)) _state.value = _state.value.copy(
-        accounts = result.value.accounts,
-        accountsError = null
-      )
-      is HubResult.Failure -> if (isCurrent(generation)) _state.value = _state.value.copy(
-        accountsError = result.error.message
-      )
+  fun runConfirmedProbe(id: String, models: List<String>) = launchRequest { generation ->
+    val state = _state.value
+    val account = state.accounts.firstOrNull { it.id == id } ?: return@launchRequest
+    if (state.accountBusy || !state.authorization.supportsAccountProbes || !account.enabled ||
+      !account.fingerprintProbeEnabled || models.isEmpty() ||
+      account.fingerprintConfig?.models?.map { it.requestedModel } != models) return@launchRequest
+    _state.value = state.copy(accountBusy = true, accountsError = null)
+    val result = repository.runAccountProbe(id, ProbeRequest(confirmed = true, models = models))
+    if (!isCurrent(generation)) return@launchRequest
+    _state.value = _state.value.copy(accountBusy = false)
+    if (result is HubResult.Failure) _state.value = _state.value.copy(accountsError = result.error.message)
+    else refreshAccounts()
+    refreshAccountRuns(id)
+    pollAccountAlerts()
+  }
+
+  // Mutations return a single redacted account (or just ok on delete), never the list.
+  private fun changeAccount(operation: suspend () -> HubResult<AccountsResponseDto>) = launchRequest { generation ->
+    if (_state.value.accountBusy) return@launchRequest
+    _state.value = _state.value.copy(accountBusy = true, accountsError = null)
+    val result = operation()
+    if (!isCurrent(generation)) return@launchRequest
+    _state.value = _state.value.copy(accountBusy = false)
+    when (result) {
+      is HubResult.Success -> {
+        clearAccountDraft()
+        refreshAccounts()
+        refreshAll()
+      }
+      is HubResult.Failure -> _state.value = _state.value.copy(accountsError = result.error.message)
     }
   }
+
+  fun saveProbes(id: String, draft: ProbeDraft) {
+    val auth = _state.value.authorization
+    if (!auth.supportsAccountProbes || !validAccountId(id)) return
+    val patch = draft.patch(auth?.capabilities?.disclaimerVersion) ?: return
+    changeAccount { repository.saveAccountProbes(id, patch) }
+  }
+
+  fun saveAccount(
+    accountId: String?, provider: String, name: String?, label: String?, enabled: Boolean?,
+    credential: kotlinx.serialization.json.JsonObject?
+  ) = changeAccount {
+    val request = AccountRequestDto(
+      provider = provider, name = name?.trim()?.ifEmpty { null }, label = label?.trim()?.ifEmpty { null },
+      enabled = enabled, credential = credential?.takeIf { it.isNotEmpty() },
+      quotaProbeEnabled = if (accountId == null) false else null
+    )
+    if (accountId == null) repository.addAccount(request) else repository.patchAccount(accountId, request)
+  }
+
+  fun deleteAccount(accountId: String) = changeAccount { repository.deleteAccount(accountId) }
+
+  fun refreshAccountQuota(accountId: String) = changeAccount { repository.refreshAccount(accountId) }
 
   /** Begin a Hub-side OAuth sign-in.  The caller opens [OAuthStartDto.authUrl]. */
   fun startOAuth(provider: String) = launchRequest { generation ->
-    when (val result = repository.startOAuth(provider)) {
+    val sequence = ++oauthSequence
+    val result = repository.startOAuth(provider)
+    if (sequence != oauthSequence) return@launchRequest
+    when (result) {
       is HubResult.Success -> if (isCurrent(generation)) _state.value = _state.value.copy(
         oauthSession = result.value.takeIf { it.ok && !it.sessionId.isNullOrBlank() },
         accountsError = if (result.value.ok) null else result.value.error
@@ -2858,7 +2905,10 @@ class HubViewModel @Inject constructor(
     }
   }
 
-  fun clearOAuthSession() { _state.value = _state.value.copy(oauthSession = null) }
+  fun clearOAuthSession() {
+    oauthSequence++
+    _state.value = _state.value.copy(oauthSession = null)
+  }
 
   /**
    * Complete the sign-in with whatever the provider handed back.  The field is
@@ -2875,41 +2925,17 @@ class HubViewModel @Inject constructor(
     name: String?,
     label: String?,
     accountId: String? = null
-  ) = launchRequest { generation ->
-      val result = repository.exchangeOAuth(
-        OAuthExchangeRequestDto(
-          sessionId = sessionId,
-          redirectUrl = pasted.trim(),
-          name = name?.trim()?.ifEmpty { null },
-          label = label?.trim()?.ifEmpty { null },
-          accountId = accountId?.trim()?.ifEmpty { null }
-        )
+  ) = changeAccount {
+    repository.exchangeOAuth(
+      OAuthExchangeRequestDto(
+        sessionId = sessionId, redirectUrl = pasted.trim(), name = name?.trim()?.ifEmpty { null },
+        label = label?.trim()?.ifEmpty { null }, accountId = accountId?.trim()?.ifEmpty { null },
+        quotaProbeEnabled = if (accountId == null) false else null
       )
-      when (result) {
-        is HubResult.Success -> if (isCurrent(generation)) _state.value = _state.value.copy(
-          accounts = result.value.accounts,
-          oauthSession = null,
-          accountsError = null
-        )
-        is HubResult.Failure -> if (isCurrent(generation)) _state.value = _state.value.copy(
-          accountsError = result.error.message
-        )
-      }
-    }
-
-  /** Clear an account's stored credential; the account itself is kept. */
-  fun clearAccountCredential(accountId: String) = launchRequest { generation ->
-    when (val result = repository.clearAccountCredential(accountId)) {
-      is HubResult.Success -> if (isCurrent(generation)) _state.value = _state.value.copy(
-        accounts = result.value.accounts,
-        oauthSession = null,
-        accountsError = null
-      )
-      is HubResult.Failure -> if (isCurrent(generation)) _state.value = _state.value.copy(
-        accountsError = result.error.message
-      )
-    }
+    )
   }
+
+  fun clearAccountCredential(accountId: String) = changeAccount { repository.clearAccountCredential(accountId) }
 
   // ─── Display rates ──────────────────────────────────────────────────────────
 

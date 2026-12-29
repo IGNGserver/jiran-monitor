@@ -50,7 +50,7 @@ class HubApiFactory private constructor(
           config,
           retrofit.create(HubApi::class.java),
           retrofit.newBuilder()
-            .client(restClient.newBuilder().followRedirects(false).build())
+            .client(restClient.newBuilder().followRedirects(false).retryOnConnectionFailure(false).build())
             .build()
             .create(HubApi::class.java),
           // Hub heartbeats arrive every 15s. A finite idle read deadline detects
@@ -94,7 +94,10 @@ class HubApiFactory private constructor(
       val request = chain.request().newBuilder().apply {
         if (config.credential.isNotBlank()) header("Authorization", "Bearer ${config.credential}")
       }.build()
-      chain.proceed(request)
+      // A confirmed batch can run ten sequential checks. Never replay a paid POST.
+      if (request.url.encodedPath.endsWith("/fingerprint/run")) {
+        chain.withReadTimeout(600, TimeUnit.SECONDS).proceed(request)
+      } else chain.proceed(request)
     }
     .build()
 

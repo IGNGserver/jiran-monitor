@@ -29,12 +29,17 @@ import com.igng.tokenmonitor.android.ui.more.MoreHubScreen
 import com.igng.tokenmonitor.android.ui.devices.DevicesScreen
 import com.igng.tokenmonitor.android.ui.analytics.scopePeriodLabel
 
-internal data class Destination(val route: String, val label: String, val icon: Int)
+internal data class Destination(val route: String, val label: String, val icon: Int) {
+  fun label(resources: android.content.res.Resources) =
+    if (route == "accounts") resources.getString(com.igng.tokenmonitor.android.R.string.probe_accounts) else label
+
+  @Composable fun localizedLabel() = label(androidx.compose.ui.platform.LocalResources.current)
+}
 internal object Destinations {
   val all = listOf(
     Destination("overview", "总览", Symbols.Home),
     Destination("analytics", "分析", Symbols.Poll),
-    Destination("status", "额度", Symbols.Heart),
+    Destination("accounts", "账户", Symbols.Wallet),
     Destination("devices", "设备", Symbols.PhoneLaptop),
     Destination("more", "管理", Symbols.Apps)
   )
@@ -52,7 +57,7 @@ internal fun AdaptiveNavigation(route: String?, select: (Destination) -> Unit, c
   val size = currentWindowDpSize()
   val policy = windowPolicy(size.width.value.toInt(), size.height.value.toInt(), LocalDensity.current.fontScale,
     hinges.any { it.isVertical }, info.windowPosture.isTabletop || hinges.any { !it.isVertical })
-  val global = route in Destinations.routes || route?.startsWith("analytics/") == true
+  val global = route == "status" || route in Destinations.routes || route?.startsWith("analytics/") == true
   val nav = when {
     !global && policy.panes == 1 -> NavigationSuiteType.None
     policy.navigation == NavigationLayout.Bottom -> NavigationSuiteType.ShortNavigationBarCompact
@@ -88,7 +93,7 @@ internal fun AdaptiveNavigation(route: String?, select: (Destination) -> Unit, c
               icon = {
                 if (navigationIcon != null) navigationIcon(item, topDestination(route) == item.route)
                 else Icon(painterResource(item.icon), null)
-              }, label = { Text(item.label) }
+              }, label = { Text(item.localizedLabel()) }
             )
           }
         }
@@ -99,7 +104,7 @@ internal fun AdaptiveNavigation(route: String?, select: (Destination) -> Unit, c
   }
 }
 
-private val detailRoutes = setOf("client", "model", "device", "session", "models", "accounts",
+private val detailRoutes = setOf("client", "model", "device", "session", "models", "account",
   "settings", "widgets", "pricing", "quota", "fingerprints")
 
 /** The primary pane always owns the destination, including when a second pane disappears. */
@@ -204,7 +209,7 @@ private fun CompanionPane(kind: String, state: HubUiState, nav: NavHostControlle
   when (kind) {
     "device" -> DevicesScreen(state.devices, nav, state.isLoading, nav.currentBackStackEntry?.arguments?.getString("id"))
     "session" -> SessionLinks(state, nav)
-    "settings", "widgets", "accounts", "pricing", "fingerprints" ->
+    "settings", "widgets", "pricing" ->
       MoreHubScreen(nav, state, vm)
     else -> ContextPanel(kind, state, nav, vm)
   }
@@ -229,6 +234,12 @@ private fun ContextPanel(kind: String, state: HubUiState, nav: NavHostController
     verticalArrangement = Arrangement.spacedBy(12.dp)
   ) {
     when (kind) {
+      "accounts", "account", "fingerprints" -> {
+        item { PageHeading(androidx.compose.ui.res.stringResource(com.igng.tokenmonitor.android.R.string.probe_health)) }
+        itemsIndexed(state.stats?.limits?.providers.orEmpty()) { _, row ->
+          AppCard { AccountLimitDetailsBody(row) }
+        }
+      }
       "status", "quota" -> {
         item { PageHeading("账号详情") }
         val providers = quotaPage?.projection?.rows.orEmpty()

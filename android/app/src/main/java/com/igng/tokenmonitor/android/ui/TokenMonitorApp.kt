@@ -3,6 +3,16 @@
 package com.igng.tokenmonitor.android.ui
 
 import android.net.Uri
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.res.stringResource
+import com.igng.tokenmonitor.android.R
+import com.igng.tokenmonitor.android.data.model.supportsAccountProbes
+import com.igng.tokenmonitor.android.data.model.validAccountId
+import com.igng.tokenmonitor.android.ui.components.ActionButton
+import com.igng.tokenmonitor.android.ui.more.AccountConfiguration
+import com.igng.tokenmonitor.android.ui.more.AccountSegments
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -84,6 +94,21 @@ fun TokenMonitorApp(
   val context = LocalContext.current
   val updateState by updateViewModel.state.collectAsStateWithLifecycle()
   val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+
+  val watchAccounts = connectionState.configured && !connectionState.loading &&
+    lifecycleState == Lifecycle.State.RESUMED && hubState.authorization.supportsAccountProbes
+  LaunchedEffect(watchAccounts) {
+    if (!watchAccounts) return@LaunchedEffect
+    while (isActive) {
+      hubViewModel.pollAccountAlerts()
+      delay(30_000)
+    }
+  }
+  LaunchedEffect(watchAccounts, hubState.accountAlerts) {
+    if (watchAccounts) withContext(Dispatchers.IO) {
+      AccountNotifications.publish(context, hubState.accountAlerts)
+    }
+  }
 
   // The installer is launched here, at the app root, so navigating away from
   // Settings does not strand a finished download. Background launches are
@@ -196,9 +221,17 @@ fun TokenMonitorApp(
       }
       else -> AdaptiveNavigation(currentRoute, selectDestination) {
         screen {
-          AppNavHost(navController, hubState, connectionState, hubViewModel, connectionViewModel,
-            updateViewModel, navigateHome, selectDestination, initialDestination, onDestinationConsumed,
-            Modifier.fillMaxSize())
+          Column(Modifier.fillMaxSize()) {
+            val warning = hubState.accountAlerts.firstOrNull()
+            if (watchAccounts && warning != null && currentRoute != "accounts" && currentRoute != "account/{id}") {
+              ActionButton(stringResource(R.string.probe_warning), {
+                navController.openAccount("account/" + warning.accountId)
+              }, filledWidth = true)
+            }
+            AppNavHost(navController, hubState, connectionState, hubViewModel, connectionViewModel,
+              updateViewModel, navigateHome, selectDestination, initialDestination, onDestinationConsumed,
+              Modifier.weight(1f))
+          }
         }
       }
     }
@@ -306,12 +339,18 @@ private fun AppNavHost(
     }
     composable("status") {
       Workspace("status", hubState, navController, hubViewModel) {
-        StatusScreen(
-          stats = hubState.stats,
-          onManage = { navController.navigate("accounts") },
-          onOpenDevice = { id -> navController.navigate("device/${Uri.encode(id)}") },
-          onHome = navigateHome
-        )
+        val manage = {
+          if (!navController.popBackStack("accounts", false)) navController.navigate("accounts")
+        }
+        Column {
+          AccountSegments(health = true, onSwitch = manage)
+          StatusScreen(
+            stats = hubState.stats,
+            onManage = manage,
+            onOpenDevice = { id -> navController.navigate("device/${Uri.encode(id)}") },
+            onHome = navigateHome
+          )
+        }
       }
     }
     composable("projects") {
@@ -328,11 +367,17 @@ private fun AppNavHost(
     composable("accounts") {
       Workspace("accounts", hubState, navController, hubViewModel) {
         AccountsScreen(
-          state = hubState,
-          viewModel = hubViewModel,
-          onBack = { navController.popBackStack() },
-          onHome = navigateHome
+          state = hubState, viewModel = hubViewModel,
+          onHealth = { navController.navigate("status") },
+          onProfiles = { navController.navigate("fingerprints") },
+          onConfigure = { navController.navigate("account/$it") }
         )
+      }
+    }
+    composable("account/{id}") { entry ->
+      val id = entry.arguments?.getString("id").orEmpty()
+      Workspace("account", hubState, navController, hubViewModel) {
+        AccountConfiguration(id, hubState, hubViewModel, { navController.popBackStack() }, navigateHome)
       }
     }
     composable("pricing") {
@@ -498,14 +543,25 @@ private fun AppNavHost(
   // NavHost has installed its graph; before that there is no destination table.
   LaunchedEffect(initialDestination) {
     val route = initialDestination ?: return@LaunchedEffect
-    if (route in WIDGET_DESTINATIONS) {
+    if (route == "fingerprints" || (route.startsWith("account/") && validAccountId(route.removePrefix("account/")))) {
+      navController.openAccount(route)
+    } else if (route in WIDGET_DESTINATIONS) {
       navController.navigate(route) { launchSingleTop = true }
     }
     onDestinationConsumed()
   }
 }
 
+private fun NavHostController.openAccount(route: String) {
+  navigate("accounts") {
+    popUpTo(graph.findStartDestination().id)
+    launchSingleTop = true
+  }
+  navigate(route)
+}
+
 private val WIDGET_DESTINATIONS = setOf(
+  "accounts",
   "overview",
   "analytics",
   "analytics/models",

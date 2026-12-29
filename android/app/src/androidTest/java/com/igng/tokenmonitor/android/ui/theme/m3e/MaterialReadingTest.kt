@@ -141,7 +141,7 @@ class MaterialReadingTest {
     compose.onNodeWithText("分析").assertIsSelected().assertHeightIsAtLeast(79.dp)
     for (item in Destinations.all) {
       assertNotEquals(item.icon, selectedNavigationIcon(item))
-      val target = compose.onNodeWithText(item.label).assertWidthIsAtLeast(48.dp)
+      val target = compose.onNodeWithText(item.label(compose.activity.resources)).assertWidthIsAtLeast(48.dp)
       val before = target.getUnclippedBoundsInRoot()
       target.performClick().assertIsSelected().performClick()
       assertEquals(before, target.getUnclippedBoundsInRoot())
@@ -155,9 +155,9 @@ class MaterialReadingTest {
     compose.runOnIdle { scale = 2f }
     val body = compose.onNodeWithTag("reader").getUnclippedBoundsInRoot()
     for (item in Destinations.all) {
-      val target = compose.onNodeWithText(item.label).assertIsDisplayed()
+      val target = compose.onNodeWithText(item.label(compose.activity.resources)).assertIsDisplayed()
       assertTrue(body.bottom <= target.getUnclippedBoundsInRoot().top)
-      assertReadable(item.label)
+      assertReadable(item.label(compose.activity.resources))
     }
     compose.runOnIdle { route = "settings" }
     compose.onNodeWithText("管理").assertDoesNotExist()

@@ -1,10 +1,16 @@
 package com.igng.tokenmonitor.android.ui.more
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.res.stringResource
+import com.igng.tokenmonitor.android.R
+import com.igng.tokenmonitor.android.data.model.supportsAccountProbes
+import com.igng.tokenmonitor.android.data.model.validAccountId
+import com.igng.tokenmonitor.android.ui.core.ManagementCapabilities
+import com.igng.tokenmonitor.android.ui.components.PageHeading
+import com.igng.tokenmonitor.android.ui.components.OptionGroup
 import com.igng.tokenmonitor.android.ui.theme.*
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,23 +20,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -40,78 +42,42 @@ import com.igng.tokenmonitor.android.ui.HubUiState
 import com.igng.tokenmonitor.android.ui.HubViewModel
 import com.igng.tokenmonitor.android.ui.components.AccountLimitDetailsBody
 import com.igng.tokenmonitor.android.ui.components.AppCard
-import com.igng.tokenmonitor.android.ui.components.EmptyState
 import com.igng.tokenmonitor.android.ui.components.ActionButton
 import com.igng.tokenmonitor.android.ui.components.ActionStyle
 import com.igng.tokenmonitor.android.ui.components.FormDialog
 import com.igng.tokenmonitor.android.ui.components.IconAction
 import com.igng.tokenmonitor.android.ui.components.Symbols
-import com.igng.tokenmonitor.android.ui.components.DataRow
 import com.igng.tokenmonitor.android.ui.components.Busy
 import com.igng.tokenmonitor.android.ui.components.FormField
-import com.igng.tokenmonitor.android.ui.components.SwitchRow
-import com.igng.tokenmonitor.android.ui.components.DetailBar
-import com.igng.tokenmonitor.android.ui.components.formatRelativeTime
-import com.igng.tokenmonitor.android.ui.components.limitAccountDisplayName
-import com.igng.tokenmonitor.android.ui.components.rememberScrolledFlag
-import com.igng.tokenmonitor.android.ui.haptics.HapticEvent
-import com.igng.tokenmonitor.android.ui.haptics.rememberAppHaptics
-import com.igng.tokenmonitor.android.ui.theme.GroupShapes
 import com.igng.tokenmonitor.android.ui.theme.Space
-import com.igng.tokenmonitor.android.ui.theme.coui.CouiPageScaffold
-import com.igng.tokenmonitor.android.ui.theme.coui.CouiPageSubtitle
-import com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors
-import com.igng.tokenmonitor.android.ui.theme.coui.couiScroll
-import com.igng.tokenmonitor.android.ui.theme.coui.rememberCouiContentPadding
 import com.igng.tokenmonitor.android.ui.theme.coui.rememberCouiListOverscroll
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 
-// ─── Hub account management ────────────────────────────────────────────────
-//
-// The client used to be a read-only mirror of quota: `LimitsUi` rendered the
-// provider rows that ride on the stats snapshot, and everything that produces them —
-// adding an account, pasting a cookie, starting an OAuth sign-in, forcing a refresh —
-// existed only on the web.  That made the phone a viewer for a thing you configure on
-// another device.
-//
-// Credential handling mirrors the Hub contract rather than inventing a client-side
-// model: the field set is provider-specific (`docs/API.md` "The credential shape is
-// provider-specific"), the Hub never echoes a credential back, and so nothing here
-// holds one across a recomposition any longer than the dialog that is being typed into.
-
-/**
- * Per-provider credential fields, in the order the web field editor shows them.
- *
- * This table is a deliberate copy of `src/shared-ui/views/accounts.js`'s simple-mode
- * field sets.  It is not generated from the Hub, because the Hub accepts any object and
- * the *shape* is a UI decision; the two lists have to be kept in step by hand, and
- * saying so here is cheaper than discovering it as a silent mismatch.
- */
+/** Only write-only provider fields belong here. Probe settings use a separate PATCH. */
 internal object AccountCredentials {
   /** Providers whose credential is obtained by a Hub-side OAuth dance, not typed. */
   val oauthProviders = setOf("codex", "antigravity")
 
-  /** Providers the web warns about before adding (token handling risks the account). */
-  val riskNoticeProviders = setOf("claude", "codex", "antigravity", "gemini")
-
   private val fields: Map<String, List<Field>> = mapOf(
-    "claude" to listOf(Field("accessToken", "访问令牌"), Field("refreshToken", "刷新令牌")),
-    "codex" to listOf(Field("accessToken", "访问令牌"), Field("refreshToken", "刷新令牌")),
+    "gemini" to listOf(Field("accessToken", R.string.probe_access), Field("refreshToken", R.string.probe_renew)),
+    "warp" to listOf(Field("apiKey", "API Key")),
+    "claude" to listOf(Field("accessToken", R.string.probe_access), Field("refreshToken", R.string.probe_renew)),
+    "codex" to listOf(Field("accessToken", R.string.probe_access), Field("refreshToken", R.string.probe_renew)),
     "opencode" to listOf(Field("apiKey", "API Key"), Field("cookie", "Cookie")),
     "cursor" to listOf(Field("cookie", "Cookie")),
-    "antigravity" to listOf(Field("csrfToken", "CSRF Token"), Field("endpoint", "端点")),
-    "kimi" to listOf(Field("apiKey", "API Key"), Field("webAccessToken", "Web 访问令牌")),
-    "grok" to listOf(Field("accessToken", "访问令牌")),
-    "copilot" to listOf(Field("accessToken", "访问令牌"), Field("enterpriseHost", "企业主机")),
+    "antigravity" to listOf(Field("csrfToken", "CSRF Token"), Field("endpoint", R.string.probe_endpoint)),
+    "kimi" to listOf(Field("apiKey", "API Key"), Field("webAccessToken", R.string.probe_web_token)),
+    "grok" to listOf(Field("accessToken", R.string.probe_access)),
+    "copilot" to listOf(Field("accessToken", R.string.probe_access), Field("enterpriseHost", R.string.probe_host)),
     "commandcode" to listOf(Field("apiKey", "API Key"), Field("cookie", "Cookie")),
-    "mimo" to listOf(Field("serviceToken", "serviceToken"), Field("userId", "用户 ID"), Field("cookie", "Cookie")),
-    "zai" to listOf(Field("apiKey", "API Key"), Field("region", "区域")),
-    "zaiteam" to listOf(Field("apiKey", "API Key"), Field("org", "组织"), Field("project", "项目")),
-    "kiro" to listOf(Field("accessToken", "访问令牌")),
-    "qoder" to listOf(Field("cookie", "Cookie"), Field("site", "站点（global / cn）")),
-    "qodercn" to listOf(Field("cookie", "Cookie"), Field("site", "站点（global / cn）")),
+    "mimo" to listOf(Field("serviceToken", "serviceToken"), Field("userId", R.string.probe_user), Field("cookie", "Cookie")),
+    "zai" to listOf(Field("apiKey", "API Key"), Field("region", R.string.probe_region)),
+    "zaiteam" to listOf(Field("apiKey", "API Key"), Field("org", R.string.probe_org), Field("project", R.string.probe_project)),
+    "kiro" to listOf(Field("accessToken", R.string.probe_access)),
+    "qoder" to listOf(Field("cookie", "Cookie"), Field("site", R.string.probe_site)),
+    "qodercn" to listOf(Field("cookie", "Cookie"), Field("site", R.string.probe_site)),
     "deepseek" to listOf(Field("apiKey", "API Key")),
     "openrouter" to listOf(Field("apiKey", "API Key")),
     "minimax" to listOf(Field("apiKey", "API Key")),
@@ -119,11 +85,11 @@ internal object AccountCredentials {
       Field("accessKeyId", "AccessKeyId"),
       Field("secretAccessKey", "SecretAccessKey"),
       Field("apiKey", "API Key"),
-      Field("region", "区域")
+      Field("region", R.string.probe_region)
     ),
     "ollama" to listOf(Field("cookie", "Cookie")),
     "thirdparty" to listOf(
-      Field("adapter", "适配器"),
+      Field("adapter", R.string.probe_adapter),
       Field("baseUrl", "Base URL"),
       Field("apiKey", "API Key")
     )
@@ -137,389 +103,130 @@ internal object AccountCredentials {
   /** Providers with a free-form single field, used as the fallback for unknown ids. */
   fun fallbackFieldsFor(provider: String): List<Field> = listOf(Field("apiKey", "API Key"))
 
-  data class Field(val key: String, val label: String)
+  data class Field(val key: String, val label: String, val resource: Int? = null) {
+    constructor(key: String, resource: Int) : this(key, "", resource)
+  }
+}
+
+@Composable
+internal fun AccountSegments(health: Boolean, onSwitch: () -> Unit) {
+  OptionGroup(
+    listOf(stringResource(R.string.probe_accounts), stringResource(R.string.probe_health)),
+    if (health) 1 else 0,
+    { if ((it == 1) != health) onSwitch() },
+    Modifier.fillMaxWidth().padding(horizontal = Space.l, vertical = Space.s)
+  )
 }
 
 @Composable
 fun AccountsScreen(
-  state: HubUiState,
-  viewModel: HubViewModel,
-  onBack: () -> Unit,
-  onHome: (() -> Unit)? = null
+  state: HubUiState, viewModel: HubViewModel, onHealth: () -> Unit,
+  onProfiles: () -> Unit, onConfigure: (String) -> Unit
 ) {
-  val colors = MaterialTheme.colorScheme
-  val haptics = rememberAppHaptics()
-  val listState = rememberLazyListState()
-  val scrolled = rememberScrolledFlag(listState)
-  val owner = state.authorization?.authenticated == true
-  LaunchedEffect(owner, state.authorization?.capabilities?.hubAccounts) {
-    if (owner && state.authorization?.capabilities?.hubAccounts != false) viewModel.refreshAccounts()
-  }
-  var editingId by rememberSaveable { mutableStateOf<String?>(null) }
-  val editing = state.accounts.firstOrNull { it.id == editingId }
+  val owner = state.authorization?.let { it.authenticated && it.capabilities.hubAccounts != false } == true
+  val supported = state.authorization.supportsAccountProbes
+  val rows = state.accounts
   var creating by rememberSaveable { mutableStateOf(false) }
-
-  val coui = LocalCouiColors.current
-  val subtitle = if (owner) "Hub 托管凭据与额度刷新" else "连接 Hub 后管理托管凭据"
-  val accounts = state.accounts
-  val addButtonRow: @Composable (Modifier) -> Unit = { mod ->
-    Row(
-      mod.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(Space.s)
+  var deleting by remember { mutableStateOf<HubAccountDto?>(null) }
+  LaunchedEffect(owner) { if (owner) viewModel.refreshAccounts() }
+  Column(Modifier.fillMaxSize()) {
+    PageHeading(stringResource(R.string.probe_accounts), trailing = {
+      if (owner) IconAction(Symbols.ArrowSync, stringResource(R.string.probe_reload), {
+        viewModel.refreshAccounts()
+      })
+    })
+    AccountSegments(false, onHealth)
+    LazyColumn(
+      Modifier.fillMaxSize(),
+      overscrollEffect = rememberCouiListOverscroll(),
+      contentPadding = PaddingValues(start = Space.l, end = Space.l, bottom = Space.xxxl + LocalFloatingNavigationInset.current),
+      verticalArrangement = Arrangement.spacedBy(Space.m)
     ) {
-      ActionButton(
-        label = "添加账号",
-        onClick = {
-          haptics.perform(HapticEvent.Tap)
-          creating = true
-        },
-        leadingIcon = Symbols.Add
-      )
-    }
-  }
-  val renderAccountsBody: @Composable (PaddingValues?) -> Unit = { innerPadding ->
-    val isCouiBleed = innerPadding != null
-    Column(Modifier.fillMaxSize()) {
-      if (!isCouiBleed) {
+      item {
+        if (state.management == ManagementCapabilities.Failed || state.management == ManagementCapabilities.Loading) {
+          ManagementStatus(state.management, viewModel::retryManagementCapabilities)
+        }
         if (owner) {
-          addButtonRow(
-            Modifier.padding(start = Space.l, end = Space.l, top = Space.m, bottom = Space.s)
-          )
-        }
-        state.accountsError?.let { message ->
-          AppCard(modifier = Modifier.padding(horizontal = Space.l, vertical = Space.xs)) {
-            Text(message, style = MaterialTheme.typography.bodyMedium, color = colors.error)
+          AppCard {
+            Text(stringResource(R.string.probe_accounts) + " · " + rows.size, style = MaterialTheme.typography.titleLarge)
+            if (supported) {
+              Text(stringResource(R.string.probe_quota) + " · " + rows.count { it.quotaProbeEnabled })
+              Text(stringResource(R.string.probe_fingerprint) + " · " + rows.count { it.fingerprintProbeEnabled })
+              Text(stringResource(R.string.probe_alerts) + " · " + state.accountAlerts.size)
+            }
+            ActionButton(stringResource(R.string.probe_add), { creating = true }, leadingIcon = Symbols.Add,
+              enabled = !state.accountBusy)
           }
+        }
+        if ((state.management as? ManagementCapabilities.Ready)?.fingerprints == true) {
+          ActionButton(stringResource(R.string.fingerprints_title), onProfiles, variant = ActionStyle.Quiet)
+        }
+        if (state.accountsLoading || state.accountBusy) Busy()
+        state.accountsError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (rows.isEmpty() && !state.accountsLoading && state.management is ManagementCapabilities.Ready) {
+          Text(stringResource(if (owner) R.string.probe_empty else R.string.probe_signin))
         }
       }
-      when {
-        state.accountsLoading && accounts.isEmpty() -> {
-          if (innerPadding != null) {
-            Column(Modifier.fillMaxSize().couiScroll(rememberScrollState()).padding(innerPadding)) {
-              CouiPageSubtitle(subtitle)
-              if (owner) addButtonRow(Modifier.padding(horizontal = Space.l, vertical = Space.xs))
-              state.accountsError?.let { message ->
-                AppCard(modifier = Modifier.padding(horizontal = Space.l, vertical = Space.xs)) {
-                  Text(message, style = MaterialTheme.typography.bodyMedium, color = colors.error)
-                }
-              }
-              Row(
-                Modifier.padding(Space.l),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Space.s)
-              ) {
-                Busy(size = 18.dp, strokeWidth = 2.dp)
-                Text("正在读取账号…", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-              }
-            }
-          } else {
-            Row(
-              Modifier.padding(Space.l),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(Space.s)
-            ) {
-              Busy(size = 18.dp, strokeWidth = 2.dp)
-              Text("正在读取账号…", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-            }
+      if (owner) items(rows, key = { it.id }) { account ->
+        AppCard {
+          Text(account.displayTitle(), style = MaterialTheme.typography.titleMedium)
+          Text(account.provider + " · " + account.status.orEmpty())
+          if (supported) {
+            AccountWarnings(account.id, state, viewModel)
+            Text(stringResource(R.string.probe_quota) + " · " +
+              if (account.quotaProbeEnabled) account.status.orEmpty() else stringResource(R.string.probe_off))
           }
-        }
-        accounts.isEmpty() -> {
-          if (innerPadding != null) {
-            Column(Modifier.fillMaxSize().couiScroll(rememberScrollState()).padding(innerPadding)) {
-              CouiPageSubtitle(subtitle)
-              if (owner) addButtonRow(Modifier.padding(horizontal = Space.l, vertical = Space.xs))
-              state.accountsError?.let { message ->
-                AppCard(modifier = Modifier.padding(horizontal = Space.l, vertical = Space.xs)) {
-                  Text(message, style = MaterialTheme.typography.bodyMedium, color = colors.error)
-                }
-              }
-              EmptyState(
-                title = "还没有配额账号",
-                text = if (owner) {
-                  "添加一个账号后，Hub 会按它自己的节奏抓取额度，这个页面和「服务状态」都会显示结果。"
-                } else {
-                  "请先连接 Hub 并登录。"
-                },
-                icon = Symbols.Wallet
-              )
-            }
-          } else {
-            EmptyState(
-              title = "还没有配额账号",
-              text = if (owner) {
-                "添加一个账号后，Hub 会按它自己的节奏抓取额度，这个页面和「服务状态」都会显示结果。"
-              } else {
-                "请先连接 Hub 并登录。"
-              },
-              icon = Symbols.Wallet
-            )
-          }
-        }
-        else -> {
-          val listPadding = if (innerPadding != null) {
-            rememberCouiContentPadding(innerPadding, start = Space.l, end = Space.l, top = 2.dp, bottom = Space.xxxl)
-          } else {
-            PaddingValues(
-              start = Space.l,
-              end = Space.l,
-              top = Space.xs,
-              bottom = Space.xxxl
-            )
-          }
-          LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            overscrollEffect = rememberCouiListOverscroll(),
-            contentPadding = listPadding,
-            verticalArrangement = Arrangement.spacedBy(Space.m)
-          ) {
-            if (isCouiBleed) {
-              item(key = "accounts-subtitle") {
-                CouiPageSubtitle(subtitle, horizontalPadding = 8.dp)
-              }
-              if (owner) {
-                item(key = "accounts-add") {
-                  addButtonRow(Modifier)
-                }
-              }
-              state.accountsError?.let { message ->
-                item(key = "accounts-error") {
-                  AppCard {
-                    Text(message, style = MaterialTheme.typography.bodyMedium, color = colors.error)
-                  }
-                }
-              }
-            }
-            itemsIndexed(accounts, key = { _, account -> account.id }) { _, account ->
-              AccountCard(
-                account = account,
-                isOwner = owner,
-                onRefresh = {
-                  haptics.perform(HapticEvent.Refresh)
-                  viewModel.refreshAccountQuota(account.id)
-                },
-                onToggleEnabled = { enabled ->
-                  haptics.perform(HapticEvent.Selection)
-                  viewModel.saveAccount(
-                    accountId = account.id,
-                    provider = account.provider,
-                    name = account.name,
-                    label = account.label,
-                    enabled = enabled,
-                    credential = null
-                  )
-                },
-                onEdit = {
-                  haptics.perform(HapticEvent.Tap)
-                  editingId = account.id
-                },
-                onDelete = {
-                  haptics.perform(HapticEvent.Error)
-                  viewModel.deleteAccount(account.id)
-                }
-              )
-            }
+          account.limits?.let { AccountLimitDetailsBody(it) }
+          if (supported) FingerprintSummary(account)
+          Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+            ActionButton(stringResource(R.string.probe_configure), { onConfigure(account.id) },
+              enabled = validAccountId(account.id))
+            ActionButton(stringResource(R.string.probe_delete), { deleting = account }, variant = ActionStyle.Quiet)
           }
         }
       }
     }
   }
-
-  if (coui != null) {
-    CouiPageScaffold(
-      title = "配额账号",
-      scrollState = listState,
-      onBack = {
-        haptics.perform(HapticEvent.Tap)
-        onBack()
-      },
-      onHome = onHome,
-      actions = {
-        IconAction(
-          icon = Symbols.ArrowSync,
-          contentDescription = "刷新账号列表",
-          onClick = {
-            haptics.perform(HapticEvent.Refresh)
-            viewModel.refreshAccounts()
-          },
-          tint = colors.onSurface
-        )
-      },
-      content = renderAccountsBody
-    )
-  } else {
-    Column(Modifier.fillMaxSize()) {
-      DetailBar(
-        title = "配额账号",
-        subtitle = subtitle,
-        onBack = {
-          haptics.perform(HapticEvent.Tap)
-          onBack()
-        },
-        onHome = onHome,
-        scrolled = scrolled,
-        actions = {
-          IconAction(
-            icon = Symbols.ArrowSync,
-            contentDescription = "刷新账号列表",
-            onClick = {
-              haptics.perform(HapticEvent.Refresh)
-              viewModel.refreshAccounts()
-            },
-            tint = colors.onSurface
-          )
-        }
-      )
-      renderAccountsBody(null)
+  deleting?.let { account ->
+    FormDialog(onDismissRequest = { deleting = null }, title = stringResource(R.string.probe_delete),
+      confirmText = stringResource(R.string.probe_delete), dismissText = stringResource(R.string.probe_cancel),
+      onConfirm = { deleting = null; viewModel.deleteAccount(account.id) }) {
+      Text(account.displayTitle())
     }
   }
-
-  if (creating || editing != null) {
-    AccountEditorDialog(
-      existing = editing,
-      credentials = viewModel.accountDraft,
-      onDismiss = {
-        viewModel.clearAccountDraft()
-        creating = false
-        editingId = null
-      },
-      onSave = { provider, name, label, credential ->
-        viewModel.saveAccount(
-          accountId = editing?.id,
-          provider = provider,
-          name = name,
-          label = label,
-          enabled = editing?.enabled ?: true,
-          credential = credential
-        )
-        viewModel.clearAccountDraft()
-        creating = false
-        editingId = null
-      },
-      onStartOAuth = { provider -> viewModel.startOAuth(provider) },
-      // The exchange must target the account being edited, or "finish login" would
-      // post a new account and the Hub would reject it as a duplicate.
-      onExchangeOAuth = { sessionId, pasted, name, label ->
-        viewModel.exchangeOAuth(sessionId, pasted, name, label, editing?.id)
-      },
-      onClearOAuth = { viewModel.clearOAuthSession() },
-      onClearCredential = editing?.let { account ->
-        { viewModel.clearAccountCredential(account.id) }
-      },
-      oauthSession = state.oauthSession
-    )
-  }
+  if (creating && owner) CredentialEditor(null, state, viewModel) { creating = false }
 }
 
+internal fun HubAccountDto.displayTitle() = listOf(label, name, accountEmail, provider)
+  .firstOrNull { !it.isNullOrBlank() }.orEmpty()
+
 @Composable
-private fun AccountCard(
-  account: HubAccountDto,
-  isOwner: Boolean,
-  onRefresh: () -> Unit,
-  onToggleEnabled: (Boolean) -> Unit,
-  onEdit: () -> Unit,
-  onDelete: () -> Unit
+internal fun CredentialEditor(
+  existing: HubAccountDto?, state: HubUiState, viewModel: HubViewModel, close: () -> Unit
 ) {
-  val colors = MaterialTheme.colorScheme
-  var confirmDelete by remember(account.id) { mutableStateOf(false) }
-  val display = limitAccountDisplayName(
-    com.igng.tokenmonitor.android.data.model.LimitProviderDto(
-      provider = account.provider,
-      accountLabel = account.label,
-      accountName = account.accountName,
-      accountEmail = account.accountEmail
-    )
+  fun dismiss() {
+    viewModel.clearAccountDraft()
+    close()
+  }
+  AccountEditorDialog(
+    existing = existing,
+    credentials = viewModel.accountDraft,
+    onDismiss = ::dismiss,
+    onSave = { provider, name, label, credential ->
+      viewModel.saveAccount(existing?.id, provider, name, label, existing?.enabled ?: true, credential)
+      dismiss()
+    },
+    onStartOAuth = { viewModel.startOAuth(it) },
+    onExchangeOAuth = { sessionId, pasted, name, label ->
+      viewModel.exchangeOAuth(sessionId, pasted, name, label, existing?.id)
+      dismiss()
+    },
+    onClearOAuth = viewModel::clearOAuthSession,
+    onClearCredential = existing?.let { account ->
+      { viewModel.clearAccountCredential(account.id); dismiss() }
+    },
+    oauthSession = state.oauthSession
   )
-  val status = account.status?.lowercase()
-  val statusLabel = when {
-    !account.enabled -> "已禁用"
-    status == "ok" -> "正常"
-    status == "refreshing" || status == "pending" -> "刷新中"
-    status == "unauthorized" -> "需要重新授权"
-    status == "ratelimited" -> "触发限流"
-    status == "notconfigured" -> "未配置凭据"
-    !status.isNullOrBlank() -> status
-    else -> "未知"
-  }
-  AppCard {
-    DataRow(
-      primary = display,
-      secondary = listOfNotNull(
-        account.provider,
-        account.plan?.takeIf { it.isNotBlank() },
-        account.name?.takeIf { it.isNotBlank() }
-      ).joinToString(" · "),
-      tertiary = account.lastSuccessAt?.let { "最近成功 ${formatRelativeTime(it)}" }
-        ?: account.lastError?.let { "上次失败：$it" },
-      trailing = {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Text(
-            statusLabel,
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.SemiBold,
-            color = when {
-              status == "ok" && account.enabled -> colors.success
-              !account.enabled -> colors.onSurfaceVariant
-              else -> colors.warning
-            }
-          )
-          Spacer(Modifier.width(Space.xs))
-          IconAction(
-            icon = Symbols.ArrowSync,
-            contentDescription = "立即刷新 $display 的额度",
-            onClick = onRefresh,
-            tint = colors.primary,
-            targetSize = 40.dp,
-            iconSize = 18.dp
-          )
-        }
-      },
-      contentPadding = 0.dp
-    )
-    if (isOwner) {
-      Spacer(Modifier.height(Space.s))
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-          Text("启用", style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
-          Text(
-            "关闭后 Hub 不再抓取这个账号的额度。",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.onSurfaceVariant
-          )
-        }
-        SwitchRow(
-          checked = account.enabled,
-          onCheckedChange = onToggleEnabled,
-          label = "启用 ${display}"
-        )
-      }
-      Spacer(Modifier.height(Space.s))
-      Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-        ActionButton(
-          label = "编辑凭据",
-          onClick = onEdit,
-          variant = ActionStyle.Subtle
-        )
-        ActionButton(
-          label = if (confirmDelete) "确认删除" else "删除",
-          onClick = {
-            if (confirmDelete) onDelete() else confirmDelete = true
-          },
-          variant = if (confirmDelete) ActionStyle.Filled else ActionStyle.Outline
-        )
-      }
-    }
-    account.limits?.let { provider ->
-      Spacer(Modifier.height(Space.m))
-      AccountLimitDetailsBody(
-        provider = provider,
-        modifier = Modifier
-          .clip(GroupShapes.controlCorner)
-          .background(colors.surfaceContainerHighest)
-          .padding(Space.m)
-      )
-    }
-  }
 }
 
 /**
@@ -558,15 +265,15 @@ internal fun AccountEditorDialog(
 
   FormDialog(
     onDismissRequest = onDismiss,
-    title = if (existing == null) "添加配额账号" else "编辑 ${existing.provider} 账号",
+    title = stringResource(if (existing == null) R.string.probe_add else R.string.probe_credentials),
     subtitle = if (isOauth) {
-      "该提供商走 Hub 侧 OAuth：先点「开始登录」，在浏览器完成，再把回调地址粘回来。"
+      stringResource(R.string.probe_oauth_help)
     } else {
-      "凭据只会发给 Hub 加密保存，响应里不会回传，所以编辑时需要重新粘贴。"
+      stringResource(R.string.probe_secret_help)
     },
     // The account is created by the *exchange* for an OAuth provider: posting a null
     // credential would leave a configured-but-empty account behind.
-    confirmText = if (isOauth) null else if (existing == null) "添加" else "保存",
+    confirmText = if (isOauth) null else stringResource(if (existing == null) R.string.probe_add else R.string.probe_save),
     onConfirm = if (!isOauth && valid) {
       {
         onSave(
@@ -583,13 +290,14 @@ internal fun AccountEditorDialog(
     } else {
       null
     },
-    dismissText = "取消"
+    dismissText = stringResource(R.string.probe_cancel)
   ) {
     Column(
       Modifier.fillMaxWidth(),
       verticalArrangement = Arrangement.spacedBy(Space.m)
     ) {
       if (existing == null) {
+        Text(stringResource(R.string.probe_create_hint))
         AccountProviderPicker(selected = provider, onSelect = {
           if (it != provider) {
             credentials.clear()
@@ -599,31 +307,16 @@ internal fun AccountEditorDialog(
         })
       } else {
         Text(
-          "提供商：${existing.provider}",
+          stringResource(R.string.probe_provider) + " · " + existing.provider,
           style = MaterialTheme.typography.bodyMedium,
           color = colors.onSurfaceVariant
         )
       }
-      FormField(value = name, onValueChange = { name = it }, label = "名称（可选）")
-      FormField(value = label, onValueChange = { label = it }, label = "展示标签（可选）")
-      if (AccountCredentials.riskNoticeProviders.contains(provider)) {
-        Text(
-          "提示：使用非官方登录凭据可能触发提供商风控，账户存在被限制的风险。",
-          style = MaterialTheme.typography.labelSmall,
-          color = colors.warning
-        )
-      }
+      FormField(value = name, onValueChange = { name = it }, label = stringResource(R.string.probe_name))
+      FormField(value = label, onValueChange = { label = it }, label = stringResource(R.string.probe_label))
       if (isOauth) {
-        Text(
-          if (existing == null) {
-            "账号由完成授权时创建：先登录，再把回调地址粘回来并点「完成登录」。"
-          } else {
-            "该账号已保存凭据。重新登录并粘贴结果即可原地替换，账号本身保留。"
-          },
-          style = MaterialTheme.typography.labelSmall,
-          color = colors.onSurfaceVariant
-        )
         if (existing != null) {
+          Text(stringResource(R.string.probe_reauth))
           // The Hub never echoes a credential, so the best this can show is whether
           // one is stored — which is the question "am I still authorized?".
           val configured = existing.credentialConfigured
@@ -631,9 +324,9 @@ internal fun AccountEditorDialog(
             Column(Modifier.weight(1f)) {
               Text(
                 when (configured) {
-                  false -> "未填写凭据 — 请重新登录"
-                  null -> "凭据状态未知"
-                  else -> "已填写凭据"
+                  false -> stringResource(R.string.probe_missing)
+                  null -> stringResource(R.string.probe_unverified)
+                  else -> stringResource(R.string.probe_configured)
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = if (configured == false) colors.warning else colors.onSurface
@@ -650,7 +343,7 @@ internal fun AccountEditorDialog(
             }
             if (onClearCredential != null) {
               ActionButton(
-                label = "清除凭据",
+                label = stringResource(R.string.probe_clear),
                 onClick = onClearCredential,
                 variant = ActionStyle.Outline
               )
@@ -658,7 +351,7 @@ internal fun AccountEditorDialog(
           }
         }
         ActionButton(
-          label = if (oauthSession != null) "重新开始登录" else "开始登录",
+          label = if (oauthSession != null) stringResource(R.string.probe_restart) else stringResource(R.string.probe_start),
           onClick = {
             // A fresh sign-in invalidates the previous session; keeping its paste buffer
             // would let the next 完成登录 exchange a code that was never issued by it.
@@ -669,21 +362,20 @@ internal fun AccountEditorDialog(
           variant = ActionStyle.Subtle
         )
         oauthSession?.let { session ->
-          if (!session.authUrl.isNullOrBlank()) {
+          if (session.authUrl?.startsWith("https://") == true) {
             ActionButton(
-              label = "在浏览器打开授权页",
-              onClick = { uriHandler.openUri(session.authUrl) },
+              label = stringResource(R.string.probe_authorize),
+              onClick = { uriHandler.openUri(session.authUrl.orEmpty()) },
               variant = ActionStyle.Quiet
             )
           }
           FormField(
-            value = pasted,
+            value = pasted, isPassword = true,
             onValueChange = { credentials.paste = it; pasted = it },
-            label = "粘贴回调地址或授权码",
-            supportingText = "完整回调 URL、带查询串的地址、或裸授权码都可以，客户端不解析。"
+            label = stringResource(R.string.probe_callback)
           )
           ActionButton(
-            label = "完成登录",
+            label = stringResource(R.string.probe_finish),
             onClick = {
               val sessionId = session.sessionId
               if (!sessionId.isNullOrBlank() && pasted.isNotBlank()) {
@@ -701,16 +393,14 @@ internal fun AccountEditorDialog(
               values.value = values.value + (field.key to next)
               credentials.values = values.value
             },
-            label = field.label,
-            isPassword = field.key.contains("token", ignoreCase = true) ||
-              field.key.equals("apiKey", ignoreCase = true) ||
-              field.key.equals("cookie", ignoreCase = true),
+            label = field.resource?.let { stringResource(it) } ?: field.label,
+            isPassword = field.key !in setOf("adapter", "baseUrl", "endpoint", "region", "org", "project", "site", "enterpriseHost"),
             keyboardType = KeyboardType.Text
           )
         }
         if (needsCredential && !credentialFilled) {
           Text(
-            "至少填写一项凭据。",
+            stringResource(R.string.probe_required),
             style = MaterialTheme.typography.labelSmall,
             color = colors.error
           )
@@ -725,7 +415,7 @@ internal fun AccountEditorDialog(
 private fun AccountProviderPicker(selected: String, onSelect: (String) -> Unit) {
   val colors = MaterialTheme.colorScheme
   Text(
-    "提供商",
+    stringResource(R.string.probe_provider),
     style = MaterialTheme.typography.bodySmall,
     fontWeight = FontWeight.SemiBold,
     color = colors.onSurfaceVariant

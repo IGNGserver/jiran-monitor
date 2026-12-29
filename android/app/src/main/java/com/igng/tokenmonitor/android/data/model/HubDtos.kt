@@ -114,6 +114,8 @@ data class HubCapabilitiesDto(
    * account management on a missing key would be a regression, not a safety win.
    */
   val hubAccounts: Boolean? = true,
+  val accountProbes: Boolean = false,
+  val disclaimerVersion: String? = null,
   /** Revocable device-session login (`/api/auth/login`). */
   val sessionAuth: Boolean = false,
   /**
@@ -600,6 +602,11 @@ data class SseStatsDto(
 
 @Serializable
 data class HubAccountDto(
+  val quotaProbeEnabled: Boolean = true,
+  val fingerprintProbeEnabled: Boolean = false,
+  val disclaimerAcceptedVersion: String = "",
+  val fingerprintConfig: ProbeConfig? = null,
+  val fingerprint: ProbeSummary? = null,
   val id: String = "",
   val provider: String = "",
   val name: String? = null,
@@ -649,8 +656,14 @@ data class AccountRequestDto(
   val name: String? = null,
   val label: String? = null,
   val enabled: Boolean? = null,
-  val credential: kotlinx.serialization.json.JsonObject? = null
-)
+  val credential: kotlinx.serialization.json.JsonObject? = null,
+  val quotaProbeEnabled: Boolean? = null,
+  val fingerprintProbeEnabled: Boolean? = null,
+  val disclaimerAcceptedVersion: String? = null,
+  val fingerprintConfig: ProbeConfig? = null
+) {
+  override fun toString() = "AccountRequestDto(redacted)"
+}
 
 @Serializable
 data class OAuthStartDto(
@@ -659,7 +672,9 @@ data class OAuthStartDto(
   val authUrl: String? = null,
   val provider: String? = null,
   val error: String? = null
-)
+) {
+  override fun toString() = "OAuthStartDto(redacted)"
+}
 
 /**
  * Exchange body.  `redirectUrl` is deliberately permissive — a provider may hand back
@@ -673,8 +688,11 @@ data class OAuthExchangeRequestDto(
   val name: String? = null,
   val label: String? = null,
   /** When set, the Hub re-authorizes that account in place instead of adding one. */
-  val accountId: String? = null
-)
+  val accountId: String? = null,
+  val quotaProbeEnabled: Boolean? = null
+) {
+  override fun toString() = "OAuthExchangeRequestDto(redacted)"
+}
 
 @Serializable
 data class RatesResponseDto(

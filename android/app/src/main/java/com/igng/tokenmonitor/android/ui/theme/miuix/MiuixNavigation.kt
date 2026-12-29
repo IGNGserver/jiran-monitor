@@ -162,7 +162,7 @@ private fun DestinationItem(
     }, tint = ink)
   }
   val label: @Composable () -> Unit = {
-    Text(item.label, color = ink, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+    Text(item.localizedLabel(), color = ink, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
       style = if (expanded) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelSmall)
   }
   if (expanded) {
@@ -183,7 +183,7 @@ private fun DestinationItem(
 internal fun Destination.glyph(selected: Boolean) = when (route) {
   "overview" -> if (selected) R.drawable.miuix_nav_home_selected else R.drawable.miuix_nav_home
   "analytics" -> if (selected) R.drawable.miuix_nav_analytics_selected else R.drawable.miuix_nav_analytics
-  "status" -> if (selected) R.drawable.miuix_nav_status_selected else R.drawable.miuix_nav_status
+  "accounts" -> if (selected) R.drawable.account_wallet_selected else R.drawable.ms_account_balance_wallet
   "devices" -> if (selected) R.drawable.miuix_nav_devices_selected else R.drawable.miuix_nav_devices
   "more" -> if (selected) R.drawable.miuix_nav_more_selected else R.drawable.miuix_nav_more
   else -> icon

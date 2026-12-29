@@ -86,13 +86,21 @@ struct Hub: Sendable {
               let encoded = value.addingPercentEncoding(withAllowedCharacters:.alphanumerics) else { throw Failure.invalid }
         return encoded
     }
+    // The account probe router uses the raw segment, including UUID hyphens.
+    static func accountSegment(_ id: String) throws -> String {
+        guard id.range(of: #"\A[A-Za-z0-9_-]{1,128}\z"#, options: .regularExpression) != nil else {
+            throw Failure.invalid
+        }
+        return id
+    }
+
     func request(_ path: String, _ method: String = "GET", _ body: Value? = nil,
                  query: [String:String] = [:]) throws -> URLRequest {
         guard var url = URLComponents(url:connection.base,resolvingAgainstBaseURL:false) else { throw Failure.invalid }
         url.percentEncodedPath += "api/" + path
         if !query.isEmpty { url.queryItems = query.sorted { $0.key < $1.key }.map { URLQueryItem(name:$0.key,value:$0.value) } }
         guard let target = url.url else { throw Failure.invalid }
-        var r = URLRequest(url:target,timeoutInterval:25)
+        var r = URLRequest(url: target, timeoutInterval: path.hasSuffix("/fingerprint/run") ? 600 : 25)
         r.httpMethod = method
         if !connection.token.isEmpty { r.setValue("Bearer "+connection.token,forHTTPHeaderField:"Authorization") }
         if let body {
