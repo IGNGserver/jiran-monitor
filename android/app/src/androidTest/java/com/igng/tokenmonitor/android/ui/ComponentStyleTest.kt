@@ -67,6 +67,17 @@ class ComponentStyleTest {
     file.edit().clear().apply()
   }
 
+  @Test fun classicOffersMochiWithoutReselectingTheActiveStyle() {
+    var picked = ""
+    compose.setContent {
+      JiranTheme(ThemeSeedId.Indigo, ThemeMode.Light, ReduceMotionMode.Reduced, MATERIAL_STYLE_ID) {
+        Column(Modifier.verticalScroll(rememberScrollState())) { ComponentStylePicker { picked = it } }
+      }
+    }
+    compose.onNodeWithText("Mochi").performScrollTo().performClick()
+    assertEquals("mochi", picked)
+  }
+
   @Test fun changingStyleWhileFoldedKeepsTheSelectionThroughBothHingeOrientations() {
     compose.setContent {
       var style by remember { mutableStateOf(MATERIAL_STYLE_ID) }

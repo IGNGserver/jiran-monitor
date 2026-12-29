@@ -31,7 +31,7 @@ internal fun mochiPalette(context: Context, seed: ThemeSeedId, dark: Boolean): M
 }
 
 @Composable
-internal fun MochiSurface(prefs: UserPreferences, content: @Composable () -> Unit) {
+internal fun MochiSurface(prefs: UserPreferences, constrainToPane: Boolean = true, content: @Composable () -> Unit) {
   val dark = when (prefs.themeMode) {
     ThemeMode.System -> isSystemInDarkTheme()
     ThemeMode.Light -> false
@@ -60,7 +60,9 @@ internal fun MochiSurface(prefs: UserPreferences, content: @Composable () -> Uni
       materials = if (prefs.mochiGlass) mochiGlassMaterials() else MochiMaterials()
     ) {
       ProvideMochiOverscroll {
-        MochiThemeRevealHost(reveal) { FoldSafeArea(content) }
+        MochiThemeRevealHost(reveal) {
+          if (constrainToPane) FoldSafeArea(content) else content()
+        }
       }
     }
   }

@@ -25,6 +25,8 @@ import androidx.compose.ui.semantics.*
 import com.igng.tokenmonitor.android.data.model.*
 import com.igng.tokenmonitor.android.ui.components.*
 import kotlin.math.roundToInt
+import java.time.LocalDate
+import java.time.YearMonth
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.chart.*
 
@@ -38,6 +40,7 @@ internal fun HistorySummary(summary: HistorySummaryDto) {
 }
 
 internal fun LazyListScope.trends(s: HubUiState, vm: HubViewModel) {
+  val today = FleetCalendar.today(s.fleetTimeZone)
   val history = s.historyForFilter() ?: s.stats?.historyPreview.takeIf { s.deviceFilter == null }
   s.historyError?.let { item { Failure(it) { vm.refreshHistory() } } }
   if (history == null) {
@@ -48,22 +51,23 @@ internal fun LazyListScope.trends(s: HubUiState, vm: HubViewModel) {
     var range by rememberSaveable { mutableIntStateOf(0) }
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
       MochiSegmentedControl(range, { range = it }, persistentListOf("7 日", "30 日", "12 月"))
-      val period = if (range == 2) history.monthly.takeLast(12).map {
+      val period = if (range == 2) history.monthly.map {
         HistoryDayDto(it.month, it.tokens, it.cost, it.activeTimeMs, it.perClient, it.perModel)
       } else history.daily
-      TrendPlot(period, "趋势", if (range == 0) 7 else 30, monthly = range == 2, full = true)
+      TrendPlot(period, "趋势", if (range == 0) 7 else 30, monthly = range == 2, full = true, today = today)
     }
   }
   item { HistorySummary(history.summary) }
-  item { Heatmap(history.daily) }
+  item { Heatmap(history.daily, today) }
 }
 
 @Composable
 internal fun TrendPlot(
-  reports: List<HistoryDayDto>, title: String, days: Int = 7, monthly: Boolean = false, full: Boolean = false
+  reports: List<HistoryDayDto>, title: String, days: Int = 7, monthly: Boolean = false, full: Boolean = false,
+  today: LocalDate
 ) {
-  val points = remember(reports, days, monthly) {
-    if (monthly) monthlyTimeline(reports) else timeline(reports, days)
+  val points = remember(reports, days, monthly, today) {
+    if (monthly) monthlyTimeline(reports, YearMonth.from(today)) else timeline(reports, days, today)
   }
   if (points.isEmpty()) {
     MochiEmptyState("暂无趋势数据")
@@ -104,6 +108,8 @@ internal fun TrendPlot(
     }
   Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     Text(title, style = MochiTheme.textStyles.titleLarge)
+    Text("${points.first().date} 至 ${points.last().date}，${points.count { it.report == null }} 期未上报",
+      style = MochiTheme.textStyles.footnote)
     MochiSegmentedControl(metric, { metric = it },
       if (full) persistentListOf("Token", "费用", "时长", "对比") else persistentListOf("Token", "费用"))
     Text("${point.date}   $reading", style = MochiTheme.textStyles.subhead)
@@ -187,21 +193,63 @@ private fun Breakdown(points: List<ReadingPoint>) {
 }
 
 @Composable
-private fun Heatmap(reports: List<HistoryDayDto>) {
-  val points = remember(reports) { timeline(reports, 90) }
+private fun Heatmap(reports: List<HistoryDayDto>, today: LocalDate) {
+  val points = remember(reports, today) { timeline(reports, 90, today) }
   if (points.isEmpty()) return
   val color = MochiTheme.colorScheme.primary
   val peak = points.maxOf { it.report?.tokens ?: 0.0 }.coerceAtLeast(1.0)
-  val summary = "近 90 天，${points.count { (it.report?.tokens ?: 0.0) > 0 }} 天有用量"
-  Column {
-    Text(summary, style = MochiTheme.textStyles.titleLarge)
-    Canvas(Modifier.fillMaxWidth().height(148.dp).semantics { contentDescription = summary }) {
-      val w = size.width / 13
+  val summary = "${points.first().date} 至 ${points.last().date}，${points.count { it.report == null }} 天未上报"
+  var pinned by rememberSaveable { mutableStateOf<String?>(null) }
+  var expanded by rememberSaveable { mutableStateOf(false) }
+  val selected = points.indexOfFirst { it.date == pinned }.takeIf { it >= 0 } ?: points.lastIndex
+  fun select(i: Int) { pinned = points[i.coerceIn(points.indices)].date }
+  fun reading(point: ReadingPoint) = point.report?.let { "${formatTokens(it.tokens.toLong())} Token" } ?: "未上报"
+  val value = "${points[selected].date}，${reading(points[selected])}"
+  val columns = (points.size + 6) / 7
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text("${points.size} 天中 ${points.count { (it.report?.tokens ?: 0.0) > 0 }} 天有用量", style = MochiTheme.textStyles.titleLarge)
+    Text(summary, style = MochiTheme.textStyles.footnote)
+    Text(value)
+    Canvas(Modifier.fillMaxWidth().height(148.dp)
+      .onKeyEvent {
+        if (it.type != KeyEventType.KeyDown) return@onKeyEvent false
+        val step = when (it.key) {
+          Key.DirectionLeft -> -7
+          Key.DirectionRight -> 7
+          Key.DirectionUp -> -1
+          Key.DirectionDown -> 1
+          else -> return@onKeyEvent false
+        }
+        select(selected + step)
+        true
+      }.focusable().semantics {
+        contentDescription = "每日用量，$summary"
+        stateDescription = value
+        progressBarRangeInfo = ProgressBarRangeInfo(selected.toFloat(), 0f..points.lastIndex.toFloat())
+        setProgress { select(it.roundToInt()); true }
+      }.pointerInput(points) {
+        detectTapGestures { pos ->
+          val index = (pos.x / size.width * columns).toInt() * 7 + (pos.y / size.height * 7).toInt()
+          if (index in points.indices) select(index)
+        }
+      }) {
+      val w = size.width / columns
       val h = size.height / 7
       points.forEachIndexed { index, p ->
+        if (index == selected) {
+          drawRect(color, Offset(w * (index / 7), h * (index % 7)), Size(w * .85f, h * .85f),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+        }
         val day = p.report ?: return@forEachIndexed
         drawRect(color.copy(alpha = (.1f + .9f * (day.tokens / peak).toFloat()).coerceIn(.1f, 1f)),
           Offset(w * (index / 7), h * (index % 7)), Size(w * .85f, h * .85f))
+      }
+    }
+    MochiListSection {
+      MochiListDisclosure("逐日读数", expanded, { expanded = it }) {
+        points.forEachIndexed { index, point ->
+          MochiListRow(point.date, value = reading(point), checked = index == selected, onClick = { select(index) })
+        }
       }
     }
   }

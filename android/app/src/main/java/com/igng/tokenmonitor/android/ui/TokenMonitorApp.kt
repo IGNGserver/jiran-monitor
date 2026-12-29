@@ -153,10 +153,16 @@ fun TokenMonitorApp(
     hubViewModel.publishWidgetsNow()
   }
   if (com.igng.tokenmonitor.android.ui.theme.installedFrontends.resolve(prefs.componentStyleId).isMochi) {
-    com.igng.tokenmonitor.android.ui.mochi.MochiWorkspace(
-      hubState, hubViewModel, connectionState, connectionViewModel, prefs, preferencesViewModel,
-      updateViewModel, initialDestination, onDestinationConsumed
-    )
+    FoldSafeArea(content = {
+      com.igng.tokenmonitor.android.ui.mochi.MochiWorkspace(
+        hubState, hubViewModel, connectionState, connectionViewModel, prefs, preferencesViewModel,
+        updateViewModel, initialDestination, onDestinationConsumed
+      )
+    }, supporting = {
+      if (connectionState.configured) {
+        com.igng.tokenmonitor.android.ui.mochi.TabletopSummary(hubState, prefs)
+      }
+    })
     return
   }
   val navController = rememberNavController()
@@ -546,9 +552,20 @@ private fun AppNavHost(
     }
   }
 
+  val handoff = LocalStyleHandoff.current
+  val active by navController.currentBackStackEntryAsState()
+  androidx.compose.runtime.SideEffect {
+    active?.destination?.route?.let { handoff?.current = sharedDestination(it) }
+  }
   // A widget tap carries a route, not a deep link URI. Apply it only once the
   // NavHost has installed its graph; before that there is no destination table.
   LaunchedEffect(initialDestination) {
+    val resume = handoff?.resume
+    handoff?.resume = null
+    if (initialDestination == null && resume != null) {
+      navController.navigate(sharedDestination(resume)) { launchSingleTop = true }
+      return@LaunchedEffect
+    }
     val route = initialDestination ?: return@LaunchedEffect
     if (route == "fingerprints" || (route.startsWith("account/") && validAccountId(route.removePrefix("account/")))) {
       navController.openAccount(route)

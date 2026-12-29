@@ -5,6 +5,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import com.igng.tokenmonitor.android.ui.*
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -58,7 +59,10 @@ internal fun MochiWorkspace(
   }
   val fx = remember(prefs.currency, state.rates) { DisplayFx(prefs.currency.code, state.rates) }
   CompositionLocalProvider(LocalDisplayFx provides fx) {
-    Box(Modifier.fillMaxSize()) {
+    // Consume the same horizontal insets as MochiListDetailScaffold before any split decision.
+    Box(Modifier.fillMaxSize().windowInsetsPadding(
+      WindowInsets.safeDrawing.union(WindowInsets.mandatorySystemGestures).only(WindowInsetsSides.Horizontal)
+    )) {
       when {
         connection.loading -> Box(Modifier.align(Alignment.Center)) { MochiActivityIndicator() }
         !connection.configured -> ConnectionPage(connection, connect, hub, false)
@@ -85,6 +89,20 @@ internal fun MochiWorkspace(
               }
               tabState.select(root)
             } else if (target != nav.current) nav.push(target)
+          }
+          val handoff = LocalStyleHandoff.current
+          val activeTab = tabs[tabState.selectedIndex].first
+          SideEffect {
+            handoff?.current = when {
+              nav.current != "root" -> sharedDestination(nav.current)
+              activeTab == "accounts" && health -> "status"
+              activeTab == "analytics" && analysis == 1 -> "analytics/models"
+              activeTab == "analytics" && analysis == 2 -> "analytics/trends"
+              else -> activeTab
+            }
+          }
+          fun unavailable() {
+            toast.show("账户已删除或无权查看，已返回账户列表。")
           }
           val accountsVisible = nav.current == "root" && tabs[tabState.selectedIndex].first == "accounts"
           BackHandler(enabled = accountsVisible && health) { health = false }
@@ -113,7 +131,7 @@ internal fun MochiWorkspace(
                   when (tabs[index].first) {
                     "overview" -> Overview(state, hub, prefs, ::open)
                     "analytics" -> Analysis(state, hub, analysis, { analysis = it }, ::open)
-                    "accounts" -> if (health) Quotas(state, hub, ::open) else Accounts(state, hub, ::open)
+                    "accounts" -> if (health) Quotas(state, hub, ::open) else AccountPanes(state, hub, ::open, ::unavailable)
                     "devices" -> Devices(state, hub, ::open)
                     "more" -> Management(state, hub, ::open)
                   }
@@ -124,36 +142,34 @@ internal fun MochiWorkspace(
                 "sessions" -> Records(state, hub, false, ::open)
                 "projects" -> Records(state, hub, true, ::open)
                 "session" -> SessionDetail(id, scoped, fleet, ::open)
-                "device" -> DeviceDetail(id, state, hub, ::open)
-                "settings", "appearance", "updates" -> BoxWithConstraints(Modifier.fillMaxSize()) {
-                  val wide = canSplit()
-                  val section = if (route == "settings" && wide) "appearance" else route
-                  val directory: @Composable () -> Unit = {
-                    SettingsPage(prefs, preferences, ::open, back = !wide || route == "settings")
-                  }
-                  val detail: @Composable () -> Unit = {
-                    when (section) {
-                      "settings/connection" -> ConnectionPage(connection, connect, hub, true)
-                      "updates" -> Updates(updates)
-                      "appearance" -> Appearance(prefs, preferences, back = route != "settings")
-                      else -> Unit
-                    }
-                  }
-                  when {
-                    wide -> MochiListDetailScaffold(true, directory, detailPane = detail)
-                    section == "settings" -> directory()
-                    else -> detail()
-                  }
-                }
+                "device" -> DeviceDetail(id, state, hub, ::open, close = { if (nav.current == route) nav.pop() })
+                "quota" -> QuotaDetail(id, state)
+                "settings", "appearance", "updates" -> SettingsPanes(
+                  route, prefs, preferences, connection, connect, hub, updates, ::open
+                )
                 "widgets" -> Widgets(prefs, preferences)
-                "account" -> AccountDetail(id, state, hub)
+                "account" -> AccountDetail(id, state, hub, onUnavailable = {
+                  if (nav.current == route) {
+                    unavailable()
+                    nav.pop()
+                  }
+                })
                 "pricing" -> Pricing(state, hub)
                 "fingerprints" -> Fingerprints(state, hub)
               }
             }
           }
           LaunchedEffect(initial) {
-            if (initial == null) return@LaunchedEffect
+            val resume = handoff?.resume
+            handoff?.resume = null
+            if (initial == null) {
+              if (resume != null) {
+                val route = sharedDestination(resume)
+                open(com.igng.tokenmonitor.android.ui.core.topDestination(route))
+                open(route)
+              }
+              return@LaunchedEffect
+            }
             if (initial == "fingerprints" ||
               (initial.startsWith("account/") && validAccountId(initial.removePrefix("account/")))) {
               accountRoute(initial)
@@ -171,8 +187,82 @@ internal fun MochiWorkspace(
 }
 
 @Composable
-internal fun BoxWithConstraintsScope.canSplit() =
-  maxWidth >= 840.dp && LocalDensity.current.fontScale <= 1.6f
+internal fun BoxWithConstraintsScope.canSplit(minWidth: Dp = 840.dp): Boolean {
+  val scale = LocalDensity.current.fontScale
+  return maxWidth >= minWidth && scale <= 1.6f &&
+    (minWidth < 1600.dp || maxWidth >= 1260.dp * scale.coerceAtLeast(1f))
+}
+
+@Composable
+private fun AccountPanes(
+  state: HubUiState, hub: HubViewModel, open: (String) -> Unit, unavailable: () -> Unit
+) {
+  var selected by rememberSaveable { mutableStateOf<String?>(null) }
+  BoxWithConstraints(Modifier.fillMaxSize()) {
+    val wide = canSplit()
+    val account = selected
+    val list: @Composable () -> Unit = {
+      Accounts(state, hub) { target ->
+        if (wide && target.startsWith("account/")) {
+          val next = target.substringAfter('/')
+          if (next != selected && !state.accountBusy) {
+            if (state.accountEditorTarget != null) hub.closeAccountEditor()
+            selected = next
+          }
+        } else open(target)
+      }
+    }
+    if (!wide && account == null) list()
+    else {
+      BackHandler(account != null && !wide) { selected = null }
+      MochiListDetailScaffold(account != null, list) {
+        if (account == null) Page("账户详情", back = false) { item { MochiEmptyState("选择账户") } }
+        else key(account) {
+          AccountDetail(account, state, hub, back = false, onUnavailable = { selected = null; unavailable() })
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun SettingsPanes(
+  route: String, prefs: UserPreferences, preferences: PreferencesViewModel,
+  connection: ConnectionUiState, connect: ConnectionViewModel, hub: HubViewModel,
+  updates: UpdateViewModel, open: (String) -> Unit
+) {
+  var selected by rememberSaveable(route) { mutableStateOf(route) }
+  BoxWithConstraints(Modifier.fillMaxSize()) {
+    val wide = canSplit()
+    val section = if (wide && selected == "settings") "appearance" else selected
+    val directory: @Composable () -> Unit = {
+      SettingsPage(prefs, preferences, { if (wide) selected = it else open(it) })
+    }
+    val detail: @Composable () -> Unit = {
+      key(section) {
+        when (section) {
+          "settings/connection" -> ConnectionPage(connection, connect, hub, true, back = !wide)
+          "updates" -> Updates(updates, back = !wide)
+          "appearance" -> Appearance(prefs, preferences, back = !wide)
+        }
+      }
+    }
+    when {
+      wide -> MochiListDetailScaffold(false, directory, detailPane = detail)
+      selected == route && route == "settings" -> directory()
+      selected != route -> {
+        // After a resize the compact page needs a real back target.
+        LaunchedEffect(selected) {
+          val target = selected
+          selected = route
+          open(target)
+        }
+        directory()
+      }
+      else -> detail()
+    }
+  }
+}
 
 @Composable
 internal fun Page(
@@ -218,4 +308,18 @@ internal fun Confirm(
 @Composable
 internal fun Failure(message: String, retry: () -> Unit) {
   MochiEmptyState(title = message, action = { MochiButton(onClick = retry) { Text("重试") } })
+}
+
+/** The lower half has no second navigator, collector or editable controls. */
+@Composable
+internal fun TabletopSummary(state: HubUiState, prefs: UserPreferences) {
+  val fx = remember(prefs.currency, state.rates) { DisplayFx(prefs.currency.code, state.rates) }
+  CompositionLocalProvider(LocalDisplayFx provides fx) {
+    Page("全部设备", back = false) {
+      val totals = ScopePeriod.resolve(state.copy(deviceFilter = null))
+      if (totals != null) item { Readout(state.periodLabel(), totals.totalTokens, totals.costUsd) }
+      val history = state.fleetHistory()
+      if (history != null) item { HistorySummary(history.summary) }
+    }
+  }
 }

@@ -114,7 +114,26 @@ else
 fi
 adb shell pm clear "$app"
 instrument 'ComponentStyleTest#mochiToManufacturerAndBackKeepsTheOriginalChoiceAndOtherSettings' || result=1
+instrument 'ComponentStyleTest#classicOffersMochiWithoutReselectingTheActiveStyle' || result=1
 instrument MochiWorkspaceTest || result=1
+capture_mochi() {
+  local scenario="$1"
+  instrument MochiDisplayTest || return 1
+  mkdir -p "$RUNNER_TEMP/mochi/$scenario"
+  for frame in {Light,Dark}-{overview,trends,settings,appearance}.png; do
+    adb exec-out run-as "$app" cat "files/mochi-frames/$frame" > "$RUNNER_TEMP/mochi/$scenario/$frame" || return 1
+    test -s "$RUNNER_TEMP/mochi/$scenario/$frame" || return 1
+  done
+}
+capture_mochi phone || result=1
+adb shell wm size 2200x1600
+adb shell wm density 320
+capture_mochi tablet || result=1
+adb shell wm size reset
+adb shell wm density reset
+adb shell settings put system font_scale 2.0
+capture_mochi large-text || result=1
+adb shell settings put system font_scale 1.0
 instrument StyleShortcutTest || result=1
 instrument 'theme.miuix.MiuixPresentationTest#switchingToMiuixAndBackKeepsTheLiveNavigationDraft' || result=1
 instrument 'theme.miuix.MiuixPresentationTest#widgetAndPreviewUseTheInstalledPaletteAcrossModesAndSeeds' || result=1

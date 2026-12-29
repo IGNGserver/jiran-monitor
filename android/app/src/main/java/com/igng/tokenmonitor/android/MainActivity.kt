@@ -21,6 +21,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.igng.tokenmonitor.android.data.local.ThemeMode
 import com.igng.tokenmonitor.android.data.local.UserPreferencesStore
 import com.igng.tokenmonitor.android.ui.TokenMonitorApp
+import com.igng.tokenmonitor.android.ui.LocalChooseStyle
+import com.igng.tokenmonitor.android.ui.LocalStyleHandoff
+import com.igng.tokenmonitor.android.ui.StyleHandoff
 import com.igng.tokenmonitor.android.ui.haptics.LocalHapticsMode
 import com.igng.tokenmonitor.android.ui.theme.JiranTheme
 import com.igng.tokenmonitor.android.widget.WidgetIntents
@@ -54,8 +57,10 @@ class MainActivity : ComponentActivity() {
     if (mochi) mochiEnableEdgeToEdge()
     super.onCreate(savedInstanceState)
     choosingStyle = savedInstanceState?.getBoolean("choosingStyle") ?: (intent?.action == CHOOSE_STYLE)
-    widgetDestination = if (savedInstanceState?.getBoolean("styleHandoff") == true) "settings"
-      else destination(intent)
+    // A saved null also means consumed. Android may supply the original intent again.
+    widgetDestination = if (savedInstanceState?.containsKey("pendingDestination") == true)
+      savedInstanceState.getString("pendingDestination") else destination(intent)
+    handoff = StyleHandoff(savedInstanceState?.getString("styleHandoff"))
     setContent {
       val prefs by preferencesStore.preferences.collectAsStateWithLifecycle()
       if (installedFrontends.resolve(prefs.componentStyleId).isMochi != mochi) {
@@ -66,7 +71,11 @@ class MainActivity : ComponentActivity() {
         return@setContent
       }
       val workspace: @androidx.compose.runtime.Composable () -> Unit = {
-        CompositionLocalProvider(LocalHapticsMode provides prefs.hapticsMode) {
+        CompositionLocalProvider(
+          LocalHapticsMode provides prefs.hapticsMode,
+          LocalChooseStyle provides { choosingStyle = true },
+          LocalStyleHandoff provides handoff
+        ) {
           TokenMonitorApp(
             initialDestination = widgetDestination,
             onDestinationConsumed = {
@@ -86,7 +95,7 @@ class MainActivity : ComponentActivity() {
         preferencesStore.setComponentStyle(it)
       }
       if (mochi) {
-        MochiSurface(prefs) {
+        MochiSurface(prefs, constrainToPane = false) {
           workspace()
           if (choosingStyle) MochiStyleShortcutDialog(select) { choosingStyle = false }
         }
@@ -120,11 +129,15 @@ class MainActivity : ComponentActivity() {
   }
 
   private var changingFrontend = false
+  private lateinit var handoff: StyleHandoff
 
   override fun onSaveInstanceState(outState: Bundle) {
     super.onSaveInstanceState(outState)
     outState.putBoolean("choosingStyle", choosingStyle)
-    if (changingFrontend) outState.putBoolean("styleHandoff", true)
+    outState.putString("pendingDestination", widgetDestination)
+    if (widgetDestination == null) {
+      outState.putString("styleHandoff", if (changingFrontend) handoff.current else handoff.resume)
+    }
   }
 
   override fun onNewIntent(intent: Intent) {
@@ -134,6 +147,9 @@ class MainActivity : ComponentActivity() {
     // launch identity and any pending widget or notification across recreation.
     if (choosingStyle) return
     setIntent(intent)
-    widgetDestination = destination(intent)
+    destination(intent)?.let {
+      handoff.resume = null
+      widgetDestination = it
+    }
   }
 }

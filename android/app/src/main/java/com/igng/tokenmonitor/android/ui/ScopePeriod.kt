@@ -24,6 +24,16 @@ import java.time.LocalDate
  * a result fetched for a different window — including the same preset from yesterday.
  */
 object ScopePeriod {
+  /** Range queries aggregate the entire fleet. Keep the saved device for snapshot tabs. */
+  fun deviceId(state: HubUiState): String? =
+    state.deviceFilter.takeUnless { state.analyticsPeriod.needsRange }
+
+  fun detailToLoad(state: HubUiState): String? =
+    deviceId(state)?.takeIf { id ->
+      state.authorization?.capabilities?.deviceDetail == true &&
+        state.devices.any { it.deviceId == id }
+    }
+
   /** The three windows the collector puts on the wire, read straight off the snapshot. */
   fun snapshotPeriod(periods: PeriodsDto?, kind: AnalyticsPeriodKind): PeriodDto? = when (kind) {
     AnalyticsPeriodKind.Today -> periods?.today
@@ -100,7 +110,7 @@ object ScopePeriod {
   ): PeriodDto? {
     val kind = state.analyticsPeriod
     if (!kind.needsRange) {
-      val selectedId = state.deviceFilter
+      val selectedId = deviceId(state)
       if (selectedId == null) return snapshotPeriod(state.stats?.periods, kind)
       // A capable staged Hub must answer from the full device document. Falling back to
       // its slim row would silently drop client×model/session grain and fake a filter.

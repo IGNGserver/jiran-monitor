@@ -947,6 +947,14 @@ fun PricingScreen(state: HubUiState, viewModel: HubViewModel, onBack: () -> Unit
   var deletingKey by rememberSaveable { mutableStateOf<String?>(null) }
   val deleting = state.pricing.firstOrNull { pricingScopeKey(it) == deletingKey }
 
+  val receipt = rememberSaveable(editingKey, showNew, deletingKey) { state.pricingReceipt }
+  LaunchedEffect(state.pricingReceipt) {
+    if (state.pricingReceipt > receipt) {
+      editingKey = null
+      showNew = false
+      deletingKey = null
+    }
+  }
   val coui = LocalCouiColors.current
   val renderPricingList: @Composable (PaddingValues?) -> Unit = { innerPadding ->
     val listPadding = if (innerPadding != null) {
@@ -973,6 +981,9 @@ fun PricingScreen(state: HubUiState, viewModel: HubViewModel, onBack: () -> Unit
             color = colors.onSurfaceVariant,
             modifier = Modifier.padding(bottom = Space.m)
           )
+        }
+        state.pricingError?.let { message ->
+          item(key = "pricing-error") { Text(message, color = colors.error) }
         }
         item(key = "pricing-actions") {
           FlowRow(
@@ -1070,14 +1081,14 @@ fun PricingScreen(state: HubUiState, viewModel: HubViewModel, onBack: () -> Unit
   }
 
   if (showNew || editing != null) {
-    val previous = editing
+    val previous = remember(editingKey) { editing }
     PricingEditorDialog(
       existing = previous,
-      onDismiss = { showNew = false; editingKey = null },
-      onSave = { _, request ->
-        viewModel.savePricing(request, previous = previous)
-        showNew = false
-        editingKey = null
+      onDismiss = { if (!state.pricingBusy) { showNew = false; editingKey = null } },
+      busy = state.pricingBusy,
+      failure = state.pricingError,
+      onSave = { copy, request ->
+        viewModel.savePricing(request, previous = previous.takeUnless { copy })
       },
       suggestions = state.pricingSuggestions
     )
@@ -1087,7 +1098,7 @@ fun PricingScreen(state: HubUiState, viewModel: HubViewModel, onBack: () -> Unit
     FormDialog(
       onDismissRequest = {
         haptics.perform(HapticEvent.Tap)
-        deletingKey = null
+        if (!state.pricingBusy) deletingKey = null
       },
       title = "删除模型定价",
       subtitle = "${target.model.ifBlank { "未命名模型" }} · ${pricingScopeLabel(target)}",
@@ -1095,10 +1106,10 @@ fun PricingScreen(state: HubUiState, viewModel: HubViewModel, onBack: () -> Unit
       onConfirm = {
         haptics.perform(HapticEvent.Confirm)
         viewModel.deletePricing(target)
-        deletingKey = null
       },
       dismissText = "取消"
     ) {
+      state.pricingError?.let { Text(it, color = colors.error) }
       Text(
         "删除后该范围将回退到其他匹配规则或采集器回退费用。",
         style = MaterialTheme.typography.bodyMedium,
@@ -1155,7 +1166,9 @@ private fun pricingScopeLabel(pricing: PricingDto): String =
 internal fun PricingEditorDialog(
   existing: PricingDto?,
   onDismiss: () -> Unit,
-  onSave: (String, PricingRequestDto) -> Unit,
+  onSave: (Boolean, PricingRequestDto) -> Unit,
+  busy: Boolean = false,
+  failure: String? = null,
   suggestions: List<PricingSuggestionDto> = emptyList()
 ) {
   val haptics = rememberAppHaptics()
@@ -1169,7 +1182,9 @@ internal fun PricingEditorDialog(
   var cacheRead by rememberSaveable(existingKey) { mutableStateOf(existing?.cacheReadPricePerMillion?.toString().orEmpty()) }
   var cacheWrite by rememberSaveable(existingKey) { mutableStateOf(existing?.cacheWritePricePerMillion?.toString().orEmpty()) }
   val values = listOf(input, output, cacheRead, cacheWrite).map { it.nonNegativeAmount() }
-  val valid = model.isNotBlank() && values.all { it != null }
+  var copy by rememberSaveable(existingKey) { mutableStateOf(false) }
+  val unlocked = (existing == null || copy) && !busy
+  val valid = !busy && model.isNotBlank() && values.all { it != null }
   val trimmedModel = model.trim()
   val matchingSuggestions = suggestions.filter {
     trimmedModel.isBlank() || it.model.trim().equals(trimmedModel, ignoreCase = true)
@@ -1187,12 +1202,12 @@ internal fun PricingEditorDialog(
     },
     title = if (existing == null) "新增模型定价" else "编辑模型定价",
     subtitle = "仅管理手动单价；设备、客户端与提供方留空表示任意范围。每项以美元计，免费项目填 0。",
-    confirmText = "保存",
+    confirmText = if (copy) "另存" else "保存",
     onConfirm = if (valid) {
       {
         haptics.perform(HapticEvent.Confirm)
         onSave(
-          trimmedModel,
+          copy,
           PricingRequestDto(
             model = trimmedModel,
             deviceId = deviceId.trim(),
@@ -1216,20 +1231,33 @@ internal fun PricingEditorDialog(
       Modifier.fillMaxWidth(),
       verticalArrangement = Arrangement.spacedBy(Space.m)
     ) {
+      failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+      if (existing != null) {
+        ActionButton(if (copy) "取消另存" else "另存为新规则", {
+          copy = !copy
+          if (!copy) {
+            model = existing.model
+            deviceId = existing.deviceId
+            client = existing.client
+            provider = existing.provider
+          }
+        }, enabled = !busy)
+        if (copy) Text("原规则将保留，请选择尚未使用的范围。")
+      }
       FormField(
         value = model,
         onValueChange = { model = it },
         label = "模型",
-        enabled = existing == null
+        enabled = unlocked
       )
       FormField(
         value = deviceId,
         onValueChange = { deviceId = it },
         label = "设备（可选）",
         placeholder = "留空表示任意设备",
-        clearable = true
+        enabled = unlocked, clearable = unlocked
       )
-      if (deviceOptions.isNotEmpty()) {
+      if (deviceOptions.isNotEmpty() && unlocked) {
         SuggestionChips(deviceOptions) { deviceId = it }
       }
       FormField(
@@ -1237,9 +1265,9 @@ internal fun PricingEditorDialog(
         onValueChange = { client = it },
         label = "客户端（可选）",
         placeholder = "留空表示任意客户端",
-        clearable = true
+        enabled = unlocked, clearable = unlocked
       )
-      if (clientOptions.isNotEmpty()) {
+      if (clientOptions.isNotEmpty() && unlocked) {
         SuggestionChips(clientOptions) { client = it }
       }
       FormField(
@@ -1247,15 +1275,15 @@ internal fun PricingEditorDialog(
         onValueChange = { provider = it },
         label = "提供方（可选）",
         placeholder = "留空表示任意提供方",
-        clearable = true
+        enabled = unlocked, clearable = unlocked
       )
-      if (providerOptions.isNotEmpty()) {
+      if (providerOptions.isNotEmpty() && unlocked) {
         SuggestionChips(providerOptions) { provider = it }
       }
-      PriceField("输入 / 百万", input, { input = it })
-      PriceField("输出 / 百万", output, { output = it })
-      PriceField("缓存读取 / 百万", cacheRead, { cacheRead = it })
-      PriceField("缓存写入 / 百万", cacheWrite, { cacheWrite = it })
+      PriceField("输入 / 百万", input, { input = it }, enabled = !busy)
+      PriceField("输出 / 百万", output, { output = it }, enabled = !busy)
+      PriceField("缓存读取 / 百万", cacheRead, { cacheRead = it }, enabled = !busy)
+      PriceField("缓存写入 / 百万", cacheWrite, { cacheWrite = it }, enabled = !busy)
     }
   }
 }
@@ -1285,9 +1313,9 @@ private fun SuggestionChips(options: List<String>, onPick: (String) -> Unit) {
 }
 
 @Composable
-private fun PriceField(label: String, value: String, onChange: (String) -> Unit) {
+private fun PriceField(label: String, value: String, onChange: (String) -> Unit, enabled: Boolean) {
   FormField(
-    value = value,
+    value = value, enabled = enabled,
     onValueChange = onChange,
     label = label,
     keyboardType = KeyboardType.Decimal,
@@ -1366,6 +1394,10 @@ fun SettingsScreen(
               subtitle = "「系统」在 Android 12+ 下会跟随壁纸取色。"
             )
             Spacer(Modifier.height(Space.m))
+            if (coui != null) {
+              StyleChooserButton()
+              Spacer(Modifier.height(Space.s))
+            }
             ComponentStylePicker { id ->
               preferencesViewModel.setComponentStyle(id)
               haptics.perform(HapticEvent.Selection)
@@ -1659,7 +1691,7 @@ fun SettingsScreen(
             Spacer(Modifier.height(Space.m))
             FormField(
               value = state.hubUrl,
-              onValueChange = viewModel::updateUrl,
+              onValueChange = viewModel::updateUrl, enabled = !state.saving,
               label = "Hub URL",
               placeholder = "https://hub.example.com",
               keyboardType = KeyboardType.Uri,
@@ -1668,7 +1700,7 @@ fun SettingsScreen(
             Spacer(Modifier.height(Space.l))
             FormField(
               value = state.secret,
-              onValueChange = viewModel::updateSecret,
+              onValueChange = viewModel::updateSecret, enabled = !state.saving,
               label = "共享密钥",
               isPassword = true,
               supportingText = if (state.connectedWithSession) {
@@ -1683,7 +1715,7 @@ fun SettingsScreen(
               secondary = "用于无 TLS 的外网穿透或局域网；数据在传输中不会加密。",
               trailing = {
                 SwitchRow(
-                  checked = state.allowInsecureHttp,
+                  checked = state.allowInsecureHttp, enabled = !state.saving,
                   onCheckedChange = { checked ->
                     haptics.perform(HapticEvent.Selection)
                     viewModel.updateAllowInsecureHttp(checked)
@@ -1704,10 +1736,10 @@ fun SettingsScreen(
                   haptics.perform(HapticEvent.Confirm)
                   viewModel.testConnection()
                 },
-                enabled = !state.testing
+                enabled = !state.busy
               )
               ActionButton(
-                label = "加密保存",
+                label = "加密保存", enabled = !state.busy,
                 onClick = {
                   haptics.perform(HapticEvent.Success)
                   viewModel.save(onSaved = restartRealtime)
@@ -1717,7 +1749,7 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(Space.s))
             ActionButton(
-              label = "清除本机连接",
+              label = "清除本机连接", enabled = !state.busy,
               onClick = {
                 haptics.perform(HapticEvent.Selection)
                 confirmingClearConnection = true

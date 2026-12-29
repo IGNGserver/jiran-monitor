@@ -8,9 +8,11 @@ import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 enum class WidgetDataState { Fresh, Stale, Offline, Unconfigured, Empty }
 
@@ -52,7 +54,7 @@ data class TodayCopy(
   val hasData: Boolean
 )
 
-data class TrendPoint(val label: String, val value: Double, val date: String)
+data class TrendPoint(val label: String, val value: Double?, val date: String)
 
 data class TrendCopy(
   val points: List<TrendPoint>,
@@ -62,7 +64,18 @@ data class TrendCopy(
   val stateLine: String,
   val state: WidgetDataState,
   val metric: WidgetTrendMetric
-)
+) {
+  val totalCaption: String get() = when (val reported = points.count { it.value != null }) {
+    0 -> "暂无上报"
+    7 -> "7 日合计"
+    else -> "已报 $reported/7 日"
+  }
+
+  val description: String get() {
+    val unit = if (metric == WidgetTrendMetric.Tokens) "Token" else "费用"
+    return "计然七日趋势，$unit，$totalCaption，$totalText，$stateLine"
+  }
+}
 
 data class DashboardCopy(
   val today: TodayCopy,
@@ -168,7 +181,8 @@ object WidgetCopy {
     refreshMinutes: Int,
     connected: Boolean,
     zone: ZoneId = ZoneId.systemDefault(),
-    selectedIds: Set<String>? = null
+    selectedIds: Set<String>? = null,
+    hideCost: Boolean = false
   ): QuotaSummaryModel {
     if (snapshot == null || !snapshot.hasData) {
       return QuotaSummaryModel(
@@ -193,7 +207,7 @@ object WidgetCopy {
       picked.ifEmpty { visible }
     }
     val ordered = WidgetQuotaOrdering.sorted(filtered)
-    val rows = ordered.map { row(it, nowMs, zone) }
+    val rows = ordered.map { row(it, nowMs, zone, hideCost) }
     val unauthorized = ordered.count { it.isUnauthorized }
     val fetchErrors = ordered.count { it.isFetchError }
     val low = ordered.count {
@@ -229,8 +243,10 @@ object WidgetCopy {
     refreshMinutes: Int,
     connected: Boolean,
     metric: WidgetTrendMetric,
-    zone: ZoneId = ZoneId.systemDefault()
+    zone: ZoneId = ZoneId.systemDefault(),
+    hideCost: Boolean = false
   ): TrendCopy {
+    val visibleMetric = metric.visibleWhen(hideCost)
     if (snapshot == null || !snapshot.hasData) {
       return TrendCopy(
         points = emptyList(),
@@ -239,57 +255,42 @@ object WidgetCopy {
         peakText = "",
         stateLine = if (connected) "正在等待首次同步" else "尚未连接 Hub",
         state = if (connected) WidgetDataState.Empty else WidgetDataState.Unconfigured,
-        metric = metric
+        metric = visibleMetric
       )
     }
     val days = snapshot.days
-    val values = days.map { if (metric == WidgetTrendMetric.Cost) it.costUsd else it.tokens.toDouble() }
-    val total = values.sum()
-    val peakIndex = values.indices.maxByOrNull { values[it] }
-    val peak = peakIndex?.let { values[it] } ?: 0.0
-    val totalText = if (metric == WidgetTrendMetric.Cost) {
-      formatMoney(total, snapshot.currency, snapshot.rate, compact = total >= 1000)
+    val values = days.map { it.reading(visibleMetric) }
+    val reported = values.filterNotNull()
+    val total = reported.sum()
+    val peak = reported.maxOrNull()
+    fun format(value: Double, compact: Boolean = true) = if (visibleMetric == WidgetTrendMetric.Cost) {
+      formatMoney(value, snapshot.currency, snapshot.rate, compact = compact)
     } else {
-      // HistoryDayDto carries no day-level estimate flag; a "~" here would be a
-      // provenance claim the document cannot support.
-      formatTokensShort(total.toLong())
+      formatTokensShort(value.roundToLong())
     }
-    val average = if (values.isEmpty()) 0.0 else total / values.size
-    val averageText = if (metric == WidgetTrendMetric.Cost) {
-      formatMoney(average, snapshot.currency, snapshot.rate, compact = true)
-    } else {
-      formatTokensShort(average.roundToInt().toLong())
-    }
-    val peakText = if (peakIndex == null || peak <= 0.0 || days.isEmpty()) {
-      ""
-    } else {
-      val day = runCatching { LocalDate.parse(days[peakIndex].date) }.getOrNull()
-      val label = day?.dayOfWeek?.getDisplayName(java.time.format.TextStyle.SHORT, Locale.SIMPLIFIED_CHINESE)
-      val value = if (metric == WidgetTrendMetric.Cost) {
-        formatMoney(peak, snapshot.currency, snapshot.rate, compact = true)
-      } else {
-        formatTokensShort(peak.roundToInt().toLong())
-      }
-      "峰值 $value" + if (label != null) " · $label" else ""
+    val peakText = if (peak == null) "" else {
+      val day = runCatching { LocalDate.parse(days[values.indexOf(peak)].date) }.getOrNull()
+      val label = day?.dayOfWeek?.getDisplayName(TextStyle.SHORT, Locale.SIMPLIFIED_CHINESE)
+      "峰值 ${format(peak)}" + if (label != null) " · $label" else ""
     }
     return TrendCopy(
       points = days.mapIndexed { index, day ->
         TrendPoint(
           label = runCatching { LocalDate.parse(day.date) }.getOrNull()
             ?.dayOfWeek
-            ?.getDisplayName(java.time.format.TextStyle.NARROW, Locale.SIMPLIFIED_CHINESE)
+            ?.getDisplayName(TextStyle.NARROW, Locale.SIMPLIFIED_CHINESE)
             .orEmpty(),
-          value = values.getOrElse(index) { 0.0 },
+          value = values[index],
           date = day.date
         )
       },
-      totalText = totalText,
-      averageText = averageText,
+      totalText = if (reported.isEmpty()) "—" else format(total, compact = total >= 1000),
+      averageText = if (reported.isEmpty()) "—" else format(total / reported.size),
       peakText = peakText,
       stateLine = stateLine(snapshot, nowMs, refreshMinutes, connected, zone),
       state = if (!connected) WidgetDataState.Unconfigured
       else stateOf(snapshot, nowMs, refreshMinutes, zone),
-      metric = metric
+      metric = visibleMetric
     )
   }
 
@@ -304,15 +305,15 @@ object WidgetCopy {
     zone: ZoneId = ZoneId.systemDefault()
   ): DashboardCopy = DashboardCopy(
     today = today(snapshot, nowMs, refreshMinutes, hideCost, connected, zone),
-    trend = trend(snapshot, nowMs, refreshMinutes, connected, metric, zone),
-    quota = quota(snapshot, nowMs, refreshMinutes, connected, zone, selectedIds),
+    trend = trend(snapshot, nowMs, refreshMinutes, connected, metric, zone, hideCost),
+    quota = quota(snapshot, nowMs, refreshMinutes, connected, zone, selectedIds, hideCost),
     onlineText = when {
       snapshot == null || snapshot.totalDevices == 0 -> "暂无设备"
       else -> "${snapshot.onlineDevices}/${snapshot.totalDevices} 台在线"
     }
   )
 
-  fun row(account: WidgetQuotaAccount, nowMs: Long, zone: ZoneId): QuotaRowModel {
+  fun row(account: WidgetQuotaAccount, nowMs: Long, zone: ZoneId, hideCost: Boolean = false): QuotaRowModel {
     val stale = account.staleAt(nowMs)
     val severity = when {
       stale -> WidgetSeverity.Warning
@@ -329,7 +330,7 @@ object WidgetCopy {
     }
     val remainingText = statusWord ?: when {
       account.remainingPercent != null -> "剩余 ${percent(account.remainingPercent)}"
-      account.isBalanceOnly -> "余额 ${formatMoneyAmount(account.balanceAmount, account.balanceCurrency)}"
+      account.isBalanceOnly -> "余额 ${balanceText(account, hideCost)}"
       else -> "无额度数据"
     }
     val window = account.windowLabel?.takeIf { it.isNotBlank() }
@@ -353,6 +354,9 @@ object WidgetCopy {
     )
   }
 
+  fun balanceText(account: WidgetQuotaAccount, hideCost: Boolean): String =
+    if (hideCost) "••••" else formatMoneyAmount(account.balanceAmount, account.balanceCurrency)
+
   fun stateOf(
     snapshot: WidgetSnapshot,
     nowMs: Long,
@@ -365,7 +369,7 @@ object WidgetCopy {
     val ageMs = nowMs - snapshot.capturedAtMs
     val staleAfter = refreshMinutes.coerceAtLeast(15) * 60_000L * 2
     if (ageMs > staleAfter) return WidgetDataState.Stale
-    val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate().toString()
+    val today = Instant.ofEpochMilli(nowMs).atZone(snapshot.reportingZone(zone)).toLocalDate().toString()
     return if (snapshot.capturedLocalDate.isNotBlank() && snapshot.capturedLocalDate != today) {
       WidgetDataState.Stale
     } else {
@@ -391,9 +395,9 @@ object WidgetCopy {
         else -> if (hasData) "连接异常$suffix" else "连接异常 · 点按重试"
       }
     }
+    val today = Instant.ofEpochMilli(nowMs).atZone(snapshot.reportingZone(zone)).toLocalDate()
     return when {
-      snapshot.capturedLocalDate.isNotBlank() &&
-        snapshot.capturedLocalDate != Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate().toString() ->
+      snapshot.capturedLocalDate == today.minusDays(1).toString() ->
         "昨日数据 · 更新于 ${age(nowMs, snapshot.capturedAtMs)}"
       stateOf(snapshot, nowMs, refreshMinutes, zone) == WidgetDataState.Stale ->
         "数据陈旧 · 更新于 ${age(nowMs, snapshot.capturedAtMs)}"
@@ -402,8 +406,8 @@ object WidgetCopy {
   }
 
   fun deltaText(today: WidgetPeriodTotals, yesterday: WidgetPeriodTotals?): String {
-    val previous = yesterday?.tokens ?: 0L
-    if (previous <= 0L) return "昨日无数据"
+    val previous = yesterday?.tokens ?: return "昨日无数据"
+    if (previous == 0L) return if (today.tokens == 0L) "持平" else "昨日为 0"
     val delta = (today.tokens - previous).toDouble() / previous * 100.0
     if (abs(delta) < 0.05) return "持平"
     val arrow = if (delta > 0) "↑" else "↓"

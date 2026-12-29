@@ -27,9 +27,12 @@ On launchers with app shortcuts, long-press the app icon and choose 切换界面
 to change the interface even before connecting a Hub. Only an explicit tap in the
 app changes the preference. The shortcut takes no style ID from the caller.
 In Mochi, open 管理 → 设置 → 外观. In the [existing presentations](android-material.md),
-tap the already selected 组件风格 row and confirm 使用 Mochi. This keeps the original
-list, labels and insets in ColorOS. Crossing the Mochi boundary recreates the window
-and opens Settings. Changes within the existing host use its original live picker.
+choose Mochi directly in Classic or MIUIX. ColorOS has a visible 切换界面风格 action
+above its unchanged component list. Tapping the active legacy row and confirming
+使用 Mochi remains available. The first connection form also offers the chooser.
+Crossing the Mochi boundary recreates the window. An unconsumed external target
+takes precedence over the local handoff. Carry over the corresponding section or
+nearest shared parent and never replay an install, confirmation or paid operation. Changes within the existing host use its original live picker.
 Colour mode, seed, feedback, motion, currency, device filter and widget preferences
 are independent. The opt-in glass flag only affects Mochi.
 
@@ -56,12 +59,18 @@ are independent. The opt-in glass flag only affects Mochi.
 * Health and Devices use disclosures or drill-down on phones and list/detail
   on wide screens. The overview, session list and settings also split at 840 dp
   of usable content with font scale up to 1.6. A separating hinge restricts
-  the host to the larger side, or to the upper pane in tabletop posture.
+  the host to the larger side, or to the upper pane in tabletop posture. When
+  space permits, the lower pane displays the fleet summary without a second
+  navigator. Account selection drives a detail pane. Model details can use a
+  third pane at 1600 dp when text fits. Consume horizontal insets before splitting.
   Keep selection by stable identity during refresh.
 * Management exposes Hub features through authenticated capabilities. Keep
   account credentials and model API keys out of saved UI state. An editor save
   never runs a model. Show the plan before a manual run and the daily bound
   before granting scheduled consent. The Hub owns execution and history.
+  Stopping scheduled work must remain possible with incomplete local edits.
+  Keep drafts open on failed writes. Saving a different pricing scope creates
+  a separate rule after checking the latest list. Never delete a rule to move it.
 * Keep the five widget providers, scheduler and snapshot format independent
   of screen composition. Use the system pin and installer flows.
 
@@ -92,3 +101,11 @@ Repeat on a wide window and verify the last row clears the floating bar.
 Check the new return action separately. On a clean install check Mochi, then
 switch to ColorOS, restart, return to Mochi, and repeat with motion reduced,
 large text and a widget deep link. Never run a paid check to test the UI.
+
+
+The presentation job captures synthetic Mochi pages in light and dark modes on
+a phone, a tablet and a phone at 200% font scale. Review the short-lived
+`mochi-screens` artifact independently from the ColorOS byte comparisons.
+Exercise network failures with a fake Hub. Check the original and new price
+scopes after a rejected write, hide monetary values in all widget sizes, change
+the device filter across a restart and stop a schedule with an invalid time draft.

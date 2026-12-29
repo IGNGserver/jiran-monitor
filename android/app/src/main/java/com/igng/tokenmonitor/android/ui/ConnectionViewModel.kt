@@ -26,9 +26,11 @@ data class ConnectionUiState(
   val loading: Boolean = true,
   val configured: Boolean = false,
   val testing: Boolean = false,
+  val saving: Boolean = false,
   val message: String? = null,
   val health: HealthDto? = null
 ) {
+  val busy get() = loading || testing || saving
   val connectedWithSession: Boolean get() = sessionToken.isNotBlank()
 }
 
@@ -57,30 +59,54 @@ class ConnectionViewModel @Inject constructor(private val repository: HubReposit
     }
   }
 
+  private var revision = 0L
+
+  private fun edit(next: ConnectionUiState) {
+    if (_state.value.saving || next == _state.value) return
+    revision++
+    _state.value = next.copy(message = null, health = null)
+  }
+
   fun updateUrl(value: String) {
     // A device session belongs to the Hub that issued it. Changing the address
     // must not send that token to a different server.
     val nextToken = if (value.trim() == _state.value.hubUrl.trim()) _state.value.sessionToken else ""
-    _state.value = _state.value.copy(hubUrl = value, sessionToken = nextToken)
+    val clearSecret = _state.value.configured && value.trim() != _state.value.hubUrl.trim()
+    edit(_state.value.copy(hubUrl = value, sessionToken = nextToken,
+      secret = if (clearSecret) "" else _state.value.secret))
   }
-  fun updateSecret(value: String) { _state.value = _state.value.copy(secret = value) }
-  fun updateAllowInsecureHttp(value: Boolean) { _state.value = _state.value.copy(allowInsecureHttp = value) }
+  fun updateSecret(value: String) { edit(_state.value.copy(secret = value)) }
+  fun updateAllowInsecureHttp(value: Boolean) { edit(_state.value.copy(allowInsecureHttp = value)) }
 
   fun testConnection() = viewModelScope.launch {
+    if (_state.value.busy) return@launch
+    val tested = revision
     val config = ConnectionConfig(
       _state.value.hubUrl,
       _state.value.secret,
       _state.value.allowInsecureHttp,
       _state.value.sessionToken
     )
-    _state.value = _state.value.copy(testing = true, message = null)
-    when (val result = repository.testConnection(config)) {
-      is HubResult.Success -> _state.value = _state.value.copy(testing = false, health = result.value, message = "连接成功：Hub v${result.value.version ?: "?"}")
-      is HubResult.Failure -> _state.value = _state.value.copy(testing = false, message = result.error.message)
+    _state.value = _state.value.copy(testing = true, message = null, health = null)
+    try {
+      val result = repository.testConnection(config)
+      if (tested != revision) return@launch
+      _state.value = when (result) {
+        is HubResult.Success -> _state.value.copy(health = result.value, message = "连接成功，Hub v${result.value.version ?: "?"}")
+        is HubResult.Failure -> _state.value.copy(message = result.error.message)
+      }
+    } catch (error: CancellationException) {
+      throw error
+    } catch (_: Exception) {
+      if (tested == revision) _state.value = _state.value.copy(message = "测试连接失败，请重试。")
+    } finally {
+      _state.value = _state.value.copy(testing = false)
     }
   }
 
   fun save(onSaved: () -> Unit = {}) = viewModelScope.launch {
+    if (_state.value.busy) return@launch
+    _state.value = _state.value.copy(saving = true, message = null, health = null)
     val config = ConnectionConfig(
       _state.value.hubUrl,
       _state.value.secret,
@@ -112,11 +138,15 @@ class ConnectionViewModel @Inject constructor(private val repository: HubReposit
     } catch (_: Exception) {
       _state.value = _state.value.copy(message = "保存连接信息失败，请重试。")
       return@launch
+    } finally {
+      _state.value = _state.value.copy(saving = false)
     }
     onSaved()
   }
 
   fun clear(onCleared: () -> Unit = {}) = viewModelScope.launch {
+    if (_state.value.busy) return@launch
+    _state.value = _state.value.copy(saving = true, message = null, health = null)
     try {
       when (val result = repository.clearConnection()) {
         is HubResult.Success -> _state.value = ConnectionUiState(loading = false, message = "已清除本机保存的连接信息。")
@@ -130,6 +160,8 @@ class ConnectionViewModel @Inject constructor(private val repository: HubReposit
     } catch (_: Exception) {
       _state.value = _state.value.copy(message = "清除连接信息失败，请重试。")
       return@launch
+    } finally {
+      _state.value = _state.value.copy(saving = false)
     }
     onCleared()
   }

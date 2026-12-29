@@ -90,6 +90,8 @@ internal fun Fingerprints(s: HubUiState, vm: HubViewModel) {
         MochiDialogAction("确认执行", MochiDialogActionRole.Primary, enabled = ready && !c.busy,
           onClick = vm::confirmFingerprintRun)
       ), message = listOfNotNull(p?.name, p?.baseUrl, p?.requestedModel, c.planSummary(),
+        "配置版本 ${c.baseRevision}，计划版本 ${c.acceptedPlanVersion.take(16)}",
+        "操作 ID ${c.operationId}", "仅授权本次检查。已发出的请求即使取消也可能计费。",
         c.error, if (!ready) "配置已变化或当前无法执行，请刷新" else null).joinToString("\n"))
   }
 }

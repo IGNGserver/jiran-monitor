@@ -28,20 +28,37 @@ private fun LimitProviderDto.statusText(): String = when (status?.lowercase()) {
   else -> if (lastKnown || stale) "上次已知" else status ?: "未知"
 }
 
-private fun LimitProviderDto.remaining(): String? = meteredLimitWindows(this)
-  .mapNotNull(::windowUsedPercent).maxOrNull()?.let { "剩余 ${(100 - it).roundToInt()}%" }
+private fun LimitProviderDto.remaining(): String? = limitingWindow(this)?.let(::windowUsedPercent)
+  ?.let { "剩余 ${(100 - it).roundToInt()}%" }
+
+private fun LimitProviderDto.summary(): String {
+  val window = limitingWindow(this)
+  return listOfNotNull(providerDisplayName(provider), statusText(),
+    window?.let { it.label ?: windowKindLabel(it.kind) },
+    window?.resetDescription ?: window?.resetsAt?.let { "${formatIsoCompact(it)} 重置" },
+    if (stale || lastKnown) (updatedAt ?: reporting?.receivedAt)?.let { "上次获取 ${formatIsoCompact(it)}" } else null
+  ).joinToString("，")
+}
 
 @Composable
 internal fun QuotaSummary(p: LimitProviderDto, peers: List<LimitProviderDto>, open: () -> Unit) {
-  Link(limitAccountDisplayName(p, peers), p.remaining(),
-    listOfNotNull(providerDisplayName(p.provider), p.statusText(), p.windows.mapNotNull { it.resetsAt }
-      .minOrNull()?.let { "${formatIsoCompact(it)} 重置" }).joinToString("，"), open)
+  Link(limitAccountDisplayName(p, peers), p.remaining(), p.summary(), open)
+}
+
+@Composable
+internal fun QuotaDetail(id: String, s: HubUiState) {
+  val accounts = rememberActiveLimits(s.stats?.limits)?.providers.orEmpty()
+  val account = accounts.singleOrNull { quotaIdentity(it) == id }
+  Page(account?.let { limitAccountDisplayName(it, accounts) } ?: "账户额度") {
+    if (account == null) item { MochiEmptyState("此账户已不在当前额度列表中") }
+    else item { MochiListSection(header = account.summary()) { QuotaDetails(account) } }
+  }
 }
 
 @Composable
 internal fun QuotaDetails(p: LimitProviderDto) {
   MochiListRow("状态", value = p.statusText(), subtitle = if (p.stale || p.lastKnown) "上次已知数据" else null)
-  MochiListRow("来源", value = p.sourceLabel, subtitle = p.updatedAt?.let { formatIsoCompact(it) })
+  MochiListRow("来源", value = p.sourceLabel, subtitle = (p.updatedAt ?: p.reporting?.receivedAt)?.let { formatIsoCompact(it) })
   val plan = limitPlanLabel(p)
   if (plan.isNotBlank()) MochiListRow("方案", value = plan)
   limitBalanceLines(p).forEach { MochiListRow(it) }
@@ -69,7 +86,7 @@ internal fun Quotas(s: HubUiState, hub: HubViewModel, open: (String) -> Unit) {
   val page = rememberQuotaPage(s.stats?.limits)
   val projection = page.projection
   var selected by rememberSaveable { mutableStateOf<String?>(null) }
-  val entries = projection.rows.mapIndexed { i, p -> "${p.sourceKey}:${limitRowIdentity(p, i)}" to p }
+  val entries = keyedQuotas(projection.rows)
   val active = entries.firstOrNull { it.first == selected }?.second
   BoxWithConstraints(Modifier.fillMaxSize()) {
     val wide = canSplit()
@@ -97,7 +114,7 @@ internal fun Quotas(s: HubUiState, hub: HubViewModel, open: (String) -> Unit) {
             else MochiListDisclosure(
               limitAccountDisplayName(p, projection.rows), selected == key,
               { selected = if (it) key else null }, value = p.remaining(),
-              subtitle = "${providerDisplayName(p.provider)}，${p.statusText()}"
+              subtitle = p.summary()
             ) { QuotaDetails(p) }
           }
         }
@@ -158,12 +175,17 @@ internal fun DeviceDetail(
   inline: Boolean = false, close: () -> Unit = {}
 ) {
   val auth = s.authorization
-  val d = s.deviceDetails[id] ?: s.devices.find { it.deviceId == id }
+  val d = s.visibleDevice(id)
+  var seen by rememberSaveable(id) { mutableStateOf(false) }
+  LaunchedEffect(id, d != null, s.isLoading) {
+    if (d != null) seen = true else if (seen && !s.isLoading) close()
+  }
   var period by rememberSaveable(id) { mutableIntStateOf(0) }
   var rename by rememberSaveable(id) { mutableStateOf(false) }
   var remove by remember(id) { mutableStateOf(false) }
   var name by rememberSaveable(id) { mutableStateOf("") }
-  LaunchedEffect(id, auth) {
+  LaunchedEffect(id, auth, d != null) {
+    if (d == null) return@LaunchedEffect
     if (auth?.authenticated == true) vm.refreshDeviceHistory(id)
     if (auth?.capabilities?.deviceDetail == true) vm.refreshDeviceDetail(id)
   }
@@ -200,8 +222,11 @@ internal fun DeviceDetail(
         }
       }
     }
+    s.deviceHistoryErrors[id]?.let { error ->
+      item { Failure("设备历史加载失败，$error") { vm.refreshDeviceHistory(id) } }
+    }
     s.deviceHistories[id]?.let { history ->
-      item { TrendPlot(history.daily, "近 30 天", 30) }
+      item { TrendPlot(history.daily, "近 30 天", 30, today = FleetCalendar.today(s.fleetTimeZone)) }
     }
     item {
       MochiListSection(header = "采集诊断") {
@@ -230,8 +255,8 @@ internal fun DeviceDetail(
       }
     }
   }
-  if (remove && auth?.authenticated == true && auth.capabilities.deviceDelete) {
-    Confirm("删除设备？", "将同时删除 ${d?.hostname ?: id} 的历史记录。", "删除设备", { remove = false }) {
+  if (remove && d != null && auth?.authenticated == true && auth.capabilities.deviceDelete) {
+    Confirm("删除设备？", "将同时删除 ${d.hostname ?: id} 的历史记录。", "删除设备", { remove = false }) {
       vm.deleteDevice(id)
     }
   }

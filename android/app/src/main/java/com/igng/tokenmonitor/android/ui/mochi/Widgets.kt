@@ -74,7 +74,8 @@ internal fun WidgetSetup(
       actions = { MochiBarButton("完成", { onSave(metric, accounts.toSet(), hide) }, navId = "save") }) {
       if (kind == WidgetKind.Trend || kind == WidgetKind.Dashboard) item {
         MochiListSection(header = "趋势") {
-          MochiListPickerRow("指标", persistentListOf("Token", "费用"), metric.ordinal,
+          if (hide) MochiListRow("指标", value = "Token", subtitle = "隐藏费用时仅显示 Token")
+          else MochiListPickerRow("指标", persistentListOf("Token", "费用"), metric.ordinal,
             { metric = WidgetTrendMetric.entries[it] })
         }
       }
@@ -82,7 +83,7 @@ internal fun WidgetSetup(
         if (available.isEmpty()) item { MochiEmptyState("暂无可选账户") }
         else mochiListSection("accounts", header = "账户", footer = "未选择时自动显示最紧急的账户") {
           rows(available, key = { it.id }) { account ->
-            val summary = WidgetCopy.row(account, now, ZoneId.systemDefault())
+            val summary = WidgetCopy.row(account, now, ZoneId.systemDefault(), hide)
             val checked = account.id in accounts
             MochiListRow(account.accountLabel ?: providerDisplayName(account.provider),
               subtitle = summary.planLine, value = summary.remainingText, checked = checked,

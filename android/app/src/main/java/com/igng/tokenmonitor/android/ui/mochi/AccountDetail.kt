@@ -2,7 +2,6 @@ package com.igng.tokenmonitor.android.ui.mochi
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.igng.tokenmonitor.android.ui.*
@@ -28,12 +27,12 @@ import com.igng.tokenmonitor.android.ui.more.probeStatus
 
 @Composable
 internal fun AccountAlerts(id: String, state: HubUiState, vm: HubViewModel) {
-  val context = LocalContext.current
+  val context = LocalContext.current.applicationContext
   state.accountAlerts.filter { it.accountId == id }.forEach { alert ->
     MochiListRow(stringResource(R.string.probe_ack), subtitle = stringResource(R.string.probe_warning),
+      enabled = alert.alertId !in state.acknowledgingAlerts,
       onClick = {
-        vm.acknowledgeAccountAlert(alert.alertId)
-        NotificationManagerCompat.from(context).cancel(alert.alertId, 1)
+        vm.acknowledgeAccountAlert(alert.alertId) { NotificationManagerCompat.from(context).cancel(alert.alertId, 1) }
       })
   }
 }
@@ -48,11 +47,13 @@ private fun NotificationPermission() {
 }
 
 @Composable
-internal fun AccountDetail(id: String, s: HubUiState, vm: HubViewModel) {
+internal fun AccountDetail(
+  id: String, s: HubUiState, vm: HubViewModel, back: Boolean = true, onUnavailable: (() -> Unit)? = null
+) {
   val owner = s.canManageAccounts && validAccountId(id)
   val probes = s.authorization.supportsAccountProbes
   val account = s.accounts.firstOrNull { it.id == id && owner }
-  var editing by rememberSaveable(id) { mutableStateOf(false) }
+  val editing = s.accountEditorTarget == id
   fun reload() {
     if (owner) {
       vm.refreshAccounts()
@@ -61,7 +62,11 @@ internal fun AccountDetail(id: String, s: HubUiState, vm: HubViewModel) {
   }
   LaunchedEffect(id, owner, probes) { reload() }
   if (account == null) {
-    Page(stringResource(R.string.probe_configure)) {
+    LaunchedEffect(s.management, s.accountsLoaded, s.accountsLoading, s.accountsError, id) {
+      if (s.management is ManagementCapabilities.Ready &&
+        (!owner || (s.accountsLoaded && !s.accountsLoading))) onUnavailable?.invoke()
+    }
+    Page(stringResource(R.string.probe_configure), back = back) {
       item {
         when {
           s.accountsLoading -> MochiActivityIndicator()
@@ -73,12 +78,12 @@ internal fun AccountDetail(id: String, s: HubUiState, vm: HubViewModel) {
     return
   }
   if (editing) {
-    val close = { vm.clearAccountDraft(); editing = false }
-    BackHandler { close() }
+    val close = vm::closeAccountEditor
+    BackHandler { if (!s.accountBusy) close() }
     AccountEditor(account, s, vm, close)
     return
   }
-  Page(account.displayTitle(), actions = {
+  Page(account.displayTitle(), back = back, actions = {
     MochiBarButton("刷新", ::reload, enabled = !s.accountBusy, navId = "reload")
   }) {
     if (s.accountsLoading || s.accountBusy) item { MochiActivityIndicator() }
@@ -89,8 +94,8 @@ internal fun AccountDetail(id: String, s: HubUiState, vm: HubViewModel) {
         SwitchSetting(stringResource(R.string.probe_enabled), account.enabled, enabled = !s.accountBusy) {
           vm.saveAccount(id, account.provider, account.name, account.label, it, null)
         }
-        MochiListRow(stringResource(R.string.probe_credentials), enabled = !s.accountBusy, chevron = true,
-          onClick = { vm.clearAccountDraft(); editing = true })
+        MochiListRow(stringResource(R.string.probe_credentials), enabled = !s.accountBusy && s.accountEditorTarget == null, chevron = true,
+          onClick = { vm.openAccountEditor(id) })
         if (probes) NotificationPermission()
       }
     }
@@ -113,32 +118,46 @@ private enum class Consent { Quota, Fingerprint, Save }
 private fun ProbeSettings(account: HubAccountDto, state: HubUiState, vm: HubViewModel) {
   val version = state.authorization?.capabilities?.disclaimerVersion
   val initial = remember(account) { ProbeDraft(account) }
-  var draft by remember(account.id, initial) { mutableStateOf(initial) }
+  val edit = state.probeEdits[account.id] ?: ProbeEdit(initial)
+  fun set(next: ProbeEdit?) = vm.updateProbeEdit(account.id, next)
+  val draft = edit.draft
   var pending by remember(account.id, version, initial) { mutableStateOf<Consent?>(null) }
   var confirmRun by remember(account.id, initial) { mutableStateOf(false) }
-  var name by remember(account.id) { mutableStateOf("") }
-  var expected by remember(account.id) { mutableStateOf("") }
-  var aliases by remember(account.id) { mutableStateOf("") }
-  var invalid by remember(account.id) { mutableStateOf(false) }
-  val unadded = name.isNotEmpty() || expected.isNotEmpty() || aliases.isNotEmpty()
+  val unadded = edit.unadded
   val config = draft.config
-  val dirty = initial != draft || unadded
-  val valid = draft.validSettings() && !unadded
-  val canRun = !dirty && account.enabled && draft.fingerprint && draft.patch(version) != null && !state.accountBusy
-  fun change(action: Consent, enabled: Boolean) {
-    if (enabled && draft.needsConsent(version)) {
+  val dirty = edit.dirty
+  val valid = edit.valid && edit.baseline == initial
+  val canRun = valid && !dirty && account.enabled && draft.fingerprint && draft.patch(version) != null && !state.accountBusy
+  fun change(action: Consent, enabled: Boolean, current: ProbeDraft = draft) {
+    if (enabled && current.needsConsent(version) && !(action == Consent.Save && edit.stopping)) {
       pending = action
       return
     }
     when (action) {
-      Consent.Quota -> draft = draft.copy(quota = enabled)
-      Consent.Fingerprint -> draft = draft.copy(fingerprint = enabled)
-      Consent.Save -> vm.saveProbes(account.id, draft)
+      Consent.Quota -> set(edit.copy(draft = current.copy(quota = enabled)))
+      Consent.Fingerprint -> set(edit.copy(draft = current.copy(fingerprint = enabled)))
+      Consent.Save -> vm.saveProbes(account.id, edit.copy(draft = current))
     }
   }
-  fun clear() { name = ""; expected = ""; aliases = ""; invalid = false }
-  fun update(next: ProbeConfig) { draft = draft.copy(config = next) }
+  fun update(next: ProbeConfig) = set(edit.copy(draft = draft.copy(config = next)))
+  val feedback = state.probeFeedback[account.id]
+  val status = when {
+    state.accountBusy -> "正在提交，请等待 Hub 确认。"
+    edit.baseline != initial -> "Hub 配置已变化，请放弃草稿并核对最新设置。"
+    edit.stopping -> "停用尚未提交。保存时仅停用所选功能，其他未保存的更改将放弃。"
+    dirty -> "更改尚未保存。"
+    else -> null
+  }
+  val actual = when {
+    !account.fingerprintProbeEnabled -> "指纹探测已关闭"
+    !account.enabled -> "账户已停用"
+    initial.config.schedule.enabled -> "自动探测已开启"
+    else -> "自动探测已关闭"
+  }
   Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Text("Hub 上次确认的状态，$actual")
+    feedback?.let { Text(it) }
+    status?.let { Text(it) }
     MochiListSection {
       SwitchSetting(stringResource(R.string.probe_quota), draft.quota) { change(Consent.Quota, it) }
       QuotaPreview(account, state, vm)
@@ -170,24 +189,24 @@ private fun ProbeSettings(account: HubAccountDto, state: HubUiState, vm: HubView
         if (config.models.size < 10) {
           if (account.provider == "codex") ProbeDraft.presets.forEach { preset ->
             MochiListRow("+ $preset", enabled = !unadded && config.models.none { it.requestedModel == preset },
-              onClick = { draft.add(preset)?.let { draft = it } })
+              onClick = { draft.add(preset)?.let { set(edit.copy(draft = it)) } })
           }
-          MochiTextField(name, { name = it }, placeholder = stringResource(R.string.probe_model))
-          MochiTextField(expected, { expected = it }, placeholder = stringResource(R.string.probe_expected_model))
-          MochiTextField(aliases, { aliases = it }, placeholder = stringResource(R.string.probe_aliases))
+          MochiTextField(edit.name, { set(edit.copy(name = it, invalid = false)) }, placeholder = stringResource(R.string.probe_model))
+          MochiTextField(edit.expected, { set(edit.copy(expected = it, invalid = false)) }, placeholder = stringResource(R.string.probe_expected_model))
+          MochiTextField(edit.aliases, { set(edit.copy(aliases = it, invalid = false)) }, placeholder = stringResource(R.string.probe_aliases))
           MochiListRow(stringResource(R.string.probe_add_model), onClick = {
-            val next = draft.add(name, expected, aliases)
-            if (next == null) invalid = true else { draft = next; clear() }
+            val next = draft.add(edit.name, edit.expected, edit.aliases)
+            set(if (next == null) edit.copy(invalid = true) else ProbeEdit(initial, next))
           })
         }
       }
       Schedule(config.schedule) { update(config.copy(schedule = it)) }
     }
-    if (invalid || !valid) Text(stringResource(R.string.probe_invalid), style = MochiTheme.textStyles.subhead)
+    if (!edit.stopping && (edit.invalid || !valid)) Text(stringResource(R.string.probe_invalid), style = MochiTheme.textStyles.subhead)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       MochiButton(onClick = { change(Consent.Save, draft.quota || draft.fingerprint) },
         enabled = valid && !state.accountBusy) { Text(stringResource(R.string.probe_save)) }
-      if (dirty) MochiButton(onClick = { draft = initial; clear() }, style = MochiButtonStyle.Tonal) {
+      if (dirty) MochiButton(onClick = { set(null) }, style = MochiButtonStyle.Tonal) {
         Text(stringResource(R.string.probe_discard))
       }
     }
@@ -209,8 +228,7 @@ private fun ProbeSettings(account: HubAccountDto, state: HubUiState, vm: HubView
           MochiDialogActionRole.Cancel, onClick = { pending = null })))
     } else Confirm(stringResource(R.string.probe_disclaimer), stringResource(R.string.probe_risk) + "\n" + version,
       stringResource(R.string.probe_accept), { pending = null }, destructive = false) {
-      draft = draft.copy(accepted = version)
-      change(action, true)
+      change(action, true, draft.copy(accepted = version))
     }
   }
   if (confirmRun && canRun) {

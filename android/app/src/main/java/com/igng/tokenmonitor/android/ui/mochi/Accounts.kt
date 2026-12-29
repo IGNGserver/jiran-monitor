@@ -35,24 +35,24 @@ internal fun AccountTabs(health: Boolean, open: (String) -> Unit) {
 }
 
 internal val HubUiState.canManageAccounts: Boolean
-  get() = authorization?.let { it.authenticated && it.capabilities.hubAccounts != false } == true
+  get() = authorization.canEditAccounts
 
 @Composable
 internal fun Accounts(s: HubUiState, vm: HubViewModel, open: (String) -> Unit) {
   val owner = s.canManageAccounts
   val probes = s.authorization.supportsAccountProbes
-  var creating by rememberSaveable { mutableStateOf(false) }
+  val creating = s.accountEditorTarget == ""
   var delete by remember { mutableStateOf<HubAccountDto?>(null) }
   LaunchedEffect(owner) { if (owner) vm.refreshAccounts() }
   if (owner && creating) {
-    val close = { vm.clearAccountDraft(); creating = false }
-    BackHandler { close() }
+    val close = vm::closeAccountEditor
+    BackHandler { if (!s.accountBusy) close() }
     AccountEditor(null, s, vm, close)
     return
   }
   Page("账户", back = false, refresh = if (owner) ({ vm.refreshAccounts().join() }) else null,
-    actions = { if (owner) MochiBarButton("添加", { vm.clearAccountDraft(); creating = true },
-      enabled = !s.accountBusy, navId = "add") }) {
+    actions = { if (owner) MochiBarButton("添加", { vm.openAccountEditor("") },
+      enabled = !s.accountBusy && s.accountEditorTarget == null, navId = "add") }) {
     item { AccountTabs(false, open) }
     if ((s.management as? ManagementCapabilities.Ready)?.fingerprints == true) item {
       MochiListSection { Link(stringResource(R.string.fingerprints_title)) { open("fingerprints") } }
@@ -71,7 +71,7 @@ internal fun Accounts(s: HubUiState, vm: HubViewModel, open: (String) -> Unit) {
         MochiListRow(stringResource(R.string.probe_alerts), value = s.accountAlerts.size.toString())
       }
     }
-    if (s.accounts.isEmpty() && !s.accountsLoading) item { MochiEmptyState(stringResource(R.string.probe_empty)) }
+    if (s.accounts.isEmpty() && !s.accountsLoading && s.accountsError == null) item { MochiEmptyState(stringResource(R.string.probe_empty)) }
     s.accounts.forEach { a ->
       item(key = "account/" + a.id) {
         MochiListSection {
@@ -113,27 +113,30 @@ internal fun AccountUnavailable(s: HubUiState, vm: HubViewModel) {
 
 @Composable
 internal fun AccountEditor(existing: HubAccountDto?, s: HubUiState, vm: HubViewModel, close: () -> Unit) {
+  val busy = s.accountBusy
   val providers = AccountCredentials.providers
-  var provider by rememberSaveable { mutableStateOf(existing?.provider ?: providers.first()) }
-  var name by rememberSaveable { mutableStateOf(existing?.name.orEmpty()) }
-  var label by rememberSaveable { mutableStateOf(existing?.label.orEmpty()) }
+  val buffer = vm.accountDraft
+  var provider by remember(existing?.id) { mutableStateOf(existing?.provider ?: buffer.provider ?: providers.first()) }
+  var name by remember(existing?.id) { mutableStateOf(buffer.name ?: existing?.name.orEmpty()) }
+  var label by remember(existing?.id) { mutableStateOf(buffer.label ?: existing?.label.orEmpty()) }
   var clear by remember { mutableStateOf(false) }
   var fields by remember(provider) { mutableStateOf(vm.accountDraft.values) }
-  var paste by remember(provider) { mutableStateOf(vm.accountDraft.paste) }
+  var paste by remember(provider, s.oauthSession?.sessionId) { mutableStateOf(vm.accountDraft.paste) }
   val oauth = provider in AccountCredentials.oauthProviders
   val uri = LocalUriHandler.current
   val options = AccountCredentials.fieldsFor(provider).ifEmpty { AccountCredentials.fallbackFieldsFor(provider) }
   MochiLazyCompactTitleScaffold(if (existing == null) "添加账户" else "编辑账户",
-    navigationIcon = { MochiBackButton(onClick = close) },
+    navigationIcon = { MochiBackButton(onClick = { if (!busy) close() }) },
     actions = {
       if (!oauth) MochiBarButton("保存", {
         val credential = buildJsonObject {
           fields.forEach { (k, v) -> if (v.isNotBlank()) put(k, JsonPrimitive(v.trim())) }
         }
         vm.saveAccount(existing?.id, provider, name, label, existing?.enabled ?: true, credential)
-        close()
-      }, enabled = existing != null || fields.values.any { it.isNotBlank() }, navId = "save")
+      }, enabled = !busy && (existing != null || fields.values.any { it.isNotBlank() }), navId = "save")
     }) {
+    if (busy) item { MochiActivityIndicator() }
+    s.accountsError?.let { item { Text(it) } }
     item {
       MochiListSection(header = "账户信息", footer = stringResource(
         if (oauth) R.string.probe_oauth_help else R.string.probe_secret_help
@@ -144,13 +147,14 @@ internal fun AccountEditor(existing: HubAccountDto?, s: HubUiState, vm: HubViewM
             if (provider != providers[it]) {
               vm.clearAccountDraft()
               provider = providers[it]
+              buffer.provider = provider
             }
-          })
+          }, enabled = !busy)
         else MochiListRow("提供商", value = providerDisplayName(provider))
       }
     }
-    item { MochiTextField(name, { name = it }, placeholder = "名称（可选）") }
-    item { MochiTextField(label, { label = it }, placeholder = "展示标签（可选）") }
+    item { MochiTextField(name, { name = it; buffer.name = it }, placeholder = "名称（可选）", enabled = !busy) }
+    item { MochiTextField(label, { label = it; buffer.label = it }, placeholder = "展示标签（可选）", enabled = !busy) }
     if (existing != null) item {
       MochiListSection {
         MochiListRow("凭据", value = when (existing.credentialConfigured) {
@@ -158,14 +162,14 @@ internal fun AccountEditor(existing: HubAccountDto?, s: HubUiState, vm: HubViewM
           false -> "未填写"
           null -> "未知"
         })
-        MochiListRow("清除凭据", destructive = true, onClick = { clear = true })
+        MochiListRow("清除凭据", enabled = !busy, destructive = true, onClick = { clear = true })
       }
     }
     if (oauth) {
       val session = s.oauthSession?.takeIf { it.provider == null || it.provider == provider }
       item {
         MochiListSection(header = "浏览器授权") {
-          MochiListRow(if (session == null) "开始登录" else "重新登录", onClick = {
+          MochiListRow(if (session == null) "开始登录" else "重新登录", enabled = !busy, onClick = {
             vm.clearAccountDraft()
             paste = ""
             vm.startOAuth(provider)
@@ -182,8 +186,7 @@ internal fun AccountEditor(existing: HubAccountDto?, s: HubUiState, vm: HubViewM
         item {
           MochiButton(onClick = {
             vm.exchangeOAuth(sid, paste, name, label, existing?.id)
-            close()
-          }, enabled = paste.isNotBlank()) { Text("完成登录") }
+          }, enabled = !busy && paste.isNotBlank()) { Text("完成登录") }
         }
       }
     } else options.forEach { option ->
@@ -191,14 +194,12 @@ internal fun AccountEditor(existing: HubAccountDto?, s: HubUiState, vm: HubViewM
         MochiTextField(fields[option.key].orEmpty(), {
           fields = fields + (option.key to it)
           vm.accountDraft.values = fields
-        }, secure = true, placeholder = option.resource?.let { stringResource(it) } ?: option.label)
+        }, secure = true, enabled = !busy, placeholder = option.resource?.let { stringResource(it) } ?: option.label)
       }
     }
-    s.accountsError?.let { item { Text(it) } }
   }
   if (clear && existing != null) Confirm("清除凭据？", "需要重新授权后才能抓取额度。", "清除凭据", { clear = false }) {
     vm.clearAccountCredential(existing.id)
-    close()
   }
 }
 
@@ -209,15 +210,27 @@ internal fun Pricing(s: HubUiState, vm: HubViewModel) {
   val allowed = (s.management as? ManagementCapabilities.Ready)?.pricing == true
   var editing by rememberSaveable { mutableStateOf<String?>(null) }
   val previous = s.pricing.firstOrNull { it.key() == editing }
+  val receipt = rememberSaveable(editing) { s.pricingReceipt }
+  LaunchedEffect(s.pricingReceipt) {
+    if (s.pricingReceipt > receipt) editing = null
+  }
   LaunchedEffect(allowed) { if (allowed) vm.refreshPricing() }
   if (allowed && (previous != null || editing == "")) {
-    BackHandler { editing = null }
-    PriceEditor(previous, s.pricingSuggestions, vm, { editing = null })
+    BackHandler { if (!s.pricingBusy) editing = null }
+    val original = remember(editing) { previous }
+    PriceEditor(original, s, vm) { if (!s.pricingBusy) editing = null }
     return
   }
   Page("手动定价", actions = { if (allowed) MochiBarButton("添加", { editing = "" }, navId = "add") }) {
-    if (!allowed) item { MochiEmptyState("当前连接不支持手动定价") }
-    else if (s.pricing.isEmpty()) item { MochiEmptyState("暂无手动定价") }
+    s.pricingError?.let { item { Failure(it) { vm.refreshPricing() } } }
+    if (!allowed) item {
+      when (s.management) {
+        ManagementCapabilities.Loading -> MochiActivityIndicator()
+        ManagementCapabilities.Failed -> Failure("未能读取 Hub 功能", vm::retryManagementCapabilities)
+        else -> MochiEmptyState("当前连接不支持手动定价")
+      }
+    }
+    else if (s.pricing.isEmpty() && s.pricingError == null) item { MochiEmptyState("暂无手动定价") }
     else mochiListSection("prices", header = "每百万 Token 的美元单价") {
       rows(s.pricing, key = { it.key() }) { p ->
         Link(p.model, subtitle = listOf(p.deviceId, p.client, p.provider).filter { it.isNotBlank() }
@@ -230,7 +243,10 @@ internal fun Pricing(s: HubUiState, vm: HubViewModel) {
 }
 
 @Composable
-private fun PriceEditor(p: PricingDto?, suggestions: List<PricingSuggestionDto>, vm: HubViewModel, close: () -> Unit) {
+private fun PriceEditor(p: PricingDto?, state: HubUiState, vm: HubViewModel, close: () -> Unit) {
+  val busy = state.pricingBusy
+  var copy by rememberSaveable { mutableStateOf(false) }
+  val unlocked = (p == null || copy) && !busy
   var model by rememberSaveable { mutableStateOf(p?.model.orEmpty()) }
   var device by rememberSaveable { mutableStateOf(p?.deviceId.orEmpty()) }
   var client by rememberSaveable { mutableStateOf(p?.client.orEmpty()) }
@@ -240,17 +256,31 @@ private fun PriceEditor(p: PricingDto?, suggestions: List<PricingSuggestionDto>,
   val parsed = prices.map { it.nonNegativeAmount() }
   val valid = model.isNotBlank() && parsed.all { it != null }
   var delete by remember { mutableStateOf(false) }
-  val matches = suggestions.filter { it.model == model }
+  val matches = state.pricingSuggestions.filter { it.model == model }
   MochiLazyCompactTitleScaffold("编辑定价", navigationIcon = { MochiBackButton(onClick = close) },
     actions = {
-      MochiBarButton("保存", {
+      MochiBarButton(if (copy) "另存" else "保存", {
         vm.savePricing(PricingRequestDto(model.trim(), device.trim(), client.trim(), provider.trim(),
-          parsed[0]!!, parsed[1]!!, parsed[2]!!, parsed[3]!!), p)
-        close()
-      }, enabled = valid, navId = "save")
+          parsed[0]!!, parsed[1]!!, parsed[2]!!, parsed[3]!!), p.takeUnless { copy })
+      }, enabled = valid && !busy, navId = "save")
     }) {
-    item { MochiTextField(model, { model = it }, placeholder = "模型名称") }
-    if (matches.isNotEmpty()) item {
+    if (busy) item { MochiActivityIndicator() }
+    state.pricingError?.let { item { Text(it) } }
+    if (p != null) item {
+      MochiListSection(footer = "另存会保留原规则。请选择一个尚未使用的新范围。") {
+        SwitchSetting("另存为新规则", copy, enabled = !busy) {
+          copy = it
+          if (!it) {
+            model = p.model
+            device = p.deviceId
+            client = p.client
+            provider = p.provider
+          }
+        }
+      }
+    }
+    item { MochiTextField(model, { model = it }, placeholder = "模型名称", enabled = unlocked) }
+    if (unlocked && matches.isNotEmpty()) item {
       MochiListSection(header = "已有使用范围") {
         matches.distinct().take(8).forEach { scope ->
           MochiListRow(listOf(scope.deviceId, scope.client, scope.provider).filter { it.isNotBlank() }
@@ -265,9 +295,9 @@ private fun PriceEditor(p: PricingDto?, suggestions: List<PricingSuggestionDto>,
     item {
       Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("定价范围，留空表示不限")
-        MochiTextField(device, { device = it }, placeholder = "设备 ID")
-        MochiTextField(client, { client = it }, placeholder = "工具")
-        MochiTextField(provider, { provider = it }, placeholder = "提供商")
+        MochiTextField(device, { device = it }, placeholder = "设备 ID", enabled = unlocked)
+        MochiTextField(client, { client = it }, placeholder = "工具", enabled = unlocked)
+        MochiTextField(provider, { provider = it }, placeholder = "提供商", enabled = unlocked)
       }
     }
     item {
@@ -276,16 +306,15 @@ private fun PriceEditor(p: PricingDto?, suggestions: List<PricingSuggestionDto>,
         listOf("输入", "输出", "缓存读取", "缓存写入").forEachIndexed { index, label ->
           Text(label, style = MochiTheme.textStyles.subhead)
           MochiTextField(prices[index], { v -> prices = prices.copyOf().also { it[index] = v } },
-            error = if (parsed[index] == null) "请填写非负数" else null)
+            enabled = !busy, error = if (parsed[index] == null) "请填写非负数" else null)
         }
       }
     }
-    if (p != null) item {
-      MochiListSection { MochiListRow("删除定价", destructive = true, onClick = { delete = true }) }
+    if (p != null && !copy) item {
+      MochiListSection { MochiListRow("删除定价", enabled = !busy, destructive = true, onClick = { delete = true }) }
     }
   }
   if (delete && p != null) Confirm("删除定价？", p.model, "删除定价", { delete = false }) {
     vm.deletePricing(p)
-    close()
   }
 }
