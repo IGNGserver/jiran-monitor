@@ -50,7 +50,10 @@ function policyFields(model) {
       </fluent-dropdown>
     </label>
     ${draft.mode === 'custom' ? `<div class="form-grid">${days('rawDays', 1)}${days('hourlyDays', 0)}</div>` : ''}
-    ${draft.enabled ? `<fluent-switch name="includeDeleted" data-storage-field="includeDeleted" aria-label="${label('storage.deleted')}"${draft.includeDeleted ? ' checked' : ''}${disabled}>${label('storage.deleted')}</fluent-switch>` : ''}
+    ${draft.enabled ? `<label class="storage-switch" for="storage-deleted">
+      <span id="storage-deleted-label">${label('storage.deleted')}</span>
+      <fluent-switch id="storage-deleted" name="includeDeleted" data-storage-field="includeDeleted" aria-labelledby="storage-deleted-label"${draft.includeDeleted ? ' checked' : ''}${disabled}></fluent-switch>
+    </label>` : ''}
   </div>`;
 }
 

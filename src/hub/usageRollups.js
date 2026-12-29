@@ -38,8 +38,10 @@ async function internDimensions(connection, rows) {
     unique.set(digest, [Buffer.from(digest, 'hex'), ...values]);
   }
   const args = [...unique.values()];
-  await connection.query(`INSERT INTO usage_dimensions (digest, ${labels.join(', ')}) VALUES ?
-    ON DUPLICATE KEY UPDATE id = id`, [args]);
+  const tuple = '(' + ['?', ...labels.map(() => '?')].join(',') + ')';
+  await connection.execute(`INSERT INTO usage_dimensions (digest, ${labels.join(', ')})
+    VALUES ${args.map(() => tuple).join(',')}
+    ON DUPLICATE KEY UPDATE id = id`, args.flat());
   const [found] = await connection.query(`SELECT CAST(id AS CHAR) AS id, digest, ${labels.join(', ')}
     FROM usage_dimensions WHERE digest IN (?)`, [args.map(([digest]) => digest)]);
   const ids = new Map(found.map(item => [item.digest.toString('hex'), item]));
@@ -76,16 +78,17 @@ async function writeVerified(connection, deviceId, grain, groups) {
   const rows = [...groups.values()];
   const keys = rows.map(row => [row.bucket_at, row.dimension_id]);
   async function read() {
-    const [existing] = await connection.query(`SELECT bucket_at, CAST(dimension_id AS CHAR) AS dimension_id,
+    const [existing] = await connection.execute(`SELECT bucket_at, CAST(dimension_id AS CHAR) AS dimension_id,
       first_at, last_at, ${measures(false)} FROM usage_rollups
-      WHERE device_id = ? AND grain = ? AND (bucket_at, dimension_id) IN (?) FOR UPDATE`, [deviceId, grain, keys]);
+      WHERE device_id = ? AND grain = ? AND (bucket_at, dimension_id) IN (${keys.map(() => '(?,?)').join(',')}) FOR UPDATE`, [deviceId, grain, ...keys.flat()]);
     return new Map(existing.map(row => [+row.bucket_at + ':' + row.dimension_id, row]));
   }
   const before = await read();
   const args = rows.map(row => [deviceId, grain, row.bucket_at, row.dimension_id, row.first_at, row.last_at,
     ...counters.map(key => sqlAmount(row[key], key))]);
-  await connection.query(`INSERT INTO usage_rollups (${fields.join(', ')}) VALUES ?
-    ON DUPLICATE KEY UPDATE ${merge}`, [args]);
+  const tuple = '(' + fields.map(() => '?').join(',') + ')';
+  await connection.execute(`INSERT INTO usage_rollups (${fields.join(', ')}) VALUES ${args.map(() => tuple).join(',')}
+    ON DUPLICATE KEY UPDATE ${merge}`, args.flat());
   const after = await read();
   for (const [key, delta] of groups) {
     const old = before.get(key);
@@ -108,9 +111,9 @@ async function compactBatch(connection, { deviceId, grain, cutoff, includeDelete
   const time = raw ? 'recorded_at' : 'bucket_at';
   const select = raw ? labels.join(', ') + ', recorded_at AS first_at, recorded_at AS last_at'
     : 'CAST(dimension_id AS CHAR) AS dimension_id, first_at, last_at';
-  const [rows] = await connection.query(`SELECT CAST(id AS CHAR) AS source_id, ${select}, ${measures(raw)}
+  const [rows] = await connection.execute(`SELECT CAST(id AS CHAR) AS source_id, ${select}, ${measures(raw)}
     FROM ${table} WHERE device_id = ? AND ${time} < ? ${raw ? '' : "AND grain = 'hour'"}
-    ORDER BY ${time}, ${raw ? 'id' : 'dimension_id'} LIMIT ? FOR UPDATE`, [deviceId, cutoff, limit]);
+    ORDER BY ${time}, ${raw ? 'id' : 'dimension_id'} LIMIT ${Math.min(1000, Math.max(1, Math.trunc(limit)))} FOR UPDATE`, [deviceId, cutoff]);
   if (!rows.length) return 0;
   if (raw) await internDimensions(connection, rows);
   await writeVerified(connection, deviceId, grain, groupRows(rows, grain, zone));

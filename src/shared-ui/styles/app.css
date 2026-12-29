@@ -1562,6 +1562,7 @@ fluent-listbox[popover]:popover-open {
 .settings-advanced-body { display: grid; gap: 12px; padding-top: 4px; }
 .settings-advanced-body .transfer-form { display: grid; gap: 12px; }
 .storage-policy, .storage-preview { display: grid; gap: 12px; min-width: 0; }
+.storage-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .storage-metrics {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));

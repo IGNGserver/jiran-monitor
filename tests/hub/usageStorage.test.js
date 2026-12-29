@@ -46,10 +46,12 @@ test('failed compaction rolls back, unlocks and never discards raw events', asyn
       if (sql.includes('SELECT * FROM usage_storage_policy')) {
         return [[{ enabled: 1, raw_days: 30, hourly_days: 180, include_deleted: 1 }]];
       }
-      if (sql.includes('FROM usage_events')) throw new Error('read_failed');
       return [[]];
     },
-    async execute() { return [[{ deleted_at: null }]]; },
+    async execute(sql) {
+      if (sql.includes('FROM usage_events')) throw new Error('read_failed');
+      return [[{ deleted_at: null }]];
+    },
     beginTransaction() {}, rollback() { calls.push('rollback'); }, release() { calls.push('release'); }
   };
   await assert.rejects(oneBatch({ getConnection: () => connection }, policy, {

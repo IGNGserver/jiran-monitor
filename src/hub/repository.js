@@ -995,12 +995,12 @@ function createRepository(pool) {
     return { factCount, dayCount, truncated: document?.truncated === true };
   }
 
-  function analyticsFilterSql(filters = {}, { events = false, alias = '' } = {}) {
+  function analyticsFilterSql(filters = {}, { events = false, alias = '', deviceAlias = alias } = {}) {
     const clauses = [];
     const values = [];
     const prefix = alias ? `${alias}.` : '';
     const columns = {
-      device: `${prefix}device_id`, client: `${prefix}client`, model: `${prefix}model`, provider: events ? `COALESCE(${prefix}provider, '')` : `${prefix}provider`
+      device: deviceAlias ? `${deviceAlias}.device_id` : 'device_id', client: `${prefix}client`, model: `${prefix}model`, provider: events ? `COALESCE(${prefix}provider, '')` : `${prefix}provider`
     };
     for (const [name, column] of Object.entries(columns)) {
       const selected = Array.isArray(filters[name]) ? filters[name] : [];
@@ -1052,6 +1052,9 @@ function createRepository(pool) {
 
   async function queryUsageEventAnalytics({ from, to, filters = {}, limit = 50_000 }, executor = pool) {
     const { clauses, values } = analyticsFilterSql(filters, { events: true, alias: 'e' });
+    const retained = analyticsFilterSql(filters, { events: true, alias: 'd', deviceAlias: 'r' });
+    retained.clauses.push('r.last_at >= ?', 'r.first_at < ?');
+    retained.values.push(date(from), date(to));
     clauses.push('e.recorded_at >= ?', 'e.recorded_at < ?');
     values.push(date(from), date(to));
     // One consistent read across the compaction boundary. Aggregate the
@@ -1075,8 +1078,7 @@ function createRepository(pool) {
         r.grain = 'day', r.first_at, r.last_at
       FROM usage_rollups r JOIN usage_dimensions d ON d.id = r.dimension_id
       JOIN devices a ON a.device_id = r.device_id AND a.deleted_at IS NULL
-      WHERE ${clauses.join(' AND ').replaceAll('e.recorded_at >=', 'r.last_at >=')
-        .replaceAll('e.recorded_at <', 'r.first_at <').replaceAll('e.device_id', 'r.device_id').replaceAll('e.', 'd.')}
+      WHERE ${retained.clauses.join(' AND ')}
     )
     SELECT hour_bucket, device_id, client, session_id, model, provider, project_id, project_label,
       SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens) AS total_tokens,
@@ -1086,7 +1088,7 @@ function createRepository(pool) {
       SUM(credits) AS credits, MAX(daily) AS daily, MIN(first_at) AS first_at, MAX(last_at) AS last_at
       FROM ledger GROUP BY hour_bucket, device_id, client, session_id, model, provider, project_id, project_label
       ORDER BY hour_bucket, device_id, client, session_id, model, provider, project_id, project_label
-      LIMIT ${Math.max(1, Math.floor(limit) + 1)}`, [...values, ...values]);
+      LIMIT ${Math.max(1, Math.floor(limit) + 1)}`, [...values, ...retained.values]);
     for (const row of rows) {
       if (row.first_at < date(from) || row.last_at >= date(to)) throw precisionUnavailable();
     }

@@ -11,6 +11,8 @@ Open Management → Data management on an authenticated HTTPS Hub. The default k
 
 The two thresholds measure age from the same UTC midnight. Include deleted devices controls compaction for soft-deleted devices. Their data stays hidden in both analytics and range totals until reactivation. The Hub retains device identities, display snapshots and sync baselines. Transfers move compacted usage along with raw usage.
 
+![Balanced policy and preview with example data in the Chinese Web interface](design/hub-storage.png)
+
 ## Before enabling
 
 1. Verify a restorable database backup. If older versions recorded repeated charges, [review historical costs](USAGE_REPAIR.md) first. Compaction sums recorded amounts including errors.
