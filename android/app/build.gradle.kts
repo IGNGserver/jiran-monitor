@@ -92,6 +92,9 @@ private fun releaseVersionCode(version: String): Int {
 
 dependencies {
   implementation(project(":coui"))
+  val mochiVersion = "0.8.5"
+  implementation("io.github.feice11:mochi-compose:$mochiVersion")
+  implementation("io.github.feice11:mochi-icons:$mochiVersion")
   implementation(libs.androidx.core.ktx)
   implementation(libs.androidx.activity.compose)
   implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -124,9 +127,14 @@ dependencies {
   debugImplementation("androidx.compose.ui:ui-test-manifest")
 
   val miuixVersion = "0.9.5-rc03"
-  implementation("top.yukonga.miuix.kmp:miuix-ui-android:$miuixVersion")
-  implementation("top.yukonga.miuix.kmp:miuix-preference-android:$miuixVersion")
-  implementation("top.yukonga.miuix.kmp:miuix-glass-android:$miuixVersion")
+  // Mochi 0.8.5 builds its palette against the MaterialKolor 4.1.1 SchemeTonalSpot
+  // constructor. MIUIX brings in 6.1.0 for its optional ThemeController, whose
+  // dynamic scheme API moved packages. CommunityMiuix passes explicit Colors.
+  for (module in listOf("miuix-ui-android", "miuix-preference-android", "miuix-glass-android")) {
+    implementation("top.yukonga.miuix.kmp:$module:$miuixVersion") {
+      exclude(group = "com.materialkolor")
+    }
+  }
 
   constraints {
     // Keep the target APK and Compose UI tests on the same futures API.

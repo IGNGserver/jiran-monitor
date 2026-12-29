@@ -25,6 +25,8 @@ import com.igng.tokenmonitor.android.data.model.HistoryDayDto
 import com.igng.tokenmonitor.android.ui.devices.DevicesScreen
 import com.igng.tokenmonitor.android.ui.components.*
 import com.igng.tokenmonitor.android.ui.more.ComponentStylePicker
+import com.igng.tokenmonitor.android.ui.mochi.Appearance
+import com.igng.tokenmonitor.android.ui.mochi.MochiSurface
 import com.igng.tokenmonitor.android.ui.theme.*
 import com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors
 import com.igng.tokenmonitor.android.widget.WidgetPalettes
@@ -35,6 +37,35 @@ import org.junit.Test
 class ComponentStyleTest {
   @get:Rule(order = 0) val posture = WindowLayoutInfoPublisherRule()
   @get:Rule(order = 1) val compose = createAndroidComposeRule<ComponentActivity>()
+
+  @Test fun mochiToManufacturerAndBackKeepsTheOriginalChoiceAndOtherSettings() {
+    val file = compose.activity.getSharedPreferences("mochi_style_test", Context.MODE_PRIVATE)
+    val isolated = object : ContextWrapper(compose.activity) {
+      override fun getSharedPreferences(name: String?, mode: Int) = file
+    }
+    file.edit().clear().putString("theme_seed", "teal").commit()
+    val vm = PreferencesViewModel(UserPreferencesStore(isolated))
+    val original = vm.preferences.value
+    assertTrue(installedFrontends.resolve(UserPreferencesStore.startupStyle(isolated)).isMochi)
+    compose.setContent {
+      val prefs by vm.preferences.collectAsState()
+      if (installedFrontends.resolve(prefs.componentStyleId).isMochi) {
+        MochiSurface(prefs.copy(reduceMotionMode = ReduceMotionMode.Reduced)) { Appearance(prefs, vm) }
+      } else {
+        JiranTheme(prefs.themeSeed, prefs.themeMode, ReduceMotionMode.Reduced, prefs.componentStyleId) {
+          Column(Modifier.verticalScroll(rememberScrollState())) { ComponentStylePicker(vm::setComponentStyle) }
+        }
+      }
+    }
+    compose.onNodeWithText("手机厂商原生模式").assertExists()
+    compose.onNodeWithText("ColorOS 17").performScrollTo().performClick()
+    assertEquals(original.copy(componentStyleId = COUI_STYLE_ID), UserPreferencesStore(isolated).read())
+    compose.onNodeWithText("ColorOS 17 · COUI").assertIsSelected().performClick()
+    compose.onNodeWithText("使用 Mochi").performClick()
+    compose.onNodeWithText("Mochi").assertExists()
+    assertEquals(original, UserPreferencesStore(isolated).read())
+    file.edit().clear().apply()
+  }
 
   @Test fun changingStyleWhileFoldedKeepsTheSelectionThroughBothHingeOrientations() {
     compose.setContent {
@@ -118,7 +149,7 @@ class ComponentStyleTest {
     val isolated = object : ContextWrapper(compose.activity) {
       override fun getSharedPreferences(name: String?, mode: Int) = file
     }
-    file.edit().clear().putString("theme_mode", "dark").putString("theme_seed", "teal")
+    file.edit().clear().putString("component_style", MATERIAL_STYLE_ID).putString("theme_mode", "dark").putString("theme_seed", "teal")
       .putString("analytics_device_filter", "studio").commit()
     val vm = PreferencesViewModel(UserPreferencesStore(isolated))
     val original = vm.preferences.value
@@ -177,7 +208,7 @@ class ComponentStyleTest {
     compose.onNodeWithText("Material 3 Expressive").assertIsSelected()
     compose.onNodeWithTag("debug-chips").assertDoesNotExist()
     assertEquals(original.copy(componentStyleId = "unavailable"), UserPreferencesStore(isolated).read())
-    assertEquals(WidgetPalettes.resolve(isolated, original), WidgetPalettes.resolve(isolated, vm.preferences.value))
+    assertEquals(WidgetPalettes.resolve(isolated, original.copy(componentStyleId = "mochi")), WidgetPalettes.resolve(isolated, vm.preferences.value))
     file.edit().clear().apply()
   }
 

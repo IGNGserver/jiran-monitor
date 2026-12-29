@@ -17,6 +17,7 @@ class PreferencesViewModel @Inject constructor(
   val preferences = store.preferences
 
   fun setComponentStyle(id: String) = store.setComponentStyle(id)
+  fun setMochiGlass(enabled: Boolean) = store.setMochiGlass(enabled)
   fun setThemeSeed(seed: ThemeSeedId) = store.setThemeSeed(seed)
   fun setCurrency(currency: DisplayCurrency) = store.setCurrency(currency)
   fun setThemeMode(mode: ThemeMode) = store.setThemeMode(mode)

@@ -320,6 +320,11 @@ class HubViewModel @Inject constructor(
     }
   }
 
+  suspend fun refreshAndAwaitSummary() {
+    refreshAll()
+    refreshJob?.join()
+  }
+
   fun refreshAll() {
     if (refreshJob?.isActive == true) return
     val generation = connectionGeneration

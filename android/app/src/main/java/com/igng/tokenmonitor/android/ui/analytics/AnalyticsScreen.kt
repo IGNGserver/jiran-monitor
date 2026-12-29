@@ -709,7 +709,7 @@ private fun ShareAnalyticsTab(
   }
 }
 
-private fun modelsFromSessions(period: PeriodDto?, clientId: String?): Pair<Map<String, Long>, Map<String, Double>> {
+internal fun modelsFromSessions(period: PeriodDto?, clientId: String?): Pair<Map<String, Long>, Map<String, Double>> {
   val tokens = linkedMapOf<String, Long>()
   val costs = linkedMapOf<String, Double>()
   val unknownCosts = mutableSetOf<String>()
@@ -734,7 +734,7 @@ private fun modelsFromSessions(period: PeriodDto?, clientId: String?): Pair<Map<
 }
 
 /** Inverse of `period.clientModels` — the client split of one model, as attributed. */
-private fun clientsFromPeriod(period: PeriodDto?, modelId: String): Pair<Map<String, Long>, Map<String, Double>> {
+internal fun clientsFromPeriod(period: PeriodDto?, modelId: String): Pair<Map<String, Long>, Map<String, Double>> {
   val tokens = linkedMapOf<String, Long>()
   val costs = linkedMapOf<String, Double>()
   for ((client, models) in period?.clientModels.orEmpty()) {
@@ -745,7 +745,7 @@ private fun clientsFromPeriod(period: PeriodDto?, modelId: String): Pair<Map<Str
   return tokens to costs
 }
 
-private fun clientsFromSessions(period: PeriodDto?, modelId: String): Pair<Map<String, Long>, Map<String, Double>> {
+internal fun clientsFromSessions(period: PeriodDto?, modelId: String): Pair<Map<String, Long>, Map<String, Double>> {
   val tokens = linkedMapOf<String, Long>()
   val costs = linkedMapOf<String, Double>()
   val unknownCosts = mutableSetOf<String>()

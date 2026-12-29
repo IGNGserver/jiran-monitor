@@ -10,14 +10,14 @@ class ComponentStyleCatalogTest {
   private val styles = ComponentStyleCatalog(material, listOf(alternate))
 
   @Test fun missingBlankAndUnknownIdsUseMaterial() {
-    assertEquals("m3e", UserPreferences().componentStyleId)
+    assertEquals("mochi", UserPreferences().componentStyleId)
     for (id in listOf(null, "", "  ", "unknown", "Other", "m3e")) {
       assertSame(material, styles.resolve(id))
     }
   }
 
   @Test fun selectionUsesStableIdAndResolvesAgainstTheInstalledBuild() {
-    val old = UserPreferences(themeSeed = ThemeSeedId.Teal, themeMode = ThemeMode.Dark, deviceFilter = "studio")
+    val old = UserPreferences(componentStyleId = MATERIAL_STYLE_ID, themeSeed = ThemeSeedId.Teal, themeMode = ThemeMode.Dark, deviceFilter = "studio")
     val selected = old.copy(componentStyleId = alternate.id)
     assertSame(alternate.presentation, styles.resolve(selected.componentStyleId).presentation)
     val renamed = ComponentStyleCatalog(material, listOf(alternate.copy(label = "Renamed")))

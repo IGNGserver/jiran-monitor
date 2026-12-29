@@ -85,7 +85,6 @@ fun TokenMonitorApp(
   initialDestination: String? = null,
   onDestinationConsumed: () -> Unit = {}
 ) {
-  val navController = rememberNavController()
   val hubState by hubViewModel.state.collectAsStateWithLifecycle()
   // Pause the live stream while the app is backgrounded.
   ActivityForegroundEffect { foreground -> hubViewModel.setForeground(foreground) }
@@ -153,6 +152,14 @@ fun TokenMonitorApp(
   LaunchedEffect(prefs.currency) {
     hubViewModel.publishWidgetsNow()
   }
+  if (com.igng.tokenmonitor.android.ui.theme.installedFrontends.resolve(prefs.componentStyleId).isMochi) {
+    com.igng.tokenmonitor.android.ui.mochi.MochiWorkspace(
+      hubState, hubViewModel, connectionState, connectionViewModel, prefs, preferencesViewModel,
+      updateViewModel, initialDestination, onDestinationConsumed
+    )
+    return
+  }
+  val navController = rememberNavController()
   val snackbarHost = remember { SnackbarHostState() }
   val navBackStack by navController.currentBackStackEntryAsState()
   val destinationRoute = navBackStack?.destination?.route
@@ -560,7 +567,7 @@ private fun NavHostController.openAccount(route: String) {
   navigate(route)
 }
 
-private val WIDGET_DESTINATIONS = setOf(
+internal val WIDGET_DESTINATIONS = setOf(
   "accounts",
   "overview",
   "analytics",

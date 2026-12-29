@@ -31,6 +31,11 @@ the same version. This candidate uses Kotlin 2.4 metadata, readable by the proje
 Kotlin 2.3 compiler and Hilt 2.60.1. The published AARs require compile SDK 37.2.
 The app retains min SDK 26, target SDK 36 and JVM target 17.
 
+Pass explicit `Colors` to `MiuixTheme`. Its optional seed-based ThemeController uses
+MaterialKolor 6.1.0, which moved DynamicScheme and breaks Mochi 0.8.5 at runtime.
+The app excludes that transitive dependency on the MIUIX paths and uses Mochi's
+4.1.1. Recheck both actual hosts on a device whenever either kit changes.
+
 Follow the [Glass compatibility guide](https://compose-miuix-ui.github.io/miuix/guide/glass).
 Only the transitive blur module requires the additional manifest override. Pass a null
 backdrop for an opaque surface on API 26–32 or without hardware acceleration.
@@ -38,7 +43,7 @@ The kit draws the sidebar and toolbar against solid surfaces.
 
 A single `MiuixComponents` service supplies the `miuix` entry. The provider and descriptor
 ship in debug and release builds. Without them the picker omits MIUIX, the app and widgets
-fall back to `m3e`, and the saved ID survives. The keep rules live in `app/proguard-rules.pro`.
+fall back to `mochi`, and the saved ID survives. The keep rules live in `app/proguard-rules.pro`.
 
 Package `jiran/miuix/NOTICE.txt` with the complete [Apache 2.0 license](https://github.com/compose-miuix-ui/miuix/blob/v0.9.5-rc03/LICENSE)
 at `assets/MaterialSymbols-LICENSE.txt`. Typography uses the system sans family.

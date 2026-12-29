@@ -1,0 +1,46 @@
+package com.igng.tokenmonitor.android.ui
+
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.*
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.lifecycle.ViewModelProvider
+import com.igng.tokenmonitor.android.MainActivity
+import com.igng.tokenmonitor.android.data.local.*
+import com.igng.tokenmonitor.android.ui.mochi.MochiSurface
+import com.igng.tokenmonitor.android.ui.mochi.MochiWorkspace
+import org.junit.Rule
+import org.junit.Test
+
+class MochiWorkspaceTest {
+  @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+  @Test fun widgetRoutesReachTheWorkspace() {
+    val activity = compose.activity
+    val state = presentationFixture()
+    val prefs = UserPreferences(reduceMotionMode = ReduceMotionMode.Reduced)
+    var destination by mutableStateOf<String?>(null)
+    compose.runOnIdle {
+      val models = ViewModelProvider(activity)
+      activity.setContent {
+        MochiSurface(prefs) {
+          MochiWorkspace(state, models[HubViewModel::class.java],
+            ConnectionUiState(configured = true, loading = false), models[ConnectionViewModel::class.java],
+            prefs, models[PreferencesViewModel::class.java], models[UpdateViewModel::class.java],
+            destination, { destination = null })
+        }
+      }
+    }
+    for ((route, text) in listOf(
+      "overview" to "今日，全部设备", "analytics/models" to "选择模型",
+      "analytics/trends" to "暂无历史数据", "status" to "设备健康",
+      "accounts" to activity.getString(com.igng.tokenmonitor.android.R.string.probe_alerts), "account/demo" to activity.getString(com.igng.tokenmonitor.android.R.string.probe_credentials),
+      "settings" to "显示货币", "widgets" to "固定到桌面"
+    )) {
+      compose.runOnIdle { destination = route }
+      compose.waitUntil(12000) {
+        destination == null && compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+      }
+    }
+  }
+}

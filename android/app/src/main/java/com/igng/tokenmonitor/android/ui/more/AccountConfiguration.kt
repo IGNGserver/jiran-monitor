@@ -25,7 +25,7 @@ import com.igng.tokenmonitor.android.ui.core.ManagementCapabilities
 import com.igng.tokenmonitor.android.ui.theme.*
 
 @Composable
-private fun probeStatus(value: String?) = stringResource(when (value) {
+internal fun probeStatus(value: String?) = stringResource(when (value) {
   "expected" -> R.string.probe_expected
   "unexpected" -> R.string.probe_unexpected
   "accepted_alias" -> R.string.probe_accepted_alias

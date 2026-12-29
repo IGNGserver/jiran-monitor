@@ -1,5 +1,10 @@
 package com.igng.tokenmonitor.android
 
+import com.igng.tokenmonitor.android.ui.theme.installedFrontends
+import com.igng.tokenmonitor.android.ui.more.StyleShortcutDialog
+import com.igng.tokenmonitor.android.ui.mochi.MochiStyleShortcutDialog
+import com.igng.tokenmonitor.android.ui.mochi.MochiSurface
+import ui.feice.mochi.utils.mochiEnableEdgeToEdge
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -22,6 +27,8 @@ import com.igng.tokenmonitor.android.widget.WidgetIntents
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
+private const val CHOOSE_STYLE = "com.igng.tokenmonitor.android.CHOOSE_STYLE"
+
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
   @Inject lateinit var preferencesStore: UserPreferencesStore
@@ -29,6 +36,7 @@ class MainActivity : ComponentActivity() {
   // A widget's whole-card click carries a destination route. `launchMode` is
   // singleTop so an already-running app receives onNewIntent instead of stacking
   // a second task; the value is consumed once by the NavHost.
+  private var choosingStyle by mutableStateOf(false)
   private var widgetDestination by mutableStateOf<String?>(null)
 
   private fun destination(intent: Intent?): String? {
@@ -42,10 +50,48 @@ class MainActivity : ComponentActivity() {
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    val mochi = installedFrontends.resolve(UserPreferencesStore.startupStyle(this)).isMochi
+    if (mochi) mochiEnableEdgeToEdge()
     super.onCreate(savedInstanceState)
-    widgetDestination = destination(intent)
+    choosingStyle = savedInstanceState?.getBoolean("choosingStyle") ?: (intent?.action == CHOOSE_STYLE)
+    widgetDestination = if (savedInstanceState?.getBoolean("styleHandoff") == true) "settings"
+      else destination(intent)
     setContent {
       val prefs by preferencesStore.preferences.collectAsStateWithLifecycle()
+      if (installedFrontends.resolve(prefs.componentStyleId).isMochi != mochi) {
+        LaunchedEffect(Unit) {
+          changingFrontend = true
+          recreate()
+        }
+        return@setContent
+      }
+      val workspace: @androidx.compose.runtime.Composable () -> Unit = {
+        CompositionLocalProvider(LocalHapticsMode provides prefs.hapticsMode) {
+          TokenMonitorApp(
+            initialDestination = widgetDestination,
+            onDestinationConsumed = {
+              widgetDestination = null
+              // A rotation recreates the activity from the original intent; without
+              // removing the route it would navigate again on every recreation.
+              intent?.data = null
+              intent?.removeExtra(WidgetIntents.EXTRA_DESTINATION)
+            }
+          )
+        }
+      }
+      // Launcher shortcuts may open before the user has ever connected a Hub.
+      // No style ID is accepted from another process. Selection requires a tap.
+      val select: (String) -> Unit = {
+        choosingStyle = false
+        preferencesStore.setComponentStyle(it)
+      }
+      if (mochi) {
+        MochiSurface(prefs) {
+          workspace()
+          if (choosingStyle) MochiStyleShortcutDialog(select) { choosingStyle = false }
+        }
+        return@setContent
+      }
       // Edge-to-edge is re-asserted rather than set once in onCreate, because the
       // client can now pin dark-on-a-light-system (or the reverse) independently of
       // the platform.  `enableEdgeToEdge()` defaults to *auto*, which follows the
@@ -67,24 +113,26 @@ class MainActivity : ComponentActivity() {
         )
       }
       JiranTheme(prefs.themeSeed, prefs.themeMode, prefs.reduceMotionMode, prefs.componentStyleId) {
-        CompositionLocalProvider(LocalHapticsMode provides prefs.hapticsMode) {
-          TokenMonitorApp(
-            initialDestination = widgetDestination,
-            onDestinationConsumed = {
-              widgetDestination = null
-              // A rotation recreates the activity from the original intent; without
-              // removing the route it would navigate again on every recreation.
-              intent?.data = null
-              intent?.removeExtra(WidgetIntents.EXTRA_DESTINATION)
-            }
-          )
-        }
+        workspace()
+        if (choosingStyle) StyleShortcutDialog(select) { choosingStyle = false }
       }
     }
   }
 
+  private var changingFrontend = false
+
+  override fun onSaveInstanceState(outState: Bundle) {
+    super.onSaveInstanceState(outState)
+    outState.putBoolean("choosingStyle", choosingStyle)
+    if (changingFrontend) outState.putBoolean("styleHandoff", true)
+  }
+
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
+    choosingStyle = intent.action == CHOOSE_STYLE
+    // A one-shot chooser is not a navigation destination. Keep the original
+    // launch identity and any pending widget or notification across recreation.
+    if (choosingStyle) return
     setIntent(intent)
     widgetDestination = destination(intent)
   }
