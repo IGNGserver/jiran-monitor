@@ -13,7 +13,6 @@ import ui.feice.mochi.list.*
 import ui.feice.mochi.navigation.*
 import ui.feice.mochi.theme.MochiTheme
 import androidx.activity.compose.BackHandler
-import androidx.compose.ui.platform.LocalDensity
 import com.igng.tokenmonitor.android.data.model.*
 import com.igng.tokenmonitor.android.ui.components.*
 import com.igng.tokenmonitor.android.ui.overview.deviceSecondaryPeriods
@@ -73,7 +72,7 @@ internal fun Quotas(s: HubUiState, hub: HubViewModel, open: (String) -> Unit) {
   val entries = projection.rows.mapIndexed { i, p -> "${p.sourceKey}:${limitRowIdentity(p, i)}" to p }
   val active = entries.firstOrNull { it.first == selected }?.second
   BoxWithConstraints(Modifier.fillMaxSize()) {
-    val wide = maxWidth >= 840.dp && LocalDensity.current.fontScale <= 1.6f
+    val wide = canSplit()
     val list: @Composable () -> Unit = {
       Page("额度", back = false, refresh = hub::refreshAndAwaitSummary) {
         item {
@@ -88,7 +87,10 @@ internal fun Quotas(s: HubUiState, hub: HubViewModel, open: (String) -> Unit) {
                 1 + projection.providers.indexOf(projection.providerFilter),
                 { page.selectProvider(projection.providers.getOrNull(it - 1).orEmpty()) })
             }
-            if (s.authorization?.authenticated == true && s.authorization.capabilities.hubAccounts != false) Link("管理账户") { open("accounts") }
+            val auth = s.authorization
+            if (auth?.authenticated == true && auth.capabilities.hubAccounts != false) {
+              Link("管理账户") { open("accounts") }
+            }
           }
         }
         if (entries.isEmpty()) item { MochiEmptyState("暂无额度记录") }
@@ -132,7 +134,7 @@ internal fun Devices(s: HubUiState, hub: HubViewModel, open: (String) -> Unit) {
   var selected by rememberSaveable { mutableStateOf<String?>(null) }
   val current = selected
   BoxWithConstraints(Modifier.fillMaxSize()) {
-    val split = maxWidth >= 840.dp && LocalDensity.current.fontScale <= 1.6f
+    val split = canSplit()
     val list: @Composable () -> Unit = {
       Page("设备", back = false, refresh = { hub.refreshDevices().join() }) {
         if (s.devices.isEmpty()) item { MochiEmptyState(if (s.isLoading) "正在读取设备" else "暂无设备") }

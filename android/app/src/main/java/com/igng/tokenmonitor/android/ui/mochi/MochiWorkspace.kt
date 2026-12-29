@@ -14,6 +14,7 @@ import ui.feice.mochi.navigation.*
 import ui.feice.mochi.theme.MochiTheme
 import android.net.Uri
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -41,6 +42,9 @@ internal fun MochiWorkspace(
 ) {
   val toast = rememberMochiToastState()
   var previous by remember { mutableStateOf<String?>(null) }
+  LaunchedEffect(connection.configured, connection.message) {
+    if (connection.configured && !connection.message.isNullOrBlank()) toast.show(connection.message)
+  }
   LaunchedEffect(state.error) {
     val error = state.error ?: return@LaunchedEffect
     if (error != previous) toast.show(error)
@@ -98,11 +102,26 @@ internal fun MochiWorkspace(
               "projects" -> Records(state, hub, true, ::open)
               "session" -> SessionDetail(id, scoped, fleet, ::open)
               "device" -> DeviceDetail(id, state, hub, ::open)
-              "settings" -> if (route == "settings/connection") {
-                ConnectionPage(connection, connect, hub, true)
-              } else SettingsPage(prefs, preferences, ::open)
-              "appearance" -> Appearance(prefs, preferences)
-              "updates" -> Updates(updates)
+              "settings", "appearance", "updates" -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                val wide = canSplit()
+                val section = if (route == "settings" && wide) "appearance" else route
+                val directory: @Composable () -> Unit = {
+                  SettingsPage(prefs, preferences, ::open, back = !wide || route == "settings")
+                }
+                val detail: @Composable () -> Unit = {
+                  when (section) {
+                    "settings/connection" -> ConnectionPage(connection, connect, hub, true)
+                    "updates" -> Updates(updates)
+                    "appearance" -> Appearance(prefs, preferences, back = route != "settings")
+                    else -> Unit
+                  }
+                }
+                when {
+                  wide -> MochiListDetailScaffold(true, directory, detailPane = detail)
+                  section == "settings" -> directory()
+                  else -> detail()
+                }
+              }
               "widgets" -> Widgets(prefs, preferences)
               "accounts" -> Accounts(state, hub)
               "pricing" -> Pricing(state, hub)
@@ -123,6 +142,10 @@ internal fun MochiWorkspace(
     }
   }
 }
+
+@Composable
+internal fun BoxWithConstraintsScope.canSplit() =
+  maxWidth >= 840.dp && LocalDensity.current.fontScale <= 1.6f
 
 @Composable
 internal fun Page(

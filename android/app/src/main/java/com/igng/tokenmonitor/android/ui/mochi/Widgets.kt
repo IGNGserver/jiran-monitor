@@ -13,6 +13,8 @@ import ui.feice.mochi.list.*
 import ui.feice.mochi.navigation.*
 import ui.feice.mochi.theme.MochiTheme
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.igng.tokenmonitor.android.R
 import com.igng.tokenmonitor.android.data.local.UserPreferences
 import com.igng.tokenmonitor.android.ui.components.providerDisplayName
 import com.igng.tokenmonitor.android.ui.widgets.requestPin
@@ -27,7 +29,9 @@ private val names = mapOf(
 @Composable
 internal fun Widgets(prefs: UserPreferences, vm: PreferencesViewModel) {
   val context = LocalContext.current
-  var message by remember { mutableStateOf<String?>(null) }
+  val brand = stringResource(R.string.app_name)
+  val supported = remember(context) { android.appwidget.AppWidgetManager.getInstance(context).isRequestPinAppWidgetSupported }
+  var message by remember(supported, brand) { mutableStateOf(if (supported) null else "请长按桌面，在小组件中选择 $brand。") }
   Page("桌面小组件") {
     item {
       MochiListSection(header = "固定到桌面", footer = message) {
@@ -38,7 +42,7 @@ internal fun Widgets(prefs: UserPreferences, vm: PreferencesViewModel) {
             WidgetKind.Dashboard -> "4×4"
             WidgetKind.Models -> "4×2 或 4×3"
           }
-          MochiListRow(label, value = size, onClick = { message = requestPin(context, kind) })
+          MochiListRow(label, value = size, enabled = supported, onClick = { message = requestPin(context, kind) })
         }
       }
     }

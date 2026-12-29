@@ -260,55 +260,74 @@ internal fun Records(s: HubUiState, vm: HubViewModel, projects: Boolean, open: (
     if (!projects) vm.refreshSessions()
     else if (s.authorization?.capabilities?.deviceDetail == true) s.deviceFilter?.let { vm.refreshDeviceDetail(it) }
   }
-  Page(if (projects) "项目" else "会话", search = {
-    MochiSearchBar(query, { query = it }, placeholder = "搜索已载入记录")
-  }) {
-    item {
-      MochiListSection {
-        val options = if (projects) persistentListOf("用量", "费用", "名称") else persistentListOf("最近", "用量", "费用", "名称")
-        MochiListPickerRow("排序", options, sort, { sort = it })
-      }
-    }
-    if (projects) {
-      val list = queryProjects(ScopePeriod.resolve(s)?.projects.orEmpty(), query, ProjectSort.entries[sort])
-      if (list.isEmpty()) item { MochiEmptyState("未找到项目") }
-      mochiListSection("projects", header = "项目", footer = if (s.stats?.projectsIncomplete == true ||
-          s.stats?.periodProjectsOmitted == true) "部分项目未上报" else null) {
-        rows(list, key = { it.id }) {
-          MochiListRow(it.label, value = formatTokensShort(it.tokens), subtitle = money.format(it.costUsd))
-        }
-      }
-    } else {
-      val list = querySessionRows(matchingSessions(s), query, SessionSort.entries[sort])
-      when {
-        s.sessionsLoading -> item { MochiActivityIndicator() }
-        s.sessionsError != null -> item { Failure(s.sessionsError) { vm.refreshSessions() } }
-        list.isEmpty() -> item { MochiEmptyState("未找到会话") }
-      }
-      val zone = FleetCalendar.zone(s.fleetTimeZone)
-      val groups = if (sort == SessionSort.Recent.ordinal) list.groupBy {
-        runCatching { Instant.parse(it.session.lastUsedAt).atZone(zone).toLocalDate().toString() }
-          .getOrDefault("日期未知")
-      } else mapOf("会话" to list)
-      groups.forEach { (date, entries) ->
-        mochiListSection("sessions-$date", header = date) {
-          rows(entries, key = { it.key }) { row ->
-            val session = row.session
-            Link(session.projectLabel ?: session.sessionId ?: "会话", formatTokensShort(session.totalTokens),
-              formatIsoCompact(session.lastUsedAt)) { open(routeFor("session", row.key)) }
+  var selected by rememberSaveable(s.deviceFilter, s.analyticsPeriod) { mutableStateOf<String?>(null) }
+  BoxWithConstraints(Modifier.fillMaxSize()) {
+    val wide = !projects && canSplit()
+    val listPane: @Composable () -> Unit = {
+      Page(if (projects) "项目" else "会话", search = {
+        MochiSearchBar(query, { query = it }, placeholder = "搜索已载入记录")
+      }) {
+        item {
+          MochiListSection {
+            val options = if (projects) persistentListOf("用量", "费用", "名称") else persistentListOf("最近", "用量", "费用", "名称")
+            MochiListPickerRow("排序", options, sort, { sort = it })
           }
         }
+        if (projects) {
+          val list = queryProjects(ScopePeriod.resolve(s)?.projects.orEmpty(), query, ProjectSort.entries[sort])
+          if (list.isEmpty()) item { MochiEmptyState("未找到项目") }
+          mochiListSection("projects", header = "项目", footer = if (s.stats?.projectsIncomplete == true ||
+              s.stats?.periodProjectsOmitted == true) "部分项目未上报" else null) {
+            rows(list, key = { it.id }) {
+              MochiListRow(it.label, value = formatTokensShort(it.tokens), subtitle = money.format(it.costUsd))
+            }
+          }
+        } else {
+          val list = querySessionRows(matchingSessions(s), query, SessionSort.entries[sort])
+          when {
+            s.sessionsLoading -> item { MochiActivityIndicator() }
+            s.sessionsError != null -> item { Failure(s.sessionsError) { vm.refreshSessions() } }
+            list.isEmpty() -> item { MochiEmptyState("未找到会话") }
+          }
+          val zone = FleetCalendar.zone(s.fleetTimeZone)
+          val groups = if (sort == SessionSort.Recent.ordinal) list.groupBy {
+            runCatching { Instant.parse(it.session.lastUsedAt).atZone(zone).toLocalDate().toString() }
+              .getOrDefault("日期未知")
+          } else mapOf("会话" to list)
+          groups.forEach { (date, entries) ->
+            mochiListSection("sessions-$date", header = date) {
+              rows(entries, key = { it.key }) { row ->
+                val session = row.session
+                Link(session.projectLabel ?: session.sessionId ?: "会话", formatTokensShort(session.totalTokens),
+                  formatIsoCompact(session.lastUsedAt)) { if (wide) selected = row.key else open(routeFor("session", row.key)) }
+              }
+            }
+          }
+          if (s.sessionsTotal > 0) item { Text("已载入 ${s.sessionsShown} 条，共 ${s.sessionsTotal} 条") }
+          if (s.stats?.sessionDetailsOmitted == true) item { Text("部分会话未上报") }
+        }
       }
-      if (s.sessionsTotal > 0) item { Text("已载入 ${s.sessionsShown} 条，共 ${s.sessionsTotal} 条") }
-      if (s.stats?.sessionDetailsOmitted == true) item { Text("部分会话未上报") }
+    }
+    val session = selected
+    if (!wide && session == null) listPane()
+    else {
+      androidx.activity.compose.BackHandler(session != null) { selected = null }
+      MochiListDetailScaffold(session != null, listPane) {
+        if (session == null) Page("会话详情", back = false) { item { MochiEmptyState("选择会话") } }
+        else key(session) { SessionDetail(session, s, false, open, close = { selected = null }) }
+      }
     }
   }
 }
 
 @Composable
-internal fun SessionDetail(key: String, s: HubUiState, fleet: Boolean, open: (String) -> Unit) {
+internal fun SessionDetail(
+  key: String, s: HubUiState, fleet: Boolean, open: (String) -> Unit, close: (() -> Unit)? = null
+) {
   val row = matchingSessions(s).find { it.key == key }?.session
-  Page("会话详情") {
+  Page("会话详情", back = close == null, actions = {
+    if (close != null) MochiBarButton("关闭", close, navId = "close")
+  }) {
     if (row == null) item { MochiEmptyState("会话已不在当前范围内") }
     else {
       item { Readout(row.projectLabel ?: row.sessionId ?: "会话", row.totalTokens, row.costUsd) }

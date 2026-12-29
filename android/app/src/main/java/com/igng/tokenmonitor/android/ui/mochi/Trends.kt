@@ -119,7 +119,20 @@ internal fun TrendPlot(
         onSelectionChange = { index -> pinned = index?.let { points.getOrNull(it)?.date } }
       )
     }
-    if (full && !monthly) Breakdown(points)
+    if (full) {
+      var table by rememberSaveable { mutableStateOf(false) }
+      MochiListSection {
+        MochiListDisclosure("逐期读数", table, { table = it }, value = "${points.size} 期") {
+          points.forEachIndexed { index, entry ->
+            val day = entry.report
+            MochiListRow(entry.date, value = day?.let { format(value(it)) } ?: "未上报",
+              subtitle = if (metric == 3 && day != null) money.format(day.cost) else null,
+              checked = index == selected, onClick = { select(index) })
+          }
+        }
+      }
+      if (!monthly) Breakdown(points)
+    }
   }
 }
 

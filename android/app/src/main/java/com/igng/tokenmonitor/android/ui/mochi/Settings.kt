@@ -13,6 +13,8 @@ import ui.feice.mochi.list.*
 import ui.feice.mochi.navigation.*
 import ui.feice.mochi.theme.MochiTheme
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.igng.tokenmonitor.android.R
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.igng.tokenmonitor.android.data.local.*
@@ -30,9 +32,13 @@ internal fun Management(s: HubUiState, vm: HubViewModel, open: (String) -> Unit)
   MochiLazyLargeTitleScaffold("管理") {
     item {
       MochiListSection {
-        Link("配额账户", s.accounts.size.takeIf { it > 0 }?.toString()) { open("accounts") }
         val ready = s.management
         if (ready is ManagementCapabilities.Ready) {
+          if (ready.authorization.authenticated && ready.authorization.capabilities.hubAccounts != false) {
+            Link("配额账户", s.accounts.size.takeIf { it > 0 }?.toString()) { open("accounts") }
+          } else if (!ready.pricing && !ready.fingerprints) {
+            MochiListRow("当前连接仅可查看用量")
+          }
           if (ready.pricing) Link("手动定价") { open("pricing") }
           if (ready.fingerprints) Link("模型指纹", s.fingerprints.status?.unacknowledgedCount?.takeIf { it > 0 }
             ?.let { "$it 条提醒" }) { open("fingerprints") }
@@ -51,9 +57,9 @@ internal fun Management(s: HubUiState, vm: HubViewModel, open: (String) -> Unit)
 }
 
 @Composable
-internal fun SettingsPage(prefs: UserPreferences, vm: PreferencesViewModel, open: (String) -> Unit) {
+internal fun SettingsPage(prefs: UserPreferences, vm: PreferencesViewModel, open: (String) -> Unit, back: Boolean = true) {
   val haptics = rememberAppHaptics()
-  Page("设置") {
+  Page("设置", back = back) {
     item {
       MochiListSection(header = "显示") {
         Link("外观", "Mochi") { open("appearance") }
@@ -85,11 +91,11 @@ internal fun SettingsPage(prefs: UserPreferences, vm: PreferencesViewModel, open
 }
 
 @Composable
-internal fun Appearance(prefs: UserPreferences, vm: PreferencesViewModel) {
+internal fun Appearance(prefs: UserPreferences, vm: PreferencesViewModel, back: Boolean = true) {
   var glass by remember { mutableStateOf(false) }
   val reveal = LocalReveal.current
   val selected = installedFrontends.resolve(prefs.componentStyleId)
-  Page("外观") {
+  Page("外观", back = back) {
     installedFrontends.available.groupBy { it.family }.forEach { (group, entries) ->
       item(group.name) {
         MochiListSection(header = group.title, footer = when (group) {
@@ -134,7 +140,8 @@ internal fun ConnectionPage(s: ConnectionUiState, vm: ConnectionViewModel, hub: 
   var confirm by remember { mutableStateOf(false) }
   var saving by remember { mutableStateOf(false) }
   val canSubmit = !saving && !s.testing && s.hubUrl.isNotBlank() && (s.connectedWithSession || s.secret.isNotBlank())
-  Page(if (configured) "Hub 连接" else "连接计然", back = configured, actions = {
+  val brand = stringResource(R.string.app_name)
+  Page(if (configured) "Hub 连接" else "连接$brand", back = configured, actions = {
     MochiBarButton("保存", {
       saving = true
       vm.save(hub::onConnectionChanged).invokeOnCompletion { saving = false }
@@ -177,7 +184,7 @@ internal fun Updates(vm: UpdateViewModel) {
   val idle = !s.checking && !s.downloading
   Page("版本与更新") {
     item {
-      MochiListSection(header = "计然", footer = s.message) {
+      MochiListSection(header = stringResource(R.string.app_name), footer = s.message) {
         MochiListRow("当前版本", value = s.currentVersion)
         MochiListPickerRow("更新通道", persistentListOf("稳定版", "预发布版"), if (s.channel == "preview") 1 else 0,
           { vm.setChannel(if (it == 0) "stable" else "preview") }, enabled = idle)

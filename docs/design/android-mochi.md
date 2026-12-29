@@ -46,7 +46,10 @@ are independent. The opt-in glass flag only affects Mochi.
   or two scales, preserve missing data and offer the same date selection through
   touch, arrow keys and accessibility actions. Anchor the calendar to report dates.
 * Quotas and Devices use disclosures or drill-down on phones and list/detail
-  on wide screens. Keep selection by stable identity during refresh.
+  on wide screens. The overview, session list and settings also split at 840 dp
+  of usable content with font scale up to 1.6. A separating hinge restricts
+  the host to the larger side, or to the upper pane in tabletop posture.
+  Keep selection by stable identity during refresh.
 * Management exposes Hub features through authenticated capabilities. Keep
   account credentials and model API keys out of saved UI state. An editor save
   never runs a model. Show the plan before a manual run and the daily bound

@@ -53,7 +53,7 @@ starts with a pending capability read. The final group is derived from one authe
 snapshot, with a separate retry state on failure. Stale results cannot restore a previous
 connection’s permissions.
 
-### Shared contract
+### Shared contract for the manufacturer and classic host
 
 The host owns the Hub connection, ViewModels, capability checks, period and currency semantics,
 device filter, drafts, route stack, deep links, adaptive panes and reduced-motion policy.

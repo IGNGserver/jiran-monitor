@@ -148,7 +148,7 @@ internal fun Overview(s: HubUiState, vm: HubViewModel, prefs: UserPreferences, o
     .take((prefs.homeLimitAccountCount - if (urgent == null) 0 else 1).coerceAtLeast(0))
   val history = s.history.takeIf { s.historyIdentity.isEmpty() } ?: s.stats?.historyPreview
   val money = rememberCostFormatter()
-  Page("总览", back = false, refresh = vm::refreshAndAwaitSummary, actions = { PeriodAction(s, vm) }) {
+  fun LazyListScope.headline() {
     if (p == null) waiting(s, vm)
     else item { Readout("${s.periodLabel()}，全部设备", p.totalTokens, p.costUsd) }
     if (s.realtime != RealtimeStatus.Live) item {
@@ -157,9 +157,16 @@ internal fun Overview(s: HubUiState, vm: HubViewModel, prefs: UserPreferences, o
           subtitle = if (s.stats != null) "当前显示上次收到的数据" else null) { open("settings/connection") }
       }
     }
+    if (prefs.currency.code != "USD" && money.rate == null) item {
+      MochiListSection {
+        MochiListRow("费用暂以美元显示", value = "重试", onClick = { vm.refreshRates() })
+      }
+    }
     if (urgent != null) item {
       MochiListSection(header = "需要关注") { QuotaSummary(urgent, accounts) { open("status") } }
     }
+  }
+  fun LazyListScope.supporting() {
     if (p != null) {
       val tools = p.tools(5)
       val models = p.models.entries.sortedByDescending { it.value }.take(5)
@@ -200,5 +207,19 @@ internal fun Overview(s: HubUiState, vm: HubViewModel, prefs: UserPreferences, o
         Link("设备", "${fleetOnlineCount(s.devices)} / ${s.devices.size} 在线") { open("devices") }
       }
     }
+  }
+  BoxWithConstraints(Modifier.fillMaxSize()) {
+    val wide = canSplit()
+    val main: @Composable () -> Unit = {
+      Page("总览", back = false, refresh = vm::refreshAndAwaitSummary, actions = { PeriodAction(s, vm) }) {
+        headline()
+        if (!wide) supporting()
+      }
+    }
+    if (wide) {
+      MochiListDetailScaffold(false, main, listWidth = 380.dp) {
+        Page("用量明细", back = false) { supporting() }
+      }
+    } else main()
   }
 }

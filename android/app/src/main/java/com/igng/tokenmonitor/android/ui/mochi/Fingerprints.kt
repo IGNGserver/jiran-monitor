@@ -47,6 +47,22 @@ internal fun Fingerprints(s: HubUiState, vm: HubViewModel) {
     if (f.statusStale || f.stale) item { Text("数据可能已过期，请刷新") }
     when (tab) {
       0 -> {
+        f.options?.limits?.let { limits ->
+          item {
+            var expanded by rememberSaveable { mutableStateOf(false) }
+            MochiListSection {
+              MochiListDisclosure("运行限额", expanded, { expanded = it },
+                subtitle = f.status?.blockedReason?.let(::fingerprintExecutionBlockedReasonLabel),
+                value = "滚动 ${limits.windowHours} 小时") {
+                MochiListRow("Hub 总请求", value = "${limits.requestsPerHub} 次")
+                MochiListRow("Hub 总输出", value = "${limits.outputUnitsPerHub} 单位")
+                MochiListRow("每个来源", value = "${limits.requestsPerOrigin} 次")
+                MochiListRow("每条线路", value = "${limits.requestsPerRoute} 次")
+                MochiListRow("定时配置上限", value = limits.maxEnabledSchedules.toString())
+              }
+            }
+          }
+        }
         if (f.profiles.isEmpty()) item {
           if (f.profilesLoading) MochiActivityIndicator() else MochiEmptyState("暂无配置")
         }
