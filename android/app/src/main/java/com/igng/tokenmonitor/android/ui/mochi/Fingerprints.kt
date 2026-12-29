@@ -278,7 +278,7 @@ private fun Schedule(d: FingerprintScheduleDialogState, f: FingerprintUiState, v
     }) {
     if (p != null) item {
       MochiListSection(header = p.name, footer = p.baseUrl) {
-        SwitchSetting("定时检查", d.enabled, vm::setFingerprintScheduleDialogEnabled)
+        SwitchSetting("定时检查", d.enabled, change = vm::setFingerprintScheduleDialogEnabled)
         if (d.enabled) {
           Option("间隔", f.options?.intervalsMinutes.orEmpty(), d.intervalMinutes, ::fingerprintIntervalLabel,
             vm::selectFingerprintScheduleInterval)

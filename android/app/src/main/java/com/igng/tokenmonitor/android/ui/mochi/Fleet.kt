@@ -39,7 +39,7 @@ internal fun QuotaSummary(p: LimitProviderDto, peers: List<LimitProviderDto>, op
 }
 
 @Composable
-private fun QuotaDetails(p: LimitProviderDto) {
+internal fun QuotaDetails(p: LimitProviderDto) {
   MochiListRow("状态", value = p.statusText(), subtitle = if (p.stale || p.lastKnown) "上次已知数据" else null)
   MochiListRow("来源", value = p.sourceLabel, subtitle = p.updatedAt?.let { formatIsoCompact(it) })
   val plan = limitPlanLabel(p)
@@ -74,8 +74,9 @@ internal fun Quotas(s: HubUiState, hub: HubViewModel, open: (String) -> Unit) {
   BoxWithConstraints(Modifier.fillMaxSize()) {
     val wide = canSplit()
     val list: @Composable () -> Unit = {
-      Page("额度", back = false, refresh = hub::refreshAndAwaitSummary) {
-        item {
+      Page("账户", back = false, refresh = hub::refreshAndAwaitSummary) {
+        item { AccountTabs(true, open) }
+        if (projection.sources.isNotEmpty() || projection.providers.isNotEmpty()) item {
           MochiListSection {
             if (projection.sources.isNotEmpty()) {
               MochiListPickerRow("来源", (listOf("全部来源") + projection.sources.map { it.second }).toImmutableList(),
@@ -86,10 +87,6 @@ internal fun Quotas(s: HubUiState, hub: HubViewModel, open: (String) -> Unit) {
               MochiListPickerRow("提供商", (listOf("全部提供商") + projection.providers.map(::providerDisplayName)).toImmutableList(),
                 1 + projection.providers.indexOf(projection.providerFilter),
                 { page.selectProvider(projection.providers.getOrNull(it - 1).orEmpty()) })
-            }
-            val auth = s.authorization
-            if (auth?.authenticated == true && auth.capabilities.hubAccounts != false) {
-              Link("管理账户") { open("accounts") }
             }
           }
         }

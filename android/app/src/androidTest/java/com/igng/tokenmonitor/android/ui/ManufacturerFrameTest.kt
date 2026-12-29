@@ -52,7 +52,11 @@ class ManufacturerFrameTest {
                 when (route) {
                   "overview" -> OverviewScreen(state, {}, {}, {}, {}, {}, hubViewModel = hub)
                   "analytics" -> AnalyticsScreen(state, hub, nav)
-                  "status" -> StatusScreen(state.stats, {})
+                  "accounts" -> AccountsScreen(state, hub, {}, {}, {})
+                  "status" -> Column {
+                    AccountSegments(true, {})
+                    StatusScreen(state.stats, {}, {}, {})
+                  }
                   "devices" -> DevicesScreen(state.devices, nav)
                   "more" -> MoreHubContent(nav, state, {})
                   "settings" -> Column { ComponentStylePicker {} }
@@ -65,7 +69,7 @@ class ManufacturerFrameTest {
       }
     }
     for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
-      for (route in listOf("overview", "analytics", "status", "devices", "more", "settings")) {
+      for (route in listOf("overview", "analytics", "accounts", "status", "devices", "more", "settings")) {
         compose.runOnIdle { frame = mode to route }
         compose.waitForIdle()
         val bitmap = compose.onNodeWithTag("fixture").captureToImage().asAndroidBitmap()
@@ -94,5 +98,11 @@ internal fun presentationFixture(): HubUiState {
     windows = listOf(LimitWindowDto(kind = "weekly", usedPercent = 62.0))
   )))
   return HubUiState(stats = StatsDto(periods = periods, devices = devices, limits = limits),
+    management = com.igng.tokenmonitor.android.ui.core.ManagementCapabilities.Ready(
+      HubAuthorizationDto(authenticated = true, capabilities = HubCapabilitiesDto(
+        hubAccounts = true, accountProbes = true, disclaimerVersion = "fixture-v1"
+      ))
+    ),
+    accounts = listOf(HubAccountDto(id = "demo", provider = "codex", name = "Demo", limits = limits.providers.first())),
     devices = devices, realtime = RealtimeStatus.Live)
 }

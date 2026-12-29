@@ -51,7 +51,7 @@ internal fun Widgets(prefs: UserPreferences, vm: PreferencesViewModel) {
         val options = (listOf(15, 30, 60, 180) + prefs.widgetRefreshMinutes).distinct().sorted()
         MochiListPickerRow("刷新间隔", options.map { "$it 分钟" }.toImmutableList(),
           options.indexOf(prefs.widgetRefreshMinutes), { vm.setWidgetRefreshMinutes(options[it]) })
-        SwitchSetting("隐藏费用", prefs.widgetHideCost, vm::setWidgetHideCost)
+        SwitchSetting("隐藏费用", prefs.widgetHideCost, change = vm::setWidgetHideCost)
       }
     }
   }

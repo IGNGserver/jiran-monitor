@@ -69,7 +69,7 @@ instrument() {
 capture() {
   instrument ManufacturerFrameTest
   mkdir "$RUNNER_TEMP/$1"
-  for frame in {Light,Dark}-{overview,analytics,status,devices,more,settings}.argb; do
+  for frame in {Light,Dark}-{overview,analytics,accounts,status,devices,more,settings}.argb; do
     adb exec-out run-as "$app" cat "files/manufacturer-frames/$frame" > "$RUNNER_TEMP/$1/$frame"
     [[ $(stat -c %s "$RUNNER_TEMP/$1/$frame") -gt 100000 ]]
   done
@@ -83,14 +83,14 @@ capture reference
 capture repeat
 result=0
 if diff -qr "$RUNNER_TEMP/reference" "$RUNNER_TEMP/repeat"; then
-  echo 'Baseline repeat matched across 12 frames.'
+  echo 'Baseline repeat matched across 14 frames.'
 else
   result=1
 fi
 install_build candidate
 capture current
 if diff -qr "$RUNNER_TEMP/reference" "$RUNNER_TEMP/current"; then
-  echo 'All 12 ColorOS frames match byte for byte.'
+  echo 'All 14 ColorOS frames match byte for byte.'
 else
   result=1
 fi

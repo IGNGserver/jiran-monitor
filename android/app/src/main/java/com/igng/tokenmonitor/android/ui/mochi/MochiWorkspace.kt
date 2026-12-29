@@ -13,6 +13,11 @@ import ui.feice.mochi.list.*
 import ui.feice.mochi.navigation.*
 import ui.feice.mochi.theme.MochiTheme
 import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.res.stringResource
+import com.igng.tokenmonitor.android.R
+import com.igng.tokenmonitor.android.data.model.validAccountId
+import com.igng.tokenmonitor.android.data.model.supportsAccountProbes
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.lazy.LazyListScope
@@ -26,7 +31,7 @@ import ui.feice.mochi.icons.MochiLucideIcon
 private val tabs = listOf(
   Triple("overview", "总览", "house"),
   Triple("analytics", "分析", "chart-no-axes-combined"),
-  Triple("status", "额度", "gauge"),
+  Triple("accounts", "账户", "wallet"),
   Triple("devices", "设备", "monitor-smartphone"),
   Triple("more", "管理", "layout-grid")
 )
@@ -60,6 +65,7 @@ internal fun MochiWorkspace(
         else -> {
           val nav = rememberMochiNavigator("root")
           val tabState = rememberMochiTabScaffoldState()
+          var health by rememberSaveable { mutableStateOf(false) }
           var analysis by rememberSaveable { mutableIntStateOf(0) }
           val items = remember {
             tabs.map { (_, label, icon) ->
@@ -67,9 +73,11 @@ internal fun MochiWorkspace(
             }.toImmutableList()
           }
           fun open(target: String) {
-            val root = tabs.indexOfFirst { it.first == target.substringBefore('/') }
+            val tab = if (target == "status") "accounts" else target.substringBefore('/')
+            val root = tabs.indexOfFirst { it.first == tab }
             if (root >= 0) {
               if (nav.canPop) nav.popToRootImmediately()
+              if (tab == "accounts") health = target == "status"
               when (target) {
                 "analytics/tools" -> analysis = 0
                 "analytics/models" -> analysis = 1
@@ -78,59 +86,78 @@ internal fun MochiWorkspace(
               tabState.select(root)
             } else if (target != nav.current) nav.push(target)
           }
-          MochiNavHost(nav) { route ->
-            val id = Uri.decode(route.substringAfter('/').substringBefore('?'))
-            val fleet = route.endsWith("?fleet=true")
-            val scoped = if (fleet && state.deviceFilter != null) {
-              // Paged rows belong to the analysis filter until a matching request completes.
-              state.copy(deviceFilter = null, sessions = emptyList(), sessionsPeriod = "")
-            } else state
-            when (route.substringBefore('/')) {
-              "root" -> MochiTabScaffold(items, state = tabState, swipeBetweenTabs = false) { index ->
-                when (tabs[index].first) {
-                  "overview" -> Overview(state, hub, prefs, ::open)
-                  "analytics" -> Analysis(state, hub, analysis, { analysis = it }, ::open)
-                  "status" -> Quotas(state, hub, ::open)
-                  "devices" -> Devices(state, hub, ::open)
-                  "more" -> Management(state, hub, ::open)
-                }
+          val accountsVisible = nav.current == "root" && tabs[tabState.selectedIndex].first == "accounts"
+          BackHandler(enabled = accountsVisible && health) { health = false }
+          fun accountRoute(route: String) {
+            open("accounts")
+            open(route)
+          }
+          Column(Modifier.fillMaxSize()) {
+            val warning = state.accountAlerts.firstOrNull()
+            if (warning != null && state.authorization.supportsAccountProbes &&
+              (!accountsVisible || health) && !nav.current.startsWith("account/")) {
+              Box(Modifier.statusBarsPadding()) {
+                MochiListRow(stringResource(R.string.probe_warning), destructive = true,
+                  onClick = { accountRoute("account/" + warning.accountId) }, chevron = true)
               }
-              "client" -> ClientDetail(id, scoped, fleet, ::open)
-              "model" -> ModelDetail(id, scoped, hub, fleet, ::open)
-              "models" -> Compare(scoped, hub, fleet, ::open)
-              "sessions" -> Records(state, hub, false, ::open)
-              "projects" -> Records(state, hub, true, ::open)
-              "session" -> SessionDetail(id, scoped, fleet, ::open)
-              "device" -> DeviceDetail(id, state, hub, ::open)
-              "settings", "appearance", "updates" -> BoxWithConstraints(Modifier.fillMaxSize()) {
-                val wide = canSplit()
-                val section = if (route == "settings" && wide) "appearance" else route
-                val directory: @Composable () -> Unit = {
-                  SettingsPage(prefs, preferences, ::open, back = !wide || route == "settings")
-                }
-                val detail: @Composable () -> Unit = {
-                  when (section) {
-                    "settings/connection" -> ConnectionPage(connection, connect, hub, true)
-                    "updates" -> Updates(updates)
-                    "appearance" -> Appearance(prefs, preferences, back = route != "settings")
-                    else -> Unit
+            }
+            MochiNavHost(nav) { route ->
+              val id = Uri.decode(route.substringAfter('/').substringBefore('?'))
+              val fleet = route.endsWith("?fleet=true")
+              val scoped = if (fleet && state.deviceFilter != null) {
+                // Paged rows belong to the analysis filter until a matching request completes.
+                state.copy(deviceFilter = null, sessions = emptyList(), sessionsPeriod = "")
+              } else state
+              when (route.substringBefore('/')) {
+                "root" -> MochiTabScaffold(items, state = tabState, swipeBetweenTabs = false) { index ->
+                  when (tabs[index].first) {
+                    "overview" -> Overview(state, hub, prefs, ::open)
+                    "analytics" -> Analysis(state, hub, analysis, { analysis = it }, ::open)
+                    "accounts" -> if (health) Quotas(state, hub, ::open) else Accounts(state, hub, ::open)
+                    "devices" -> Devices(state, hub, ::open)
+                    "more" -> Management(state, hub, ::open)
                   }
                 }
-                when {
-                  wide -> MochiListDetailScaffold(true, directory, detailPane = detail)
-                  section == "settings" -> directory()
-                  else -> detail()
+                "client" -> ClientDetail(id, scoped, fleet, ::open)
+                "model" -> ModelDetail(id, scoped, hub, fleet, ::open)
+                "models" -> Compare(scoped, hub, fleet, ::open)
+                "sessions" -> Records(state, hub, false, ::open)
+                "projects" -> Records(state, hub, true, ::open)
+                "session" -> SessionDetail(id, scoped, fleet, ::open)
+                "device" -> DeviceDetail(id, state, hub, ::open)
+                "settings", "appearance", "updates" -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                  val wide = canSplit()
+                  val section = if (route == "settings" && wide) "appearance" else route
+                  val directory: @Composable () -> Unit = {
+                    SettingsPage(prefs, preferences, ::open, back = !wide || route == "settings")
+                  }
+                  val detail: @Composable () -> Unit = {
+                    when (section) {
+                      "settings/connection" -> ConnectionPage(connection, connect, hub, true)
+                      "updates" -> Updates(updates)
+                      "appearance" -> Appearance(prefs, preferences, back = route != "settings")
+                      else -> Unit
+                    }
+                  }
+                  when {
+                    wide -> MochiListDetailScaffold(true, directory, detailPane = detail)
+                    section == "settings" -> directory()
+                    else -> detail()
+                  }
                 }
+                "widgets" -> Widgets(prefs, preferences)
+                "account" -> AccountDetail(id, state, hub)
+                "pricing" -> Pricing(state, hub)
+                "fingerprints" -> Fingerprints(state, hub)
               }
-              "widgets" -> Widgets(prefs, preferences)
-              "accounts" -> Accounts(state, hub)
-              "pricing" -> Pricing(state, hub)
-              "fingerprints" -> Fingerprints(state, hub)
             }
           }
           LaunchedEffect(initial) {
             if (initial == null) return@LaunchedEffect
-            if (initial in WIDGET_DESTINATIONS) {
+            if (initial == "fingerprints" ||
+              (initial.startsWith("account/") && validAccountId(initial.removePrefix("account/")))) {
+              accountRoute(initial)
+            } else if (initial in WIDGET_DESTINATIONS) {
               if (initial == "settings" || initial == "widgets") tabState.select(tabs.lastIndex)
               open(initial)
             }
@@ -166,9 +193,9 @@ internal fun Link(title: String, value: String? = null, subtitle: String? = null
   MochiListRow(title, value = value, subtitle = subtitle, chevron = true, onClick = onClick)
 
 @Composable
-internal fun SwitchSetting(label: String, checked: Boolean, change: (Boolean) -> Unit) {
+internal fun SwitchSetting(label: String, checked: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
   MochiListRow(label, trailing = {
-    MochiSwitch(checked, change, hapticProfile = LocalFeedback.current,
+    MochiSwitch(checked, change, enabled = enabled, hapticProfile = LocalFeedback.current,
       modifier = Modifier.semantics { contentDescription = label })
   })
 }

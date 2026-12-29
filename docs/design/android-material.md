@@ -11,7 +11,7 @@ These classic screenshots use a local fixture Hub with synthetic data.
 
 ## Reading and navigation
 
-The five destinations are Overview, Analysis, Quotas, Devices and Management.
+The five destinations are Overview, Analysis, Accounts, Devices and Management.
 Start with the selected period, its token total and cost. Tap the total for a precise count.
 Put the most urgent account directly below that summary. Show tools, models, remaining allowances, trends
 and devices in descending reading priority. In a split layout, move sources, trend and devices to the supporting pane.
@@ -27,7 +27,7 @@ Closing the picker discards uncommitted changes. Week totals start on Monday.
 
 Quota rows keep per-account identity, status, remaining share and reset data. Select an account to see its
 details in a second pane or expand the row on a phone. Devices retain their diagnostics, contributions and
-management actions. Management groups accounts, pricing, widgets and settings. The settings tabs
+management actions. Accounts includes Health and probe settings. Management groups pricing, widgets and settings. The settings tabs
 separate appearance, interaction and connection, and application updates. Actions continue to use Hub capabilities.
 
 ## Component styles
@@ -48,7 +48,7 @@ low or narrow windows. The bar measures its own inset and yields to the keyboard
 Selected destinations use filled or heavier Rounded glyphs. COUI overrides only the
 analysis, quota and management glyphs in navigation.
 
-Management keeps accounts, widgets and local settings in fixed positions. Each connection
+Management keeps widgets and local settings in fixed positions. Each connection
 starts with a pending capability read. The final group is derived from one authenticated
 snapshot, with a separate retry state on failure. Stale results cannot restore a previous
 connection’s permissions.

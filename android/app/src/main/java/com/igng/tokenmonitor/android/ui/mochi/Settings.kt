@@ -30,17 +30,16 @@ import ui.feice.mochi.icons.MochiLucideIcon
 @Composable
 internal fun Management(s: HubUiState, vm: HubViewModel, open: (String) -> Unit) {
   MochiLazyLargeTitleScaffold("管理") {
-    item {
+    val ready = s.management
+    if (ready !is ManagementCapabilities.Ready || !ready.authorization.authenticated ||
+      ready.pricing || (ready.fingerprints && !ready.authorization.capabilities.accountProbes)) item {
       MochiListSection {
-        val ready = s.management
         if (ready is ManagementCapabilities.Ready) {
-          if (ready.authorization.authenticated && ready.authorization.capabilities.hubAccounts != false) {
-            Link("配额账户", s.accounts.size.takeIf { it > 0 }?.toString()) { open("accounts") }
-          } else if (!ready.pricing && !ready.fingerprints) {
+          if (!ready.pricing && !ready.fingerprints && !ready.authorization.authenticated) {
             MochiListRow("当前连接仅可查看用量")
           }
           if (ready.pricing) Link("手动定价") { open("pricing") }
-          if (ready.fingerprints) Link("模型指纹", s.fingerprints.status?.unacknowledgedCount?.takeIf { it > 0 }
+          if (ready.fingerprints && !ready.authorization.capabilities.accountProbes) Link("模型指纹", s.fingerprints.status?.unacknowledgedCount?.takeIf { it > 0 }
             ?.let { "$it 条提醒" }) { open("fingerprints") }
         } else if (ready == ManagementCapabilities.Failed) {
           MochiListRow("未能读取 Hub 功能", value = "重试", onClick = vm::retryManagementCapabilities)
@@ -161,7 +160,7 @@ internal fun ConnectionPage(s: ConnectionUiState, vm: ConnectionViewModel, hub: 
     }
     item {
       MochiListSection(footer = if (s.allowInsecureHttp) "远程 HTTP 无法保护传输中的数据。" else null) {
-        SwitchSetting("允许远程 HTTP", s.allowInsecureHttp, vm::updateAllowInsecureHttp)
+        SwitchSetting("允许远程 HTTP", s.allowInsecureHttp, change = vm::updateAllowInsecureHttp)
         MochiListRow("测试连接", loading = s.testing, enabled = canSubmit, onClick = { vm.testConnection() })
       }
     }

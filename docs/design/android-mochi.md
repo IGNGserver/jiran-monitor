@@ -45,7 +45,12 @@ are independent. The opt-in glass flag only affects Mochi.
   Use the library line chart for continuous reports. Where a chart needs real holes
   or two scales, preserve missing data and offer the same date selection through
   touch, arrow keys and accessibility actions. Anchor the calendar to report dates.
-* Quotas and Devices use disclosures or drill-down on phones and list/detail
+* Accounts includes Health, the target of existing quota links and widgets.
+  Check the authenticated account capability before loading credentials or
+  settings. Use ProbeDraft for validation and risk consent. Confirm the exact
+  models for a manual run. Keep the legacy profile manager separate. Resolve
+  notifications only for valid account IDs and consume each intent once.
+* Health and Devices use disclosures or drill-down on phones and list/detail
   on wide screens. The overview, session list and settings also split at 840 dp
   of usable content with font scale up to 1.6. A separating hinge restricts
   the host to the larger side, or to the upper pane in tabletop posture.
@@ -64,7 +69,7 @@ Run `npm run verify:android`, `:app:testDebugUnitTest` and
 separately. Building the test APK alone gives no visual evidence.
 
 The Android presentation PR workflow builds the base and candidate with one
-shared fixture. It captures the five roots and component picker in two modes
+shared fixture. It captures the five roots, Health and the component picker in two modes
 on API 35. A second baseline rendering must match before the upgraded build
 is accepted. Compare every ARGB byte including dimensions, with no masks.
 The COUI top bar picks a fresh gradient noise seed on each draw. The workflow

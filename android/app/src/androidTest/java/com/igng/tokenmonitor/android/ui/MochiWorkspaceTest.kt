@@ -34,6 +34,7 @@ class MochiWorkspaceTest {
     for ((route, text) in listOf(
       "overview" to "今日，全部设备", "analytics/models" to "选择模型",
       "analytics/trends" to "暂无历史数据", "status" to "设备健康",
+      "accounts" to activity.getString(com.igng.tokenmonitor.android.R.string.probe_alerts), "account/demo" to activity.getString(com.igng.tokenmonitor.android.R.string.probe_credentials),
       "settings" to "显示货币", "widgets" to "固定到桌面"
     )) {
       compose.runOnIdle { destination = route }

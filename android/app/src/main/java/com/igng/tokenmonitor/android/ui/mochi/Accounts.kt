@@ -13,6 +13,10 @@ import ui.feice.mochi.list.*
 import ui.feice.mochi.navigation.*
 import ui.feice.mochi.theme.MochiTheme
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.res.stringResource
+import com.igng.tokenmonitor.android.R
+import com.igng.tokenmonitor.android.ui.more.displayTitle
+import com.igng.tokenmonitor.android.ui.more.probeStatus
 import androidx.compose.ui.platform.LocalUriHandler
 import com.igng.tokenmonitor.android.data.model.*
 import com.igng.tokenmonitor.android.ui.components.*
@@ -24,51 +28,90 @@ import kotlinx.serialization.json.buildJsonObject
 import ui.feice.mochi.basic.Text
 
 @Composable
-internal fun Accounts(s: HubUiState, vm: HubViewModel) {
-  val auth = s.authorization
-  val owner = auth?.authenticated == true && auth.capabilities.hubAccounts != false
-  var edit by rememberSaveable { mutableStateOf<String?>(null) }
+internal fun AccountTabs(health: Boolean, open: (String) -> Unit) {
+  MochiSegmentedControl(if (health) 1 else 0, {
+    if ((it == 1) != health) open(if (it == 1) "status" else "accounts")
+  }, persistentListOf(stringResource(R.string.probe_accounts), stringResource(R.string.probe_health)))
+}
+
+internal val HubUiState.canManageAccounts: Boolean
+  get() = authorization?.let { it.authenticated && it.capabilities.hubAccounts != false } == true
+
+@Composable
+internal fun Accounts(s: HubUiState, vm: HubViewModel, open: (String) -> Unit) {
+  val owner = s.canManageAccounts
+  val probes = s.authorization.supportsAccountProbes
+  var creating by rememberSaveable { mutableStateOf(false) }
   var delete by remember { mutableStateOf<HubAccountDto?>(null) }
-  LaunchedEffect(auth) { if (owner) vm.refreshAccounts() }
-  val editing = s.accounts.find { it.id == edit }
-  if (owner && edit != null && (edit == "" || editing != null)) {
-    val close = { vm.clearAccountDraft(); edit = null }
+  LaunchedEffect(owner) { if (owner) vm.refreshAccounts() }
+  if (owner && creating) {
+    val close = { vm.clearAccountDraft(); creating = false }
     BackHandler { close() }
-    AccountEditor(editing, s, vm, close)
+    AccountEditor(null, s, vm, close)
     return
   }
-  Page("配额账户", refresh = if (owner) ({ vm.refreshAccounts().join() }) else null,
-    actions = { if (owner) MochiBarButton("添加", { vm.clearAccountDraft(); edit = "" }, navId = "add") }) {
+  Page("账户", back = false, refresh = if (owner) ({ vm.refreshAccounts().join() }) else null,
+    actions = { if (owner) MochiBarButton("添加", { vm.clearAccountDraft(); creating = true },
+      enabled = !s.accountBusy, navId = "add") }) {
+    item { AccountTabs(false, open) }
+    if ((s.management as? ManagementCapabilities.Ready)?.fingerprints == true) item {
+      MochiListSection { Link(stringResource(R.string.fingerprints_title)) { open("fingerprints") } }
+    }
     if (!owner) {
-      item { MochiEmptyState("当前连接无法管理账户") }
+      item { AccountUnavailable(s, vm) }
       return@Page
     }
+    if (s.accountsLoading || s.accountBusy) item { MochiActivityIndicator() }
     s.accountsError?.let { item { Failure(it) { vm.refreshAccounts() } } }
-    if (s.accounts.isEmpty()) item {
-      if (s.accountsLoading) MochiActivityIndicator() else MochiEmptyState("暂无托管账户")
+    if (probes) item {
+      MochiListSection(header = "Hub 托管 · " + s.accounts.size) {
+        MochiListRow(stringResource(R.string.probe_quota), value = s.accounts.count { it.quotaProbeEnabled }.toString())
+        MochiListRow(stringResource(R.string.probe_fingerprint), value = s.accounts.count { it.fingerprintProbeEnabled }.toString())
+        MochiListRow(stringResource(R.string.probe_alerts), value = s.accountAlerts.size.toString())
+      }
     }
-    mochiListSection("accounts", header = "Hub 托管") {
-      rows(s.accounts, key = { it.id }) { a ->
-        var expanded by rememberSaveable { mutableStateOf(false) }
-        MochiListDisclosure(a.label ?: a.name ?: a.accountEmail ?: providerDisplayName(a.provider),
-          expanded, { expanded = it }, value = if (a.enabled) "已启用" else "已停用",
-          subtitle = a.lastError ?: a.status ?: providerDisplayName(a.provider)) {
-          SwitchSetting("启用", a.enabled) { vm.saveAccount(a.id, a.provider, a.name, a.label, it, null) }
-          MochiListRow("立即抓取", enabled = a.enabled, subtitle = a.lastSuccessAt?.let { formatRelativeTime(it) },
-            onClick = { vm.refreshAccountQuota(a.id) })
-          Link("编辑凭据") { vm.clearAccountDraft(); edit = a.id }
-          MochiListRow("删除账户", destructive = true, onClick = { delete = a })
+    if (s.accounts.isEmpty() && !s.accountsLoading) item { MochiEmptyState(stringResource(R.string.probe_empty)) }
+    s.accounts.forEach { a ->
+      item(key = "account/" + a.id) {
+        MochiListSection {
+          MochiListRow(a.displayTitle(), enabled = validAccountId(a.id), chevron = true,
+            onClick = { open("account/" + a.id) }, value = stringResource(R.string.probe_configure),
+            subtitle = listOfNotNull(providerDisplayName(a.provider), a.lastError ?: a.status).joinToString(" · "))
+          if (probes) {
+            AccountAlerts(a.id, s, vm)
+            MochiListRow(stringResource(R.string.probe_quota),
+              value = if (a.quotaProbeEnabled) a.status.orEmpty() else stringResource(R.string.probe_off))
+            val summary = a.fingerprint
+            MochiListRow(stringResource(R.string.probe_fingerprint),
+              value = if (a.fingerprintProbeEnabled) probeStatus(summary?.lastStatus) else stringResource(R.string.probe_off),
+              subtitle = summary?.lastRunAt?.let { formatRelativeTime(it) })
+            a.fingerprintConfig?.models.orEmpty().forEach { model ->
+              val run = summary?.models?.firstOrNull { it.requestedModel == model.requestedModel }
+              MochiListRow(model.requestedModel, value = probeStatus(run?.status))
+            }
+          }
+          a.limits?.let { QuotaDetails(it) }
+          MochiListRow("删除账户", enabled = !s.accountBusy, destructive = true, onClick = { delete = a })
         }
       }
     }
   }
   delete?.takeIf { owner }?.let { a ->
-    Confirm("删除账户？", a.label ?: a.name ?: a.provider, "删除账户", { delete = null }) { vm.deleteAccount(a.id) }
+    Confirm("删除账户？", a.displayTitle(), "删除账户", { delete = null }) { vm.deleteAccount(a.id) }
   }
 }
 
 @Composable
-private fun AccountEditor(existing: HubAccountDto?, s: HubUiState, vm: HubViewModel, close: () -> Unit) {
+internal fun AccountUnavailable(s: HubUiState, vm: HubViewModel) {
+  when (s.management) {
+    ManagementCapabilities.Loading -> MochiActivityIndicator()
+    ManagementCapabilities.Failed -> Failure("未能读取 Hub 功能", vm::retryManagementCapabilities)
+    else -> MochiEmptyState(stringResource(if (s.canManageAccounts) R.string.probe_empty else R.string.probe_signin))
+  }
+}
+
+@Composable
+internal fun AccountEditor(existing: HubAccountDto?, s: HubUiState, vm: HubViewModel, close: () -> Unit) {
   val providers = AccountCredentials.providers
   var provider by rememberSaveable { mutableStateOf(existing?.provider ?: providers.first()) }
   var name by rememberSaveable { mutableStateOf(existing?.name.orEmpty()) }
@@ -91,8 +134,10 @@ private fun AccountEditor(existing: HubAccountDto?, s: HubUiState, vm: HubViewMo
       }, enabled = existing != null || fields.values.any { it.isNotBlank() }, navId = "save")
     }) {
     item {
-      MochiListSection(header = "账户信息", footer = if (provider in AccountCredentials.riskNoticeProviders)
-        "使用非官方登录凭据可能触发提供商风控，账户存在被限制的风险。" else null) {
+      MochiListSection(header = "账户信息", footer = stringResource(
+        if (oauth) R.string.probe_oauth_help else R.string.probe_secret_help
+      )) {
+        if (existing == null) MochiListRow(stringResource(R.string.probe_create_hint))
         if (existing == null) MochiListPickerRow("提供商", providers.map(::providerDisplayName).toImmutableList(),
           providers.indexOf(provider), {
             if (provider != providers[it]) {
@@ -129,7 +174,7 @@ private fun AccountEditor(existing: HubAccountDto?, s: HubUiState, vm: HubViewMo
           }
         }
       }
-      session?.sessionId?.let { sid ->
+      session?.sessionId?.takeIf { it.isNotBlank() }?.let { sid ->
         item {
           MochiTextField(paste, { paste = it; vm.accountDraft.paste = it }, placeholder = "回调地址或授权码", secure = true)
         }
@@ -145,7 +190,7 @@ private fun AccountEditor(existing: HubAccountDto?, s: HubUiState, vm: HubViewMo
         MochiTextField(fields[option.key].orEmpty(), {
           fields = fields + (option.key to it)
           vm.accountDraft.values = fields
-        }, secure = true, placeholder = option.label)
+        }, secure = true, placeholder = option.resource?.let { stringResource(it) } ?: option.label)
       }
     }
     s.accountsError?.let { item { Text(it) } }
