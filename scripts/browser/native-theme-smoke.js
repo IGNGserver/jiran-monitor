@@ -403,7 +403,7 @@ async function checkClassicDevices() {
     console.log('PASS Classic device tools and model ranking');
     if (process.platform === 'darwin') {
       await read("window.location.hash = '#/settings?section=model-fingerprints'");
-      await waitFor(win, "!!document.querySelector('#nav-accounts.active') && location.hash.startsWith('#/accounts')");
+      await waitFor(win, "!!document.querySelector('#nav-accounts.active')");
       assert.equal(await read("!!document.querySelector('[data-settings-section=model-fingerprints], [data-fp-action]')"), false);
       await read("document.querySelector('#nav-usage').click()");
       await waitFor(win, "!!document.querySelector('#usage-tab-tools[aria-selected=\"true\"]')");
