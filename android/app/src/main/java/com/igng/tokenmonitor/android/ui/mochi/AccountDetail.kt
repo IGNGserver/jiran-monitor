@@ -109,6 +109,7 @@ private fun QuotaPreview(a: HubAccountDto, s: HubUiState, vm: HubViewModel) {
 private enum class Consent { Quota, Fingerprint, Save }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun ProbeSettings(account: HubAccountDto, state: HubUiState, vm: HubViewModel) {
   val version = state.authorization?.capabilities?.disclaimerVersion
   val initial = remember(account) { ProbeDraft(account) }
@@ -182,13 +183,16 @@ private fun ProbeSettings(account: HubAccountDto, state: HubUiState, vm: HubView
       }
       Schedule(config.schedule) { update(config.copy(schedule = it)) }
     }
-    MochiListSection(footer = if (invalid || !valid) stringResource(R.string.probe_invalid) else null) {
-      MochiListRow(stringResource(R.string.probe_save), enabled = valid && !state.accountBusy,
-        onClick = { change(Consent.Save, draft.quota || draft.fingerprint) })
-      if (dirty) MochiListRow(stringResource(R.string.probe_discard), onClick = { draft = initial; clear() })
-      MochiListRow(stringResource(R.string.probe_run), enabled = canRun, onClick = { confirmRun = true })
+    if (invalid || !valid) Text(stringResource(R.string.probe_invalid), style = MochiTheme.textStyles.subhead)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      MochiButton(onClick = { change(Consent.Save, draft.quota || draft.fingerprint) },
+        enabled = valid && !state.accountBusy) { Text(stringResource(R.string.probe_save)) }
+      if (dirty) MochiButton(onClick = { draft = initial; clear() }, style = MochiButtonStyle.Tonal) {
+        Text(stringResource(R.string.probe_discard))
+      }
     }
     MochiListSection(header = stringResource(R.string.probe_history)) {
+      MochiListRow(stringResource(R.string.probe_run), enabled = canRun, onClick = { confirmRun = true })
       val runs = state.accountRuns[account.id].orEmpty()
       if (runs.isEmpty()) MochiListRow(stringResource(R.string.probe_unknown))
       runs.forEach { run ->

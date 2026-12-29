@@ -68,7 +68,9 @@ are independent. The opt-in glass flag only affects Mochi.
 ## Acceptance checks
 
 Run `npm run verify:android`, `:app:testDebugUnitTest` and
-`:app:assembleDebugAndroidTest`. Run the instrumentation suite on an emulator or device
+`:app:assembleDebugAndroidTest`. The presentation job also runs `:app:runUnitTests`
+and `:app:lintDebug`, lists informational Mochi design findings and rejects
+Mochi warnings inside the default frontend. Run the instrumentation suite on an emulator or device
 separately. Building the test APK alone gives no visual evidence.
 
 The Android presentation PR workflow builds the base and candidate with one

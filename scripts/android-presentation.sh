@@ -66,12 +66,30 @@ instrument() {
     return 1
   fi
 }
+# Only retry the transport of an already-rendered frame. Never rerender a
+# mismatched image. A truncated ADB stream can still return status zero.
+read_frame() {
+  local frame=$1 output=$2
+  timeout 45 adb wait-for-device &&
+    timeout 45 adb exec-out run-as "$app" cat "files/manufacturer-frames/$frame" > "$output" &&
+    python3 - "$output" <<'PY'
+import os, struct, sys
+with open(sys.argv[1], 'rb') as stream:
+    width, height = struct.unpack('>ii', stream.read(8))
+    size = os.fstat(stream.fileno()).st_size
+    if width <= 0 or height <= 0 or size != 8 + width * height * 4 or size <= 100000:
+        sys.exit(f'Incomplete frame: {size} bytes for {width}x{height}')
+PY
+}
 capture() {
   instrument ManufacturerFrameTest
   mkdir "$RUNNER_TEMP/$1"
   for frame in {Light,Dark}-{overview,analytics,accounts,status,devices,more,settings}.argb; do
-    adb exec-out run-as "$app" cat "files/manufacturer-frames/$frame" > "$RUNNER_TEMP/$1/$frame"
-    [[ $(stat -c %s "$RUNNER_TEMP/$1/$frame") -gt 100000 ]]
+    if ! read_frame "$frame" "$RUNNER_TEMP/$1/$frame"; then
+      echo "Retrying ADB read of $frame" >&2
+      adb reconnect offline
+      read_frame "$frame" "$RUNNER_TEMP/$1/$frame"
+    fi
   done
 }
 install_build baseline

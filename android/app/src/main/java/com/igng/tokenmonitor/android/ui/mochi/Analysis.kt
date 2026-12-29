@@ -62,6 +62,13 @@ internal fun Analysis(s: HubUiState, vm: HubViewModel, tab: Int, select: (Int) -
             devices.indexOfFirst { it.deviceId == s.deviceFilter } + 1,
             { vm.setDeviceFilter(devices.getOrNull(it - 1)?.deviceId) })
         }
+        if (tab == 1 && p != null) {
+          MochiListPickerRow("排序", persistentListOf("用量", "费用", "输入", "输出", "名称"), sort.ordinal,
+            { sort = ModelSort.entries[it] })
+          MochiListRow(if (choosing) "结束选择" else "选择模型", value = "${s.comparisonModels.size} / 4",
+            onClick = { choosing = !choosing })
+          if (s.comparisonModels.size >= 2) Link("比较模型") { open("models/compare") }
+        }
       }
     }
     if (tab == 2) {
@@ -79,15 +86,6 @@ internal fun Analysis(s: HubUiState, vm: HubViewModel, tab: Int, select: (Int) -
       val visible = queryModelRows(models, query, sort)
       item {
         MochiSearchBar(query, { query = it }, placeholder = "搜索模型")
-      }
-      item {
-        MochiListSection {
-          MochiListPickerRow("排序", persistentListOf("用量", "费用", "输入", "输出", "名称"), sort.ordinal,
-            { sort = ModelSort.entries[it] })
-          MochiListRow(if (choosing) "结束选择" else "选择模型", value = "${s.comparisonModels.size} / 4",
-            onClick = { choosing = !choosing })
-          if (s.comparisonModels.size >= 2) Link("比较模型") { open("models/compare") }
-        }
       }
       if (visible.isEmpty()) item {
         MochiEmptyState(if (query.isBlank()) "当前时段没有模型明细" else "未找到匹配的模型")

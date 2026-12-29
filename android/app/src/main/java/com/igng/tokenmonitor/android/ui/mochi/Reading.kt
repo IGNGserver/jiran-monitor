@@ -142,6 +142,7 @@ internal fun ToolRow(row: ShareEntry, fleet: Boolean, open: (String) -> Unit) {
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 internal fun Overview(s: HubUiState, vm: HubViewModel, prefs: UserPreferences, open: (String) -> Unit) {
   val p = ScopePeriod.resolve(s.copy(deviceFilter = null))
   val limits = rememberActiveLimits(s.stats?.limits)
@@ -154,19 +155,26 @@ internal fun Overview(s: HubUiState, vm: HubViewModel, prefs: UserPreferences, o
   fun LazyListScope.headline() {
     if (p == null) waiting(s, vm)
     else item { Readout("${s.periodLabel()}，全部设备", p.totalTokens, p.costUsd) }
-    if (s.realtime != RealtimeStatus.Live) item {
-      MochiListSection {
-        Link(if (s.realtime == RealtimeStatus.Reconnecting) "正在重新连接" else "连接已断开",
-          subtitle = if (s.stats != null) "当前显示上次收到的数据" else null) { open("settings/connection") }
+    val missingRate = prefs.currency.code != "USD" && money.rate == null
+    if (s.realtime != RealtimeStatus.Live || missingRate || urgent != null) item {
+      MochiListSection(header = "需要关注") {
+        if (s.realtime != RealtimeStatus.Live) {
+          Link(if (s.realtime == RealtimeStatus.Reconnecting) "正在重新连接" else "连接已断开",
+            subtitle = if (s.stats != null) "当前显示上次收到的数据" else null) { open("settings/connection") }
+        }
+        if (missingRate) MochiListRow("费用暂以美元显示", value = "重试", onClick = { vm.refreshRates() })
+        if (urgent != null) QuotaSummary(urgent, accounts) { open("status") }
       }
     }
-    if (prefs.currency.code != "USD" && money.rate == null) item {
-      MochiListSection {
-        MochiListRow("费用暂以美元显示", value = "重试", onClick = { vm.refreshRates() })
+    item {
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        overviewSecondaryPeriods(s.analyticsPeriod, s.stats?.periods).forEach { period ->
+          Column(Modifier.weight(1f)) {
+            Text(period.label, style = MochiTheme.textStyles.subhead, color = MochiTheme.colorScheme.onSurfaceVariant)
+            Text(period.period?.let { formatTokensShort(it.totalTokens) } ?: "—", style = MochiTheme.textStyles.titleLarge)
+          }
+        }
       }
-    }
-    if (urgent != null) item {
-      MochiListSection(header = "需要关注") { QuotaSummary(urgent, accounts) { open("status") } }
     }
   }
   fun LazyListScope.supporting() {
@@ -193,21 +201,16 @@ internal fun Overview(s: HubUiState, vm: HubViewModel, prefs: UserPreferences, o
     if (others.isNotEmpty()) item {
       MochiListSection(header = "账户额度") { others.forEach { QuotaSummary(it, accounts) { open("status") } } }
     }
-    item {
-      MochiListSection(header = "其他时段") {
-        overviewSecondaryPeriods(s.analyticsPeriod, s.stats?.periods).forEach {
-          MochiListRow(it.label, value = it.period?.let { period -> formatTokensShort(period.totalTokens) } ?: "—")
-        }
-      }
-    }
     if (history != null) {
       item { HistorySummary(history.summary) }
       item { TrendPlot(history.daily.takeLast(7), title = "近 7 天") }
     }
     item {
-      MochiListSection {
-        Link("查看趋势") { open("analytics/trends") }
-        Link("设备", "${fleetOnlineCount(s.devices)} / ${s.devices.size} 在线") { open("devices") }
+      FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        MochiButton(onClick = { open("analytics/trends") }, style = MochiButtonStyle.Tonal) { Text("查看趋势") }
+        MochiButton(onClick = { open("devices") }, style = MochiButtonStyle.Tonal) {
+          Text("在线设备 ${fleetOnlineCount(s.devices)} / ${s.devices.size}")
+        }
       }
     }
   }
