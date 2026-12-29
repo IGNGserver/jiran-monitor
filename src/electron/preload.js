@@ -68,7 +68,22 @@ function subscribeWindowEvent(channel, callback) {
   return () => ipcRenderer.removeListener(channel, listener);
 }
 
+// A click can recreate a parked window before its renderer finishes booting.
+let pendingAccount;
+let accountListener;
+ipcRenderer.on('account-alert:open', (_event, target) => {
+  if (accountListener) accountListener(target);
+  else pendingAccount = target;
+});
+
 contextBridge.exposeInMainWorld('tokenMonitor', {
+  notifyAccountAlert: alert => ipcRenderer.invoke('account-alert:notify', alert),
+  onOpenAccountAlert: callback => {
+    accountListener = callback;
+    if (pendingAccount) callback(pendingAccount);
+    pendingAccount = null;
+    return () => { if (accountListener === callback) accountListener = null; };
+  },
   publishWorkspace: frame => ipcRenderer.send('winui:frame', frame),
   onWorkspaceEvent: callback => subscribeWindowEvent('winui:event', callback),
   // --- Shared-UI transport surface -----------------------------------------

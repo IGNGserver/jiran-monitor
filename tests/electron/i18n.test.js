@@ -42,6 +42,19 @@ function untranslated(keys) {
   return offenders;
 }
 
+test('Accounts uses the same localized title in navigation and all probe controls have translations', () => {
+  const { ACCOUNT_MESSAGES } = require('../../src/shared-ui/core/i18nAccounts.js');
+  const names = { en: 'Accounts', 'zh-CN': '账户', 'zh-TW': '帳戶', ja: 'アカウント', ko: '계정' };
+  for (const locale of SUPPORTED_LOCALES) {
+    assert.equal(translate(locale, 'nav.accounts'), names[locale]);
+    assert.equal(translate(locale, 'accounts.title'), names[locale]);
+    for (const key of Object.keys(ACCOUNT_MESSAGES.en)) {
+      assert.ok(ACCOUNT_MESSAGES[locale][key], `${locale} ${key}`);
+      assert.equal(translate(locale, key), ACCOUNT_MESSAGES[locale][key]);
+    }
+  }
+});
+
 test('the main process localizes from the shared catalog, not a second copy', () => {
   const mainSource = fs.readFileSync(path.join(REPO_ROOT, 'src', 'electron', 'main.js'), 'utf8');
   assert.match(mainSource, /require\('\.\.\/shared-ui\/core\/i18n\.js'\)/);

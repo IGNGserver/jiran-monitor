@@ -65,6 +65,7 @@ export function canUseFingerprints({ authorization, managementStatus }) {
 }
 
 export function isFingerprintPage(prefs, presentation) {
+  if (prefs?.view === 'accounts') return prefs.limitTab === 'profiles';
   return presentation?.fingerprintsInUsage
     ? prefs?.view === 'usage' && prefs.usageTab === 'fingerprints'
     : prefs?.view === 'settings' && prefs.managementSection === 'model-fingerprints';

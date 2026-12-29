@@ -1,3 +1,4 @@
+import { ACCOUNT_MESSAGES } from './i18nAccounts.js';
 import { MODEL_FINGERPRINT_MESSAGES } from './i18nModelFingerprints.js';
 
 const ANALYSIS_ZH_CN = {
@@ -534,8 +535,8 @@ const MESSAGES = {
     'devices.showAllDevices': 'Show all devices',
     'nav.skip': 'Skip to content',
     'nav.pricing': 'Pricing',
-    'accounts.title': 'Provider accounts',
-    'accounts.add': 'Add provider account',
+    'accounts.title': 'Accounts',
+    'accounts.add': 'Add account',
     'accounts.edit': 'Edit account',
     'accounts.hint': 'Accounts and encrypted credentials are stored on the Hub. The Hub polls quotas centrally and distributes them to every connected client.',
     'accounts.credentialKeepHint': 'When editing, blank secret fields keep the existing credential. JSON mode replaces the complete credential.',
@@ -866,8 +867,8 @@ const MESSAGES = {
     ...ANALYSIS_ZH_CN,
     'nav.skip': '跳到正文',
     'nav.pricing': '价格',
-    'accounts.title': '服务商账号',
-    'accounts.add': '添加服务商账号',
+    'accounts.title': '账户',
+    'accounts.add': '添加账户',
     'accounts.edit': '编辑账号',
     'accounts.hint': '账号与加密凭据统一存储在 Hub。由 Hub 集中轮询额度并自动分发给所有客户端。',
     'accounts.credentialKeepHint': '编辑时留空的密钥字段会保留现有凭据；JSON 模式会替换完整凭据。',
@@ -1198,8 +1199,8 @@ const MESSAGES = {
     ...ANALYSIS_ZH_TW,
     'nav.skip': '跳至正文',
     'nav.pricing': '價格',
-    'accounts.title': '服務商帳號',
-    'accounts.add': '新增服務商帳號',
+    'accounts.title': '帳戶',
+    'accounts.add': '新增帳戶',
     'accounts.edit': '編輯帳號',
     'accounts.hint': '帳號與加密憑證統一儲存在 Hub。由 Hub 集中輪詢額度並自動分發至所有用戶端。',
     'accounts.credentialKeepHint': '編輯時留空的密鑰欄位會保留現有憑證；JSON 模式會替換完整憑證。',
@@ -1530,7 +1531,7 @@ const MESSAGES = {
     ...ANALYSIS_JA,
     'nav.skip': '本文へ移動',
     'nav.pricing': '料金',
-    'accounts.title': 'プロバイダーアカウント',
+    'accounts.title': 'アカウント',
     'accounts.add': 'アカウントを追加',
     'accounts.edit': 'アカウントを編集',
     'accounts.hint': 'アカウントと暗号化された認証情報は Hub に保存され、Hub が一括で上限を取得して各端末に配信します。',
@@ -1862,7 +1863,7 @@ const MESSAGES = {
     ...ANALYSIS_KO,
     'nav.skip': '본문으로 이동',
     'nav.pricing': '가격',
-    'accounts.title': '제공자 계정',
+    'accounts.title': '계정',
     'accounts.add': '계정 추가',
     'accounts.edit': '계정 편집',
     'accounts.hint': '계정과 암호화된 자격 증명은 Hub에 저장되며, Hub가 한도를 일괄 조회하여 연결된 클라이언트에 배포합니다.',
@@ -2212,7 +2213,7 @@ const PAGE_MESSAGES = {
     'page.devices.description': 'Monitor the machines contributing data to this Hub.',
     'page.limits.description': 'Quota, balance, and account health across providers.',
     'page.trends.description': 'Read the longer pattern behind daily usage and cost.',
-    'page.settings.description': 'Provider accounts, shared consumption records, and this dashboard\'s preferences.',
+    'page.settings.description': 'Shared consumption records and dashboard preferences.',
     'usage.tabs.tools': 'Tools',
     'period.label': 'Reporting period',
     'usage.tabs.models': 'Models',
@@ -2440,7 +2441,7 @@ const PAGE_MESSAGES = {
     'page.devices.description': '监控向当前 Hub 提供数据的机器。',
     'page.limits.description': '查看各服务商的额度、余额和账号健康度。',
     'page.trends.description': '从更长时间范围理解每日用量和成本变化。',
-    'page.settings.description': '集中管理服务商账号、共享消费记录与网页偏好。',
+    'page.settings.description': '管理共享消费记录与网页偏好。',
     'usage.tabs.tools': '工具',
     'period.label': '统计周期',
     'usage.tabs.models': '模型',
@@ -2668,7 +2669,7 @@ const PAGE_MESSAGES = {
     'page.devices.description': '監控向此 Hub 提供資料的機器。',
     'page.limits.description': '查看各服務商的額度、餘額與帳號健康度。',
     'page.trends.description': '從較長時間範圍理解每日用量與成本變化。',
-    'page.settings.description': '集中管理服務商帳號、共享消費記錄與網頁偏好。',
+    'page.settings.description': '管理共享消費記錄與網頁偏好。',
     'usage.tabs.tools': '工具',
     'period.label': '統計期間',
     'usage.tabs.models': '模型',
@@ -2896,7 +2897,7 @@ const PAGE_MESSAGES = {
     'page.devices.description': 'この Hub にデータを送るマシンを監視します。',
     'page.limits.description': 'プロバイダーごとの上限、残高、アカウント状態。',
     'page.trends.description': '日々の使用量と費用の長期的な変化を確認します。',
-    'page.settings.description': 'プロバイダーアカウント、共有の消費記録、このダッシュボードの設定をまとめて管理します。',
+    'page.settings.description': '共有の消費記録とダッシュボードの設定を管理します。',
     'usage.tabs.tools': 'ツール',
     'period.label': '集計期間',
     'usage.tabs.models': 'モデル',
@@ -3124,7 +3125,7 @@ const PAGE_MESSAGES = {
     'page.devices.description': '이 Hub에 데이터를 보내는 기기를 모니터링합니다.',
     'page.limits.description': '공급자별 한도, 잔액, 계정 상태입니다.',
     'page.trends.description': '일별 사용량과 비용의 장기 흐름을 확인합니다.',
-    'page.settings.description': '공급자 계정, 공유 소비 기록, 이 대시보드의 환경 설정을 한곳에서 관리합니다.',
+    'page.settings.description': '공유 소비 기록과 대시보드 환경 설정을 관리합니다.',
     'usage.tabs.tools': '도구',
     'period.label': '집계 기간',
     'usage.tabs.models': '모델',
@@ -3385,7 +3386,7 @@ const BROWSER_PWA_MESSAGES = {
   }
 };
 for (const [locale, messages] of Object.entries(BROWSER_PWA_MESSAGES)) Object.assign(MESSAGES[locale], messages);
-for (const [locale, messages] of Object.entries(MODEL_FINGERPRINT_MESSAGES)) Object.assign(MESSAGES[locale], messages);
+for (const [locale, messages] of Object.entries(MODEL_FINGERPRINT_MESSAGES)) Object.assign(MESSAGES[locale], messages, ACCOUNT_MESSAGES[locale]);
 export const SUPPORTED_LOCALES = Object.keys(MESSAGES);
 
 // Per-locale key lists, so a test can catch a string that only exists in English

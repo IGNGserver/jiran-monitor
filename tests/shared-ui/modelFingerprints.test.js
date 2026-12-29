@@ -267,12 +267,12 @@ test('old fingerprint links and new Usage links resolve to one destination per p
   });
   const saved = 'section=model-fingerprints&run=a1b2';
   for (const nav of [resolve('/settings', saved, true), resolve('/usage', 'tab=fingerprints&run=a1b2', true)]) {
-    assert.equal(nav.view, 'usage');
-    assert.equal(nav.usageTab, 'fingerprints');
+    assert.equal(nav.view, 'accounts');
+    assert.equal(nav.limitTab, 'profiles');
     assert.equal(nav.managementSection, undefined);
     assert.equal(nav.fingerprintRunId, 'a1b2');
   }
-  assert.equal(resolve('/settings', saved, false).managementSection, 'model-fingerprints');
+  assert.equal(resolve('/settings', saved, false).limitTab, 'profiles');
   assert.equal(resolve('/usage', 'tab=fingerprints', false).usageTab, undefined);
 });
 

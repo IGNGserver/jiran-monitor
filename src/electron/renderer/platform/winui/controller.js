@@ -55,7 +55,7 @@ export function createController(bridge) {
       controls: { periods: model => { chrome.periods = model; } },
       chrome: model => Object.assign(chrome, model),
       notify: message => bridge.publishWorkspace({ type: 'toast', message }),
-      views: Object.fromEntries(['overview', 'usage', 'trends', 'devices', 'limits', 'settings'].map(id => [id, render]))
+      views: Object.fromEntries(['overview', 'usage', 'trends', 'devices', 'accounts', 'settings'].map(id => [id, render]))
     },
     mount({ own }) {
       own(bridge.onWorkspaceEvent(event => {

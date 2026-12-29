@@ -75,7 +75,9 @@ import {
   syncHealthFailureLabel,
   syncHealthStateLabel
 } from './core/syncHealth.js';
-import { renderLimits } from './views/limits.js';
+import { renderAccounts } from './views/accounts.js';
+import { accountBanner } from './views/accountWorkspace.js';
+import { canManageAccounts, canProbe, createAccountController, publicEndpoint, validAccountId } from './core/accountProbes.js';
 import { renderHome } from './views/home.js';
 import { renderUsage, renderTokenMix } from './views/usage.js';
 import { rangeStatus } from './views/sections.js';
@@ -182,16 +184,11 @@ function renderStaticUiIcons() {
   });
 }
 
-// The Administration group has one destination: `settings`, labelled 管理. The
-// provider accounts and the pricing page are sections inside it
-// rather than separate views, so they are no longer in this list. Which sections
-// the page shows is the page's own decision per host (`managementSections()` in
-// views/settings.js). Desktop can expose the authenticated fingerprint section.
 const VIEWS = [
   { id: 'overview', icon: 'home' },
   { id: 'usage', icon: 'usage' },
   { id: 'devices', icon: 'device' },
-  { id: 'limits', icon: 'limits' },
+  { id: 'accounts', icon: 'accounts' },
   { id: 'trends', icon: 'trends' },
   { id: 'settings', icon: 'settings' }
 ];
@@ -199,10 +196,10 @@ const VIEWS = [
 // Views that were folded into another page. A persisted preference, bookmark or
 // native-menu id must still land on the page that now owns their content, not
 // fall through to the overview.
-const VIEW_REDIRECTS = Object.freeze({ accounts: 'settings', management: 'settings' });
+const VIEW_REDIRECTS = Object.freeze({ limits: 'accounts', management: 'settings' });
 
 // Which section of the consolidated 管理 page a redirect targets.
-const VIEW_SECTION_REDIRECTS = Object.freeze({ accounts: 'accounts', management: 'consumption' });
+const VIEW_SECTION_REDIRECTS = Object.freeze({ management: 'consumption' });
 
 // Keep the old identifiers in the source and in the URL resolver so existing
 // bookmarks, pinned shortcuts, and persisted preferences land on the new page
@@ -246,9 +243,9 @@ const LEGACY_ROUTE_ALIASES = Object.freeze({
   '/session': { view: 'usage', usageTab: 'sessions' },
   '/sessions': { view: 'usage', usageTab: 'sessions' },
   '/device': { view: 'devices' },
-  '/status': { view: 'limits', limitTab: 'health' },
+  '/status': { view: 'accounts', limitTab: 'health' },
   '/pricing': { view: 'settings', managementSection: 'consumption' },
-  '/accounts': { view: 'settings', managementSection: 'accounts' }
+  '/limits': { view: 'accounts', limitTab: 'overview' }
 });
 
 function normalizeViewId(value) {
@@ -262,24 +259,29 @@ function normalizeViewId(value) {
 function routeFromLocation() {
   // The host decides where a route lives: a path on the Hub, a fragment on the
   // desktop client where file:// has no server-side SPA fallback.
-  const { path, params } = readRoute();
+  const { path, params, implicit } = readRoute();
   const target = LEGACY_ROUTE_ALIASES[path]
     || (Object.entries(VIEW_PATHS).find(([, targetPath]) => targetPath === path)
       ? { view: Object.entries(VIEW_PATHS).find(([, targetPath]) => targetPath === path)[0] }
       : null);
   if (!target) return { view: 'overview' };
-  // Preserve links issued while this presentation used a Management section.
-  const moveFingerprint = presentation().fingerprintsInUsage
-    && target.view === 'settings' && params.get('section') === 'model-fingerprints';
+  const section = params.get('section');
+  const profiles = (target.view === 'settings' && section === 'model-fingerprints')
+    || (target.view === 'usage' && params.get('tab') === 'fingerprints');
+  const accounts = profiles || target.view === 'accounts' || (target.view === 'settings' && section === 'accounts');
+  const routeId = key => accounts && /^[a-zA-Z0-9_-]{1,128}$/.test(params.get(key) || '') ? params.get(key) : '';
+  const accountId = routeId('accountId');
+  const alertId = routeId('alertId');
   return {
-    view: moveFingerprint ? 'usage' : target.view,
-    usageTab: moveFingerprint ? 'fingerprints' : usageTabs(presentation()).includes(params.get('tab'))
+    view: accounts ? 'accounts' : target.view,
+    accountId, alertId, implicit,
+    usageTab: !accounts && usageTabs(presentation()).includes(params.get('tab'))
       ? params.get('tab')
       : target.usageTab,
     // Accept every known section id here, not only the ones visible before
     // authentication: `/settings?section=model-fingerprints` must survive a
     // reload and be normalized again once the Hub capabilities arrive.
-    managementSection: !moveFingerprint && isKnownManagementSection(params.get('section'))
+    managementSection: !accounts && isKnownManagementSection(params.get('section'))
       ? params.get('section')
       : target.managementSection,
     fingerprintRunId: /^[a-f0-9-]{1,64}$/i.test(String(params.get('run') || ''))
@@ -288,7 +290,9 @@ function routeFromLocation() {
     fingerprintAlertId: /^[a-f0-9-]{1,64}$/i.test(String(params.get('alert') || ''))
       ? String(params.get('alert')).toLowerCase()
       : '',
-    limitTab: params.get('tab') === 'health' || target.limitTab ? 'health' : 'limits',
+    limitTab: accountId || alertId ? 'overview'
+      : target.limitTab === 'health' || params.get('tab') === 'health' ? 'health'
+        : profiles || params.get('tab') === 'profiles' ? 'profiles' : 'overview',
     selectedModelId: String(params.get('model') || '').slice(0, 512),
     selectedSessionId: String(params.get('session') || '').slice(0, 512),
     analysisClient: String(params.get('client') || '').slice(0, 256),
@@ -308,12 +312,16 @@ function syncUrlForView(viewId, { replace = false, tab = '' } = {}) {
     const params = new URLSearchParams();
     const nextTab = tab || (viewId === 'usage'
       ? state?.prefs?.usageTab
-      : viewId === 'limits'
-        ? (state?.prefs?.limitTab === 'health' ? 'health' : '')
+      : viewId === 'accounts'
+        ? state?.prefs?.limitTab
         : '');
     if (nextTab && ((viewId === 'usage' && usageTabs(state.presentation).includes(nextTab))
-      || (viewId === 'limits' && nextTab === 'health'))) {
+      || (viewId === 'accounts' && ['health', 'profiles'].includes(nextTab)))) {
       params.set('tab', nextTab);
+    }
+    if (viewId === 'accounts') {
+      if (state.accountId) params.set('accountId', state.accountId);
+      if (state.accountAlertId) params.set('alertId', state.accountAlertId);
     }
     // The consolidated page keeps its section in the URL so a bookmark or a
     // hand-off lands on 账号 / 消费 / 偏好 / 高级 rather than the first section. The
@@ -454,7 +462,7 @@ const state = {
     // View helpers require the context installed by init(). Normalize against
     // the authorized sections in bootstrapAuthorized, after loading prefs.
     managementSection: initialRoute.managementSection || '',
-    limitTab: initialRoute.limitTab || 'limits'
+    limitTab: initialRoute.limitTab || 'overview'
   },
   secret: '',
   session: null,
@@ -492,6 +500,10 @@ const state = {
   pricingEditKey: '',
   pricingPrefillModel: '',
   pricingDrawerOpen: false,
+  accountId: initialRoute.accountId || '',
+  accountAlertId: initialRoute.alertId || '',
+  accountAlerts: [],
+  accountRuns: [],
   accounts: null,
   accountsLoading: false,
   accountsError: null,
@@ -583,6 +595,26 @@ const statsDetails = createDetailCache((path, options) => fetchJson(path, { ...o
 // context is configured) so navigation, visibility and connection resets all
 // share one generation counter.
 let fingerprints = null;
+let accountController;
+function openAccount(accountId, alertId = '', replace = false) {
+  if (!validAccountId(accountId)) return;
+  switchView('accounts', { accountId, alertId, tab: 'overview', replace, quiet: replace });
+}
+function accountAction(action, value) {
+  if (action === 'configure') return openAccount(value);
+  if (action === 'alert') {
+    const target = state.accountAlerts.find(a => a.alertId === value);
+    if (target) openAccount(target.accountId, target.alertId);
+    return;
+  }
+  if (action === 'back' || action === 'tab') return switchView('accounts', { tab: value || 'overview' });
+  if (action === 'refresh') return refreshAccount(value);
+  if (action === 'refreshAll') return refreshAllLimits();
+  if (action === 'delete') return deleteAccount(value);
+  if (action === 'toggle') return toggleAccount(value);
+  if (action === 'discard') lastRenderedHtml = null;
+  return accountController.command(action, value);
+}
 let pendingFingerprintRoute = {
   runId: initialRoute.fingerprintRunId || '',
   alertId: initialRoute.fingerprintAlertId || ''
@@ -1141,7 +1173,7 @@ function openRange(open) {
 
 function viewKicker(view = state.prefs.view) {
   if (view === 'settings') return tr(isCapable('desktopSettings') ? 'settings.desktopTitle' : 'settings.webOnly');
-  if (view === 'limits') return tr('limits.health');
+  if (view === 'accounts') return tr('accounts.title');
   return tr('page.overview.kicker');
 }
 
@@ -1152,8 +1184,6 @@ function viewDescription(view = state.prefs.view) {
 
 function renderChrome() {
   normalizePeriodSelection();
-  // Administration is a single destination whose account/consumption sections
-  // gate themselves, so the nav list is the full VIEWS set.
   const visibleViews = VIEWS;
   if (!visibleViews.some((view) => view.id === state.prefs.view)) state.prefs.view = 'overview';
   if (els.brandSubtitle) {
@@ -1162,11 +1192,9 @@ function renderChrome() {
       : tr('brand.subtitle');
   }
   els.primaryNav.setAttribute('aria-label', tr('nav.primary'));
-  // Administration is one entry now; the accounts and consumption surfaces are
-  // sections inside it, so they are not navigation destinations.
   const navGroups = [
     ['nav.groupInsights', ['overview', 'usage', 'trends']],
-    ['nav.groupResources', ['devices', 'limits']],
+    ['nav.groupResources', ['devices', 'accounts']],
     ['nav.groupAdministration', ['settings']]
   ];
   const navHtml = navGroups.map(([label, ids]) => {
@@ -1400,6 +1428,7 @@ function formFieldSnapshot(form) {
   form?.querySelectorAll?.('[name]').forEach((control) => {
     // Model Fingerprint forms (and their write-only API key) never enter the
     // generic draft snapshot: the secret is transient DOM state only.
+    if (control.closest?.('[data-account-form]') && !['name', 'label', 'enabled'].includes(control.name)) return;
     if (control.matches?.('[data-fingerprint-secret]')
       || control.closest?.('[data-model-fingerprint-form]')) return;
     const name = String(control.name || '').trim();
@@ -1495,6 +1524,10 @@ function closeManagementDrawer(kind) {
     compare: 'modelCompareDrawerOpen'
   })[kind];
   if (!stateKey) return;
+  if (kind === 'account') {
+    state.oauthSession = null;
+    clearFormDraft(`account:${state.accountEditId || 'new'}`);
+  }
   state[stateKey] = false;
   render();
 }
@@ -1545,7 +1578,7 @@ function describeFormControl(element) {
 }
 
 function describeActiveElement(element) {
-  if (element?.matches?.('[data-fingerprint-secret]')) return null;
+  if (element?.matches?.('[data-fingerprint-secret], [type="password"], [name="credentialJson"]')) return null;
   const selection = element?.control || element;
   if (!element || element === document.body || element === document.documentElement) return null;
   const selectionSnapshot = {
@@ -2238,6 +2271,9 @@ function hasOpenTransientInteraction() {
     || els.app?.hasAttribute?.('data-filter-open') || els.app?.hasAttribute?.('data-theme-transitioning')) return true;
   const content = els?.content;
   if (!content?.querySelector) return false;
+  if (state.accountModal) return true;
+  if (state.accountProbeDraft && content.querySelector('[data-account-config]')
+    && !content.querySelector('[data-account-config][aria-busy="true"], [data-management-drawer="account"]')) return true;
   if (content.querySelector('#analysis-filter-panel:popover-open')) return true;
   if (content.querySelector('dialog.usage-detail-pane[open]')) return true;
   if (content.querySelector('[data-model-evidence-form]')) return true;
@@ -2247,7 +2283,8 @@ function hasOpenTransientInteraction() {
   if ((fp?.form || fp?.runConfirm || fp?.scheduleSheet || fp?.referenceSheet)
     && content.querySelector('[data-model-fingerprint-form], [data-model-fingerprint-sheet]')) return true;
   if (content.querySelector('fluent-dropdown fluent-listbox:popover-open')) return true;
-  if (content.querySelector('.management-drawer:not(.hidden)')) return true;
+  if (content.querySelector('.management-drawer:not(.hidden)')
+    && !content.querySelector('[data-account-form][aria-busy="true"]')) return true;
   // Only the scope the focused control belongs to counts: a draft abandoned by
   // clicking elsewhere must not suppress updates for the rest of the session.
   const active = document?.activeElement;
@@ -2255,7 +2292,7 @@ function hasOpenTransientInteraction() {
     if (active.closest('[data-hub-secret-input]') && state.hubSecretDraft) return true;
     const scope = active.closest('[data-draft-key]');
     const key = String(scope?.dataset?.draftKey || '').trim();
-    if (key && state.formDrafts?.get(key)?.dirty) return true;
+    if (key && state.formDrafts?.get(key)?.dirty && !scope.matches?.('[data-account-form][aria-busy="true"]')) return true;
   }
   return false;
 }
@@ -2406,8 +2443,8 @@ function render({ quiet = false } = {}) {
       case 'devices':
         html = renderPage('devices', options => activePeriod()?.unresolved ? rangeStatus() : renderDevices(options), pageModel);
         break;
-      case 'limits':
-        html = renderPage('limits', renderLimits, pageModel);
+      case 'accounts':
+        html = renderPage('accounts', renderAccounts, pageModel);
         break;
       case 'trends':
         html = renderPage('trends', renderTrends, pageModel);
@@ -2438,6 +2475,7 @@ function render({ quiet = false } = {}) {
   // nothing the user can see costs one `innerHTML` read and no DOM mutation.
   // A successful view render re-enables the quiet path after an earlier throw.
   quietFailed = false;
+  if (state.accountAlerts?.length) html = accountBanner(state) + html;
   writeContentHtml(html, renderState);
 }
 
@@ -2532,7 +2570,7 @@ function scheduleReportDeadline() {
   if (next == null) return;
   state.reportDeadlineTimer = setTimeout(() => {
     if (!state.stats) return;
-    if (['limits', 'overview'].includes(state.prefs.view)) render({ quiet: true });
+    if (['accounts', 'overview'].includes(state.prefs.view)) render({ quiet: true });
     scheduleReportDeadline();
   }, Math.min(next - now, 2_147_483_647));
 }
@@ -2602,8 +2640,15 @@ function connectStream() {
   state.stopStream = openStatsStream({
     detail: state.authorization?.capabilities?.statsSummary === true ? 'slim' : 'full',
     secret: state.secret,
-    onStatus: setStreamStatus,
+    onStatus(status, meta) {
+      if (status === 'live' && state.stream !== 'live') void accountController.alerts();
+      setStreamStatus(status, meta);
+    },
+    onAccountAlert: () => { if (canProbe(state)) void accountController.refresh(); },
     onStats: (stats, _event, meta) => {
+      const reason = meta?.reason || _event;
+      if (state.prefs.view === 'accounts' && /^account-/.test(reason)) void accountController.refresh();
+      else if (reason === 'account-alert-acknowledged') void accountController.alerts();
       state.statsFrameVersion = (state.statsFrameVersion || 0) + 1;
       markLoadingStage('live');
       if (!stats.detail && state.authorization?.capabilities?.statsSummary === true) stats.detail = 'summary';
@@ -2706,7 +2751,7 @@ async function loadAccounts({ force = false } = {}) {
         state.accountsLoading = false;
         state.managementControllers.accounts = null;
         state.managementPromises.accounts = null;
-        if (state.prefs.view === 'settings' && state.prefs.managementSection === 'accounts') render({ quiet: true });
+        if (state.prefs.view === 'accounts') render({ quiet: true });
       }
     }
   })();
@@ -2716,15 +2761,80 @@ async function loadAccounts({ force = false } = {}) {
 
 
 
-async function saveAccountFromForm(form) {
-  const values = new FormData(form);
+// Native PasswordBox sends one write at a time. Only non-secret fields
+// survive a frame. The same credential submission handles both presentations.
+async function nativeCredential(key, value) {
+  if (!canManageAccounts(state) || state.accountsSaving || state.oauthLoading) return;
+  const account = state.accounts?.find(a => a.id === state.accountId);
+  if (['new', 'edit', 'cancel'].includes(key)) {
+    state.oauthSession = null;
+    state.newAccountQuota = false;
+    state.accountAccepted = '';
+    state.accountEditId = account?.id || '';
+    state.nativeAccount = key === 'cancel' ? null : {
+      provider: account?.provider || 'deepseek', name: account?.name || '', label: account?.label || '',
+      baseUrl: publicEndpoint(account?.credentialMetadata?.baseUrl), adapter: account?.credentialMetadata?.adapter || 'newapi'
+    };
+    render();
+    return;
+  }
+  const form = state.nativeAccount;
+  if (!form) return;
+  if (Object.hasOwn(form, key)) {
+    if (key === 'provider') {
+      state.oauthSession = null;
+      form.baseUrl = '';
+    }
+    if (key === 'baseUrl' && publicEndpoint(value) !== value) return showToast(tr('error.generic'));
+    form[key] = value;
+    render();
+    return;
+  }
+  if (key === 'clear') return clearAccountCredential(account?.id);
+  try {
+    if (key === 'oauth') {
+      if (!account && !canProbe(state) && !await confirmAction(tr('accounts.disclaimerText'), { confirmLabel: tr('accounts.disclaimerAgree') })) return;
+      state.oauthLoading = true;
+      const session = await fetchJson('/api/accounts/oauth/start', { method: 'POST', body: { provider: form.provider } });
+      if (state.nativeAccount !== form) return;
+      state.oauthSession = session;
+      await openExternal(session.authUrl);
+      return;
+    }
+    if (!['redirectUrl', 'credentialJson', 'apiKey', 'save'].includes(key)) return;
+    const values = new FormData();
+    for (const [name, entry] of Object.entries(form)) {
+      if (['baseUrl', 'adapter'].includes(name) && form.provider !== 'thirdparty') continue;
+      values.set(name, entry);
+    }
+    if (account?.enabled !== false) values.set('enabled', 'on');
+    if (key !== 'save') values.set(key, value);
+    if (key === 'redirectUrl') {
+      values.set('disclaimerAgree', 'on');
+    }
+    await saveAccountFromForm(null, values, key === 'redirectUrl' ? 'oauth' : key === 'credentialJson' ? 'json' : 'simple');
+    if (!state.accountFormError) state.nativeAccount = null;
+  } catch {
+    showToast(tr('error.generic'));
+  } finally {
+    state.oauthLoading = false;
+    render({ quiet: true });
+  }
+}
+
+async function saveAccountFromForm(form, values = new FormData(form), nativeMode) {
   const editing = state.accounts?.find((a) => a.id === state.accountEditId) || null;
-  const mode = String(form.dataset.accountMode || state.accountFormMode || 'simple');
+  if (state.accountEditId && !editing) throw new Error(tr('error.generic'));
+  const mode = String(nativeMode || form?.dataset.accountMode || state.accountFormMode || 'simple');
   const draftKey = draftKeyForForm(form);
   const provider = editing ? editing.provider : String(values.get('provider') || '').trim().toLowerCase();
   const name = String(values.get('name') || '').trim();
   const label = String(values.get('label') || '').trim();
-  const enabled = values.get('enabled') !== null ? values.get('enabled') === 'on' : true;
+  const enabled = !editing || values.get('enabled') === 'on';
+  const activation = !editing && canProbe(state) ? {
+    quotaProbeEnabled: Boolean(state.newAccountQuota),
+    ...(state.newAccountQuota && state.accountAccepted ? { disclaimerAcceptedVersion: state.accountAccepted } : {})
+  } : {};
 
   if (!name) throw new Error(tr('accounts.nameRequired'));
   if (!provider) throw new Error(tr('accounts.providerRequired'));
@@ -2733,10 +2843,9 @@ async function saveAccountFromForm(form) {
   const oauthAccountId = editing ? editing.id : '';
   if (oauthMode) {
     const agree = values.get('disclaimerAgree');
-    // The disclaimer is a one-time acknowledgement on creation; re-authorizing an
-    // account the owner already accepted must not require it again.
-    if (!editing && agree !== 'on') throw new Error(tr('accounts.disclaimerRequired'));
-    const sessionId = String(values.get('oauthSessionId') || '').trim();
+    // Legacy Hubs probe on creation. New Hubs gate each activation separately.
+    if (!editing && !canProbe(state) && agree !== 'on') throw new Error(tr('accounts.disclaimerRequired'));
+    const sessionId = String(state.oauthSession?.provider === provider ? state.oauthSession.sessionId : '').trim();
     const redirectUrl = String(values.get('redirectUrl') || '').trim();
     if (!sessionId || !redirectUrl) throw new Error(tr('accounts.oauthInputRequired'));
 
@@ -2746,11 +2855,12 @@ async function saveAccountFromForm(form) {
     try {
       // With an accountId the Hub replaces this account's credential in place,
       // so re-authorizing never creates a duplicate login.
-      await fetchJson('/api/accounts/oauth/exchange', {
+      const result = await fetchJson('/api/accounts/oauth/exchange', {
         secret: state.secret,
         method: 'POST',
-        body: { sessionId, redirectUrl, name, label, ...(oauthAccountId ? { accountId: oauthAccountId } : {}) }
+        body: { ...activation, sessionId, redirectUrl, name, label, ...(oauthAccountId ? { accountId: oauthAccountId } : {}) }
       });
+      if (!editing && result.account?.id) openAccount(result.account.id);
       state.oauthSession = null;
       state.accountFormMode = 'simple';
       state.accountSelectedProvider = 'deepseek';
@@ -2761,12 +2871,12 @@ async function saveAccountFromForm(form) {
       showToast(tr('accounts.updated'));
       await loadAccounts({ force: true });
       await refreshStats();
-    } catch (error) {
-      state.accountFormError = error.message || tr('error.generic');
+    } catch {
+      state.accountFormError = tr('error.generic');
       showToast(state.accountFormError);
     } finally {
       state.accountsSaving = false;
-      render();
+      render({ quiet: true });
     }
     return;
   }
@@ -2846,13 +2956,6 @@ async function saveAccountFromForm(form) {
     throw new Error(tr('accounts.credentialRequired'));
   }
 
-  if (!editing && isBrowserLoginProvider(provider)) {
-    const agree = values.get('disclaimerAgree');
-    if (agree !== 'on') {
-      throw new Error(tr('accounts.disclaimerRequired'));
-    }
-  }
-
   state.accountsSaving = true;
   state.accountFormError = '';
   render();
@@ -2870,11 +2973,12 @@ async function saveAccountFromForm(form) {
       });
       state.accountEditId = '';
     } else {
-      await fetchJson('/api/accounts', {
+      const result = await fetchJson('/api/accounts', {
         secret: state.secret,
         method: 'POST',
-        body: { provider, name, label, credential }
+        body: { ...activation, provider, name, label, credential }
       });
+      if (result.account?.id) openAccount(result.account.id);
     }
     state.accountDrawerOpen = false;
     clearFormDraft(draftKey);
@@ -2884,12 +2988,12 @@ async function saveAccountFromForm(form) {
     showToast(tr('accounts.updated'));
     await loadAccounts({ force: true });
     await refreshStats();
-  } catch (error) {
-    state.accountFormError = error.message || tr('error.generic');
+  } catch {
+    state.accountFormError = tr('error.generic');
     showToast(state.accountFormError);
   } finally {
     state.accountsSaving = false;
-    render();
+    render({ quiet: true });
   }
 }
 
@@ -2903,13 +3007,14 @@ async function refreshAccount(accountId) {
       method: 'POST'
     });
     showToast(tr('toast.refreshed'));
+    void accountController.alerts();
     await loadAccounts({ force: true });
     await refreshStats();
   } catch (error) {
     showToast(error.message || tr('error.generic'));
   } finally {
     state.accountsSaving = false;
-    render();
+    render({ quiet: true });
   }
 }
 
@@ -2923,13 +3028,14 @@ async function refreshAllLimits() {
       method: 'POST'
     });
     showToast(tr('toast.refreshed'));
+    void accountController.alerts();
     await loadAccounts({ force: true });
     await refreshStats();
   } catch (error) {
     showToast(error.message || tr('error.generic'));
   } finally {
     state.limitsRefreshing = false;
-    render();
+    render({ quiet: true });
   }
 }
 
@@ -2952,7 +3058,7 @@ async function clearAccountCredential(accountId) {
     showToast(error.message || tr('error.generic'));
   } finally {
     state.accountsSaving = false;
-    render();
+    render({ quiet: true });
   }
 }
 
@@ -2974,7 +3080,7 @@ async function toggleAccount(accountId) {
     showToast(error.message || tr('error.generic'));
   } finally {
     state.accountsSaving = false;
-    render();
+    render({ quiet: true });
   }
 }
 
@@ -3001,7 +3107,7 @@ async function deleteAccount(accountId) {
     showToast(error.message || tr('error.generic'));
   } finally {
     state.accountsSaving = false;
-    render();
+    render({ quiet: true });
   }
 }
 
@@ -3053,6 +3159,14 @@ function beginAuthorization() {
   state.authorizationGeneration = (state.authorizationGeneration || 0) + 1;
   state.authorization = null;
   state.managementStatus = 'loading';
+  state.managementControllers?.accounts?.abort();
+  if (state.managementRequestSeq) state.managementRequestSeq.accounts++;
+  state.accounts = null;
+  state.accountsLoading = state.accountDrawerOpen = false;
+  state.accountsError = state.oauthSession = state.nativeAccount = null;
+  state.accountEditId = '';
+  state.newAccountQuota = false;
+  accountController.reset();
   fingerprints?.reset();
   return state.authorizationGeneration;
 }
@@ -3061,6 +3175,7 @@ function applyAuthorization(payload) {
   const valid = payload?.capabilities && typeof payload.capabilities === 'object';
   state.managementStatus = !valid || payload.managementStatus === 'failed' ? 'failed' : 'ready';
   state.authorization = valid ? payload : null;
+  void accountController.refresh();
 }
 
 async function refreshAuthorizationAfterConnectionChange(generation = beginAuthorization()) {
@@ -3118,8 +3233,7 @@ function loadVisibleDocuments() {
   const consumption = hubManagement && state.prefs.managementSection === 'consumption';
   return Promise.allSettled([
     ['overview', 'trends'].includes(state.prefs.view) ? ensureHistory() : null,
-    consumption && owner && capabilities.pricing !== false ? loadPricing() : null,
-    hubManagement && state.prefs.managementSection === 'accounts' && capabilities.hubAccounts !== false ? loadAccounts() : null
+    consumption && owner && capabilities.pricing !== false ? loadPricing() : null
   ]);
 }
 
@@ -3776,19 +3890,26 @@ function loadPresetRange(rangeWindow, { notify = false } = {}) {
   return request;
 }
 
-function switchView(viewId, { updateHistory = true, replace = false, tab = '', section = '', clearDetail = false } = {}) {
+function switchView(viewId, { updateHistory = true, replace = false, tab = '', section = '', accountId = '', alertId = '', quiet = false, clearDetail = false } = {}) {
   const target = String(viewId || 'overview').trim().replace(/^\/+/, '');
   const legacy = LEGACY_ROUTE_ALIASES[`/${target}`];
-  const validView = legacy?.view || normalizeViewId(target);
+  const legacyAccount = target === 'settings' && ['accounts', 'model-fingerprints'].includes(section);
+  const validView = legacyAccount ? 'accounts' : legacy?.view || normalizeViewId(target);
   const nextUsageTab = tab || legacy?.usageTab || state.prefs.usageTab;
   const nextManagementSection = section || legacy?.managementSection || state.prefs.managementSection;
-  const nextLimitTab = tab || legacy?.limitTab || state.prefs.limitTab;
+  const nextLimitTab = tab || legacy?.limitTab || (section === 'model-fingerprints' ? 'profiles' : 'overview');
   const usageTab = usageTabs(state.presentation).includes(nextUsageTab) ? nextUsageTab : 'tools';
   const managementSection = isCapable('desktopSettings') && !nextManagementSection
     ? '' : state.managementStatus === 'ready'
       ? normalizeManagementSection(nextManagementSection)
       : normalizeKnownManagementSection(nextManagementSection);
-  const limitTab = nextLimitTab === 'health' ? 'health' : 'limits';
+  const limitTab = ['health', 'profiles'].includes(nextLimitTab) ? nextLimitTab : 'overview';
+  const selectionChanged = accountId !== state.accountId || alertId !== state.accountAlertId;
+  if (selectionChanged || validView !== 'accounts') accountController.select();
+  state.accountId = accountId;
+  state.accountAlertId = alertId;
+  state.oauthSession = null;
+  state.nativeAccount = null;
   state.accountDrawerOpen = false;
   state.pricingDrawerOpen = false;
   state.modelCompareDrawerOpen = false;
@@ -3796,10 +3917,10 @@ function switchView(viewId, { updateHistory = true, replace = false, tab = '', s
   if (validView !== 'settings') state.hubSecretDraft = '';
   const resetDetail = clearDetail && validView === 'usage'
     && Boolean(state.prefs.selectedModelId || state.prefs.selectedSessionId);
-  const changed = resetDetail || state.prefs.view !== validView
+  const changed = selectionChanged || resetDetail || state.prefs.view !== validView
     || (validView === 'usage' && state.prefs.usageTab !== usageTab)
     || (validView === 'settings' && state.prefs.managementSection !== managementSection)
-    || (validView === 'limits' && state.prefs.limitTab !== limitTab);
+    || (validView === 'accounts' && state.prefs.limitTab !== limitTab);
   if (resetDetail) {
     state.prefs.selectedModelId = '';
     state.prefs.selectedSessionId = '';
@@ -3809,7 +3930,7 @@ function switchView(viewId, { updateHistory = true, replace = false, tab = '', s
   if (validView === 'settings') {
     state.prefs.managementSection = managementSection;
   }
-  if (validView === 'limits') state.prefs.limitTab = limitTab;
+  if (validView === 'accounts') state.prefs.limitTab = limitTab;
   savePrefs({
     view: validView,
     ...(resetDetail ? { selectedModelId: '', selectedSessionId: '' } : {}),
@@ -3821,7 +3942,7 @@ function switchView(viewId, { updateHistory = true, replace = false, tab = '', s
   if (updateHistory) {
     syncUrlForView(validView, {
       replace: replace || !changed,
-      tab: validView === 'usage' ? usageTab : (validView === 'limits' && limitTab === 'health' ? 'health' : '')
+      tab: validView === 'usage' ? usageTab : (validView === 'accounts' && limitTab === 'health' ? 'health' : '')
     });
   }
   openNav(false);
@@ -3841,7 +3962,7 @@ function switchView(viewId, { updateHistory = true, replace = false, tab = '', s
     && state.authorization?.capabilities?.pricing !== false) {
     void loadPricing().then(() => render({ quiet: true }));
   }
-  if (validView === 'settings' && managementSection === 'accounts') void loadAccounts().then(() => render({ quiet: true }));
+  if (validView === 'accounts' && canManageAccounts(state)) void accountController.refresh();
   if (validView === 'settings') void loadSessions();
   if (validView === 'trends' || validView === 'overview') {
     if (changed || updateHistory) render();
@@ -3849,7 +3970,8 @@ function switchView(viewId, { updateHistory = true, replace = false, tab = '', s
     return;
   }
   if (!changed && !updateHistory) return;
-  render();
+  if (quiet) render({ quiet: true });
+  else render();
 }
 
 async function refreshWorkspace() {
@@ -3873,7 +3995,7 @@ async function refreshWorkspace() {
     const caps = state.authorization?.capabilities || state.health?.capabilities || {};
     const hubManagement = managementSections().length > 0;
     const owner = state.authorization?.authenticated === true;
-    if (state.prefs.view === 'settings' && isFingerprintPage(state.prefs, state.presentation) && canUseFingerprints(state)) {
+    if (state.prefs.view === 'accounts' && isFingerprintPage(state.prefs, state.presentation) && canUseFingerprints(state)) {
       refreshTasks.push(fingerprints?.refreshAll?.());
     }
     if (hubManagement) {
@@ -3881,10 +4003,8 @@ async function refreshWorkspace() {
       if (caps.pricing !== false && owner && (state.pricing || (onSettings && state.prefs.managementSection === 'consumption'))) {
         refreshTasks.push(loadPricing({ force: true }));
       }
-      if (caps.hubAccounts !== false && (state.accounts || (onSettings && state.prefs.managementSection === 'accounts'))) {
-        refreshTasks.push(loadAccounts({ force: true }));
-      }
     }
+    refreshTasks.push(accountController.refresh());
     await Promise.allSettled(refreshTasks);
     render({ quiet: true });
     showToast(tr('toast.refreshed'));
@@ -4121,6 +4241,9 @@ bindWorkspaceActions({
     render({ quiet: true });
   },
   desktopAction: (name, value) => runDesktopAction(name, null, value),
+  accountAction,
+  accountField: (key, value) => accountController.field(key, value),
+  nativeCredential: (...args) => nativeCredential(...args),
   fingerprints: (...args) => fingerprints?.command(...args),
   ...workspace, selectListRow, handleRowAction, openComparison, clearComparison, toggleComparison,
   clearFilters, applyFilters, saveFilters, deleteFilters,
@@ -4163,7 +4286,7 @@ function bindEvents() {
     switchView(route.view, {
       updateHistory: false,
       tab: route.usageTab || route.limitTab,
-      section: route.managementSection || ''
+      section: route.managementSection || '', accountId: route.accountId || '', alertId: route.alertId || ''
     });
     if (isFingerprintPage(route, state.presentation)) {
       fingerprints?.openRoute?.({ runId: route.fingerprintRunId || '', alertId: route.fingerprintAlertId || '', replace: true });
@@ -4262,10 +4385,17 @@ function bindEvents() {
       closeManagementDrawer(kind);
       return;
     }
+    const action = event.target.closest('[data-account-action]');
+    if (action && action.dataset.accountAction !== 'new') {
+      if (!action.hasAttribute('disabled')) void accountAction(action.dataset.accountAction, action.dataset.value);
+      return;
+    }
     const accountAdd = event.target.closest('[data-account-add]');
     if (accountAdd) {
       rememberManagementOpener(accountAdd);
       state.accountEditId = '';
+      state.newAccountQuota = false;
+      state.accountAccepted = '';
       state.accountDrawerOpen = true;
       state.accountFormError = '';
       state.accountFormMode = 'simple';
@@ -4499,6 +4629,7 @@ function bindEvents() {
       const form = accountOAuthStart.closest('form');
       const providerInput = form?.querySelector('[data-account-provider-input]');
       const provider = String(providerInput?.value || accountOAuthStart.dataset.accountOAuthStart || state.accountSelectedProvider || '').trim().toLowerCase();
+      const generation = state.authorizationGeneration;
       state.oauthLoading = true;
       render();
       void (async () => {
@@ -4508,19 +4639,19 @@ function bindEvents() {
             method: 'POST',
             body: { provider }
           });
-          state.oauthSession = res;
+          if (state.accountDrawerOpen && state.authorizationGeneration === generation) state.oauthSession = res;
         } catch (err) {
           showToast(err.message || tr('error.generic'));
         } finally {
           state.oauthLoading = false;
-          render();
+          render({ quiet: true });
         }
       })();
       return;
     }
     const accountOAuthOpen = event.target.closest('[data-account-oauth-open]');
     if (accountOAuthOpen) {
-      const url = accountOAuthOpen.dataset.accountOauthOpen;
+      const url = state.oauthSession?.authUrl;
       void (async () => {
         try {
           await openExternal(url);
@@ -4532,7 +4663,7 @@ function bindEvents() {
     }
     const accountOAuthCopy = event.target.closest('[data-account-oauth-copy]');
     if (accountOAuthCopy) {
-      const url = accountOAuthCopy.dataset.accountOauthCopy;
+      const url = state.oauthSession?.authUrl;
       void (async () => {
         try {
           const ok = await copyText(url);
@@ -4632,7 +4763,40 @@ function bindEvents() {
     syncFingerprints();
   });
 
+  els.content.addEventListener('input', event => {
+    const input = event.target.closest?.('input[data-probe-field]');
+    if (input) {
+      const key = input.dataset.probeField;
+      void accountController.field(key, input.value, false).then(result => {
+        if (result === false) input.value = state.accountProbeDraft?.[key] ?? input.defaultValue;
+      });
+      els.content.querySelector('[data-account-action="run"]')?.setAttribute('disabled', '');
+    }
+  });
   els.content.addEventListener('change', (event) => {
+    const toggle = event.target.closest?.('[data-new-account-quota]');
+    if (toggle) {
+      const provider = state.accountSelectedProvider;
+      if (!toggle.checked) state.newAccountQuota = false;
+      else void accountController.consent({ provider }).then(accepted => {
+        if (provider === state.accountSelectedProvider && toggle.isConnected) state.newAccountQuota = toggle.checked = accepted;
+      });
+      return;
+    }
+    const field = event.target.closest?.('[data-probe-field]');
+    if (field) {
+      if (!field.matches('input')) {
+        const key = field.dataset.probeField;
+        const toggle = field.matches('fluent-switch');
+        void accountController.field(key, toggle ? field.checked : field.value).then(() => {
+          if (toggle && field.isConnected) {
+            const account = state.accounts?.find(item => item.id === state.accountId);
+            field.checked = Boolean((state.accountProbeDraft || account)?.[key]);
+          }
+        });
+      }
+      return;
+    }
     syncWebSettingsFormState(event.target.closest?.('[data-web-settings-form]'));
     const analysisFilter = event.target.closest?.('[data-analysis-filter]');
     if (analysisFilter) return workspace.setFilter(analysisFilter.dataset.analysisFilter, analysisFilter.value);
@@ -4661,6 +4825,8 @@ function bindEvents() {
       const providerInput = accountProvider.closest('form')?.querySelector('[data-account-provider-input]');
       if (providerInput) providerInput.value = provider;
       if (!provider || provider === state.accountSelectedProvider) return;
+      state.newAccountQuota = false;
+      state.accountAccepted = '';
       state.accountSelectedProvider = provider;
       state.oauthSession = null;
       state.accountFormError = '';
@@ -5284,6 +5450,11 @@ async function init() {
     renderTokenMix,
     routeUrl
   }, { requiredHelpers: VIEW_HELPER_NAMES });
+  accountController = createAccountController({
+    state, request: fetchJson, confirmAction, tr, render, toast: showToast,
+    notify: alert => getTransport().notifyAccountAlert?.(alert),
+    navigate: openAccount, reload: () => loadAccounts({ force: true })
+  });
   fingerprints = createModelFingerprintController({
     state,
     render,
@@ -5305,25 +5476,28 @@ async function init() {
   });
   const loadedPrefs = await loadPrefs();
   if (loadedPrefs && typeof loadedPrefs === 'object') {
-    const routeView = initialRoute.view || viewFromLocation();
+    const routeView = initialRoute.implicit ? '' : initialRoute.view || viewFromLocation();
     const prefsPatch = { ...loadedPrefs };
     if (routeView) delete prefsPatch.view;
     else if (loadedPrefs.view) prefsPatch.view = normalizeViewId(loadedPrefs.view);
     if (initialRoute.usageTab) delete prefsPatch.usageTab;
     if (initialRoute.managementSection) delete prefsPatch.managementSection;
-    if (initialRoute.limitTab) delete prefsPatch.limitTab;
+    if (routeView && initialRoute.limitTab) delete prefsPatch.limitTab;
+    if (!routeView && loadedPrefs.view === 'status') prefsPatch.limitTab = 'health';
+    if (prefsPatch.limitTab === 'limits') prefsPatch.limitTab = 'overview';
     for (const key of ['selectedModelId', 'selectedSessionId', 'analysisClient', 'analysisModel', 'analysisProject', 'modelQuery']) {
       if (initialRoute[key]) delete prefsPatch[key];
     }
     Object.assign(state.prefs, prefsPatch);
     if (!usageTabs(state.presentation).includes(state.prefs.usageTab)) state.prefs.usageTab = 'tools';
-    if (state.presentation.fingerprintsInUsage && state.prefs.managementSection === 'model-fingerprints') {
-      if (state.prefs.view === 'settings' && !routeView) {
-        state.prefs.view = 'usage';
-        state.prefs.usageTab = 'fingerprints';
-      }
-      state.prefs.managementSection = '';
+    if (!routeView && ((loadedPrefs.view === 'settings' && ['accounts', 'model-fingerprints'].includes(loadedPrefs.managementSection))
+      || (loadedPrefs.view === 'usage' && loadedPrefs.usageTab === 'fingerprints'))) {
+      state.prefs.view = 'accounts';
+      state.prefs.limitTab = loadedPrefs.managementSection === 'accounts' ? 'overview' : 'profiles';
     }
+  }
+  if (state.prefs.view === 'accounts' && !initialRoute.fingerprintRunId && !initialRoute.fingerprintAlertId) {
+    syncUrlForView('accounts', { replace: true });
   }
   const loadedSecret = await loadSecret();
   if (!isCapable('desktopSettings') && loadedSecret !== undefined && loadedSecret !== null) {
@@ -5351,6 +5525,7 @@ async function init() {
       render({ quiet: true });
       syncDesktopSettingsControls();
     });
+    desktop?.onOpenAccountAlert?.(({ accountId, alertId }) => openAccount(accountId, alertId));
     desktop?.onOpenSettings?.(() => switchView('settings'));
     desktop?.onOpenView?.((view) => switchView(normalizeViewId(view)));
     // The update panel is driven by the main process, which owns the download and
@@ -5373,7 +5548,7 @@ async function init() {
       translate: tr,
       confirmUpdate: confirmAction,
       canInstall: () => Boolean(state.deferredInstall),
-      hasDraft: () => [...state.formDrafts.values()].some((draft) => draft?.dirty)
+      hasDraft: () => Boolean(state.accountProbeDraft || state.accountDrawerOpen) || [...state.formDrafts.values()].some((draft) => draft?.dirty)
         || Boolean(els.content.querySelector('[data-dirty]')),
       install: async () => {
         const prompt = state.deferredInstall;

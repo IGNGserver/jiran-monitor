@@ -1,3 +1,4 @@
+import { accounts } from './accounts.js';
 import {
   ALL_DEVICES_OPTION_VALUE, clientLabel, countActiveDays,
   clampHomeLimitAccountCount, deviceOptionValue, historyDaily, limitCards, modelRows,
@@ -241,7 +242,7 @@ function overview(state, page, stats, period, bind) {
       empty: placeholder || tr('empty.history'),
       fields: [{ key: bind('setChoice', ['activeDaysWindow']), selected: activityWindow, title: tr('home.activeDaysWindow'),
         items: ['all', 'year'].map(value => ({ value, title: tr('home.activeDaysWindow.' + value) })) }] },
-    { title: tr('home.limits'), key: jump('limits'), empty: tr('empty.limits'),
+    { title: tr('home.limits'), key: jump('accounts'), empty: tr('empty.limits'),
       rows: limits.slice(0, clampHomeLimitAccountCount(prefs.homeLimitAccountCount, 3)).map(card => {
         const summary = quotaSummary(card, clientLabel(card.provider), quotaAttentionLevel(card) === 'none' ? '' : formatLimitHint(card));
         const meters = antigravityReadings(card).map(row => ({
@@ -292,7 +293,7 @@ export function makePage(model, chrome, bind) {
   const page = {
     type: 'page', view, quiet, reduceMotion: state.desktopSettings?.reduceMotion === 'on', brand: tr('brand.name'), title: tr('nav.' + view),
     locale: state.locale, theme, ...(resolvedTheme ? { resolvedTheme } : {}), live: chrome.live, refresh: tr('accounts.refresh'),
-    nav: ['overview', 'usage', 'trends', 'devices', 'limits', 'settings'].map(value =>
+    nav: ['overview', 'usage', 'trends', 'devices', 'accounts', 'settings'].map(value =>
       ({ value, title: tr('nav.' + value), key: bind('navigate', [value]) })),
     insights: tr('nav.groupInsights'), resources: tr('nav.groupResources'),
     sync: ['local', 'upload', 'rest', 'stream'].map(key => {
@@ -334,8 +335,12 @@ export function makePage(model, chrome, bind) {
   if (view === 'usage') usage(state, page, stats, period, bind);
   if (view === 'trends') trends(state, page, bind, chrome);
   if (view === 'devices') devices(state, page, stats, bind);
+  if (view === 'accounts') accounts(state, page, stats, bind, quota, limits);
   if (view === 'limits') limits(state, page, stats, bind);
   if (view === 'settings') settings(state, page, bind);
+  const mismatch = state.accountAlerts?.find(a => a.accountId !== state.accountId);
+  if (mismatch) page.cards.unshift({ title: tr('accounts.mismatch'), note: tr('accounts.warning'),
+    buttons: [{ title: tr('accounts.configure'), key: bind('accountAction', ['alert', mismatch.alertId]) }] });
   if (period.analysisProvenance === 'partial-joint') page.notice ??= tr('analysis.noJointData');
   if (period.analysisProvenance === 'session-derived') page.notice ??= tr('analysis.sessionDerived');
   if (state.customPeriod && scoped) page.notice = [rangeScopeNotice(state), page.notice].filter(Boolean).join(' ');

@@ -83,7 +83,8 @@ function createIpcTransport(bridge, hooks = {}) {
       }
       return result.data;
     },
-    openStream({ onStats, onStatus, onRetry, onHealth } = {}) {
+    notifyAccountAlert: alert => bridge.notifyAccountAlert?.(alert),
+    openStream({ onStats, onStatus, onRetry, onHealth, onAccountAlert } = {}) {
       // The main process owns the stream lifecycle (SSE in client mode, local
       // collector ticks otherwise) and already handles reconnect, backoff and
       // the idle watchdog. Re-deriving that here would double it.
@@ -97,9 +98,14 @@ function createIpcTransport(bridge, hooks = {}) {
           onHealth?.(payload.data?.health || null);
           return;
         }
+        if (payload.event === 'account-alert') {
+          onAccountAlert?.(payload.data);
+          return;
+        }
         if (payload.event !== 'stats') return;
         const data = payload.data || {};
         onStats?.(data.stats || data, data.type || 'stats', {
+          ...(data.reason ? { reason: data.reason } : {}),
           at: data.at || null,
           lastEventAt: Date.now(),
           snapshot: data.snapshot || null
@@ -220,7 +226,7 @@ function createIpcTransport(bridge, hooks = {}) {
       // On desktop the fragment is authoritative; the pathname is the packaged
       // index.html and carries no route.
       const hash = window.location.hash ? window.location.hash.replace(/^#/, '') : '';
-      if (!hash) return { path: '/', params: new URLSearchParams() };
+      if (!hash) return { path: '/', params: new URLSearchParams(), implicit: true };
       const hashUrl = hash.startsWith('/') ? hash : `/${hash}`;
       const queryIndex = hashUrl.indexOf('?');
       const path = (queryIndex >= 0 ? hashUrl.slice(0, queryIndex) : hashUrl).replace(/\/+$/, '') || '/';
@@ -248,6 +254,7 @@ function createIpcTransport(bridge, hooks = {}) {
       onSettingsPush: (callback) => bridge.onSettingsPush?.(callback) || (() => {}),
       onAppUpdatePush: (callback) => bridge.onAppUpdatePush?.(callback) || (() => {}),
       onOpenSettings: (callback) => bridge.onOpenSettings?.(callback) || (() => {}),
+      onOpenAccountAlert: callback => bridge.onOpenAccountAlert?.(callback),
       onOpenView: (callback) => bridge.onOpenView?.(callback) || (() => {}),
       signalContentReady: () => bridge.signalContentReady?.(),
       awaitThemeReady: typeof hooks?.awaitThemeReady === 'function' ? () => hooks.awaitThemeReady() : undefined,

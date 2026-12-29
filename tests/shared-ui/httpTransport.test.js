@@ -13,6 +13,7 @@ test('stopping a live slim stream aborts the underlying fetch after headers', as
   const original = global.fetch;
   let signal;
   let url;
+  const alerts = [];
   let cancelled = false;
   let live;
   const ready = new Promise((resolve) => { live = resolve; });
@@ -21,7 +22,7 @@ test('stopping a live slim stream aborts the underlying fetch after headers', as
     signal = options.signal;
     return new Response(new ReadableStream({
       start(controller) {
-        controller.enqueue(new TextEncoder().encode('event: stats\r\ndata: {"stats":{"devices":[]}}\r\n\r\n'));
+        controller.enqueue(new TextEncoder().encode('event: account-alert\ndata: {"alertId":"abc"}\n\nevent: stats\r\ndata: {"stats":{"devices":[]}}\r\n\r\n'));
         signal.addEventListener('abort', () => { try { controller.close(); } catch {} });
       },
       cancel() { cancelled = true; }
@@ -29,9 +30,10 @@ test('stopping a live slim stream aborts the underlying fetch after headers', as
   };
   let stop;
   try {
-    stop = createHttpTransport({ storage: storage() }).openStream({ detail: 'slim', onStatus: (status) => { if (status === 'live') live(); } });
+    stop = createHttpTransport({ storage: storage() }).openStream({ detail: 'slim', onAccountAlert: event => alerts.push(event), onStatus: (status) => { if (status === 'live') live(); } });
     await ready;
     assert.equal(url, '/api/stats/stream?detail=slim');
+    assert.deepEqual(alerts, [{ alertId: 'abc' }]);
     assert.equal(signal.aborted, false);
     stop();
     assert.equal(signal.aborted, true);

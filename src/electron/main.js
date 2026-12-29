@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, net, powerMonitor, screen, session, shell, systemPreferences, utilityProcess } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, net, Notification, powerMonitor, screen, session, shell, systemPreferences, utilityProcess } = require('electron');
 // The native downloader is needed only after the user requests an update.
 let autoUpdater;
 const { defaultDeviceId, loadDotEnv, parseBoolean, pidFileCandidates, sharedDataDir, normalizeHubUrl } = require('../shared/config');
@@ -32,6 +32,7 @@ const {
 const { collectCustomRangeOnce, localTodayKey, lookupModelPricing } = require('../shared/collector');
 const { createDeviceRuntime } = require('../shared/deviceRuntime');
 const { hubRangePeriod } = require('./hubRangePeriod');
+const { createAccountNotifier } = require('./accountNotifier');
 const { createRequestRouter } = require('./desktopRequestRouter');
 const { createRequestRegistry } = require('./requestRegistry');
 const {
@@ -201,9 +202,7 @@ const SYNC_RECOVERY_TIMEOUT_MS = 20 * 1000;
 const DEFAULT_WATCH_UPLOAD_INTERVAL_MS = 5000;
 const DEFAULT_HIDDEN_WINDOW_IDLE_MS = 5 * 60 * 1000;
 const MAX_CUSTOM_RANGE_CACHE = 16;
-// View ids the shared UI knows; the app menu navigates by these. `accounts` and
-// `management` stay accepted because they are still reachable from persisted
-// view state and older native calls — the renderer redirects both to `settings`.
+// Keep legacy menu identifiers routable across upgrades.
 const SHARED_UI_VIEW_IDS = new Set(['overview', 'usage', 'devices', 'limits', 'trends', 'accounts', 'management', 'settings']);
 
 let mainWindow = null;
@@ -2351,6 +2350,11 @@ async function startStatsStream(options = {}) {
           publishSyncHealth();
           continue;
         }
+        if (parsed.event === 'account-alert') {
+          if (mainWindow && !mainWindow.isDestroyed()) sendMainWindowEvent('stats:push', parsed);
+          else void notifyParkedAccount();
+          continue;
+        }
         if ((parsed.event === 'stats' || parsed.event === 'snapshot')
           && parsed.data?.stats && typeof parsed.data.stats === 'object' && !Array.isArray(parsed.data.stats)) {
           if (!hasStatsFrame) {
@@ -3131,6 +3135,8 @@ function isAllowedExternalUrl(value) {
   const enterpriseHost = settings?.copilotEnterpriseHost || process.env.COPILOT_ENTERPRISE_HOST || process.env.GITHUB_ENTERPRISE_HOST || '';
   if (isAllowedVerificationUrl(value, enterpriseHost)) return true;
   if (isAllowedCodexLoginUrl(value)) return true;
+  if (parsed.origin === 'https://accounts.google.com' && parsed.pathname === '/o/oauth2/auth'
+    && !parsed.username && !parsed.password) return true;
   if (parsed.hostname === 'github.com' && parsed.pathname.startsWith('/junhoyeo/tokscale')) return true;
   if (parsed.hostname === 'www.npmjs.com' && parsed.pathname.startsWith('/package/@tokscale/')) return true;
   if (parsed.hostname === 'github.com' && (parsed.pathname.startsWith('/IGNGserver/jiran') || parsed.pathname.startsWith('/IGNGserver/token-monitor-suite'))) return true;
@@ -3655,7 +3661,39 @@ const hubCapabilities = createHubCapabilityProjection({
 let hubConnectionGeneration = 0;
 function invalidateHubCapabilities() {
   hubConnectionGeneration += 1;
+  accountNotifier.clear();
   hubCapabilities.invalidate();
+}
+const accountNotifier = createAccountNotifier({
+  Notification, translate: nativeShellText,
+  open(target) {
+    focusExistingWindow();
+    sendMainWindowEvent('account-alert:open', target);
+  }
+});
+let parkedAlertRead;
+let parkedAlertPending = false;
+async function notifyParkedAccount() {
+  if (settings?.hubMode !== 'client') return;
+  if (parkedAlertRead) {
+    parkedAlertPending = true;
+    return;
+  }
+  const generation = hubConnectionGeneration;
+  parkedAlertRead = (async () => {
+    await hubCapabilities.ensureFresh();
+    if (!hubCapabilities.disclaimerVersion() || generation !== hubConnectionGeneration) return;
+    const { alerts } = await requestHubRoute('/api/accounts/alerts?state=open');
+    if (generation === hubConnectionGeneration) for (const alert of alerts) accountNotifier.show(alert);
+  })();
+  try { await parkedAlertRead; } catch { /* Reconcile on the next authorized refresh. */ }
+  finally {
+    parkedAlertRead = null;
+    if (parkedAlertPending) {
+      parkedAlertPending = false;
+      void notifyParkedAccount();
+    }
+  }
 }
 const refreshHubCapabilities = () => hubCapabilities.refresh();
 
@@ -4522,6 +4560,13 @@ app.whenReady().then(() => {
       return showCommandMenu(require('electron').Menu, win, request, macosControlZoom(win));
     }
     return null;
+  });
+  ipcMain.handle('account-alert:notify', (event, alert) => {
+    const win = mainWindow;
+    if (!win || win.isDestroyed() || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame
+      || settings?.hubMode !== 'client' || !hubCapabilities.disclaimerVersion()) return false;
+    if (!alert || Object.keys(alert).length !== 4) return false;
+    return accountNotifier.show(alert);
   });
   ipcMain.on('winui:frame', (event, frame) => {
     const win = mainWindow;

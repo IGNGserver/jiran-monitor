@@ -137,7 +137,7 @@ export function observeLiquidGlassSidebar(bridge, own, showFilter, controls, pre
   });
   overlayObserver.observe(document.querySelector('.main'), { attributes: true, attributeFilter: ['inert'] });
   overlayObserver.observe(document.getElementById('content'), {
-    subtree: true, attributes: true, attributeFilter: ['aria-modal', 'aria-hidden']
+    subtree: true, childList: true, attributes: true, attributeFilter: ['aria-modal', 'aria-hidden']
   });
   observer.observe(document.documentElement, {
     attributes: true,

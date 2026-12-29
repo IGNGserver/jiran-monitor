@@ -658,7 +658,7 @@ public sealed partial class Workspace : Window
                 Navigation.MenuItems.Add(new NavigationViewItemHeader { Content = page.Text(id == "overview" ? "insights" : "resources") });
             var symbol = id switch {
                 "overview" => Symbol.Home, "usage" => Symbol.List, "trends" => Symbol.View,
-                "devices" => Symbol.World, "limits" => Symbol.Clock, _ => Symbol.Setting
+                "devices" => Symbol.World, "accounts" => Symbol.Contact, _ => Symbol.Setting
             };
             var item = new NavigationViewItem { Content = row.Text("title"), Icon = new SymbolIcon(symbol), Tag = row.Text("key") };
             routes[id] = item;

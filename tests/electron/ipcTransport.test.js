@@ -150,11 +150,15 @@ test('the stream bridge forwards stats frames and reports live status', async ()
   }));
   const seen = [];
   const statuses = [];
+  const alerts = [];
   const dispose = transport.openStream({
+    onAccountAlert: event => alerts.push(event),
     onStats: (stats, type) => seen.push({ stats, type }),
     onStatus: (status) => statuses.push(status)
   });
   push({ event: 'stats', data: { type: 'stats', stats: { devices: [] }, at: 'now' } });
+  push({ event: 'account-alert', data: { alertId: 'abc' } });
+  assert.deepEqual(alerts, [{ alertId: 'abc' }]);
   // Non-stats events (status pushes) must not be mistaken for data frames.
   push({ event: 'status', data: { connected: true } });
   assert.equal(seen.length, 1);

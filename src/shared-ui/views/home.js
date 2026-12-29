@@ -263,7 +263,7 @@ export function renderHome({ groupActivity = false } = {}) {
           ?? [summary.provider, summary.detail]).filter(Boolean);
         const cardClass = `home-limit-card${isAbnormal ? ` has-attention attention-${attention}` : ''}`;
         return `
-          <fluent-button appearance="secondary" type="button" class="${cardClass}" data-jump-view="limits"${hintText ? ` title="${escapeHtml(hintText)}"` : ''}>
+          <fluent-button appearance="secondary" type="button" class="${cardClass}" data-jump-view="accounts"${hintText ? ` title="${escapeHtml(hintText)}"` : ''}>
             <div class="home-limit-head">
               <div class="home-limit-identity">
                 ${toolIconHtml(card.provider)}
@@ -331,7 +331,7 @@ export function renderHome({ groupActivity = false } = {}) {
     ? `<span class="panel-meta tiny">${escapeHtml(range)} · ${escapeHtml(tr('stats.tokens'))}</span>${viewAllAction('trends')}`
     : '';
   const activity = `<div class="overview-activity${hasHistory ? '' : ' is-empty'}">${panel(tr('home.activity'), sparklineBlock, range, activityAction)}</div>`;
-  const health = `<aside class="overview-health">${panel(tr('home.limits'), limitsBody, '', viewAllAction('limits'))}${panel(tr('home.devices') + (appState().customPeriod ? ' · ' + tr('period.today') : ''), period.unresolved ? rangeStatus() : devicesBody, '', viewAllAction('device'))}</aside>`;
+  const health = `<aside class="overview-health">${panel(tr('home.limits'), limitsBody, '', viewAllAction('accounts'))}${panel(tr('home.devices') + (appState().customPeriod ? ' · ' + tr('period.today') : ''), period.unresolved ? rangeStatus() : devicesBody, '', viewAllAction('device'))}</aside>`;
   const stacked = groupActivity && Math.abs(tools.length - models.length) >= 2;
   const breakdowns = `<div class="overview-breakdowns${stacked ? ' is-stacked' : ''}">${panel(tr('home.tools'), period.unresolved ? rangeStatus() : toolsBody, '', viewAllAction('tool'))}${panel(tr('home.models'), period.unresolved ? rangeStatus() : modelsBody, '', viewAllAction('model'))}</div>`;
 
@@ -354,7 +354,7 @@ export function renderHome({ groupActivity = false } = {}) {
     ${renderAnalysisScopeBar({ compact: true, hideWhenIdle: true, showTrigger: false })}
     ${completeness}
     ${renderHistoryScopeNotice()}
-    ${alert ? `<fluent-button appearance="secondary" class="overview-alert${alert.critical ? ' is-critical' : ''}" data-jump-view="limits">
+    ${alert ? `<fluent-button appearance="secondary" class="overview-alert${alert.critical ? ' is-critical' : ''}" data-jump-view="accounts">
       ${uiIcon('warning')}<span>${escapeHtml(alert.message)}</span>${uiIcon('arrowUpRight')}</fluent-button>` : ''}
     <div class="overview-workspace">${workspace}</div>
     ${groupActivity ? '' : summaryPanel}

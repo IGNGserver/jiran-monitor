@@ -98,7 +98,7 @@ test('Web/PWA and connected desktop expose the shared Model Fingerprint page saf
   assert.match(actions, /visibilitychange/);
   assert.match(actions, /redirect_after_unknown|reconcile/i);
   assert.match(settings, /model-fingerprints/);
-  assert.match(settings, /management\.section\.modelFingerprints/);
+  assert.match(read('src/shared-ui/views/accountWorkspace.js'), /management\.section\.modelFingerprints/);
   assert.match(app, /section=model-fingerprints|model-fingerprints/);
   assert.match(app, /data-fingerprint-secret/);
   assert.match(http, /redirect: 'error'/);
