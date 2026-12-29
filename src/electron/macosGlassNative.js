@@ -1429,7 +1429,7 @@ function applyMacosGlass(win, style, options = {}) {
   }
 }
 
-const switchSlots = ['compare', 'login', 'hidden', 'tray', 'insecure', 'monitor'];
+const switchSlots = ['compare', 'login', 'hidden', 'tray', 'insecure', 'monitor', 'accountquota', 'accountfingerprint', 'accountprivate', 'accountauto'];
 const segmentValues = {
   columns: ['compact', 'full'],
   periods: ['today', 'yesterday', 'week', 'month', 'allTime', 'custom'],
@@ -1441,6 +1441,7 @@ const segmentValues = {
   sync: ['local', 'client']
 };
 const popupSlots = [
+  'accountprotocol', 'accountmode', 'accountinterval', 'accountzone',
   'device', 'provider', 'quotasource', 'usagesort', 'modelsort', 'trenddevice', 'trendrange', 'trendmetric', 'trendstack',
   'language', 'theme', 'currency', 'surface', 'motion', 'channel', 'retention', 'probes', 'baseline'
 ];

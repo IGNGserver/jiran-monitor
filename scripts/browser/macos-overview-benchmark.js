@@ -309,7 +309,7 @@ module.exports = async function benchmark(win, mode, moves, waitFor, palette) {
       assert.equal(editors(handle, 5), 1, 'only the visible Trends breakdown remains');
       await read("document.querySelector('#nav-devices').click()");
       await checkWorkspace('Devices', ['periods'], { tabs: 1, buttons: 3 });
-      await read("document.querySelector('#nav-limits').click()");
+      await read("document.querySelector('#nav-accounts').click()");
       await checkWorkspace('Limits', ['provider'], { menus: 1 });
       await checkPalette('.limit-window .meter');
       await read("document.querySelector('#nav-settings').click()");

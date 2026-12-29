@@ -443,7 +443,7 @@ else {
   lifetime.own(stopAppearance);
   applySystemAppearance(latestAppearance ?? info?.systemAppearance);
 }
-configurePresentation({ ...entry.presentation, fingerprintsInUsage: platform === 'darwin' });
+configurePresentation(entry.presentation);
 lifetime.own(() => configurePresentation());
 const afterRender = entry.mount({ bridge, transport, info, macosGen, own: lifetime.own });
 postRenderSync = typeof afterRender === 'function' ? afterRender : null;

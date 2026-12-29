@@ -53,6 +53,7 @@ function loadRender({
     set innerHTML(value) { writes++; html = value; },
     get innerHTML() { return html; },
     querySelector(selector) {
+      if (selector === '[data-account-config]' && view === 'accounts') return {};
       if (selector === 'fluent-dropdown fluent-listbox:popover-open') return ui.popoverOpen ? {} : null;
       if (selector === '.management-drawer:not(.hidden)') return ui.block ? {} : null;
       return null;
@@ -113,9 +114,9 @@ test('a quiet render is deferred while a dropdown popover is open, then replayed
 });
 
 test('a quota source selection survives quiet updates while its picker is open', () => {
-  const handle = loadRender({ popoverOpen: true, view: 'limits' });
+  const handle = loadRender({ popoverOpen: true, view: 'accounts' });
   handle.context.state.limitSource = 'source-a';
-  handle.context.renderLimits = () => handle.context.state.limitSource + '-' + handle.context.state.stats.value;
+  handle.context.renderAccounts = () => handle.context.state.limitSource + '-' + handle.context.state.stats.value;
   for (const value of [1, 2]) {
     handle.stats(value);
     handle.context.render({ quiet: true });
@@ -484,4 +485,17 @@ test('an open usage detail pane defers snapshots until the back action', () => {
   handle.context.render();
   assert.equal(handle.html(), '9');
   assert.equal(handle.renderPending(), false);
+});
+
+test('account confirmations and blurred probe drafts defer data frames', () => {
+  for (const key of ['accountProbeDraft', 'accountModal']) {
+    const handle = loadRender({ view: 'accounts' });
+    handle.context.renderAccounts = () => 'accounts';
+    handle.context.state[key] = true;
+    handle.context.render({ quiet: true });
+    assert.equal(handle.writes(), 0);
+    handle.context.state[key] = null;
+    handle.context.renderDeferred();
+    assert.equal(handle.html(), 'accounts');
+  }
 });

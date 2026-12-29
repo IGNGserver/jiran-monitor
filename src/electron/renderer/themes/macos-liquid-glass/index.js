@@ -211,7 +211,7 @@ export const presentation = {
     overview(_model, renderDefault) {
       return renderDefault({ groupActivity: true });
     },
-    limits(_model, renderDefault) {
+    accounts(_model, renderDefault) {
       return renderDefault({ filterFirst: true });
     },
     devices(_model, renderDefault) {

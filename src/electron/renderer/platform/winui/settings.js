@@ -59,7 +59,7 @@ function fpErrorText(code) {
   return text === key ? tr('fingerprints.error.generic') : text;
 }
 
-function fingerprintSettings(state, page, bind) {
+export function fingerprintSettings(state, page, bind) {
   if (!supportsFingerprints(state.authorization?.capabilities)) return;
   const mf = state.modelFingerprints;
   if (!mf) return;
@@ -407,5 +407,5 @@ export function settings(state, page, bind) {
       title: tr(failed ? 'management.failed' : 'management.loading'),
       buttons: failed ? [{ title: tr('actions.retry'), key: bind('desktopAction', ['retry-management']) }] : []
     });
-  } else fingerprintSettings(state, page, bind);
+  }
 }

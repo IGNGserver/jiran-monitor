@@ -24,9 +24,9 @@ test('built shell and PWA reference the complete hashed bundler graph', { skip: 
     if (asset.endsWith('.js')) {
       const body = fs.readFileSync(path.join(root, asset));
       // The single critical bundle includes the five bundled locales and the
-      // Hub Model Fingerprint controller/view. Keep the budget bounded while
+      // unified Accounts + Model Probes workspace. Keep the budget bounded while
       // allowing that shared feature surface.
-      assert.ok(zlib.gzipSync(body).length < 300_000, 'critical JS gzip budget');
+      assert.ok(zlib.gzipSync(body).length < 315_000, 'critical JS gzip budget');
       assert.ok(!/import\(["']\/ui\//.test(body.toString()), 'no runtime source-module waterfall');
     }
   }

@@ -4,15 +4,12 @@
 // live on the Hub; this view never holds one — it posts the user's input and
 // renders the normalized result the Hub returns.
 
-import { formatRelative } from '../core/format.js';
+import { publicEndpoint } from '../core/accountProbes.js';
+import { renderAccountWorkspace } from './accountWorkspace.js';
 import { clientLabel, HUB_ACCOUNT_PROVIDERS, isBrowserLoginProvider } from '../core/data.js';
-import { tr, escapeHtml, appState, toolIconHtml, viewHelper } from '../core/viewContext.js';
+import { tr, escapeHtml, appState, viewHelper } from '../core/viewContext.js';
 
-const emptyHtml = (key) => viewHelper('emptyHtml')(key);
 const uiIcon = (...args) => viewHelper('uiIcon')(...args);
-const loadingHtml = (...args) => viewHelper('loadingHtml')(...args);
-const managementError = (...args) => viewHelper('managementError')(...args);
-
 export function accountRecords() {
   return Array.isArray(appState().accounts) ? appState().accounts : [];
 }
@@ -24,22 +21,8 @@ function accountField(record, key, fallback = '') {
 
 function accountCredentialField(record, key, fallback = '') {
   const value = record?.credentialMetadata?.[key];
+  if (['baseUrl', 'endpoint'].includes(key)) return escapeHtml(publicEndpoint(value));
   return escapeHtml(value === undefined || value === null ? fallback : value);
-}
-
-// A Hub account's `status` is the normalized probe result, not a display
-// string. Printing it raw puts "unavailable" in the Chinese UI; map the states
-// this page can show to the same catalog the limits page uses.
-const ACCOUNT_STATUS_KEYS = Object.freeze({
-  unauthorized: 'limits.statusNeedsCredentials',
-  unavailable: 'limits.statusUnavailable',
-  error: 'limits.statusError',
-  notconfigured: 'limits.statusNotConfigured'
-});
-
-function accountStatusLabel(status) {
-  const key = ACCOUNT_STATUS_KEYS[String(status || '').toLowerCase()];
-  return key ? tr(key) : String(status || 'unknown');
 }
 
 // The only identity the Hub can safely surface for a stored credential is the
@@ -53,6 +36,7 @@ function accountCredentialMetadataLine(record) {
   for (const key of ['accountId', 'endpoint', 'enterpriseHost', 'baseUrl', 'organizationId', 'projectId', 'region', 'site']) {
     const value = metadata[key];
     if (value === undefined || value === null || value === '') continue;
+    if (['baseUrl', 'endpoint'].includes(key) && !publicEndpoint(value)) continue;
     const text = String(value);
     if (parts.some((part) => part === text || part.endsWith(text))) continue;
     parts.push(text);
@@ -62,79 +46,19 @@ function accountCredentialMetadataLine(record) {
 }
 
 
-export function renderAccounts() {
-  if (appState().accountsLoading && !appState().accounts) return loadingHtml();
-  if (appState().accountsError && !appState().accounts) {
-    return managementError(tr('accounts.title'), appState().accountsError, 'accounts-retry');
-  }
+export function renderAccounts(options = {}) {
+  const workspace = renderAccountWorkspace(options);
+  if (!appState().accountDrawerOpen || !appState().authorization?.authenticated) return workspace;
+  return workspace + credentialDrawer();
+}
+
+function credentialDrawer() {
   const records = accountRecords();
   const editing = records.find((record) => record.id === appState().accountEditId) || null;
   const currentProvider = editing?.provider || appState().accountSelectedProvider || 'deepseek';
-  const canManage = appState().authorization?.authenticated === true;
-
-  const healthyCount = records.filter((r) => r.enabled !== false && r.status === 'ok').length;
-  const errorCount = records.filter((r) => r.enabled !== false && r.status && r.status !== 'ok').length;
-  const disabledCount = records.filter((r) => r.enabled === false).length;
-
-  const summary = `
-    <div class="summary-chip"><span class="summary-label">${escapeHtml(tr('status.accounts'))}</span><strong>${records.length}</strong></div>
-    <div class="summary-chip"><span class="summary-label">${escapeHtml(tr('accounts.statusOk'))}</span><strong>${healthyCount}</strong></div>
-    ${errorCount ? `<div class="summary-chip"><span class="summary-label">${escapeHtml(tr('accounts.statusError'))}</span><strong style="color:var(--bad)">${errorCount}</strong></div>` : ''}
-    ${disabledCount ? `<div class="summary-chip"><span class="summary-label">${escapeHtml(tr('accounts.statusDisabled'))}</span><strong>${disabledCount}</strong></div>` : ''}
-  `;
-
-  const list = records.length
-    ? `<div class="account-list" role="table" aria-label="${escapeHtml(tr('accounts.title'))}">
-      <div class="account-list-head" role="row"><span role="columnheader">${tr('accounts.provider')}</span><span role="columnheader">${tr('accounts.name')}</span><span role="columnheader">${tr('accounts.columnStatus')}</span><span role="columnheader">${tr('accounts.columnRefresh')}</span><span role="columnheader"></span></div>
-      ${records.map((record) => {
-      const providerLabel = clientLabel(record.provider);
-      const isOk = record.status === 'ok';
-      const isRefreshing = record.status === 'refreshing' || record.status === 'pending';
-      const isDisabled = record.enabled === false;
-      let badgeTone = 'warn';
-      let badgeText = escapeHtml(accountStatusLabel(record.status));
-      if (isDisabled) {
-        badgeTone = 'stale';
-        badgeText = tr('accounts.statusDisabled');
-      } else if (isRefreshing) {
-        badgeTone = 'warn';
-        badgeText = tr('accounts.statusRefreshing');
-      } else if (isOk) {
-        badgeTone = 'ok';
-        badgeText = tr('accounts.statusOk');
-      }
-
-      const identityParts = [
-        record.label ? escapeHtml(record.label) : '',
-        record.accountEmail || record.accountKey
-          ? escapeHtml(record.accountEmail || record.accountKey)
-          : ''
-      ].filter(Boolean);
-
-      const errorDetail = record.lastErrorMessage ? `<div class="row-sub row-error" style="color:var(--bad);margin-top:4px;">${escapeHtml(record.lastErrorMessage)}</div>` : '';
-
-      const needsAttention = !isOk && !isDisabled && !isRefreshing;
-      return `<article class="account-row${record.id === appState().accountEditId && appState().accountDrawerOpen ? ' is-editing' : ''}" role="row">
-        <div class="account-provider" role="cell">${toolIconHtml(record.provider)}<span>${escapeHtml(providerLabel)}</span></div>
-        <div class="account-identity" role="cell"><span class="row-name">${escapeHtml(record.name || providerLabel)}</span>${identityParts.length ? `<span class="row-sub">${identityParts.join(' · ')}</span>` : ''}${errorDetail}</div>
-        <div class="account-status" role="cell"><span class="badge ${badgeTone}">${badgeText}</span></div>
-        <div class="account-updated" role="cell" data-label="${escapeHtml(tr('accounts.columnRefresh'))}">${record.lastSuccessAt ? escapeHtml(formatRelative(record.lastSuccessAt, appState().locale)) : '—'}</div>
-        ${canManage ? `<div class="account-row-actions" role="cell">
-          ${needsAttention ? `<fluent-button appearance="secondary" type="button" class="account-primary-action" data-account-edit="${escapeHtml(record.id)}">${tr('actions.edit')}</fluent-button>` : ''}
-          <details class="row-action-menu"><summary aria-haspopup="menu" aria-label="${escapeHtml(tr('actions.more'))}" data-management-focus="account-${escapeHtml(record.id)}">${uiIcon('moreHorizontal')}</summary><div class="row-action-popover">
-            <fluent-button appearance="transparent" type="button" data-account-refresh="${escapeHtml(record.id)}" ${appState().accountsSaving ? 'disabled' : ''}>${tr('accounts.refresh')}</fluent-button>
-            <fluent-button appearance="transparent" type="button" data-account-toggle="${escapeHtml(record.id)}" ${appState().accountsSaving ? 'disabled' : ''}>${record.enabled === false ? tr('accounts.enabled') : tr('accounts.statusDisabled')}</fluent-button>
-            <fluent-button appearance="transparent" type="button" data-account-edit="${escapeHtml(record.id)}">${tr('actions.edit')}</fluent-button>
-            <fluent-button appearance="transparent" type="button" class="danger-btn" data-account-delete="${escapeHtml(record.id)}">${tr('actions.delete')}</fluent-button>
-          </div></details>
-        </div>` : ''}
-      </article>`;
-    }).join('')}</div>`
-    : emptyHtml('accounts.empty');
-
   const isEditing = Boolean(editing);
   const providerOptionsHtml = HUB_ACCOUNT_PROVIDERS.map((provider) => {
-    const label = provider.label || clientLabel(provider.id);
+    const label = provider.id === 'thirdparty' ? tr('accounts.channels') : provider.label || clientLabel(provider.id);
     return `<fluent-option value="${escapeHtml(provider.id)}"${provider.id === currentProvider ? ' selected' : ''}>${escapeHtml(label)}</fluent-option>`;
   }).join('');
   const providerSelectHtml = `
@@ -272,7 +196,7 @@ export function renderAccounts() {
       break;
     case 'volcengine':
       simpleFieldsHtml = `
-        <fluent-text-input class="field" name="accessKeyId" value="${accountCredentialField(editing, 'accessKeyId')}" spellcheck="false" placeholder="AKLT...">${tr('accounts.accessKeyId')}</fluent-text-input>
+        <fluent-text-input class="field" name="accessKeyId" type="password" autocomplete="off" spellcheck="false" placeholder="AKLT...">${tr('accounts.accessKeyId')}</fluent-text-input>
         <fluent-text-input class="field" name="secretAccessKey" type="password" autocomplete="off" spellcheck="false" placeholder="Secret Access Key">${tr('accounts.secretAccessKey')}</fluent-text-input>
         <fluent-text-input class="field" name="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="Ark API Key (alternative)">${tr('accounts.apiKey')}</fluent-text-input>
         <fluent-text-input class="field" name="region" value="${accountCredentialField(editing, 'region')}" spellcheck="false" placeholder="cn-beijing">${tr('accounts.region')}</fluent-text-input>
@@ -287,7 +211,7 @@ export function renderAccounts() {
       break;
     case 'thirdparty':
       simpleFieldsHtml = `
-        <label class="field"><span>${tr('accounts.thirdPartyAdapter')}</span><fluent-dropdown name="adapter"><fluent-listbox><fluent-option value="newapi"${accountCredentialField(editing, 'adapter', 'newapi') === 'newapi' ? ' selected' : ''}>New API / OneAPI</fluent-option><fluent-option value="custom"${accountCredentialField(editing, 'adapter') === 'custom' ? ' selected' : ''}>Custom</fluent-option></fluent-listbox></fluent-dropdown></label>
+        <label class="field"><span>${tr('accounts.thirdPartyAdapter')}</span><fluent-dropdown name="adapter"><fluent-listbox><fluent-option value="newapi"${accountCredentialField(editing, 'adapter', 'newapi') === 'newapi' ? ' selected' : ''}>New API / OneAPI</fluent-option><fluent-option value="custom"${accountCredentialField(editing, 'adapter') === 'custom' ? ' selected' : ''}>${tr('accounts.custom')}</fluent-option></fluent-listbox></fluent-dropdown></label>
         <fluent-text-input class="field" name="baseUrl" type="url" value="${accountCredentialField(editing, 'baseUrl')}" spellcheck="false" placeholder="https://api.example.com" ${isEditing ? '' : 'required'}>${tr('accounts.thirdPartyBaseUrl')}</fluent-text-input>
         <fluent-text-input class="field field-wide" name="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-..." ${isEditing ? '' : 'required'}>${tr('accounts.apiKey')}</fluent-text-input>
       `;
@@ -345,9 +269,8 @@ export function renderAccounts() {
           <p class="muted tiny">${escapeHtml(tr(isEditing ? 'accounts.oauthReauthDesc' : 'accounts.oauthStep1Desc'))}</p>
           ${session ? `
             <div class="account-oauth-link-row">
-              <input type="text" readonly value="${escapeHtml(session.authUrl)}" class="account-oauth-link-input" />
-              <fluent-button appearance="primary" type="button" class="primary-btn" data-account-oauth-open="${escapeHtml(session.authUrl)}">${tr('accounts.oauthOpenLink')}</fluent-button>
-              <fluent-button appearance="transparent" type="button" class="ghost-btn" data-account-oauth-copy="${escapeHtml(session.authUrl)}">${tr('accounts.oauthCopyLink')}</fluent-button>
+              <fluent-button appearance="primary" type="button" class="primary-btn" data-account-oauth-open>${tr('accounts.oauthOpenLink')}</fluent-button>
+              <fluent-button appearance="transparent" type="button" class="ghost-btn" data-account-oauth-copy>${tr('accounts.oauthCopyLink')}</fluent-button>
             </div>
           ` : `
             <fluent-button appearance="primary" type="button" class="primary-btn" data-account-oauth-start="${escapeHtml(currentProvider)}" ${appState().oauthLoading ? 'disabled' : ''}>
@@ -364,9 +287,8 @@ export function renderAccounts() {
                 <span class="tiny">${escapeHtml(tr('accounts.codexOauthLocalhostNotice'))}</span>
               </div>
             ` : ''}
-            <input name="redirectUrl" required placeholder="${escapeHtml(tr('accounts.oauthUrlPlaceholder'))}" class="account-oauth-redirect-input" spellcheck="false" autocomplete="off" autocapitalize="off" />
+            <input name="redirectUrl" type="password" required placeholder="${escapeHtml(tr('accounts.oauthUrlPlaceholder'))}" class="account-oauth-redirect-input" spellcheck="false" autocomplete="off" autocapitalize="off" />
             <p class="muted tiny">${escapeHtml(tr(currentProvider === 'antigravity' ? 'accounts.oauthCodeHint' : 'accounts.oauthUrlHint'))}</p>
-            <input type="hidden" name="oauthSessionId" value="${escapeHtml(session.sessionId)}" />
             ${isEditing ? `<input type="hidden" name="oauthAccountId" value="${escapeHtml(editing.id)}" />` : ''}
           </div>
         ` : ''}
@@ -381,7 +303,8 @@ export function renderAccounts() {
   }
 
   const accountDraftKey = `account:${editing?.id || 'new'}`;
-  const form = `<form class="management-form account-form" data-account-form data-account-mode="${escapeHtml(effectiveMode)}" data-draft-key="${escapeHtml(accountDraftKey)}">
+  const form = `<form class="management-form account-form" data-account-form aria-busy="${Boolean(appState().accountsSaving || appState().oauthLoading)}" data-account-mode="${escapeHtml(effectiveMode)}" data-draft-key="${escapeHtml(accountDraftKey)}">
+    <fieldset class="account-credential-fields"${appState().accountsSaving || appState().oauthLoading ? ' disabled' : ''}>
     <div class="form-section-head">
       <div>${isEditing && !browserLogin ? `<p class="muted tiny">${tr('accounts.credentialKeepHint')}</p>` : ''}</div>
       ${browserLogin ? '' : `<div class="account-form-head-actions">
@@ -394,7 +317,7 @@ export function renderAccounts() {
     <div class="form-grid">
       ${providerSelectHtml}
       <fluent-text-input class="field" name="name" required value="${accountField(editing, 'name')}" placeholder="${escapeHtml(currentProvider)}-1" maxlength="128">${tr('accounts.name')}</fluent-text-input>
-      <fluent-text-input class="field field-wide" name="label" value="${accountField(editing, 'label')}" placeholder="Production / Personal" maxlength="256">${tr('accounts.label')}</fluent-text-input>
+      <fluent-text-input class="field field-wide" name="label" value="${accountField(editing, 'label')}" maxlength="256">${tr('accounts.label')}</fluent-text-input>
       ${isEditing ? `
       <label class="check-row field-wide">
         <input name="enabled" type="checkbox" ${editing?.enabled !== false ? 'checked' : ''} />
@@ -402,7 +325,10 @@ export function renderAccounts() {
       </label>` : ''}
     </div>
     ${credentialInputsHtml}
-    ${browserLogin ? `
+    ${!isEditing && appState().authorization?.capabilities?.accountProbes ? `<label class="check-row">
+      <fluent-switch data-new-account-quota ${appState().newAccountQuota ? 'checked' : ''}></fluent-switch>
+      <span>${tr('accounts.quota')}</span></label>` : ''}
+    ${browserLogin && !appState().authorization?.capabilities?.accountProbes ? `
     <div class="account-disclaimer-box">
       <div class="account-disclaimer-head">
         <span class="account-disclaimer-icon">${uiIcon('warning')}</span>
@@ -422,22 +348,14 @@ export function renderAccounts() {
         ${appState().accountsSaving ? tr('actions.saving') : tr('actions.save')}
       </fluent-button>
     </div>
+    </fieldset>
   </form>`;
 
-  const addAction = canManage
-    ? `<fluent-button appearance="primary" type="button" class="primary-btn" data-account-add>${escapeHtml(tr('accounts.add'))}</fluent-button>`
-    : '';
-  const management = canManage
-    ? `<div class="drawer management-drawer${appState().accountDrawerOpen ? '' : ' hidden'}" data-management-drawer="account" aria-hidden="${appState().accountDrawerOpen ? 'false' : 'true'}">
+  return `<div class="drawer management-drawer${appState().accountDrawerOpen ? '' : ' hidden'}" data-management-drawer="account" aria-hidden="${appState().accountDrawerOpen ? 'false' : 'true'}">
         <div class="drawer-backdrop" data-close-management-drawer></div>
         <aside class="drawer-panel management-drawer-panel" role="dialog" aria-modal="true" aria-labelledby="account-form-title" tabindex="-1">
           <header class="drawer-head"><div><h2 id="account-form-title">${escapeHtml(formTitle)}</h2><p class="muted tiny">${escapeHtml(tr('accounts.hint'))}</p></div><fluent-button appearance="transparent" icon-only type="button" class="icon-btn" data-close-management-drawer aria-label="${escapeHtml(tr('actions.close'))}"><span class="ui-icon-slot" data-ui-icon="close"></span></fluent-button></header>
           <div class="drawer-body">${form}</div>
         </aside>
-      </div>`
-    : '';
-
-  // Body only: the Management page owns the section panel and its heading.
-  return `<div class="settings-section-toolbar">${addAction}</div>
-    <div class="summary-grid account-summary">${summary}</div>${list}${management}`;
+      </div>`;
 }

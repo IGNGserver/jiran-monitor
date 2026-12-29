@@ -1,18 +1,4 @@
-// Management page: the single Administration destination.
-//
-// On the Hub this is one page consolidating three destinations that used to be
-// separate views: 账号 (provider accounts), 消费 (model pricing, supplied by
-// app.js because its renderer shares the app's ledger state) and the browser
-// preferences. A web admin additionally gets 高级 (device data transfer).
-//
-// The desktop host renders none of those sections. Accounts, the ledger and
-// browser preferences are Hub surfaces — credentials and shared records live on
-// the Hub, and a desktop install has no business editing them — so the desktop
-// page is only the three device groups from settingsDesktop.js (显示 / 行为 /
-// 中枢连接). The appearance choices that group owns (language, theme, currency)
-// stay reachable there because this machine's settings document is what the
-// window, the locale and the cost formatters read.
-//
+// Pricing, preferences and data transfer on Web. Device settings on desktop.
 // The settings-scaffolding classes (`settings-layout`, `settings-form`,
 // `[data-settings-section]`) are what `settingsNavigation()` in core/fluent.js
 // turns into the left-hand section rail, so every section is a top-level child
@@ -32,9 +18,6 @@ import {
 } from '../core/data.js';
 import { renderDesktopSettings } from './settingsDesktop.js';
 import { renderTransferPanel } from './transfer.js';
-import { renderAccounts } from './accounts.js';
-import { renderModelFingerprintSection } from './modelFingerprints.js';
-import { canUseFingerprints } from '../core/modelFingerprintActions.js';
 
 function section(id, title, body, { active = false } = {}) {
   return `<section class="panel settings-section" data-settings-section="${escapeHtml(id)}"${active ? ' data-settings-active' : ''}>
@@ -43,15 +26,7 @@ function section(id, title, body, { active = false } = {}) {
     </section>`;
 }
 
-// The page's routed sections, per host. The desktop host has none: 账号 / 消费 /
-// 偏好 are Hub surfaces (credentials and the shared ledger live on the Hub) and
-// its rail is the three device groups, which have no URL. This is the single
-// answer to "can this host render that section" — the router normalizes against
-// it, and a view that links to a section asks it, so a jump can never land on a
-// section that is not there.
-const WEB_MANAGEMENT_SECTIONS = Object.freeze(['accounts', 'consumption', 'preferences', 'advanced']);
-const WEB_FINGERPRINT_SECTIONS = Object.freeze(['accounts', 'consumption', 'preferences', 'model-fingerprints', 'advanced']);
-const DESKTOP_FINGERPRINT_SECTIONS = Object.freeze(['model-fingerprints']);
+const WEB_MANAGEMENT_SECTIONS = Object.freeze(['consumption', 'preferences', 'advanced']);
 const DESKTOP_MANAGEMENT_SECTIONS = Object.freeze([]);
 // Every routed section id, independent of the current capability so a deep link
 // survives the reload that precedes authentication. Visibility still comes from
@@ -65,12 +40,7 @@ export function isKnownManagementSection(id) {
 }
 
 export function managementSections() {
-  const state = appState();
-  if (isCapable('desktopSettings')) {
-    return !state.presentation?.fingerprintsInUsage && canUseFingerprints(state)
-      ? DESKTOP_FINGERPRINT_SECTIONS : DESKTOP_MANAGEMENT_SECTIONS;
-  }
-  return canUseFingerprints(state) ? WEB_FINGERPRINT_SECTIONS : WEB_MANAGEMENT_SECTIONS;
+  return isCapable('desktopSettings') ? DESKTOP_MANAGEMENT_SECTIONS : WEB_MANAGEMENT_SECTIONS;
 }
 
 export function canRenderManagementSection(id) {
@@ -193,22 +163,12 @@ export function renderSettingsPage({ consumption = '' } = {}) {
   if (!desktopHost && waiting) return pageIntro(tr('page.settings.description')) + notice;
   const owner = appState().authorization?.authenticated === true;
   const capabilities = appState().authorization?.capabilities || {};
-  // The host decides whether a section exists at all; the Hub's capabilities
-  // only ever narrow that further. Gating on capability alone is what left a
-  // client-mode desktop showing a Hub it does not administer.
-  const accountsVisible = canRenderManagementSection('accounts') && capabilities.hubAccounts !== false;
   const consumptionVisible = canRenderManagementSection('consumption')
     && capabilities.pricing !== false && owner;
-  const fingerprintsVisible = canRenderManagementSection('model-fingerprints');
-  const currentSection = appState().prefs.managementSection || 'accounts';
-  // The active marker is a web-host routing concern. On desktop the rail also
-  // owns the device groups (显示/行为/连接) that have no route, so it keeps
-  // remembering the last clicked section instead.
-  // Presentations that put fingerprints in Usage have only local groups here.
-  const active = (id) => ((!desktopHost || id === 'model-fingerprints') && currentSection === id ? { active: true } : {});
+  const currentSection = appState().prefs.managementSection || 'consumption';
+  const active = id => currentSection === id ? { active: true } : {};
   return `${pageIntro(desktopHost ? tr('settings.desktopDescription') : tr('page.settings.description'))}
     <div class="settings-layout">
-      ${accountsVisible ? section('accounts', tr('management.section.accounts'), renderAccounts(), active('accounts')) : ''}
       ${consumptionVisible && consumption ? section('consumption', tr('management.section.consumption'), consumption, active('consumption')) : ''}
       ${canRenderManagementSection('preferences')
         ? renderPreferences({ active: active('preferences').active === true })
@@ -217,9 +177,6 @@ export function renderSettingsPage({ consumption = '' } = {}) {
         ? `<div class="settings-desktop-stack" data-desktop-settings data-draft-key="desktop-settings">${renderDesktopSettings(appState().desktopSettings || {}, appState().desktopInfo || {})}</div>`
         : ''}
       ${notice}
-      ${fingerprintsVisible
-        ? section('model-fingerprints', tr('management.section.modelFingerprints'), renderModelFingerprintSection(), active('model-fingerprints'))
-        : ''}
       ${!desktopHost && owner
         ? section('advanced', tr('management.section.advanced'), renderTransferPanel(), { active: currentSection === 'advanced' })
         : ''}

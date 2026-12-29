@@ -508,7 +508,7 @@ test('devices, accounts, CSS tokens, HTML shell, and app.js interactive guards a
   const accountsHtml = renderAccounts();
   assert.doesNotMatch(accountsHtml, /•••/);
   assert.doesNotMatch(accountsHtml, /#e06c75/);
-  assert.match(accountsHtml, /var\(--bad\)/);
+  assert.match(accountsHtml, /data-account-action="configure"/);
 
   const css = fs.readFileSync(path.join(REPO_ROOT, 'src/shared-ui/styles/app.css'), 'utf8');
   assert.match(css, /\.limit-window \.meter\.meter-critical/);

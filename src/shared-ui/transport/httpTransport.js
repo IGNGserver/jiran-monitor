@@ -164,7 +164,7 @@ export function createHttpTransport(options = {}) {
     // Credential-bearing Model Fingerprint calls never follow redirects: a
     // 3xx could replay the bearer/cookie against another origin. The Hub route
     // also rejects cross-origin mutations server-side.
-    const fingerprintRequest = /^\/api\/model-fingerprints(?:[/?]|$)/.test(String(path || ''));
+    const fingerprintRequest = /^\/api\/(?:model-fingerprints|accounts)(?:[/?]|$)/.test(String(path || ''));
     try {
       const res = await fetch(resolveUrl(path), {
         method,
@@ -216,7 +216,7 @@ export function createHttpTransport(options = {}) {
     }
   }
 
-  function openStream({ secret, detail = 'full', onStats, onStatus, onRetry, onFallback } = {}) {
+  function openStream({ secret, detail = 'full', onStats, onStatus, onRetry, onFallback, onAccountAlert } = {}) {
     const controller = new AbortController();
     let closed = false;
     let retryTimer = null;
@@ -314,6 +314,10 @@ export function createHttpTransport(options = {}) {
                 if (event === 'heartbeat') continue;
                 try {
                   const payload = JSON.parse(dataLines.join('\n'));
+                  if (event === 'account-alert') {
+                    onAccountAlert?.(payload);
+                    continue;
+                  }
                   const stats = payload && Object.hasOwn(payload, 'stats') ? payload.stats : payload;
                   if ((event === 'snapshot' || event === 'stats' || payload?.stats)
                     && stats && typeof stats === 'object' && !Array.isArray(stats)) {
@@ -322,7 +326,7 @@ export function createHttpTransport(options = {}) {
                       recovery.received();
                       idle.reset();
                     }
-                    onStats?.(stats, event, { at: payload.at || null, lastEventAt });
+                    onStats?.(stats, event, { ...(payload.reason ? { reason: payload.reason } : {}), at: payload.at || null, lastEventAt });
                     if (closed) break;
                     onStatus?.('live', { lastEventAt });
                   }
@@ -461,6 +465,7 @@ export function createHttpTransport(options = {}) {
       if (typeof window !== 'undefined') window.open(url, '_blank', 'noopener');
     },
     copyText: copyTextWithFallback,
+    notifyAccountAlert() {},
     confirm(message) {
       return Promise.resolve(typeof window !== 'undefined' ? window.confirm(message) : false);
     },

@@ -20,7 +20,7 @@ import {
   statusRows
 } from '../core/data.js';
 import { tr, escapeHtml, appState, toolIconHtml, viewHelper, optionList } from '../core/viewContext.js';
-import { canRenderManagementSection } from './settings.js';
+import { canManageAccounts } from '../core/accountProbes.js';
 
 const emptyHtml = (key) => viewHelper('emptyHtml')(key);
 const viewStats = (...args) => viewHelper('viewStats')(...args);
@@ -132,6 +132,8 @@ export function formatLimitBadge(card) {
     badge = quotaAttentionLevel(card) === 'critical' && !card.stale
       ? `<span class="badge warn bad">${escapeHtml(tr('limits.attention'))}</span>`
       : `<span class="badge ok">${escapeHtml(tr('accounts.statusOk'))}</span>`;
+  } else if (status === 'pending' || status === 'refreshing') {
+    badge = `<span class="badge">${escapeHtml(tr('accounts.statusRefreshing'))}</span>`;
   } else if (status === 'disabled') {
     badge = `<span class="badge">${escapeHtml(tr('accounts.statusDisabled'))}</span>`;
   } else if (status === 'unauthorized') {
@@ -201,8 +203,7 @@ export function formatLimitNextRetry(card, locale = 'en') {
 }
 
 function canManageLimitAccounts() {
-  const auth = appState().authorization;
-  return canRenderManagementSection('accounts') && auth?.authenticated === true && auth.capabilities?.hubAccounts !== false;
+  return canManageAccounts(appState());
 }
 
 export function reportTimeLabel(card, locale) {
@@ -220,7 +221,7 @@ function renderLimitRow(card, { compact, hideProvider, canManage }) {
     .filter(Boolean).join(' · ');
   const hint = formatLimitHint(card);
   const action = canManage && !card.isReported && card.status !== 'ok'
-    ? `<fluent-button appearance="transparent" type="button" class="limit-account-action" data-jump-view="settings" data-jump-section="accounts">${tr('management.section.accounts')}</fluent-button>`
+    ? `<fluent-button appearance="transparent" type="button" class="limit-account-action" data-jump-view="accounts">${tr('management.section.accounts')}</fluent-button>`
     : '';
   const nextRetry = formatLimitNextRetry(card, locale);
   const time = card.isReported ? reportTimeLabel(card, locale)
@@ -366,6 +367,7 @@ export function renderLimits({ filterFirst = false } = {}) {
       <span class="panel-meta tiny">${tr('limits.accountsCount', { count: cards.length })}</span>
       ${refreshAction}
     </div>`;
+  // Status rows already include each source and its live quota windows.
   if (appState().prefs.limitTab === 'health') {
     return `${healthSummary}${filter}${renderStatus(cards)}`;
   }

@@ -52,7 +52,7 @@ test('the tray carries the window, the pause switch, view jumps and quit', () =>
     'trayMenu.quit': 'Quit',
     'trayMenu.tooltipToday': 'Today {tokens} tokens',
     'nav.overview': 'Overview',
-    'nav.limits': 'Limits',
+    'nav.accounts': 'Accounts',
     'nav.settings': 'Settings'
   };
   let paused = false;
@@ -77,7 +77,7 @@ test('the tray carries the window, the pause switch, view jumps and quit', () =>
   ]);
   assert.deepEqual(
     handle.tray.menu[3].submenu.map((item) => item.label),
-    ['Overview', 'Limits', 'Settings'],
+    ['Overview', 'Accounts', 'Settings'],
     'the tray reaches the views a hidden window cannot'
   );
 
@@ -85,7 +85,7 @@ test('the tray carries the window, the pause switch, view jumps and quit', () =>
   handle.tray.menu[3].submenu[1].click();
   handle.tray.menu[4].click();
   handle.tray.menu[6].click();
-  assert.deepEqual(calls, ['restore', 'show', 'focus', 'view:limits', 'settings', 'quit']);
+  assert.deepEqual(calls, ['restore', 'show', 'focus', 'view:accounts', 'settings', 'quit']);
 
   // Pausing must be visible in both the checkbox state and the tooltip, without
   // rebuilding the tray.

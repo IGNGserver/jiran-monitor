@@ -3045,3 +3045,33 @@ fluent-text-input::part(label) { font-size: 12px; line-height: 16px; font-weight
 @media (forced-colors: active), (prefers-contrast: more) {
   .fp-step { border-color: currentColor; }
 }
+
+/* Account cards and the single-account editor share the quota meter palette. */
+.account-grid, .account-fields, .account-config, .account-tile {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+  align-content: start;
+}
+.account-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
+.account-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); }
+.account-config { max-width: 960px; margin-inline: auto; }
+.account-tile { margin: 0; overflow-wrap: anywhere; grid-template-columns: minmax(0, 1fr); }
+.account-tile small { color: var(--muted); }
+.account-line, .account-control:has(fluent-switch) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  overflow-wrap: anywhere;
+}
+.account-line > strong, .account-line > span, .account-line > h2 { min-width: 0; }
+.account-control:has(fluent-switch) { justify-content: space-between; font-weight: 600; }
+.account-control, .account-control input, .account-control fluent-dropdown { min-width: 0; max-width: 100%; }
+.account-line > [data-account-action="configure"], .account-line > [data-account-edit],
+.account-line > [data-account-action="ack"] { margin-inline-start: auto; }
+.account-tabs, .account-actions, .account-line.notice { margin-bottom: 14px; }
+.account-actions { justify-content: flex-end; margin-top: 14px; }
+.account-tile .limit-windows { margin: 0; }
+
+.account-credential-fields { display: grid; gap: 14px; padding: 0; margin: 0; min-width: 0; border: 0; }

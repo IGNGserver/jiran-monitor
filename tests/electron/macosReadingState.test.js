@@ -65,7 +65,7 @@ test('changing a split picker reveals the heading without resetting a quiet refr
   list.firstElementChild.offsetHeight = 300;
   assert.equal(select('a').mainScrollTop, 116);
   assert.deepEqual(presentation.views.overview({}, options => options), { groupActivity: true });
-  assert.deepEqual(presentation.views.limits({}, options => options), { filterFirst: true });
+  assert.deepEqual(presentation.views.accounts({}, options => options), { filterFirst: true });
 });
 
 for (const kind of ['model', 'session']) {

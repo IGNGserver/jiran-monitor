@@ -77,12 +77,9 @@ test('the transfer panel is not a standalone page with desktop settings scaffold
 });
 
 test('the desktop host renders no Hub management sections and fetches no Hub ledger', () => {
-  // 账号 / 消费 / 偏好 are Hub surfaces. Deleting them from the desktop page is
-  // only half the change: the router must stop naming sections the desktop never
-  // renders, the boot prefetch must stop proxying accounts and ledger reads
-  // nothing displays, and the 额度 cards must stop offering a jump to a section
-  // that is not there. One list in the page module keeps all three honest.
-  assert.match(SETTINGS_SOURCE, /const WEB_MANAGEMENT_SECTIONS = Object\.freeze\(\['accounts', 'consumption', 'preferences', 'advanced'\]\)/);
+  assert.ok(navigationGroupIds().includes('accounts'));
+  assert.ok(!navigationGroupIds().includes('limits'));
+  assert.match(SETTINGS_SOURCE, /const WEB_MANAGEMENT_SECTIONS = Object\.freeze\(\['consumption', 'preferences', 'advanced'\]\)/);
   assert.match(SETTINGS_SOURCE, /const DESKTOP_MANAGEMENT_SECTIONS = Object\.freeze\(\[\]\)/);
   for (const helper of ['managementSections', 'canRenderManagementSection', 'normalizeKnownManagementSection', 'normalizeManagementSection']) {
     assert.match(SETTINGS_SOURCE, new RegExp(`export function ${helper}\\(`), `settings.js must export ${helper}`);
@@ -93,8 +90,8 @@ test('the desktop host renders no Hub management sections and fetches no Hub led
     'app.js must not keep its own copy of the section list');
   assert.match(APP_SOURCE, /managementSections\(\)\.length > 0 && state\.prefs\.view === 'settings'/,
     'management reads require a visible Hub-only management section');
-  assert.match(LIMITS_SOURCE, /canRenderManagementSection\('accounts'\)/,
-    'the 账号 jump on a failing limit card must ask whether this host renders that section');
+  assert.match(LIMITS_SOURCE, /canManageAccounts\(appState\(\)\)/,
+    'quota actions require account management access');
 });
 
 test('both transfer device pickers are Fluent dropdowns backed by a listbox', () => {

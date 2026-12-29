@@ -342,6 +342,7 @@ body[data-window-surface="liquid-glass"]:is([data-native-glass-channel], [data-m
 body[data-window-surface="liquid-glass"]:is([data-native-glass-retention], [data-mac-pending-controls~="retention"]) fluent-dropdown[name="monitorDays"],
 body[data-window-surface="liquid-glass"]:is([data-native-glass-probes], [data-mac-pending-controls~="probes"]) fluent-dropdown[name="probeCount"],
 body[data-window-surface="liquid-glass"]:is([data-native-glass-baseline], [data-mac-pending-controls~="baseline"]) fluent-dropdown[name="referenceId"],
+body[data-window-surface="liquid-glass"] [data-probe-field][data-native-owner],
 body[data-window-surface="liquid-glass"][data-native-glass-monitor] fluent-switch[name="monitorEnabled"],
 body[data-window-surface="liquid-glass"][data-native-glass-compare] fluent-switch[name="modelCompare"],
 body[data-window-surface="liquid-glass"][data-native-glass-login] fluent-switch[name="startAtLogin"],

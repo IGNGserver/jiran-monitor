@@ -8,45 +8,19 @@
 // to the manual token form, and re-authorizing had no account to target.
 
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const test = require('node:test');
-
-const viewPath = path.join(__dirname, '..', '..', 'src', 'shared-ui', 'views', 'accounts.js');
+const { configureViewContext } = require('../../src/shared-ui/core/viewContext');
+const { renderAccounts } = require('../../src/shared-ui/views/accounts');
 
 function loadAccounts() {
-  const source = fs.readFileSync(viewPath, 'utf8')
-    .replace(/^import \{ formatRelative \}.*$/m, 'const formatRelative = () => "now";')
-    .replace(/^import \{ clientLabel, HUB_ACCOUNT_PROVIDERS, isBrowserLoginProvider \}.*$/m, `
-      const HUB_ACCOUNT_PROVIDERS = [
-        { id: 'deepseek', label: 'DeepSeek' },
-        { id: 'codex', label: 'Codex' },
-        { id: 'antigravity', label: 'Antigravity (AGY)' }
-      ];
-      const BROWSER_LOGIN = ['codex', 'antigravity'];
-      const clientLabel = (id) => id;
-      const isBrowserLoginProvider = (p) => BROWSER_LOGIN.includes(String(p || '').toLowerCase());
-    `)
-    .replace(/^import \{ tr, escapeHtml, appState, toolIconHtml, viewHelper \}.*$/m, `
-      const tr = (key, params) => {
-        if (params && params.name) return key + ':' + params.name;
-        return key;
-      };
-      const escapeHtml = (value) => String(value ?? '')
-        .replaceAll('&', '&amp;').replaceAll('<', '&lt;')
-        .replaceAll('>', '&gt;').replaceAll('"', '&quot;');
-      const appState = () => globalThis.__accountState;
-      const toolIconHtml = () => '<icon>';
-      const viewHelper = (name) => ({
-        emptyHtml: () => '<empty>',
-        uiIcon: () => '<svg>',
-        loadingHtml: () => '<loading>',
-        managementError: () => '<error>'
-      })[name] || (() => '');
-    `);
-  const factory = new Function(`${source.replace(/^export /gm, '')}
-    return { renderAccounts };`);
-  return factory();
+  configureViewContext({
+    get state() { return globalThis.__accountState; },
+    tr: key => key,
+    escapeHtml: value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;').replaceAll('"', '&quot;'),
+    toolIconHtml: () => '<icon>', emptyHtml: () => '<empty>', uiIcon: () => '<svg>'
+  });
+  return { renderAccounts };
 }
 
 function baseState(overrides = {}) {
@@ -146,7 +120,7 @@ test('the exchange form carries the edited account id so re-authorization is in 
   });
   const html = renderAccounts();
 
-  assert.ok(has(html, 'name="oauthSessionId" value="sess-1"'));
+  assert.doesNotMatch(html, /sess-1|auth\.openai\.com/);
   assert.ok(has(html, 'name="oauthAccountId" value="acct-3"'), 're-authorization must target the edited account');
 });
 

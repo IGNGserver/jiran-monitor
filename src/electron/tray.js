@@ -92,7 +92,7 @@ function buildTrayMenuTemplate({
           label: translatedLabel(translate, 'trayMenu.openView'),
           submenu: [
             { label: translatedLabel(translate, 'nav.overview'), click: () => onOpenView('overview') },
-            { label: translatedLabel(translate, 'nav.limits'), click: () => onOpenView('limits') },
+            { label: translatedLabel(translate, 'nav.accounts'), click: () => onOpenView('accounts') },
             { label: translatedLabel(translate, 'nav.settings'), click: () => onOpenView('settings') }
           ]
         }]

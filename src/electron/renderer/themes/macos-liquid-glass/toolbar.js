@@ -5,6 +5,10 @@ import { dispatchAction } from '../../../../shared-ui/core/presentation.js';
 // toolbar chrome and in-page tabs, dropdowns, switches, and filter buttons
 // (isolated from Classic). Track visible slots during scrolling.
 const switches = {
+  accountquota: 'quotaProbeEnabled',
+  accountfingerprint: 'fingerprintProbeEnabled',
+  accountprivate: 'allowPrivateNetwork',
+  accountauto: 'scheduled',
   monitor: 'monitorEnabled',
   compare: 'modelCompare',
   login: 'startAtLogin',
@@ -20,6 +24,10 @@ const choices = {
   sync: 'fluent-radio-group[name="hubMode"]'
 };
 const popups = {
+  accountprotocol: '[data-probe-field="protocol"]',
+  accountmode: '[data-probe-field="mode"]',
+  accountinterval: '[data-probe-field="intervalMinutes"]',
+  accountzone: '[data-probe-field="timeZone"]',
   retention: '[name="monitorDays"]',
   probes: '[name="probeCount"]',
   baseline: '[name="referenceId"]',
@@ -45,7 +53,7 @@ const fingerprintGroups = {
   fpalerts: ['.fp-segmented', 'state', 'aria-pressed']
 };
 const navigationKeys = [
-  'view', 'usageTab', 'managementSection', 'managementTab', 'selectedModelId', 'selectedSessionId',
+  'view', 'limitTab', 'usageTab', 'managementSection', 'managementTab', 'selectedModelId', 'selectedSessionId',
   'selectedDeviceId', 'selectedToolId', 'modelCompare', 'period', 'deviceFilter',
   'analysisClient', 'analysisModel', 'analysisProject', 'trendsRange', 'trendsMetric', 'trendsStack',
   'modelSort', 'sessionSort', 'projectSort', 'activeDaysWindow', 'heatmapMetric'
@@ -189,6 +197,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
       if (!control || isDisabled(control) || typeof value !== 'boolean' || Boolean(control.checked) === value) return;
       if (slot === 'compare') dispatchAction('setCompareMode', value);
       else if (slot === 'monitor') dispatchAction('trace', 'enabled', value);
+      else if (control.dataset?.probeField) dispatchAction('accountField', control.dataset.probeField, value);
       else dispatchAction('saveSetting', switches[slot], value);
     } else if (Object.hasOwn(choices, slot)) {
       if (slot === 'periods') {
@@ -235,6 +244,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
       else if (slot === 'quotasource') dispatchAction('selectQuotaSource', value);
       else if (slot === 'modelsort') dispatchAction('setSort', 'models', value);
       else if (slot === 'usagesort') dispatchAction('setSort', field.dataset.usageListSort, value);
+      else if (field.dataset?.probeField) dispatchAction('accountField', field.dataset.probeField, value);
       else if (field.dataset.trendsSetting) dispatchAction('setTrend', field.dataset.trendsSetting, value);
       else {
         rememberPendingPopup(slot, value);
@@ -389,7 +399,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
         ? control.checked
         : control.hasAttribute('checked');
       add(slot, control, {
-        label: label?.textContent.trim(),
+        label: label?.textContent.trim() || control.getAttribute('aria-label'),
         checked,
         interactive,
         disabled: isDisabled(control)
@@ -433,7 +443,7 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
     const back = bar && detailBack();
     if (back) add(backSlot(back), back, { label: back.getAttribute('aria-label'), interactive });
     const group = bar?.querySelector('.page-tabs');
-    if (group) {
+    if (group && group.querySelectorAll('[data-usage-tab]').length) {
       const tabs = [...group.querySelectorAll('[data-usage-tab]')];
       add('usage', group, {
         items: tabs.map(tab => ({ value: tab.dataset.usageTab, title: tab.textContent.trim() })),
