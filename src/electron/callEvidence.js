@@ -6,9 +6,7 @@ const { Worker, isMainThread, parentPort, workerData } = require('node:worker_th
 // file. Keep that synchronous work away from the Electron message pump.
 if (!isMainThread) {
   const { readCallEvidence } = require('../shared/sessionDetail');
-  if (workerData.antigravity) {
-    parentPort.postMessage(require('./antigravityEvidence').scanAntigravity(workerData.antigravity));
-  } else if (workerData.batch) {
+  if (workerData.batch) {
     const { findSessionFiles } = require('../shared/sessionFiles');
     const path = require('node:path');
     const { batch, home } = workerData;
@@ -18,7 +16,7 @@ if (!isMainThread) {
     const results = batch.map(({ client, sessionId }) => {
       const file = files.get(sessionId) || other.get(sessionId);
       if (client === 'claude' && !file) return [];
-      const rows = readCallEvidence({ client, sessionId, home, membership: true, deps: client === 'claude' ? { file } : {} });
+      const rows = readCallEvidence({ client, sessionId, home, deps: client === 'claude' ? { file } : {} });
       return rows.slice(-2000).map(row => Object.fromEntries(Object.entries(row)
         .map(([key, value]) => [key, typeof value === 'string' ? value.slice(0, 256) : value])));
     });
@@ -26,10 +24,10 @@ if (!isMainThread) {
   } else parentPort.postMessage(readCallEvidence(workerData));
 }
 
-function loadCallEvidence({ client, sessionId, home, batch, antigravity }, signal) {
+function loadCallEvidence({ client, sessionId, home, batch }, signal) {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
-    const worker = new Worker(__filename, { workerData: { client, sessionId, home, batch, antigravity } });
+    const worker = new Worker(__filename, { workerData: { client, sessionId, home, batch } });
     const abort = () => {
       void worker.terminate();
       reject(signal.reason);

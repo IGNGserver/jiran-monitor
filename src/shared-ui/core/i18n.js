@@ -1,4 +1,3 @@
-import { MEMBER_MESSAGES } from './i18nMemberChecks.js';
 import { MODEL_FINGERPRINT_MESSAGES } from './i18nModelFingerprints.js';
 
 const ANALYSIS_ZH_CN = {
@@ -3387,7 +3386,6 @@ const BROWSER_PWA_MESSAGES = {
 };
 for (const [locale, messages] of Object.entries(BROWSER_PWA_MESSAGES)) Object.assign(MESSAGES[locale], messages);
 for (const [locale, messages] of Object.entries(MODEL_FINGERPRINT_MESSAGES)) Object.assign(MESSAGES[locale], messages);
-for (const [locale, messages] of Object.entries(MEMBER_MESSAGES)) Object.assign(MESSAGES[locale], messages);
 export const SUPPORTED_LOCALES = Object.keys(MESSAGES);
 
 // Per-locale key lists, so a test can catch a string that only exists in English

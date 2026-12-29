@@ -1,83 +1,60 @@
 import { fetchJson, confirmAction } from '../transport/index.js';
 import { tr } from './viewContext.js';
 import { localEvidence } from './modelTrace.js';
-import { isMembershipPage } from './modelFingerprintActions.js';
-import { presentation } from './presentation.js';
 
 // Local model records only: indexing, aliases and read-only legacy history.
 // Paid local endpoint probes (authorize/stop/manual audit) are retired and are
 // not reachable from this controller; Hub Model Fingerprint profiles own any
 // check that may incur charges.
 const url = '/api/model-evidence/monitor';
-const membershipUrl = '/api/model-evidence/membership';
 const RETIRED_ACTIONS = new Set(['setup', 'start', 'authorize', 'stop']);
-const ALLOWED_CHANGES = new Set(['enabled', 'days', 'alias', 'clear', 'member']);
+const ALLOWED_CHANGES = new Set(['enabled', 'days', 'alias', 'clear']);
 
-export function monitorActions(state, { render, selectRecord, showToast, switchView, promptForValue }) {
+export function monitorActions(state, { render, selectRecord, showToast, switchView }) {
   let sequence = 0;
   let scope;
   let pending;
   const local = () => state.modelEvidenceAvailable && state.desktopSettings?.hubMode === 'local';
-  const connected = () => state.desktopSettings?.hubMode === 'client' && isMembershipPage(state);
-  const target = () => connected() ? membershipUrl : local() ? url : '';
 
-  // Retire stale reads immediately on navigation. A pending exercise lives
-  // in main and can be resumed after leaving the membership pane.
+  // Invalidate in-flight reads when collection pauses or the desktop changes mode.
   function sync() {
-    const next = [target(), isMembershipPage(state), !!state.desktopSettings?.collectionPaused].join(':');
+    const next = local() ? !!state.desktopSettings.collectionPaused : null;
     if (next === scope) return;
     scope = next;
     sequence++;
     pending = null;
-    state.membershipMonitor = null;
-    state.membershipFailed = false;
     if (!local()) {
       state.monitor = state.trace = state.traceTarget = null;
       state.traceOnly = false;
+      return;
     }
     void poll();
   }
 
-  async function poll(refresh = false) {
-    const path = target();
-    if (!path) return;
-    if (!refresh && path === membershipUrl && !state.presentation?.backgroundController && globalThis.document?.hidden) return;
-    if (pending && !refresh) return;
-    const field = path === membershipUrl ? 'membershipMonitor' : 'monitor';
+  async function poll() {
+    if (!local() || pending) return;
     const generation = ++sequence;
     pending = generation;
     try {
-      const membership = isMembershipPage(state);
-      const result = await fetchJson(path, { body: { revision: state[field]?.revision, membership, refresh } });
-      if (generation === sequence && path === target() && result?.records) {
-        state[field] = result;
-        state.membershipFailed = false;
+      const result = await fetchJson(url, { body: { revision: state.monitor?.revision } });
+      if (generation === sequence && local() && result?.records) {
+        state.monitor = result;
         render({ quiet: true });
       }
-    } catch (error) {
-      if (generation !== sequence || path !== target()) return;
-      if (isMembershipPage(state) && !state[field]) {
-        state.membershipFailed = true;
-        render({ quiet: true });
-      }
-      if (refresh) throw error;
-    } finally { if (pending === generation) pending = null; }
+    } catch { /* Retry on the next poll, including during local mode startup. */ }
+    finally { if (pending === generation) pending = null; }
   }
 
   async function change(action, value) {
-    const path = target();
-    if (!path) return;
-    if (!ALLOWED_CHANGES.has(action) || (path === membershipUrl && !['member', 'enabled'].includes(action))) {
-      throw Object.assign(new Error('Unsupported monitor action'), { code: 'invalid_monitor_action' });
-    }
+    if (!local()) return;
+    if (!ALLOWED_CHANGES.has(action)) throw Object.assign(new Error('Unsupported monitor action'), { code: 'invalid_monitor_action' });
     const generation = ++sequence;
     pending = generation;
     let result;
-    try { result = await fetchJson(path, { method: 'POST', body: { action, value } }); }
+    try { result = await fetchJson(url, { method: 'POST', body: { action, value } }); }
     finally { if (pending === generation) pending = null; }
-    if (generation !== sequence || path !== target()) return;
-    if (path === membershipUrl) state.membershipMonitor = result;
-    else state.monitor = result;
+    if (generation !== sequence || !local()) return;
+    state.monitor = result;
     if (!result.enabled || action === 'clear') {
       state.traceOnly = false;
       state.traceTarget = null;
@@ -107,9 +84,7 @@ export function monitorActions(state, { render, selectRecord, showToast, switchV
     } catch { showToast(tr('evidence.invalid')); }
   }
 
-  const member = presentation().memberActions?.(state, { render, showToast, change, promptForValue, refresh: () => poll(true) });
   function bind(root) {
-    member?.bind(root);
     sync();
     setInterval(poll, 5000);
     root.addEventListener('click', event => {
@@ -132,5 +107,5 @@ export function monitorActions(state, { render, selectRecord, showToast, switchV
       if (field) void command(field.dataset.monitorField, field.matches('fluent-switch') ? field.checked : field.value);
     });
   }
-  return { command, change, poll, sync, bind, member: member?.command };
+  return { command, change, poll, sync, bind };
 }

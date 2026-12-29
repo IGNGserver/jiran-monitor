@@ -6,7 +6,7 @@
 // reports `capabilities.desktopSettings` — so the same shared settings page
 // renders correctly in both hosts.
 //
-// Membership checks share the Model Fingerprints workspace.
+// Three groups only: 显示 (display), 行为 (behaviour), 连接 (connection).
 // Collector, export, view-preference and JSON-mapping keys stay configurable
 // through env vars and settings.json — they remain part of the settings
 // document and its normalizers, they just have no GUI anymore.

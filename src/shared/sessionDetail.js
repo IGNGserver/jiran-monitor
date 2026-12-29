@@ -1,7 +1,6 @@
 'use strict';
 
 const fs = require('node:fs');
-const { grade, testCode } = require('./memberChallenge');
 const { normalizeCallEvidence } = require('./modelEvidence');
 const { resolveSessionFile } = require('./sessionFiles');
 const opencodeSession = require('./opencodeSession');
@@ -73,7 +72,7 @@ function codexPromptText(raw) {
   return cleanPromptText(idx >= 0 ? text.slice(idx + marker.length) : text);
 }
 
-function parseClaudeTranscript(text, membership = false) {
+function parseClaudeTranscript(text) {
   const events = [];
   // Claude Code inflates a transcript two ways, both of which would otherwise multiply token counts:
   //   1. Resume replay — on resume it re-appends prior transcript entries verbatim, copying their
@@ -83,7 +82,6 @@ function parseClaudeTranscript(text, membership = false) {
   //      usage once and merge the tool names so a single reply is one turn, not N.
   const seenLineUuids = new Set();
   const turnByMessageId = new Map();
-  let trial = '';
   for (const line of String(text || '').split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed) continue;
@@ -101,11 +99,8 @@ function parseClaudeTranscript(text, membership = false) {
         ? message.content.filter((part) => part && part.type === 'tool_use').map((part) => part.name)
         : [];
       const id = message.id;
-      const marks = trial && grade(Array.isArray(message.content)
-        ? message.content.find(block => block?.type === 'text')?.text : message.content, trial);
       if (id && turnByMessageId.has(id)) {
         const turn = turnByMessageId.get(id);
-        if (marks && turn.evidence.trial === trial) turn.evidence.marks = marks;
         turn.tools = uniqueTools(turn.tools.concat(tools)); // merge tool_use from a later block of the same reply
         continue;
       }
@@ -130,13 +125,11 @@ function parseClaudeTranscript(text, membership = false) {
           clientRequestId: obj.client_request_id || obj.clientRequestId
         })
       };
-      if (trial) Object.assign(event.evidence, { trial, marks });
       if (id) turnByMessageId.set(id, event);
       events.push(event);
     } else if (obj.type === 'user') {
       const promptText = claudePromptText(message.content);
       if (promptText === null) continue; // tool_result or unsupported shape — not a boundary
-      trial = membership ? testCode(promptText) : '';
       events.push({ kind: 'prompt', timestamp, text: promptText });
     }
   }
@@ -147,13 +140,10 @@ function codexToolName(payload) {
   return payload.name || payload.tool_name || payload.tool || '';
 }
 
-function parseCodexTranscript(text, membership = false) {
+function parseCodexTranscript(text) {
   const events = [];
   let pendingTools = [];
   let context = {};
-  let trial = '';
-  let lastEvidence = null;
-  let marks = null;
   for (const line of String(text || '').split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed) continue;
@@ -172,22 +162,12 @@ function parseCodexTranscript(text, membership = false) {
       if (name) pendingTools.push(name);
     } else if (obj.type === 'event_msg' && payload.type === 'user_message') {
       const text = codexPromptText(payload.message || payload.text || '');
-      trial = membership ? testCode(text) : '';
-      marks = lastEvidence = null;
       const imageCount = (Array.isArray(payload.images) ? payload.images.length : 0)
         + (Array.isArray(payload.local_images) ? payload.local_images.length : 0);
       const marker = imageCount > 1 ? `[${imageCount} images]` : (imageCount === 1 ? '[image]' : '');
       const label = [marker, text].filter(Boolean).join(' '); // image-bearing prompts keep an [image] marker like Claude
       // empty + no image → degenerate user_message; skip so its turns fold into the real prompt
       if (label) events.push({ kind: 'prompt', timestamp: obj.timestamp || '', text: label });
-    } else if (trial && obj.type === 'event_msg' && payload.type === 'agent_message') {
-      marks = grade(payload.message, trial);
-      // Token usage may precede or follow the answer. Attach the score
-      // once within this question, and never to a later question.
-      if (marks && lastEvidence && !lastEvidence.marks) {
-        lastEvidence.marks = marks;
-        marks = null;
-      }
     } else if (obj.type === 'event_msg' && payload.type === 'token_count') {
       const u = payload.info && payload.info.last_token_usage;
       if (!u) continue; // session-start / idle tick with no turn usage — not a reply
@@ -215,11 +195,6 @@ function parseCodexTranscript(text, membership = false) {
           effort: payload.reasoning_effort || payload.effort || context.effort || context.reasoning_effort
         })
       });
-      if (trial) {
-        lastEvidence = events.at(-1).evidence;
-        Object.assign(lastEvidence, { trial, marks });
-        marks = null;
-      }
       pendingTools = [];
     }
   }
@@ -329,9 +304,9 @@ function distributeCost(exchanges, sessionCost) {
   return exchanges;
 }
 
-function parseByClient(client, text, membership) {
-  if (client === 'claude' || client === 'claude-desktop') return parseClaudeTranscript(text, membership);
-  if (client === 'codex') return parseCodexTranscript(text, membership);
+function parseByClient(client, text) {
+  if (client === 'claude' || client === 'claude-desktop') return parseClaudeTranscript(text);
+  if (client === 'codex') return parseCodexTranscript(text);
   return [];
 }
 
@@ -397,7 +372,7 @@ function readSessionDetail({ client, sessionId, period = 'total', sessionCost = 
   try { text = fs.readFileSync(filePath, 'utf8'); } catch (_) {
     return { found: false, client, sessionId, period, exchanges: [], totals: totalsOf([], sessionCost) };
   }
-  const events = parseByClient(client, text, deps.membership === true);
+  const events = parseByClient(client, text);
   const grouped = filterExchangesByPeriod(groupEvents(events), period, new Date((deps.now || Date.now)()));
   distributeCost(grouped, sessionCost);
   return { found: true, client, sessionId, period, exchanges: grouped, totals: totalsOf(grouped, sessionCost) };
@@ -405,10 +380,10 @@ function readSessionDetail({ client, sessionId, period = 'total', sessionCost = 
 
 // Only this projection crosses the model evidence IPC route. The session
 // reader also serves other views and may contain private prompt text.
-function readCallEvidence({ client, sessionId, home, deps, membership = false }) {
+function readCallEvidence({ client, sessionId, home, deps }) {
   if (!['claude', 'codex', 'opencode'].includes(client) ||
       typeof sessionId !== 'string' || !sessionId || /[\\/]/.test(sessionId)) return [];
-  const { exchanges } = readSessionDetail({ client, sessionId, home, deps: { ...deps, membership } });
+  const { exchanges } = readSessionDetail({ client, sessionId, home, deps });
   return exchanges.flatMap((exchange, index) => exchange.turns
     .filter(turn => turn.evidence)
     .map(turn => ({ exchange: index + 1, timestamp: turn.timestamp, ...turn.evidence })));

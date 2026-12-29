@@ -497,18 +497,6 @@ test('the fingerprint controller follows its one visible destination and clears 
     await waitFor(() => state.modelFingerprints.profiles.length === 1);
     await controller.command('new-profile');
     assert.ok(state.modelFingerprints.form);
-    state.modelEvidenceAvailable = true;
-    state.desktopSettings = { hubMode: 'client' };
-    state.fingerprintSource = 'membership';
-    controller.sync();
-    assert.equal(state.modelFingerprints.active, false);
-    assert.equal(state.modelFingerprints.form, null);
-    const reads = requests.length;
-    await controller.command('refresh-fingerprints');
-    assert.equal(requests.length, reads);
-    state.fingerprintSource = 'api';
-    controller.sync();
-    assert.equal(state.modelFingerprints.active, true);
     state.prefs.usageTab = 'sessions';
     controller.sync();
     assert.equal(state.modelFingerprints.active, false);
