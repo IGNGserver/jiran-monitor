@@ -2621,10 +2621,12 @@ function connectStream() {
       }
       renderDesktopSyncStatus();
     },
+    onFallback: () => {
+      // Reuse the outstanding read and its late-frame guard. A hidden browser
+      // tab needs no additional requests while the live connection recovers.
+      if (!document.hidden) return refreshStats();
+    },
     onRetry: (delay) => {
-      // A proxy may buffer SSE indefinitely while ordinary REST still works.
-      // The transport's bounded backoff also bounds this lightweight fallback.
-      if (delay >= 4000 && !document.hidden) void refreshStats().catch(() => {});
       if (state.stream !== 'live') setStreamStatus('retrying');
       if (delay) els.streamStatus.title = `${tr('status.retrying')} · ${Math.ceil(delay / 1000)}s`;
     }

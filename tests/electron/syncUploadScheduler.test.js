@@ -5,6 +5,7 @@ const test = require('node:test');
 
 const {
   createSyncUploadScheduler,
+  uploadResponseError,
   normalizeSyncUploadIntervalMs
 } = require('../../src/electron/syncUploadScheduler');
 
@@ -244,6 +245,41 @@ test('a failed upload retains the same summary and retries without a newer event
   assert.equal(scheduler.getDiagnostics().pendingRevision, null);
   assert.equal(scheduler.getDiagnostics().failureCode, null);
   scheduler.stop();
+});
+
+test('upload failures retain bounded retry hints without retaining the response', async (t) => {
+  const clock = createManualClock();
+  const calls = [];
+  const scheduler = createSyncUploadScheduler({
+    now: clock.now, setTimer: clock.setTimeout, clearTimer: clock.clearTimeout, random: () => 0,
+    async upload({ id }) {
+      calls.push(id);
+      if (calls.length === 1) {
+        const response = new Response('unrelated body', {
+          status: 429, headers: { 'retry-after': new Date(60_000).toUTCString(), 'set-cookie': 'private' }
+        });
+        throw uploadResponseError(response, 'slow down', clock.now());
+      }
+      if (calls.length === 2) return new Response('', { status: 503, headers: { 'retry-after': '86400' } });
+    }
+  });
+  t.after(() => scheduler.stop());
+  await assert.rejects(scheduler.enqueue({ id: 'a' }), (error) => {
+    assert.equal(error.status, 429);
+    assert.equal(error.message, 'slow down');
+    assert.equal(error.retryAfterMs, 60_000);
+    assert.equal(error.headers, undefined);
+    assert.equal(error.response, undefined);
+    return true;
+  });
+  await scheduler.enqueue({ id: 'b' });
+  await clock.advance(59_999);
+  assert.deepEqual(calls, ['a']);
+  await clock.advance(1);
+  assert.deepEqual(calls, ['a', 'b']);
+  assert.equal(Date.parse(scheduler.getDiagnostics().nextRetryAt), 60_000 + 5 * 60_000);
+  await scheduler.retryNow();
+  assert.deepEqual(calls, ['a', 'b', 'b']);
 });
 
 test('retry-after is respected and a non-retryable failure falls back to the slow retry cadence', async () => {

@@ -2,6 +2,7 @@
 
 const http = require('node:http');
 const { createSseWriter } = require('./sseWriter');
+const { createIngestSessionCache } = require('./ingestSessions');
 const https = require('node:https');
 const { isDeepStrictEqual } = require('node:util');
 const fs = require('node:fs');
@@ -61,6 +62,9 @@ const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
 // own 15 s read deadline; these ceilings cover every other request state.
 const HUB_HEADERS_TIMEOUT_MS = 15_000;
 const HUB_REQUEST_TIMEOUT_MS = 30_000;
+// Fetch retires idle sockets shortly before the advertised deadline. Node's
+// 5 s default therefore misses even consecutive 5 s collector watch uploads.
+const HUB_KEEP_ALIVE_TIMEOUT_MS = 15_000;
 const PRICE_FIELDS = [
   'inputPricePerMillion',
   'outputPricePerMillion',
@@ -392,6 +396,7 @@ function createHub({
   const maxSseClients = Math.max(1, Math.floor(Number(maxSseClientsOption) || DEFAULT_MAX_SSE_CLIENTS));
   const authFailures = createFixedWindowRateLimiter({ limit: authFailureLimit, windowMs: 60_000 });
   const ingestRequests = createFixedWindowRateLimiter({ limit: ingestRateLimit, windowMs: 60_000 });
+  const ingestSessions = createIngestSessionCache();
   const bindHost = resolveBindHost(host, auth.configured ? 'configured' : '');
   const tlsOptions = loadTlsOptions(tls);
   const protocol = tlsOptions ? 'https' : 'http';
@@ -587,8 +592,14 @@ function createHub({
   const sseShapes = new Map();
   const statsListeners = new Set();
 
-  function sseFormat(event, data) {
-    return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  function statsFrame(event, reason, document, at) {
+    // Startup REST and the initial stream often share the very same envelope.
+    // Only the event wrapper is specific to this delivery.
+    return Buffer.concat([
+      Buffer.from(`event: ${event}\ndata: {"type":"stats","reason":${JSON.stringify(reason)},"stats":`),
+      jsonResponses.prepare(document),
+      Buffer.from(`,"at":${JSON.stringify(at)}}\n\n`)
+    ]);
   }
 
   function dropSseClient(res) {
@@ -622,18 +633,13 @@ function createHub({
   function statsFrames(reason, stats, at) {
     let full = null;
     let slim = null;
-    const frame = (document) => Buffer.concat([
-      Buffer.from(`event: stats\ndata: {"type":"stats","reason":${JSON.stringify(reason)},"stats":`),
-      jsonResponses.prepare(document),
-      Buffer.from(`,"at":${JSON.stringify(at)}}\n\n`)
-    ]);
     const payloadFor = (shape) => {
       if (shape !== 'slim') {
-        if (full === null) full = frame(stats);
+        if (full === null) full = statsFrame('stats', reason, stats, at);
         return full;
       }
       if (slim === null) {
-        slim = frame(stats.detail === 'summary' ? stats : summarizeStats(stats));
+        slim = statsFrame('stats', reason, stats.detail === 'summary' ? stats : summarizeStats(stats), at);
       }
       return slim;
     };
@@ -901,7 +907,7 @@ function createHub({
     validateDeviceRecordPayload({ deviceId: targetId });
 
     const [firstId, secondId] = [sourceId, targetId].sort();
-    return withDeviceIngestLock(firstId, () => withDeviceIngestLock(secondId, () => store.transaction(async (connection) => {
+    const result = await withDeviceIngestLock(firstId, () => withDeviceIngestLock(secondId, () => store.transaction(async (connection) => {
       if (typeof store.lockDevice === 'function') {
         await store.lockDevice(firstId, connection);
         await store.lockDevice(secondId, connection);
@@ -967,6 +973,9 @@ function createHub({
       }
       return { source: sourceNormalized, target: targetNormalized, merged: mergedRecord, removedSource: true };
     })));
+    ingestSessions.drop(sourceId);
+    ingestSessions.drop(targetId);
+    return result;
   }
 
   // History documents around a transfer.
@@ -1088,6 +1097,7 @@ function createHub({
 
   async function deleteDevice(deviceId) {
     const deleted = await store.transaction((connection) => store.deleteDevice(deviceId, connection));
+    ingestSessions.drop(deviceId);
     invalidateStatsCache();
     await broadcastStats('delete');
     return deleted;
@@ -1098,6 +1108,8 @@ function createHub({
       store.renameDevice(previousDeviceId, nextDeviceId, connection)
     ));
     if (result?.renamed) {
+      ingestSessions.drop(previousDeviceId);
+      ingestSessions.drop(nextDeviceId);
       invalidateStatsCache();
       await broadcastStats('rename');
     }
@@ -1755,9 +1767,10 @@ function createHub({
         return;
       }
       if (!sseClients.has(res)) return;
-      const writer = createSseWriter(res);
+      const initial = statsFrame('snapshot', 'snapshot', snapshot, new Date().toISOString());
+      const writer = createSseWriter(res, { summaryBytes: slim ? initial.length : null });
       sseWriters.set(res, writer);
-      if (!writer.write(sseFormat('snapshot', { type: 'stats', reason: 'snapshot', stats: snapshot, at: new Date().toISOString() }))) return;
+      if (!writer.write(initial)) return;
       // Heartbeats intentionally do not query MySQL. Slow reads therefore never
       // delay the fixed 30-second SSE keepalive cadence.
       const heartbeat = setInterval(() => { writer.write(': hb\n\n', 'heartbeat'); }, sseHeartbeatMs);
@@ -1766,16 +1779,28 @@ function createHub({
       return;
     }
 
-    if (req.method === 'POST' && url.pathname === '/api/ingest') {
+    const sessionDelta = url.pathname === '/api/ingest/session-delta';
+    if (req.method === 'POST' && (url.pathname === '/api/ingest' || sessionDelta)) {
       if (!authorize(AUTHENTICATED_SCOPE, { ingest: true })) return;
       try {
-        const payload = await readJsonBody(req);
-        const deviceId = String(payload?.deviceId || payload?.id || '').trim();
+        const body = await readJsonBody(req);
+        const record = sessionDelta ? body?.record : body;
+        const deviceId = String(record?.deviceId || record?.id || '').trim();
         if (!authorize(AUTHENTICATED_SCOPE, { ingest: true, deviceId, consumeRateLimit: false })) return;
+        // Decode before the ordinary validation and transaction. An obsolete
+        // reference never reaches the ledger or counts as a device heartbeat.
+        const payload = sessionDelta ? ingestSessions.restore(body || {}) : body;
+        if (sessionDelta && !payload) return sendJson(res, 409, { error: 'session_base_missing' });
         const minimalResponse = /(?:^|,)\s*return=minimal\s*(?:,|$)/i.test(String(req.headers.prefer || ''));
         const result = await ingest(payload, { includeStats: !minimalResponse });
         const fleetField = resolvedFleetTimeZone ? { fleetTimeZone: resolvedFleetTimeZone } : {};
         const ingestHeaders = { 'x-jiran-accept-ingest-encoding': 'gzip' };
+        if (!stopped && minimalResponse && (sessionDelta || req.headers['x-jiran-session-delta'] === '1')) {
+          const id = ingestSessions.remember(payload);
+          if (id) ingestHeaders['x-jiran-session-base'] = id;
+        } else {
+          ingestSessions.drop(deviceId);
+        }
         if (minimalResponse) return sendJson(res, 200, { ok: true, deviceId: result.deviceId, ...fleetField }, ingestHeaders);
         return sendJson(res, 200, { ok: true, deviceId: result.record.deviceId, stats: result.stats, ...fleetField }, ingestHeaders);
       } catch (error) {
@@ -1946,6 +1971,7 @@ function createHub({
   // this outer ceiling covers routes and protocol states outside that reader.
   server.headersTimeout = HUB_HEADERS_TIMEOUT_MS;
   server.requestTimeout = HUB_REQUEST_TIMEOUT_MS;
+  server.keepAliveTimeout = HUB_KEEP_ALIVE_TIMEOUT_MS;
 
   async function start() {
     // Fail before opening the listening socket when migrations have not run or
@@ -1987,6 +2013,7 @@ function createHub({
     boundaryTimer = null;
     await quotas?.summary.stop();
     await publisher.close();
+    ingestSessions.clear();
     jsonResponses.clear();
     await fingerprints?.stop();
     await accountService?.stop();

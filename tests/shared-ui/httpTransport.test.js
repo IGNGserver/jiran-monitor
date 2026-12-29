@@ -59,6 +59,70 @@ function storage() {
   };
 }
 
+test('a full stream registry delays both the next fetch and the web fallback', async (t) => {
+  const { createHttpTransport } = await import(transportPath);
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const attempts = [];
+  const polls = [];
+  const retries = [];
+  t.mock.method(global, 'fetch', async (_url, { signal }) => {
+    attempts.push(signal);
+    return attempts.length === 1
+      ? new Response('busy', { status: 503, headers: { 'retry-after': '30' } })
+      : new Response('denied', { status: 401 });
+  });
+  const stop = createHttpTransport({ storage: storage() }).openStream({
+    onFallback: () => polls.push(Date.now()), onRetry: (delay) => retries.push(delay)
+  });
+  t.after(stop);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(retries, [30_000]);
+  assert.equal(attempts[0].aborted, true);
+  t.mock.timers.tick(29_999);
+  assert.equal(attempts.length, 1);
+  assert.deepEqual(polls, []);
+  t.mock.timers.tick(1);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(attempts.length, 2);
+  assert.equal(attempts[1].aborted, true);
+  t.mock.timers.tick(300_000);
+  assert.equal(attempts.length, 2);
+  assert.deepEqual(polls, [30_000]);
+});
+
+test('keepalives and invalid snapshots cannot hold a new stream open without data forever', async (t) => {
+  const { createHttpTransport } = await import(transportPath);
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  let stream;
+  let signal;
+  const states = [];
+  const fallbacks = [];
+  t.mock.method(global, 'fetch', async (_url, options) => {
+    signal = options.signal;
+    return new Response(new ReadableStream({ start(controller) { stream = controller; } }));
+  });
+  const stop = createHttpTransport({ storage: storage() }).openStream({
+    onStatus: (status) => states.push(status),
+    onFallback: () => fallbacks.push(Date.now())
+  });
+  t.after(stop);
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+  await tick();
+  const frames = ': hb\n\nevent: snapshot\ndata: {"stats":null}\n\n';
+  for (let i = 0; i < 2; i++) {
+    t.mock.timers.tick(30_000);
+    stream.enqueue(new TextEncoder().encode(frames));
+    await tick();
+  }
+  assert.equal(signal.aborted, false);
+  t.mock.timers.tick(30_000);
+  await tick();
+  assert.equal(signal.aborted, true);
+  assert.ok(states.includes('idle-timeout'));
+  assert.equal(states.includes('live'), false);
+  assert.equal(fallbacks.length, 2);
+});
+
 test('Hub HTTP requests abort with a stable timeout error', async () => {
   const { createHttpTransport } = await import(transportPath);
   const originalFetch = global.fetch;

@@ -110,6 +110,43 @@ function frames(text) {
     });
 }
 
+test('the initial stream reuses the matching REST representation and still refreshes on change', async (t) => {
+  const previous = process.env.TOKEN_MONITOR_HUB_STATS_TTL_MS;
+  process.env.TOKEN_MONITOR_HUB_STATS_TTL_MS = '60000';
+  t.after(() => {
+    if (previous === undefined) delete process.env.TOKEN_MONITOR_HUB_STATS_TTL_MS;
+    else process.env.TOKEN_MONITOR_HUB_STATS_TTL_MS = previous;
+  });
+  const { hub } = createMemoryHub();
+  await hub.start();
+  const controller = new AbortController();
+  try {
+    const base = `http://127.0.0.1:${hub.server.address().port}/api/stats`;
+    await hub.ingest(payload(100, { deviceId: 'a' }));
+    for (const slim of [true, false]) {
+      const stats = await (await fetch(base + (slim ? '/summary' : ''))).json();
+      const before = hub.getResourceMetrics().responses;
+      const response = await fetch(base + '/stream' + (slim ? '?detail=slim' : ''), {
+        headers: { 'accept-encoding': 'gzip' }, signal: controller.signal
+      });
+      assert.equal(response.headers.get('content-encoding'), 'gzip');
+      const reader = response.body.getReader();
+      const [frame] = frames(await readFrames(reader, frameComplete('event: snapshot')));
+      assert.deepEqual(frame.data.stats, stats);
+      const after = hub.getResourceMetrics().responses;
+      assert.equal(after.serializations, before.serializations);
+      assert.equal(after.hits, before.hits + 1);
+      await hub.ingest(payload(200, { deviceId: slim ? 'b' : 'c' }));
+      const [update] = frames(await readFrames(reader, frameComplete('event: stats')));
+      assert.equal(update.data.stats.devices.length, stats.devices.length + 1);
+      await reader.cancel();
+    }
+  } finally {
+    controller.abort();
+    await hub.stop();
+  }
+});
+
 test('the SSE snapshot frame is the first-paint shape when detail=slim is requested', async () => {
   const { hub } = createMemoryHub({ sseHeartbeatMs: 5000 });
   await hub.start();

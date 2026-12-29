@@ -239,6 +239,25 @@ test('HTTP ingest reuses the one stats aggregation for its response and SSE upda
   }
 });
 
+test('HTTP ingest advertises a bounded keep-alive across watch uploads', async () => {
+  const { hub } = createMemoryHub();
+  await hub.start();
+  try {
+    const response = await fetch(`http://127.0.0.1:${hub.server.address().port}/api/ingest`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', prefer: 'return=minimal' },
+      body: JSON.stringify(payload(5))
+    });
+    assert.equal((await response.json()).ok, true);
+    assert.equal(response.headers.get('connection'), 'keep-alive');
+    const seconds = Number(/timeout=(\d+)/i.exec(response.headers.get('keep-alive'))?.[1]);
+    // Leave room for two 5 s watch ticks and a client's early-close margin.
+    assert.ok(seconds > 10 && seconds <= 15, `keep-alive timeout is ${seconds}s`);
+  } finally {
+    await hub.stop();
+  }
+});
+
 test('HTTP ingest honors Prefer return=minimal without aggregating an unused response', async () => {
   const { hub, repository } = createMemoryHub();
   let listCalls = 0;

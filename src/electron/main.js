@@ -74,7 +74,7 @@ const { normalizeCurrency, resolveEffectiveRates, configureRates } = require('..
 const { fetchRates, isCacheStale } = require('../shared/exchangeRates');
 const { aggregateDevices, aggregateHistory } = require('../shared/usage');
 const { fetchBufferedWithTimeout, fetchWithTimeout } = require('../shared/http');
-const { createSyncHistoryTracker, postSyncPayload } = require('../shared/syncPayload');
+const { createSessionUploadTracker, createSyncHistoryTracker, postSyncPayload } = require('../shared/syncPayload');
 const { renameDeviceOnHub, readDeviceIdentity, writeDeviceIdentity } = require('../shared/deviceIdentity');
 // Collection cadence is no longer configurable — see src/shared/collectorConfig.js.
 const { createSyncRecovery } = require('./syncRecovery');
@@ -98,7 +98,7 @@ const {
   writeDesktopSnapshotCache,
   writeDesktopSnapshotCacheAsync
 } = require('./desktopSnapshotCache');
-const { normalizeSyncUploadIntervalMs } = require('../shared/syncUploadScheduler');
+const { normalizeSyncUploadIntervalMs, uploadResponseError } = require('../shared/syncUploadScheduler');
 const { createUpdateInstallQuitGuard, observeUpdateInstallHandoff } = require('./updateInstallQuit');
 const {
   classifySettingsChange,
@@ -134,6 +134,7 @@ const { migrateLegacyUserData } = require('./userDataMigration');
 const { migrateLegacySharedData } = require('../shared/sharedDataMigration');
 const { startPerfProbe } = require('./perfProbe');
 const { createSseFrameSplitter } = require('./sseFrames');
+const { createSseRecovery } = require('../shared-ui/core/sseRecovery.js');
 const { createCollectorProcess } = require('./collectorProcess');
 
 if (!app.isPackaged) loadDotEnv();
@@ -196,9 +197,6 @@ const COLLECTOR_SCAN_TIMEOUT_MS = 180 * 1000;
 // The Docker Hub emits a heartbeat every 30 seconds by default. Allow two
 // missed beats before treating a half-open stream as disconnected.
 const SSE_IDLE_TIMEOUT_MS = 90 * 1000;
-const SSE_RETRY_BASE_MS = 1000;
-const SSE_RETRY_MAX_MS = 30 * 1000;
-const SYNC_REST_POLL_MS = 60 * 1000;
 const SYNC_RECOVERY_TIMEOUT_MS = 20 * 1000;
 const DEFAULT_WATCH_UPLOAD_INTERVAL_MS = 5000;
 const DEFAULT_HIDDEN_WINDOW_IDLE_MS = 5 * 60 * 1000;
@@ -225,6 +223,7 @@ let idleWindowParkedInTray = false;
 let hiddenWindowIdleTimer = null;
 const customRangeCache = new Map();
 const desktopSyncHistoryTracker = createSyncHistoryTracker();
+const desktopSessionTracker = createSessionUploadTracker();
 
 function resolveDesktopWatchUploadIntervalMs() {
   const raw = process.env.TOKEN_MONITOR_SYNC_UPLOAD_INTERVAL_MS ?? process.env.JIRAN_SYNC_UPLOAD_INTERVAL_MS;
@@ -1488,12 +1487,11 @@ let sseIdleController = null;
 let streamConnected = false;
 let streamFailure = null;
 let sseGeneration = 0;
-let sseAttempt = 0;
+const streamRecovery = createSseRecovery({ poll: pollWhileDisconnected });
 let sseLastConnectAttemptAt = null;
 let sseLastEventAt = null;
 let sseLastHeartbeatAt = null;
 let sseNextRetryAt = null;
-let syncRestPollTimer = null;
 let syncUploadSchedulerHandle = null;
 let restBootstrapAbortController = null;
 const syncHealth = {
@@ -1518,7 +1516,7 @@ function syncHealthSnapshot() {
   const upload = syncUploadSchedulerHandle?.getDiagnostics?.() || syncHealth.upload;
   const stream = {
     ...syncHealth.stream,
-    attempt: sseAttempt,
+    attempt: streamRecovery.attempt,
     lastConnectAttemptAt: sseLastConnectAttemptAt,
     lastEventAt: sseLastEventAt,
     lastHeartbeatAt: sseLastHeartbeatAt,
@@ -1659,14 +1657,14 @@ async function postToHub(summary, context = {}) {
     headers: { 'content-type': 'application/json', ...(secret ? { authorization: `Bearer ${secret}` } : {}) },
     summary,
     historyTracker: desktopSyncHistoryTracker,
+    sessionTracker: desktopSessionTracker,
     gzip: latestHubStats?.capabilities?.gzipIngest === true ? true : undefined,
     signal: context.signal,
     timeoutMs: HUB_REQUEST_TIMEOUT_MS,
     logger: (message) => console.log(`[sync] ${message}`)
   });
   if (!response.ok) {
-    const error = new Error(`Hub ingest failed (${response.status})`);
-    error.status = response.status;
+    const error = uploadResponseError(response, `Hub ingest failed (${response.status})`);
     error.code = stableSyncFailureCode(error, 'hub_ingest_failed');
     throw error;
   }
@@ -1697,6 +1695,7 @@ async function postToHub(summary, context = {}) {
 }
 
 function stopSyncCollector(options = {}) {
+  desktopSessionTracker.reset();
   if (deviceRuntimeHandle) { try { deviceRuntimeHandle.stop(options); } catch (_) {} }
   deviceRuntimeHandle = null;
   if (syncUploadSchedulerHandle) {
@@ -2088,25 +2087,16 @@ function startLocalCollector() {
   }, collectorRuntimeDeps());
 }
 
-function clearSyncRestPoll() {
-  if (syncRestPollTimer) clearTimeout(syncRestPollTimer);
-  syncRestPollTimer = null;
-}
-
 function scheduleStreamRetry(options = {}) {
   if (sseRetryTimer || mode !== 'sync' || settings?.hubMode !== 'client') return;
   const currentGeneration = options.generation ?? sseGeneration;
   if (currentGeneration !== sseGeneration) return;
-  sseAttempt = Math.max(1, sseAttempt + 1);
-  const exponential = Math.min(SSE_RETRY_MAX_MS, SSE_RETRY_BASE_MS * (2 ** (sseAttempt - 1)));
-  const delayMs = Number.isFinite(Number(options.delayMs))
-    ? Math.max(0, Number(options.delayMs))
-    : Math.floor(Math.random() * exponential);
+  const delayMs = streamRecovery.disconnected(options);
   sseNextRetryAt = new Date(Date.now() + delayMs).toISOString();
   syncHealth.stream = {
     ...syncHealth.stream,
     state: 'backoff',
-    attempt: sseAttempt,
+    attempt: streamRecovery.attempt,
     nextRetryAt: sseNextRetryAt
   };
   sseRetryTimer = setTimeout(() => {
@@ -2137,13 +2127,13 @@ function armSseIdleWatchdog(controller, onTimeout) {
   sseIdleTimer.unref?.();
 }
 
-function stopStatsStream() {
+function stopStatsStream({ retry = false } = {}) {
   sseGeneration += 1;
   if (sseAbortController) { try { sseAbortController.abort(); } catch (_) {} }
   sseAbortController = null;
   clearSseIdleWatchdog();
   if (sseRetryTimer) { clearTimeout(sseRetryTimer); sseRetryTimer = null; }
-  clearSyncRestPoll();
+  if (!retry) streamRecovery.reset();
   sseNextRetryAt = null;
   streamConnected = false;
   syncHealth.stream = { ...syncHealth.stream, state: 'offline', nextRetryAt: null };
@@ -2265,28 +2255,18 @@ function startClientRestBootstrap(generation) {
   });
 }
 
-function scheduleRestFallbackPoll(generation = sseGeneration) {
-  if (syncRestPollTimer || mode !== 'sync' || settings?.hubMode !== 'client') return;
-  syncRestPollTimer = setTimeout(async () => {
-    syncRestPollTimer = null;
-    if (generation !== sseGeneration || streamConnected || mode !== 'sync') return;
-    try {
-      const stats = await fetchHubStatsSnapshot();
-      if (generation === sseGeneration && !streamConnected) {
-        sendPush({ event: 'stats', data: { type: 'stats', reason: 'rest-fallback', transport: 'rest', mode, stats, at: new Date().toISOString() } });
-      }
-    } catch (_) {
-      // Keep the fallback bounded and quiet; the stream retry remains the
-      // primary recovery path and owns the user-visible backoff diagnostics.
-    } finally {
-      if (generation === sseGeneration && !streamConnected) scheduleRestFallbackPoll(generation);
-    }
-  }, SYNC_REST_POLL_MS);
-  syncRestPollTimer.unref?.();
+async function pollWhileDisconnected({ signal, isCurrent }) {
+  if (!isCurrent() || streamConnected || mode !== 'sync' || settings?.hubMode !== 'client') return;
+  const stats = await fetchHubStatsSnapshot({ signal, isCurrent });
+  if (stats && isCurrent() && !streamConnected) {
+    sendPush({ event: 'stats', data: { type: 'stats', reason: 'rest-fallback', transport: 'rest', mode, stats, at: new Date().toISOString() } });
+  }
 }
 
 async function startStatsStream(options = {}) {
-  stopStatsStream();
+  const retry = options.generation !== undefined;
+  if (retry && options.generation !== sseGeneration) return { ok: false, superseded: true };
+  stopStatsStream({ retry });
   const currentGeneration = sseGeneration;
   if (options.resetSnapshot) {
     // Reset the live marker while retaining the last Hub snapshot as an
@@ -2295,12 +2275,11 @@ async function startStatsStream(options = {}) {
     latestHubStats = desktopSnapshotCache?.hub?.stats || null;
     latestHubStatsLive = false;
   }
-  if (options.resetBackoff || options.resetSnapshot) sseAttempt = 0;
   const config = safeEffectiveHubConfig();
   if (!config.ok) {
     mode = 'sync';
     sendStatus(false, { reason: 'network', detail: config.error?.code || 'hub_transport_unavailable', state: 'blocked' });
-    scheduleRestFallbackPoll(currentGeneration);
+    streamRecovery.schedulePoll();
     return { ok: false, code: config.error?.code || 'hub_transport_unavailable' };
   }
   const { url: hubUrl, secret } = config;
@@ -2310,7 +2289,6 @@ async function startStatsStream(options = {}) {
     return { ok: false, code: 'hub_not_configured' };
   }
   mode = 'sync';
-  clearSyncRestPoll();
   const url = `${hubUrl.replace(/\/$/, '')}/api/stats/stream?detail=slim`;
   const controller = new AbortController();
   let idleTimedOut = false;
@@ -2319,7 +2297,7 @@ async function startStatsStream(options = {}) {
   syncHealth.stream = {
     ...syncHealth.stream,
     state: 'connecting',
-    attempt: sseAttempt,
+    attempt: streamRecovery.attempt,
     nextRetryAt: null
   };
   publishSyncHealth();
@@ -2338,22 +2316,11 @@ async function startStatsStream(options = {}) {
     if (!response.ok || !response.body) {
       const failure = classifyStreamFailure({ status: response.status });
       sendStatus(false, { ...failure, status: response.status });
-      scheduleStreamRetry({ generation: currentGeneration });
-      scheduleRestFallbackPoll(currentGeneration);
+      scheduleStreamRetry({ generation: currentGeneration, status: response.status, retryAfter: response.headers?.get?.('retry-after') });
       return { ok: false, status: response.status };
     }
-    // A successful connection is a recovery boundary. Do not carry a long
-    // outage's exponential delay into the next disconnect after the stream has
-    // already come back.
-    sseAttempt = 0;
-    sseNextRetryAt = null;
-    syncHealth.stream = {
-      ...syncHealth.stream,
-      attempt: 0,
-      nextRetryAt: null,
-      failureCode: null,
-      status: null
-    };
+    // Headers and proxy keepalives alone cannot prove the fleet is available.
+    streamRecovery.schedulePoll();
     armSseIdleWatchdog(controller, timeoutStream);
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -2363,7 +2330,7 @@ async function startStatsStream(options = {}) {
       const { value, done } = await reader.read();
       if (!isCurrent()) return { ok: false, superseded: true };
       if (done) break;
-      if (value) armSseIdleWatchdog(controller, timeoutStream);
+      if (value && hasStatsFrame) armSseIdleWatchdog(controller, timeoutStream);
       for (const chunk of splitFrames(decoder.decode(value, { stream: true }))) {
         let parsed = parseSseChunk(chunk);
         if (!parsed) continue;
@@ -2374,7 +2341,7 @@ async function startStatsStream(options = {}) {
         }
         syncHealth.stream = {
           ...syncHealth.stream,
-          state: 'live',
+          state: hasStatsFrame ? 'live' : 'connecting',
           lastEventAt: eventAt,
           lastHeartbeatAt: sseLastHeartbeatAt,
           failureCode: null,
@@ -2384,9 +2351,13 @@ async function startStatsStream(options = {}) {
           publishSyncHealth();
           continue;
         }
-        if ((parsed.event === 'stats' || parsed.event === 'snapshot') && parsed.data?.stats) {
+        if ((parsed.event === 'stats' || parsed.event === 'snapshot')
+          && parsed.data?.stats && typeof parsed.data.stats === 'object' && !Array.isArray(parsed.data.stats)) {
           if (!hasStatsFrame) {
             hasStatsFrame = true;
+            streamRecovery.received();
+            armSseIdleWatchdog(controller, timeoutStream);
+            syncHealth.stream = { ...syncHealth.stream, attempt: 0, nextRetryAt: null };
             sendStatus(true, { state: 'live' });
           }
           if (parsed.data.stats.capabilities?.statsSummary === true) parsed.data.stats.detail = 'summary';
@@ -2405,7 +2376,6 @@ async function startStatsStream(options = {}) {
     if (!isCurrent()) return { ok: false, superseded: true };
     sendStatus(false, classifyStreamFailure({ eof: true }));
     scheduleStreamRetry({ generation: currentGeneration });
-    scheduleRestFallbackPoll(currentGeneration);
     return { ok: false, code: 'disconnected' };
   } catch (error) {
     if (!isCurrent()) return { ok: false, superseded: true };
@@ -2415,10 +2385,12 @@ async function startStatsStream(options = {}) {
       : classifyStreamFailure({ errorCode: error?.cause?.code || error?.code, message: error?.message });
     sendStatus(false, { ...failure, state: idleTimedOut ? 'idle-timeout' : 'offline' });
     scheduleStreamRetry({ generation: currentGeneration });
-    scheduleRestFallbackPoll(currentGeneration);
     return { ok: false, code: failure.reason };
   } finally {
     clearSseIdleWatchdog(controller);
+    // An error response or a rejected frame can leave an unread body.
+    // Close only this attempt, including when a newer mode has taken over.
+    controller.abort();
     if (sseAbortController === controller) sseAbortController = null;
   }
 }

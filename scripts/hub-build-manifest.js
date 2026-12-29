@@ -43,6 +43,7 @@ const NODE_RUNTIME_SOURCE_FILES = Object.freeze([
   'src/hub/fingerprints/repository.js',
   'src/hub/fingerprints/routes.js',
   'src/hub/fleetReadModel.js',
+  'src/hub/ingestSessions.js',
   'src/hub/latestPublisher.js',
   'src/hub/oauthService.js',
   'src/hub/eventPricing.js',

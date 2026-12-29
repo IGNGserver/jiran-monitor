@@ -2,9 +2,13 @@
 
 const { carryUsageHistory } = require('./syncHistory');
 const { normalizeSyncUploadIntervalMs } = require('./syncUploadInterval');
+const { parseRetryAfterHeader } = require('./limitsRetryPolicy');
 
 const DEFAULT_RETRY_BASE_MS = 1000;
 const DEFAULT_RETRY_MAX_MS = 30 * 1000;
+// The Hub rate limit has a 60 s window. Permit a longer server-directed
+// pause than the network backoff, but bound a bad proxy hint or clock skew.
+const MAX_UPLOAD_RETRY_AFTER_MS = 5 * 60 * 1000;
 const DEFAULT_FLUSH_TIMEOUT_MS = 15 * 1000;
 // A response that is neither retryable nor a configuration error (e.g. a 413 from
 // an older Hub with a smaller body cap, or a 403 injected by a proxy) used to stop
@@ -37,11 +41,17 @@ function retryAfterMsOf(error, now) {
     ?? error?.response?.headers?.get?.('retry-after')
     ?? error?.headers?.['retry-after']
     ?? error?.response?.headers?.['retry-after'];
-  if (header === undefined || header === null || header === '') return null;
-  const seconds = Number(String(header).trim());
-  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
-  const date = Date.parse(String(header));
-  return Number.isFinite(date) ? Math.max(0, date - now) : null;
+  return parseRetryAfterHeader(header, now);
+}
+
+function uploadResponseError(response, message, now = Date.now()) {
+  const error = new Error(message);
+  error.status = Number(response.status);
+  // Only pass the retry hint to the scheduler. It never needs the body,
+  // cookies or any other response headers.
+  const delay = retryAfterMsOf(response, now);
+  if (delay > 0) error.retryAfterMs = Math.min(MAX_UPLOAD_RETRY_AFTER_MS, delay);
+  return error;
 }
 
 function isRetryableUploadFailure(error) {
@@ -77,7 +87,7 @@ function fullJitterDelay(attempt, {
   const safeAttempt = Math.max(1, Math.floor(Number(attempt) || 1));
   const exponential = Math.min(maxMs, baseMs * (2 ** (safeAttempt - 1)));
   const jittered = Math.floor(Math.max(0, Math.min(1, Number(random()) || 0)) * exponential);
-  return Math.max(jittered, Math.min(maxMs, Math.max(0, Number(retryAfterMs) || 0)));
+  return Math.max(jittered, Math.min(MAX_UPLOAD_RETRY_AFTER_MS, Math.max(0, Number(retryAfterMs) || 0)));
 }
 
 function isWatchReason(meta) {
@@ -280,9 +290,8 @@ function createSyncUploadScheduler(options = {}) {
       // non-2xx response exactly like postToHub's normal error path.
       const responseStatus = Number(result?.status ?? result?.response?.status);
       if (Number.isInteger(responseStatus) && (responseStatus < 200 || responseStatus >= 300)) {
-        const error = new Error(`upload returned ${responseStatus}`);
-        error.status = responseStatus;
-        throw error;
+        throw uploadResponseError(result?.status != null ? result : result.response,
+          `upload returned ${responseStatus}`, Number(now()));
       }
       lastUploadAt = Number(now());
       lastSuccessAt = new Date(lastUploadAt).toISOString();
@@ -472,5 +481,6 @@ module.exports = {
   createSyncUploadScheduler,
   fullJitterDelay,
   isRetryableUploadFailure,
+  uploadResponseError,
   normalizeSyncUploadIntervalMs
 };

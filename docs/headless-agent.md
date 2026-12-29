@@ -57,6 +57,16 @@ and history/archive rules. The only intentional difference is presentation:
 the desktop app may display local status and Hub updates; the agent logs status and
 posts snapshots without a GUI.
 
+## Upload compression
+
+The agent learns gzip support from a successful upload. The next start,
+including a scheduled `--once` run, can compress its first large snapshot
+without another network request. The optional `agent-compression.json` file
+in the shared data directory holds one Hub URL digest, a boolean and a
+timestamp. The hint expires after 24 hours. Changing the Hub or losing the file triggers
+normal negotiation. If a proxy rejects gzip with HTTP 400 or 415, the agent
+retries the full payload uncompressed and remembers that fallback.
+
 ## Collection is fixed
 
 There is no collection surface to configure. Every supported tool is tracked, and
