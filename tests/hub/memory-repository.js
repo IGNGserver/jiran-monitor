@@ -54,6 +54,8 @@ class MemoryRepository {
     this.hubCredentials = new Map();
     this.hubSnapshots = new Map();
     this.hubAudit = [];
+    this.accountRuns = new Map();
+    this.accountAlerts = new Map();
     this.hubSessions = new Map();
   }
 
@@ -303,11 +305,53 @@ class MemoryRepository {
     return this.getHubAccount(id);
   }
 
+  async createAccountFingerprintRun(run) { this.accountRuns.set(run.runId, clone(run)); }
+
+  async finishAccountFingerprintRun(run) {
+    if (this.accountRuns.get(run.runId)?.state !== 'running') return false;
+    this.accountRuns.set(run.runId, clone(run));
+    return true;
+  }
+
+  async listAccountFingerprintRuns(id, { triggerSource, limit = 50 } = {}) {
+    return [...this.accountRuns.values()].reverse()
+      .filter(run => run.accountId === id && (!triggerSource || run.triggerSource === triggerSource))
+      .slice(0, limit).map(clone);
+  }
+
+  async createAccountAlert(alert) { this.accountAlerts.set(alert.alertId, clone(alert)); }
+
+  async listAccountAlerts({ state, since, limit = 50 } = {}) {
+    return [...this.accountAlerts.values()].reverse()
+      .filter(alert => (!state || alert.state === state) && (!since || Date.parse(alert.createdAt) > Date.parse(since)))
+      .slice(0, limit).map(clone);
+  }
+
+  async updateAccountAlertState(id, state, at) {
+    const alert = this.accountAlerts.get(id);
+    if (alert?.state === 'open') Object.assign(alert, { state, acknowledgedAt: at.toISOString() });
+    return clone(alert);
+  }
+
+  async accountFingerprintSummaries(ids) {
+    const results = new Map();
+    for (const id of ids) {
+      const runs = await this.listAccountFingerprintRuns(id, { limit: Infinity });
+      const models = runs.filter((run, i) => runs.findIndex(other => other.requestedModel === run.requestedModel) === i);
+      const openAlertsCount = [...this.accountAlerts.values()].filter(a => a.accountId === id && a.state === 'open').length;
+      results.set(id, { models, openAlertsCount });
+    }
+    return results;
+  }
+
   async deleteHubAccount(accountId) {
     const id = String(accountId || '');
     const deleted = this.hubAccounts.delete(id);
     this.hubCredentials.delete(id);
     this.hubSnapshots.delete(id);
+    for (const rows of [this.accountRuns, this.accountAlerts]) {
+      for (const [key, row] of rows) if (row.accountId === id) rows.delete(key);
+    }
     return deleted;
   }
 

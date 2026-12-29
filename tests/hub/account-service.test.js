@@ -242,7 +242,7 @@ test('disabling a Hub account clears its published quota snapshot until re-enabl
     now: () => Date.parse('2026-09-12T00:00:00Z')
   });
 
-  const account = await service.addAccount({ provider: 'codex', credential: { accessToken: 'oauth-token' } });
+  const account = await service.addAccount({ disclaimerAcceptedVersion: '2026-12-v1', provider: 'codex', credential: { accessToken: 'oauth-token' } });
   assert.equal((await service.getLimitsSummary()).providers[0].windows.length, 1);
 
   const disabled = await service.updateAccount(account.id, { enabled: false });
@@ -287,6 +287,7 @@ test('Hub account service rotates an expired OAuth credential before probing', a
   });
 
   const account = await service.addAccount({
+    disclaimerAcceptedVersion: '2026-12-v1',
     provider: 'codex',
     credential: {
       accessToken: 'expired-access',
@@ -486,7 +487,7 @@ test('a failed refresh keeps the last good quota, marks it stale, and names the 
     now: () => clock
   });
 
-  const account = await service.addAccount({ provider: 'codex', credential: { accessToken: 'token' } });
+  const account = await service.addAccount({ disclaimerAcceptedVersion: '2026-12-v1', provider: 'codex', credential: { accessToken: 'token' } });
   const goodAt = new Date(clock).toISOString();
   clock += 5 * 60 * 1000;
   fail = true;
@@ -526,7 +527,7 @@ test('a transport failure retries within 15 minutes instead of backing off to an
     now: () => clock
   });
 
-  const account = await service.addAccount({ provider: 'codex', credential: { accessToken: 'token' } });
+  const account = await service.addAccount({ disclaimerAcceptedVersion: '2026-12-v1', provider: 'codex', credential: { accessToken: 'token' } });
   fail = true;
   // Enough consecutive failures to reach the old one-hour ceiling.
   for (let i = 0; i < 8; i += 1) {

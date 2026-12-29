@@ -19,10 +19,10 @@ const PROJECTION = read('src/electron/hubCapabilityProjection.js');
 test('main proxy requires the Hub credential for Model Fingerprint GETs too and blocks redirects', () => {
   const route = MAIN.slice(MAIN.indexOf('async function requestHubRoute('), MAIN.indexOf('async function validateHubSecret('));
   assert.match(route, /const fingerprintPath = normalizedPath === '\/api\/model-fingerprints' \|\| normalizedPath\.startsWith\('\/api\/model-fingerprints\/'\);/);
-  assert.match(route, /if \(fingerprintPath && settings\?\.hubMode !== 'client'\)[\s\S]{0,120}not_supported/);
+  assert.match(route, /if \(\(fingerprintPath \|\| accountPath\) && settings\?\.hubMode !== 'client'\)[\s\S]{0,120}not_supported/);
   assert.match(route, /const needsSecret = method !== 'GET' \|\|[\s\S]{0,240}\|\| fingerprintPath;/);
   assert.match(route, /if \(needsSecret && !config\.secret\)/);
-  assert.match(route, /fingerprintPath \? \{ redirect: 'error' \}/);
+  assert.match(route, /fingerprintPath \|\| accountPath \? \{ redirect: 'error' \}/);
   assert.match(route, /headers\['content-type'\] = 'application\/json'/);
   assert.match(route, /error\.retryAfterSeconds/);
 });
@@ -119,7 +119,7 @@ test('direct IPC checks client mode and JSON bodies for the fingerprint namespac
 
 test('authorized capability projection is fresh, client-only, invalidated and fail-closed', () => {
   assert.match(MAIN, /const \{ createHubCapabilityProjection, mergeAuthorizedCapabilities \} = require\('\.\/hubCapabilityProjection'\);/);
-  assert.match(MAIN, /mergeAuthorizedCapabilities\(baseCapabilities, \{\s*clientMode,\s*advertised: hubCapabilities\.advertised\(\)\s*\}\)/);
+  assert.match(MAIN, /mergeAuthorizedCapabilities\(baseCapabilities, \{\s*clientMode,\s*advertised: hubCapabilities\.advertised\(\),\s*disclaimerVersion: hubCapabilities\.disclaimerVersion\(\)\s*\}\)/);
   assert.doesNotMatch(MAIN, /localCapabilitiesForRenderer[\s\S]{0,1600}hubModelFingerprints/,
     'the renderer projection must not advertise fingerprint capability from local stats/cached fields');
   assert.match(MAIN, /getCapabilities: async \(\) => \{\s*await hubCapabilities\.ensureFresh\(\);/);

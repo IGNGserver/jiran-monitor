@@ -40,6 +40,7 @@ test('a stored credential is reported as configured without echoing it', async (
   const repository = new MemoryRepository();
   const service = serviceFor(repository);
   const account = await service.addAccount({
+    disclaimerAcceptedVersion: '2026-12-v1',
     provider: 'codex',
     credential: { accessToken: 'chatgpt-secret', source: 'oauth' }
   });
@@ -71,6 +72,7 @@ test('clearing a credential keeps the account but reports it unconfigured', asyn
   });
 
   const account = await service.addAccount({
+    disclaimerAcceptedVersion: '2026-12-v1',
     provider: 'antigravity',
     name: 'agy-work',
     label: 'Work',
@@ -111,6 +113,7 @@ test('re-authorizing replaces the credential in place instead of adding a duplic
   const repository = new MemoryRepository();
   const service = serviceFor(repository);
   const account = await service.addAccount({
+    disclaimerAcceptedVersion: '2026-12-v1',
     provider: 'codex',
     name: 'codex-work',
     credential: { accessToken: 'first-access', source: 'oauth' }
@@ -143,8 +146,8 @@ test('re-authorizing a different account onto an existing identity is rejected',
     probeRow(provider, options.codexAccessToken)
   ));
 
-  await service.addAccount({ provider: 'codex', credential: { accessToken: 'account-a' } });
-  const second = await service.addAccount({ provider: 'codex', credential: { accessToken: 'account-b' } });
+  await service.addAccount({ disclaimerAcceptedVersion: '2026-12-v1', provider: 'codex', credential: { accessToken: 'account-a' } });
+  const second = await service.addAccount({ disclaimerAcceptedVersion: '2026-12-v1', provider: 'codex', credential: { accessToken: 'account-b' } });
 
   await assert.rejects(
     service.authorizeAccount(second.id, { credential: { accessToken: 'account-a' } }),

@@ -258,6 +258,7 @@ test('a failed OAuth renewal publishes unavailable, not an expired credential', 
     }
   });
   const account = await service.addAccount({
+    disclaimerAcceptedVersion: '2026-12-v1',
     provider: 'antigravity',
     name: 'agy',
     credential: {
@@ -352,10 +353,10 @@ test('the deadline includes OAuth renewal and does not release a stuck physical 
     probe: async (provider) => row(provider)
   });
   const credential = { accessToken: 'expired', refreshToken: 'refresh', expiresAt: 1 };
-  await assert.rejects(service.addAccount({ provider: 'codex', credential }), { code: 'PROBE_TIMEOUT' });
+  await assert.rejects(service.addAccount({ disclaimerAcceptedVersion: '2026-12-v1', provider: 'codex', credential }), { code: 'PROBE_TIMEOUT' });
   assert.equal(fetching, true);
   assert.equal(signal.aborted, true);
-  await assert.rejects(service.addAccount({ provider: 'codex', credential }), { code: 'PROBE_TIMEOUT' });
+  await assert.rejects(service.addAccount({ disclaimerAcceptedVersion: '2026-12-v1', provider: 'codex', credential }), { code: 'PROBE_TIMEOUT' });
   assert.equal(calls, 1);
   release.resolve();
   await nextTurn();
@@ -377,16 +378,16 @@ test('concurrent identical OAuth renewals share one token exchange', async () =>
     probe: async (provider, options) => row(provider, options.codexAccountLabel)
   });
   const credential = { accessToken: 'old', refreshToken: 'refresh', expiresAt: 1 };
-  const first = service.addAccount({ provider: 'codex', label: 'first', credential: { ...credential, marker: 'first' } });
+  const first = service.addAccount({ disclaimerAcceptedVersion: '2026-12-v1', provider: 'codex', label: 'first', credential: { ...credential, marker: 'first' } });
   await entered.promise;
-  const second = service.addAccount({ provider: 'codex', label: 'second', credential: { ...credential, marker: 'second' } });
+  const second = service.addAccount({ disclaimerAcceptedVersion: '2026-12-v1', provider: 'codex', label: 'second', credential: { ...credential, marker: 'second' } });
   await nextTurn();
   assert.equal(tokenCalls, 1);
   release.resolve();
   const accounts = await Promise.all([first, second]);
   assert.deepEqual(accounts.map((account) => decryptCredential(store.hubCredentials.get(account.id), 'test-key').marker), ['first', 'second']);
   await nextTurn();
-  await service.addAccount({ provider: 'codex', label: 'later', credential });
+  await service.addAccount({ disclaimerAcceptedVersion: '2026-12-v1', provider: 'codex', label: 'later', credential });
   assert.equal(tokenCalls, 2, 'a completed exchange must not retain a token-keyed credential cache');
   await service.stop();
 });

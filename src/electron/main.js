@@ -3693,7 +3693,8 @@ function localCapabilitiesForRenderer() {
     // spend and incidents never cross this public capability surface.
     capabilities: mergeAuthorizedCapabilities(baseCapabilities, {
       clientMode,
-      advertised: hubCapabilities.advertised()
+      advertised: hubCapabilities.advertised(),
+      disclaimerVersion: hubCapabilities.disclaimerVersion()
     })
   };
 }
@@ -3706,7 +3707,9 @@ async function requestHubRoute(path, options = {}) {
   const method = String(options.method || 'GET').toUpperCase();
   const normalizedPath = path.startsWith('/api') ? path : `/api${path.startsWith('/') ? '' : '/'}${path}`;
   const fingerprintPath = normalizedPath === '/api/model-fingerprints' || normalizedPath.startsWith('/api/model-fingerprints/');
-  if (fingerprintPath && settings?.hubMode !== 'client') {
+  const accountPath = /^\/api\/accounts(?:[/?]|$)/.test(normalizedPath);
+  const runProbe = accountPath && /\/fingerprint\/run(?:\?|$)/.test(normalizedPath);
+  if ((fingerprintPath || accountPath) && settings?.hubMode !== 'client') {
     throw Object.assign(new Error('Hub client mode required'), { code: 'not_supported' });
   }
   if (!config.url) throw Object.assign(new Error('Hub is not configured'), { code: 'hub_not_configured' });
@@ -3726,10 +3729,10 @@ async function requestHubRoute(path, options = {}) {
     headers,
     // Model Fingerprint requests carry the Hub credential and must never follow
     // a cross-origin redirect. Mutation bodies are always JSON.
-    ...(fingerprintPath ? { redirect: 'error' } : {}),
+    ...(fingerprintPath || accountPath ? { redirect: 'error' } : {}),
     body: hasBody ? (typeof options.body === 'string' ? options.body : JSON.stringify(options.body)) : undefined,
     ...(options.signal ? { signal: options.signal } : {})
-  }, HUB_REQUEST_TIMEOUT_MS);
+  }, runProbe ? 10 * 30_000 + HUB_REQUEST_TIMEOUT_MS : HUB_REQUEST_TIMEOUT_MS);
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     const error = new Error(body.error || body.message || `Hub request failed (${response.status})`);

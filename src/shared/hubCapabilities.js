@@ -2,6 +2,11 @@
 
 const HUB_API_VERSION = 3;
 
+// Only merge into the authenticated HTTPS projection, never health or stats.
+function accountProbeCapabilities(disclaimerVersion) {
+  return { accountProbes: true, accountProbesVersion: 1, disclaimerVersion };
+}
+
 function hubCapabilities(runtime, options = {}) {
   const hubAccounts = options.hubAccounts === true;
   return Object.freeze({
@@ -34,4 +39,4 @@ function hubCapabilities(runtime, options = {}) {
   });
 }
 
-module.exports = { HUB_API_VERSION, hubCapabilities };
+module.exports = { HUB_API_VERSION, hubCapabilities, accountProbeCapabilities };

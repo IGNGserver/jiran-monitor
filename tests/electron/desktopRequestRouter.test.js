@@ -21,7 +21,7 @@ function router(overrides = {}) {
       snapshot: (revision) => ({ revision, records: [] }),
       change: (body) => ({ changed: body })
     },
-    getCapabilities: () => ({ capabilities: { stats: true, modelEvidence: true } }),
+    getCapabilities: () => ({ role: 'client', capabilities: { stats: true, modelEvidence: true } }),
     getRates: () => ({ rates: { USD: 1 } }),
     hubRequest: async (path, options) => {
       calls.push({ path, options });
@@ -211,4 +211,21 @@ test('Model Fingerprint routes are refused in local mode and require client sett
     await assert.rejects(() => instance.route(path, { method, body: {} }), { code: 'not_supported' });
   }
   assert.deepEqual(calls, []);
+});
+
+test('account probes, history and alert actions use the client proxy exclusively', async () => {
+  const local = router({ getSettings: () => ({ hubMode: 'local' }) });
+  const client = router({ getSettings: () => ({ hubMode: 'client' }) });
+  for (const [path, method] of [
+    ['/api/accounts/one/fingerprint/run', 'POST'],
+    ['/api/accounts/one/fingerprint/runs?limit=1', 'GET'],
+    ['/api/accounts/alerts?state=open', 'GET'],
+    ['/api/accounts/alerts/alert-id/ack', 'POST']
+  ]) {
+    await assert.rejects(local.instance.route(path, { method }), { code: 'not_supported' });
+    await client.instance.route(path, { method });
+    assert.equal(client.calls.at(-1).path, path);
+    assert.equal(client.calls.at(-1).options.method, method);
+  }
+  assert.equal(local.calls.length, 0);
 });

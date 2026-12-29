@@ -261,6 +261,7 @@ test('Hub account API supports adding codex and antigravity accounts with explic
       method: 'POST',
       token: 'admin-token',
       body: {
+        disclaimerAcceptedVersion: '2026-12-v1',
         provider: 'codex',
         name: 'codex-hub',
         credential: { accessToken: 'mock-chatgpt-token' }
@@ -273,6 +274,7 @@ test('Hub account API supports adding codex and antigravity accounts with explic
       method: 'POST',
       token: 'admin-token',
       body: {
+        disclaimerAcceptedVersion: '2026-12-v1',
         provider: 'antigravity',
         name: 'agy-hub',
         credential: { endpoint: 'http://127.0.0.1:12345', csrfToken: 'mock-csrf' }
@@ -300,6 +302,7 @@ test('Hub account API supports adding codex and antigravity accounts with explic
       method: 'POST',
       token: 'admin-token',
       body: {
+        disclaimerAcceptedVersion: '2026-12-v1',
         sessionId: oauthStart.body.sessionId,
         redirectUrl: `https://antigravity.google/oauth-callback?state=${encodeURIComponent(oauthUrl.searchParams.get('state'))}&api_key=exchanged-agy-token`,
         name: 'agy-oauth-exchanged'
@@ -351,6 +354,7 @@ test('Hub Antigravity OAuth add exchanges the bare code Google displays', async 
       method: 'POST',
       token: 'admin-token',
       body: {
+        disclaimerAcceptedVersion: '2026-12-v1',
         sessionId: start.body.sessionId,
         redirectUrl: '4/0AX4XfWhGoogleCode-server-example',
         name: 'agy-code-paste'

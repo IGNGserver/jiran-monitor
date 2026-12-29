@@ -50,6 +50,7 @@ function createHubCapabilityProjection({ getConnection, fetchImpl, timeoutMs = 1
     const currentGeneration = generation;
     const promise = (async () => {
       let status = 'failed';
+      let disclaimerVersion = '';
       try {
         const response = await doFetch(fetchFn, `${String(connection.url).replace(/\/$/, '')}/api/capabilities`, {
           headers: { authorization: `Bearer ${connection.secret}` },
@@ -59,6 +60,10 @@ function createHubCapabilityProjection({ getConnection, fetchImpl, timeoutMs = 1
         if (response && response.ok) {
           const body = await response.json();
           const caps = body && body.capabilities && typeof body.capabilities === 'object' ? body.capabilities : {};
+          if (body?.authenticated === true && caps.accountProbes === true && caps.accountProbesVersion === 1
+            && typeof caps.disclaimerVersion === 'string' && /^[a-zA-Z0-9._-]{1,32}$/.test(caps.disclaimerVersion)) {
+            disclaimerVersion = caps.disclaimerVersion;
+          }
           status = body?.authenticated === true && caps.hubModelFingerprints === true && caps.modelFingerprintVersion === 1
             ? 'supported' : 'unsupported';
         } else if ([401, 403, 404].includes(response?.status)) {
@@ -68,7 +73,7 @@ function createHubCapabilityProjection({ getConnection, fetchImpl, timeoutMs = 1
         status = 'failed';
       }
       if (currentGeneration === generation && connectionKey() === key) {
-        projection = { key, status };
+        projection = { key, status, disclaimerVersion };
       }
       return { supported: currentGeneration === generation && advertised() };
     })();
@@ -106,15 +111,24 @@ function createHubCapabilityProjection({ getConnection, fetchImpl, timeoutMs = 1
     refresh,
     ensureFresh,
     status,
+    disclaimerVersion: () => projection.key === connectionKey() ? projection.disclaimerVersion || '' : '',
     advertised
   };
 }
 
 /** Merge the authorized fingerprint gate for client mode only; never leak extras. */
-function mergeAuthorizedCapabilities(baseCapabilities, { clientMode = false, advertised = false } = {}) {
+function mergeAuthorizedCapabilities(baseCapabilities, { clientMode = false, advertised = false, disclaimerVersion = '' } = {}) {
   const merged = { ...(baseCapabilities && typeof baseCapabilities === 'object' ? baseCapabilities : {}) };
   delete merged.hubModelFingerprints;
   delete merged.modelFingerprintVersion;
+  delete merged.accountProbes;
+  delete merged.accountProbesVersion;
+  delete merged.disclaimerVersion;
+  if (clientMode && disclaimerVersion) {
+    merged.accountProbes = true;
+    merged.accountProbesVersion = 1;
+    merged.disclaimerVersion = disclaimerVersion;
+  }
   // Never let private operational data ride along in the public capability
   // surface even if a caller passes an enriched base object.
   delete merged.providers;

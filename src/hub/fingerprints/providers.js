@@ -279,6 +279,10 @@ function exchange(url, record, headers, body, signal, options = {}) {
           check(false, status >= 500 ? 'provider_error' : 'provider_rejected');
         }
         check(status >= 200 && status < 300, 'invalid_response');
+        if (options.readStream) {
+          finish(resolve, await options.readStream(res));
+          return;
+        }
         const chunks = [];
         let size = 0;
         for await (const chunk of res) {
