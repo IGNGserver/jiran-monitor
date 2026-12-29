@@ -1,0 +1,291 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const { createHubAccountService, DISCLAIMER_VERSION } = require('../../src/hub/accountService');
+const { createAccountFingerprintService } = require('../../src/hub/accountFingerprintService');
+const { createHub } = require('../../src/hub/server');
+const { MemoryRepository } = require('./memory-repository');
+
+const resolve = async () => ['93.184.216.34'];
+const manual = { confirmed: true };
+const model = { requestedModel: 'atlas', acceptedAliases: ['atlas-latest'] };
+const api = {
+  provider: 'thirdparty', quotaProbeEnabled: false, fingerprintProbeEnabled: true,
+  credential: { apiKey: 'fixture-key', baseUrl: 'https://api.example.test/v1' },
+  fingerprintConfig: { protocol: 'openai_chat', models: [model] }
+};
+
+function fixture(t, options = {}) {
+  const store = new MemoryRepository();
+  let time = Date.parse('2026-12-29T00:59:00Z');
+  const now = () => time;
+  const quota = [];
+  const alerts = [];
+  const updates = [];
+  const accounts = createHubAccountService({
+    store, credentialKey: 'fixture-keyring', now, logger: {}, oauthFetch: options.oauthFetch,
+    probe: async provider => {
+      quota.push(provider);
+      return { provider, status: 'ok', accountKey: provider, windows: [] };
+    }
+  });
+  const service = createAccountFingerprintService({
+    store, accountService: accounts, now, resolve,
+    transport: async () => ({ model: 'atlas' }),
+    onAlert: alert => alerts.push(alert), onUpdate: event => updates.push(event), ...options
+  });
+  t.after(async () => { await service.stop(); await accounts.stop(); });
+  return { store, accounts, service, quota, alerts, updates, advance: ms => { time += ms; } };
+}
+
+test('disclaimer applies only on activation and is remembered across independent switches', async t => {
+  const { accounts, quota, store } = fixture(t);
+  const input = { provider: 'codex', credential: { accessToken: 'fixture-access' } };
+  const error = { code: 'disclaimer_required', status: 422, disclaimerVersion: '2026-12-v1' };
+  await assert.rejects(accounts.addAccount(input), error);
+  await assert.rejects(accounts.addAccount({ ...input, quotaProbeEnabled: false, fingerprintProbeEnabled: true }), error);
+  assert.deepEqual(quota, []);
+  const { id } = await accounts.addAccount({ ...input, quotaProbeEnabled: false });
+  await assert.rejects(accounts.updateAccount(id, { quotaProbeEnabled: true }), error);
+  await assert.rejects(accounts.updateAccount(id, { fingerprintProbeEnabled: true }), error);
+  const accepted = await accounts.updateAccount(id, {
+    fingerprintProbeEnabled: true, disclaimerAcceptedVersion: DISCLAIMER_VERSION
+  });
+  assert.equal(accepted.disclaimerAcceptedAt, '2026-12-29T00:59:00.000Z');
+  assert.equal((await accounts.updateAccount(id, { quotaProbeEnabled: true })).quotaProbeEnabled, true);
+  await store.updateHubAccount(id, { disclaimerAcceptedVersion: '', disclaimerAcceptedAt: null });
+  assert.equal((await accounts.updateAccount(id, { label: 'legacy' })).label, 'legacy');
+});
+
+test('probe configuration rejects prompts, malformed models, unsafe Codex overrides and invalid schedules', async t => {
+  const { accounts } = fixture(t);
+  for (const patch of [
+    { prompt: 'custom' }, { models: Array(11).fill(model) },
+    { models: [{ requestedModel: 'invalid model' }] },
+    { models: [{ ...model, acceptedAliases: ['invalid model'] }] },
+    { baseUrl: 'https://user:pass@example.test' }, { allowPrivateNetwork: 'yes' },
+    { schedule: { intervalMinutes: 29 } }, { schedule: { mode: 'daily_time', timeOfDay: '24:00' } },
+    { schedule: { timeZone: 'Invalid/Place' } }
+  ]) {
+    await assert.rejects(accounts.addAccount({ ...api, fingerprintConfig: { ...api.fingerprintConfig, ...patch } }), { status: 422 });
+  }
+  await assert.rejects(accounts.addAccount({
+    ...api, provider: 'codex', disclaimerAcceptedVersion: DISCLAIMER_VERSION,
+    fingerprintConfig: { protocol: 'codex_cli', models: [model], baseUrl: 'https://other.example.test' }
+  }), { code: 'unsafe_endpoint' });
+});
+
+test('API-only credentials save and rotate without a balance call, manual quota still works', async t => {
+  const { accounts, quota } = fixture(t);
+  const { id } = await accounts.addAccount(api);
+  await accounts.updateAccount(id, { credential: { apiKey: 'changed-key' } });
+  await accounts.refreshAll('startup');
+  assert.deepEqual(quota, []);
+  assert.equal((await accounts.resolveAccountCredential(id)).credential.apiKey, 'changed-key');
+  assert.equal(JSON.stringify(await accounts.listAccounts({ includeCredentialMetadata: true })).includes('changed-key'), false);
+  await accounts.refreshAccount(id);
+  assert.deepEqual(quota, ['thirdparty']);
+  await accounts.refreshAll('manual');
+  assert.equal(quota.length, 1);
+});
+
+test('Codex refreshes OAuth, reads chunked response events and persists only safe mismatch evidence', async t => {
+  let sent;
+  const { accounts, service, alerts, updates, store } = fixture(t, {
+    oauthFetch: async () => Response.json({ access_token: 'fresh-access', refresh_token: 'rotated', expires_in: 3600 }),
+    fetchImpl: async (url, init) => {
+      sent = { url, ...init };
+      const stream = new ReadableStream({
+        start(controller) {
+          for (const part of [
+            'event: response.created\r\ndata: {"type":"response.cre',
+            'ated","response":{"model":"other"}}\r\n\r\ndata: {"type":"response.completed",',
+            '"response":{"usage":{"input_tokens":11,"output_tokens":0}}}\n\ndata: [DONE]\n\ndata: broken\n'
+          ]) controller.enqueue(Buffer.from(part));
+          controller.close();
+        }
+      });
+      return new Response(stream);
+    }
+  });
+  const { id } = await accounts.addAccount({
+    provider: 'codex', quotaProbeEnabled: false, fingerprintProbeEnabled: true,
+    disclaimerAcceptedVersion: DISCLAIMER_VERSION,
+    credential: { accessToken: 'expired', refreshToken: 'old-refresh', expiresAt: 1, providerAccountId: 'workspace' },
+    fingerprintConfig: { protocol: 'codex_cli', models: [model, model] }
+  });
+  const [run] = await service.runForAccount(id, manual);
+  assert.equal(sent.url, 'https://chatgpt.com/backend-api/codex/responses');
+  assert.equal(sent.headers.authorization, 'Bearer fresh-access');
+  assert.equal(sent.headers.originator, 'codex_cli_rs');
+  assert.equal(sent.headers['chatgpt-account-id'], 'workspace');
+  assert.equal(sent.headers.accept, 'text/event-stream');
+  assert.equal(JSON.parse(sent.body).input[0].content[0].text, 'Reply with OK.');
+  assert.equal((await accounts.resolveAccountCredential(id)).credential.refreshToken, 'rotated');
+  assert.deepEqual([run.identityStatus, run.reportedModel, run.inputTokens, run.outputTokens], ['unexpected', 'other', 11, 0]);
+  assert.equal(alerts.length, 1);
+  assert.equal(alerts[0].kind, 'fingerprint_mismatch');
+  assert.equal(alerts[0].severity, 'high');
+  assert.equal(alerts[0].runId, run.runId);
+  assert.deepEqual(updates, [{ type: 'account-fingerprint', accountId: id }]);
+  assert.equal((await accounts.listAccounts())[0].fingerprint.openAlertsCount, 1);
+  assert.doesNotMatch(JSON.stringify([...store.accountRuns.values(), ...alerts]), /fresh-access|rotated/);
+});
+
+for (const [protocol, path, reported, expected] of [
+  ['openai_chat', '/chat/completions', 'atlas', 'expected'],
+  ['openai_responses', '/responses', 'atlas-latest', 'accepted_alias'],
+  ['anthropic_messages', '/messages', undefined, 'unknown']
+]) {
+  test(protocol + ' uses fixed input, pinned DNS and normalized usage', async t => {
+    let request;
+    const { accounts, service } = fixture(t, {
+      transport: async (url, target, headers, body) => {
+        request = { url, target, headers, body };
+        return { model: reported, usage: protocol === 'openai_chat'
+          ? { prompt_tokens: 3, completion_tokens: 1 } : { input_tokens: 3, output_tokens: 1 } };
+      }
+    });
+    const { id } = await accounts.addAccount({ ...api, fingerprintConfig: { protocol, models: [model] } });
+    const [run] = await service.runForAccount(id, manual);
+    assert.equal(request.url.pathname, '/v1' + path);
+    assert.equal(request.target.address, '93.184.216.34');
+    assert.equal(request.body.input || request.body.messages[0].content, 'Reply with OK.');
+    if (protocol === 'anthropic_messages') assert.equal(request.headers['x-api-key'], 'fixture-key');
+    else assert.equal(request.headers.authorization, 'Bearer fixture-key');
+    assert.deepEqual([run.identityStatus, run.inputTokens, run.outputTokens], [expected, 3, 1]);
+  });
+}
+
+test('confirmation, fixed model selection, single flight and persistent manual cooldown', async t => {
+  const gate = Promise.withResolvers();
+  const { accounts, service, advance } = fixture(t, { transport: () => gate.promise });
+  const { id } = await accounts.addAccount(api);
+  await assert.rejects(service.runForAccount(id), { code: 'confirmation_required', status: 422 });
+  await assert.rejects(service.runForAccount(id, { ...manual, models: ['other'] }), { code: 'invalid_models' });
+  await assert.rejects(service.runForAccount(id, { ...manual, prompt: 'custom' }), { code: 'invalid_probe_config' });
+  const first = service.runForAccount(id, { ...manual, models: ['atlas'] });
+  await assert.rejects(service.runForAccount(id, manual), { code: 'run_in_progress', status: 409 });
+  gate.resolve({ model: 'atlas' });
+  await first;
+  advance(59_999);
+  await assert.rejects(service.runForAccount(id, manual), { code: 'cooldown_active', status: 429 });
+  advance(1);
+  assert.equal((await service.runForAccount(id, manual)).length, 1);
+});
+
+test('a batch stops before dispatching another model when its account is disabled', async t => {
+  const sent = [];
+  const { accounts, service } = fixture(t, {
+    transport: async (_url, _target, _headers, body) => {
+      sent.push(body.model);
+      await accounts.updateAccount(id, { fingerprintProbeEnabled: false });
+      return { model: body.model };
+    }
+  });
+  const { id } = await accounts.addAccount({
+    ...api, fingerprintConfig: { ...api.fingerprintConfig, models: [model, { requestedModel: 'second' }] }
+  });
+  const runs = await service.runForAccount(id, manual);
+  assert.equal(runs[0].state, 'completed');
+  assert.deepEqual(sent, ['atlas']);
+  await assert.rejects(service.runForAccount(id, manual), { code: 'fingerprint_disabled' });
+});
+
+test('unsafe DNS, oversized streams and provider exceptions are bounded and redacted', async t => {
+  for (const [options, code] of [
+    [{ resolve: async () => ['169.254.169.254'] }, 'unsafe_endpoint'],
+    [{ fetchImpl: async () => new Response('x'.repeat(262145)) }, 'response_too_large'],
+    [{ transport: async () => { throw new Error('fixture-key'); } }, 'probe_failed'],
+    [{ timeoutMs: 10, transport: () => new Promise(() => {}) }, 'timeout']
+  ]) {
+    const { accounts, service } = fixture(t, options);
+    const { id } = await accounts.addAccount(api);
+    const [run] = await service.runForAccount(id, manual);
+    assert.equal(run.state, 'failed');
+    assert.equal(run.errorCode, code);
+    assert.doesNotMatch(JSON.stringify(run), /fixture-key/);
+  }
+});
+
+test('interval and daily schedules use scheduled history and local calendar dates', async t => {
+  const { service, accounts, advance, store } = fixture(t);
+  const add = schedule => accounts.addAccount({ ...api, fingerprintConfig: { ...api.fingerprintConfig, schedule } });
+  const interval = await add({ enabled: true, intervalMinutes: 30 });
+  const daily = await add({ enabled: true, mode: 'daily_time', timeOfDay: '09:00', timeZone: 'Asia/Shanghai' });
+  const count = async id => (await store.listAccountFingerprintRuns(id, { triggerSource: 'scheduled' })).length;
+  await service.runForAccount(interval.id, manual);
+  await service.tick();
+  assert.equal(await count(interval.id), 1);
+  assert.equal(await count(daily.id), 0);
+  advance(60_000);
+  await service.tick();
+  await service.tick();
+  assert.equal(await count(daily.id), 1);
+  assert.equal(await count(interval.id), 1);
+  advance(29 * 60_000);
+  await service.tick();
+  assert.equal(await count(interval.id), 2);
+  assert.equal(await count(daily.id), 1);
+  advance(86_400_000);
+  await service.tick();
+  assert.equal(await count(daily.id), 2);
+});
+
+test('owner account routes expose only safe summaries, history, alerts and acknowledgements', async t => {
+  const hub = createHub({
+    host: '127.0.0.1', port: 0, adminSecret: 'fixture-owner', trustProxy: true,
+    repository: new MemoryRepository(), logger: { warn() {}, info() {}, error() {} },
+    accountFingerprintOptions: { resolve, transport: async () => ({ model: 'other' }) }
+  });
+  await hub.start();
+  t.after(() => hub.stop());
+  const base = 'http://127.0.0.1:' + hub.server.address().port + '/api/';
+  async function request(path, method = 'GET', body, status = 200) {
+    const response = await fetch(base + path, {
+      method, headers: { authorization: 'Bearer fixture-owner', 'content-type': 'application/json', 'x-forwarded-proto': 'https' },
+      body: JSON.stringify(body)
+    });
+    const json = await response.json();
+    assert.equal(response.status, status, JSON.stringify(json));
+    assert.doesNotMatch(JSON.stringify(json), /fixture-key/);
+    return json;
+  }
+  assert.equal((await fetch(base + 'accounts/alerts')).status, 401);
+  assert.equal((await request('health')).capabilities.accountProbes, undefined);
+  const caps = (await request('capabilities')).capabilities;
+  assert.deepEqual([caps.accountProbes, caps.accountProbesVersion, caps.disclaimerVersion], [true, 1, DISCLAIMER_VERSION]);
+  const blocked = await request('accounts', 'POST', { provider: 'codex', credential: { accessToken: 'fixture-access' } }, 422);
+  assert.equal(blocked.disclaimerVersion, DISCLAIMER_VERSION);
+  const { account } = await request('accounts', 'POST', api, 201);
+  const path = 'accounts/' + account.id;
+  await request(path + '/fingerprint/run', 'POST', { triggerSource: 'scheduled' }, 422);
+  await request(path + '/fingerprint/run', 'POST', {}, 422);
+  const stream = await fetch(base + 'stats/stream', {
+    headers: { authorization: 'Bearer fixture-owner', 'x-forwarded-proto': 'https', 'accept-encoding': 'identity' },
+    signal: AbortSignal.timeout(5000)
+  });
+  const reader = stream.body.getReader();
+  t.after(() => reader.cancel().catch(() => {}));
+  await reader.read();
+  const { runs } = await request(path + '/fingerprint/run', 'POST', manual);
+  let frame = '';
+  while (!frame.includes('event: account-alert')) {
+    const { done, value } = await reader.read();
+    assert.equal(done, false);
+    frame += Buffer.from(value).toString();
+  }
+  await reader.cancel();
+  assert.doesNotMatch(frame, /fixture-key/);
+  assert.equal((await request(path + '/fingerprint/runs?limit=1')).runs[0].runId, runs[0].runId);
+  const { alerts } = await request('accounts/alerts?state=open&since=2020-01-01&limit=1');
+  assert.equal(alerts[0].runId, runs[0].runId);
+  const updated = await request(path, 'PATCH', { label: 'channel' });
+  assert.equal(updated.account.fingerprint.overallStatus, 'unexpected');
+  assert.equal(updated.account.fingerprint.openAlertsCount, 1);
+  const ack = await request('accounts/alerts/' + alerts[0].alertId + '/ack', 'POST');
+  assert.equal(ack.alert.state, 'acknowledged');
+  assert.equal((await request('accounts')).accounts[0].fingerprint.openAlertsCount, 0);
+  assert.deepEqual((await request('accounts/alerts?state=open')).alerts, []);
+});

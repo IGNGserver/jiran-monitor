@@ -160,6 +160,11 @@ function hubAccountRow(row) {
     accountEmail: String(row.account_email || ''),
     accountLabel: String(row.account_label || ''),
     enabled: Boolean(row.enabled),
+    quotaProbeEnabled: Boolean(row.quota_probe_enabled ?? true),
+    fingerprintProbeEnabled: Boolean(row.fingerprint_probe_enabled),
+    disclaimerAcceptedVersion: row.disclaimer_accepted_version || '',
+    disclaimerAcceptedAt: row.disclaimer_accepted_at ? iso(row.disclaimer_accepted_at) : null,
+    fingerprintConfig: parseJson(row.fingerprint_config),
     status: String(row.status || 'pending'),
     lastErrorCode: String(row.last_error_code || ''),
     lastErrorMessage: String(row.last_error_message || ''),
@@ -168,6 +173,29 @@ function hubAccountRow(row) {
     nextRefreshAt: row.next_refresh_at ? iso(row.next_refresh_at) : null,
     createdAt: row.created_at ? iso(row.created_at) : null,
     updatedAt: row.updated_at ? iso(row.updated_at) : null
+  };
+}
+
+function fingerprintRunRow(row) {
+  return {
+    runId: row.run_id, accountId: row.account_id, requestedModel: row.requested_model,
+    expectedModel: row.expected_model, triggerSource: row.trigger_source, state: row.state,
+    outcome: row.outcome, reportedModel: row.reported_model, identityStatus: row.identity_status,
+    latencyMs: row.latency_ms, inputTokens: row.input_tokens, outputTokens: row.output_tokens,
+    errorCode: row.error_code, errorMessage: row.error_message, details: parseJson(row.details_json),
+    startedAt: iso(row.started_at), finishedAt: row.finished_at ? iso(row.finished_at) : null,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function accountAlertRow(row) {
+  return {
+    alertId: row.alert_id, accountId: row.account_id, runId: row.run_id,
+    kind: row.kind, severity: row.severity, model: row.model,
+    expectedModel: row.expected_model, reportedModel: row.reported_model,
+    message: row.message, state: row.state, createdAt: iso(row.created_at),
+    acknowledgedAt: row.acknowledged_at ? iso(row.acknowledged_at) : null,
+    resolvedAt: row.resolved_at ? iso(row.resolved_at) : null
   };
 }
 
@@ -545,8 +573,10 @@ function createRepository(pool) {
     await executor.execute(`INSERT INTO hub_accounts (
       account_id, provider, name, label, account_key, account_email, account_label,
       enabled, status, last_error_code, last_error_message, last_attempt_at,
-      last_success_at, next_refresh_at, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
+      last_success_at, next_refresh_at, created_at, updated_at,
+      quota_probe_enabled, fingerprint_probe_enabled, disclaimer_accepted_version,
+      disclaimer_accepted_at, fingerprint_config
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
       account.id,
       account.provider,
       account.name || '',
@@ -562,7 +592,12 @@ function createRepository(pool) {
       account.lastSuccessAt ? date(account.lastSuccessAt) : null,
       account.nextRefreshAt ? date(account.nextRefreshAt) : null,
       account.createdAt ? date(account.createdAt) : now,
-      now
+      now,
+      account.quotaProbeEnabled !== false,
+      account.fingerprintProbeEnabled === true,
+      account.disclaimerAcceptedVersion || '',
+      account.disclaimerAcceptedAt ? date(account.disclaimerAcceptedAt) : null,
+      account.fingerprintConfig ? json(account.fingerprintConfig) : null
     ]);
     await executor.execute(`INSERT INTO hub_account_credentials (
       account_id, credential_envelope, updated_at
@@ -586,6 +621,11 @@ function createRepository(pool) {
       accountEmail: 'account_email',
       accountLabel: 'account_label',
       enabled: 'enabled',
+      quotaProbeEnabled: 'quota_probe_enabled',
+      fingerprintProbeEnabled: 'fingerprint_probe_enabled',
+      disclaimerAcceptedVersion: 'disclaimer_accepted_version',
+      disclaimerAcceptedAt: 'disclaimer_accepted_at',
+      fingerprintConfig: 'fingerprint_config',
       status: 'status',
       lastErrorCode: 'last_error_code',
       lastErrorMessage: 'last_error_message',
@@ -600,10 +640,11 @@ function createRepository(pool) {
     if (!entries.length) return getHubAccount(accountId, executor);
     const assignments = entries.map(([key]) => `${allowed[key]} = ?`);
     const values = entries.map(([key, value]) => {
-      if (['lastAttemptAt', 'lastSuccessAt', 'nextRefreshAt', 'updatedAt'].includes(key)) {
+      if (key === 'fingerprintConfig') return value ? json(value) : null;
+      if (['lastAttemptAt', 'lastSuccessAt', 'nextRefreshAt', 'updatedAt', 'disclaimerAcceptedAt'].includes(key)) {
         return value === null ? null : date(value);
       }
-      if (key === 'enabled') return value === false ? 0 : 1;
+      if (['enabled', 'quotaProbeEnabled', 'fingerprintProbeEnabled'].includes(key)) return value ? 1 : 0;
       return value;
     });
     await executor.execute(
@@ -611,6 +652,89 @@ function createRepository(pool) {
       [...values, String(accountId || '')]
     );
     return getHubAccount(accountId, executor);
+  }
+
+  async function createAccountFingerprintRun(run, executor = pool) {
+    await executor.execute(`INSERT INTO hub_account_fingerprint_runs (
+      run_id, account_id, requested_model, expected_model, trigger_source, state, started_at, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, [
+      run.runId, run.accountId, run.requestedModel, run.expectedModel, run.triggerSource,
+      run.state, date(run.startedAt), date(run.createdAt)
+    ]);
+  }
+
+  async function finishAccountFingerprintRun(run, executor = pool) {
+    const [result] = await executor.execute(`UPDATE hub_account_fingerprint_runs SET
+      state = ?, outcome = ?, reported_model = ?, identity_status = ?, latency_ms = ?,
+      input_tokens = ?, output_tokens = ?, error_code = ?, error_message = ?, details_json = ?,
+      finished_at = ? WHERE run_id = ? AND state = 'running'`, [
+      run.state, run.outcome, run.reportedModel, run.identityStatus, run.latencyMs,
+      run.inputTokens, run.outputTokens, run.errorCode, run.errorMessage,
+      run.details ? json(run.details) : null, date(run.finishedAt), run.runId
+    ]);
+    return result.affectedRows > 0;
+  }
+
+  async function listAccountFingerprintRuns(accountId, { limit = 50, triggerSource } = {}, executor = pool) {
+    const [rows] = await executor.query(`SELECT * FROM hub_account_fingerprint_runs
+      WHERE account_id = ? ${triggerSource ? 'AND trigger_source = ?' : ''}
+      ORDER BY created_at DESC, run_id DESC LIMIT ?`,
+    [accountId, ...(triggerSource ? [triggerSource] : []), limit]);
+    return rows.map(fingerprintRunRow);
+  }
+
+  async function deleteAccountFingerprintRun(runId, executor = pool) {
+    const [result] = await executor.execute('DELETE FROM hub_account_fingerprint_runs WHERE run_id = ?', [runId]);
+    return result.affectedRows > 0;
+  }
+
+  async function createAccountAlert(alert, executor = pool) {
+    await executor.execute(`INSERT INTO hub_account_alerts (
+      alert_id, account_id, run_id, kind, severity, model, expected_model, reported_model, message, state, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
+      alert.alertId, alert.accountId, alert.runId ?? null, alert.kind, alert.severity, alert.model || '',
+      alert.expectedModel || '', alert.reportedModel || '', alert.message, alert.state, date(alert.createdAt)
+    ]);
+  }
+
+  async function listAccountAlerts({ state, since, limit = 50 } = {}, executor = pool) {
+    const filters = [];
+    const params = [];
+    if (state) { filters.push('state = ?'); params.push(state); }
+    if (since) { filters.push('created_at > ?'); params.push(date(since)); }
+    const [rows] = await executor.query(`SELECT * FROM hub_account_alerts
+      ${filters.length ? 'WHERE ' + filters.join(' AND ') : ''}
+      ORDER BY created_at DESC, alert_id DESC LIMIT ?`, [...params, limit]);
+    return rows.map(accountAlertRow);
+  }
+
+  async function updateAccountAlertState(alertId, state, at, executor = pool) {
+    if (!['acknowledged', 'resolved'].includes(state)) throw new TypeError('Invalid alert state');
+    const column = state === 'acknowledged' ? 'acknowledged_at' : 'resolved_at';
+    await executor.execute(`UPDATE hub_account_alerts SET state = ?, ${column} = ?
+      WHERE alert_id = ? AND state <> 'resolved' AND state <> ?`, [state, date(at), alertId, state]);
+    const [rows] = await executor.execute('SELECT * FROM hub_account_alerts WHERE alert_id = ?', [alertId]);
+    return rows.length ? accountAlertRow(rows[0]) : null;
+  }
+
+  async function deleteAccountAlert(alertId, executor = pool) {
+    const [result] = await executor.execute('DELETE FROM hub_account_alerts WHERE alert_id = ?', [alertId]);
+    return result.affectedRows > 0;
+  }
+
+  async function accountFingerprintSummaries(ids, executor = pool) {
+    const results = new Map(ids.map(id => [id, { models: [], openAlertsCount: 0 }]));
+    if (!ids.length) return results;
+    const [runs] = await executor.query(`SELECT * FROM (
+      SELECT r.*, ROW_NUMBER() OVER (
+        PARTITION BY account_id, BINARY requested_model ORDER BY created_at DESC, run_id DESC
+      ) AS rn FROM hub_account_fingerprint_runs r WHERE account_id IN (?)
+    ) ranked WHERE rn = 1 ORDER BY created_at DESC, run_id DESC`, [ids]);
+    const [counts] = await executor.query(`SELECT account_id, COUNT(*) AS total FROM hub_account_alerts
+      WHERE state = 'open' AND account_id IN (?) GROUP BY account_id`, [ids]);
+    for (const row of runs) results.get(row.account_id).models.push(fingerprintRunRow(row));
+    for (const row of counts) results.get(row.account_id).openAlertsCount = Number(row.total);
+    return results;
   }
 
   async function deleteHubAccount(accountId, executor = pool) {
@@ -1239,6 +1363,15 @@ function createRepository(pool) {
     replaceUsageDailyFacts,
     queryUsageDailyFacts,
     queryUsageEventAnalytics,
+    accountFingerprintSummaries,
+    createAccountFingerprintRun,
+    finishAccountFingerprintRun,
+    listAccountFingerprintRuns,
+    deleteAccountFingerprintRun,
+    createAccountAlert,
+    listAccountAlerts,
+    updateAccountAlertState,
+    deleteAccountAlert,
     appendHubAccountAudit,
     createHubAccount,
     deleteHubAccount,

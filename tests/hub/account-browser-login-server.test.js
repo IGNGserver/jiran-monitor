@@ -56,7 +56,7 @@ test('GET /api/accounts reports whether a credential is still stored', async () 
     const added = await requestJson(port, '/api/accounts', {
       method: 'POST',
       token: 'admin-token',
-      body: { provider: 'codex', name: 'codex-work', credential: { accessToken: 'chatgpt-secret' } }
+      body: { disclaimerAcceptedVersion: '2026-12-v1', provider: 'codex', name: 'codex-work', credential: { accessToken: 'chatgpt-secret' } }
     });
     assert.equal(added.response.status, 201);
 
@@ -78,7 +78,7 @@ test('DELETE /api/accounts/:id/credential clears the secret but keeps the accoun
     const added = await requestJson(port, '/api/accounts', {
       method: 'POST',
       token: 'admin-token',
-      body: { provider: 'antigravity', name: 'agy', label: 'Work', credential: { accessToken: 'agy-secret' } }
+      body: { disclaimerAcceptedVersion: '2026-12-v1', provider: 'antigravity', name: 'agy', label: 'Work', credential: { accessToken: 'agy-secret' } }
     });
     const accountId = added.body.account.id;
 
@@ -128,7 +128,7 @@ test('POST /api/accounts/oauth/exchange with an accountId re-authorizes in place
     const added = await requestJson(port, '/api/accounts', {
       method: 'POST',
       token: 'admin-token',
-      body: { provider: 'antigravity', name: 'agy', credential: { accessToken: 'agy-first' } }
+      body: { disclaimerAcceptedVersion: '2026-12-v1', provider: 'antigravity', name: 'agy', credential: { accessToken: 'agy-first' } }
     });
     const accountId = added.body.account.id;
 

@@ -26,7 +26,7 @@ const {
 } = require('../shared/hubAuth');
 const { sessionTokenFromRequest } = require('../shared/hubSessions');
 const { createHubSessionService } = require('./sessionService');
-const { HUB_API_VERSION, hubCapabilities } = require('../shared/hubCapabilities');
+const { HUB_API_VERSION, hubCapabilities, accountProbeCapabilities } = require('../shared/hubCapabilities');
 const { createFixedWindowRateLimiter } = require('../shared/hubRateLimit');
 const { validateDeviceRecordPayload } = require('../shared/wireValidation');
 const { normalizeTimeZone } = require('../shared/fleetTimeZone');
@@ -42,7 +42,10 @@ const { calculateUsageEventDeltas, summarizeSessions, usageCandidates } = requir
 const { createQuotaStore } = require('./quotaReports/repository');
 const { createQuotaRoutes } = require('./quotaReports/routes');
 const { createFingerprints } = require('./fingerprints/routes');
-const { createHubAccountService } = require('./accountService');
+const { createHubAccountService, DISCLAIMER_VERSION } = require('./accountService');
+const { createAccountFingerprintService } = require('./accountFingerprintService');
+const { onlyFields } = require('./accountProbeConfig');
+const { check } = require('./fingerprints/policy');
 const { createOAuthSessionManager } = require('./oauthService');
 const { createOutboundFetch, resetOutboundFetchCache } = require('../shared/outboundFetch');
 const { createDisplayRatesCache } = require('./displayRates');
@@ -272,6 +275,7 @@ function createHub({
   accountRefreshMs = 5 * 60 * 1000,
   accountConcurrency = 4,
   accountProbe,
+  accountFingerprintOptions = {},
   oauthFetch: injectedOAuthFetch = null,
   updateService = null,
   // Injectable fingerprint service for tests/repositories without a MySQL pool.
@@ -345,7 +349,7 @@ function createHub({
         || process.env.TOKEN_MONITOR_UPDATE_CACHE_MS
       ) || undefined
     });
-    const accountService = accountsEnabled !== false
+  const accountService = accountsEnabled !== false
     && resolvedAccountCredentialKey
     && typeof store.listHubAccounts === 'function'
     ? createHubAccountService({
@@ -367,6 +371,15 @@ function createHub({
       }
     })
     : null;
+  const accountFingerprintService = accountService && auth.configured && store.listAccountFingerprintRuns
+    ? createAccountFingerprintService({
+      ...accountFingerprintOptions, store, accountService, logger,
+      onAlert({ accountId, alertId }) {
+        const event = JSON.stringify({ type: 'account-alert', accountId, alertId });
+        for (const writer of sseWriters.values()) writer.write(`event: account-alert\ndata: ${event}\n\n`);
+      },
+      onUpdate: () => { void broadcastStats('account-fingerprint'); }
+    }) : null;
   const fingerprints = injectedFingerprints || (auth.configured
     ? createFingerprints({
       pool: activePool,
@@ -1079,7 +1092,17 @@ function createHub({
     }
   }
 
+  function accountProbeFields(body) {
+    return {
+      quotaProbeEnabled: body?.quotaProbeEnabled,
+      fingerprintProbeEnabled: body?.fingerprintProbeEnabled,
+      disclaimerAcceptedVersion: body?.disclaimerAcceptedVersion,
+      fingerprintConfig: body?.fingerprintConfig
+    };
+  }
+
   function accountErrorStatus(error) {
+    if (error?.safe && error.status) return error.status;
     if (error?.code === 'account_duplicate') return 409;
     if (error?.code === 'account_not_found') return 404;
     if (['provider_unsupported', 'provider_manual_login_unavailable', 'credential_required', 'credential_invalid', 'credential_too_large'].includes(error?.code)) return 400;
@@ -1390,6 +1413,7 @@ function createHub({
          apiVersion: HUB_API_VERSION,
          capabilities: auth.configured && secureRequest() ? {
            ...capabilities,
+           ...(accountFingerprintService ? accountProbeCapabilities(DISCLAIMER_VERSION) : {}),
            ...(fingerprints ? { hubModelFingerprints: true, modelFingerprintVersion: 1 } : {}),
            ...(quotas ? { hubQuotaReports: true, quotaReportVersion: 1 } : {})
          } : capabilities,
@@ -1532,6 +1556,7 @@ function createHub({
       try {
         const body = await readJsonBody(req);
         const account = await accountService.addAccount({
+          ...accountProbeFields(body),
           provider: body?.provider,
           name: body?.name,
           label: body?.label,
@@ -1544,6 +1569,7 @@ function createHub({
         if (bodyError) return bodyError;
         return sendJson(res, accountErrorStatus(error), {
           error: error.code || 'account_add_failed',
+          ...(error.disclaimerVersion ? { code: error.code, disclaimerVersion: error.disclaimerVersion } : {}),
           message: errorMessageForApi(error)
         });
       }
@@ -1613,6 +1639,7 @@ function createHub({
           return sendJson(res, 200, { ok: true, account });
         }
         const account = await accountService.addAccount({
+          ...accountProbeFields(body),
           provider: exchanged.provider,
           name: name || `${exchanged.provider}-${Date.now().toString(36)}`,
           label,
@@ -1625,7 +1652,58 @@ function createHub({
         if (bodyError) return bodyError;
         return sendJson(res, accountErrorStatus(error), {
           error: error.code || 'oauth_exchange_failed',
+          ...(error.disclaimerVersion ? { code: error.code, disclaimerVersion: error.disclaimerVersion } : {}),
           message: errorMessageForApi(error)
+        });
+      }
+    }
+
+    const alertsPath = url.pathname === '/api/accounts/alerts';
+    const ack = /^\/api\/accounts\/alerts\/([^/]+)\/ack$/.exec(url.pathname);
+    const probe = /^\/api\/accounts\/([^/]+)\/fingerprint\/(runs?)$/.exec(url.pathname);
+    if (alertsPath || ack || probe) {
+      if (!auth.configured) return sendJson(res, 403, { error: 'owner_auth_required' });
+      const owner = authorize(AUTHENTICATED_SCOPE);
+      if (!owner) return;
+      if (!accountFingerprintService) return accountUnavailable(res);
+      if (!secureRequest()) return sendJson(res, 403, { error: 'secure_hub_required' });
+      try {
+        const read = alertsPath || probe?.[2] === 'runs';
+        if (req.method !== (read ? 'GET' : 'POST')) return sendJson(res, 405, { error: 'method_not_allowed' });
+        const limit = Number(url.searchParams.get('limit') ?? 50);
+        check(Number.isInteger(limit) && limit >= 1 && limit <= 200, 'invalid_limit');
+        if (alertsPath) {
+          const state = url.searchParams.get('state');
+          const since = url.searchParams.get('since');
+          check(!state || ['open', 'acknowledged', 'resolved'].includes(state), 'invalid_state');
+          check(!since || Number.isFinite(Date.parse(since)), 'invalid_since');
+          const alerts = await store.listAccountAlerts({ state, since, limit });
+          return sendJson(res, 200, { ok: true, alerts });
+        }
+        if (ack) {
+          const alert = await store.updateAccountAlertState(ack[1], 'acknowledged', new Date());
+          check(alert, 'alert_not_found', 404);
+          await recordAccountAudit(owner.principal, 'account.alert.ack', alert.accountId, { alertId: alert.alertId });
+          void broadcastStats('account-alert-acknowledged');
+          return sendJson(res, 200, { ok: true, alert });
+        }
+        const id = probe[1];
+        if (read) {
+          check(await store.getHubAccount(id), 'account_not_found', 404);
+          const runs = await store.listAccountFingerprintRuns(id, { limit });
+          return sendJson(res, 200, { ok: true, runs });
+        }
+        const body = await readJsonBody(req);
+        onlyFields(body, ['confirmed', 'models']);
+        const runs = await accountFingerprintService.runForAccount(id, { ...body, triggerSource: 'manual' });
+        await recordAccountAudit(owner.principal, 'account.fingerprint.run', id, { count: runs.length });
+        return sendJson(res, 200, { ok: true, runs });
+      } catch (error) {
+        const bodyError = sendRequestBodyError(res, error);
+        if (bodyError) return bodyError;
+        const code = error.safe ? error.code : 'account_probe_failed';
+        return sendJson(res, error.safe ? error.status : 500, {
+          error: code, code, disclaimerVersion: error.disclaimerVersion
         });
       }
     }
@@ -1689,6 +1767,7 @@ function createHub({
         try {
           const body = await readJsonBody(req);
           const account = await accountService.updateAccount(accountId, {
+            ...accountProbeFields(body),
             name: body?.name,
             label: body?.label,
             enabled: body?.enabled,
@@ -1706,6 +1785,7 @@ function createHub({
           if (bodyError) return bodyError;
           return sendJson(res, accountErrorStatus(error), {
             error: error.code || 'account_update_failed',
+            ...(error.disclaimerVersion ? { code: error.code, disclaimerVersion: error.disclaimerVersion } : {}),
             message: errorMessageForApi(error)
           });
         }
@@ -1997,6 +2077,7 @@ function createHub({
       const onListening = () => {
         server.off('error', onError);
         accountService?.start();
+        accountFingerprintService?.start();
         fingerprints?.start();
         quotas?.summary.start();
         resolve();
@@ -2016,6 +2097,7 @@ function createHub({
     ingestSessions.clear();
     jsonResponses.clear();
     await fingerprints?.stop();
+    await accountFingerprintService?.stop();
     await accountService?.stop();
     // Proxy dispatchers may outlive individual responses. Drain them briefly,
     // then destroy an uncooperative agent instead of hanging process shutdown.
@@ -2064,6 +2146,7 @@ function createHub({
     setScopedPricing,
     deletePricing,
     accountService,
+    accountFingerprintService,
     sessionService,
     replaceAuthPolicy,
     bindHost,

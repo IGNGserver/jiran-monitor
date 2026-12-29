@@ -149,7 +149,6 @@ function createRequestRouter(deps) {
   // gates them behind capabilities; returning an explicit code keeps a stale
   // view from rendering an empty state that looks like real data.
   function isHubOwned(path) {
-    if (path === '/accounts' || path.startsWith('/accounts/')) return true;
     if (path === '/pricing' || path.startsWith('/pricing/')) return true;
     if (/^\/devices\/[^/]+(\/rename)?$/.test(path)) return true;
     return false;
@@ -185,6 +184,14 @@ function createRequestRouter(deps) {
 
     if (isFingerprintOwned(cleanPath)) {
       return fingerprintRoute(cleanPath, method, query, options);
+    }
+
+    if (cleanPath === '/accounts' || cleanPath.startsWith('/accounts/')) {
+      const mode = typeof deps.getSettings === 'function'
+        ? (await call(deps.getSettings))?.hubMode
+        : (await call(deps.getCapabilities))?.role;
+      if (mode !== 'client') throw Object.assign(new Error('Hub client mode required'), { code: 'not_supported' });
+      return call(deps.hubRequest, `/api${cleanPath}${query.toString() ? `?${query}` : ''}`, { ...options, method });
     }
 
     if (isHubOwned(cleanPath)) {

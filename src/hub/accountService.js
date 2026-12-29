@@ -1,6 +1,9 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const { DISCLAIMER_VERSION, SUBSCRIPTION_PROVIDERS, probeSettings } = require('./accountProbeConfig');
+const { canonical, check } = require('./fingerprints/policy');
+const { decodeJwtPayload } = require('../shared/codexAuth');
 const {
   createCredentialKeyring,
   credentialNeedsReencryption,
@@ -113,6 +116,7 @@ const SAFE_CREDENTIAL_METADATA_FIELDS = [
   'enterpriseHost',
   'endpoint',
   'accountId',
+  'providerAccountId',
   'accessKeyId'
 ];
 
@@ -156,6 +160,12 @@ function credentialMetadata(credential) {
     const direct = field(credential, name);
     const value = direct === '' && profile ? field(profile, name) : direct;
     if (value === '' || value === null || value === undefined || typeof value === 'object') continue;
+    if (name === 'baseUrl' || name === 'endpoint') {
+      try {
+        const url = new URL(value);
+        if (url.username || url.password || url.search || url.hash || !['https:', 'http:'].includes(url.protocol)) continue;
+      } catch { continue; }
+    }
     metadata[name] = cleanText(value, 512);
   }
   return Object.keys(metadata).length > 0 ? metadata : null;
@@ -382,18 +392,23 @@ function providerOptions(account, credential) {
   }
 }
 
-function credentialRefreshToken(credential) {
-  const direct = field(credential, 'refreshToken', 'refresh_token');
-  if (direct) return String(direct).trim();
+function nestedTokens(credential) {
   let authJson = credential?.authJson;
   if (typeof authJson === 'string') {
     try { authJson = JSON.parse(authJson); } catch (_) { authJson = null; }
   }
-  return String(authJson?.tokens?.refresh_token || authJson?.tokens?.refreshToken || '').trim();
+  return authJson?.tokens || credential.tokens || {};
+}
+
+function credentialRefreshToken(credential) {
+  const tokens = nestedTokens(credential);
+  return String(field(credential, 'refreshToken', 'refresh_token') || tokens.refresh_token || tokens.refreshToken || '').trim();
 }
 
 function credentialExpiresAtMs(credential) {
-  const raw = field(credential, 'expiresAt', 'expires_at');
+  const tokens = nestedTokens(credential);
+  const raw = field(credential, 'expiresAt', 'expires_at') || tokens.expires_at || tokens.expiresAt
+    || decodeJwtPayload(field(credential, 'accessToken', 'access_token') || tokens.access_token).exp;
   const number = Number(raw);
   if (Number.isFinite(number) && number > 0) return number < 20_000_000_000 ? number * 1000 : number;
   const parsed = Date.parse(String(raw || ''));
@@ -419,7 +434,19 @@ function refreshFailureStatus(error) {
   return '';
 }
 
-function publicAccount(account, snapshot = null) {
+function fingerprintSummary(account, summary) {
+  const configured = new Set(account.fingerprintConfig?.models?.map(model => model.requestedModel));
+  const models = (summary?.models || []).filter(run => configured.has(run.requestedModel));
+  const statuses = models.map(run => run.state === 'completed' ? run.identityStatus : run.state);
+  const overallStatus = ['unexpected', 'failed', 'running', 'unknown', 'accepted_alias', 'expected']
+    .find(status => statuses.includes(status)) || 'unknown';
+  return {
+    lastRunAt: models[0]?.startedAt || null, lastStatus: statuses[0] || 'unknown',
+    overallStatus, models, openAlertsCount: summary?.openAlertsCount || 0
+  };
+}
+
+function publicAccount(account, snapshot = null, summary = null) {
   const current = snapshot?.provider || null;
   return {
     id: account.id,
@@ -430,6 +457,12 @@ function publicAccount(account, snapshot = null) {
     accountEmail: account.accountEmail || current?.accountEmail || '',
     accountLabel: account.accountLabel || current?.accountLabel || '',
     enabled: account.enabled !== false,
+    quotaProbeEnabled: account.quotaProbeEnabled !== false,
+    fingerprintProbeEnabled: account.fingerprintProbeEnabled === true,
+    disclaimerAcceptedVersion: account.disclaimerAcceptedVersion || '',
+    disclaimerAcceptedAt: account.disclaimerAcceptedAt || null,
+    fingerprintConfig: account.fingerprintConfig || null,
+    fingerprint: fingerprintSummary(account, summary),
     status: account.status || current?.status || 'notConfigured',
     lastErrorCode: account.lastErrorCode || '',
     lastErrorMessage: account.lastErrorMessage || '',
@@ -684,6 +717,7 @@ function createHubAccountService({
   async function listAccounts({ includeCredentialMetadata = false } = {}) {
     const accounts = await store.listHubAccounts();
     const snapshots = await snapshotsFor(accounts);
+    const summaries = await store.accountFingerprintSummaries?.(accounts.map(account => account.id));
     const result = [];
     for (const account of accounts) {
       const snapshot = snapshots.get(account.id) || null;
@@ -708,7 +742,7 @@ function createHubAccountService({
           logger.warn?.(`[hub-accounts] metadata unavailable for ${account.id}: ${error.message}`);
         }
       }
-      const visible = publicAccount(account, snapshot);
+      const visible = publicAccount(account, snapshot, summaries?.get(account.id));
       result.push({
         ...visible,
         ...(credentialConfigured === null ? {} : { credentialConfigured }),
@@ -724,7 +758,7 @@ function createHubAccountService({
     const providers = [];
     for (const account of accounts) {
       const snapshot = snapshots.get(account.id) || null;
-      if (snapshot?.provider) {
+      if (account.quotaProbeEnabled !== false && snapshot?.provider) {
         providers.push({
           ...snapshot.provider,
           authority: 'hub',
@@ -871,6 +905,29 @@ function createHubAccountService({
     return current;
   }
 
+  // Internal only. A conditional write protects a concurrent credential edit
+  // while a refresh token is being exchanged outside the transaction.
+  async function resolveAccountCredential(id, { signal } = {}) {
+    const account = await store.getHubAccount(id);
+    check(account, 'account_not_found', 404);
+    const envelope = await store.getHubAccountCredential(id);
+    let credential = decryptCredential(envelope, credentialKey, previousCredentialKeys);
+    check(credentialIsConfigured(credential), 'credential_required');
+    if (shouldRefreshOAuthCredential(account.provider, credential, now())) {
+      credential = (await refreshCredential(account.provider, credential, { fetch: fetchProvider, now, signal })).credential;
+      const next = encryptCredential(credential, credentialKey);
+      if (store.rotateHubAccountCredential) {
+        check(await store.rotateHubAccountCredential(id, envelope, next), 'stale_write', 409);
+      } else {
+        await runTransaction(async executor => {
+          check(await refreshOwner(account, executor), 'stale_write', 409);
+          await store.replaceHubAccountCredential(id, next, executor);
+        });
+      }
+    }
+    return { account, credential, metadata: credentialMetadata(credential) || {} };
+  }
+
   async function refreshOne(id, reason = 'manual') {
     if (stopped) return null;
     const entry = await accountWithSnapshot(id);
@@ -887,7 +944,7 @@ function createHubAccountService({
   async function refreshEntry(entry, reason) {
     const { account, snapshot } = entry;
     const attemptAt = new Date(now()).toISOString();
-    if (account.enabled === false) {
+    if (account.enabled === false || (reason !== 'manual' && account.quotaProbeEnabled === false)) {
       return snapshot?.provider || null;
     }
     if (scheduledLater(account, reason)) return null;
@@ -1030,7 +1087,7 @@ function createHubAccountService({
           cursor += 1;
           if (index >= accounts.length) return;
           const account = accounts[index];
-          if (account.enabled === false) continue;
+          if (account.enabled === false || account.quotaProbeEnabled === false) continue;
           if (scheduledLater(account, reason)) continue;
           try { results[index] = await refreshOne(account.id, reason); }
           catch (error) { logger.warn?.(`[hub-accounts] refresh crashed: ${error.message}`); }
@@ -1064,13 +1121,26 @@ function createHubAccountService({
     return cyclePromise;
   }
 
-  async function addAccount({ provider, name = '', label = '', credential }) {
+  function validateUnprobedCredential(account, credential) {
+    check(credentialIsConfigured(credential), 'credential_required', 400);
+    if (account.provider === 'thirdparty') {
+      const profile = credential.profile || credential;
+      const key = field(profile, 'apiKey', 'key', 'value');
+      check(typeof key === 'string' && /^[\x21-\x7e]{1,4096}$/.test(key), 'credential_invalid', 400);
+      canonical(profile.baseUrl || profile.endpoint || account.fingerprintConfig?.baseUrl);
+    }
+  }
+
+  async function addAccount(input) {
+    const { provider, name = '', label = '', credential } = input;
     const normalizedProvider = providerId(provider);
+    const settings = probeSettings(normalizedProvider, input, now);
     const normalizedCredential = credentialObject(credential);
     const id = accountId();
     const account = {
       id,
       provider: normalizedProvider,
+      ...settings,
       name: cleanText(name, MAX_ACCOUNT_NAME_LENGTH) || `${normalizedProvider}-${id.slice(0, 8)}`,
       label: cleanText(label, MAX_ACCOUNT_LABEL_LENGTH),
       accountKey: '',
@@ -1081,6 +1151,15 @@ function createHubAccountService({
       createdAt: new Date(now()).toISOString(),
       updatedAt: new Date(now()).toISOString()
     };
+    if (!account.quotaProbeEnabled) {
+      validateUnprobedCredential(account, normalizedCredential);
+      const envelope = encryptCredential(normalizedCredential, credentialKey);
+      await runTransaction(executor => store.createHubAccount(account, envelope, {
+        provider: null, lastGood: null, updatedAt: account.createdAt
+      }, executor));
+      await onUpdate?.({ type: 'account-added', accountId: id });
+      return { ...publicAccount(account), credentialConfigured: true };
+    }
     const probed = await probeAccount(account, normalizedCredential);
     const row = probed.row;
     const storedCredential = probed.credential;
@@ -1113,7 +1192,7 @@ function createHubAccountService({
   async function updateAccount(id, patch = {}) {
     const entry = await accountWithSnapshot(id);
     if (!entry) return null;
-    const next = {};
+    const next = probeSettings(entry.account.provider, patch, now, entry.account);
     if (patch.name !== undefined) next.name = cleanText(patch.name, MAX_ACCOUNT_NAME_LENGTH);
     if (patch.label !== undefined) next.label = cleanText(patch.label, MAX_ACCOUNT_LABEL_LENGTH);
     if (patch.enabled !== undefined) next.enabled = Boolean(patch.enabled);
@@ -1127,13 +1206,15 @@ function createHubAccountService({
       const credential = patch.credentialMode === 'replace'
         ? incomingCredential
         : mergeCredential(existingCredential, incomingCredential, entry.account.provider);
-      const probed = await probeAccount({ ...entry.account, ...next }, credential);
-      const row = probed.row;
-      const storedCredential = probed.credential;
+      const candidate = { ...entry.account, ...next };
+      if (candidate.quotaProbeEnabled === false) validateUnprobedCredential(candidate, credential);
+      const probed = candidate.quotaProbeEnabled === false ? null : await probeAccount(candidate, credential);
+      const row = probed?.row;
+      const storedCredential = probed?.credential || credential;
       const envelope = encryptCredential(storedCredential, credentialKey);
       const updatedAt = editTimestamp(entry.account);
       const disabled = (next.enabled ?? entry.account.enabled) === false;
-      const publishedRow = disabled
+      const publishedRow = !row ? null : disabled
         ? normalizeLimitProvider({ ...row, status: 'disabled', updatedAt, windows: [] })
         : row;
       await runTransaction(async (executor) => {
@@ -1141,20 +1222,20 @@ function createHubAccountService({
         await store.replaceHubAccountCredential(id, envelope, executor);
         await store.updateHubAccount(id, {
           ...next,
-          accountKey: row.accountKey || entry.account.accountKey || '',
-          accountEmail: row.accountEmail || entry.account.accountEmail || '',
-          accountLabel: row.accountLabel || entry.account.accountLabel || '',
-          status: disabled ? 'disabled' : 'ok',
-          lastAttemptAt: updatedAt,
-          lastSuccessAt: updatedAt,
+          accountKey: row ? row.accountKey || entry.account.accountKey || '' : '',
+          accountEmail: row ? row.accountEmail || entry.account.accountEmail || '' : '',
+          accountLabel: row ? row.accountLabel || entry.account.accountLabel || '' : '',
+          status: disabled ? 'disabled' : row ? 'ok' : 'pending',
+          lastAttemptAt: row ? updatedAt : null,
+          lastSuccessAt: row ? updatedAt : null,
           lastErrorCode: '',
           lastErrorMessage: '',
-          nextRefreshAt: new Date(now() + intervalMs).toISOString(),
+          nextRefreshAt: row ? new Date(now() + intervalMs).toISOString() : null,
           updatedAt
         }, executor);
         await store.saveHubAccountSnapshot(id, {
           provider: publishedRow,
-          lastGood: row,
+          lastGood: row || null,
           updatedAt
         }, executor);
       });
@@ -1210,7 +1291,8 @@ function createHubAccountService({
     }
     const refreshed = await accountWithSnapshot(id);
     await onUpdate?.({ type: 'account-updated', accountId: id });
-    return publicAccount(refreshed.account, refreshed.snapshot);
+    const summaries = await store.accountFingerprintSummaries?.([refreshed.account.id]);
+    return publicAccount(refreshed.account, refreshed.snapshot, summaries?.get(refreshed.account.id));
   }
 
   async function clearAccountCredential(id) {
@@ -1273,6 +1355,10 @@ function createHubAccountService({
         : entry.account.name,
       label: label !== undefined ? cleanText(label, MAX_ACCOUNT_LABEL_LENGTH) : entry.account.label
     };
+    if (entry.account.quotaProbeEnabled === false) {
+      const updated = await updateAccount(id, { ...next, enabled: true, credential: incomingCredential, credentialMode: 'replace' });
+      return { ...updated, credentialConfigured: true };
+    }
     const account = { ...entry.account, ...next, enabled: true };
     const probed = await probeAccount(account, incomingCredential);
     const row = probed.row;
@@ -1342,7 +1428,7 @@ function createHubAccountService({
       // A missing/invalid nextRefreshAt means "due now": the next cycle picks it
       // up after the minimum guard instead of waiting a full interval.
       const due = accounts
-        .filter((account) => account.enabled !== false)
+        .filter((account) => account.enabled !== false && account.quotaProbeEnabled !== false)
         .map((account) => Date.parse(account.nextRefreshAt || '') || nowMs);
       if (due.length) delay = Math.min(...due) - nowMs;
     } catch (error) {
@@ -1393,6 +1479,7 @@ function createHubAccountService({
       if (started && !stopped) void scheduleNextCycle();
     }),
     refreshAll,
+    resolveAccountCredential,
     start,
     stop,
     updateAccount,
@@ -1401,6 +1488,8 @@ function createHubAccountService({
 }
 
 module.exports = {
+  DISCLAIMER_VERSION,
+  SUBSCRIPTION_PROVIDERS,
   DEFAULT_CONCURRENCY,
   DEFAULT_REFRESH_MS,
   HUB_MANUAL_PROVIDERS,
