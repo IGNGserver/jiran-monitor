@@ -1,5 +1,4 @@
 import { traceTools } from './trace.js';
-import { memberCards } from '../../../../shared-ui/core/memberChecks.js';
 import { CURRENCY_OPTIONS, LANGUAGE_OPTIONS, THEME_OPTIONS } from '../../../../shared-ui/core/data.js';
 import { tr } from '../../../../shared-ui/core/viewContext.js';
 import { primarySyncHealthFailure } from '../../../../shared-ui/core/syncHealth.js';
@@ -7,8 +6,6 @@ import { desktopUpdateModel, REDUCE_MOTION, UPDATE_CHANNEL_OPTIONS } from '../..
 import {
   fingerprintErrorKey,
   fingerprintRunPlan,
-  canUseFingerprints,
-  membershipSelected,
   normalizeFingerprintOptions,
   operationPreview,
   profileReportedLabels,
@@ -404,38 +401,11 @@ export function settings(state, page, bind) {
   }
   page.cards.push(sync);
   traceTools(state, page, bind);
-  if (state.modelEvidenceAvailable) {
-    const items = [{ value: 'membership', title: tr('member.device') }, { value: 'api', title: tr('member.channels') }];
-    page.cards.push({ title: tr('management.section.modelFingerprints'), settings: [{
-      id: 'fp-source', kind: 'radio', title: tr('management.section.modelFingerprints'),
-      selected: membershipSelected(state) ? 'membership' : 'api', items,
-      key: bind('selectFingerprintSource', [], value => items.some(item => item.value === value))
-    }] });
-  }
-  if (membershipSelected(state)) {
-    for (const card of memberCards(state)) {
-      page.cards.push({
-        title: card.title, note: [card.note, card.hint].filter(Boolean).join(' · '),
-        rows: [...(card.metrics || []).map(([title, value]) => ({ title, value })),
-          ...(card.rows || []).map(({ title, value, sub }) => ({ title, value, sub }))],
-        settings: (card.settings || []).map(field => ({ ...field, kind: 'choice', id: 'member-' + field.id,
-          key: bind('member', [field.id], v => field.items.some(item => item.value === v)) })),
-        buttons: (card.buttons || []).map(item => ({ title: item.title, primary: item.primary,
-          key: bind('member', [item.action], v => v == null) }))
-      });
-    }
-    return;
-  }
-  if (mode === 'local' && state.modelEvidenceAvailable) {
-    page.cards.push({ title: tr('fingerprints.connectHub') });
-  } else if (mode === 'client' && ['loading', 'failed'].includes(state.managementStatus)) {
+  if (mode === 'client' && ['loading', 'failed'].includes(state.managementStatus)) {
     const failed = state.managementStatus === 'failed';
     page.cards.push({
       title: tr(failed ? 'management.failed' : 'management.loading'),
       buttons: failed ? [{ title: tr('actions.retry'), key: bind('desktopAction', ['retry-management']) }] : []
     });
-  } else if (mode === 'client' && state.modelEvidenceAvailable && !canUseFingerprints(state)) {
-    page.cards.push({ title: tr('fingerprints.unavailable'),
-      buttons: [{ title: tr('actions.retry'), key: bind('desktopAction', ['retry-management']) }] });
   } else fingerprintSettings(state, page, bind);
 }

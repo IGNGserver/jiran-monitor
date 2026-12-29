@@ -4,8 +4,6 @@ import { bindModelEvidence } from './core/modelEvidenceActions.js';
 import {
   canUseFingerprints,
   isFingerprintPage,
-  isMembershipPage,
-  membershipSelected,
   createFingerprintState,
   createModelFingerprintController
 } from './core/modelFingerprintActions.js';
@@ -324,7 +322,7 @@ function syncUrlForView(viewId, { replace = false, tab = '' } = {}) {
       params.set('section', state.prefs.managementSection);
     }
     const fingerprintPage = isFingerprintPage(state.prefs, state.presentation);
-    if (fingerprintPage && !membershipSelected(state) && canUseFingerprints(state)) {
+    if (fingerprintPage && canUseFingerprints(state)) {
       const fingerprintRun = state?.modelFingerprints?.runDetailId;
       if (fingerprintRun) params.set('run', fingerprintRun);
       const fingerprintAlert = state?.modelFingerprints?.alertDetailId;
@@ -3042,24 +3040,6 @@ function reconcileManagementSection() {
 function syncFingerprints() {
   reconcileManagementSection();
   fingerprints?.sync();
-  monitor.sync();
-}
-
-function selectFingerprintSource(source) {
-  if (!state.modelEvidenceAvailable || !['membership', 'api'].includes(source)) return;
-  if (isMembershipPage(state) && source === 'membership') return;
-  if (!isFingerprintPage(state.prefs, state.presentation)) {
-    if (state.presentation.fingerprintsInUsage || state.prefs.view !== 'settings'
-        || !managementSections().includes('model-fingerprints')) return;
-    state.prefs.managementSection = 'model-fingerprints';
-  }
-  // A saved exercise score must not look like an API channel result.
-  clearTimeout(state.toastTimer);
-  els.toast.classList.add('hidden');
-  state.fingerprintSource = source;
-  syncFingerprints();
-  syncUrlForView(state.prefs.view, { replace: true });
-  render();
 }
 
 function connectionChanged(previous, next) {
@@ -3877,10 +3857,6 @@ async function refreshWorkspace() {
   els.refreshBtn.disabled = true;
   els.refreshBtn.setAttribute('aria-busy', 'true');
   try {
-    if (isMembershipPage(state)) {
-      await monitor.member('refresh');
-      return;
-    }
     if (state.prefs.view === 'usage' && isFingerprintPage(state.prefs, state.presentation)) {
       if (canUseFingerprints(state)) await fingerprints.refreshAll();
       else if (state.managementStatus !== 'loading') await refreshAuthorizationAfterConnectionChange();
@@ -4099,7 +4075,7 @@ function isEditableSetting(name) {
   return name === 'hubUrl' || name === 'deviceId';
 }
 
-const monitor = monitorActions(state, { render, selectRecord, showToast, switchView, promptForValue });
+const monitor = monitorActions(state, { render, selectRecord, showToast, switchView });
 const workspace = createWorkspaceActions({
   state, savePrefs, render, animateDataUpdate, ensureHistory, switchView,
   deviceIdFromOptionValue, periodTabs, presetRangeWindow, fleetTimeZone,
@@ -4108,8 +4084,6 @@ const workspace = createWorkspaceActions({
 
 bindWorkspaceActions({
   trace: monitor.command,
-  member: monitor.member,
-  selectFingerprintSource,
   navigate: switchView,
   openListRow: row => selectListRow(row, true),
   retryHistory,
@@ -4186,7 +4160,6 @@ function bindEvents() {
   }, true);
   window.addEventListener('popstate', () => {
     const route = routeFromLocation();
-    if (route.fingerprintRunId || route.fingerprintAlertId) state.fingerprintSource = 'api';
     switchView(route.view, {
       updateHistory: false,
       tab: route.usageTab || route.limitTab,
@@ -4272,8 +4245,6 @@ function bindEvents() {
   state.cancelEvidence = bindModelEvidence(els.content, writeHtmlIfChanged, renderDeferred, monitor);
   fingerprints?.bind(els.content);
   els.content.addEventListener('click', (event) => {
-    const source = event.target.closest('[data-fp-source]');
-    if (source) return selectFingerprintSource(source.dataset.fpSource);
     if (event.target.closest('[data-retry-management]')) {
       if (isCapable('desktopSettings')) void refreshAuthorizationAfterConnectionChange();
       else void tryConnect(state.secret);
@@ -4651,7 +4622,7 @@ function bindEvents() {
         state.prefs.managementSection = '';
         savePrefs({ managementSection: '' });
         syncUrlForView('settings', { replace: true });
-        syncFingerprints();
+        fingerprints?.sync();
       }
       return;
     }

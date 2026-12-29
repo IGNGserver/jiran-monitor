@@ -26,7 +26,7 @@ import { sessionTrace, traceBadge } from './trace.js';
 import { summarize } from '../core/modelTrace.js';
 import { renderModelWorkspace } from './models.js';
 import { usageTabs } from '../core/workspaceActions.js';
-import { renderFingerprintSources, renderFingerprintWorkspace } from './modelFingerprints.js';
+import { renderFingerprintWorkspace } from './modelFingerprints.js';
 
 const viewStats = (...args) => viewHelper('viewStats')(...args);
 const activePeriod = (...args) => viewHelper('activePeriod')(...args);
@@ -239,7 +239,7 @@ export function renderUsage({ detailStatus = '' } = {}) {
   if (tab === 'fingerprints') {
     return `<header class="usage-header-bar">${renderUsageSubnav()}</header>
       <section class="usage-tabpanel" id="usage-tabpanel" role="tabpanel" aria-labelledby="usage-tab-fingerprints" tabindex="0">
-        ${panel(tr('usage.tabs.fingerprints'), renderFingerprintWorkspace(), '', renderFingerprintSources())}
+        ${panel(tr('usage.tabs.fingerprints'), renderFingerprintWorkspace())}
       </section>`;
   }
   const period = activePeriod();

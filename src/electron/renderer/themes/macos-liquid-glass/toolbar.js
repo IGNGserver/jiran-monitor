@@ -20,11 +20,6 @@ const choices = {
   sync: 'fluent-radio-group[name="hubMode"]'
 };
 const popups = {
-  memberclient: '[data-member-choice="client"]',
-  membermodel: '[data-member-choice="model"]',
-  membereffort: '[data-member-choice="effort"]',
-  memberroute: '[data-member-choice="route"]',
-  memberfilter: '[data-member-choice="filter"]',
   retention: '[name="monitorDays"]',
   probes: '[name="probeCount"]',
   baseline: '[name="referenceId"]',
@@ -46,7 +41,6 @@ const popups = {
 // The shared controller owns the active tab, filters and capability checks.
 // Only the labels and the allowed selection identifiers go to AppKit.
 const fingerprintGroups = {
-  fpsource: ['.fp-sources', 'fpSource', 'aria-pressed'],
   fingerprints: ['.fp-tabs', 'fpTab', 'aria-selected'],
   fpalerts: ['.fp-segmented', 'state', 'aria-pressed']
 };
@@ -221,11 +215,10 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
       if (Array.from(tabs).some(tab => tab.dataset.usageTab === value)) dispatchAction('selectUsageTab', value);
     } else if (Object.hasOwn(fingerprintGroups, slot)) {
       const [, key, selected] = fingerprintGroups[slot];
-      const button = [...owners.get(slot).querySelectorAll('[data-fp-action], [data-fp-source]')]
+      const button = [...owners.get(slot).querySelectorAll('[data-fp-action]')]
         .find(item => item.dataset[key] === value);
       if (!button || isDisabled(button) || button.getAttribute(selected) === 'true') return;
-      if (slot === 'fpsource') dispatchAction('selectFingerprintSource', value);
-      else if (slot === 'fingerprints') dispatchAction('fingerprints', 'tab', { tab: value });
+      if (slot === 'fingerprints') dispatchAction('fingerprints', 'tab', { tab: value });
       else dispatchAction('fingerprints', 'set-alert-state', { state: value });
     } else if (slot === 'device' || Object.hasOwn(popups, slot)) {
       const field = popup(slot);
@@ -233,7 +226,6 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
       const effectiveCurrent = pendingPopupValues.has(slot) ? pendingPopupValues.get(slot) : field.value;
       if (effectiveCurrent === value || !field.enabledOptions.some(option => (option.value || option.getAttribute('value')) === value)) return;
       if (slot === 'device' || slot === 'trenddevice') dispatchAction('selectDevice', value);
-      else if (field.dataset.memberChoice) dispatchAction('member', field.dataset.memberChoice, value);
       else if (slot === 'retention') dispatchAction('trace', 'days', value);
       else if (slot === 'probes' || slot === 'baseline') {
         field.value = value;
@@ -451,12 +443,12 @@ export function installGlassToolbar(bridge, controlsAvailable, own, showFilter, 
       });
     }
 
-    const fingerprints = content.querySelector('#usage-tabpanel:has(.fp-sources), [data-model-fingerprints]');
+    const fingerprints = content.querySelector('[data-model-fingerprints]');
     if (fingerprints) {
       for (const [slot, [selector, key, attribute]] of Object.entries(fingerprintGroups)) {
         const group = fingerprints.querySelector(selector);
         if (!group) continue;
-        const buttons = [...group.querySelectorAll('[data-fp-action], [data-fp-source]')];
+        const buttons = [...group.querySelectorAll('[data-fp-action]')];
         const selected = buttons.find(button => button.getAttribute(attribute) === 'true');
         if (!selected || buttons.some(isDisabled) || buttons.some(item => item.offsetTop !== buttons[0].offsetTop)) continue;
         add(slot, group, {

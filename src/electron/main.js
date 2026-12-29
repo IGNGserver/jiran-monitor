@@ -2511,7 +2511,7 @@ function openSharedUiView(viewId) {
 
 
 function startMode() {
-  modelMonitor.start(!settings.collectionPaused, { membershipOnly: settings.hubMode === 'client' });
+  modelMonitor.start(settings.hubMode === 'local' && !settings.collectionPaused);
   // Tear down collectors synchronously so they can't double-run while the
   // async reconciliation below is queued.
   customRangeCache.clear();
@@ -3634,9 +3634,7 @@ const modelEvidenceStore = createModelEvidenceStore(() => path.join(app.getPath(
 
 const modelMonitor = createModelMonitor({
   file: () => path.join(app.getPath('userData'), 'model-monitor.json'),
-  home: os.homedir(), store: modelEvidenceStore,
-  // The collector's own summary, before it is merged with the Hub fleet.
-  device: () => settings.hubMode === 'client' ? lastCollectedDevice : localDevice
+  home: os.homedir(), store: modelEvidenceStore, device: () => localDevice
 });
 
 // Authorized upstream capability projection for Model Fingerprints. The desktop

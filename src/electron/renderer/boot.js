@@ -1,7 +1,5 @@
 import { prepareTheme, windowLifetime } from './lifecycle.js';
 import { configurePresentation } from '../../shared-ui/core/presentation.js';
-import { renderMemberChecks } from '../../shared-ui/views/memberChecks.js';
-import { memberActions } from '../../shared-ui/core/memberActions.js';
 
 // Desktop client boot module.
 //
@@ -445,7 +443,7 @@ else {
   lifetime.own(stopAppearance);
   applySystemAppearance(latestAppearance ?? info?.systemAppearance);
 }
-configurePresentation({ ...entry.presentation, fingerprintsInUsage: platform === 'darwin', renderMemberChecks, memberActions });
+configurePresentation({ ...entry.presentation, fingerprintsInUsage: platform === 'darwin' });
 lifetime.own(() => configurePresentation());
 const afterRender = entry.mount({ bridge, transport, info, macosGen, own: lifetime.own });
 postRenderSync = typeof afterRender === 'function' ? afterRender : null;

@@ -4,7 +4,6 @@
 // secret handling live in core/modelFingerprintActions.js. The API key is never
 // part of this markup, drafts or render snapshots.
 
-import { presentation } from '../core/presentation.js';
 import {
   tr,
   escapeHtml as esc,
@@ -14,7 +13,6 @@ import {
 } from '../core/viewContext.js';
 import {
   canUseFingerprints,
-  membershipSelected,
   normalizeFingerprintOptions,
   operationPreview,
   fingerprintRunPlan,
@@ -1082,25 +1080,12 @@ function renderReferenceSheet(mf) {
   </section>`;
 }
 
-export function renderFingerprintSources() {
-  const state = appState();
-  if (!state.modelEvidenceAvailable || !presentation().renderMemberChecks) return '';
-  const selected = membershipSelected(state) ? 'membership' : 'api';
-  return `<div class="fp-sources" role="group" aria-label="${escapeAttr(tr('management.section.modelFingerprints'))}">
-    ${[['membership', 'member.device'], ['api', 'member.channels']].map(([source, title]) =>
-    `<button type="button" id="fp-source-${source}" class="fp-tab" aria-pressed="${source === selected}" data-fp-source="${source}">${esc(tr(title))}</button>`).join('')}
-  </div>`;
-}
-
-// A failed or missing Hub grant only affects the API pane.
+// Keep the destination discoverable even before a Hub grants access. A retry
+// goes through the same authorization path as a change of connection.
 export function renderFingerprintWorkspace() {
   const state = appState();
   const local = state.desktopSettings?.hubMode === 'local';
   const pending = state.managementStatus === 'loading';
-  if (membershipSelected(state) && presentation().renderMemberChecks) {
-    return `<div class="member-workspace"><h3>${esc(tr('member.title'))}</h3>
-      ${presentation().renderMemberChecks()}</div>`;
-  }
   if (!local && canUseFingerprints(state)) return renderModelFingerprintSection();
   const message = local ? 'fingerprints.connectHub' : pending ? 'management.loading'
     : state.managementStatus === 'failed' ? 'management.failed' : 'fingerprints.unavailable';

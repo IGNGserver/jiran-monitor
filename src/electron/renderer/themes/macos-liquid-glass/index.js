@@ -56,9 +56,9 @@ function readingSnapshot(root, prefs, snapshot) {
   fingerprintPage = undefined;
   if (prefs.view === 'usage' && prefs.usageTab === 'fingerprints') {
     const sheet = root.querySelector('[data-model-fingerprint-sheet]');
-    const section = root.querySelector('[data-model-fingerprints], .member-workspace, [data-fp-unavailable]');
+    const section = root.querySelector('[data-model-fingerprints]');
     if (!section) return;
-    fingerprintPage = sheet ? 'editor' : section.dataset.fpTabActive || section.className;
+    fingerprintPage = sheet ? 'editor' : section.dataset.fpTabActive;
     if (!snapshot.quiet && fingerprintPage !== lastFingerprintPage) {
       return { ...snapshot, mainScrollTop: 0, scrollRegions: [], openDetails: [] };
     }
