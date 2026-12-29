@@ -1,13 +1,13 @@
 # Android design and verification
 
-Jiran defaults to the AndroidX implementation of [Material 3 Expressive](https://developer.android.com/develop/ui/compose/designsystems/material3)
+Jiran defaults to [Mochi](android-mochi.md). This guide covers the classic AndroidX implementation of [Material 3 Expressive](https://developer.android.com/develop/ui/compose/designsystems/material3)
 with [adaptive Compose layouts](https://developer.android.com/develop/ui/compose/layouts/adaptive).
 The Android app is a Hub client. The application ID, device-local connection, saved preferences, reporting calendar,
 authentication, API capability gates and widget snapshot format remain compatible.
 
 [Phone overview](android-overview.webp) · [Tablet overview](android-tablet.webp) · [Dark quota detail](android-quota.webp)
 
-These screenshots use a local fixture Hub with synthetic data.
+These classic screenshots use a local fixture Hub with synthetic data.
 
 ## Reading and navigation
 
@@ -37,11 +37,10 @@ selects the presentation on this device. The appearance mode (外观模式) stil
 light or dark. Accent colour (主题色), motion and haptics also remain independent.
 With one installed style the page shows its name. With several, it shows a single-choice list.
 
-`UserPreferencesStore` retains the requested ID under `component_style`. The installed catalog
-in `ui/theme/ComponentStyles.kt` is the only list shown by the picker. The first entry, Material 3
-Expressive (`m3e`), is also the fallback for absent, blank or unknown IDs. ColorOS 17 · COUI
-keeps `coui17`. For example, opening a build without a saved `miuix` presentation selects
-`m3e` on screen and leaves `miuix` on disk. Installing a build with that presentation restores
+`UserPreferencesStore` retains the requested ID under `component_style`. The frontend catalog
+in `ui/theme/ComponentStyles.kt` selects Mochi for absent, blank or unknown IDs. An explicit
+`m3e` keeps Material 3 Expressive. ColorOS 17 · COUI keeps `coui17`. Opening a build without
+a saved `miuix` presentation selects Mochi on screen and leaves `miuix` on disk. Installing a build with that presentation restores
 it. Only an explicit change in Settings writes a new choice.
 
 The Material navigation bar uses the standard height where labels fit and a short bar for
@@ -88,7 +87,7 @@ without editing the shared registry. Keep theme imports within their own package
 
 | Theme | Entry under `ui/theme/` | Acceptance specific to this branch |
 | --- | --- | --- |
-| Material 3 Expressive | `m3e/MaterialStyle.kt` | Keep fresh installs and fallback on `m3e`. Check expressive controls, wallpaper colours, transitions and wide navigation. |
+| Material 3 Expressive | `m3e/MaterialStyle.kt` | Keep explicit `m3e` selections. Check expressive controls, wallpaper colours, transitions and wide navigation. |
 | ColorOS 17 | `coui/CouiStyle.kt` | Keep saved `coui17` selections. Check the pre-31 fallback, kit provider on 31+, floating bar clearance, IME and wide rails. |
 | MIUIX | `miuix/MiuixStyle.kt` | Use the [MIUIX UI, Preference and Glass provider](../../android/app/src/miuix/INTEGRATION.md). Check the floating bar, opaque fallback, scaled tabs, grouped preferences, rail navigation and restoration after reinstalling the kit. |
 
@@ -109,7 +108,7 @@ dispatch. The debug style 调试 · 标签与列表 also exercises control repla
 
 ## Colour, type and motion
 
-In the default presentation use `MaterialExpressiveTheme` and Material colour, shape and typography roles.
+In the Material presentation use `MaterialExpressiveTheme` and Material colour, shape and typography roles.
 Keep the system wallpaper option on Android 12 and newer. The seven static seed pairs in `Color.kt` use
 Material Color Utilities 0.3.0 Tonal Spot with explicit light primary colours. System falls back to indigo
 on older versions. The extra success and warning roles have matching foregrounds and a text equivalent.

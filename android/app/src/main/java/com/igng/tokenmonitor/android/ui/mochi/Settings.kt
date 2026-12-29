@@ -1,0 +1,207 @@
+package com.igng.tokenmonitor.android.ui.mochi
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.igng.tokenmonitor.android.ui.*
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
+import ui.feice.mochi.basic.*
+import ui.feice.mochi.list.*
+import ui.feice.mochi.navigation.*
+import ui.feice.mochi.theme.MochiTheme
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.igng.tokenmonitor.android.data.local.*
+import com.igng.tokenmonitor.android.ui.core.ManagementCapabilities
+import com.igng.tokenmonitor.android.ui.haptics.*
+import com.igng.tokenmonitor.android.ui.theme.StyleFamily
+import com.igng.tokenmonitor.android.ui.theme.installedFrontends
+import com.igng.tokenmonitor.android.ui.update.openInstallPermissionSettings
+import ui.feice.mochi.basic.Text
+import ui.feice.mochi.effect.content.revealOrChange
+import ui.feice.mochi.icons.MochiLucideIcon
+
+@Composable
+internal fun Management(s: HubUiState, vm: HubViewModel, open: (String) -> Unit) {
+  MochiLazyLargeTitleScaffold("管理") {
+    item {
+      MochiListSection {
+        Link("配额账户", s.accounts.size.takeIf { it > 0 }?.toString()) { open("accounts") }
+        val ready = s.management
+        if (ready is ManagementCapabilities.Ready) {
+          if (ready.pricing) Link("手动定价") { open("pricing") }
+          if (ready.fingerprints) Link("模型指纹", s.fingerprints.status?.unacknowledgedCount?.takeIf { it > 0 }
+            ?.let { "$it 条提醒" }) { open("fingerprints") }
+        } else if (ready == ManagementCapabilities.Failed) {
+          MochiListRow("未能读取 Hub 功能", value = "重试", onClick = vm::retryManagementCapabilities)
+        } else MochiListRow("正在读取 Hub 功能", loading = true)
+      }
+    }
+    item {
+      MochiListSection {
+        Link("桌面小组件") { open("widgets") }
+        Link("设置") { open("settings") }
+      }
+    }
+  }
+}
+
+@Composable
+internal fun SettingsPage(prefs: UserPreferences, vm: PreferencesViewModel, open: (String) -> Unit) {
+  val haptics = rememberAppHaptics()
+  Page("设置") {
+    item {
+      MochiListSection(header = "显示") {
+        Link("外观", "Mochi") { open("appearance") }
+        MochiListPickerRow("显示货币", DisplayCurrency.entries.map { it.code }.toImmutableList(), prefs.currency.ordinal,
+          { vm.setCurrency(DisplayCurrency.entries[it]) })
+        MochiListRow("首页额度账户数", trailing = {
+          MochiStepper(prefs.homeLimitAccountCount, vm::setHomeLimitAccountCount, range = 1..12)
+        })
+      }
+    }
+    item {
+      MochiListSection(header = "交互") {
+        MochiListPickerRow("动态效果", ReduceMotionMode.entries.map { it.labelZh }.toImmutableList(),
+          prefs.reduceMotionMode.ordinal, { vm.setReduceMotionMode(ReduceMotionMode.entries[it]) })
+        SwitchSetting("触感反馈", prefs.hapticsMode != HapticsMode.Off) {
+          vm.setHapticsMode(if (it) HapticsMode.Enhanced else HapticsMode.Off)
+        }
+        MochiListRow("试听触感", enabled = prefs.hapticsMode != HapticsMode.Off,
+          onClick = { haptics.perform(HapticEvent.Success) })
+      }
+    }
+    item {
+      MochiListSection(header = "应用") {
+        Link("Hub 连接") { open("settings/connection") }
+        Link("版本与更新") { open("updates") }
+      }
+    }
+  }
+}
+
+@Composable
+internal fun Appearance(prefs: UserPreferences, vm: PreferencesViewModel) {
+  var glass by remember { mutableStateOf(false) }
+  val reveal = LocalReveal.current
+  val selected = installedFrontends.resolve(prefs.componentStyleId)
+  Page("外观") {
+    installedFrontends.available.groupBy { it.family }.forEach { (group, entries) ->
+      item(group.name) {
+        MochiListSection(header = group.title, footer = when (group) {
+          StyleFamily.Manufacturer -> "由计然适配。切换后，在外观中点按当前已选的组件风格即可返回 Mochi。"
+          StyleFamily.Classic -> "点按已选的组件风格可返回 Mochi。"
+          else -> null
+        }) {
+          entries.forEach { style ->
+            MochiListRow(style.label.substringBefore(" · "), checked = style == selected,
+              selected = style == selected, role = androidx.compose.ui.semantics.Role.RadioButton,
+              onClick = { if (prefs.componentStyleId != style.id) vm.setComponentStyle(style.id) })
+          }
+        }
+      }
+    }
+    item {
+      MochiListSection(header = "Mochi 外观") {
+        MochiListPickerRow("明暗", ThemeMode.entries.map { it.labelZh }.toImmutableList(), prefs.themeMode.ordinal,
+          { reveal.revealOrChange { vm.setThemeMode(ThemeMode.entries[it]) } })
+        MochiListPickerRow("主题色", ThemeSeedId.entries.map { it.labelZh }.toImmutableList(), prefs.themeSeed.ordinal,
+          { reveal.revealOrChange { vm.setThemeSeed(ThemeSeedId.entries[it]) } })
+        SwitchSetting("液态玻璃", prefs.mochiGlass) {
+          if (it) glass = true else reveal.revealOrChange { vm.setMochiGlass(false) }
+        }
+      }
+    }
+  }
+  if (glass) MochiDialog(true, onDismissRequest = { glass = false }, title = "开启液态玻璃？",
+    icon = { MochiLucideIcon("triangle-alert") },
+    message = "导航栏和浮层的实时模糊会增加耗电。部分设备会使用毛玻璃或实色。",
+    actions = persistentListOf(
+      MochiDialogAction("取消", MochiDialogActionRole.Cancel),
+      MochiDialogAction("开启玻璃", MochiDialogActionRole.Primary) {
+        glass = false
+        reveal.revealOrChange { vm.setMochiGlass(true) }
+      }
+    ))
+}
+
+@Composable
+internal fun ConnectionPage(s: ConnectionUiState, vm: ConnectionViewModel, hub: HubViewModel, configured: Boolean) {
+  var confirm by remember { mutableStateOf(false) }
+  var saving by remember { mutableStateOf(false) }
+  val canSubmit = !saving && !s.testing && s.hubUrl.isNotBlank() && (s.connectedWithSession || s.secret.isNotBlank())
+  Page(if (configured) "Hub 连接" else "连接计然", back = configured, actions = {
+    MochiBarButton("保存", {
+      saving = true
+      vm.save(hub::onConnectionChanged).invokeOnCompletion { saving = false }
+    }, enabled = canSubmit, navId = "save")
+  }) {
+    item {
+      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Hub 地址", style = MochiTheme.textStyles.subhead)
+        MochiTextField(s.hubUrl, vm::updateUrl, placeholder = "https://hub.example.com", enabled = !saving)
+        Text("连接密钥", style = MochiTheme.textStyles.subhead)
+        MochiTextField(s.secret, vm::updateSecret, secure = true, enabled = !saving,
+          placeholder = if (s.connectedWithSession) "已使用设备会话" else "输入密钥")
+      }
+    }
+    item {
+      MochiListSection(footer = if (s.allowInsecureHttp) "远程 HTTP 无法保护传输中的数据。" else null) {
+        SwitchSetting("允许远程 HTTP", s.allowInsecureHttp, vm::updateAllowInsecureHttp)
+        MochiListRow("测试连接", loading = s.testing, enabled = canSubmit, onClick = { vm.testConnection() })
+      }
+    }
+    s.message?.let { item { Text(it) } }
+    if (configured) item {
+      MochiListSection { MochiListRow("清除连接", destructive = true, enabled = !saving, onClick = { confirm = true }) }
+    }
+  }
+  if (confirm) Confirm("清除连接？", "这台设备需要重新连接 Hub。", "清除连接", { confirm = false }) {
+    vm.clear(hub::onConnectionChanged)
+  }
+}
+
+@Composable
+internal fun Updates(vm: UpdateViewModel) {
+  val s by vm.state.collectAsStateWithLifecycle()
+  val context = LocalContext.current
+  val uri = LocalUriHandler.current
+  val info = s.info
+  val idle = !s.checking && !s.downloading
+  Page("版本与更新") {
+    item {
+      MochiListSection(header = "计然", footer = s.message) {
+        MochiListRow("当前版本", value = s.currentVersion)
+        MochiListPickerRow("更新通道", persistentListOf("稳定版", "预发布版"), if (s.channel == "preview") 1 else 0,
+          { vm.setChannel(if (it == 0) "stable" else "preview") }, enabled = idle)
+        MochiListRow("检查更新", enabled = idle, loading = s.checking, onClick = { vm.checkForUpdate() })
+      }
+    }
+    if (info?.available == true) item {
+      MochiListSection(header = info.latestVersion, footer = info.message) {
+        when {
+          s.downloading -> MochiListRow("取消下载", value = s.progress?.let { "${(it * 100).toInt()}%" },
+            onClick = vm::cancelDownload)
+          s.needsInstallPermission -> MochiListRow("允许安装应用", onClick = {
+            if (!openInstallPermissionSettings(context)) vm.onInstallSettingsUnavailable()
+          })
+          s.downloadedUri != null -> MochiListRow("安装已下载版本", onClick = vm::requestInstall)
+          info.installable -> MochiListRow("下载更新", enabled = idle, onClick = vm::downloadUpdate)
+          else -> MochiListRow("此版本需要手动下载")
+        }
+      }
+    }
+    item {
+      MochiListSection(header = "关于") {
+        Link("更新说明") {
+          uri.openUri(info?.notesUrl ?: info?.releaseUrl ?: "https://github.com/IGNGserver/jiran-monitor/releases")
+        }
+        Link("项目主页") { uri.openUri("https://github.com/IGNGserver/jiran-monitor") }
+      }
+    }
+  }
+}

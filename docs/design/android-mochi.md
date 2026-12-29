@@ -1,0 +1,71 @@
+# Android default workspace
+
+Use [Mochi Compose 0.8.5](https://github.com/feice11/mochi-compose/tree/v0.8.5/docs/zh_CN)
+and the matching icons artifact together. Review the tagged integration, navigation,
+list, chart and wide-screen guides when advancing either artifact.
+
+## Picking an interface
+
+The device-local `component_style` key is the only requested presentation ID.
+`FrontendCatalog` resolves that request before the activity configures its window.
+The widget configuration activity and the snapshot renderer use the same resolution.
+
+| Requested ID | Effective interface | Group |
+| --- | --- | --- |
+| Missing, blank, unknown, unavailable kit, or `mochi` | Mochi | 默认 |
+| `coui17` | ColorOS 17 · COUI | 手机厂商原生模式 |
+| `miuix` when installed | MIUIX | 手机厂商原生模式 |
+| `m3e` | Material 3 Expressive | 经典 |
+
+A missing preference includes upgrades from the previous implicit default.
+Keep explicit choices across upgrades and preserve an unavailable kit's ID on disk.
+Device brand never changes the selection. Only a user action writes the ID.
+The manufacturer label groups bundled adaptations. It makes no claim that the
+phone vendor supplies or endorses them.
+
+In Mochi, open 管理 → 设置 → 外观. In the [existing presentations](android-material.md),
+tap the already selected 组件风格 row and confirm 使用 Mochi. This keeps the original
+list, labels and insets in ColorOS. Crossing the Mochi boundary recreates the window
+and opens Settings. Changes within the existing host use its original live picker.
+Colour mode, seed, feedback, motion, currency, device filter and widget preferences
+are independent. The opt-in glass flag only affects Mochi.
+
+## Ownership and interaction
+
+* MainActivity chooses window setup before onCreate. MochiSurface supplies the
+  palette, material, motion preference, overscroll and theme reveal. Use the same
+  palette for RemoteViews and retain the widget's severity roles.
+* TokenMonitorApp owns foreground work, installer dispatch, shared state and
+  widget refresh. MochiWorkspace uses MochiNavHost and MochiTabScaffold.
+  Keep widget destinations allowlisted and encode opaque identifiers once.
+* Overview uses a fleet total, precision toggle, urgent quota, sources,
+  secondary periods, activity and devices. ScopePeriod owns the dates. A fleet
+  drill-down never writes the device preference or consumes device-only sessions.
+* Analysis exposes tools, models and trends. Stage two to four models for comparison.
+  Use the library line chart for continuous reports. Where a chart needs real holes
+  or two scales, preserve missing data and offer the same date selection through
+  touch, arrow keys and accessibility actions. Anchor the calendar to report dates.
+* Quotas and Devices use disclosures or drill-down on phones and list/detail
+  on wide screens. Keep selection by stable identity during refresh.
+* Management exposes Hub features through authenticated capabilities. Keep
+  account credentials and model API keys out of saved UI state. An editor save
+  never runs a model. Show the plan before a manual run and the daily bound
+  before granting scheduled consent. The Hub owns execution and history.
+* Keep the five widget providers, scheduler and snapshot format independent
+  of screen composition. Use the system pin and installer flows.
+
+## Acceptance checks
+
+Run `npm run verify:android`, `:app:testDebugUnitTest` and
+`:app:assembleDebugAndroidTest`. Run the instrumentation suite on an emulator or device
+separately. Building the test APK alone gives no visual evidence.
+
+For ColorOS compare the baseline and candidate using the same fixed Hub fixture,
+clock, device density, locale, font scale, seed, system bars and saved `coui17`.
+Wait for motion to settle. Compare light and dark screenshots for each root,
+the open quota, the range picker, settings, the keyboard and widget configuration
+on pre-31 and 31+ devices. Investigate every changed pixel in the app content.
+Repeat on a wide window and verify the last row clears the floating bar.
+Check the new return action separately. On a clean install check Mochi, then
+switch to ColorOS, restart, return to Mochi, and repeat with motion reduced,
+large text and a widget deep link. Never run a paid check to test the UI.

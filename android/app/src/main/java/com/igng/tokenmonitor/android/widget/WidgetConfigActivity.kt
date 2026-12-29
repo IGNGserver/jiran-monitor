@@ -6,6 +6,9 @@ import android.appwidget.AppWidgetManager
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.ui.res.stringResource
 import com.igng.tokenmonitor.android.R
+import com.igng.tokenmonitor.android.ui.theme.installedFrontends
+import com.igng.tokenmonitor.android.ui.mochi.MochiSurface
+import ui.feice.mochi.utils.mochiEnableEdgeToEdge
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -70,8 +73,10 @@ class WidgetConfigActivity : ComponentActivity() {
   @Inject lateinit var snapshotStore: WidgetSnapshotStore
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    val mochi = installedFrontends.resolve(UserPreferencesStore.startupStyle(this)).isMochi
+    if (mochi) mochiEnableEdgeToEdge()
     super.onCreate(savedInstanceState)
-    enableEdgeToEdge()
+    if (!mochi) enableEdgeToEdge()
     val widgetId = intent?.extras?.getInt(
       AppWidgetManager.EXTRA_APPWIDGET_ID,
       AppWidgetManager.INVALID_APPWIDGET_ID
@@ -94,6 +99,24 @@ class WidgetConfigActivity : ComponentActivity() {
 
     setContent {
       val prefs by preferences.preferences.collectAsStateWithLifecycle()
+      if (mochi) {
+        MochiSurface(prefs) {
+          com.igng.tokenmonitor.android.ui.mochi.WidgetSetup(
+            kind, prefs, remember { snapshotStore.read() },
+            remember { widgetPreferences.trendMetric(widgetId) },
+            remember { widgetPreferences.selectedAccountIds(widgetId) },
+            onCancel = { finish() },
+            onSave = { metric, accounts, hide ->
+              widgetPreferences.setTrendMetric(widgetId, metric)
+              widgetPreferences.setSelectedAccountIds(widgetId, accounts)
+              preferences.setWidgetHideCost(hide)
+              runCatching { WidgetRenderer.updateAll(this) }
+              complete(widgetId)
+            }
+          )
+        }
+        return@setContent
+      }
       val dark = when (prefs.themeMode) {
         ThemeMode.Light -> false
         ThemeMode.Dark -> true
@@ -121,21 +144,24 @@ class WidgetConfigActivity : ComponentActivity() {
             runCatching { WidgetRenderer.updateAll(this) }
           },
           onCancel = { finish() },
-          onDone = {
-            runCatching { WidgetRenderer.updateWidget(this, widgetId) }
-            // The host normally follows configure with onUpdate, but a launcher is
-            // not required to; scheduling here is what guarantees the first poll.
-            WidgetRefreshScheduler.ensureScheduled(this)
-            WidgetRefreshScheduler.refreshNow(this)
-            setResult(
-              RESULT_OK,
-              Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
-            )
-            finish()
+          onDone = { complete(widgetId)
           }
         )
       }
     }
+  }
+
+  private fun complete(widgetId: Int) {
+    runCatching { WidgetRenderer.updateWidget(this, widgetId) }
+    // The host normally follows configure with onUpdate, but a launcher is
+    // not required to; scheduling here is what guarantees the first poll.
+    WidgetRefreshScheduler.ensureScheduled(this)
+    WidgetRefreshScheduler.refreshNow(this)
+    setResult(
+      RESULT_OK,
+      Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+    )
+    finish()
   }
 }
 

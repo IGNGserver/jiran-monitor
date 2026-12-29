@@ -76,6 +76,7 @@ enum class DisplayCurrency(val storageKey: String, val code: String) {
   }
 }
 
+const val MOCHI_STYLE_ID = "mochi"
 const val MATERIAL_STYLE_ID = "m3e"
 const val COUI_STYLE_ID = "coui17"
 
@@ -98,7 +99,8 @@ data class UserPreferences(
   /** Privacy switch for every widget: hide costs, keep token counts. */
   val widgetHideCost: Boolean = false,
   /** Requested ID. The installed build resolves availability without discarding the preference. */
-  val componentStyleId: String = MATERIAL_STYLE_ID
+  val componentStyleId: String = MOCHI_STYLE_ID,
+  val mochiGlass: Boolean = false
 )
 
 @Singleton
@@ -110,7 +112,8 @@ class UserPreferencesStore @Inject constructor(
   val preferences: StateFlow<UserPreferences> = _preferences.asStateFlow()
 
   fun read(): UserPreferences = UserPreferences(
-    componentStyleId = prefs.all[KEY_COMPONENT_STYLE] as? String ?: MATERIAL_STYLE_ID,
+    componentStyleId = prefs.all[KEY_COMPONENT_STYLE] as? String ?: MOCHI_STYLE_ID,
+    mochiGlass = prefs.getBoolean(KEY_MOCHI_GLASS, false),
     themeSeed = ThemeSeedId.fromStorage(prefs.getString(KEY_THEME_SEED, ThemeSeedId.System.storageKey)),
     currency = DisplayCurrency.fromStorage(prefs.getString(KEY_CURRENCY, DisplayCurrency.Usd.storageKey)),
     themeMode = ThemeMode.fromStorage(prefs.getString(KEY_THEME_MODE, ThemeMode.System.storageKey)),
@@ -125,6 +128,11 @@ class UserPreferencesStore @Inject constructor(
   fun setComponentStyle(id: String) {
     prefs.edit().putString(KEY_COMPONENT_STYLE, id).apply()
     _preferences.value = _preferences.value.copy(componentStyleId = id)
+  }
+
+  fun setMochiGlass(enabled: Boolean) {
+    prefs.edit().putBoolean(KEY_MOCHI_GLASS, enabled).apply()
+    _preferences.value = _preferences.value.copy(mochiGlass = enabled)
   }
 
   fun setThemeSeed(seed: ThemeSeedId) {
@@ -175,7 +183,12 @@ class UserPreferencesStore @Inject constructor(
     _preferences.value = _preferences.value.copy(widgetHideCost = hidden)
   }
 
-  private companion object {
+  companion object {
+    // Hilt Activity field injection happens after the point at which window policy is needed.
+    internal fun startupStyle(context: Context): String? =
+      context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).all[KEY_COMPONENT_STYLE] as? String
+
+    private const val KEY_MOCHI_GLASS = "mochi_glass"
     const val PREFS_NAME = "token_monitor_prefs"
     const val KEY_COMPONENT_STYLE = "component_style"
     const val KEY_THEME_SEED = "theme_seed"

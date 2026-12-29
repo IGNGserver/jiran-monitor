@@ -11,6 +11,9 @@ for (const file of files) {
   assert.doesNotMatch(file, /fluent/i);
   const text = fs.readFileSync(path.join(root, file), 'utf8');
   assert.doesNotMatch(text, /fluent|indication\s*=\s*null/i, file);
+  if (file.split(path.sep).join('/').includes('/ui/mochi/')) {
+    assert.doesNotMatch(text, /import (androidx\.(compose\.material3|navigation\.compose)|.*\.theme\.(m3e|coui|miuix)\.)/, file);
+  }
   const owner = file.split(path.sep).join('/').match(/\/ui\/theme\/(m3e|coui|miuix)\//)?.[1];
   if (owner) {
     for (const [, target] of text.matchAll(/\bcom\.igng\.tokenmonitor\.android\.ui\.theme\.(m3e|coui|miuix)\./g)) {
@@ -22,7 +25,10 @@ for (const file of files) {
 for (const [file, patterns] of Object.entries({
   'data/local/UserPreferencesStore.kt': [/KEY_COMPONENT_STYLE\s*=\s*"component_style"/,
     /MATERIAL_STYLE_ID\s*=\s*"m3e"/, /COUI_STYLE_ID\s*=\s*"coui17"/],
-  'MainActivity.kt': [/JiranTheme\([^)]*prefs\.componentStyleId/],
+  'ui/mochi/MochiSurface.kt': [/MochiTheme\(/, /ProvideMochiOverscroll/, /MochiThemeRevealHost/],
+  'ui/mochi/MochiWorkspace.kt': [/MochiNavHost\(/, /MochiTabScaffold\(/, /WIDGET_DESTINATIONS/],
+  'ui/mochi/Trends.kt': [/setProgress\s*\{/, /onKeyEvent/],
+  'MainActivity.kt': [/mochiEnableEdgeToEdge\(\)/, /MochiSurface\(/, /JiranTheme\([^)]*prefs\.componentStyleId/],
   'widget/WidgetConfigActivity.kt': [/JiranTheme\([^)]*prefs\.componentStyleId/],
   'ui/more/MoreScreens.kt': [/ComponentStylePicker\s*\{[^}]*preferencesViewModel\.setComponentStyle\(/],
   'ui/more/ComponentStylePicker.kt': [/componentStyles\.available/, /onSelect\(style\.id\)/],
@@ -74,4 +80,4 @@ for (const [index, [, mode, body]] of palettes.entries()) {
   check('inverseOnSurface', 'inverseSurface');
   check('outline', 'surface', 3);
 }
-console.log('Android Material 3 Expressive checks passed, ' + checked + ' colour pairs.');
+console.log('Android frontend checks passed, Material colour pairs checked: ' + checked + ' colour pairs.');

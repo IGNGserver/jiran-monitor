@@ -92,6 +92,9 @@ private fun releaseVersionCode(version: String): Int {
 
 dependencies {
   implementation(project(":coui"))
+  val mochiVersion = "0.8.5"
+  implementation("io.github.feice11:mochi-compose:$mochiVersion")
+  implementation("io.github.feice11:mochi-icons:$mochiVersion")
   implementation(libs.androidx.core.ktx)
   implementation(libs.androidx.activity.compose)
   implementation(libs.androidx.lifecycle.runtime.ktx)

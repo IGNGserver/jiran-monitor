@@ -1,5 +1,8 @@
 package com.igng.tokenmonitor.android
 
+import com.igng.tokenmonitor.android.ui.theme.installedFrontends
+import com.igng.tokenmonitor.android.ui.mochi.MochiSurface
+import ui.feice.mochi.utils.mochiEnableEdgeToEdge
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -42,10 +45,38 @@ class MainActivity : ComponentActivity() {
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    val mochi = installedFrontends.resolve(UserPreferencesStore.startupStyle(this)).isMochi
+    if (mochi) mochiEnableEdgeToEdge()
     super.onCreate(savedInstanceState)
-    widgetDestination = destination(intent)
+    widgetDestination = if (savedInstanceState?.getBoolean("styleHandoff") == true) "settings"
+      else destination(intent)
     setContent {
       val prefs by preferencesStore.preferences.collectAsStateWithLifecycle()
+      if (installedFrontends.resolve(prefs.componentStyleId).isMochi != mochi) {
+        LaunchedEffect(Unit) {
+          changingFrontend = true
+          recreate()
+        }
+        return@setContent
+      }
+      val workspace: @androidx.compose.runtime.Composable () -> Unit = {
+        CompositionLocalProvider(LocalHapticsMode provides prefs.hapticsMode) {
+          TokenMonitorApp(
+            initialDestination = widgetDestination,
+            onDestinationConsumed = {
+              widgetDestination = null
+              // A rotation recreates the activity from the original intent; without
+              // removing the route it would navigate again on every recreation.
+              intent?.data = null
+              intent?.removeExtra(WidgetIntents.EXTRA_DESTINATION)
+            }
+          )
+        }
+      }
+      if (mochi) {
+        MochiSurface(prefs, workspace)
+        return@setContent
+      }
       // Edge-to-edge is re-asserted rather than set once in onCreate, because the
       // client can now pin dark-on-a-light-system (or the reverse) independently of
       // the platform.  `enableEdgeToEdge()` defaults to *auto*, which follows the
@@ -67,20 +98,16 @@ class MainActivity : ComponentActivity() {
         )
       }
       JiranTheme(prefs.themeSeed, prefs.themeMode, prefs.reduceMotionMode, prefs.componentStyleId) {
-        CompositionLocalProvider(LocalHapticsMode provides prefs.hapticsMode) {
-          TokenMonitorApp(
-            initialDestination = widgetDestination,
-            onDestinationConsumed = {
-              widgetDestination = null
-              // A rotation recreates the activity from the original intent; without
-              // removing the route it would navigate again on every recreation.
-              intent?.data = null
-              intent?.removeExtra(WidgetIntents.EXTRA_DESTINATION)
-            }
-          )
-        }
+        workspace()
       }
     }
+  }
+
+  private var changingFrontend = false
+
+  override fun onSaveInstanceState(outState: Bundle) {
+    super.onSaveInstanceState(outState)
+    if (changingFrontend) outState.putBoolean("styleHandoff", true)
   }
 
   override fun onNewIntent(intent: Intent) {
