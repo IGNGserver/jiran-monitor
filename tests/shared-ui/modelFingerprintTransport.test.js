@@ -43,6 +43,8 @@ test('Model Fingerprint requests reject redirects while ordinary requests keep d
     assert.equal(JSON.parse(calls[1].options.body).operationId, 'op');
     assert.equal(calls[2].options.redirect, 'error');
     assert.equal(calls[3].options.redirect, undefined);
+    await transport.request('/api/storage/run', { method: 'POST', body: { token: 'preview' } });
+    assert.equal(calls[4].options.redirect, 'error');
   } finally {
     global.fetch = originalFetch;
   }

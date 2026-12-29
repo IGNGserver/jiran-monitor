@@ -127,6 +127,9 @@ function verifyProductScope() {
   expect((navigationGroupTable[0].match(/'accounts'/g) || []).length === 1
     && !navigationGroupTable[0].includes("'limits'"), 'Accounts must replace Limits as a single destination');
   const settingsView = read('src/shared-ui/views/settings.js');
+  expect(!desktopRouter.includes('/api/storage'), 'the desktop router must not proxy Hub storage management');
+  expect(settingsView.includes('auth?.authenticated === true && auth.capabilities?.hubStorage === true'),
+    'storage requires the authenticated Hub capability');
   expect(/!desktopHost && owner/.test(settingsView), 'the transfer panel must render only for the web host and authenticated owner');
 
   expectAbsent('worker');

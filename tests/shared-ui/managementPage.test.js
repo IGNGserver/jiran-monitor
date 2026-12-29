@@ -60,6 +60,7 @@ function loadView({
       const CURRENCY_OPTIONS = [['USD', 'USD']];
     `)
     .replace(/^import \{ renderDesktopSettings \} from '\.\/settingsDesktop\.js';/m, "const renderDesktopSettings = () => '<desktop-settings></desktop-settings>';")
+    .replace(/^import \{ renderStoragePanel \} from '\.\/storage\.js';/m, "const renderStoragePanel = () => '<storage-panel></storage-panel>';")
     .replace(/^import \{ renderTransferPanel \} from '\.\/transfer\.js';/m, "const renderTransferPanel = () => '<transfer-panel></transfer-panel>';");
   const factory = new Function(`${source.replace(/^export /gm, '')}
     return { renderSettingsPage, managementSections, normalizeKnownManagementSection, normalizeManagementSection, isKnownManagementSection };`);
@@ -226,6 +227,22 @@ test('a pending or failed connection preserves a known deep link without exposin
       assert.equal(view.normalizeKnownManagementSection('unknown'), desktop ? '' : 'consumption');
       assert.ok(!view.managementSections().includes('model-fingerprints'));
       assert.doesNotMatch(view.renderSettingsPage(), /<fingerprints-body>/);
+    }
+  }
+});
+
+test('storage needs both an owner session and the authenticated Hub storage grant on Web', () => {
+  for (const desktop of [false, true]) {
+    for (const authenticated of [false, true]) {
+      for (const hubStorage of [false, true]) {
+        const view = loadView({ desktop, authenticated, capabilities: { hubStorage }, prefs: { managementSection: 'storage' } });
+        const visible = !desktop && authenticated && hubStorage;
+        assert.equal(view.managementSections().includes('storage'), visible);
+        assert.equal(view.isKnownManagementSection('storage'), true);
+        const html = view.renderSettingsPage();
+        assert.equal(html.includes('<storage-panel>'), visible);
+        assert.equal(html.includes('data-settings-section="storage" data-settings-active'), visible);
+      }
     }
   }
 });

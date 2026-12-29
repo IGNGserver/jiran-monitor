@@ -161,16 +161,16 @@ export function createHttpTransport(options = {}) {
 
   async function request(path, { secret, method = 'GET', body, signal, timeoutMs = HTTP_REQUEST_TIMEOUT_MS } = {}) {
     const requestSignal = createRequestSignal(signal, timeoutMs);
-    // Credential-bearing Model Fingerprint calls never follow redirects: a
+    // Credential-bearing management calls never follow redirects: a
     // 3xx could replay the bearer/cookie against another origin. The Hub route
     // also rejects cross-origin mutations server-side.
-    const fingerprintRequest = /^\/api\/(?:model-fingerprints|accounts)(?:[/?]|$)/.test(String(path || ''));
+    const managementRequest = /^\/api\/(?:model-fingerprints|accounts|storage)(?:[/?]|$)/.test(String(path || ''));
     try {
       const res = await fetch(resolveUrl(path), {
         method,
         signal: requestSignal.signal,
         cache: 'no-store',
-        ...(fingerprintRequest ? { redirect: 'error' } : {}),
+        ...(managementRequest ? { redirect: 'error' } : {}),
         // Session authentication is an HttpOnly same-origin cookie. An explicit
         // secret still rides in the Authorization header for old Hubs and for the
         // migration window.

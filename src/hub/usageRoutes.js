@@ -36,7 +36,7 @@ function createUsageRoutes({ usageAnalytics, getUsageRange, errorMessageForApi }
         tz: url.searchParams.get('tz')
       }));
     } catch (error) {
-      const status = error.code === 'invalid_range' ? 400 : 500;
+      const status = error.code === 'invalid_range' ? 400 : error.status === 422 ? 422 : 500;
       return sendJson(res, status, { error: error.code || 'bad_request', message: error.message });
     }
   }
