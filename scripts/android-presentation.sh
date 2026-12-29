@@ -20,10 +20,16 @@ fi
 emulator -list-avds | grep -Fx presentation
 fixture=android/app/src/androidTest/java/com/igng/tokenmonitor/android/ui/ManufacturerFrameTest.kt
 cp "candidate/$fixture" "baseline/$fixture"
+# The unmodified base differs from itself on every root: the two-pass blur
+# samples a new seed on every draw. Pin only that input in both CI checkouts.
+blur=android/coui/src/main/java/com/itos/coui/effect/CouiGradientBlur.kt
+cmp "baseline/$blur" "candidate/$blur"
 for tree in baseline candidate; do
+  grep -Fq 'val noiseSeed = Random.nextInt(101) / 100f' "$tree/$blur"
+  sed -i 's|val noiseSeed = Random.nextInt(101) / 100f|val noiseSeed = 0.42f|' "$tree/$blur"
+  grep -Fq 'val noiseSeed = 0.42f' "$tree/$blur"
   (cd "$tree" && bash android/gradlew -p android --build-cache :app:assembleDebug :app:assembleDebugAndroidTest)
 done
-
 
 if [[ ! -w /dev/kvm ]]; then
   sudo chgrp "$(id -gn)" /dev/kvm
@@ -53,7 +59,7 @@ install_build() {
   adb install -r -t "$outputs/androidTest/debug/app-debug-androidTest.apk"
 }
 instrument() {
-  adb shell am instrument -w -e class "$app.ui.$1" "$app.test/androidx.test.runner.AndroidJUnitRunner" |
+  adb shell am instrument -w -e frameComparison true -e class "$app.ui.$1" "$app.test/androidx.test.runner.AndroidJUnitRunner" |
     tee "$RUNNER_TEMP/instrument.log"
   if ! grep -Fq 'OK (1 test)' "$RUNNER_TEMP/instrument.log"; then
     adb logcat -b crash -d -t 60
@@ -69,18 +75,26 @@ capture() {
   done
 }
 install_build baseline
+# Configure the real activity before launch, including its pre-onCreate window policy.
+adb shell run-as "$app" mkdir -p shared_prefs
+printf '%s' '<map><string name="component_style">coui17</string></map>' |
+  adb shell -T "run-as $app sh -c 'cat > shared_prefs/token_monitor_prefs.xml'"
 capture reference
 capture repeat
-diff -qr "$RUNNER_TEMP/reference" "$RUNNER_TEMP/repeat"
-echo 'Baseline repeat matched across 12 frames.'
+result=0
+if diff -qr "$RUNNER_TEMP/reference" "$RUNNER_TEMP/repeat"; then
+  echo 'Baseline repeat matched across 12 frames.'
+else
+  result=1
+fi
 install_build candidate
 capture current
-result=0
 if diff -qr "$RUNNER_TEMP/reference" "$RUNNER_TEMP/current"; then
   echo 'All 12 ColorOS frames match byte for byte.'
 else
   result=1
 fi
+adb shell pm clear "$app"
 instrument 'ComponentStyleTest#mochiToManufacturerAndBackKeepsTheOriginalChoiceAndOtherSettings' || result=1
 instrument MochiWorkspaceTest || result=1
 exit "$result"

@@ -30,12 +30,18 @@ class ManufacturerFrameTest {
   @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
   @Test fun recordFrames() {
+    org.junit.Assume.assumeTrue(
+      androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("frameComparison") == "true"
+    )
     val state = presentationFixture()
     var frame by mutableStateOf(ThemeMode.Light to "overview")
     val output = File(compose.activity.filesDir, "manufacturer-frames").apply { mkdirs() }
     val activity = compose.activity
     compose.runOnIdle {
       val hub = ViewModelProvider(activity)[HubViewModel::class.java]
+      check(activity.preferencesStore.read().componentStyleId == COUI_STYLE_ID) {
+        "The comparison requires ColorOS at activity startup"
+      }
       activity.setContent {
         val (mode, route) = frame
         key(mode, route) {

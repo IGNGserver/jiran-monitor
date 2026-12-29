@@ -66,7 +66,10 @@ separately. Building the test APK alone gives no visual evidence.
 The Android presentation PR workflow builds the base and candidate with one
 shared fixture. It captures the five roots and component picker in two modes
 on API 35. A second baseline rendering must match before the upgraded build
-is tested. Compare every ARGB byte including dimensions, with no masks.
+is accepted. Compare every ARGB byte including dimensions, with no masks.
+The COUI top bar picks a fresh gradient noise seed on each draw. The workflow
+checks the two renderer source files are identical, then fixes the seed at 0.42
+in both disposable CI trees. The shipped code retains the original randomness.
 The test records the Compose content area. Window bars, physical devices,
 live animation and the remaining screen matrix require separate checks.
 
