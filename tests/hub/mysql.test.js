@@ -55,6 +55,7 @@ test('MySQL fingerprint reports use ordered samples and preserve reservation and
   try {
     await migrateQuotaFixtures(pool);
     await exerciseQuotaStore(pool, repository);
+    await require('../scripts/usageRepairMysql').exerciseUsageRepair(pool);
     // Exercise both the reservation column and the lease query on real MySQL.
     // Roll the fixtures back without starting a worker or contacting a provider.
     const fingerprints = createMysqlFingerprintStore({ pool, transaction: repository.transaction });
@@ -638,4 +639,78 @@ test('batched session replacement binds every session counter column', async () 
   assert.equal(calls[1].values.length, 14);
   assert.equal(calls[1].values[7], 2);
   assert.equal(calls[1].values[8], 1);
+});
+
+test('MySQL retention conserves counters across batches, late arrivals, daily folds and transfers', {
+  skip: !enabled && 'requires the disposable Hub MySQL database'
+}, async () => {
+  const { oneBatch } = require('../../src/hub/usageStorage');
+  const { reviewIndexes } = require('../../scripts/usage-index-review');
+  const pool = createTestPool();
+  const repo = createRepository(pool);
+  const hub = createHub({ repository: repo });
+  const deviceId = 'storage-' + randomUUID();
+  const target = 'storage-' + randomUUID();
+  const from = new Date('2045-02-03T00:00Z');
+  const to = new Date('2045-02-04T00:00Z');
+  const policy = { enabled: true, rawDays: 30, hourlyDays: 180, includeDeleted: true };
+  const batch = (grain, id = deviceId) => oneBatch(pool, policy, {
+    deviceId: id, grain, cutoff: to, includeDeleted: true, limit: 1, zone: 'UTC'
+  });
+  const insert = (id, minute) => pool.execute(`INSERT INTO usage_events
+    (device_id, client, session_id, model, pricing_source, recorded_at, input_tokens, reasoning_tokens, cost_usd, credits)
+    VALUES (?, 'codex', 's', 'model', 'payload_fallback', ?, 12, 5, 0.0000000001, 1.1234567890)`,
+  [id, new Date(+from + minute * 60000)]);
+  try {
+    await runMigrations(pool);
+    const [[initial]] = await pool.query('SELECT enabled FROM usage_storage_policy WHERE id = 1');
+    assert.equal(initial.enabled, 0);
+    for (const id of [deviceId, target]) await hub.ingest({ ...payload(0, from.toISOString()), deviceId: id });
+    await insert(deviceId, 10);
+    await insert(deviceId, 20);
+    const db = await pool.getConnection();
+    try {
+      const review = await reviewIndexes(db);
+      assert.equal(review.comparisons.length, 5);
+    } finally { db.release(); }
+    await assert.rejects(batch('hour'), /policy_changed/);
+    await pool.query('UPDATE usage_storage_policy SET enabled = 1 WHERE id = 1');
+    const before = await repo.aggregateUsageRange({ from, to });
+    assert.equal(before.totalTokens, 24);
+    assert.equal(await batch('hour'), 1);
+    assert.equal((await repo.aggregateUsageRange({ from, to })).eventCount, 2);
+    assert.equal(await batch('hour'), 1);
+    assert.equal(await batch('hour'), 0);
+    assert.deepEqual(await repo.aggregateUsageRange({ from, to }), before);
+    await assert.rejects(repo.aggregateUsageRange({ from, to: new Date(+from + 15 * 60000) }),
+      { code: 'usage_precision_unavailable' });
+    const filters = { device: [deviceId], session: ['s'], model: ['model'] };
+    const result = await repo.queryUsageEventAnalytics({ from, to, filters });
+    assert.equal(result.rows.length, 1);
+    assert.equal(Number(result.rows[0].total_tokens), 24);
+    assert.equal(await batch('day'), 1);
+    await insert(deviceId, 30);
+    await batch('hour');
+    await batch('day');
+    await insert(target, 45);
+    await batch('hour', target);
+    await batch('day', target);
+    await repo.transaction(c => repo.moveDeviceUsageEvents(deviceId, target, c));
+    const [[row]] = await pool.execute(`SELECT event_count, reasoning_tokens, CAST(cost_usd AS CHAR) AS cost,
+      CAST(credits AS CHAR) AS balance FROM usage_rollups WHERE device_id = ? AND grain = 'day'`, [target]);
+    assert.equal(Number(row.event_count), 4);
+    assert.equal(Number(row.reasoning_tokens), 20);
+    assert.equal(row.cost, '0.0000000004');
+    assert.equal(row.balance, '4.4938271560');
+    await hub.deleteDevice(target);
+    assert.equal((await repo.aggregateUsageRange({ from, to })).eventCount, 0);
+    await hub.ingest({ ...payload(0, from.toISOString()), deviceId: target });
+    assert.equal((await repo.aggregateUsageRange({ from, to })).eventCount, 4);
+  } finally {
+    await pool.query('UPDATE usage_storage_policy SET enabled = 0, processed = 0 WHERE id = 1');
+    for (const table of ['usage_rollups', 'usage_events', 'devices']) {
+      await pool.execute('DELETE FROM ' + table + ' WHERE device_id IN (?, ?)', [deviceId, target]);
+    }
+    await pool.end();
+  }
 });

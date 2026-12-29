@@ -56,6 +56,7 @@ const { usageFactsFromHistory } = require('./usage-facts');
 const { createUsageAnalyticsService } = require('./usage-analytics');
 const { createEventPricing, priceSnapshot } = require('./eventPricing');
 const { RESERVED_DYNAMIC_KEYS, hasOwn } = require('./usageValues');
+const { createUsageStorage } = require('./usageStorage');
 const { createUsageRangeService, aggregateHistoryRange, emptyUsageRangePayload } = require('./usageRange');
 const { createUsageRoutes } = require('./usageRoutes');
 const { querySessions } = require('./session-query');
@@ -296,6 +297,7 @@ function createHub({
   const resolvedFleetTimeZone = normalizeTimeZone(
     fleetTimeZone || process.env.TOKEN_MONITOR_FLEET_TIMEZONE || ''
   );
+  const storage = activePool ? createUsageStorage(activePool, resolvedFleetTimeZone || 'UTC', logger) : null;
   const resolvedSessionIdleDays = Math.max(
     0,
     Number(
@@ -725,6 +727,7 @@ function createHub({
     delete usagePayload.limitsOnly;
     validateDeviceRecordPayload(usagePayload);
     const deviceId = String(usagePayload.deviceId || usagePayload.id);
+    let committedDiagnostics;
     const record = await withDeviceIngestLock(deviceId, async () => store.transaction(async (connection) => {
       // The database row lock covers multiple Hub processes; the small process
       // lock above also serializes first-ingest races before a device row exists.
@@ -767,7 +770,7 @@ function createHub({
       // next upload after a transfer books only genuinely new usage.
       const baseline = baselineState?.snapshot || existing;
       const previous = baseline ? normalizeDeviceRecord(baseline) : null;
-      const { candidates, events } = calculateUsageEventDeltas(previous, merged, { normalized: true });
+      const { candidates, events, diagnostics } = calculateUsageEventDeltas(previous, merged, { normalized: true });
       const rawCumulative = deviceIngestBaseline(previous, merged);
       // A transferred device's display snapshot is re-derived, not replaced:
       // previous display + (fresh cumulative - baseline). Without this the
@@ -777,7 +780,8 @@ function createHub({
         merged.periods = reanchorTransferredPeriods(rawCumulative, baseline, existing);
         if (hasOwn(merged, 'history')) merged.history = reanchorTransferredHistory(merged.history, baseline.history, existing?.history);
       }
-      const pricedEvents = await priceEvents(merged.deviceId, events, connection);
+      const pricedEvents = await priceEvents(merged.deviceId, events, connection, diagnostics);
+      committedDiagnostics = diagnostics;
       await store.saveDevice(merged, connection, { baseline: rawCumulative, previousRecord: existing, previousBaseline: baselineState.snapshot });
       if (typeof store.replaceUsageDailyFacts === 'function'
         && Object.prototype.hasOwnProperty.call(usagePayload, 'history')
@@ -808,6 +812,7 @@ function createHub({
       await store.replaceSessions(merged.deviceId, summarizeSessions(displayCandidates), connection, { previousSummaries });
       return merged;
     }));
+    storage?.record(deviceId, committedDiagnostics);
     invalidateStatsCache({ record });
     // The transaction has committed by now, so the payload IS stored. A failure
     // while building or broadcasting the response must not be reported as a client
@@ -1265,6 +1270,15 @@ function createHub({
     };
     const secureRequest = () => requestIsSecure(req, tlsOptions, isTrustProxy);
 
+    if (url.pathname === '/api/storage' || url.pathname.startsWith('/api/storage/')) {
+      if (!auth.configured) return sendJson(res, 403, { error: 'owner_auth_required' });
+      const owner = authorize(AUTHENTICATED_SCOPE);
+      if (!owner) return;
+      if (!storage) return sendJson(res, 404, { error: 'not_found' });
+      if (!secureRequest()) return sendJson(res, 403, { error: 'secure_hub_required' });
+      return storage.route(req, res, url.pathname, action => audit(owner.principal, action));
+    }
+
     const reporting = url.pathname === '/api/quota-reports';
     if (reporting || url.pathname === '/api/quota-sources' || url.pathname.startsWith('/api/quota-sources/')) {
       if (!quotaReportsEnabled) return sendJson(res, 404, { ok: false, error: 'not_found' });
@@ -1414,6 +1428,7 @@ function createHub({
          capabilities: auth.configured && secureRequest() ? {
            ...capabilities,
            ...(accountFingerprintService ? accountProbeCapabilities(DISCLAIMER_VERSION) : {}),
+           ...(storage ? { hubStorage: true } : {}),
            ...(fingerprints ? { hubModelFingerprints: true, modelFingerprintVersion: 1 } : {}),
            ...(quotas ? { hubQuotaReports: true, quotaReportVersion: 1 } : {})
          } : capabilities,
@@ -2080,6 +2095,7 @@ function createHub({
         accountFingerprintService?.start();
         fingerprints?.start();
         quotas?.summary.start();
+        storage?.start();
         resolve();
       };
       server.once('error', onError);
@@ -2092,6 +2108,7 @@ function createHub({
     stopped = true;
     if (boundaryTimer) clearTimeout(boundaryTimer);
     boundaryTimer = null;
+    await storage?.stop();
     await quotas?.summary.stop();
     await publisher.close();
     ingestSessions.clear();

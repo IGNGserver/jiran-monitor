@@ -19,3 +19,5 @@ scripts
 !scripts/build-web.js
 
 !scripts/build-pwa-icons.js
+!scripts/usage-repair.js
+!scripts/usage-index-review.js

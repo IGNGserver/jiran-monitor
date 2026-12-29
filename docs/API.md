@@ -1004,3 +1004,14 @@ Response:
 2. **`usage_events`** (fallback only) — used when no overlapping history day exists for the window. The event ledger can mis-date first-ingest / counter-reset dumps via `lastUsedAt`, so it must not win over history.
 
 `clientModels` / `clientModelCosts` are populated for the `usage_events` path; the `history_daily` path fills per-client and per-model maps from daily rollups when present, and may leave nested client→model maps empty.
+
+## Hub storage management
+
+Only authenticated HTTPS owners on a MySQL Hub receive `hubStorage: true` from `GET /api/capabilities`. Session mutations require same-origin requests. The [retention guide](USAGE_STORAGE.md) describes precision, backups and recovery.
+
+- `GET /api/storage` returns `policy`, estimated `bytes` (total, raw, rollups), `job` (running, processed, lastRunAt, error) and UTC process-day `diagnostics` (written, filteredZero, precisionNoise, costOnly, byDevice).
+- `PUT /api/storage` saves a complete policy and returns the same shape. For example, `{"enabled":true,"rawDays":30,"hourlyDays":180,"includeDeleted":true}` schedules daily compaction. The initial policy has enabled set to false.
+- `POST /api/storage/preview` accepts the same policy including unsaved drafts. It returns estimated `rawRows`, `hourlyRows`, `estimatedBytes` and a short-lived `token`. This does not schedule work.
+- `POST /api/storage/run` accepts `{"token":"<preview token>"}` for the latest preview of the saved, enabled policy. Returns 202 and `{"ok":true}`. Poll the GET endpoint for completion. Invalid policies return 400. Stale previews, disabled retention and concurrent manual runs return 409.
+
+Event queries that require discarded precision may return 422 with `usage_precision_unavailable`.

@@ -705,10 +705,12 @@ test('daily fact transfer qualifies source columns for MySQL 8.4', async () => {
   const sql = recorder([]);
   const repository = createRepository(sql);
   await repository.moveDeviceUsageEvents('source-device', 'target-device');
-  assert.equal(sql.calls.length, 4);
-  assert.match(sql.calls[2].sql, /FROM usage_daily_fact_days AS source_days/);
-  assert.match(sql.calls[2].sql, /source_days\.day_key/);
-  assert.match(sql.calls[2].sql, /source_days\.fact_count/);
+  assert.equal(sql.calls.length, 6);
+  assert.match(sql.calls[1].sql, /INSERT INTO usage_rollups/);
+  assert.match(sql.calls[2].sql, /DELETE FROM usage_rollups/);
+  assert.match(sql.calls[4].sql, /FROM usage_daily_fact_days AS source_days/);
+  assert.match(sql.calls[4].sql, /source_days\.day_key/);
+  assert.match(sql.calls[4].sql, /source_days\.fact_count/);
 });
 
 test('event analytics SQL keeps uncached input separate and excludes hidden devices', async () => {

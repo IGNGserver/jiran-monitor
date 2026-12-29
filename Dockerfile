@@ -22,6 +22,7 @@ ENV NODE_ENV=production
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY package.json ./
 COPY migrations ./migrations
+COPY scripts/usage-repair.js scripts/usage-index-review.js ./scripts/
 COPY src/hub ./src/hub
 COPY src/shared ./src/shared
 # The dashboard's UI lives in the shared package: src/hub/static.js serves it

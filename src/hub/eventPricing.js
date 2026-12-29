@@ -79,7 +79,7 @@ function createEventPricing(store) {
     return result;
   }
 
-  async function priceEvents(deviceId, events, executor) {
+  async function priceEvents(deviceId, events, executor, diagnostics) {
     if (!events.length) return [];
     // Many sessions share the same rule. Expand its precedence chain once per
     // distinct tuple and preserve the original order of events and their costs.
@@ -98,10 +98,26 @@ function createEventPricing(store) {
       return chains.get(tuple);
     });
     const prices = await readPrices(wanted, executor);
-    return events.map((event, index) => {
+    const priced = [];
+    for (const [index, event] of events.entries()) {
       const match = eventChains[index].find((key) => prices.has(key));
-      return priceSnapshot(event, prices.get(match));
-    });
+      const row = priceSnapshot(event, prices.get(match));
+      // Check exactly the columns the ledger persists, after any catalog
+      // override. A nonzero payload cost can be priced to zero, and totalTokens
+      // itself is never stored. Independent credits/messages are preserved.
+      row.costUsd = Number(number(row.costUsd).toFixed(10));
+      row.credits = Number(number(row.credits).toFixed(10));
+      const hasTokens = row.inputTokens || row.outputTokens || row.cacheReadTokens
+        || row.cacheWriteTokens || row.reasoningTokens;
+      if (!(hasTokens || row.messageCount || row.costUsd || row.credits)) {
+        if (diagnostics) diagnostics.filteredZero++;
+        continue;
+      }
+      if (diagnostics && !hasTokens && row.costUsd) diagnostics.costOnly++;
+      priced.push(row);
+    }
+    if (diagnostics) diagnostics.written = priced.length;
+    return priced;
   }
 
   return { priceEvents, clearPricingCache };

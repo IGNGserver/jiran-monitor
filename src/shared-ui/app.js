@@ -94,6 +94,7 @@ import {
   normalizeManagementSection,
   renderSettingsPage
 } from './views/settings.js';
+import { createStorageController } from './core/storageActions.js';
 import { submitTransfer } from './views/transfer.js';
 import {
   renderTrends,
@@ -596,6 +597,7 @@ const statsDetails = createDetailCache((path, options) => fetchJson(path, { ...o
 // share one generation counter.
 let fingerprints = null;
 let accountController;
+let storageController;
 function openAccount(accountId, alertId = '', replace = false) {
   if (!validAccountId(accountId)) return;
   switchView('accounts', { accountId, alertId, tab: 'overview', replace, quiet: replace });
@@ -1470,7 +1472,9 @@ function clearFormDraft(key) {
 
 function restoreFormDrafts() {
   draftScopes().forEach((scope) => {
-    if (scope.closest?.('[data-model-fingerprint-form], [data-fingerprint-sheet]')) return;
+    // The retention controller owns the values because a single preset
+    // changes several fields. Never replay an old numeric draft over it.
+    if (scope.closest?.('[data-model-fingerprint-form], [data-fingerprint-sheet], [data-draft-key="storage"]')) return;
     const draft = state.formDrafts.get(draftKeyForForm(scope));
     if (!draft?.dirty || !draft.fields) return;
     const pricingScopeForm = Boolean(scope.matches?.('[data-pricing-form]'));
@@ -3158,6 +3162,7 @@ function connectionChanged(previous, next) {
 function beginAuthorization() {
   state.authorizationGeneration = (state.authorizationGeneration || 0) + 1;
   state.authorization = null;
+  storageController.reset();
   state.managementStatus = 'loading';
   state.managementControllers?.accounts?.abort();
   if (state.managementRequestSeq) state.managementRequestSeq.accounts++;
@@ -3233,7 +3238,8 @@ function loadVisibleDocuments() {
   const consumption = hubManagement && state.prefs.managementSection === 'consumption';
   return Promise.allSettled([
     ['overview', 'trends'].includes(state.prefs.view) ? ensureHistory() : null,
-    consumption && owner && capabilities.pricing !== false ? loadPricing() : null
+    consumption && owner && capabilities.pricing !== false ? loadPricing() : null,
+    hubManagement && state.prefs.managementSection === 'storage' ? storageController.sync() : null
   ]);
 }
 
@@ -3964,6 +3970,7 @@ function switchView(viewId, { updateHistory = true, replace = false, tab = '', s
   }
   if (validView === 'accounts' && canManageAccounts(state)) void accountController.refresh();
   if (validView === 'settings') void loadSessions();
+  void storageController.sync();
   if (validView === 'trends' || validView === 'overview') {
     if (changed || updateHistory) render();
     void ensureHistory().then(() => render({ quiet: true }));
@@ -4000,6 +4007,7 @@ async function refreshWorkspace() {
     }
     if (hubManagement) {
       const onSettings = state.prefs.view === 'settings';
+      if (onSettings && state.prefs.managementSection === 'storage') refreshTasks.push(storageController.sync());
       if (caps.pricing !== false && owner && (state.pricing || (onSettings && state.prefs.managementSection === 'consumption'))) {
         refreshTasks.push(loadPricing({ force: true }));
       }
@@ -4367,6 +4375,7 @@ function bindEvents() {
   if (state.modelEvidenceAvailable) monitor.bind(els.content);
   state.cancelEvidence = bindModelEvidence(els.content, writeHtmlIfChanged, renderDeferred, monitor);
   fingerprints?.bind(els.content);
+  document.addEventListener('visibilitychange', () => void storageController.sync());
   els.content.addEventListener('click', (event) => {
     if (event.target.closest('[data-retry-management]')) {
       if (isCapable('desktopSettings')) void refreshAuthorizationAfterConnectionChange();
@@ -4383,6 +4392,11 @@ function bindEvents() {
     if (managementDrawerClose) {
       const kind = managementDrawerClose.closest('.management-drawer')?.dataset.managementDrawer;
       closeManagementDrawer(kind);
+      return;
+    }
+    const storageAction = event.target.closest('[data-storage-action]');
+    if (storageAction) {
+      void storageController.act(storageAction.dataset.storageAction);
       return;
     }
     const action = event.target.closest('[data-account-action]');
@@ -4733,6 +4747,8 @@ function bindEvents() {
   });
 
   els.content.addEventListener('input', (event) => {
+    const days = event.target.closest?.('input[data-storage-field]');
+    if (days) return storageController.edit(days.dataset.storageField, days.value);
     const remoteSecretInput = event.target.closest?.('[data-hub-secret-input]');
     if (remoteSecretInput) state.hubSecretDraft = String(remoteSecretInput.value ?? '');
     rememberFormDraft(event.target);
@@ -4761,6 +4777,7 @@ function bindEvents() {
     savePrefs({ managementSection: section });
     syncUrlForView('settings', { replace: true });
     syncFingerprints();
+    void storageController.sync();
   });
 
   els.content.addEventListener('input', event => {
@@ -4774,6 +4791,12 @@ function bindEvents() {
     }
   });
   els.content.addEventListener('change', (event) => {
+    const storageField = event.target.closest?.('[data-storage-field]');
+    if (storageField) {
+      if (!storageField.matches('input')) storageController.edit(storageField.dataset.storageField,
+        storageField.matches('fluent-switch') ? storageField.checked : storageField.value);
+      return;
+    }
     const toggle = event.target.closest?.('[data-new-account-quota]');
     if (toggle) {
       const provider = state.accountSelectedProvider;
@@ -5450,6 +5473,10 @@ async function init() {
     renderTokenMix,
     routeUrl
   }, { requiredHelpers: VIEW_HELPER_NAMES });
+  storageController = createStorageController({
+    state, request: fetchJson, confirmAction, tr, render, toast: showToast,
+    visible: () => !isCapable('desktopSettings') && !document.hidden
+  });
   accountController = createAccountController({
     state, request: fetchJson, confirmAction, tr, render, toast: showToast,
     notify: alert => getTransport().notifyAccountAlert?.(alert),

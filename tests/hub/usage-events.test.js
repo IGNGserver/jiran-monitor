@@ -4,6 +4,8 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const { calculateUsageEventDeltas } = require('../../src/hub/usage-events');
+const { createEventPricing } = require('../../src/hub/eventPricing');
+const { pricingScopeKey } = require('../../src/shared/pricingScope');
 
 function snapshot(totalTokens) {
   return {
@@ -22,6 +24,79 @@ test('sync payloads without all-time sessions use explicit snapshot aggregate id
   const { candidates, events } = calculateUsageEventDeltas(null, snapshot(42));
   assert.equal(candidates[0].sessionId, 'snapshot:codex:gpt-5');
   assert.equal(events[0].totalTokens, 42);
+});
+
+function metered(cost, credits = 0, tokens = 42) {
+  const record = snapshot(tokens);
+  record.allTime.clientModelCosts = { codex: { 'gpt-5': cost } };
+  record.allTime.clientModelCredits = { codex: { 'gpt-5': credits } };
+  return record;
+}
+
+test('JSON round-trip noise in either direction cannot replay cumulative fees or credits', () => {
+  for (const [wire, stored] of [
+    [0.021624407999999998, 0.021624408],
+    [0.19726846239999998, 0.1972684624],
+    [1.1744791079999999, 1.174479108],
+    [0.0018647499999999999, 0.00186475],
+    [1_000_000.0000000001, 1_000_000]
+  ]) {
+    for (const [from, to] of [[wire, stored], [stored, wire]]) {
+      const { events, diagnostics } = calculateUsageEventDeltas(metered(from, from), metered(to, to));
+      assert.deepEqual(events, []);
+      assert.deepEqual(diagnostics, { written: 0, filteredZero: 1, precisionNoise: 1, costOnly: 0 });
+    }
+  }
+  const heartbeat = calculateUsageEventDeltas(metered(1, 1), metered(1, 1));
+  assert.deepEqual(heartbeat.diagnostics, { written: 0, filteredZero: 0, precisionNoise: 0, costOnly: 0 });
+});
+
+test('meter differences conserve the rounded cumulative value at ledger precision', () => {
+  const next = metered(0.00000000004, 0.00000000004);
+  assert.deepEqual(calculateUsageEventDeltas(metered(0), next).events, []);
+  const { events: [increment] } = calculateUsageEventDeltas(next, metered(0.00000000008, 0.00000000008));
+  assert.equal(increment.payloadCostUsd, 1e-10);
+  assert.equal(increment.credits, 1e-10);
+  assert.equal(increment.totalTokens, 0);
+  const { events: [large] } = calculateUsageEventDeltas(metered(999_999_999_999.5), metered(999_999_999_999.75));
+  assert.equal(large.payloadCostUsd, 0.25);
+});
+
+test('a standalone downward correction does not restart either meter, a counter reset does', () => {
+  const base = metered(1.25, 3);
+  const corrected = metered(0.75, 2);
+  assert.deepEqual(calculateUsageEventDeltas(base, corrected).events, []);
+  const { events: [changed] } = calculateUsageEventDeltas(base, metered(0.75, 3.1, 52));
+  assert.equal(changed.payloadCostUsd, 0);
+  assert.equal(changed.credits, 0.1);
+  assert.equal(changed.totalTokens, 10);
+  const { events: [reset] } = calculateUsageEventDeltas(base, metered(0.75, 2, 2));
+  assert.equal(reset.counterReset, true);
+  assert.equal(reset.payloadCostUsd, 0.75);
+  assert.equal(reset.credits, 2);
+});
+
+test('final write filter uses priced ledger columns and preserves standalone meters and counters', async () => {
+  const pricing = createEventPricing({
+    async getPricing() {
+      return new Map([[pricingScopeKey({ model: 'manual' }), { source: 'manual', inputPricePerMillion: 1 }]]);
+    }
+  });
+  const { diagnostics } = calculateUsageEventDeltas(null, null);
+  const rows = await pricing.priceEvents('device', [
+    { model: 'manual', payloadCostUsd: 0.1 },
+    { model: 'unknown', totalTokens: 1, credits: 1e-12, payloadCostUsd: 1e-12 },
+    { model: 'unknown', payloadCostUsd: 0.1 },
+    { model: 'manual', credits: 1e-10 },
+    { model: 'manual', messageCount: 1 },
+    { model: 'manual', reasoningTokens: 1 },
+    { model: 'manual', inputTokens: 100 }
+  ], null, diagnostics);
+  assert.deepEqual(rows.map((row) => row.costUsd), [0.1, 0, 0, 0, 0.0001]);
+  assert.equal(rows[1].credits, 1e-10);
+  assert.equal(rows[2].messageCount, 1);
+  assert.equal(rows[3].reasoningTokens, 1);
+  assert.deepEqual(diagnostics, { written: 5, filteredZero: 2, precisionNoise: 0, costOnly: 1 });
 });
 
 test('client-model aggregate cost is allocated once rather than twice', () => {

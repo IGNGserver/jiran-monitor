@@ -67,7 +67,10 @@ function createPricingRepository({ pool, listDeviceRecords, iso }) {
       UNION
       SELECT device_id, client, provider, model
       FROM usage_daily_facts
-      WHERE device_id <> ''`);
+      WHERE device_id <> ''
+      UNION
+      SELECT r.device_id, d.client, d.provider, d.model
+      FROM usage_rollups r JOIN usage_dimensions d ON d.id = r.dimension_id`);
     const observed = new Map();
     for (const row of rows) {
       addPricingSuggestion(observed, {

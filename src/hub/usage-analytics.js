@@ -450,7 +450,11 @@ function createUsageAnalyticsService({ store, fleetTimeZone = '', now = () => ne
       source: bestEffort ? 'usageEventsBestEffort' : 'tokscaleGraph'
     });
     const toEventRow = (row) => {
-      const hourStart = row.hour_bucket ? new Date(`${String(row.hour_bucket).replace(' ', 'T')}Z`).toISOString() : row.hourStart;
+      const hourStart = row.daily && row.first_at ? new Date(row.first_at).toISOString() : row.hour_bucket ? new Date(`${String(row.hour_bucket).replace(' ', 'T')}Z`).toISOString() : row.hourStart;
+      if (row.daily && (normalized.bucket === 'hour'
+        || dayKeyOf(row.first_at, normalized.timeZone) !== dayKeyOf(row.last_at, normalized.timeZone))) {
+        throw Object.assign(badQuery('usage_precision_unavailable'), { status: 422 });
+      }
       return {
         hourStart,
         date: row.date || (hourStart ? dayKeyOf(new Date(hourStart), normalized.timeZone) : ''),
