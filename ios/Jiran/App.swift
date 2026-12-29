@@ -2,13 +2,13 @@ import SwiftUI
 import BackgroundTasks
 
 enum Page: String, CaseIterable, Identifiable, Hashable {
-    case overview, analysis, quota = "Quota", devices, more
+    case overview, analysis, accounts, devices, more
     var id: String { rawValue }
     var symbol: String {
         switch self {
         case .overview: "house"
         case .analysis: "chart.bar"
-        case .quota: "gauge.with.dots.needle.67percent"
+        case .accounts: "person.crop.circle"
         case .devices: "desktopcomputer"
         case .more: "square.grid.2x2"
         }
@@ -18,6 +18,8 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
 
 @main
 struct JiranApp: App {
+    init() { AccountNotifications.install() }
+
     @State private var app = Workspace()
     @State private var updater = Updater()
     @Environment(\.scenePhase) private var phase
@@ -71,6 +73,10 @@ struct Root: View {
         .task(id:app.generation.uuidString+String(phase == .active)) {
             guard phase == .active else { return }
             await app.stream()
+        }
+        .task(id:app.generation.uuidString+String(phase == .active)) {
+            guard phase == .active, let hub = app.hub else { return }
+            await app.accounts.follow(hub)
         }
         .task(id:app.generation.uuidString+currency+String(phase == .active)) {
             guard phase == .active else { return }

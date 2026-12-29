@@ -54,8 +54,9 @@ final class ConnectedTests: XCTestCase {
         XCTAssertFalse(elements["overview.quota"].firstMatch.exists)
 
         let tabs = app.tabBars.buttons
-        let quota = tabs.matching(NSPredicate(format: "label IN %@", ["Quota", "额度"])).firstMatch
+        let quota = tabs.matching(NSPredicate(format: "label IN %@", ["Accounts", "账户"])).firstMatch
         quota.tap()
+        app.segmentedControls.buttons.matching(NSPredicate(format: "label IN %@", ["Health", "健康状态"])).firstMatch.tap()
         let empty = app.staticTexts.matching(NSPredicate(format: "label IN %@", ["No quotas", "暂无额度数据"])).firstMatch
         XCTAssertTrue(empty.waitForExistence(timeout: 5))
         XCTAssertTrue(quota.isSelected)

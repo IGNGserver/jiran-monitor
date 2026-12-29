@@ -165,21 +165,6 @@ internal fun MoreHubContent(
   val scrollState = rememberScrollState()
   // Keep the fixed actions above the only area whose height depends on the Hub.
   val groupsContent: @Composable () -> Unit = {
-    SettingsGroup(title = "资产与账号", subtitle = "托管凭据与配额账号") {
-      RowGroup(modifier = Modifier.padding(horizontal = Space.l)) {
-        MoreNavRow(
-          title = "配额账号",
-          subtitle = "Hub 托管的凭据、启用状态与立即刷新",
-          icon = Symbols.Wallet,
-          dividerAbove = false,
-          onClick = {
-            haptics.perform(HapticEvent.Tap)
-            navController.navigate("accounts")
-          }
-        )
-      }
-    }
-    Spacer(Modifier.height(Space.l))
     SettingsGroup(title = "系统与配置", subtitle = "小组件与应用设置") {
       RowGroup(modifier = Modifier.padding(horizontal = Space.l)) {
         MoreNavRow(
@@ -207,7 +192,7 @@ internal fun MoreHubContent(
     when (val ready = state.management) {
       ManagementCapabilities.Loading, ManagementCapabilities.Failed ->
         ManagementStatus(ready, retry)
-      is ManagementCapabilities.Ready -> if (ready.pricing || ready.fingerprints) {
+      is ManagementCapabilities.Ready -> if (ready.pricing || (ready.fingerprints && !ready.authorization.capabilities.accountProbes)) {
         Spacer(Modifier.height(Space.l))
         SettingsGroup(title = "Hub 管理") {
           RowGroup(modifier = Modifier.padding(horizontal = Space.l)) {
@@ -223,23 +208,26 @@ internal fun MoreHubContent(
                 }
               )
             }
-            if (ready.fingerprints) {
-              val pendingAlerts = state.fingerprints.status?.unacknowledgedCount ?: 0
-              val subtitle = stringResource(R.string.fingerprints_subtitle)
-              MoreNavRow(
-                title = stringResource(R.string.fingerprints_title),
-                subtitle = if (pendingAlerts > 0) {
-                  "$subtitle · $pendingAlerts 条提醒待关注"
-                } else {
-                  subtitle
-                },
-                icon = Symbols.Compare,
-                dividerAbove = ready.pricing,
-                onClick = {
-                  haptics.perform(HapticEvent.Tap)
-                  navController.navigate("fingerprints") { launchSingleTop = true }
-                }
-              )
+            // Preserve the original launcher for Hubs without unified probes.
+            if (!ready.authorization.capabilities.accountProbes) {
+              if (ready.fingerprints) {
+                val pendingAlerts = state.fingerprints.status?.unacknowledgedCount ?: 0
+                val subtitle = stringResource(R.string.fingerprints_subtitle)
+                MoreNavRow(
+                  title = stringResource(R.string.fingerprints_title),
+                  subtitle = if (pendingAlerts > 0) {
+                    "$subtitle · $pendingAlerts 条提醒待关注"
+                  } else {
+                    subtitle
+                  },
+                  icon = Symbols.Compare,
+                  dividerAbove = ready.pricing,
+                  onClick = {
+                    haptics.perform(HapticEvent.Tap)
+                    navController.navigate("fingerprints") { launchSingleTop = true }
+                  }
+                )
+              }
             }
           }
         }

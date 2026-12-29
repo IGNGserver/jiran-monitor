@@ -1,5 +1,8 @@
 package com.igng.tokenmonitor.android.data.remote
 
+import com.igng.tokenmonitor.android.data.model.AccountAlertsDto
+import com.igng.tokenmonitor.android.data.model.AccountRunsDto
+import com.igng.tokenmonitor.android.data.model.ProbeRequest
 import com.igng.tokenmonitor.android.data.model.AccountRequestDto
 import com.igng.tokenmonitor.android.data.model.AccountsResponseDto
 import com.igng.tokenmonitor.android.data.model.AppUpdateDto
@@ -122,6 +125,13 @@ interface HubApi {
   ): PricingDeleteResponseDto
 
   @GET("api/rates") suspend fun rates(): RatesResponseDto
+
+  @GET("api/accounts/alerts?state=open") suspend fun accountAlerts(): AccountAlertsDto
+  @POST("api/accounts/alerts/{alertId}/ack") suspend fun acknowledgeAccountAlert(@Path("alertId") id: String)
+  @GET("api/accounts/{id}/fingerprint/runs") suspend fun accountRuns(@Path("id") id: String): AccountRunsDto
+  @POST("api/accounts/{id}/fingerprint/run") suspend fun runAccountProbe(
+    @Path("id") id: String, @Body body: ProbeRequest
+  ): AccountRunsDto
 
   @GET("api/accounts") suspend fun accounts(): AccountsResponseDto
   @POST("api/accounts") suspend fun addAccount(@Body request: AccountRequestDto): AccountsResponseDto

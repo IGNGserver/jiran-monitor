@@ -43,7 +43,7 @@ private fun NavigationPanel(
   val current = topDestination(route)
   val feedback = rememberAppHaptics()
   val items = destinations.map { item ->
-    GlassNavigationItem(ImageVector.vectorResource(item.glyph(item.route == current)), label = item.label)
+    GlassNavigationItem(ImageVector.vectorResource(item.glyph(item.route == current)), label = item.localizedLabel())
   }
   panel(items, destinations.indexOfFirst { it.route == current }) { index ->
     val item = destinations[index]

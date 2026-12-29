@@ -31,9 +31,19 @@ class MainActivity : ComponentActivity() {
   // a second task; the value is consumed once by the NavHost.
   private var widgetDestination by mutableStateOf<String?>(null)
 
+  private fun destination(intent: Intent?): String? {
+    val uri = intent?.data
+    if (uri?.scheme == "jiran") return when (uri.host) {
+      "quota" -> "status"
+      "accounts", "fingerprints" -> uri.host
+      else -> null
+    }
+    return intent?.getStringExtra(WidgetIntents.EXTRA_DESTINATION)
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    widgetDestination = intent?.getStringExtra(WidgetIntents.EXTRA_DESTINATION)
+    widgetDestination = destination(intent)
     setContent {
       val prefs by preferencesStore.preferences.collectAsStateWithLifecycle()
       // Edge-to-edge is re-asserted rather than set once in onCreate, because the
@@ -64,6 +74,7 @@ class MainActivity : ComponentActivity() {
               widgetDestination = null
               // A rotation recreates the activity from the original intent; without
               // removing the route it would navigate again on every recreation.
+              intent?.data = null
               intent?.removeExtra(WidgetIntents.EXTRA_DESTINATION)
             }
           )
@@ -75,6 +86,6 @@ class MainActivity : ComponentActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
-    widgetDestination = intent.getStringExtra(WidgetIntents.EXTRA_DESTINATION)
+    widgetDestination = destination(intent)
   }
 }

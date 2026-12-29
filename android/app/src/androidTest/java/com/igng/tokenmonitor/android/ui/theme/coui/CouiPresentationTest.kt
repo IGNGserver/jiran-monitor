@@ -230,7 +230,7 @@ class CouiPresentationTest {
       }
     }
     Destinations.all.forEach {
-      compose.onNodeWithText(it.label).assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+      compose.onNodeWithText(it.label(compose.activity.resources)).assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
     }
     compose.onNodeWithText("设备").performClick()
     compose.runOnIdle {
@@ -244,7 +244,7 @@ class CouiPresentationTest {
 
   @Test fun onlyThreeNavigationGlyphsHaveCouiOverrides() {
     val changed = Destinations.all.filter { couiNavigationIcon(it) != it.icon }
-    assertEquals(listOf("analytics", "status", "more"), changed.map { it.route })
+    assertEquals(listOf("analytics", "accounts", "more"), changed.map { it.route })
     assertEquals(3, changed.map { couiNavigationIcon(it) }.distinct().size)
   }
 }

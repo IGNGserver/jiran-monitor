@@ -31,7 +31,7 @@ fun windowPolicy(
 fun topDestination(route: String?) = when (route?.substringBefore('/')) {
   "analytics", "client", "model", "models", "projects", "session", "sessions" -> "analytics"
   "devices", "device" -> "devices"
-  "quota", "status" -> "status"
+  "accounts", "account", "quota", "status", "fingerprints" -> "accounts"
   "overview" -> "overview"
   else -> "more"
 }
