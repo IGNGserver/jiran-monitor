@@ -120,7 +120,7 @@ test('the exchange form carries the edited account id so re-authorization is in 
   });
   const html = renderAccounts();
 
-  assert.doesNotMatch(html, /sess-1|auth.openai.com/);
+  assert.doesNotMatch(html, /sess-1|auth\.openai\.com/);
   assert.ok(has(html, 'name="oauthAccountId" value="acct-3"'), 're-authorization must target the edited account');
 });
 
