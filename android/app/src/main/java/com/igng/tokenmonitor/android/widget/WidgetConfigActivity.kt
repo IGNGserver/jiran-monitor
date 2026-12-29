@@ -144,8 +144,7 @@ class WidgetConfigActivity : ComponentActivity() {
             runCatching { WidgetRenderer.updateAll(this) }
           },
           onCancel = { finish() },
-          onDone = { complete(widgetId)
-          }
+          onDone = { complete(widgetId) }
         )
       }
     }

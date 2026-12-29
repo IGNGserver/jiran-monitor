@@ -60,6 +60,13 @@ Run `npm run verify:android`, `:app:testDebugUnitTest` and
 `:app:assembleDebugAndroidTest`. Run the instrumentation suite on an emulator or device
 separately. Building the test APK alone gives no visual evidence.
 
+The Android presentation PR workflow builds the base and candidate with one
+shared fixture. It captures the five roots and component picker in two modes
+on API 35. A second baseline rendering must match before the upgraded build
+is tested. Compare every ARGB byte including dimensions, with no masks.
+The test records the Compose content area. Window bars, physical devices,
+live animation and the remaining screen matrix require separate checks.
+
 For ColorOS compare the baseline and candidate using the same fixed Hub fixture,
 clock, device density, locale, font scale, seed, system bars and saved `coui17`.
 Wait for motion to settle. Compare light and dark screenshots for each root,

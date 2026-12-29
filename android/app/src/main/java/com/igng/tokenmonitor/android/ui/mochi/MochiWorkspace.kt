@@ -93,10 +93,10 @@ internal fun MochiWorkspace(
               }
               "client" -> ClientDetail(id, scoped, fleet, ::open)
               "model" -> ModelDetail(id, scoped, hub, fleet, ::open)
-              "models" -> Compare(scoped, hub, ::open)
+              "models" -> Compare(scoped, hub, fleet, ::open)
               "sessions" -> Records(state, hub, false, ::open)
               "projects" -> Records(state, hub, true, ::open)
-              "session" -> SessionDetail(id, scoped, ::open)
+              "session" -> SessionDetail(id, scoped, fleet, ::open)
               "device" -> DeviceDetail(id, state, hub, ::open)
               "settings" -> if (route == "settings/connection") {
                 ConnectionPage(connection, connect, hub, true)

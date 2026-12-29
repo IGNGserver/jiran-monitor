@@ -548,7 +548,7 @@ internal fun modelSessionsFor(state: HubUiState): List<NormalizedSessionRow> {
   val capabilities = state.authorization?.capabilities
   val fromSnapshot = capabilities?.sessionList != true ||
     (state.deviceFilter != null && capabilities.sessionQuery != true)
-  return if (fromSnapshot || state.sessionsPeriod.equals(state.analyticsPeriod.name, ignoreCase = true)) {
+  return if (fromSnapshot || state.sessionsPeriod == state.analyticsPeriod.name.lowercase()) {
     state.normalizedSessionRows()
   } else emptyList()
 }

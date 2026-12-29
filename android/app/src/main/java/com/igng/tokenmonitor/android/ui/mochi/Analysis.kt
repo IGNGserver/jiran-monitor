@@ -16,13 +16,18 @@ import androidx.compose.foundation.lazy.LazyListScope
 import com.igng.tokenmonitor.android.ui.analytics.*
 import com.igng.tokenmonitor.android.ui.components.*
 import ui.feice.mochi.basic.Text
-import ui.feice.mochi.icons.MochiLucideIcon
+import com.igng.tokenmonitor.android.data.model.FleetCalendar
+import java.time.Instant
+
+// The session endpoint spells the last preset "allTime". The shared reader compares lowercase keys.
+private fun matchingSessions(s: HubUiState) =
+  modelSessionsFor(if (s.sessionsPeriod == "allTime") s.copy(sessionsPeriod = "alltime") else s)
 
 @Composable
 private fun rowsFor(s: HubUiState): List<ModelAnalyticsRow> {
   val p = ScopePeriod.resolve(s)
   return remember(p, s.devices, s.deviceDetails, s.sessions, s.sessionsPeriod, s.deviceFilter, s.analyticsPeriod, s.management) {
-    buildModelRows(p, modelSessionsFor(s),
+    buildModelRows(p, matchingSessions(s),
       devicePeriodsForKind(s.devices, s.deviceDetails, s.analyticsPeriod, s.deviceFilter))
   }
 }
@@ -107,8 +112,14 @@ internal fun Analysis(s: HubUiState, vm: HubViewModel, tab: Int, select: (Int) -
 @Composable
 internal fun ClientDetail(id: String, s: HubUiState, fleet: Boolean, open: (String) -> Unit) {
   val p = ScopePeriod.resolve(s)
-  val direct = p?.clientModels?.get(id)
-  val split = direct ?: modelsFromSessions(p, id).first
+  val direct = p?.clientModels?.get(id).orEmpty()
+  val (split, costs) = if (direct.isEmpty()) modelsFromSessions(p, id)
+    else direct to p?.clientModelCosts?.get(id).orEmpty()
+  val allocated = direct.isEmpty() && p?.sessions.orEmpty().values.any {
+    it.client == id && it.models.isNotEmpty() && it.modelCosts.isEmpty() && it.totalTokens > 0L
+  }
+  val money = rememberCostFormatter()
+  val sessions = matchingSessions(s).filter { it.session.client == id }
   val tool = p?.tools()?.find { it.key == id }
   Page(ClientBranding.label(id)) {
     if (tool == null) item { MochiEmptyState("当前时段没有该工具的数据") }
@@ -121,15 +132,31 @@ internal fun ClientDetail(id: String, s: HubUiState, fleet: Boolean, open: (Stri
           MochiListRow("范围", value = s.deviceFilter ?: "全部设备")
         }
       }
-      if (split.isEmpty()) item { MochiEmptyState("暂无模型拆分") }
-      else mochiListSection("split", header = "模型") {
+      if (split.isEmpty()) item {
+        MochiEmptyState(if (ScopePeriod.rangeLacksModelSplit(s)) "该时段的日报不含工具与模型的对应关系" else "暂无模型拆分")
+      }
+      else mochiListSection("split", header = "模型", footer = if (allocated) "部分费用按会话用量分摊" else null) {
         rows(split.entries.sortedByDescending { it.value }, key = { it.key }) { (model, count) ->
-          Link(model, formatTokensShort(count)) { open(routeFor("model", model, fleet)) }
+          Link(model, formatTokensShort(count), costs[model]?.let { money.format(it) }) {
+            open(routeFor("model", model, fleet))
+          }
+        }
+      }
+      if (sessions.isNotEmpty()) mochiListSection("sessions", header = "已载入的会话") {
+        rows(sessions, key = { it.key }) { row ->
+          Link(row.session.projectLabel ?: row.session.sessionId ?: "会话", formatTokensShort(row.session.totalTokens),
+            formatIsoCompact(row.session.lastUsedAt)) { open(routeFor("session", row.key, fleet)) }
         }
       }
     }
   }
 }
+
+private fun ModelAnalyticsRow.comparisonValues(): List<Double?> = listOf(
+  tokens.toDouble(), costUsd, costPerMillionUsd, inputTokens?.toDouble(), outputTokens?.toDouble(),
+  cacheReadTokens?.toDouble(), cacheWriteTokens?.toDouble(), cacheHitPercent,
+  clients.size.toDouble(), devices.size.takeIf { it > 0 }?.toDouble(), sessions.size.toDouble()
+)
 
 private fun ModelAnalyticsRow.metrics(money: CostFormatter) = linkedMapOf(
   "Token" to formatTokens(tokens), "费用" to costUsd?.let { money.format(it) },
@@ -181,7 +208,7 @@ internal fun ModelDetail(id: String, s: HubUiState, vm: HubViewModel, fleet: Boo
 }
 
 @Composable
-internal fun Compare(s: HubUiState, vm: HubViewModel, open: (String) -> Unit) {
+internal fun Compare(s: HubUiState, vm: HubViewModel, fleet: Boolean, open: (String) -> Unit) {
   val money = rememberCostFormatter()
   val rows = rowsFor(s).filter { it.name in s.comparisonModels }
   Page("模型对比", actions = { MochiBarButton("清空", vm::clearModelComparison, navId = "clear") }) {
@@ -195,11 +222,27 @@ internal fun Compare(s: HubUiState, vm: HubViewModel, open: (String) -> Unit) {
     if (rows.size < 2) item { MochiEmptyState("当前范围内至少需要两个模型") }
     else {
       val metrics = rows.associate { it.name to it.metrics(money) }
-      metrics.values.first().keys.forEach { metric ->
+      val numbers = rows.map { it.comparisonValues() }
+      metrics.values.first().keys.forEachIndexed { index, metric ->
+        val peak = numbers.mapNotNull { it[index] }.maxOrNull() ?: 0.0
         item(metric) {
           MochiListSection(header = metric) {
-            rows.forEach { row ->
-              Link(row.name, metrics[row.name]?.get(metric) ?: "—") { open(routeFor("model", row.name)) }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+              val wide = maxWidth >= 180.dp * rows.size
+              @Composable fun cell(i: Int, modifier: Modifier) {
+                val row = rows[i]
+                val value = metrics[row.name]?.get(metric) ?: "—"
+                Column(modifier) {
+                  MochiListRow(row.name, value = value.takeUnless { wide }, subtitle = value.takeIf { wide },
+                    onClick = { open(routeFor("model", row.name, fleet)) })
+                  numbers[i][index]?.let { amount ->
+                    MochiProgressBar(if (peak > 0.0) (amount / peak).toFloat().coerceIn(0f, 1f) else 0f,
+                      Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp))
+                  }
+                }
+              }
+              if (wide) Row { rows.indices.forEach { cell(it, Modifier.weight(1f)) } }
+              else Column { rows.indices.forEach { cell(it, Modifier.fillMaxWidth()) } }
             }
           }
         }
@@ -236,30 +279,35 @@ internal fun Records(s: HubUiState, vm: HubViewModel, projects: Boolean, open: (
         }
       }
     } else {
-      val list = querySessionRows(modelSessionsFor(s), query, SessionSort.entries[sort])
+      val list = querySessionRows(matchingSessions(s), query, SessionSort.entries[sort])
       when {
         s.sessionsLoading -> item { MochiActivityIndicator() }
         s.sessionsError != null -> item { Failure(s.sessionsError) { vm.refreshSessions() } }
         list.isEmpty() -> item { MochiEmptyState("未找到会话") }
       }
-      mochiListSection("sessions", header = "会话", footer = when {
-        s.stats?.sessionDetailsOmitted == true -> "部分会话未上报"
-        s.sessionsShown < s.sessionsTotal -> "已载入 ${s.sessionsShown} 条，共 ${s.sessionsTotal} 条"
-        else -> null
-      }) {
-        rows(list, key = { it.key }) { row ->
-          val session = row.session
-          Link(session.projectLabel ?: session.sessionId ?: "会话", formatTokensShort(session.totalTokens),
-            formatIsoCompact(session.lastUsedAt)) { open(routeFor("session", row.key)) }
+      val zone = FleetCalendar.zone(s.fleetTimeZone)
+      val groups = if (sort == SessionSort.Recent.ordinal) list.groupBy {
+        runCatching { Instant.parse(it.session.lastUsedAt).atZone(zone).toLocalDate().toString() }
+          .getOrDefault("日期未知")
+      } else mapOf("会话" to list)
+      groups.forEach { (date, entries) ->
+        mochiListSection("sessions-$date", header = date) {
+          rows(entries, key = { it.key }) { row ->
+            val session = row.session
+            Link(session.projectLabel ?: session.sessionId ?: "会话", formatTokensShort(session.totalTokens),
+              formatIsoCompact(session.lastUsedAt)) { open(routeFor("session", row.key)) }
+          }
         }
       }
+      if (s.sessionsTotal > 0) item { Text("已载入 ${s.sessionsShown} 条，共 ${s.sessionsTotal} 条") }
+      if (s.stats?.sessionDetailsOmitted == true) item { Text("部分会话未上报") }
     }
   }
 }
 
 @Composable
-internal fun SessionDetail(key: String, s: HubUiState, open: (String) -> Unit) {
-  val row = modelSessionsFor(s).find { it.key == key }?.session
+internal fun SessionDetail(key: String, s: HubUiState, fleet: Boolean, open: (String) -> Unit) {
+  val row = matchingSessions(s).find { it.key == key }?.session
   Page("会话详情") {
     if (row == null) item { MochiEmptyState("会话已不在当前范围内") }
     else {
@@ -277,7 +325,7 @@ internal fun SessionDetail(key: String, s: HubUiState, open: (String) -> Unit) {
       }
       if (row.models.isNotEmpty()) mochiListSection("models", header = "相关模型") {
         rows(row.models.entries.toList(), key = { it.key }) { (name, n) ->
-          Link(name, formatTokensShort(n)) { open(routeFor("model", name)) }
+          Link(name, formatTokensShort(n)) { open(routeFor("model", name, fleet)) }
         }
       }
     }

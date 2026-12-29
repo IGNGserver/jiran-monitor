@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import com.igng.tokenmonitor.android.data.local.*
+import com.igng.tokenmonitor.android.ui.FoldSafeArea
 import com.igng.tokenmonitor.android.ui.theme.rememberMotionEnabled
 import com.igng.tokenmonitor.android.ui.theme.staticScheme
 import ui.feice.mochi.anim.LocalMochiReduceMotion
@@ -59,7 +60,7 @@ internal fun MochiSurface(prefs: UserPreferences, content: @Composable () -> Uni
       materials = if (prefs.mochiGlass) mochiGlassMaterials() else MochiMaterials()
     ) {
       ProvideMochiOverscroll {
-        MochiThemeRevealHost(reveal) { content() }
+        MochiThemeRevealHost(reveal) { FoldSafeArea(content) }
       }
     }
   }

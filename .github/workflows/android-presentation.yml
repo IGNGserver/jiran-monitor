@@ -1,0 +1,35 @@
+name: Android presentation
+on:
+  pull_request:
+    paths:
+      - 'android/app/src/main/java/**/ui/mochi/**'
+      - 'android/app/src/main/java/**/ui/theme/FrontendCatalog.kt'
+      - 'android/app/src/androidTest/**/ManufacturerFrameTest.kt'
+      - '.github/workflows/android-presentation.yml'
+      - 'scripts/android-presentation.sh'
+permissions:
+  contents: read
+concurrency:
+  group: android-presentation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: baseline
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Compare ColorOS frames and switch between presentations
+        run: bash candidate/scripts/android-presentation.sh

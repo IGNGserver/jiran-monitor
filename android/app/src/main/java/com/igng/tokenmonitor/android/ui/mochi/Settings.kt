@@ -143,7 +143,10 @@ internal fun ConnectionPage(s: ConnectionUiState, vm: ConnectionViewModel, hub: 
     item {
       Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Hub 地址", style = MochiTheme.textStyles.subhead)
-        MochiTextField(s.hubUrl, vm::updateUrl, placeholder = "https://hub.example.com", enabled = !saving)
+        MochiTextField(s.hubUrl, { next ->
+          if (configured && next.trim() != s.hubUrl.trim() && s.secret.isNotEmpty()) vm.updateSecret("")
+          vm.updateUrl(next)
+        }, placeholder = "https://hub.example.com", enabled = !saving)
         Text("连接密钥", style = MochiTheme.textStyles.subhead)
         MochiTextField(s.secret, vm::updateSecret, secure = true, enabled = !saving,
           placeholder = if (s.connectedWithSession) "已使用设备会话" else "输入密钥")

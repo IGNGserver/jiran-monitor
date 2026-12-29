@@ -50,6 +50,10 @@ private fun QuotaDetails(p: LimitProviderDto) {
   val grouped = groupAntigravityWindows(windows)
   @Composable fun window(w: LimitWindowDto) {
     val percentage = windowUsedPercent(w)
+    if (percentage != null && w.showMeter) {
+      MochiProgressBar(((100 - percentage) / 100).toFloat().coerceIn(0f, 1f),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+    }
     MochiListRow(w.label ?: windowKindLabel(w.kind),
       value = percentage?.let { "剩余 ${(100 - it).roundToInt()}%" } ?: "—",
       subtitle = w.resetDescription ?: w.resetsAt?.let { "${formatIsoCompact(it)} 重置" } ?: w.detail)
@@ -84,7 +88,7 @@ internal fun Quotas(s: HubUiState, hub: HubViewModel, open: (String) -> Unit) {
                 1 + projection.providers.indexOf(projection.providerFilter),
                 { page.selectProvider(projection.providers.getOrNull(it - 1).orEmpty()) })
             }
-            if (s.authorization?.capabilities?.hubAccounts != false) Link("管理账户") { open("accounts") }
+            if (s.authorization?.authenticated == true && s.authorization.capabilities.hubAccounts != false) Link("管理账户") { open("accounts") }
           }
         }
         if (entries.isEmpty()) item { MochiEmptyState("暂无额度记录") }

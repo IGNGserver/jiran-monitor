@@ -80,4 +80,4 @@ for (const [index, [, mode, body]] of palettes.entries()) {
   check('inverseOnSurface', 'inverseSurface');
   check('outline', 'surface', 3);
 }
-console.log('Android frontend checks passed, Material colour pairs checked: ' + checked + ' colour pairs.');
+console.log('Android frontend checks passed, Material contrast checked across ' + checked + ' colour pairs.');
