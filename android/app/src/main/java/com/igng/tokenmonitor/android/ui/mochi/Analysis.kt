@@ -113,9 +113,7 @@ internal fun Analysis(
     }
     if (tab == 2) {
       trends(s, vm)
-      return@bodyContent
-    }
-    if (p == null) {
+    } else if (p == null) {
       waiting(s, vm)
     } else if (tab == 0) {
       val tools = p.tools()

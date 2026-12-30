@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -108,6 +109,7 @@ internal fun quotaStatusMeta(p: LimitProviderDto, scheme: MochiColorScheme): Tri
   return Triple(label, tint, tint.copy(alpha = if (dark) 0.18f else 0.12f))
 }
 
+@Composable
 internal fun mochiChartColors(scheme: MochiColorScheme): MochiChartColors =
   MochiChartDefaults.colors(palette = mochiSeriesPalette(scheme).toImmutableList())
 
@@ -1033,11 +1035,10 @@ internal fun MochiSectorShareCard(
           ) {
             Text(
               focusLabel,
-              style = MochiTheme.textStyles.footnote,
+              style = MochiTheme.textStyles.footnote.copy(textAlign = TextAlign.Center),
               color = scheme.onSurfaceVariant,
               maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              textAlign = TextAlign.Center
+              overflow = TextOverflow.Ellipsis
             )
             MochiCounterText(
               value = focusValue,

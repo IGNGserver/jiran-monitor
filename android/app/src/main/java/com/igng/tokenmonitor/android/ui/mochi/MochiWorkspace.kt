@@ -207,7 +207,7 @@ internal fun MochiWorkspace(
                 "models" -> Compare(scoped, hub, fleet) { target -> open(target) }
                 "sessions" -> Records(state, hub, false) { target -> open(target) }
                 "projects" -> Records(state, hub, true) { target -> open(target) }
-                "session" -> SessionDetail(id, scoped, fleet) { target -> open(target) }
+                "session" -> SessionDetail(id, scoped, fleet, open = { target -> open(target) })
                 "device" -> DeviceDetail(id, state, hub, { target -> open(target) }, close = { if (nav.current == route) nav.pop() })
                 "quota" -> QuotaDetail(id, state)
                 "settings", "appearance", "updates" -> SettingsPanes(

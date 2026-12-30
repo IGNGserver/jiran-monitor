@@ -426,8 +426,8 @@ private fun MochiGapTrendChart(
             seg.forEach { (i, pt) ->
               val isSel = i == selected
               if (isSel || points.size <= 12 || seg.size == 1) {
-                drawCircle(surfaceBg, (if (isSel) 6 else 3.5f).dp.toPx(), pt)
-                drawCircle(color, (if (isSel) 4.5f else 2.5f).dp.toPx(), pt)
+                drawCircle(surfaceBg, if (isSel) 6.dp.toPx() else 3.5.dp.toPx(), pt)
+                drawCircle(color, if (isSel) 4.5.dp.toPx() else 2.5.dp.toPx(), pt)
               }
             }
           }
