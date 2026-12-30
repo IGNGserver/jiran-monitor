@@ -20,11 +20,35 @@ function createQuotaStore(pool, transaction) {
         'SELECT source_id, enabled, key_digest, key_version, revoked_at FROM hub_quota_sources WHERE key_id = ?', [keyId]);
       return rows[0];
     },
+    async directory(id) {
+      const [rows] = await pool.execute(`SELECT a.report_id, a.source_id, a.provider, a.display_name,
+        a.preferences, a.observations, s.source_name, s.source_kind, r.plan_label, r.status, r.windows_json,
+        r.balance_json, r.observed_at, r.last_attempt_at, r.received_at, r.stale_at, r.expires_at
+        FROM hub_reported_accounts a JOIN hub_quota_sources s ON s.source_id = a.source_id
+        LEFT JOIN hub_quota_reports r ON r.report_id = a.report_id
+        WHERE s.enabled = 1 AND s.revoked_at IS NULL AND s.key_digest IS NOT NULL
+        ${id ? 'AND a.report_id = ?' : ''} ORDER BY a.source_id, a.provider, a.report_id`, id ? [id] : []);
+      return rows;
+    },
+    updatePreferences(id, merge) {
+      return transaction(async connection => {
+        const [rows] = await connection.execute(`SELECT a.preferences FROM hub_quota_sources s
+          JOIN hub_reported_accounts a ON s.source_id = a.source_id
+          WHERE a.report_id = ? AND s.enabled = 1 AND s.revoked_at IS NULL AND s.key_digest IS NOT NULL
+          FOR UPDATE`, [id]);
+        if (!rows.length) return null;
+        const next = merge(rows[0].preferences);
+        await connection.execute('UPDATE hub_reported_accounts SET preferences = ? WHERE report_id = ?',
+          [JSON.stringify(next), id]);
+        return next;
+      });
+    },
     async visible(now) {
       const [rows] = await pool.execute(`SELECT r.source_id, r.report_id, r.provider, r.display_name,
         r.plan_label, r.status, r.windows_json, r.balance_json, r.observed_at, r.last_attempt_at,
-        r.received_at, r.stale_at, r.expires_at, s.source_name, s.source_kind
+        r.received_at, r.stale_at, r.expires_at, s.source_name, s.source_kind, a.preferences
         FROM hub_quota_reports r JOIN hub_quota_sources s ON r.source_id = s.source_id
+        LEFT JOIN hub_reported_accounts a ON a.report_id = r.report_id
         WHERE s.enabled = 1 AND s.revoked_at IS NULL AND s.key_digest IS NOT NULL AND r.expires_at > ?
         ORDER BY r.source_id, r.provider, r.report_id`, [now]);
       return rows;
@@ -54,6 +78,11 @@ function createQuotaStore(pool, transaction) {
             const [rows] = await connection.query('SELECT * FROM hub_quota_reports ORDER BY source_id, provider, external_id FOR UPDATE');
             return rows;
           },
+          async identities(sourceId) {
+            const [rows] = await connection.execute(`SELECT report_id, provider, external_id, display_name
+              FROM hub_reported_accounts WHERE source_id = ? FOR UPDATE`, [sourceId]);
+            return rows;
+          },
           async saveSource(source, create) {
             if (create) {
               await connection.execute(`INSERT INTO hub_quota_sources (${sourceColumns.join()}) VALUES
@@ -69,6 +98,10 @@ function createQuotaStore(pool, transaction) {
           },
           async saveReports(rows) {
             if (!rows.length) return;
+            const identities = rows.map(r => [r.report_id, r.source_id, r.provider, r.external_id, r.display_name]);
+            await connection.query(`INSERT INTO hub_reported_accounts
+              (report_id, source_id, provider, external_id, display_name) VALUES ?
+              ON DUPLICATE KEY UPDATE display_name = VALUES(display_name)`, [identities]);
             const values = rows.map(row => reportColumns.map(key =>
               key.endsWith('_json') && row[key] !== null ? JSON.stringify(row[key]) : row[key]));
             // Only rows that passed the attempt-time guard under lock reach this batch.

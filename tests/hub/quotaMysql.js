@@ -67,6 +67,12 @@ async function exerciseQuotaStore(pool, repository) {
     assert.equal(+retained.observed_at, +now + 2);
     assert.equal(+retained.expires_at, +now + 2 + 86400000);
     assert.equal(retained.windows_json[0].usedPercent, 0);
+    const member = (await read()).find(r => r.status === 'ok');
+    await store.updatePreferences(member.report_id, () => ({ alias: 'Local label' }));
+    assert.equal((await store.directory(member.report_id))[0].preferences.alias, 'Local label');
+    await pool.execute('DELETE FROM hub_quota_reports WHERE report_id = ?', [member.report_id]);
+    await send(sample('slot', 4));
+    assert.equal((await read()).find(r => r.report_id === member.report_id).preferences.alias, 'Local label');
     const race = await Promise.allSettled([send(sample('next', 1)), send(sample('last', 2))]);
     assert.equal(race.filter(r => r.status === 'fulfilled').length, 1);
     assert.equal(race.find(r => r.status === 'rejected').reason.code, 'source_capacity_exceeded');

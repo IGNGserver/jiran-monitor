@@ -39,6 +39,7 @@ const {
 const { createMySqlPool, createRepository } = require('./repository');
 const { poolMetrics, retryTransient } = require('./databaseConfig');
 const { calculateUsageEventDeltas, summarizeSessions, usageCandidates } = require('./usage-events');
+const { createAccountDirectory } = require('./accountDirectory');
 const { createQuotaStore } = require('./quotaReports/repository');
 const { createQuotaRoutes } = require('./quotaReports/routes');
 const { createFingerprints } = require('./fingerprints/routes');
@@ -390,15 +391,21 @@ function createHub({
       logger
     })
     : null);
-  const quotas = quotaReportsEnabled && auth.configured && (quotaStore || activePool)
+  const reports = quotaReportsEnabled && auth.configured && (quotaStore || activePool)
+    ? quotaStore || createQuotaStore(activePool, store.transaction) : null;
+  const quotas = reports
     ? createQuotaRoutes({
-      store: quotaStore || createQuotaStore(activePool, store.transaction),
+      store: reports,
       logger, clock: quotaClock,
       invalidate() {
         invalidateStatsCache({ fleet: false, limits: true });
         void broadcastStats('quota-update');
       }
     }) : null;
+  const directory = auth.configured && (accountService || reports) ? createAccountDirectory({
+    accounts: accountService, reports, probes: accountFingerprintService, clock: quotaClock,
+    changed: () => quotas.summary.changed(true)
+  }) : null;
   const oauthManager = createOAuthSessionManager();
   const usageAnalytics = createUsageAnalyticsService({ store, fleetTimeZone: resolvedFleetTimeZone });
   const capabilities = Object.freeze({
@@ -1428,6 +1435,7 @@ function createHub({
          capabilities: auth.configured && secureRequest() ? {
            ...capabilities,
            ...(accountFingerprintService ? accountProbeCapabilities(DISCLAIMER_VERSION) : {}),
+           ...(directory ? { accountDirectory: true } : {}),
            ...(storage ? { hubStorage: true } : {}),
            ...(fingerprints ? { hubModelFingerprints: true, modelFingerprintVersion: 1 } : {}),
            ...(quotas ? { hubQuotaReports: true, quotaReportVersion: 1 } : {})
@@ -1670,6 +1678,22 @@ function createHub({
           ...(error.disclaimerVersion ? { code: error.code, disclaimerVersion: error.disclaimerVersion } : {}),
           message: errorMessageForApi(error)
         });
+      }
+    }
+
+    if (url.pathname === '/api/account-directory' || url.pathname.startsWith('/api/account-directory/')) {
+      if (!auth.configured) return sendJson(res, 403, { error: 'owner_auth_required' });
+      const owner = authorize(AUTHENTICATED_SCOPE);
+      if (!owner) return;
+      if (!secureRequest()) return sendJson(res, 403, { error: 'secure_hub_required' });
+      if (!directory) return accountUnavailable(res);
+      try {
+        const result = await directory.handle(req.method, url, () => readJsonBody(req));
+        if (req.method === 'PATCH') audit(owner.principal, 'account.preferences', url.pathname.split('/')[3]);
+        return sendJson(res, 200, { ok: true, ...result }, { 'Cache-Control': 'no-store' });
+      } catch (error) {
+        if (error.statusCode) return sendRequestBodyError(res, error);
+        return sendJson(res, error.safe ? error.status : 500, { error: error.safe ? error.code : 'account_directory_failed' });
       }
     }
 

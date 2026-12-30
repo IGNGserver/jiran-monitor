@@ -37,6 +37,13 @@ function memoryStore() {
           ? [{ ...row, source_name: s.source_name, source_kind: s.source_kind }] : [];
       });
     },
+    async updatePreferences(id, merge) {
+      const row = (await this.visible(new Date(epoch))).find(r => r.report_id === id);
+      if (!row) return null;
+      const saved = merge(row.preferences);
+      store.reports.find(r => r.report_id === id).preferences = saved;
+      return saved;
+    },
     async cleanup() {},
     async write(work) {
       const [sources, reports] = deserialize(serialize([store.sources, store.reports]));
@@ -460,4 +467,52 @@ test('failed authenticated report and management requests record sourceId in aud
   assert.ok(!serialized.includes(marker) && !serialized.includes(key));
   const corsCheck = await fetch(base + path, { method: 'OPTIONS' });
   assert.match(corsCheck.headers.get('access-control-allow-methods') || '', /\bPATCH\b/);
+});
+
+test('directory joins both origins without granting writes, leaking preferences or merging names', async t => {
+  const { request, create } = await setup(t, {
+    accountProbe: async provider => ({ provider, status: 'ok', windows: [{ kind: 'session', usedPercent: 96 }] })
+  });
+  const dir = '/api/account-directory';
+  const pool = await create();
+  await pool.send(account());
+  const managed = await request('/api/accounts', 'POST', {
+    name: 'Worker', provider: 'deepseek', credential: { apiKey: 'fixture' }
+  });
+  assert.equal(managed.status, 201);
+  assert.equal((await request('/api/capabilities')).data.capabilities.accountDirectory, true);
+  assert.equal((await request('/api/health')).data.capabilities.accountDirectory, undefined);
+  assert.equal((await request(dir, 'GET', undefined, pool.headers)).status, 401);
+  assert.equal((await request('/api/accounts')).data.accounts.length, 1);
+  const items = (await request(dir)).data.accounts;
+  assert.equal(items.length, 2);
+  const [direct, reported] = items;
+  assert.equal(direct.displayName, reported.displayName);
+  assert.equal(direct.origin, 'managed');
+  assert.equal(reported.origin, 'reported');
+  assert.match(reported.id, /^reported_[a-f0-9-]+$/);
+  assert.equal(reported.capabilities.editCredential, false);
+  assert.equal(reported.capabilities.runFingerprint, false);
+  assert.equal(reported.sourceName, 'Pool A');
+  const pref = (a, patch) => request(dir + '/' + a.id + '/preferences', 'PATCH', patch);
+  assert.equal((await pref(reported, { quotaIntervalMinutes: 5 })).status, 422);
+  assert.equal((await pref(reported, { enabled: false })).status, 422);
+  assert.equal((await pref(direct, { alias: 'Bad\nname' })).status, 422);
+  assert.equal((await pref(direct, { quotaIntervalMinutes: 4 })).status, 422);
+  assert.equal((await pref(direct, { alias: 'Local', quotaIntervalMinutes: 90, notifyLowQuota: true })).status, 200);
+  assert.equal((await pref(reported, { alias: 'Member', note: 'Owner only' })).status, 200);
+  await pool.send(account(1, { displayName: 'Renamed' }));
+  const [a, b] = (await request(dir)).data.accounts;
+  assert.equal(a.displayName, 'Local');
+  assert.equal(Date.parse(a.nextRefreshAt) - Date.parse(a.lastSuccessAt), 90 * 60000);
+  assert.deepEqual(a.alerts, ['low_quota']);
+  assert.equal(b.id, reported.id);
+  assert.equal(b.displayName, 'Member');
+  assert.equal(b.preferences.note, 'Owner only');
+  const stats = (await request('/api/stats')).data;
+  assert.deepEqual(stats.limits.providers.map(p => p.displayName), ['Local', 'Member']);
+  assert.doesNotMatch(JSON.stringify(stats), /Owner only/);
+  await request(pool.path + '/revoke-key', 'POST');
+  assert.equal((await request(dir + '/' + reported.id)).status, 404);
+  assert.equal((await pref(reported, { alias: 'Hidden' })).status, 404);
 });

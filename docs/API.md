@@ -1015,3 +1015,31 @@ Only authenticated HTTPS owners on a MySQL Hub receive `hubStorage: true` from `
 - `POST /api/storage/run` accepts `{"token":"<preview token>"}` for the latest preview of the saved, enabled policy. Returns 202 and `{"ok":true}`. Poll the GET endpoint for completion. Invalid policies return 400. Stale previews, disabled retention and concurrent manual runs return 409.
 
 Event queries that require discarded precision may return 422 with `usage_precision_unavailable`.
+
+### Account directory
+
+On an authenticated HTTPS connection, check `accountDirectory` in the
+capabilities grant. Older Hubs still use `GET /api/accounts`. The latter
+remains exclusively for accounts with Hub-managed credentials.
+
+- `GET /api/account-directory` returns `{ok, authority, providers, accounts}`.
+  Each item adds `origin` (managed or reported), `displayName`, `sourceName`,
+  `preferences`, `alerts`, `modelChecks` and per-item `capabilities` (editCredential,
+  modelCatalog, runFingerprint, editSchedule, manualModel). Use the same
+  displayName in the quota card. Sources disabled or revoked are hidden.
+  Expired accounts are archived. Use `?includeArchived=1` to include them.
+- `GET /api/account-directory/:id` returns one item. The ID is opaque.
+  A reported ID is stable across display name changes and snapshot cleanup
+  for the same source, canonical provider and case-sensitive external ID.
+  Use an opaque persistent member ID even during outages. Never match by
+  name or email. Each source reserves up to 4096 identities including archives.
+  Deleting the source removes its identities, preferences and observations.
+- `PATCH /api/account-directory/:id/preferences` accepts a partial object.
+  For example, `{"alias":"Studio","notifyStale":true}` changes two fields.
+  The response includes the merged `preferences`. Alias and group default
+  to empty strings (64 characters each), note to empty (256), notifyMismatch
+  to true, notifyStale and notifyLowQuota to false. quotaIntervalMinutes
+  defaults to 0 (Hub cadence). Only managed accounts can set 5 to 10080.
+  Rate-limit backoff still applies. Alerts include low_quota (95% used),
+  stale, mismatch and degraded. These settings never confer control of a
+  reporter or modify a provider credential.

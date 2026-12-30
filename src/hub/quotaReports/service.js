@@ -7,8 +7,8 @@ const { QuotaError, sourceSettings } = require('./validation');
 
 function project(row, source, now, fallback = false) {
   const id = 'reported:' + row.report_id;
-  const name = row.display_name || row.report_id.slice(0, 8);
-  return normalizeReportedProvider({
+  const name = row.preferences?.alias || row.display_name || row.report_id.slice(0, 8);
+  const provider = normalizeReportedProvider({
     provider: row.provider, accountId: id, accountKey: id, accountName: name,
     accountLabel: name, planLabel: row.plan_label, authority: 'hub', source: 'api',
     status: row.status, stale: fallback || (row.status !== 'ok' && row.observed_at != null) || row.stale_at <= now,
@@ -18,6 +18,8 @@ function project(row, source, now, fallback = false) {
     sourceId: row.source_id, sourceName: source.source_name, sourceKind: source.source_kind,
     receivedAt: row.received_at, staleAt: row.stale_at, expiresAt: row.expires_at
   });
+  provider.displayName = name;
+  return provider;
 }
 
 function sourceInfo(row) {
@@ -121,6 +123,8 @@ async function submit(store, auth, accounts, now) {
     if (!active(source) || source.key_id !== auth.keyId || source.key_version !== auth.version) throw invalidKey();
     const reports = await tx.reports();
     const own = new Map(reports.filter(r => r.source_id === auth.sourceId).map(r => [r.provider + ':' + r.external_id, r]));
+    const identities = new Map((await tx.identities?.(source.source_id) || []).map(r => [r.provider + ':' + r.external_id, r]));
+    let allocated = identities.size;
     const summary = { received: accounts.length, created: 0, updated: 0, unchanged: 0, outdated: 0 };
     const writes = [];
     function apply(account, index) {
@@ -135,8 +139,10 @@ async function submit(store, auth, accounts, now) {
         if (!digest.equals(previous.last_attempt_digest)) throw new QuotaError(409, 'observation_conflict');
         return 'unchanged';
       }
+      const identity = identities.get(provider + ':' + externalId);
+      if (!previous && !identity && ++allocated > 4096) throw capacityError();
       const row = previous || {
-        report_id: crypto.randomUUID(), source_id: auth.sourceId, external_id: externalId,
+        report_id: identity?.report_id || crypto.randomUUID(), source_id: auth.sourceId, external_id: externalId,
         provider, created_at: now, observed_at: null, payload_digest: null,
         windows_json: [], balance_json: null, ...deadlines(observedAt, source)
       };

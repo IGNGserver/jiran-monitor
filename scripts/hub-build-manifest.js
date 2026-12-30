@@ -30,6 +30,7 @@ const CORE_SOURCE_FILES = Object.freeze([
 const NODE_RUNTIME_SOURCE_FILES = Object.freeze([
   'package.json',
   'src/hub/accountCrypto.js',
+  'src/hub/accountDirectory.js',
   'src/hub/accountFingerprintProbe.js',
   'src/hub/accountFingerprintService.js',
   'src/hub/accountProbeConfig.js',
