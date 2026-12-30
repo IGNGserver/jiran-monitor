@@ -456,6 +456,7 @@ function worker(store, options = {}) {
   let stopped = true;
   let timer = null;
   let tick = null;
+  let wakePending = false;
   let maintenance = 0;
 
   async function run(row, controller) {
@@ -611,8 +612,8 @@ function worker(store, options = {}) {
 
   async function pump() {
     if (stopped) return;
-    const now = await store.touchWorker();
-    const expired = await store.listExpiredRuns(now, 20);
+    const { now, idle } = await store.touchWorker();
+    const expired = idle ? [] : await store.listExpiredRuns(now, 20);
     for (const id of expired) {
       try {
         await store.write(async tx => {
@@ -668,6 +669,7 @@ function worker(store, options = {}) {
         }
       }
     }
+    if (idle || stopped) return;
     let dueIds;
     try { dueIds = await store.listDueProfileIds(now, 20); } catch { dueIds = []; }
     for (const id of dueIds) {
@@ -694,8 +696,20 @@ function worker(store, options = {}) {
   }
 
   function wake() {
-    if (tick || stopped) return;
-    tick = pump().catch(() => {}).finally(() => { tick = null; });
+    if (stopped) return;
+    // An admission can commit after the idle snapshot. Coalesce explicit
+    // wakes during a pass so the newly queued run gets a fresh check.
+    if (tick) {
+      wakePending = true;
+      return;
+    }
+    tick = pump().catch(() => {}).finally(() => {
+      tick = null;
+      if (wakePending) {
+        wakePending = false;
+        wake();
+      }
+    });
   }
 
   return {
@@ -705,7 +719,7 @@ function worker(store, options = {}) {
       if (!stopped) return;
       stopped = false;
       wake();
-      timer = setInterval(wake, scanIntervalMs);
+      timer = setInterval(() => { if (!tick) wake(); }, scanIntervalMs);
     },
     abort(id) {
       for (const item of active.values()) {
@@ -713,7 +727,7 @@ function worker(store, options = {}) {
       }
     },
     async drain() {
-      if (tick) await tick;
+      while (tick) await tick;
       while (active.size > 0) {
         await Promise.all([...active.values()].map(item => item.task));
       }

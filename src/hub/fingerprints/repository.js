@@ -208,8 +208,15 @@ function createMysqlFingerprintStore({ pool, transaction }) {
 
   async function touchWorker() {
     await query('UPDATE hub_fp_control SET last_tick_at=UTC_TIMESTAMP(3) WHERE id=1');
-    const row = await one('SELECT UTC_TIMESTAMP(3) AS clock');
-    return ms(row?.clock) || Date.now();
+    // Both existence checks use indexed columns. Keep the time and due
+    // boundary on the same MySQL clock, including the exact scheduled tick.
+    const row = await one(`SELECT UTC_TIMESTAMP(3) AS clock,
+      EXISTS(SELECT 1 FROM hub_fp_runs WHERE active_profile_id IS NOT NULL) AS has_active,
+      EXISTS(SELECT 1 FROM hub_fp_profiles WHERE deleted_at IS NULL AND due_at<=UTC_TIMESTAMP(3)) AS has_due`);
+    return {
+      now: ms(row?.clock) || Date.now(),
+      idle: Number(row?.has_active) === 0 && Number(row?.has_due) === 0
+    };
   }
   async function renewLease(id, leaseId, leaseMs) {
     const [result] = await pool.execute(`UPDATE hub_fp_runs
@@ -220,17 +227,23 @@ function createMysqlFingerprintStore({ pool, transaction }) {
   }
 
   async function readStatus() {
-    const row = await one(`SELECT c.feed_rev, c.dispatch_enabled, c.last_tick_at, UTC_TIMESTAMP(3) AS clock,
-      (SELECT COUNT(*) FROM hub_fp_incidents WHERE state='open') AS open_count,
-      (SELECT COUNT(*) FROM hub_fp_incidents WHERE state='acknowledged') AS acknowledged_count,
-      (SELECT MAX(CASE severity WHEN 'high' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END)
-        FROM hub_fp_incidents WHERE state IN ('open','acknowledged')) AS severity_rank,
+    // Read counts and recent ids from one snapshot. Keep the aggregate
+    // independent of the ten-row limit and retain the empty inbox.
+    const rows = await query(`SELECT c.feed_rev, c.dispatch_enabled, c.last_tick_at, UTC_TIMESTAMP(3) AS clock,
+      i.id AS recent_id, counts.open_count, counts.acknowledged_count, counts.severity_rank,
       (SELECT COUNT(*) FROM hub_fp_runs WHERE active_profile_id IS NOT NULL) AS active_run_count,
       (SELECT MIN(due_at) FROM hub_fp_profiles WHERE deleted_at IS NULL AND due_at IS NOT NULL) AS next_due_at
-      FROM hub_fp_control c WHERE c.id=1`);
+      FROM hub_fp_control c CROSS JOIN (
+        SELECT COUNT(CASE WHEN state='open' THEN 1 END) AS open_count,
+          COUNT(CASE WHEN state='acknowledged' THEN 1 END) AS acknowledged_count,
+          MAX(CASE severity WHEN 'high' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END) AS severity_rank
+        FROM hub_fp_incidents WHERE state IN ('open','acknowledged')
+      ) counts LEFT JOIN (
+        SELECT id, last_seen FROM hub_fp_incidents WHERE state IN ('open','acknowledged')
+        ORDER BY last_seen DESC, id DESC LIMIT 10
+      ) i ON TRUE WHERE c.id=1 ORDER BY i.last_seen DESC, i.id DESC`);
+    const row = rows[0];
     check(row, 'storage_unavailable', 503);
-    const recent = await query(`SELECT id FROM hub_fp_incidents
-      WHERE state IN ('open','acknowledged') ORDER BY last_seen DESC, id DESC LIMIT 10`);
     return {
       feedRev: Number(row.feed_rev),
       dispatchEnabled: bool(row.dispatch_enabled),
@@ -242,7 +255,7 @@ function createMysqlFingerprintStore({ pool, transaction }) {
       highestSeverity: Number(row.severity_rank) === 2 ? 'high' : Number(row.severity_rank) === 1 ? 'warning' : null,
       activeRunCount: Number(row.active_run_count),
       nextDueAt: ms(row.next_due_at),
-      recentIncidentIds: recent.map(item => item.id)
+      recentIncidentIds: row.recent_id ? rows.map(item => item.recent_id) : []
     };
   }
 
@@ -254,17 +267,46 @@ function createMysqlFingerprintStore({ pool, transaction }) {
     const rows = await query('SELECT * FROM hub_fp_profiles WHERE deleted_at IS NULL ORDER BY created_at DESC, id DESC');
     return rows.map(mapProfile);
   }
+  async function listProfilePage({ cursor, limit }) {
+    // fp_active_profile is unique, so a queued/running job cannot multiply a
+    // profile across pages. Only the job id is needed, never its snapshot.
+    const size = Math.max(1, Math.min(100, int(limit, 25)));
+    const args = cursor ? [date(cursor.at), cursor.id] : [];
+    const rows = await query(`SELECT p.*, r.id AS active_run_id
+      FROM hub_fp_profiles p LEFT JOIN hub_fp_runs r ON r.active_profile_id=p.id
+      WHERE p.deleted_at IS NULL${cursor ? ' AND (p.created_at, p.id)<(?, ?)' : ''}
+      ORDER BY p.created_at DESC, p.id DESC LIMIT ${size + 1}`, args);
+    return rows.map(row => ({ ...mapProfile(row), activeRunId: row.active_run_id || null }));
+  }
   async function getBinding(profileId) {
     return mapBinding(await one('SELECT * FROM hub_fp_bindings WHERE profile_id=?', [profileId]));
   }
   async function getRun(id) {
     return mapRun(await one('SELECT * FROM hub_fp_runs WHERE id=?', [id]));
   }
+  async function readRunStatus(id) {
+    const row = await one(`SELECT CAST(c.feed_rev AS CHAR) AS feed_rev, UTC_TIMESTAMP(3) AS clock,
+      r.id, r.active_profile_id FROM hub_fp_control c LEFT JOIN hub_fp_runs r ON r.id=? WHERE c.id=1`, [id]);
+    check(row, 'storage_unavailable', 503);
+    if (!row.id) return null;
+    return { feedRev: row.feed_rev, now: ms(row.clock), active: row.active_profile_id != null };
+  }
   async function getRunByOperation(operationId) {
     return mapRun(await one('SELECT * FROM hub_fp_runs WHERE operation_id=?', [operationId]));
   }
   async function getActiveRun(profileId) {
     return mapRun(await one('SELECT * FROM hub_fp_runs WHERE active_profile_id=?', [profileId]));
+  }
+  async function readRunProgress(since = null) {
+    // fp_active_profile bounds this set to one job per profile. A missing
+    // id signals completion to the client, so never paginate this snapshot.
+    // Keep the control row even if the queue is empty or unchanged.
+    const rows = await query(`SELECT CAST(c.feed_rev AS CHAR) AS feed_rev, r.id, r.state, r.sent, r.valid
+      FROM hub_fp_control c LEFT JOIN hub_fp_runs r
+      ON r.active_profile_id IS NOT NULL AND CAST(c.feed_rev AS CHAR) <> ?
+      WHERE c.id=1`, [since ?? '']);
+    check(rows.length, 'storage_unavailable', 503);
+    return { feedRev: rows[0].feed_rev, items: rows[0].id ? rows : [] };
   }
   async function getReference(id) {
     return mapReference(await one('SELECT * FROM hub_fp_references WHERE id=?', [id]));
@@ -280,12 +322,17 @@ function createMysqlFingerprintStore({ pool, transaction }) {
     const config = parseJson(row.profile_name_source, {});
     return mapIncident({ ...row, profile_name: typeof config?.name === 'string' ? config.name : null });
   }
-  // The rolling Hub budget bounds dispatched rows in this window. Fetch
-  // observations in one ordered read without a query per profile or run.
+  // Keep the run snapshot on the first retained sample only. Ordinal zero
+  // is the common case. The (run_id, ordinal) key covers gaps left by
+  // retention, and the left join preserves runs with no samples at all.
   async function listInsightRuns(from, to) {
-    const rows = await query(`SELECT r.id, r.profile_id, r.evidence_rev, r.binding_rev, r.snapshot,
+    const rows = await query(`SELECT r.id AS run_id, r.profile_id, r.evidence_rev, r.binding_rev,
+      CASE WHEN s.ordinal IS NULL OR s.ordinal=0 OR NOT EXISTS (
+        SELECT 1 FROM hub_fp_samples earlier
+        WHERE earlier.run_id=r.id AND earlier.ordinal<s.ordinal
+      ) THEN r.snapshot END AS snapshot,
       r.source, r.state AS run_state, r.planned, r.sent, r.valid, r.identity, r.outcome, r.finished_at,
-      s.run_id, s.ordinal, s.task_id, s.state, s.observation, s.sent_at
+      s.ordinal, s.task_id, s.state, s.observation, s.sent_at
       FROM hub_fp_runs r
       JOIN hub_fp_profiles p ON p.id=r.profile_id AND p.deleted_at IS NULL
       LEFT JOIN hub_fp_samples s ON s.run_id=r.id
@@ -293,9 +340,9 @@ function createMysqlFingerprintStore({ pool, transaction }) {
       ORDER BY r.finished_at, r.id, s.ordinal`, [date(from), date(to)]);
     const runs = [];
     for (const row of rows) {
-      if (runs.at(-1)?.id !== row.id) {
+      if (runs.at(-1)?.id !== row.run_id) {
         runs.push({
-          id: row.id, profileId: row.profile_id, source: row.source, state: row.run_state,
+          id: row.run_id, profileId: row.profile_id, source: row.source, state: row.run_state,
           evidenceRevision: Number(row.evidence_rev), bindingRevision: Number(row.binding_rev),
           planned: Number(row.planned), sent: Number(row.sent), valid: Number(row.valid),
           identity: row.identity, outcome: row.outcome, finishedAt: ms(row.finished_at),
@@ -708,10 +755,13 @@ function createMysqlFingerprintStore({ pool, transaction }) {
     readStatus,
     getProfile,
     listProfiles,
+    listProfilePage,
     getBinding,
     getRun,
     getRunByOperation,
     getActiveRun,
+    readRunStatus,
+    readRunProgress,
     getReference,
     listSamples,
     getIncident,

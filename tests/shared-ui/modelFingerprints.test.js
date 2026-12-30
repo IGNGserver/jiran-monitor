@@ -15,6 +15,8 @@ const vm = require('node:vm');
 const {
   createFingerprintState,
   createModelFingerprintController,
+  fingerprintExecutionIssue,
+  canConfirmFingerprintRun,
   supportsFingerprints,
   validateFingerprintFields,
   buildProfileCreatePayload,
@@ -424,7 +426,7 @@ test('renderer shows lists, form preview, confirm and schedules without ever ser
   assert.match(html, /reported_label_outside_expected_set/);
 });
 
-function controllerFixture({ request, document: doc, profileOverrides = {}, confirm = async () => true } = {}) {
+function controllerFixture({ request, document: doc, timers, profileOverrides = {}, confirm = async () => true } = {}) {
   const state = {
     locale: 'en',
     secret: '',
@@ -440,6 +442,7 @@ function controllerFixture({ request, document: doc, profileOverrides = {}, conf
     render: (options) => renders.push(options || {}),
     showToast: (message) => toasts.push(message),
     confirm,
+    timers,
     request: async (path, options = {}) => {
       requests.push({ path, method: options.method || 'GET', body: options.body, signal: options.signal });
       return request(path, options, requests);
@@ -584,6 +587,947 @@ test('controller fetches capabilities first, uses single-flight and discards sta
 function providerProfile(overrides = {}) {
   return profile(overrides);
 }
+
+test('late status does not reload the same lists, and polling still catches a newer revision', async () => {
+  let poll;
+  let revision = '1';
+  let delayed = Promise.withResolvers();
+  const ctx = controllerFixture({
+    timers: { setTimeout(fn) { poll = fn; return 1; }, clearTimeout() { poll = null; } },
+    request: async path => {
+      if (path === '/api/capabilities') return ctx.state.authorization;
+      if (path.endsWith('/options')) return OPTIONS;
+      if (path.includes('/status')) return delayed ? delayed.promise : { revision, unchanged: path.endsWith('since=' + revision) };
+      return { items: [], revision };
+    }
+  });
+  const lists = () => ['profiles', 'alerts', 'runs'].map(name => ctx.requests.filter(r => r.path.includes('/' + name + '?')).length);
+  try {
+    ctx.state.modelFingerprints.tab = 'history';
+    ctx.controller.sync();
+    await flush();
+    assert.deepEqual(lists(), [1, 1, 1], 'a slow status check does not block the lists');
+    delayed.resolve({ revision });
+    await flush();
+    assert.deepEqual(lists(), [1, 1, 1]);
+    revision = '2';
+    delayed = Promise.withResolvers();
+    const refresh = ctx.controller.refreshAll();
+    await flush();
+    delayed.resolve({ revision });
+    await refresh;
+    await flush();
+    assert.deepEqual(lists(), [2, 2, 2]);
+    delayed = null;
+    poll();
+    await flush();
+    assert.ok(ctx.requests.at(-1).path.endsWith('/status?since=2'));
+    assert.deepEqual(lists(), [2, 2, 2]);
+    revision = '3';
+    poll();
+    await flush();
+    assert.deepEqual(lists(), [3, 3, 3]);
+    assert.ok(ctx.requests.every(entry => entry.method === 'GET'));
+  } finally {
+    ctx.controller.reset();
+  }
+});
+
+test('simultaneous refresh commands share a read without deferring user actions', async () => {
+  const ctx = controllerFixture({ request: async path => {
+    if (path === '/api/capabilities') return ctx.state.authorization;
+    if (path.endsWith('/options')) return OPTIONS;
+    if (path.includes('/status')) return { revision: '1' };
+    return { items: [], revision: '1' };
+  } });
+  try {
+    ctx.controller.sync();
+    await flush();
+    const initial = ctx.requests.map(r => r.path.split('?')[0]);
+    const paints = ctx.renders.length;
+    await Promise.all(Array.from({ length: 4 }, () => ctx.controller.refreshAll()));
+    await flush();
+    assert.deepEqual(ctx.requests.slice(initial.length).map(r => r.path.split('?')[0]).sort(), initial.sort());
+    assert.ok(ctx.renders.length - paints <= 4, 'loading and settling in the same turn share quiet renders');
+    const before = ctx.renders.length;
+    void ctx.controller.command('tab', { tab: 'history' });
+    assert.equal(ctx.renders.length, before + 1);
+    assert.deepEqual(ctx.renders.at(-1), {}, 'tab selection paints immediately');
+  } finally {
+    ctx.controller.reset();
+  }
+});
+
+test('a poll repairs only stale lists, including empty results and legacy Hubs without list revisions', async () => {
+  let poll;
+  let revision = '2';
+  const ctx = controllerFixture({
+    timers: { setTimeout(fn) { poll = fn; return 1; }, clearTimeout() { poll = null; } },
+    request: async path => {
+      if (path === '/api/capabilities') return ctx.state.authorization;
+      if (path.endsWith('/options')) return OPTIONS;
+      if (path.includes('/status')) return { revision, unchanged: path.endsWith('since=' + revision) };
+      if (path.includes('/profiles?')) return { revision: '3', items: [] };
+      if (path.includes('/alerts?')) return { items: [] };
+      return { revision: revision === '2' ? '1' : revision, items: [] };
+    }
+  });
+  try {
+    ctx.state.modelFingerprints.tab = 'history';
+    ctx.controller.sync();
+    await flush();
+    const since = () => ctx.requests.splice(0).map(r => r.path.split('/').pop().split('?')[0]);
+    since();
+    poll();
+    await flush();
+    assert.deepEqual(since(), ['status', 'runs'], 'an unchanged status can still be ahead of the history page');
+    revision = '3';
+    poll();
+    await flush();
+    assert.deepEqual(since(), ['status', 'alerts', 'runs'], 'a page already at revision 3 needs no second download');
+    await ctx.controller.command('tab', { tab: 'alerts' });
+    await ctx.controller.command('tab', { tab: 'history' });
+    assert.deepEqual(since(), [], 'empty pages are valid cached results');
+    const renders = ctx.renders.length;
+    poll();
+    await flush();
+    assert.deepEqual(since(), ['status']);
+    assert.equal(ctx.renders.length, renders, 'no paint for an unchanged poll');
+  } finally {
+    ctx.controller.reset();
+  }
+});
+
+test('suspending a pending acknowledgement keeps the write and refreshes only on resume', async () => {
+  const ack = Promise.withResolvers();
+  const ctx = controllerFixture({ request: async path => {
+    if (path === '/api/capabilities') return ctx.state.authorization;
+    if (path.endsWith('/ack')) return ack.promise;
+    if (path.includes('/alerts?')) return { items: [ALERT] };
+    return { items: [] };
+  } });
+  try {
+    ctx.controller.sync();
+    await flush();
+    const pending = ctx.controller.command('ack-alert', { alertId: ALERT.id });
+    ctx.controller.pause();
+    const before = ctx.requests.length;
+    ack.resolve({ alert: { ...ALERT, state: 'acknowledged' } });
+    await pending;
+    assert.equal(ctx.state.modelFingerprints.alerts[0].state, 'acknowledged');
+    assert.equal(ctx.requests.length, before);
+    ctx.controller.resume();
+    await flush();
+    assert.equal(ctx.requests[before].path, '/api/capabilities');
+    assert.equal(ctx.requests.filter(r => r.method === 'POST').length, 1);
+  } finally {
+    ctx.controller.reset();
+  }
+});
+
+for (const list of ['runs', 'alerts']) {
+  test(list + ' discard superseded pages, failures and repeated native filter events', async () => {
+    const pending = [];
+    const ctx = controllerFixture({ request: async path => {
+      if (path === '/api/capabilities') return ctx.state.authorization;
+      if (path.includes('/' + list + '?')) {
+        const reply = Promise.withResolvers();
+        pending.push(reply);
+        return reply.promise;
+      }
+      return { items: [] };
+    } });
+    const mf = ctx.state.modelFingerprints;
+    const filter = list === 'runs' ? 'set-run-filter' : 'set-alert-filter';
+    try {
+      mf.tab = list === 'runs' ? 'history' : 'alerts';
+      ctx.controller.sync();
+      await flush();
+      pending[0].resolve({ items: [{ id: 'first' }], nextCursor: 'next' });
+      await flush();
+      const more = ctx.controller.command('load-more-' + list);
+      assert.match(ctx.requests.at(-1).path, /cursor=next/);
+      ctx.controller.command(filter, 'profileId', 'a');
+      ctx.controller.command(filter, 'profileId', 'b');
+      const reads = ctx.requests.filter(entry => entry.path.includes('/' + list + '?'));
+      assert.equal(reads.length, 4, 'the newest filter starts without waiting for the old transport');
+      assert.ok(reads[1].signal.aborted && reads[2].signal.aborted);
+      assert.match(reads[3].path, /profileId=b/);
+      assert.doesNotMatch(reads[3].path, /cursor=/);
+      pending[1].resolve({ items: [{ id: 'old' }], nextCursor: 'old-page' });
+      await more;
+      assert.equal(mf.loading[list], true);
+      assert.deepEqual(mf[list], []);
+      pending[3].resolve({ items: [{ id: 'current' }], nextCursor: 'current-page' });
+      await flush();
+      pending[2].reject(new Error('stale response'));
+      await flush();
+      ctx.controller.command(filter, 'profileId', 'b');
+      assert.equal(pending.length, 4);
+      assert.deepEqual(mf[list], [{ id: 'current' }]);
+      assert.equal(mf[list + 'NextCursor'], 'current-page');
+      assert.equal(mf.errors[list], null);
+      assert.equal(mf.loading[list], false);
+      assert.deepEqual(ctx.toasts, []);
+    } finally {
+      ctx.controller.reset();
+    }
+  });
+}
+
+test('resume starts fresh reads and ignores responses from transports that missed cancellation', async () => {
+  const stale = Promise.withResolvers();
+  let reads = 0;
+  const ctx = controllerFixture({ request: async path => {
+    if (path === '/api/capabilities') return ctx.state.authorization;
+    if (path.includes('/profiles?')) return ++reads === 1 ? stale.promise : { items: [profile()] };
+    return { items: [] };
+  } });
+  try {
+    ctx.controller.sync();
+    await flush();
+    ctx.controller.pause();
+    ctx.controller.resume();
+    await flush();
+    assert.equal(reads, 2);
+    stale.resolve({ items: [] });
+    await flush();
+    assert.equal(ctx.state.modelFingerprints.profiles[0].id, profile().id);
+    assert.equal(ctx.state.modelFingerprints.loading.profiles, false);
+  } finally {
+    ctx.controller.reset();
+  }
+});
+
+test('run polls share a pending read, slow down after 30 seconds and stop at completion', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
+  const tick = async ms => { t.mock.timers.tick(ms); await flush(1); };
+  const blocked = Promise.withResolvers();
+  const run = { id: 'tracked', state: 'running' };
+  let reads = 0;
+  let profiles = 0;
+  const ctx = controllerFixture({ request: async path => {
+    if (path === '/api/capabilities') return ctx.state.authorization;
+    if (path.includes('/status')) return { revision: '1', unchanged: path.includes('?since=') };
+    if (path.includes('/profiles?')) {
+      profiles++;
+      return { items: [profile({ activeRunId: run.state === 'running' ? run.id : null })], revision: '1' };
+    }
+    if (path.endsWith('/runs/tracked')) return ++reads === 2 ? blocked.promise : { run: { ...run } };
+    return { items: [], revision: '1' };
+  } });
+  try {
+    ctx.controller.sync();
+    await flush();
+    await tick(0);
+    assert.equal(reads, 1);
+    await tick(1999);
+    assert.equal(reads, 1);
+    await tick(1);
+    const detail = ctx.controller.command('open-run', { runId: run.id });
+    await tick(28_000);
+    assert.equal(reads, 2, 'opening a detail and further ticks must not overlap the same read');
+    blocked.resolve({ run: { ...run } });
+    await detail;
+    await tick(4999);
+    assert.equal(reads, 2);
+    run.state = 'completed';
+    await tick(1);
+    assert.equal(ctx.state.modelFingerprints.runDetail.run.state, 'completed');
+    assert.equal(profiles, 2, 'terminal state refreshes the overview once');
+    await tick(60_000);
+    assert.equal(reads, 3);
+    assert.ok(ctx.requests.every(r => r.method === 'GET'));
+  } finally {
+    ctx.controller.reset();
+  }
+});
+
+function progressFixture(t, { runs, progress, detail, options } = {}) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
+  const active = runs || [{ id: 'a', state: 'running', sent: 1, valid: 0 }];
+  const ctx = controllerFixture({ request: async path => {
+    if (path === '/api/capabilities') return ctx.state.authorization;
+    if (path.endsWith('/options')) return options || { ...OPTIONS, progressVersion: 1 };
+    if (path.includes('/status')) return { revision: '1', activeRunCount: active.length, unchanged: path.includes('?since=') };
+    if (path.includes('/profiles?')) return {
+      items: active.map(run => profile({ id: 'p-' + run.id, activeRunId: run.id })), revision: '1'
+    };
+    if (path.includes('/runs?')) return { items: structuredClone(active), revision: '1' };
+    if (path.includes('/progress')) return progress ? progress(path) : { items: structuredClone(active) };
+    if (path.includes('/runs/')) {
+      const id = path.split('/').at(-1).split('?')[0];
+      return detail ? detail(id, path) : { run: { ...active.find(run => run.id === id) }, samples: [{ ordinal: 0 }] };
+    }
+    return { items: [], revision: '1' };
+  } });
+  const count = path => ctx.requests.filter(r => r.path.includes(path)).length;
+  const tick = async ms => { t.mock.timers.tick(ms); await flush(1); };
+  t.after(() => ctx.controller.reset());
+  return { ...ctx, active, count, tick };
+}
+
+test('a single progress read covers twenty jobs without downloading samples or repainting unchanged rows', async t => {
+  const runs = Array.from({ length: 20 }, (_, i) => ({
+    id: 'job-' + i, state: i < 2 ? 'running' : 'queued', sent: 0, valid: 0
+  }));
+  const { controller, state, count, requests, tick, renders } = progressFixture(t, { runs });
+  state.modelFingerprints.tab = 'history';
+  controller.sync();
+  await flush();
+  const before = renders.length;
+  await tick(0);
+  assert.equal(count('/progress'), 1);
+  assert.equal(count('/runs/'), 0);
+  assert.equal(renders.length, before);
+  runs[0].sent++;
+  await tick(2000);
+  assert.equal(count('/progress'), 2);
+  assert.equal(state.modelFingerprints.runs[0].sent, 1);
+  assert.deepEqual(renders.slice(before), [{ quiet: true }]);
+  runs.splice(0);
+  await tick(2000);
+  assert.equal(count('/profiles?'), 2);
+  assert.equal(count('/runs?'), 2);
+  assert.equal(count('/alerts?'), 2);
+  assert.equal(state.modelFingerprints.runs.length, 0);
+  await tick(60_000);
+  assert.equal(count('/progress'), 3, 'no work remains');
+  assert.equal(count('/runs/'), 0);
+  assert.ok(requests.every(r => r.method === 'GET'));
+});
+
+test('opening a run during a progress poll keeps its full record and ignores the late counters', async t => {
+  const pending = Promise.withResolvers();
+  const { controller, state, tick, count } = progressFixture(t, { progress: () => pending.promise });
+  controller.sync();
+  await flush();
+  await tick(0);
+  assert.equal(count('/progress'), 1);
+  await controller.command('open-run', { runId: 'a' });
+  pending.resolve({ items: [] });
+  await flush();
+  assert.equal(state.modelFingerprints.runDetail.samples.length, 1);
+  assert.equal(count('/profiles?'), 1);
+  await tick(2000);
+  assert.equal(count('/runs/a'), 2);
+  assert.equal(count('/progress'), 1);
+  await controller.command('close-run');
+  await tick(2000);
+  assert.equal(count('/progress'), 2);
+  assert.equal(count('/runs/a'), 2);
+});
+
+test('compact progress reuses only a known snapshot and drops it on suspension', async t => {
+  let n = 0;
+  const { controller, state, requests, active, tick, count } = progressFixture(t, { progress: () => {
+    if (++n === 1 || n === 4 || n === 5) return { revision: '17', items: structuredClone(active) };
+    if (n === 2) return { revision: '17', unchanged: true };
+    if (n === 3) return { revision: '18', unchanged: true };
+    return { revision: '18', items: [] };
+  } });
+  const paths = () => requests.filter(r => r.path.includes('/progress')).map(r => r.path.split('/').at(-1));
+  state.modelFingerprints.tab = 'history';
+  controller.sync();
+  await flush();
+  await tick(0);
+  await tick(2000);
+  await tick(2000);
+  assert.deepEqual(paths(), ['progress', 'progress?since=17', 'progress?since=17']);
+  assert.equal(count('/profiles?'), 1, 'an unmatched unchanged response cannot mean completion');
+  await tick(1999);
+  assert.equal(count('/progress'), 3);
+  await tick(1);
+  assert.equal(paths()[3], 'progress', 'retry without a mismatched snapshot');
+  controller.pause();
+  controller.resume();
+  await flush();
+  await tick(0);
+  assert.equal(paths()[4], 'progress', 'resume starts with a fresh snapshot');
+  active.splice(0);
+  await tick(2000);
+  assert.equal(paths().at(-1), 'progress?since=17');
+  assert.equal(count('/profiles?'), 3);
+  assert.deepEqual(state.modelFingerprints.runs, []);
+});
+
+test('a slow options read avoids a burst of detail requests while leaving profiles available', async t => {
+  const options = Promise.withResolvers();
+  const { controller, state, count, tick } = progressFixture(t, { options: options.promise });
+  controller.sync();
+  await flush();
+  assert.equal(state.modelFingerprints.profiles.length, 1);
+  await tick(500);
+  assert.equal(count('/runs/'), 0);
+  options.resolve({ ...OPTIONS, progressVersion: 1 });
+  await flush();
+  await tick(0);
+  assert.equal(count('/progress'), 1);
+  assert.equal(count('/runs/'), 0);
+});
+
+test('a visible run reuses samples until the revision changes, even if the counters stay the same', async t => {
+  let revision = '1';
+  const running = { id: 'a', state: 'running', sent: 1, valid: 0 };
+  const { controller, state, count, tick, active, renders } = progressFixture(t, {
+    runs: [running, { id: 'b', state: 'queued', sent: 0, valid: 0 }],
+    progress: () => ({ revision, items: structuredClone(active) }),
+    detail: () => ({
+      run: { ...running, state: active.length ? 'running' : 'completed' },
+      samples: [{ ordinal: 0, state: revision === '1' ? 'dispatched' : 'completed' }], revision
+    })
+  });
+  const mf = state.modelFingerprints;
+  mf.tab = 'history';
+  mf.runDetailId = 'a';
+  controller.sync();
+  await flush();
+  const before = renders.length;
+  await tick(0);
+  assert.equal(count('/runs/a'), 1, 'a deep link already fetched the detail');
+  assert.equal(count('/progress'), 1, 'the second job needs its first progress check');
+  await tick(2000);
+  assert.equal(count('/runs/a'), 1);
+  assert.equal(count('/progress'), 2);
+  assert.equal(renders.length, before);
+  assert.equal(mf.runDetail.samples[0].state, 'dispatched');
+  revision = '2';
+  await tick(2000);
+  assert.equal(count('/runs/a'), 2);
+  assert.equal(mf.runDetail.samples[0].state, 'completed');
+  await tick(2000);
+  assert.equal(count('/runs/a'), 2);
+  active.splice(0);
+  revision = '3';
+  await tick(2000);
+  assert.equal(count('/runs/a'), 3);
+  assert.equal(mf.runDetail.run.state, 'completed');
+  assert.equal(count('/profiles?'), 2);
+  await tick(8000);
+  assert.equal(count('/progress'), 5);
+});
+
+test('a detail finishing after a different job needs the newer overview too', async t => {
+  const lastDetail = Promise.withResolvers();
+  const running = { id: 'a', state: 'running', sent: 1, valid: 0 };
+  const { controller, state, count, tick, active } = progressFixture(t, {
+    runs: [running, { id: 'b', state: 'running', sent: 1, valid: 0 }],
+    progress: () => ({ revision: active.length === 2 ? '1' : '2', items: structuredClone(active) }),
+    detail: () => active.length === 2 ? { run: running, revision: '1' } : lastDetail.promise
+  });
+  const mf = state.modelFingerprints;
+  mf.tab = 'history';
+  mf.runDetailId = 'a';
+  controller.sync();
+  await flush();
+  await tick(0);
+  active.pop();
+  await tick(2000);
+  assert.equal(count('/profiles?'), 2);
+  assert.deepEqual(mf.profiles.map(p => p.activeRunId), ['a']);
+  active.pop();
+  lastDetail.resolve({ run: { ...running, state: 'completed' }, revision: '3' });
+  await flush();
+  assert.equal(mf.runDetail.run.state, 'completed');
+  assert.equal(mf.profiles.length, 0);
+  assert.equal(count('/profiles?'), 3);
+});
+
+test('a single open run needs only one read per tick and reuses the full detail on unchanged', async t => {
+  let revision = '1';
+  const { controller, state, tick, count, active, renders, requests } = progressFixture(t, {
+    detail: (id, path) => path.endsWith('?since=' + revision)
+      ? { revision, unchanged: true }
+      : { revision, run: { ...active[0] }, samples: [{ ordinal: 0, state: revision === '1' ? 'dispatched' : 'completed' }] }
+  });
+  const mf = state.modelFingerprints;
+  mf.tab = 'history';
+  mf.runDetailId = 'a';
+  controller.sync();
+  await flush();
+  const detail = mf.runDetail;
+  const before = renders.length;
+  await tick(2000);
+  assert.equal(mf.runDetail, detail);
+  assert.equal(renders.length, before);
+  assert.equal(count('/runs/a?since=1'), 1);
+  for (let n = 2; n <= 6; n++) {
+    revision = String(n);
+    await tick(2000);
+    assert.equal(mf.runDetail.revision, revision);
+    assert.equal(mf.runDetail.samples[0].state, 'completed');
+  }
+  assert.equal(count('/progress'), 0);
+  assert.equal(count('/runs/a'), 7);
+  assert.ok(requests.every(r => r.method === 'GET'));
+});
+
+test('a terminal detail with an earlier revision cannot reuse status that still counts the job', async t => {
+  const { controller, state, count, tick, active } = progressFixture(t, {
+    detail: () => active.length
+      ? { revision: '0', run: active[0] }
+      : { revision: '1', run: { id: 'a', state: 'completed' } }
+  });
+  const mf = state.modelFingerprints;
+  mf.runDetailId = 'a';
+  controller.sync();
+  await flush();
+  assert.equal(mf.status.activeRunCount, 1);
+  active.pop();
+  await tick(2000);
+  assert.equal(count('/status'), 2);
+  assert.equal(mf.profiles.length, 0);
+  assert.equal(mf.runDetail.run.state, 'completed');
+});
+
+for (const open of [false, true]) {
+  test(`completion shares a same-revision status refresh with the ${open ? 'detail' : 'progress'} read`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
+    const reading = Promise.withResolvers();
+    const profiles = Promise.withResolvers();
+    let done = false;
+    const ctx = controllerFixture({ request: async path => {
+      const revision = done ? '2' : '1';
+      if (path === '/api/capabilities') return ctx.state.authorization;
+      if (path.endsWith('/options')) return { ...OPTIONS, progressVersion: 1 };
+      if (path.includes('/status')) return { revision, activeRunCount: done ? 0 : 1 };
+      if (path.includes('/profiles?')) return done ? profiles.promise : { revision, items: [profile({ activeRunId: 'a' })] };
+      if (path.includes('/progress') || path.includes('/runs/a?')) return reading.promise;
+      if (path.endsWith('/runs/a')) return { revision, run: { id: 'a', state: 'running' }, samples: [] };
+      return { revision, items: [] };
+    } });
+    t.after(() => ctx.controller.reset());
+    const mf = ctx.state.modelFingerprints;
+    mf.tab = 'history';
+    if (open) mf.runDetailId = 'a';
+    ctx.controller.sync();
+    await flush();
+    t.mock.timers.tick(2000);
+    await flush();
+    done = true;
+    t.mock.timers.tick(13_000);
+    await flush();
+    assert.equal(mf.status.revision, '2');
+    assert.ok(mf.loading.profiles);
+    reading.resolve(open
+      ? { revision: '2', run: { id: 'a', state: 'completed' }, samples: [] }
+      : { revision: '2', items: [] });
+    await flush();
+    profiles.resolve({ revision: '2', items: [profile({ activeRunId: null })] });
+    await flush();
+    if (open) assert.equal(mf.runDetail.run.state, 'completed');
+    assert.equal(mf.profiles[0].activeRunId, null);
+    for (const path of ['/status', '/profiles?', '/alerts?']) {
+      assert.equal(ctx.requests.filter(r => r.path.includes(path)).length, 2, path);
+    }
+    const historyReads = () => ctx.requests.filter(r => r.path.includes('/runs?')).length;
+    assert.equal(historyReads(), open ? 0 : 2);
+    if (open) {
+      await ctx.controller.command('close-run');
+      await flush();
+      assert.equal(historyReads(), 1);
+    }
+  });
+}
+
+for (const stacked of [false, true]) {
+  test(`a run detail refreshes only visible history in the ${stacked ? 'stacked' : 'tabbed'} view`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
+    let revision = '1';
+    const ctx = controllerFixture({ request: async path => {
+      if (path === '/api/capabilities') return ctx.state.authorization;
+      if (path.endsWith('/options')) return OPTIONS;
+      if (path.includes('/status')) return { revision, unchanged: path.endsWith('since=' + revision) };
+      if (path.endsWith('/runs/a')) return { revision, run: { id: 'a', state: 'completed' } };
+      if (path.includes('/runs?')) return { revision, items: [{ id: 'run-' + revision }] };
+      return { revision, items: [] };
+    } });
+    t.after(() => ctx.controller.reset());
+    const history = () => ctx.requests.filter(r => r.path.includes('/runs?'));
+    ctx.state.presentation = { backgroundController: stacked };
+    const mf = ctx.state.modelFingerprints;
+    mf.tab = 'history';
+    mf.runFilters.profileId = 'selected';
+    ctx.controller.sync();
+    await flush();
+    assert.equal(history().length, 1);
+    await ctx.controller.openRoute({ runId: 'a' });
+    await ctx.controller.command('close-run');
+    await flush();
+    assert.equal(history().length, 1, 'the first page is still current');
+    await ctx.controller.openRoute({ runId: 'a' });
+    for (revision of ['2', '3']) {
+      t.mock.timers.tick(15_000);
+      await flush();
+    }
+    assert.equal(history().length, stacked ? 3 : 1);
+    assert.equal(mf.runDetail.run.id, 'a');
+    await ctx.controller.openRoute({});
+    await flush();
+    assert.equal(history().length, stacked ? 3 : 2);
+    assert.equal(mf.runs[0].id, 'run-3');
+    assert.ok(history().every(r => r.path.includes('profileId=selected')));
+  });
+}
+
+test('a Hub downgrade falls back to individual reads without losing an active job', async t => {
+  const { controller, count, tick } = progressFixture(t, { progress: () => {
+    throw Object.assign(new Error('old Hub'), { status: 404 });
+  } });
+  controller.sync();
+  await flush();
+  await tick(0);
+  await tick(2000);
+  await tick(2000);
+  assert.equal(count('/progress'), 1);
+  assert.equal(count('/runs/a'), 2);
+  assert.equal(count('/profiles?'), 1);
+});
+
+test('a completed cancellation retires in-flight details even when the transport ignores abort', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
+  const delayed = Promise.withResolvers();
+  let cancelled = false;
+  const run = { id: 'a', state: 'running', sent: 1, valid: 0 };
+  const ctx = controllerFixture({ request: async path => {
+    if (path === '/api/capabilities') return ctx.state.authorization;
+    if (path.endsWith('/options')) return { ...OPTIONS, progressVersion: 1 };
+    if (path.includes('/status')) return { revision: cancelled ? '2' : '1' };
+    if (path.includes('/profiles?')) return { items: [profile({ activeRunId: cancelled ? null : 'a' })] };
+    if (path.endsWith('/runs/a/cancel')) {
+      cancelled = true;
+      return { state: 'cancelled', cancelRequested: true };
+    }
+    if (path.includes('/runs/a?')) return delayed.promise;
+    if (path.endsWith('/runs/a')) return { revision: '1', run, samples: [] };
+    return { items: [] };
+  } });
+  t.after(() => ctx.controller.reset());
+  const mf = ctx.state.modelFingerprints;
+  mf.tab = 'history';
+  mf.runDetailId = 'a';
+  ctx.controller.sync();
+  await flush();
+  t.mock.timers.tick(2000);
+  await flush();
+  const read = ctx.requests.at(-1);
+  assert.ok(read.path.endsWith('/runs/a?since=1'));
+  await ctx.controller.command('cancel-run', { runId: 'a' });
+  await flush();
+  const before = ctx.requests.length;
+  delayed.resolve({ revision: '1', run, samples: [] });
+  await flush();
+  assert.equal(mf.runDetail.run.state, 'cancelled');
+  assert.ok(read.signal.aborted);
+  t.mock.timers.tick(6000);
+  await flush();
+  assert.equal(ctx.requests.length, before);
+  assert.equal(ctx.requests.filter(r => r.method === 'POST').length, 1);
+});
+
+test('a confirmed job accepted while hidden is read on resume and never submitted twice', async t => {
+  const admitted = Promise.withResolvers();
+  const ctx = controllerFixture({ request: async (path, opts) => {
+    if (path === '/api/capabilities') return ctx.state.authorization;
+    if (path.endsWith('/options')) return OPTIONS;
+    if (path.includes('/profiles?')) return { items: [profile()] };
+    if (path.endsWith('/runs') && opts.method === 'POST') return admitted.promise;
+    if (path.endsWith('/runs/job')) return { run: { id: 'job', state: 'completed' } };
+    return { items: [] };
+  } });
+  t.after(() => ctx.controller.reset());
+  ctx.controller.sync();
+  await flush();
+  await ctx.controller.command('run-now', { profileId: profile().id });
+  await ctx.controller.command('set-run-confirm', 'charge', true);
+  const pending = ctx.controller.command('confirm-run');
+  await flush();
+  ctx.controller.pause();
+  const before = ctx.requests.length;
+  admitted.resolve({ runId: 'job' });
+  await pending;
+  await flush();
+  assert.equal(ctx.requests.length, before);
+  assert.equal(ctx.state.modelFingerprints.runConfirm, null);
+  ctx.controller.resume();
+  await flush();
+  assert.equal(ctx.requests[before].path, '/api/capabilities');
+  assert.equal(ctx.state.modelFingerprints.runDetail.run.state, 'completed');
+  assert.equal(ctx.requests.filter(r => r.method === 'POST').length, 1);
+  assert.equal(ctx.requests.filter(r => r.path.endsWith('/runs/job')).length, 1);
+});
+
+test('an operation lookup cannot reopen a run after the owner leaves or resets the Hub', async t => {
+  const lookup = Promise.withResolvers();
+  const ctx = controllerFixture({ request: async path => {
+    if (path === '/api/capabilities') return ctx.state.authorization;
+    if (path.endsWith('/options')) return OPTIONS;
+    if (path.includes('/runs?operationId=')) return lookup.promise;
+    return { items: [] };
+  } });
+  t.after(() => ctx.controller.reset());
+  ctx.controller.sync();
+  await flush();
+  ctx.state.modelFingerprints.ambiguousRun = { operationId: 'request-a' };
+  const first = ctx.controller.command('reconcile-run');
+  const second = ctx.controller.command('reconcile-run');
+  await flush();
+  ctx.controller.reset();
+  lookup.resolve({ items: [{ id: 'old-job' }] });
+  await Promise.all([first, second]);
+  const reads = ctx.requests.filter(r => r.path.includes('/runs?operationId='));
+  assert.equal(reads.length, 1);
+  assert.ok(reads[0].signal.aborted);
+  assert.equal(ctx.state.modelFingerprints.runDetailId, '');
+  assert.ok(ctx.requests.every(r => r.method === 'GET' && !r.path.includes('old-job')));
+});
+
+test('a progress failure respects Retry-After and never implies job completion', async t => {
+  let attempts = 0;
+  const { controller, tick, count } = progressFixture(t, { progress: () => {
+    if (++attempts === 1) throw Object.assign(new Error('limited'), { status: 429, retryAfterSeconds: 42 });
+    return { items: [{ id: 'a', state: 'running', sent: 1, valid: 0 }] };
+  } });
+  controller.sync();
+  await flush();
+  await tick(0);
+  await tick(41_999);
+  assert.equal(count('/progress'), 1);
+  assert.equal(count('/profiles?'), 1);
+  assert.equal(count('/runs/'), 0);
+  await tick(1);
+  assert.equal(count('/progress'), 2);
+  controller.pause();
+  await tick(60_000);
+  assert.equal(count('/progress'), 2);
+});
+
+test('status backs off on Retry-After, recovers, and stops when leaving fingerprint profiles', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
+  const tick = async ms => { t.mock.timers.tick(ms); await flush(1); };
+  let polls = 0;
+  const ctx = controllerFixture({ request: async path => {
+    if (path === '/api/capabilities') return ctx.state.authorization;
+    if (path.includes('/status')) {
+      if (++polls === 1) throw Object.assign(new Error('limited'), { status: 429, retryAfterSeconds: 45 });
+      return { revision: '1', unchanged: path.includes('?since=') };
+    }
+    return { items: [], revision: '1' };
+  } });
+  try {
+    ctx.controller.sync();
+    await flush();
+    assert.equal(ctx.state.modelFingerprints.errors.status.code, 'rate_limited');
+    await tick(44_999);
+    assert.equal(polls, 1);
+    await tick(1);
+    assert.equal(polls, 2);
+    assert.equal(ctx.state.modelFingerprints.errors.status, null);
+    await tick(15_000);
+    assert.equal(polls, 3);
+    ctx.state.modelEvidenceAvailable = true;
+    ctx.state.desktopSettings = { hubMode: 'client' };
+    ctx.state.prefs.view = 'accounts';
+    ctx.state.prefs.limitTab = 'overview';
+    ctx.controller.sync();
+    const count = ctx.requests.length;
+    await tick(90_000);
+    assert.equal(ctx.requests.length, count);
+  } finally {
+    ctx.controller.reset();
+  }
+});
+
+test('forced profile reads queue one follow-up, and leaving the view discards a queued retry', async () => {
+  const first = Promise.withResolvers();
+  const second = Promise.withResolvers();
+  let reads = 0;
+  const ctx = controllerFixture({ request: async path => {
+    if (path === '/api/capabilities') return ctx.state.authorization;
+    if (path.includes('/profiles?')) return ++reads === 1 ? first.promise : second.promise;
+    return { items: [] };
+  } });
+  try {
+    ctx.controller.sync();
+    await flush();
+    const retry = () => ctx.controller.command('retry-profiles');
+    const waiting = [retry(), retry()];
+    assert.equal(reads, 1);
+    first.resolve({ items: [] });
+    await flush();
+    assert.equal(reads, 2);
+    waiting.push(retry());
+    ctx.state.prefs.view = 'devices';
+    ctx.controller.sync();
+    second.resolve({ items: [profile()] });
+    await Promise.all(waiting);
+    assert.equal(reads, 2);
+    assert.deepEqual(ctx.state.modelFingerprints.profiles, []);
+  } finally {
+    ctx.controller.reset();
+  }
+});
+
+test('execution readiness follows the newer Hub snapshot and falls back for older Hubs', () => {
+  const mf = {
+    options: OPTIONS,
+    status: { ready: false, executionState: 'paused', workerReady: false, asOf: '2026-12-22T00:00:15Z' },
+    runConfirm: { chargeChecked: true }
+  };
+  assert.equal(fingerprintExecutionIssue(mf), 'fingerprints.execution.workerUnavailable');
+  mf.options = { ...OPTIONS, asOf: '2026-12-22T00:00:30Z' };
+  assert.equal(canConfirmFingerprintRun(mf), true);
+  mf.options = { ...mf.options, ready: false, execution: { state: 'paused', dispatchEnabled: false } };
+  mf.status = { ...mf.status, ready: true, executionState: 'ready', workerReady: true };
+  assert.equal(fingerprintExecutionIssue(mf), 'fingerprints.execution.dispatchDisabled');
+  mf.status = { unchanged: true, asOf: '2026-12-22T00:00:45Z' };
+  assert.equal(fingerprintExecutionIssue(mf), 'fingerprints.execution.dispatchDisabled');
+});
+
+async function compactStatusFixture(t, poll) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.parse(OPTIONS.asOf) });
+  const full = {
+    revision: '17', executionState: 'ready', ready: true, asOf: OPTIONS.asOf,
+    unacknowledgedCount: 2, highestSeverity: 'high', recentIncidentIds: ['a', 'b'], activeRunCount: 0
+  };
+  const paths = [];
+  const ctx = controllerFixture({ request: async path => {
+    if (path === '/api/capabilities') return ctx.state.authorization;
+    if (path.endsWith('/options')) return { ...OPTIONS, compactStatusVersion: 1 };
+    if (path.includes('/status')) {
+      paths.push(path.split('/').at(-1));
+      return paths.length === 1 ? { ...full } : poll(paths.at(-1), full);
+    }
+    return { revision: '17', items: [] };
+  } });
+  t.after(() => ctx.controller.reset());
+  ctx.controller.sync();
+  await flush();
+  return {
+    ...ctx, paths, mf: ctx.state.modelFingerprints,
+    tick: async (ms = 15_000) => { t.mock.timers.tick(ms); await flush(); }
+  };
+}
+
+test('compact status keeps the inbox while readiness changes and replaces it on a new revision', async t => {
+  let changed = false;
+  const { controller, mf, paths, tick, requests } = await compactStatusFixture(t, (path, full) => {
+    if (changed) return { ...full, revision: '18', unacknowledgedCount: 0, highestSeverity: null, recentIncidentIds: [] };
+    return {
+      revision: '17', unchanged: true, ready: false, executionState: 'paused', workerReady: false,
+      asOf: new Date(Date.now()).toISOString()
+    };
+  });
+  const start = requests.length;
+  await tick();
+  assert.deepEqual(paths, ['status', 'status?since=17&compact=1']);
+  assert.equal(requests.length, start + 1);
+  assert.equal(fingerprintExecutionIssue(mf), 'fingerprints.execution.workerUnavailable');
+  assert.deepEqual(mf.status.recentIncidentIds, ['a', 'b']);
+  assert.equal(mf.status.highestSeverity, 'high');
+  assert.equal(mf.status.unacknowledgedCount, 2);
+  assert.equal(mf.status.activeRunCount, 0);
+  changed = true;
+  await tick();
+  assert.equal(paths.at(-1), 'status?since=17&compact=1');
+  assert.equal(mf.status.revision, '18');
+  assert.equal(mf.status.unacknowledgedCount, 0);
+  assert.deepEqual(mf.status.recentIncidentIds, []);
+  assert.equal(requests.filter(r => r.path.includes('/alerts?')).length, 2);
+  await controller.refreshAll();
+  assert.equal(paths.at(-1), 'status?since=18', 'an explicit refresh requests the full status');
+  assert.ok(requests.every(r => r.method === 'GET'));
+});
+
+for (const failure of ['downgrade', 'mismatched revision']) {
+  test(`compact status recovers with a full read after a ${failure}`, async t => {
+    const { mf, paths, tick } = await compactStatusFixture(t, (path, full) => {
+      if (!path.includes('compact')) return { ...full, revision: '18', recentIncidentIds: ['new'] };
+      if (failure === 'downgrade') throw Object.assign(new Error('invalid query'), { status: 400 });
+      return { unchanged: true, revision: '18' };
+    });
+    await tick();
+    assert.deepEqual(paths, ['status', 'status?since=17&compact=1', 'status']);
+    assert.equal(mf.errors.status, null);
+    assert.deepEqual(mf.status.recentIncidentIds, ['new']);
+    await tick();
+    assert.equal(paths.at(-1), 'status?since=18');
+  });
+}
+
+test('a compact status poll respects rate limits and never retries after suspension', async t => {
+  const delayed = Promise.withResolvers();
+  let limited = true;
+  const { controller, paths, tick } = await compactStatusFixture(t, () => {
+    if (limited) throw Object.assign(new Error('limited'), { status: 429, retryAfterSeconds: 45 });
+    return delayed.promise;
+  });
+  await tick();
+  assert.equal(paths.length, 2);
+  limited = false;
+  await tick(44_999);
+  assert.equal(paths.length, 2);
+  await tick(1);
+  assert.equal(paths.at(-1), 'status?since=17&compact=1');
+  controller.pause();
+  delayed.reject(Object.assign(new Error('invalid query'), { status: 400 }));
+  await tick(60_000);
+  assert.equal(paths.length, 3);
+});
+
+test('a heartbeat pauses and restores manual checks without reloading lists or submitting a job', async () => {
+  let poll;
+  let workerReady = true;
+  let tick = 0;
+  const ctx = controllerFixture({
+    timers: { setTimeout(fn) { poll = fn; return 1; }, clearTimeout() { poll = null; } },
+    request: async path => {
+      if (path === '/api/capabilities') return ctx.state.authorization;
+      if (path.endsWith('/options')) return OPTIONS;
+      if (path.includes('/profiles?')) return { items: [profile()], revision: '1' };
+      if (path.includes('/status')) return {
+        revision: '1', unchanged: path.includes('?since=1'), ready: workerReady, workerReady,
+        dispatchEnabled: true, keyringReady: true, executionState: workerReady ? 'ready' : 'paused',
+        blockedReason: workerReady ? null : 'worker_unavailable',
+        asOf: new Date(Date.parse(OPTIONS.asOf) + 15_000 * ++tick).toISOString()
+      };
+      return { items: [], revision: '1' };
+    }
+  });
+  const { state, controller, requests, renders } = ctx;
+  configureViewContext({ state, tr: (key, params) => t('en', key, params), escapeHtml: String });
+  async function heartbeat(ready) {
+    workerReady = ready;
+    const start = requests.length;
+    poll();
+    await flush();
+    assert.deepEqual(requests.slice(start).map(r => r.path), ['/api/model-fingerprints/status?since=1']);
+  }
+  try {
+    controller.sync();
+    await flush();
+    const before = renders.length;
+    await heartbeat(false);
+    assert.deepEqual(renders.slice(before), [{ quiet: true }]);
+    assert.match(renderModelFingerprintSection(), /data-fp-action="run-now"[^>]* disabled/);
+    await controller.command('run-now', { profileId: profile().id });
+    assert.equal(state.modelFingerprints.runConfirm, null);
+    await heartbeat(true);
+    await controller.command('run-now', { profileId: profile().id });
+    await controller.command('set-run-confirm', 'charge', true);
+    const consent = state.modelFingerprints.runConfirm;
+    assert.ok(consent.chargeChecked);
+    await heartbeat(false);
+    assert.match(renderModelFingerprintSection(), /data-fp-run-submit disabled/);
+    await controller.command('confirm-run');
+    await heartbeat(true);
+    assert.equal(state.modelFingerprints.runConfirm, consent);
+    assert.doesNotMatch(renderModelFingerprintSection(), /data-fp-run-submit disabled/);
+    assert.ok(requests.every(r => r.method === 'GET'));
+  } finally {
+    controller.reset();
+  }
+});
 
 test('polling preserves the revision and plan the user saw when editing, running and scheduling', async () => {
   const ctx = controllerFixture({ request: async () => ({}) });
@@ -851,6 +1795,160 @@ test('background visibilitychange aborts in-flight work and resume refreshes fre
   }
 });
 
+function comparisonFixture(t, { options, report }) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.parse(OPTIONS.asOf) });
+  let revision = '1';
+  const ctx = controllerFixture({ request: async path => {
+    if (path === '/api/capabilities') return ctx.state.authorization;
+    if (path.endsWith('/options')) return options || { ...OPTIONS, insightsVersion: 1 };
+    if (path.includes('/status')) return { revision, unchanged: path.endsWith('since=' + revision) };
+    if (path.includes('/insights')) return report(revision);
+    if (path.includes('/profiles?')) return { revision, items: [profile()] };
+    return { revision, items: [] };
+  } });
+  t.after(() => ctx.controller.reset());
+  return {
+    ...ctx, mf: ctx.state.modelFingerprints,
+    count: path => ctx.requests.filter(r => r.path.includes(path)).length,
+    tick: async (next = revision) => { revision = next; t.mock.timers.tick(15_000); await flush(); }
+  };
+}
+
+for (const enabled of [false, true]) {
+  test(`comparison waits for delayed Hub options when support becomes ${enabled ? 'available' : 'unavailable'}`, async t => {
+    const options = Promise.withResolvers();
+    const { controller, mf, count } = comparisonFixture(t, {
+      options: options.promise, report: () => ({ items: [] })
+    });
+    mf.tab = 'insights';
+    if (!enabled) mf.options = { ...OPTIONS, insightsVersion: 1 };
+    controller.sync();
+    await flush();
+    assert.equal(mf.profiles.length, 1);
+    assert.equal(count('/insights'), 0);
+    options.resolve({ ...OPTIONS, insightsVersion: enabled ? 1 : null });
+    await flush();
+    assert.equal(count('/insights'), enabled ? 1 : 0);
+    assert.equal(mf.tab, enabled ? 'insights' : 'profiles');
+    assert.equal(Boolean(mf.insights), enabled);
+  });
+}
+
+test('two profile refreshes during a comparison get one current report and never display the old one', async t => {
+  const initial = Promise.withResolvers();
+  const latest = Promise.withResolvers();
+  const { controller, mf, count, tick, requests } = comparisonFixture(t, {
+    report: revision => revision === '1' ? initial.promise : latest.promise
+  });
+  controller.sync();
+  await flush();
+  await controller.command('tab', { tab: 'insights' });
+  await tick('2');
+  await tick('3');
+  assert.equal(count('/profiles?'), 3);
+  assert.equal(count('/insights'), 1);
+  initial.resolve({ items: [{ profileId: 'obsolete' }] });
+  await flush();
+  assert.equal(mf.insights, null);
+  assert.equal(count('/insights'), 2);
+  assert.ok(mf.loading.insights);
+  await controller.command('tab', { tab: 'insights' });
+  latest.resolve({ items: [{ profileId: 'current' }] });
+  await flush();
+  assert.equal(mf.insights.items[0].profileId, 'current');
+  assert.equal(count('/insights'), 2);
+  assert.ok(requests.every(r => r.method === 'GET'));
+});
+
+test('a limited comparison recovers on an unchanged feed after Retry-After without refetching lists', async t => {
+  let limited = true;
+  const { controller, mf, count, tick } = comparisonFixture(t, {
+    report: () => {
+      if (limited) throw Object.assign(new Error('limited'), { status: 429, retryAfterSeconds: 45 });
+      return { items: [] };
+    }
+  });
+  controller.sync();
+  await flush();
+  await controller.command('tab', { tab: 'insights' });
+  await flush();
+  assert.equal(mf.errors.insights.code, 'rate_limited');
+  limited = false;
+  await tick();
+  await tick();
+  assert.equal(count('/insights'), 1);
+  await tick();
+  assert.equal(count('/insights'), 2);
+  assert.equal(mf.errors.insights, null);
+  assert.deepEqual(mf.insights.items, []);
+  await tick();
+  assert.equal(count('/insights'), 2);
+  assert.equal(count('/profiles?'), 1);
+});
+
+test('a queued comparison respects a late rate limit and stops after leaving the report', async t => {
+  const initial = Promise.withResolvers();
+  const { controller, mf, count, tick } = comparisonFixture(t, { report: () => initial.promise });
+  controller.sync();
+  await flush();
+  await controller.command('tab', { tab: 'insights' });
+  await tick('2');
+  initial.reject(Object.assign(new Error('limited'), { status: 429, retryAfterSeconds: 60 }));
+  await flush();
+  assert.equal(mf.errors.insights.code, 'rate_limited');
+  await controller.refreshAll();
+  await flush();
+  assert.equal(count('/insights'), 1);
+  await controller.command('tab', { tab: 'profiles' });
+  for (let i = 0; i < 5; i++) await tick();
+  assert.equal(count('/insights'), 1);
+});
+
+for (const leave of ['window', 'tab']) {
+  test(`comparison polling survives a ${leave} change during the server cooldown`, async t => {
+    let limited = true;
+    const { controller, mf, count, tick } = comparisonFixture(t, {
+      report: () => {
+        if (limited) throw Object.assign(new Error('limited'), { status: 429, retryAfterSeconds: 45 });
+        return { items: [] };
+      }
+    });
+    controller.sync();
+    await flush();
+    await controller.command('tab', { tab: 'insights' });
+    await flush();
+    assert.equal(mf.errors.insights.code, 'rate_limited');
+    limited = false;
+    if (leave === 'window') {
+      controller.pause();
+      controller.resume();
+    } else {
+      await controller.command('tab', { tab: 'profiles' });
+      await controller.command('tab', { tab: 'insights' });
+    }
+    await flush();
+    await tick();
+    await tick();
+    assert.equal(count('/insights'), 1, 'returning early must keep Retry-After');
+    await tick();
+    assert.equal(count('/insights'), 2);
+    assert.deepEqual(mf.insights.items, []);
+  });
+}
+
+test('a rejected comparison is not retried on every successful status check', async t => {
+  const { controller, count, tick } = comparisonFixture(t, {
+    report: () => { throw Object.assign(new Error('not authorized'), { status: 403 }); }
+  });
+  controller.sync();
+  await flush();
+  await controller.command('tab', { tab: 'insights' });
+  await flush();
+  await tick();
+  await tick();
+  assert.equal(count('/insights'), 1);
+});
+
 test('comparison is capability-gated and selecting a new pin cannot display a late report or issue a POST', async () => {
   const base = profile({ referenceId: 'reference-a' });
   const other = profile({ id: 'other', referenceId: 'reference-b' });
@@ -883,6 +1981,7 @@ test('comparison is capability-gated and selecting a new pin cannot display a la
     assert.equal(mf.insights, null);
     await ctx.controller.command('compare-reference', { referenceId: 'reference-b' });
     await waitFor(() => mf.insights?.reference?.id === 'reference-b');
+    assert.ok(ctx.requests.find(r => r.path.endsWith('referenceId=reference-a')).signal.aborted);
     complete({ items: [], reference: { id: 'reference-a' } });
     await flush();
     assert.equal(mf.insights.reference.id, 'reference-b');

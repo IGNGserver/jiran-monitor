@@ -93,6 +93,45 @@ test('Hub account metadata reads lazily rotate a previous-key envelope with comp
   assert.deepEqual(await repository.getHubAccountCredential('rotation-account'), beforeLostRace);
 });
 
+test('only owner metadata reads batch credentials, isolate failures and preserve edits during rotation', async t => {
+  const store = new MemoryRepository();
+  const service = createHubAccountService({
+    store, credentialKey: 'current', previousCredentialKeys: ['previous'], logger: {}
+  });
+  t.after(() => service.stop());
+  for (let i = 0; i < 35; i++) {
+    const id = 'account-' + String(i).padStart(2, '0');
+    const envelope = encryptCredential({ apiKey: 'secret-' + i, region: 'region-' + i },
+      i === 1 ? 'unknown' : i < 3 ? 'previous' : 'current');
+    await store.createHubAccount({ id, name: id, provider: 'deepseek' }, envelope, null);
+  }
+  const groups = [];
+  const get = store.getHubAccountCredential.bind(store);
+  const reads = [];
+  store.getHubAccountCredential = id => { reads.push(id); return get(id); };
+  store.listHubAccountCredentials = async ids => {
+    groups.push(ids);
+    if (groups.length === 2) throw new Error('batch unavailable');
+    const result = new Map([...ids].reverse().map(id => [id, store.hubCredentials.get(id)]));
+    store.hubCredentials.set('account-00', encryptCredential({ apiKey: 'secret-edited' }, 'current'));
+    return result;
+  };
+  const publicRows = await service.listAccounts();
+  assert.deepEqual(groups, []);
+  assert.deepEqual(reads, []);
+  assert.ok(publicRows.every(row => !('credentialConfigured' in row) && !('credentialMetadata' in row)));
+  const rows = await service.listAccounts({ includeCredentialMetadata: true });
+  assert.deepEqual(groups.map(group => group.length), [32, 3]);
+  assert.deepEqual(reads, groups[1]);
+  assert.deepEqual(rows.map(row => row.id), publicRows.map(row => row.id));
+  assert.equal(rows[1].credentialConfigured, undefined);
+  assert.equal(rows[2].credentialMetadata.region, 'region-2');
+  assert.equal(rows[34].credentialMetadata.region, 'region-34');
+  assert.doesNotMatch(JSON.stringify(rows), /secret-|ciphertext/);
+  assert.equal(decryptCredential(await get('account-00'), 'current').apiKey, 'secret-edited');
+  assert.equal(decryptCredential(await get('account-02'), 'current').apiKey, 'secret-2');
+});
+
 test('Hub account service validates, encrypts, and exposes only manual account metadata', async () => {
   const repository = new MemoryRepository();
   const seen = [];

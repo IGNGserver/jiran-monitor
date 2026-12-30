@@ -16,10 +16,10 @@ function createLatestPublisher({ publish, delayMs = 50, onError = () => {} }) {
     return completion;
   }
 
-  function request(nextReason = 'update') {
+  function request(nextReason = 'update', { preservePendingReason = false } = {}) {
     if (closed) return Promise.resolve();
+    if (!dirty || !preservePendingReason) reason = nextReason;
     dirty = true;
-    reason = nextReason;
     const result = nextCompletion();
     if (!active) {
       const inFlight = (async () => {

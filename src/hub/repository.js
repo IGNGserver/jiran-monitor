@@ -545,6 +545,26 @@ function createRepository(pool) {
     return rows.map(hubAccountRow);
   }
 
+  async function listAccountFingerprintSchedules(executor = pool) {
+    // Match listAccountFingerprintRuns' order, including ties and unfinished runs.
+    // Include the correlated account_id in ORDER BY so MySQL can walk the
+    // (account_id, created_at, primary key) index backwards and stop at one hit.
+    const [rows] = await executor.query(`SELECT a.account_id,
+      JSON_EXTRACT(a.fingerprint_config, '$.schedule') AS schedule_json,
+      (SELECT r.started_at FROM hub_account_fingerprint_runs r
+        WHERE r.account_id = a.account_id AND r.trigger_source = 'scheduled'
+        ORDER BY r.account_id DESC, r.created_at DESC, r.run_id DESC LIMIT 1) AS last_scheduled_at
+      FROM hub_accounts a
+      WHERE a.enabled = 1 AND a.fingerprint_probe_enabled = 1
+        AND JSON_EXTRACT(a.fingerprint_config, '$.schedule.enabled') = TRUE
+        AND JSON_LENGTH(a.fingerprint_config, '$.models') > 0
+      ORDER BY a.provider, a.name, a.account_id`);
+    return rows.map(row => ({
+      id: row.account_id, schedule: parseJson(row.schedule_json),
+      lastScheduledAt: row.last_scheduled_at ? iso(row.last_scheduled_at) : null
+    }));
+  }
+
   async function getHubAccount(accountId, executor = pool) {
     const [rows] = await executor.execute(
       'SELECT * FROM hub_accounts WHERE account_id = ?',
@@ -734,11 +754,13 @@ function createRepository(pool) {
   async function accountFingerprintSummaries(ids, executor = pool) {
     const results = new Map(ids.map(id => [id, { models: [], openAlertsCount: 0 }]));
     if (!ids.length) return results;
-    const [runs] = await executor.query(`SELECT * FROM (
-      SELECT r.*, ROW_NUMBER() OVER (
+    // Keep response details and error text out of the history window's sort.
+    const [runs] = await executor.query(`SELECT r.* FROM (
+      SELECT run_id, ROW_NUMBER() OVER (
         PARTITION BY account_id, BINARY requested_model ORDER BY created_at DESC, run_id DESC
-      ) AS rn FROM hub_account_fingerprint_runs r WHERE account_id IN (?)
-    ) ranked WHERE rn = 1 ORDER BY created_at DESC, run_id DESC`, [ids]);
+      ) AS rn FROM hub_account_fingerprint_runs WHERE account_id IN (?)
+    ) ranked JOIN hub_account_fingerprint_runs r ON r.run_id = ranked.run_id
+    WHERE ranked.rn = 1 ORDER BY r.created_at DESC, r.run_id DESC`, [ids]);
     const [counts] = await executor.query(`SELECT account_id, COUNT(*) AS total FROM hub_account_alerts
       WHERE state = 'open' AND account_id IN (?) GROUP BY account_id`, [ids]);
     for (const row of runs) results.get(row.account_id).models.push(fingerprintRunRow(row));
@@ -760,6 +782,13 @@ function createRepository(pool) {
       [String(accountId || '')]
     );
     return rows.length ? parseJson(rows[0].credential_envelope, null) : null;
+  }
+
+  async function listHubAccountCredentials(ids, executor = pool) {
+    if (!ids.length) return new Map();
+    const [rows] = await executor.query(`SELECT account_id, credential_envelope
+      FROM hub_account_credentials WHERE account_id IN (?)`, [ids]);
+    return new Map(rows.map(row => [row.account_id, parseJson(row.credential_envelope)]));
   }
 
   async function replaceHubAccountCredential(accountId, envelope, executor = pool) {
@@ -1408,6 +1437,7 @@ function createRepository(pool) {
     createAccountFingerprintRun,
     finishAccountFingerprintRun,
     listAccountFingerprintRuns,
+    listAccountFingerprintSchedules,
     deleteAccountFingerprintRun,
     createAccountAlert,
     listAccountAlerts,
@@ -1418,6 +1448,7 @@ function createRepository(pool) {
     deleteHubAccount,
     findHubAccount,
     listHubAccounts,
+    listHubAccountCredentials,
     listHubAccountSnapshots,
     listDeviceRecords,
     listHubSessions,

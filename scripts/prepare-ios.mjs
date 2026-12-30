@@ -37,7 +37,10 @@ for (const [id, label] of Object.entries(CLIENT_LABELS)) {
   const color = colorIcons.includes(slug);
   catalog(dir, { images: [{ filename: 'icon.svg', idiom: 'universal' }],
     properties: { 'preserves-vector-representation': true, 'template-rendering-intent': color ? 'original' : 'template' } });
-  const svg = readFileSync(icons + '/clients/' + slug + '.svg', 'utf8');
+  let svg = readFileSync(icons + '/clients/' + slug + '.svg', 'utf8');
+  // The Gemini path packs both arc flags against the x coordinate.
+  // Apple's asset compiler needs separators to preserve these arcs.
+  if (slug === 'gemini') svg = svg.replace(/ 0 ([01])([01])(?=[-.\d])/g, ' 0 $1 $2 ');
   writeFileSync(dir + '/icon.svg', svg.replaceAll('currentColor', '#000000').replaceAll('="1em"', '="24"'));
   branding[id] = { label, color: docsIcons[id]?.color || '' };
 }

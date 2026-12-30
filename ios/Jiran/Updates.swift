@@ -174,22 +174,17 @@ struct UpdateCard: View {
                 Text(tr("Preview")).tag("preview")
             }
             LabeledContent(tr("Current version"), value: "v" + updater.current)
-            HStack {
-                Text(updater.state.isEmpty ? tr("Not checked") : updater.state)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if updater.loading {
-                    ProgressView()
-                } else {
-                    Button(tr("Check")) { Task { await updater.check(manual: true) } }
-                }
+            LabeledContent {
+                if updater.loading { ProgressView() }
+                else { Text(updater.state.isEmpty ? tr("Not checked") : updater.state) }
+            } label: {
+                Button(tr("Check")) { Task { await updater.check(manual: true) } }
             }
             if let file = updater.file {
-                ShareLink(item: file) { Label(tr("Share IPA"), systemImage: "square.and.arrow.up") }
+                ShareLink(item:file) { Label(tr("Share IPA"),systemImage:"square.and.arrow.up") }
             } else if let release = updater.release {
-                Button(tr("Download") + " v" + release.version) { Task { await updater.download() } }
+                Button(tr("Download")+" "+release.version) { Task { await updater.download() } }
             }
-        }
-        .disabled(updater.loading)
+        }.disabled(updater.loading)
     }
 }

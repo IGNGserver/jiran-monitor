@@ -84,7 +84,7 @@ function createIpcTransport(bridge, hooks = {}) {
       return result.data;
     },
     notifyAccountAlert: alert => bridge.notifyAccountAlert?.(alert),
-    openStream({ onStats, onStatus, onRetry, onHealth, onAccountAlert } = {}) {
+    openStream({ onStats, onStatus, onRetry, onHealth, onAccountAlert, onAccountChange } = {}) {
       // The main process owns the stream lifecycle (SSE in client mode, local
       // collector ticks otherwise) and already handles reconnect, backoff and
       // the idle watchdog. Re-deriving that here would double it.
@@ -100,6 +100,10 @@ function createIpcTransport(bridge, hooks = {}) {
         }
         if (payload.event === 'account-alert') {
           onAccountAlert?.(payload.data);
+          return;
+        }
+        if (payload.event === 'account-change') {
+          onAccountChange?.(payload.data?.reason);
           return;
         }
         if (payload.event !== 'stats') return;

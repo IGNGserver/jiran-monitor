@@ -30,24 +30,17 @@ the Hub dashboard. Widgets never receive the Hub URL, credentials or session arc
 
 ## Navigation and appearance
 
-Overview, Analysis, Devices and More each keep their own navigation stack.
-On iPadOS 18 and later the system can present the tabs as a sidebar. Resize
-the window to read the summary and trend side by side or in a single column.
-Accessibility text sizes use one column. Open Settings from the gear or More
-to choose the system, light or dark appearance. Selected tabs and sidebar items use
-brand blue (`#0F6CBD` in light mode and `#479EF5` in dark mode). The navigation
-bar uses adaptive foreground colors. Widgets can read snapshots with or without the
-legacy accent field. The old preference no longer changes their colors.
+Overview, Analysis, Accounts and Devices have independent stacks. On iPadOS 18
+and later the sidebar groups Sessions and Projects, Pricing, and the local
+Widgets and Settings destinations. On smaller devices, use Manage to reach
+secondary pages. Account notifications open the matching configuration.
+The quota widget opens Health under Accounts. Reported quota sources keep
+their own expiry and freshness indicators. The legacy fingerprint manager
+is available in Accounts on supported Hubs.
 
-Open Quota from Overview, or Sessions and Projects from Analysis. More keeps
-the same shortcuts and places the capability-dependent section after the fixed
-destinations. An unsuccessful check offers a retry without moving those destinations.
-
-![More during discovery, without support and with support](design/ios-management.png)
-
-These simulator captures use sample data. From left to right, the Hub check
-is in progress, the Hub lacks fingerprint support, and a supported Hub has
-three alerts. The seven permanent destinations keep their positions.
+Navigation defaults to the shared brand blue. An explicit navigation accent
+can be chosen in Settings. Widget snapshots ignore the old accent preference.
+Resize the window to read charts side by side or in a single column.
 
 The app uses native Liquid Glass navigation and controls on iOS and iPadOS 26
 and later when built with the corresponding SDK. Earlier systems use their

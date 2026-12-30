@@ -100,6 +100,15 @@ Keep the glass button mounted when switching between Show Sidebar and Hide Sideb
 Check Control-Command-S in a wide window, then resize across 860px and back.
 The compact drawer is modal and independent of the wide sidebar's visibility.
 
+On macOS 27 the expanded column uses the 232 pt width measured in System
+Settings at default zoom. Keep 10 pt insets, 32 pt rows, and a 24 pt icon
+slot. Use AppKit's selected content background and list text colors together.
+When testing live resize, check the first frame after shrinking a window
+from 1180 × 722 to 1180 × 622. The native reader must stay below the toolbar
+and the controls must stay inside it before the renderer reports new bounds.
+At 860 px of available reading width, both Overview layouts can show the
+quota column. The 860 px window breakpoint for the drawer is independent.
+
 All six segment groups request the AppKit tabs role when available.
 On macOS 27, reserve the same height as the period tabs for the Usage tabs,
 model columns, connection mode and both activity selectors, including compact

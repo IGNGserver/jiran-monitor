@@ -289,6 +289,17 @@ test('reset during a cold SELECT keeps one physical read in flight and discards 
   assert.equal(model.metrics().normalizedDevices, 1, 'invalidated rows must not even be normalized');
 });
 
+test('legacy-only account refreshes cannot displace pending fleet changes', async t => {
+  const reasons = [];
+  const publisher = createLatestPublisher({ delayMs: 0, publish: async reason => reasons.push(reason) });
+  t.after(() => publisher.close());
+  const legacy = () => publisher.request('account-fingerprint', { preservePendingReason: true });
+  await Promise.all([publisher.request('ingest'), legacy()]);
+  await Promise.all([legacy(), publisher.request('account-update')]);
+  await legacy();
+  assert.deepEqual(reasons, ['ingest', 'account-update', 'account-fingerprint']);
+});
+
 test('latest publisher coalesces a burst and builds only one follow-up while a slow publish runs', async () => {
   const entered = deferred();
   const release = deferred();

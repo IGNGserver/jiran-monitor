@@ -86,6 +86,11 @@ private final class TopClip: NSClipView {
         super.init(frame: .zero)
         identifier = NSUserInterfaceItemIdentifier("jiran.overview.scroll")
         contentView = TopClip()
+        // Keep the toolbar and sidebar insets fixed during the AppKit resize,
+        // before the renderer can send the next measured content rectangle.
+        if #available(macOS 27, *) {
+            autoresizingMask = [.width, .height]
+        }
         // The floating glass selectors are siblings of the clip view. Clip
         // the whole reader so neither can draw over the fixed toolbar.
         clipsToBounds = true

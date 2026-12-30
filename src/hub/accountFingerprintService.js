@@ -106,7 +106,7 @@ function createAccountFingerprintService({
     };
     const saved = store.transaction ? await store.transaction(persist) : await persist();
     if (saved && alert) await onAlert?.(alert);
-    if (saved) await onUpdate?.({ type: 'account-fingerprint', accountId: account.id });
+    if (saved) await onUpdate?.({ type: 'account-fingerprint', accountId: account.id }, alert?.alertId);
     return run;
   }
 
@@ -147,13 +147,23 @@ function createAccountFingerprintService({
     try { return await pending; } finally { flights.delete(key); }
   }
 
+  async function scheduledAccounts() {
+    if (store.listAccountFingerprintSchedules) return store.listAccountFingerprintSchedules();
+    return (await store.listHubAccounts())
+      .filter(account => account.enabled !== false && account.fingerprintProbeEnabled
+        && account.fingerprintConfig?.schedule?.enabled && account.fingerprintConfig.models?.length)
+      .map(account => ({ id: account.id, schedule: account.fingerprintConfig.schedule }));
+  }
+
   async function scan() {
-    for (const account of await store.listHubAccounts()) {
+    for (const { id, schedule, lastScheduledAt } of await scheduledAccounts()) {
       if (shutdown.signal.aborted) return;
-      if (account.enabled === false || !account.fingerprintProbeEnabled
-        || !account.fingerprintConfig?.schedule?.enabled || !account.fingerprintConfig.models?.length) continue;
       try {
-        await runForAccount(account.id, { triggerSource: 'scheduled' });
+        // The scan only skips idle accounts. Recheck consent, settings and the
+        // most recent run under the account lock before spending any quota.
+        if (scheduleDue(schedule, lastScheduledAt, now())) {
+          await runForAccount(id, { triggerSource: 'scheduled' });
+        }
       } catch (error) {
         if (!['run_in_progress', 'disclaimer_required'].includes(error.code)) {
           logger.warn?.('[account-fingerprint] scheduled probe unavailable');

@@ -73,6 +73,33 @@ class FingerprintRepositoryTest {
     assertEquals("Bearer shared-secret", request.getHeader("Authorization"))
   }
 
+  @Test fun channelInsightsAreReadOnlyAndKeepMissingMetricsUnknown() = runBlocking {
+    server.enqueue(MockResponse().setBody(
+      """{"days":14,"reference":{"id":"pin","host":"example.org","expectedModel":"atlas","createdAt":"2026-12-20","review":"drift_candidate"},
+         "items":[{"profileId":"p","name":"A","expectedModel":"atlas","protocol":"openai_chat","recipe":"comparison_v1",
+         "preset":"standard","outputCap":128,"runs":4,"successful":4,"mixedLabels":0,"unexpectedLabels":0,
+         "alternating":true,"comparison":"compatible","matching":12,"comparable":24,"inputDelta":null,
+         "taskAgreement":[{"task":1,"matching":2,"comparable":4}],
+         "patternEvidence":{"first":2,"second":2,"differentTasks":[1,2,3,6]},
+         "excluded":{"unstable":0},"recent":[{"id":"r","ok":true,"at":"2026-12-24",
+         "behavior":"consistent","changed":1,"changedTasks":[6]}]}]}"""
+    ))
+    val data = (repository.fingerprintInsights("pin") as HubResult.Success).value
+    val row = data.items.single()
+    assertNull(row.inputDelta)
+    assertEquals(true, row.alternating)
+    assertEquals("drift_candidate", data.reference?.review)
+    assertEquals(2, row.taskAgreement.single().matching)
+    assertEquals(listOf(1, 2, 3, 6), row.patternEvidence?.differentTasks)
+    assertEquals(listOf(6), row.recent.single().changedTasks)
+    assertEquals(0, row.excluded?.get("unstable"))
+    assertEquals("consistent", row.recent.single().behavior)
+    val request = server.takeRequest()
+    assertEquals("GET", request.method)
+    assertEquals("/api/model-fingerprints/insights?referenceId=pin", request.path)
+    assertEquals("Bearer shared-secret", request.getHeader("Authorization"))
+  }
+
   @Test fun createProfileSendsOnlyTypedBodyAndDecodesProfile() = runBlocking {
     server.enqueue(
       MockResponse().setResponseCode(201).setBody(

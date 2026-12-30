@@ -2,6 +2,40 @@ import XCTest
 @testable import Jiran
 
 final class FingerprintTests: XCTestCase {
+    func testChannelComparisonRejectsMismatchedPinsAndPreservesMissingValues() throws {
+        let pin = FingerprintID.fresh()
+        let row = Value.map(["profileId": .string(FingerprintID.fresh()), "matching": .number(0), "comparable": .number(6)])
+        var doc = Value.map(["items": .list([row]), "reference": .map(["id": .string(pin)])])
+        XCTAssertEqual(try FingerprintInsight.rows(doc, reference: pin), [row])
+        XCTAssertThrowsError(try FingerprintInsight.rows(doc, reference: FingerprintID.fresh()))
+        doc["items"] = .list([row, row])
+        XCTAssertThrowsError(try FingerprintInsight.rows(doc, reference: pin))
+        XCTAssertEqual(FingerprintInsight.difference(.null), "—")
+        XCTAssertNotEqual(FingerprintInsight.difference(.number(0)), "—")
+        XCTAssertEqual(FingerprintInsight.rate(row, "matching", "runs"), "—")
+        XCTAssertTrue(FingerprintInsight.rate(row, "matching", "comparable").contains("0/6"))
+        XCTAssertTrue(Hub.fingerprintQueryKeys.contains("referenceId"))
+    }
+
+    func testChannelReviewAndBreakdownUseServerEvidenceAndHideMissingValues() {
+        let ref = Value.map(["review": .string("drift_candidate")])
+        XCTAssertEqual(FingerprintInsight.review(ref), tr("fp.insights.reviewDrift"))
+        XCTAssertEqual(FingerprintInsight.review(.null), "")
+        XCTAssertEqual(FingerprintInsight.differenceList(.null), "")
+        XCTAssertTrue(FingerprintInsight.differenceList(.list([.number(2), .number(6)])).contains("2, 6"))
+        let row = Value.map([
+            "excluded": .map(["unstable": .number(2), "failed": .number(0)]),
+            "patternEvidence": .map(["first": .number(2), "second": .number(3),
+                                     "differentTasks": .list([.number(1), .number(2), .number(4), .number(6)])])
+        ])
+        let reasons = FingerprintInsight.notes(row)
+        XCTAssertEqual(reasons.count, 2)
+        XCTAssertTrue(reasons[0].contains("1, 2, 4, 6"))
+        XCTAssertTrue(reasons[1].contains(tr("fp.insights.unstable")))
+        XCTAssertFalse(reasons[1].contains(tr("fp.insights.failed")))
+        XCTAssertEqual(FingerprintInsight.notes(.null), [])
+    }
+
     private func profileValue(configRevision: Value = .number(1)) -> Value {
         .map([
             "id": .string("123e4567-e89b-12d3-a456-426614174000"),

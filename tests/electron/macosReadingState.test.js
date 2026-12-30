@@ -45,6 +45,22 @@ function workspace(t, kind) {
   return { render, prefs, state, back, reveals: () => reveals };
 }
 
+test('Accounts profiles reset reading position for the editor and preserve it during quiet refreshes', t => {
+  const { prefs } = workspace(t, 'tool');
+  Object.assign(prefs, { view: 'accounts', limitTab: 'profiles' });
+  let editing = false;
+  const profile = { dataset: { fpTabActive: 'profiles' } };
+  const root = { querySelector: selector => selector === '[data-model-fingerprints]' ? profile : editing };
+  const update = quiet => presentation.readingSnapshot(root, prefs, { mainScrollTop: 500, quiet });
+  assert.equal(update(false).mainScrollTop, 0);
+  assert.equal(update(true), undefined);
+  editing = true;
+  assert.equal(update(false).mainScrollTop, 0);
+  assert.equal(update(true), undefined);
+  editing = false;
+  assert.equal(update(false).mainScrollTop, 0);
+});
+
 test('changing a split picker reveals the heading without resetting a quiet refresh or a tall list', t => {
   const { prefs } = workspace(t, 'tool');
   const main = { clientHeight: 600, scrollTop: 500, getBoundingClientRect: () => ({ top: 100 }) };

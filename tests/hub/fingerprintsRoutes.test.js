@@ -6,7 +6,8 @@ const crypto = require('node:crypto');
 const { createHub } = require('../../src/hub/server');
 const { MemoryRepository } = require('./memory-repository');
 const { createMemoryFingerprintStore } = require('../helpers/fingerprintStore');
-const { createFingerprints } = require('../../src/hub/fingerprints/routes');
+const { createFingerprints, handle } = require('../../src/hub/fingerprints/routes');
+const { LIMITS } = require('../../src/hub/fingerprints/policy');
 const { newKey, successResponse } = require('../helpers/fingerprintTestKit');
 
 function makeService(t, options = {}) {
@@ -73,6 +74,192 @@ function profileBody(overrides = {}) {
     ...overrides
   };
 }
+
+test('options and status agree on readiness even when only the heartbeat changes', async () => {
+  const now = 1_700_000_000_000;
+  const store = createMemoryFingerprintStore({ now });
+  const cutoff = now - LIMITS.workerStaleMs;
+  for (const [ring, dispatchEnabled, lastTickAt, state, blockedReason, workerReady] of [
+    [true, true, null, 'ready', null, true],
+    [true, true, cutoff, 'ready', null, true],
+    [true, true, cutoff - 1, 'paused', 'worker_unavailable', false],
+    [true, false, cutoff, 'paused', 'dispatch_disabled', false],
+    [false, false, cutoff - 1, 'blocked', 'keyring_unavailable', false],
+    [false, true, now, 'blocked', 'keyring_unavailable', true]
+  ]) {
+    Object.assign(store.state.control, { dispatchEnabled, lastTickAt });
+    const params = new URLSearchParams({ since: store.state.control.feedRev });
+    const status = await handle(store, { ring }, 'GET', 'status', params);
+    const options = await handle(store, { ring }, 'GET', 'options', new URLSearchParams());
+    params.set('compact', '1');
+    const heartbeat = await handle(store, { ring }, 'GET', 'status', params);
+    assert.equal(status.unchanged, true);
+    assert.equal(heartbeat.unchanged, true);
+    assert.equal(heartbeat.asOf, status.asOf);
+    assert.equal(heartbeat.revision, status.revision);
+    assert.equal(heartbeat.ready, status.ready);
+    assert.equal(status.ready, state === 'ready');
+    assert.equal(options.ready, status.ready);
+    assert.deepEqual(options.execution, { state, blockedReason, workerReady, dispatchEnabled, keyringReady: ring });
+    for (const [key, value] of Object.entries(options.execution)) {
+      assert.equal(status[key === 'state' ? 'executionState' : key], value);
+      assert.equal(heartbeat[key === 'state' ? 'executionState' : key], value);
+    }
+  }
+});
+
+test('compact status validates before reading and only skips the matching inbox', async () => {
+  const store = createMemoryFingerprintStore();
+  const queries = [];
+  for (const key of ['readControl', 'readStatus']) {
+    const read = store[key];
+    store[key] = () => { queries.push(key); return read(); };
+  }
+  const read = params => handle(store, {}, 'GET', 'status', new URLSearchParams(params));
+  for (const query of ['compact=1', 'since=1&compact=0', 'since=1&compact=', 'since=x', 'since=x&compact=1']) {
+    await assert.rejects(read(query), { code: 'invalid_query' });
+  }
+  await assert.rejects(read('since=1&compact=1&compact=1'), { code: 'duplicate_query' });
+  assert.deepEqual(queries, []);
+  const since = String(store.state.control.feedRev);
+  const compact = await read({ since, compact: 1 });
+  assert.deepEqual(queries.splice(0), ['readControl']);
+  assert.equal(compact.unchanged, true);
+  assert.equal(Object.hasOwn(compact, 'recentIncidentIds'), false);
+  assert.equal(Object.hasOwn(compact, 'activeRunCount'), false);
+  const legacy = await read({ since });
+  assert.deepEqual(queries.splice(0), ['readStatus']);
+  assert.deepEqual(legacy.recentIncidentIds, []);
+  assert.equal(legacy.unchanged, true);
+  store.state.control.feedRev++;
+  const changed = await read({ since, compact: 1 });
+  assert.deepEqual(queries.splice(0), ['readControl', 'readStatus']);
+  assert.equal(changed.unchanged, undefined);
+  assert.deepEqual(changed, await read({}));
+});
+
+test('history and alert pages retain their filters, cursor order and pre-query revision', async () => {
+  const profileId = crypto.randomUUID();
+  const operationId = crypto.randomUUID();
+  const from = '2026-12-10T00:00:00Z';
+  const to = '2026-12-11T00:00:00Z';
+  const at = Date.parse(from) + 5000;
+  const ids = [crypto.randomUUID(), crypto.randomUUID()].sort().reverse();
+  for (const [resource, method, time, filters] of [
+    ['runs', 'listRuns', 'queuedAt', { operationId, source: 'manual', state: 'completed', identity: 'expected', behavior: 'consistent' }],
+    ['alerts', 'listIncidents', 'lastSeen', { state: 'open', severity: 'high', family: 'identity' }]
+  ]) {
+    const requests = [];
+    const store = {
+      async readControl() { return { feedRev: 17 + requests.length, now: at }; },
+      async [method](query) {
+        requests.push(query);
+        return ids.slice(query.cursor ? 1 : 0).map(id => ({ ...filters, id, profileId, [time]: at }));
+      }
+    };
+    const params = new URLSearchParams({ ...filters, profileId, from, to, limit: 1 });
+    const first = await handle(store, {}, 'GET', resource, params);
+    assert.equal(first.revision, '17');
+    assert.equal(first.asOf, new Date(at).toISOString());
+    assert.deepEqual(first.items.map(item => item.id), [ids[0]]);
+    assert.equal(first.nextCursor, `${at}.${ids[0]}`);
+    params.set('cursor', first.nextCursor);
+    const second = await handle(store, {}, 'GET', resource, params);
+    assert.equal(second.revision, '18');
+    assert.deepEqual(second.items.map(item => item.id), [ids[1]]);
+    assert.equal(second.nextCursor, null);
+    const expected = { ...filters, profileId, fromMs: Date.parse(from), toMs: Date.parse(to), limit: 1 };
+    assert.deepEqual(requests, [expected, { ...expected, cursor: { at, id: ids[0] } }]);
+  }
+});
+
+test('one read returns only progress counters for currently active fingerprint runs', async () => {
+  const store = createMemoryFingerprintStore();
+  const queued = { id: crypto.randomUUID(), state: 'queued', sent: 0, valid: 0 };
+  const running = { id: crypto.randomUUID(), state: 'running', sent: 4, valid: 3 };
+  const completed = { id: crypto.randomUUID(), state: 'completed', sent: 8, valid: 8 };
+  for (const run of [queued, running, completed]) {
+    store.state.runs.set(run.id, {
+      ...run, activeProfileId: run === completed ? null : crypto.randomUUID(),
+      snapshot: { requestedModel: 'private' }, operationId: crypto.randomUUID()
+    });
+  }
+  const before = structuredClone(store.state);
+  const progress = await handle(store, {}, 'GET', 'progress', new URLSearchParams());
+  assert.equal(progress.revision, String(before.control.feedRev));
+  assert.deepEqual(progress.items.sort((a, b) => a.state.localeCompare(b.state)), [queued, running]);
+  const since = new URLSearchParams({ since: progress.revision });
+  assert.deepEqual(await handle(store, {}, 'GET', 'progress', since),
+    { revision: progress.revision, unchanged: true });
+  assert.deepEqual(store.state, before);
+  store.state.control.feedRev++;
+  store.state.runs.clear();
+  const finished = await handle(store, {}, 'GET', 'progress', since);
+  assert.deepEqual(finished, { revision: String(store.state.control.feedRev), items: [] });
+});
+
+test('run details use the revision from before reading samples so a concurrent observation stays visible', async () => {
+  const id = crypto.randomUUID();
+  const store = createMemoryFingerprintStore();
+  store.state.runs.set(id, { id, state: 'running', activeProfileId: crypto.randomUUID(), sent: 1, valid: 0 });
+  const read = path => handle(store, {}, 'GET', path, new URLSearchParams());
+  const first = await read('progress');
+  const listSamples = store.listSamples;
+  store.listSamples = async runId => {
+    const samples = await listSamples(runId);
+    store.state.control.feedRev++;
+    return samples;
+  };
+  const detail = await read('runs/' + id);
+  const next = await read('progress');
+  assert.equal(detail.revision, first.revision);
+  assert.deepEqual(next.items, first.items);
+  assert.notEqual(next.revision, detail.revision);
+});
+
+test('conditional run reads skip unchanged samples but still report completion, expiry and missing runs', async () => {
+  const store = createMemoryFingerprintStore();
+  const id = crypto.randomUUID();
+  const row = { id, state: 'running', activeProfileId: crypto.randomUUID(), sent: 1, valid: 0 };
+  store.state.runs.set(id, row);
+  const read = (runId, since) => handle(store, {}, 'GET', 'runs/' + runId, new URLSearchParams({ since }));
+  const revision = String(store.state.control.feedRev);
+  let samples = 0;
+  store.listSamples = async () => { samples++; return []; };
+  assert.deepEqual(await read(id, revision), { revision, unchanged: true });
+  assert.equal(samples, 0);
+  await assert.rejects(read(crypto.randomUUID(), revision), { status: 404, code: 'not_found' });
+  await assert.rejects(read(id, 'bad'), { status: 400, code: 'invalid_query' });
+  store.state.control.feedRev++;
+  assert.equal((await read(id, revision)).run.id, id);
+  row.state = 'completed';
+  row.activeProfileId = null;
+  row.finishedAt = store.now();
+  const terminal = await read(id, String(store.state.control.feedRev));
+  assert.equal(terminal.run.state, 'completed');
+  assert.equal(terminal.samplesExpired, true);
+  assert.equal(samples, 2);
+});
+
+test('fingerprint queries reject invalid or cross-list filters with their established errors', async () => {
+  const store = createMemoryFingerprintStore();
+  for (const [resource, query, code] of [
+    ['alerts', 'profileId=bad'], ['runs', 'operationId=bad'], ['progress', 'limit=1'], ['runs', 'since=1'],
+    ['progress', 'since='], ['progress', 'since=-1'], ['progress', 'since=0&since=0', 'duplicate_query'],
+    ['runs', 'state=open'], ['alerts', 'state=completed'],
+    ['runs', 'severity=high'], ['alerts', 'source=manual'],
+    ['runs', 'identity=other'], ['runs', 'behavior=other'],
+    ['alerts', 'family=other'], ['alerts', 'severity=other'],
+    ['runs', 'from=2026-12-12&to=2026-12-12'],
+    ['alerts', 'from=2026-12-13&to=2026-12-12'],
+    ['profiles', 'limit=101', 'invalid_limit'], ['runs', 'limit=0', 'invalid_limit'],
+    ['alerts', 'cursor=bad', 'invalid_cursor'], ['alerts', 'to=bad', 'invalid_date'],
+    ['runs', 'limit=1&limit=2', 'duplicate_query'], ['status', 'since=bad']
+  ]) {
+    await assert.rejects(handle(store, {}, 'GET', resource, new URLSearchParams(query)),
+      { code: code || 'invalid_query', status: 400 }, resource + '?' + query);
+  }
+});
 
 test('capabilities advertise fingerprints only for an authenticated secure configured Hub', async t => {
   const unconfigured = makeService(t);
@@ -147,6 +334,18 @@ test('capabilities advertise fingerprints only for an authenticated secure confi
     assert.equal(options.body.ready, true);
     assert.equal(options.body.execution.keyringReady, true);
     assert.equal(options.body.insightsVersion, 1);
+    assert.equal(options.body.progressVersion, 1);
+    assert.equal(options.body.compactStatusVersion, 1);
+    const progress = await readJson(port, '/api/model-fingerprints/progress');
+    assert.equal(progress.status, 200);
+    assert.equal(progress.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(progress.body, { items: [], revision: String(configured.store.state.control.feedRev) });
+    assert.equal((await readJson(port, '/api/model-fingerprints/progress', {
+      headers: { authorization: '' }
+    })).status, 401);
+    assert.equal((await readJson(port, '/api/model-fingerprints/progress', {
+      headers: { 'x-forwarded-proto': 'http' }
+    })).status, 403);
     const insights = await readJson(port, '/api/model-fingerprints/insights');
     assert.equal(insights.status, 200);
     assert.equal(insights.headers.get('cache-control'), 'no-store');
@@ -165,6 +364,22 @@ test('capabilities advertise fingerprints only for an authenticated secure confi
     const unchanged = await readJson(port, `/api/model-fingerprints/status?since=${status.body.revision}`);
     assert.equal(unchanged.status, 200);
     assert.equal(unchanged.body.unchanged, true);
+    assert.deepEqual(unchanged.body.recentIncidentIds, []);
+    const compactUrl = `/api/model-fingerprints/status?since=${status.body.revision}&compact=1`;
+    const heartbeat = await readJson(port, compactUrl);
+    assert.equal(heartbeat.status, 200);
+    assert.equal(heartbeat.headers.get('cache-control'), 'no-store');
+    assert.equal(heartbeat.body.unchanged, true);
+    assert.equal(heartbeat.body.recentIncidentIds, undefined);
+    assert.equal((await readJson(port, compactUrl, { headers: { authorization: '' } })).status, 401);
+    assert.equal((await readJson(port, compactUrl, { headers: { 'x-forwarded-proto': 'http' } })).status, 403);
+    for (const list of ['profiles', 'runs', 'alerts']) {
+      const page = await readJson(port, '/api/model-fingerprints/' + list);
+      assert.equal(page.status, 200);
+      assert.equal(page.body.revision, status.body.revision);
+      assert.deepEqual(page.body.items, []);
+      assert.equal(page.body.nextCursor, null);
+    }
   } finally {
     await hub.stop();
   }
@@ -391,6 +606,8 @@ test('cancel returns 202 while active, 200 when terminal, and fingerprints route
     });
     assert.equal(run.status, 202);
     await startedPromise;
+    const active = await readJson(port, '/api/model-fingerprints/profiles');
+    assert.equal(active.body.items[0].activeRunId, run.body.runId);
     const cancel = await readJson(port, `/api/model-fingerprints/runs/${run.body.runId}/cancel`, {
       method: 'POST', body: {}
     });
@@ -405,6 +622,9 @@ test('cancel returns 202 while active, 200 when terminal, and fingerprints route
     assert.equal(terminal.status, 200);
     assert.equal(terminal.body.cancelRequested, false);
     assert.equal(terminal.body.state, 'cancelled');
+    const idle = await readJson(port, '/api/model-fingerprints/profiles');
+    assert.equal(idle.body.items[0].activeRunId, null);
+    assert.notEqual(idle.body.revision, active.body.revision);
   } finally {
     await hub.stop();
   }
@@ -444,7 +664,6 @@ test('keyring failures keep safe reads available and LAN_BASES allowlists privat
   assert.equal(broken.ring, null);
   assert.equal(broken.allowlist.size, 1);
   const brokenOptions = { ring: broken.ring, allowlist: broken.allowlist, worker: broken.worker };
-  const { handle } = require('../../src/hub/fingerprints/routes');
   const params = new URLSearchParams();
   const status = await handle(store, brokenOptions, 'GET', 'status', params, {});
   assert.equal(status.ready, false);

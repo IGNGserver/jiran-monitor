@@ -3,7 +3,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 const required = [
   'ios/Jiran.xcodeproj/project.pbxproj', 'ios/Jiran/App.swift', 'ios/Jiran/Hub.swift',
   'ios/Jiran/Workspace.swift', 'ios/Jiran/FingerprintEditor.swift', 'ios/Jiran/FingerprintFeed.swift',
-  'ios/Jiran/FingerprintManager.swift', 'ios/Jiran/FingerprintModel.swift',
+  'ios/Jiran/FingerprintManager.swift', 'ios/Jiran/FingerprintModel.swift', 'ios/Jiran/FingerprintInsights.swift',
   'ios/Jiran/FingerprintSheets.swift', 'ios/JiranWidgets/Widget.swift', 'ios/Shared.entitlements'
 ];
 for (const file of required) if (!existsSync(file)) throw new Error(`Missing iOS source: ${file}`);
@@ -23,7 +23,7 @@ const source = [...checkedFiles].map((file) => readFileSync(file, 'utf8')).join(
 if (/JIRAN_SECRET|TOKEN_MONITOR_SECRET|Bearer\s+[A-Za-z0-9_]/.test(source)) throw new Error('iOS source contains a credential');
 
 const fingerprintSource = ['FingerprintEditor.swift', 'FingerprintFeed.swift', 'FingerprintManager.swift',
-  'FingerprintModel.swift', 'FingerprintSheets.swift']
+  'FingerprintModel.swift', 'FingerprintInsights.swift', 'FingerprintSheets.swift']
   .map((file) => readFileSync(`ios/Jiran/${file}`, 'utf8')).join('\n');
 if (/UserDefaults|AppStorage|SceneStorage/.test(fingerprintSource)) {
   throw new Error('Fingerprint UI must not persist secrets or drafts in preferences');

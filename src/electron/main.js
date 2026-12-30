@@ -40,6 +40,7 @@ const {
   initialRendererViewStateQuery
 } = require('./viewState');
 const { createAppMenu } = require('./appMenu');
+const { menuState } = require('./macMenu');
 const { showCommandMenu } = require('./commandMenu');
 const { createApplicationTray, TRAY_ICON_PATH } = require('./tray');
 const { requireSafeHubTransport } = require('../shared/hubTransport');
@@ -1389,7 +1390,8 @@ function cacheHubSnapshot({ history = null } = {}) {
 }
 
 function isMainWindowHidden() {
-  return !mainWindow || mainWindow.isDestroyed() || !(mainWindow.winUI?.visible ?? mainWindow.isVisible()) || mainWindow.isMinimized();
+  return !mainWindow || mainWindow.isDestroyed() || pausedMacWindows.has(mainWindow)
+    || !(mainWindow.winUI?.visible ?? mainWindow.isVisible()) || mainWindow.isMinimized();
 }
 
 // Local-mode stats for one device (or none). The device's own periodWindows
@@ -1838,11 +1840,13 @@ function injectLocalDeviceStatus(stats) {
 // event separately and flush on a short trailing timer. The history revision is
 // captured across the whole coalesced window.
 const PUSH_COALESCE_MS = 200;
+const pausedMacWindows = new WeakSet();
 let pendingPush = null;
 let pendingStatsPush = null;
 let pendingPushTimer = null;
 let pendingPushHistoryRevision = null;
 let statsPushDeferred = false;
+let healthPushDeferred = false;
 
 let deferredStatsCompose = null;
 
@@ -1886,7 +1890,7 @@ function flushPush() {
   if (!statsPayload && !otherPayload) return;
   const previousHistoryRevision = pendingPushHistoryRevision;
   pendingPushHistoryRevision = null;
-  const windowHidden = !mainWindow || mainWindow.isDestroyed() || !(mainWindow.winUI?.visible ?? mainWindow.isVisible()) || mainWindow.isMinimized();
+  const windowHidden = isMainWindowHidden();
   for (let payload of [statsPayload, otherPayload]) {
     if (!payload) continue;
     if (typeof payload.composeStats === 'function') {
@@ -1915,13 +1919,14 @@ function flushPush() {
       };
     }
     if (mainWindow && !mainWindow.isDestroyed()) {
-      // Closing to the tray or minimizing hides the document, so no renderer can
-      // use these full snapshots until the window returns. Keep latestStats in the
-      // main process and replay it once, instead of cloning it over IPC per tick.
-      if (!(mainWindow.winUI?.visible ?? mainWindow.isVisible()) || mainWindow.isMinimized()) {
-        statsPushDeferred = true;
+      // A health-only update must not cause an unchanged, potentially large
+      // snapshot to be cloned again when the window comes back.
+      if (windowHidden) {
+        if (payload.event === 'stats') statsPushDeferred = true;
+        else healthPushDeferred = true;
       } else {
         if (payload.event === 'stats') statsPushDeferred = false;
+        if (payload.event === 'sync-health') healthPushDeferred = false;
         try { mainWindow.webContents.send('stats:push', payload); } catch (_) {}
       }
     }
@@ -1943,10 +1948,12 @@ function flushPendingPush() {
 }
 
 function replayDeferredStatsPush() {
-  if (!statsPushDeferred || !mainWindow || mainWindow.isDestroyed()) return;
-  if (!(mainWindow.winUI?.visible ?? mainWindow.isVisible()) || mainWindow.isMinimized()) return;
+  if ((!statsPushDeferred && !healthPushDeferred) || isMainWindowHidden()) return;
   // A tick queued just before reveal may contain a newer snapshot than
   // latestStats. Flushing first also avoids sending the same stats twice.
+  // Each stats message carries only partial health information. Replace any
+  // queued health event with the current complete status after the snapshot.
+  if (pendingPush?.event === 'sync-health') pendingPush = null;
   flushPendingPush();
   settleDeferredStats();
   try {
@@ -1957,8 +1964,48 @@ function replayDeferredStatsPush() {
       });
     }
     mainWindow.webContents.send('stats:push', { event: 'sync-health', data: { health: syncHealthSnapshot() } });
+    healthPushDeferred = false;
     statsPushDeferred = false;
   } catch (_) {}
+}
+
+function observeWindowVisibility(win) {
+  win.on('show', clearHiddenWindowIdleTeardown);
+  win.on('restore', clearHiddenWindowIdleTeardown);
+  if (process.platform !== 'darwin') {
+    win.on('hide', () => armHiddenWindowIdleTeardown(win));
+    win.on('show', replayDeferredStatsPush);
+    win.on('restore', replayDeferredStatsPush);
+    return;
+  }
+
+  // macOS emits hide when another window covers this one, even though
+  // isVisible() stays true. Keep the document and its native views alive.
+  // Only an explicit close to the tray should arm window destruction.
+  let resumeTimer = null;
+  const cancelResume = () => {
+    clearTimeout(resumeTimer);
+    resumeTimer = null;
+  };
+  const resume = () => {
+    if (win !== mainWindow || resumeTimer !== null) return;
+    if (!pausedMacWindows.has(win)) return replayDeferredStatsPush();
+    // Give the existing page a chance to paint first. Keep coalescing new
+    // frames until the next delivery, including a tick racing with show.
+    resumeTimer = setTimeout(() => {
+      resumeTimer = null;
+      pausedMacWindows.delete(win);
+      if (win === mainWindow) replayDeferredStatsPush();
+    }, PUSH_COALESCE_MS);
+    resumeTimer.unref?.();
+  };
+  win.on('hide', () => {
+    cancelResume();
+    pausedMacWindows.add(win);
+  });
+  win.on('show', resume);
+  win.on('restore', resume);
+  win.once('closed', cancelResume);
 }
 
 function statsHistoryRevision(stats) {
@@ -2288,7 +2335,7 @@ async function startStatsStream(options = {}) {
     return { ok: false, code: 'hub_not_configured' };
   }
   mode = 'sync';
-  const url = `${hubUrl.replace(/\/$/, '')}/api/stats/stream?detail=slim`;
+  const url = `${hubUrl.replace(/\/$/, '')}/api/stats/stream?detail=slim&accountEvents=1`;
   const controller = new AbortController();
   let idleTimedOut = false;
   sseAbortController = controller;
@@ -2350,9 +2397,9 @@ async function startStatsStream(options = {}) {
           publishSyncHealth();
           continue;
         }
-        if (parsed.event === 'account-alert') {
+        if (parsed.event === 'account-alert' || parsed.event === 'account-change') {
           if (mainWindow && !mainWindow.isDestroyed()) sendMainWindowEvent('stats:push', parsed);
-          else void notifyParkedAccount();
+          else if (parsed.event === 'account-alert') void notifyParkedAccount();
           continue;
         }
         if ((parsed.event === 'stats' || parsed.event === 'snapshot')
@@ -2428,6 +2475,7 @@ function armHiddenWindowIdleTeardown(win = mainWindow) {
     }
     idleWindowParkedInTray = true;
     statsPushDeferred = false;
+    healthPushDeferred = false;
     deferredStatsCompose = null;
     mainWindow = null;
     clearMacosGlass(win);
@@ -3254,6 +3302,7 @@ const pendingActiveReveal = new WeakSet();
 let pendingSurfaceTransition = null;
 const attachedLiquidGlassWindows = new WeakSet();
 const sidebarExpanded = new WeakMap();
+const dataMenus = new WeakMap();
 
 function systemAppearance(win) {
   let accent;
@@ -3317,7 +3366,12 @@ function createWindow(boundsOverride, options = {}) {
   });
   mainWindow = win;
   if (process.platform === 'darwin') {
+    const updateMenu = () => {
+      if (win === mainWindow && profile.nativeToolbar) buildApplicationMenu();
+    };
+    for (const event of ['show', 'hide', 'enter-full-screen', 'leave-full-screen']) win.on(event, updateMenu);
     const clearNativeContent = () => {
+      if (dataMenus.delete(win)) updateMenu();
       clearWorkspaceControls(win);
       clearMacosOverview(win);
     };
@@ -3380,33 +3434,31 @@ function createWindow(boundsOverride, options = {}) {
     const publishAppearance = () => {
       if (!win.webContents.isDestroyed()) win.webContents.send('window:systemAppearance', systemAppearance(win));
     };
+    // AppKit can send focus, show and restore for the same activation.
+    // Update the selection immediately, but lay out the glass hierarchy once
+    // after the window comes forward instead of blocking each notification.
+    const scheduleRevealSync = () => {
+      clearRevealSyncTimer();
+      revealSyncTimer = setTimeout(() => {
+        revealSyncTimer = null;
+        const pending = pendingActiveReveal.delete(win);
+        if (win.isDestroyed()) return;
+        if (profile.nativeToolbar) refreshMacosGlass(win);
+        if (pending || !profile.nativeToolbar) publishAppearance();
+      }, 80);
+    };
     const handleFocusChange = () => {
       pendingActiveReveal.delete(win);
       clearRevealSyncTimer();
       if (profile.design === 'windows') {
         applyWindowsTitleBarOverlay(win, settings);
       }
-      if (profile.nativeToolbar) {
-        refreshMacosGlass(win);
-      }
       publishAppearance();
+      if (profile.nativeToolbar) scheduleRevealSync();
     };
     const handleRevealAppearance = () => {
-      if (profile.nativeToolbar) {
-        refreshMacosGlass(win);
-      }
-      publishAppearance();
-      clearRevealSyncTimer();
-      revealSyncTimer = setTimeout(() => {
-        revealSyncTimer = null;
-        pendingActiveReveal.delete(win);
-        if (!win.isDestroyed()) {
-          if (profile.nativeToolbar) {
-            refreshMacosGlass(win);
-          }
-          publishAppearance();
-        }
-      }, 80);
+      if (!profile.nativeToolbar || !revealSyncTimer) publishAppearance();
+      scheduleRevealSync();
     };
     win.on('focus', handleFocusChange);
     win.on('blur', handleFocusChange);
@@ -3465,13 +3517,9 @@ function createWindow(boundsOverride, options = {}) {
   const restoreMinimizeBackingOnReveal = () => {
     if (process.platform === 'darwin') restoreAfterReveal();
   };
-  win.on('show', clearHiddenWindowIdleTeardown);
-  win.on('restore', clearHiddenWindowIdleTeardown);
-  win.on('hide', () => armHiddenWindowIdleTeardown(win));
+  observeWindowVisibility(win);
   win.on('show', restoreMinimizeBackingOnReveal);
   win.on('restore', restoreMinimizeBackingOnReveal);
-  win.on('show', replayDeferredStatsPush);
-  win.on('restore', replayDeferredStatsPush);
   win.on('enter-full-screen', () => {
     if (process.platform === 'darwin' && nativeBlurEnabled()) applyNativeMaterial();
   });
@@ -3504,6 +3552,7 @@ function createWindow(boundsOverride, options = {}) {
     event.preventDefault();
     if (win.winUI) win.winUI.hide();
     else win.hide();
+    if (process.platform === 'darwin') armHiddenWindowIdleTeardown(win);
   });
   win.webContents.on('before-input-event', handleZoomShortcut);
   const macosGen = macosLiquidGlassGeneration({ platform: process.platform, osRelease: os.release() });
@@ -4265,9 +4314,7 @@ function nativeShellText(key, params) {
 function buildApplicationMenu() {
   // The About panel is native on Windows/Linux and reads app.name by default;
   // show the localized display name there, same as the menu/tray. macOS builds
-  // its panel from the bundle (CFBundleName = the ASCII install identity) and
-  // offers no runtime override — that is the intended split: ASCII path/bundle,
-  // localized display.
+  // its panel from the localized CFBundleName in InfoPlist.strings.
   if (process.platform !== 'darwin') {
     try {
       app.setAboutPanelOptions({ applicationName: nativeShellText('brand.name'), applicationVersion: appVersion() });
@@ -4276,6 +4323,9 @@ function buildApplicationMenu() {
   createAppMenu({
     liquidGlass: effectiveWindowSurface() === MACOS_GLASS_LIQUID,
     sidebarExpanded: sidebarExpanded.get(mainWindow),
+    chinese: resolveLocale(settings?.language || 'auto', [app.getLocale()]).startsWith('zh'),
+    fullScreen: Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isFullScreen()),
+    menuState: mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() ? dataMenus.get(mainWindow) : null,
     getWindow: () => mainWindow,
     openView: openSharedUiView,
     checkForUpdates: () => {
@@ -4596,6 +4646,16 @@ app.whenReady().then(() => {
     if (pendingSurfaceTransition?.retiringWebContentsId === event.sender.id) request = null;
     event.returnValue = syncWorkspaceControls(win, request, macosControlZoom(win),
       (id, type, value) => win.webContents.send('window:workspaceControlsAction', id, type, value));
+  });
+  ipcMain.on('window:dataMenu', (event, input) => {
+    const win = mainWindow;
+    if (process.platform !== 'darwin' || !win || win.isDestroyed() || event.sender !== win.webContents
+      || event.senderFrame !== win.webContents.mainFrame || !appearance().profile(settings.windowSurface).nativeToolbar
+      || pendingSurfaceTransition?.retiringWebContentsId === event.sender.id) return;
+    const state = menuState(input);
+    if (!state) return;
+    dataMenus.set(win, state);
+    if (win.isVisible()) buildApplicationMenu();
   });
   ipcMain.on('window:glassToolbarSync', (event, layouts) => {
     event.returnValue = handleGlassToolbar(event, layouts);

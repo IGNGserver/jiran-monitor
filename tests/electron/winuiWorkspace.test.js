@@ -6,6 +6,8 @@ const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
 const { startWinUI } = require('../../src/electron/winuiHost');
 const { bindWorkspaceActions } = require('../../src/shared-ui/core/presentation');
+const { createFingerprintState } = require('../../src/shared-ui/core/modelFingerprintActions');
+const { t } = require('../../src/shared-ui/core/i18n');
 const { fixture } = require('../helpers/winuiFixture');
 
 function host() {
@@ -98,6 +100,44 @@ test('the native action registry only accepts current settings and current devic
   page('devices');
   registry.invoke(command);
   assert.deepEqual(calls, [['windowSurface', 'regular'], { selectDevice: 'demo0' }]);
+});
+
+test('WinUI blocks new fingerprint checks during a worker pause and keeps active runs accessible', () => {
+  const { state, page, registry } = fixture();
+  const calls = [];
+  bindWorkspaceActions({ fingerprints: (...args) => calls.push(args) });
+  state.authorization = { authenticated: true, capabilities: { hubModelFingerprints: true, modelFingerprintVersion: 1 } };
+  const mf = {
+    ...createFingerprintState(),
+    options: { ready: true },
+    profiles: [{ id: 'p', name: 'Demo' }, { id: 'q', name: 'Active', activeRunId: 'r' }],
+    runConfirm: { profileName: 'Demo', chargeChecked: true, plan: { requests: 1, outputUnits: 128 } }
+  };
+  state.modelFingerprints = mf;
+  function controls() {
+    state.prefs.limitTab = 'profiles';
+    const { cards } = page('accounts');
+    const profiles = cards.find(card => card.title === t('en', 'management.section.modelFingerprints'));
+    const submit = cards.flatMap(card => card.buttons || []).find(button => button.title === t('en', 'fingerprints.run.confirm'));
+    return { profiles, submit };
+  }
+  const initial = controls();
+  assert.equal(initial.submit.disabled, false);
+  mf.status = { ready: false, workerReady: false, executionState: 'paused', asOf: '2026-12-22T00:00:15Z' };
+  registry.invoke(initial.submit.key);
+  registry.invoke(initial.profiles.rows[0].menu.find(action => action.title === t('en', 'fingerprints.runNow')).key);
+  const { profiles, submit } = controls();
+  assert.equal(profiles.note, t('en', 'fingerprints.execution.workerUnavailable'));
+  assert.equal(submit.disabled, true);
+  assert.ok(!profiles.rows[0].menu.some(action => action.title === t('en', 'fingerprints.runNow')));
+  registry.invoke(submit.key);
+  assert.deepEqual(calls, []);
+  registry.invoke(profiles.rows[1].menu.find(action => action.title === t('en', 'fingerprints.joinActiveRun')).key);
+  assert.deepEqual(calls, [['open-run', { runId: 'r' }]]);
+  mf.status = { ready: true, workerReady: true, executionState: 'ready', asOf: '2026-12-22T00:00:30Z' };
+  const resumed = controls();
+  assert.equal(resumed.submit.disabled, false);
+  assert.ok(resumed.profiles.rows[0].menu.some(action => action.title === t('en', 'fingerprints.runNow')));
 });
 
 test('overview ranks device totals within the current analysis filter', () => {
@@ -327,4 +367,49 @@ test('WinUI separates pending, failed and genuinely empty calendar windows', () 
   }
   period.unresolved = false;
   assert.equal(page('overview').metrics[0].value, '0');
+});
+
+test('WinUI channel evidence keeps run actions and reference choices scoped to the current report', () => {
+  const { state, page, registry } = fixture();
+  const calls = [];
+  bindWorkspaceActions({ fingerprints: (...args) => calls.push(args) });
+  state.prefs.limitTab = 'profiles'; state.authorization = { authenticated: true, capabilities: { hubModelFingerprints: true, modelFingerprintVersion: 1 } };
+  const recent = [
+    { id: 'earlier', at: '2026-12-22T08:00:00Z', ok: true, behavior: 'consistent' },
+    { id: 'latest', at: '2026-12-23T08:00:00Z', ok: true, behavior: 'drift_candidate', changedTasks: [1, 2, 4, 6] }
+  ];
+  state.modelFingerprints = {
+    tab: 'insights', options: { insightsVersion: 1 }, insightReferenceId: 'pinned', loading: {}, errors: {},
+    profiles: [{ id: 'source', name: 'Direct', expectedModel: 'atlas', referenceId: 'pinned', apiKey: 'never-copy' }],
+    insights: {
+      days: 14, reference: { id: 'pinned', host: 'example.test', expectedModel: 'atlas', comparable: 6, review: 'drift_candidate' },
+      items: [{
+        name: 'Gateway', profileId: 'other', expectedModel: 'atlas', comparison: 'compatible',
+        recipe: 'comparison_v1', runs: 2, successful: 2, matching: 8, comparable: 12, timedRequests: 16,
+        meteredRuns: 0, alternating: null, taskAgreement: [{ task: 1, matching: 1, comparable: 2 }], recent
+      }]
+    }
+  };
+  const comparison = () => page('accounts').cards.find(card => card.settings?.[0]?.id === 'fp-insight-reference');
+  const card = comparison();
+  assert.match(card.note, /diverged/);
+  assert.match(card.rows[0].note, /Task 1 1\/2/);
+  assert.doesNotMatch(JSON.stringify(card), /never-copy|NaN|undefined/);
+  const [latest, earlier] = card.rows[0].menu;
+  assert.match(latest.title, /1, 2, 4, 6/);
+  registry.invoke(card.settings[0].key, 'unknown');
+  registry.invoke(card.settings[0].key, 'pinned');
+  registry.invoke(latest.key);
+  recent.pop();
+  comparison();
+  registry.invoke(latest.key);
+  registry.invoke(earlier.key);
+  state.modelFingerprints.options = {};
+  assert.equal(comparison(), undefined);
+  registry.invoke(earlier.key);
+  assert.deepEqual(calls, [
+    ['set-insight-reference', 'pinned'],
+    ['open-run', { runId: 'latest' }],
+    ['open-run', { runId: 'earlier' }]
+  ]);
 });

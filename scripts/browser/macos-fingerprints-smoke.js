@@ -85,6 +85,14 @@ module.exports = function fingerprintSmoke(win, waitFor, checkUsageTabPosition) 
     win.webContents.send('smoke:action', 'usage', value);
     await wait('[data-usage-tab="' + value + '"][aria-selected="true"]');
   }
+  const profileTab = '[data-account-action="tab"][data-value="profiles"]';
+  async function openProfiles() {
+    await click('#nav-accounts');
+    await wait(profileTab);
+    await click(profileTab);
+    await wait('.fp-profile');
+    await wait('.fp-tabs[data-native-owner="fingerprints"]');
+  }
   async function checkDeviceMenus() {
     const path = require('node:path');
     const lib = path.join(require('electron').app.getPath('userData'), 'device-probe.dylib');
@@ -130,8 +138,7 @@ module.exports = function fingerprintSmoke(win, waitFor, checkUsageTabPosition) 
     await waitFor(win, summary + '.inert');
     await read('document.querySelector(".device-list").scrollIntoView({block: "center", behavior: "instant"})');
     await waitFor(win, summary + '.inert');
-    await click('#nav-usage');
-    await wait('.fp-profile');
+    await openProfiles();
     assert.equal(probe(handle, 0), 0);
     send(menus[0], 'select', '1');
     await read('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
@@ -143,31 +150,33 @@ module.exports = function fingerprintSmoke(win, waitFor, checkUsageTabPosition) 
   async function run() {
     win.showInactive();
     await click('#nav-usage');
-    await wait('#usage-tab-fingerprints');
+    await wait('#usage-tab-tools');
     assert.deepEqual(await read('[...document.querySelectorAll("[data-usage-tab]")].map(el => el.textContent.trim())'),
-      ['工具', '模型', '项目', '会话', '模型指纹']);
-    await usageTab('fingerprints');
-    await wait('[data-fp-unavailable] [data-retry-management]');
-    assert.equal(await read('location.hash'), '#/usage?tab=fingerprints');
-    assert.equal(fingerprintReads, 0);
-    assert.equal(await read('!!document.querySelector(".usage-metric-strip, .usage-header-bar [data-analysis-toggle], .scope-commandbar [data-native-owner], .scope-fields:not([inert])")'), false);
-    supported = true;
-    await button('[data-retry-management]');
-    await wait('.fp-profile');
-    await wait('.fp-tabs[data-native-owner="fingerprints"]');
+      ['工具', '模型', '项目', '会话']);
     if (process.env.JIRAN_GLASS_SCREENSHOTS) {
       await usageTab('sessions');
       await capture('macos-usage-sessions');
     }
     await checkUsageTabPosition(win, usageTab);
+    await click('#nav-accounts');
+    await wait('.account-tabs');
+    assert.equal(await read('!!' + element(profileTab)), false);
+    assert.equal(fingerprintReads, 0);
+    // An old Usage bookmark must reopen the Profiles tab after a Hub upgrade.
+    supported = true;
+    await win.loadURL('about:blank');
+    await win.loadFile(require('node:path').resolve(__dirname, '../../src/electron/renderer/index.html'),
+      { hash: '/usage?tab=fingerprints' });
+    await wait('#nav-accounts.active');
     await wait('.fp-profile');
+    await wait('.fp-tabs[data-native-owner="fingerprints"]');
+    assert.equal(await read('!!document.querySelector(".usage-metric-strip, .usage-header-bar [data-analysis-toggle]")'), false);
     await capture('macos-model-fingerprints');
     await checkDeviceMenus();
     await click('#nav-settings');
     await wait('[data-settings-nav="display"]');
     assert.equal(await read('!!document.querySelector(\'[data-settings-nav="model-fingerprints"], [data-model-fingerprints]\')'), false);
-    await click('#nav-usage');
-    await wait('.fp-profile');
+    await openProfiles();
     await tab('history');
     await wait('.fp-table[data-workspace-native="table"]');
     await wait('[data-fp-run-filter="profileId"][data-workspace-native="popup"]');
@@ -180,7 +189,7 @@ module.exports = function fingerprintSmoke(win, waitFor, checkUsageTabPosition) 
     assert.equal(table.table.rows[0][1].action, 'open');
     send(table, 'cell', '0,1');
     await wait('[data-fp-run-detail]');
-    await waitFor(win, 'location.hash.includes("tab=fingerprints") && location.hash.includes("run=' + runId + '")');
+    await waitFor(win, 'location.hash.includes("/accounts?tab=profiles") && location.hash.includes("run=' + runId + '")');
     await press('close-run');
     await tab('alerts');
     await wait('.fp-segmented[data-native-owner="fpalerts"]');
@@ -191,6 +200,7 @@ module.exports = function fingerprintSmoke(win, waitFor, checkUsageTabPosition) 
     await tab('profiles');
     await press('run-now');
     await wait('[data-fp-confirm-charge][data-workspace-native="check"]');
+    assert.equal(await read('!!' + element('[data-fp-action="run-now"]')), false);
     assert.equal(controls.filter(item => item.label === '取消').length, 1);
     assert.equal(await read(element('[data-fp-run-submit]') + '.disabled'), true);
     send(controls.find(item => item.kind === 'check'), 'check', '1');
@@ -234,17 +244,17 @@ module.exports = function fingerprintSmoke(win, waitFor, checkUsageTabPosition) 
     const stale = controls.find(item => item.kind === 'secure');
     send(stale, 'input', 'will-discard');
     await waitFor(win, element('[data-fingerprint-secret]') + '.value.length > 0');
+    await click('#nav-usage');
     await usageTab('tools');
     await waitFor(win, '!' + element('[data-fingerprint-secret]') + '?.value');
     await wait('.usage-metric-strip');
-    await usageTab('fingerprints');
-    await wait('.fp-profile');
+    await openProfiles();
     send(stale, 'input', 'obsolete');
     assert.deepEqual(writes, []);
     await checkSave();
     await checkAccess();
     assert.deepEqual(writes, [['POST', '/api/model-fingerprints/profiles']]);
-    console.log('Mac model fingerprints: Usage tab, access, native tabs, history, filters, consent, editor, mock save and accessibility passed');
+    console.log('PASS Mac Accounts profiles, legacy link, access, native tabs, history, filters, consent, editor, mock save and accessibility');
   }
   async function checkSave() {
     await press('new-profile');
@@ -281,14 +291,14 @@ module.exports = function fingerprintSmoke(win, waitFor, checkUsageTabPosition) 
       for (const width of [900, 820, 760]) {
         win.setContentSize(width, 680);
         await waitFor(win, 'innerWidth === ' + width);
+        await click('#nav-usage');
         await checkUsageTabPosition(win, usageTab);
-        await wait('.fp-profile');
-        assert.ok(await read(`[...document.querySelectorAll('.usage-header-bar, .page-tabs, .fp-root, .fp-profile')].every(el =>
+        await openProfiles();
+        assert.ok(await read(`[...document.querySelectorAll('.account-tabs, .fp-root, .fp-profile')].every(el =>
           el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1)`), 'No clipped profile at ' + width);
         await click('#nav-devices');
         await wait('.device-list-row summary[data-workspace-native="deviceMenu"]');
-        await click('#nav-usage');
-        await wait('.fp-profile');
+        await openProfiles();
       }
     } finally {
       inspector.detach();
