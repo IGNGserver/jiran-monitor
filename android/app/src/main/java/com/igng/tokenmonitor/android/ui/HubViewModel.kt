@@ -13,7 +13,7 @@ import com.igng.tokenmonitor.android.data.model.ProbeDraft
 import com.igng.tokenmonitor.android.data.model.ProbeEdit
 import com.igng.tokenmonitor.android.data.model.canEditAccounts
 import com.igng.tokenmonitor.android.data.model.afterAcknowledgement
-import com.igng.tokenmonitor.android.data.model.conflict
+import com.igng.tokenmonitor.android.data.repository.persistPrice
 import com.igng.tokenmonitor.android.data.model.ProbeRequest
 import com.igng.tokenmonitor.android.data.model.supportsAccountProbes
 import com.igng.tokenmonitor.android.data.model.validAccountId
@@ -730,11 +730,7 @@ class HubViewModel @Inject constructor(
   }
 
   fun savePricing(request: PricingRequestDto, previous: PricingDto? = null) = changePricing { latest ->
-    request.conflict(previous, latest)?.let { return@changePricing it }
-    when (val result = repository.putPricing(request)) {
-      is HubResult.Success -> if (result.value.ok) null else "Hub 未确认定价已保存。"
-      is HubResult.Failure -> result.error.message
-    }
+    repository.persistPrice(request, previous, latest)
   }
 
   fun deletePricing(pricing: PricingDto) = changePricing { latest ->

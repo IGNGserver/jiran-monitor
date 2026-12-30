@@ -97,7 +97,6 @@ internal fun Readout(label: String, tokens: Long, cost: Double?) {
     Text(label, color = MochiTheme.colorScheme.onSurfaceVariant, style = MochiTheme.textStyles.subhead)
     MochiCounterText(value = tokens, style = MochiTheme.textStyles.largeTitle.copy(fontFeatureSettings = "tnum"),
       format = { formatTokens(it, compact = !precise) })
-    Text("Token", style = MochiTheme.textStyles.titleLarge)
     Text(cost?.let { money.format(it) } ?: "费用未知", style = MochiTheme.textStyles.body)
   }
 }
@@ -188,7 +187,13 @@ internal fun Overview(s: HubUiState, vm: HubViewModel, prefs: UserPreferences, o
       }
     }
   }
-  fun LazyListScope.supporting() {
+  fun LazyListScope.activitySummary() {
+    if (history != null) {
+      item { HistorySummary(history.summary) }
+      item { TrendPlot(history.daily, title = "近 7 天", today = FleetCalendar.today(s.fleetTimeZone)) }
+    }
+  }
+  fun LazyListScope.supporting(wide: Boolean) {
     if (p != null) {
       val tools = p.tools(5)
       val models = p.models.entries.sortedByDescending { it.value }.take(5)
@@ -212,10 +217,7 @@ internal fun Overview(s: HubUiState, vm: HubViewModel, prefs: UserPreferences, o
     if (others.isNotEmpty()) item {
       MochiListSection(header = "账户额度") { others.forEach { QuotaSummary(it, accounts) { showQuota(it) } } }
     }
-    if (history != null) {
-      item { HistorySummary(history.summary) }
-      item { TrendPlot(history.daily, title = "近 7 天", today = FleetCalendar.today(s.fleetTimeZone)) }
-    }
+    if (!wide) activitySummary()
     item {
       FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         MochiButton(onClick = { open("analytics/trends") }, style = MochiButtonStyle.Tonal) { Text("查看趋势") }
@@ -230,12 +232,12 @@ internal fun Overview(s: HubUiState, vm: HubViewModel, prefs: UserPreferences, o
     val main: @Composable () -> Unit = {
       Page("总览", back = false, refresh = vm::refreshAndAwaitSummary, actions = { PeriodAction(s, vm) }) {
         headline()
-        if (!wide) supporting()
+        if (wide) activitySummary() else supporting(false)
       }
     }
     if (wide) {
       MochiListDetailScaffold(false, main, listWidth = 380.dp) {
-        Page("用量明细", back = false) { supporting() }
+        Page("用量明细", back = false) { supporting(true) }
       }
     } else main()
   }

@@ -16,6 +16,9 @@ class LegacyUpgradeTest {
 
   @Test fun unset() = checkUpgrade(null)
   @Test fun m3e() = checkUpgrade(MATERIAL_STYLE_ID)
+  @Test fun coui17() = checkUpgrade(COUI_STYLE_ID)
+  @Test fun miuix() = checkUpgrade("miuix")
+  @Test fun unknown() = checkUpgrade("unknown")
 
   private fun checkUpgrade(requested: String?) {
     org.junit.Assume.assumeTrue(
@@ -26,11 +29,17 @@ class LegacyUpgradeTest {
     assertEquals(ThemeSeedId.Teal, prefs.themeSeed)
     assertEquals(requested, UserPreferencesStore.startupStyle(activity))
     assertEquals(requested ?: MOCHI_STYLE_ID, prefs.componentStyleId)
-    assertEquals(requested == null, installedFrontends.resolve(prefs.componentStyleId).isMochi)
+    val mochi = requested == null || requested == "unknown"
+    assertEquals(mochi, installedFrontends.resolve(prefs.componentStyleId).isMochi)
+    if (!mochi) {
+      assertTrue(activity.preferencesStore.claimStyleHint())
+      assertFalse(activity.preferencesStore.claimStyleHint())
+      assertEquals(prefs, activity.preferencesStore.read())
+    }
     val label = activity.getString(R.string.style_shortcut)
     compose.waitUntil(15000) { compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
     compose.onNodeWithText(label).performScrollTo().performClick()
-    val alternative = if (requested == null) "ColorOS 17" else "Mochi"
+    val alternative = if (mochi) "ColorOS 17" else "Mochi"
     compose.waitUntil(10000) { compose.onAllNodesWithText(alternative).fetchSemanticsNodes().isNotEmpty() }
   }
 }

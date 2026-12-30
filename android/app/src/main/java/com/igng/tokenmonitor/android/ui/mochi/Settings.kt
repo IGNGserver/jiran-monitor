@@ -58,20 +58,26 @@ internal fun Management(s: HubUiState, vm: HubViewModel, open: (String) -> Unit)
 @Composable
 internal fun SettingsPage(prefs: UserPreferences, vm: PreferencesViewModel, open: (String) -> Unit, back: Boolean = true) {
   val haptics = rememberAppHaptics()
+  val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
   Page("设置", back = back) {
     item {
       MochiListSection(header = "显示") {
         Link("外观", "Mochi") { open("appearance") }
         MochiListPickerRow("显示货币", DisplayCurrency.entries.map { it.code }.toImmutableList(), prefs.currency.ordinal,
           { vm.setCurrency(DisplayCurrency.entries[it]) })
-        MochiListRow("首页额度账户数", trailing = {
-          MochiStepper(prefs.homeLimitAccountCount, vm::setHomeLimitAccountCount, range = 1..12)
-        })
+        if (!largeText) HomeAccountCount(prefs, vm, "首页额度账户数")
+      }
+    }
+    if (largeText) item {
+      MochiListSection(header = "首页额度") {
+        HomeAccountCount(prefs, vm, "账户数")
       }
     }
     item {
       MochiListSection(header = "交互") {
-        MochiListPickerRow("动态效果", ReduceMotionMode.entries.map { it.labelZh }.toImmutableList(),
+        MochiListPickerRow(if (largeText) "动效" else "动态效果", ReduceMotionMode.entries.map {
+          if (largeText) it.labelZh.removeSuffix("动态效果") else it.labelZh
+        }.toImmutableList(),
           prefs.reduceMotionMode.ordinal, { vm.setReduceMotionMode(ReduceMotionMode.entries[it]) })
         SwitchSetting("触感反馈", prefs.hapticsMode != HapticsMode.Off) {
           vm.setHapticsMode(if (it) HapticsMode.Enhanced else HapticsMode.Off)
@@ -87,6 +93,13 @@ internal fun SettingsPage(prefs: UserPreferences, vm: PreferencesViewModel, open
       }
     }
   }
+}
+
+@Composable
+private fun HomeAccountCount(prefs: UserPreferences, vm: PreferencesViewModel, title: String) {
+  MochiListRow(title, trailing = {
+    MochiStepper(prefs.homeLimitAccountCount, vm::setHomeLimitAccountCount, range = 1..12)
+  })
 }
 
 @Composable
@@ -106,6 +119,7 @@ internal fun Appearance(prefs: UserPreferences, vm: PreferencesViewModel, back: 
   var glass by remember { mutableStateOf(false) }
   val reveal = LocalReveal.current
   val selected = installedFrontends.resolve(prefs.componentStyleId)
+  val selectStyle = LocalSelectStyle.current ?: vm::setComponentStyle
   Page("外观", back = back) {
     installedFrontends.available.groupBy { it.family }.forEach { (group, entries) ->
       item(group.name) {
@@ -117,7 +131,7 @@ internal fun Appearance(prefs: UserPreferences, vm: PreferencesViewModel, back: 
           entries.forEach { style ->
             MochiListRow(style.shortLabel, checked = style == selected,
               selected = style == selected, role = androidx.compose.ui.semantics.Role.RadioButton,
-              onClick = { if (prefs.componentStyleId != style.id) vm.setComponentStyle(style.id) })
+              onClick = { if (prefs.componentStyleId != style.id) selectStyle(style.id) })
           }
         }
       }

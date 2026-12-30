@@ -75,6 +75,28 @@ class HubRepositoryTest {
     assertEquals("/api/pricing/suggestions", server.takeRequest().path)
   }
 
+  @Test fun rejectedCopyOnlyWritesTheNewScopeAndNeverDeletesTheOriginal() = runBlocking {
+    server.enqueue(MockResponse().setBody("""{"pricing":[{"id":1,"model":"m","deviceId":"a"}]}"""))
+    server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"Forbidden"}"""))
+    val latest = (repository.pricing() as HubResult.Success).value.pricing
+    val copy = PricingRequestDto("m", "b", "", "", 1.0, 2.0, 0.0, 0.0)
+    assertTrue(repository.persistPrice(copy, latest.single(), latest) != null)
+    assertTrue(repository.persistPrice(copy, null, latest) != null)
+    assertEquals(2, server.requestCount)
+    assertEquals("GET", server.takeRequest().method)
+    val write = server.takeRequest()
+    assertEquals("PUT", write.method)
+    assertEquals("/api/pricing", write.path)
+    assertTrue(write.body.readUtf8().contains("\"deviceId\":\"b\""))
+  }
+
+  @Test fun failedAlertAcknowledgementKeepsTheLocalWarning() = runBlocking {
+    server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"Forbidden"}"""))
+    assertTrue(repository.acknowledgeAccountAlert("sample") is HubResult.Failure)
+    assertEquals(1, server.requestCount)
+    assertEquals("/api/accounts/alerts/sample/ack", server.takeRequest().path)
+  }
+
   @Test fun scopedPricingPutSendsScopeFieldsToTheCollectionEndpoint() = runBlocking {
     server.enqueue(MockResponse().setResponseCode(200).setBody("""{"ok":true,"pricing":{"id":2,"model":"gpt-5","deviceId":"dev-a","client":"codex","provider":"openai","inputPricePerMillion":1.25,"outputPricePerMillion":10,"cacheReadPricePerMillion":0.125,"cacheWritePricePerMillion":0,"source":"manual"}}"""))
 

@@ -1398,8 +1398,9 @@ fun SettingsScreen(
               StyleChooserButton(showDefault = true)
               Spacer(Modifier.height(Space.s))
             }
+            val selectStyle = com.igng.tokenmonitor.android.ui.LocalSelectStyle.current
             ComponentStylePicker { id ->
-              preferencesViewModel.setComponentStyle(id)
+              if (selectStyle == null) preferencesViewModel.setComponentStyle(id) else selectStyle(id)
               haptics.perform(HapticEvent.Selection)
             }
             Spacer(Modifier.height(Space.l))

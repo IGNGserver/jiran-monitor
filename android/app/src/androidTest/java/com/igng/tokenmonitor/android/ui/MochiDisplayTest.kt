@@ -58,6 +58,9 @@ class MochiDisplayTest {
         compose.runOnIdle { screen = mode to page }
         compose.waitUntil(15000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
+        if (page == "settings" && activity.resources.configuration.fontScale >= 1.3f) {
+          compose.onNodeWithText("账户数").assertExists()
+        }
         val bitmap = compose.onNodeWithTag("reading").captureToImage().asAndroidBitmap()
         check(bitmap.width > 0 && bitmap.height > 0)
         val file = File(output, "$mode-${page.substringAfter('/')}.png")

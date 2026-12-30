@@ -203,7 +203,7 @@ private fun Heatmap(reports: List<HistoryDayDto>, today: LocalDate) {
   var expanded by rememberSaveable { mutableStateOf(false) }
   val selected = points.indexOfFirst { it.date == pinned }.takeIf { it >= 0 } ?: points.lastIndex
   fun select(i: Int) { pinned = points[i.coerceIn(points.indices)].date }
-  fun reading(point: ReadingPoint) = point.report?.let { "${formatTokens(it.tokens.toLong())} Token" } ?: "未上报"
+  fun reading(point: ReadingPoint) = point.report?.let { formatTokens(it.tokens.toLong()) } ?: "未上报"
   val value = "${points[selected].date}，${reading(points[selected])}"
   val columns = (points.size + 6) / 7
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

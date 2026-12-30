@@ -172,6 +172,20 @@ fun TokenMonitorApp(
   val navBackStack by navController.currentBackStackEntryAsState()
   val destinationRoute = navBackStack?.destination?.route
   val currentRoute = destinationRoute
+  val chooseStyle = LocalChooseStyle.current
+  val regularLaunch = remember { initialDestination == null && styleState?.resume == null }
+  val showHint = regularLaunch && connectionState.configured && currentRoute == "overview" &&
+    lifecycleState == Lifecycle.State.RESUMED && hubState.error == null
+  LaunchedEffect(showHint) {
+    if (showHint && preferencesViewModel.claimStyleHint()) {
+      val result = snackbarHost.showSnackbar(
+        message = "已保留原有界面。现在可在外观设置中选择 Mochi。",
+        actionLabel = "查看", withDismissAction = true,
+        duration = androidx.compose.material3.SnackbarDuration.Long
+      )
+      if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) chooseStyle()
+    }
+  }
   val colors = MaterialTheme.colorScheme
 
   // A live stream retries on its own every few seconds, so the same transient

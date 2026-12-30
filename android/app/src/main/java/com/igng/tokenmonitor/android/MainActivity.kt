@@ -22,6 +22,7 @@ import com.igng.tokenmonitor.android.data.local.ThemeMode
 import com.igng.tokenmonitor.android.data.local.UserPreferencesStore
 import com.igng.tokenmonitor.android.ui.TokenMonitorApp
 import com.igng.tokenmonitor.android.ui.LocalChooseStyle
+import com.igng.tokenmonitor.android.ui.LocalSelectStyle
 import com.igng.tokenmonitor.android.ui.LocalStyleHandoff
 import com.igng.tokenmonitor.android.ui.StyleHandoff
 import com.igng.tokenmonitor.android.ui.handoffAfterSave
@@ -71,9 +72,18 @@ class MainActivity : ComponentActivity() {
         }
         return@setContent
       }
+      // Launcher shortcuts may open before the user has ever connected a Hub.
+      // No style ID is accepted from another process. Selection requires a tap.
+      val select: (String) -> Unit = {
+        choosingStyle = false
+        if (handoff.editingCredentials && installedFrontends.resolve(it).isMochi != mochi) {
+          android.widget.Toast.makeText(this, "请先保存或取消账户编辑，再切换界面。", android.widget.Toast.LENGTH_LONG).show()
+        } else preferencesStore.setComponentStyle(it)
+      }
       val workspace: @androidx.compose.runtime.Composable () -> Unit = {
         CompositionLocalProvider(
           LocalHapticsMode provides prefs.hapticsMode,
+          LocalSelectStyle provides select,
           LocalChooseStyle provides { choosingStyle = true },
           LocalStyleHandoff provides handoff
         ) {
@@ -88,14 +98,6 @@ class MainActivity : ComponentActivity() {
             }
           )
         }
-      }
-      // Launcher shortcuts may open before the user has ever connected a Hub.
-      // No style ID is accepted from another process. Selection requires a tap.
-      val select: (String) -> Unit = {
-        choosingStyle = false
-        if (handoff.editingCredentials && installedFrontends.resolve(it).isMochi != mochi) {
-          android.widget.Toast.makeText(this, "请先保存或取消账户编辑，再切换界面。", android.widget.Toast.LENGTH_LONG).show()
-        } else preferencesStore.setComponentStyle(it)
       }
       if (mochi) {
         MochiSurface(prefs, constrainToPane = false) {

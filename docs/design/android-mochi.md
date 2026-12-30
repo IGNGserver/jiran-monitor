@@ -30,6 +30,8 @@ In Mochi, open 管理 → 设置 → 外观. In the [existing presentations](and
 choose Mochi directly in Classic or MIUIX. ColorOS has a visible 切换界面风格 action
 above its unchanged component list. Tapping the active legacy row and confirming
 使用 Mochi remains available. The first connection form also offers the chooser.
+Show a dismissible hint once on an ordinary connected legacy launch. A new
+explicit selection suppresses the hint. Leave pending external routes alone.
 Crossing the Mochi boundary recreates the window. An unconsumed external target
 takes precedence over the local handoff. Carry over the corresponding section or
 nearest shared parent and never replay an install, confirmation or paid operation. Changes within the existing host use its original live picker.
@@ -104,9 +106,16 @@ large text and a widget deep link. Never run a paid check to test the UI.
 
 The upgrade check builds the pinned v1.22.0 sources with the same temporary
 debug identity as the candidate. It seeds the old XML with a theme colour and
-either no interface choice or explicit Classic, updates the installed package
-and verifies the cold start and pre-connection chooser. Production signature
-continuity still requires a release-signed upgrade on a separate test device.
+no interface choice, each of the three legacy styles or an unknown ID. It updates
+the installed package and verifies the cold start and pre-connection chooser.
+The compatibility workflow also exercises the published v1.22.0 to v1.23.0
+upgrade on an empty emulator with both APK digests pinned. A release-signed
+candidate still needs a separate upgrade test before distribution.
+
+Run Android compatibility for changes to startup or adaptive behaviour. Its
+API 26, 29, 31, 33, 34 and 36 emulators each exercise a different width,
+from 320dp to 1600dp. These are representative combinations. Test physical
+folds, OEM window policies and assistive technology separately.
 
 The presentation job captures synthetic Mochi pages in light and dark modes on
 a phone, a tablet and a phone at 200% font scale. Review the short-lived

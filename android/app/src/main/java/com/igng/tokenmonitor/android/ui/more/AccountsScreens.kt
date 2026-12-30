@@ -154,7 +154,7 @@ fun AccountsScreen(
               Text(stringResource(R.string.probe_alerts) + " · " + state.accountAlerts.size)
             }
             ActionButton(stringResource(R.string.probe_add), { viewModel.openAccountEditor("") }, leadingIcon = Symbols.Add,
-              enabled = !state.accountBusy)
+              enabled = !state.accountBusy && state.accountEditorTarget == null)
           }
         }
         if ((state.management as? ManagementCapabilities.Ready)?.fingerprints == true) {
@@ -179,8 +179,10 @@ fun AccountsScreen(
           if (supported) FingerprintSummary(account)
           Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             ActionButton(stringResource(R.string.probe_configure), { onConfigure(account.id) },
-              enabled = validAccountId(account.id))
-            ActionButton(stringResource(R.string.probe_delete), { deleting = account }, variant = ActionStyle.Quiet)
+              enabled = validAccountId(account.id) && !state.accountBusy &&
+                (state.accountEditorTarget == null || state.accountEditorTarget == account.id))
+            ActionButton(stringResource(R.string.probe_delete), { deleting = account }, variant = ActionStyle.Quiet,
+              enabled = !state.accountBusy && state.accountEditorTarget == null)
           }
         }
       }

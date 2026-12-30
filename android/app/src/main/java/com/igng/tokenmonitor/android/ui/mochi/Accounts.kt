@@ -75,7 +75,8 @@ internal fun Accounts(s: HubUiState, vm: HubViewModel, open: (String) -> Unit) {
     s.accounts.forEach { a ->
       item(key = "account/" + a.id) {
         MochiListSection {
-          MochiListRow(a.displayTitle(), enabled = validAccountId(a.id) && !s.accountBusy && s.accountEditorTarget == null, chevron = true,
+          MochiListRow(a.displayTitle(), enabled = validAccountId(a.id) && !s.accountBusy &&
+            (s.accountEditorTarget == null || s.accountEditorTarget == a.id), chevron = true,
             onClick = { open("account/" + a.id) }, value = stringResource(R.string.probe_configure),
             subtitle = listOfNotNull(providerDisplayName(a.provider), a.lastError ?: a.status).joinToString("，"))
           if (probes) {
