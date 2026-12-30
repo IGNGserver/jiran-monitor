@@ -456,6 +456,7 @@ export function providerPlanLabel(provider) {
 }
 
 export function providerDisplayName(provider, peers = [], locale = 'en') {
+  if (typeof provider?.displayName === 'string' && provider.displayName.trim()) return provider.displayName.trim();
   const id = String(provider?.provider || '').toLowerCase();
   const email = String(provider?.accountEmail || '').trim();
   const accountName = String(provider?.accountName || '').trim();

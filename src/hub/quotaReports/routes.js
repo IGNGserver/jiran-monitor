@@ -139,12 +139,13 @@ function createQuotaRoutes({ store, invalidate, logger, clock = Date.now }) {
     admit(requests.take(sourceId, clock()));
     const input = await body(req);
     const now = clock();
-    const accounts = parseBatch(input, now);
+    const version = url.pathname === '/api/account-reports' ? 2 : 1;
+    const accounts = parseBatch(input, now, version);
     admit(submitted.take(sourceId, now, accounts.length));
     if (writing.has(sourceId)) throw new QuotaError(503, 'hub_busy');
     writing.add(sourceId);
     try {
-      const result = await submit(store, auth, accounts, new Date(now));
+      const result = await submit(store, auth, accounts, new Date(now), version);
       if (result.summary.created || result.summary.updated) summary.changed(false);
       audit('report', sourceId, result.summary);
       return result;
@@ -178,7 +179,7 @@ function createQuotaRoutes({ store, invalidate, logger, clock = Date.now }) {
   }
 
   async function route(req, res, url, peer) {
-    const reporting = url.pathname === '/api/quota-reports';
+    const reporting = url.pathname === '/api/quota-reports' || url.pathname === '/api/account-reports';
     const context = { sourceId: undefined };
     try {
       if (reporting && req.method !== 'POST') throw new QuotaError(404, 'not_found');
