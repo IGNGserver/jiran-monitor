@@ -8,6 +8,7 @@ const { resolveElectronVersionOverride } = require('./electron-builder-version')
 const { prepareLinuxPackageMetadata } = require('./prepare-linux-package-metadata');
 const { releaseNotesPath } = require('./generate-release-notes');
 const { adHocSignMacApp } = require('./macos-adhoc-sign');
+const { localizeMacAppBundle } = require('./macos-localize-bundle');
 
 // electron-builder downloads the framework selected by this top-level option.
 // The release workflow sets the override only for the Linux artifact, so macOS
@@ -119,6 +120,11 @@ config.afterPack = async (context) => {
     if (process.platform === 'darwin' && fs.existsSync(icon)) {
       require('./build-macos-icon').buildMacIcon(path.resolve(__dirname, '..', config.mac.icon), icon);
     }
+    // Write localized InfoPlist.strings before ad-hoc signing so the signature
+    // seals the localized display names ("计然" in Chinese locales).
+    localizeMacAppBundle(context, {
+      defaultProductName: packageJson.build?.productName || packageJson.productName || 'Jiran'
+    });
   }
   if (context.electronPlatformName === 'win32') {
     const arch = resolveWinUIArch(context.arch);
