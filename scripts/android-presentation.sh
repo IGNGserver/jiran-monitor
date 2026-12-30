@@ -31,6 +31,8 @@ for tree in baseline candidate; do
   (cd "$tree" && bash android/gradlew -p android --build-cache :app:assembleDebug :app:assembleDebugAndroidTest)
 done
 
+# Share the runner's disposable debug signing identity across this upgrade.
+(cd legacy && bash android/gradlew -p android --build-cache :app:assembleDebug)
 if [[ ! -w /dev/kvm ]]; then
   sudo chgrp "$(id -gn)" /dev/kvm
   sudo chmod g+rw /dev/kvm
@@ -137,4 +139,18 @@ adb shell settings put system font_scale 1.0
 instrument StyleShortcutTest || result=1
 instrument 'theme.miuix.MiuixPresentationTest#switchingToMiuixAndBackKeepsTheLiveNavigationDraft' || result=1
 instrument 'theme.miuix.MiuixPresentationTest#widgetAndPreviewUseTheInstalledPaletteAcrossModesAndSeeds' || result=1
+# Exercise an actual Package Manager update from the pre-Mochi tag. Preserve
+# the old XML and an unrelated colour choice without using any release key.
+for style in unset m3e; do
+  adb uninstall "$app.test"
+  adb uninstall "$app"
+  adb install -t legacy/android/app/build/outputs/apk/debug/app-debug.apk
+  adb shell run-as "$app" mkdir -p shared_prefs
+  entry=''
+  if [[ "$style" == m3e ]]; then entry='<string name="component_style">m3e</string>'; fi
+  printf '<map><string name="theme_seed">teal</string>%s</map>' "$entry" |
+    adb shell -T "run-as $app sh -c 'cat > shared_prefs/token_monitor_prefs.xml'"
+  install_build candidate
+  instrument "LegacyUpgradeTest#$style" || result=1
+done
 exit "$result"

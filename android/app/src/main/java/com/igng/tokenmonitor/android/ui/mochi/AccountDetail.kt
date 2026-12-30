@@ -22,6 +22,7 @@ import androidx.core.app.NotificationManagerCompat
 import com.igng.tokenmonitor.android.R
 import com.igng.tokenmonitor.android.data.model.*
 import com.igng.tokenmonitor.android.ui.components.formatRelativeTime
+import com.igng.tokenmonitor.android.ui.core.ManagementCapabilities
 import com.igng.tokenmonitor.android.ui.more.displayTitle
 import com.igng.tokenmonitor.android.ui.more.probeStatus
 
@@ -57,10 +58,13 @@ internal fun AccountDetail(
   fun reload() {
     if (owner) {
       vm.refreshAccounts()
-      if (probes) vm.refreshAccountRuns(id)
+      if (probes && account != null) vm.refreshAccountRuns(id)
     }
   }
-  LaunchedEffect(id, owner, probes) { reload() }
+  LaunchedEffect(id, owner) { if (owner) vm.refreshAccounts() }
+  LaunchedEffect(id, probes, account != null) {
+    if (probes && account != null) vm.refreshAccountRuns(id)
+  }
   if (account == null) {
     LaunchedEffect(s.management, s.accountsLoaded, s.accountsLoading, s.accountsError, id) {
       if (s.management is ManagementCapabilities.Ready &&
@@ -127,7 +131,7 @@ private fun ProbeSettings(account: HubAccountDto, state: HubUiState, vm: HubView
   val config = draft.config
   val dirty = edit.dirty
   val valid = edit.valid && edit.baseline == initial
-  val canRun = valid && !dirty && account.enabled && draft.fingerprint && draft.patch(version) != null && !state.accountBusy
+  val canRun = valid && !state.accountsLoading && !dirty && account.enabled && draft.fingerprint && draft.patch(version) != null && !state.accountBusy
   fun change(action: Consent, enabled: Boolean, current: ProbeDraft = draft) {
     if (enabled && current.needsConsent(version) && !(action == Consent.Save && edit.stopping)) {
       pending = action
@@ -205,7 +209,7 @@ private fun ProbeSettings(account: HubAccountDto, state: HubUiState, vm: HubView
     if (!edit.stopping && (edit.invalid || !valid)) Text(stringResource(R.string.probe_invalid), style = MochiTheme.textStyles.subhead)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       MochiButton(onClick = { change(Consent.Save, draft.quota || draft.fingerprint) },
-        enabled = valid && !state.accountBusy) { Text(stringResource(R.string.probe_save)) }
+        enabled = valid && !state.accountBusy && !state.accountsLoading) { Text(stringResource(R.string.probe_save)) }
       if (dirty) MochiButton(onClick = { set(null) }, style = MochiButtonStyle.Tonal) {
         Text(stringResource(R.string.probe_discard))
       }

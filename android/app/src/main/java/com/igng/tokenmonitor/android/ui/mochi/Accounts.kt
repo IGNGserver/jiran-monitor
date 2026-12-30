@@ -75,7 +75,7 @@ internal fun Accounts(s: HubUiState, vm: HubViewModel, open: (String) -> Unit) {
     s.accounts.forEach { a ->
       item(key = "account/" + a.id) {
         MochiListSection {
-          MochiListRow(a.displayTitle(), enabled = validAccountId(a.id), chevron = true,
+          MochiListRow(a.displayTitle(), enabled = validAccountId(a.id) && !s.accountBusy && s.accountEditorTarget == null, chevron = true,
             onClick = { open("account/" + a.id) }, value = stringResource(R.string.probe_configure),
             subtitle = listOfNotNull(providerDisplayName(a.provider), a.lastError ?: a.status).joinToString("，"))
           if (probes) {
@@ -92,7 +92,7 @@ internal fun Accounts(s: HubUiState, vm: HubViewModel, open: (String) -> Unit) {
             }
           }
           a.limits?.let { QuotaDetails(it) }
-          MochiListRow("删除账户", enabled = !s.accountBusy, destructive = true, onClick = { delete = a })
+          MochiListRow("删除账户", enabled = !s.accountBusy && s.accountEditorTarget == null, destructive = true, onClick = { delete = a })
         }
       }
     }

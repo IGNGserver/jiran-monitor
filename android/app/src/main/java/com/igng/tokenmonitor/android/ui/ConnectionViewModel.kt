@@ -28,8 +28,16 @@ data class ConnectionUiState(
   val testing: Boolean = false,
   val saving: Boolean = false,
   val message: String? = null,
-  val health: HealthDto? = null
+  val health: HealthDto? = null,
+  internal val revision: Long = 0L
 ) {
+  internal fun edited(next: ConnectionUiState) =
+    if (saving || loading || this == next) this
+    else next.copy(revision = revision + 1, health = null, message = null)
+
+  internal fun testResult(tested: Long, text: String, result: HealthDto? = null) =
+    if (tested == revision) copy(message = text, health = result) else this
+
   val busy get() = loading || testing || saving
   val connectedWithSession: Boolean get() = sessionToken.isNotBlank()
 }
@@ -59,12 +67,8 @@ class ConnectionViewModel @Inject constructor(private val repository: HubReposit
     }
   }
 
-  private var revision = 0L
-
   private fun edit(next: ConnectionUiState) {
-    if (_state.value.saving || next == _state.value) return
-    revision++
-    _state.value = next.copy(message = null, health = null)
+    _state.value = _state.value.edited(next)
   }
 
   fun updateUrl(value: String) {
@@ -80,7 +84,7 @@ class ConnectionViewModel @Inject constructor(private val repository: HubReposit
 
   fun testConnection() = viewModelScope.launch {
     if (_state.value.busy) return@launch
-    val tested = revision
+    val tested = _state.value.revision
     val config = ConnectionConfig(
       _state.value.hubUrl,
       _state.value.secret,
@@ -90,15 +94,14 @@ class ConnectionViewModel @Inject constructor(private val repository: HubReposit
     _state.value = _state.value.copy(testing = true, message = null, health = null)
     try {
       val result = repository.testConnection(config)
-      if (tested != revision) return@launch
       _state.value = when (result) {
-        is HubResult.Success -> _state.value.copy(health = result.value, message = "连接成功，Hub v${result.value.version ?: "?"}")
-        is HubResult.Failure -> _state.value.copy(message = result.error.message)
+        is HubResult.Success -> _state.value.testResult(tested, "连接成功，Hub v${result.value.version ?: "?"}", result.value)
+        is HubResult.Failure -> _state.value.testResult(tested, result.error.message)
       }
     } catch (error: CancellationException) {
       throw error
     } catch (_: Exception) {
-      if (tested == revision) _state.value = _state.value.copy(message = "测试连接失败，请重试。")
+      _state.value = _state.value.testResult(tested, "测试连接失败，请重试。")
     } finally {
       _state.value = _state.value.copy(testing = false)
     }

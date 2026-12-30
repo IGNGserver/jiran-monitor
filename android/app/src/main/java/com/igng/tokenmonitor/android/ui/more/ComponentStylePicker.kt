@@ -38,8 +38,9 @@ internal fun StyleShortcutDialog(select: (String) -> Unit, dismiss: () -> Unit) 
 }
 
 @Composable
-internal fun StyleChooserButton() {
-  ActionButton(stringResource(R.string.style_shortcut), LocalChooseStyle.current,
+internal fun StyleChooserButton(showDefault: Boolean = false) {
+  val label = stringResource(R.string.style_shortcut)
+  ActionButton(if (showDefault) "$label（含 Mochi）" else label, LocalChooseStyle.current,
     variant = ActionStyle.Subtle, filledWidth = true)
 }
 

@@ -205,10 +205,7 @@ private fun AccountPanes(
       Accounts(state, hub) { target ->
         if (wide && target.startsWith("account/")) {
           val next = target.substringAfter('/')
-          if (next != selected && !state.accountBusy) {
-            if (state.accountEditorTarget != null) hub.closeAccountEditor()
-            selected = next
-          }
+          if (!state.accountBusy && state.accountEditorTarget == null) selected = next
         } else open(target)
       }
     }

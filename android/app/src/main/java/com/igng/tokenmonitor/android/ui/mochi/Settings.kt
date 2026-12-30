@@ -110,7 +110,7 @@ internal fun Appearance(prefs: UserPreferences, vm: PreferencesViewModel, back: 
     installedFrontends.available.groupBy { it.family }.forEach { (group, entries) ->
       item(group.name) {
         MochiListSection(header = group.title, footer = when (group) {
-          StyleFamily.Manufacturer -> "由计然适配。切换后，可在外观中选择「切换界面风格」返回 Mochi。"
+          StyleFamily.Manufacturer -> "由计然适配。在外观中选择 Mochi 或「切换界面风格」即可返回。"
           StyleFamily.Classic -> "在外观中选择 Mochi 即可返回。"
           else -> null
         }) {

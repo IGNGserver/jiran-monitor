@@ -16,7 +16,6 @@ import com.igng.tokenmonitor.android.data.local.*
 import com.igng.tokenmonitor.android.data.model.*
 import com.igng.tokenmonitor.android.ui.mochi.*
 import java.io.File
-import java.time.LocalDate
 import org.junit.Rule
 import org.junit.Test
 
@@ -27,7 +26,7 @@ class MochiDisplayTest {
   @Test fun recordReadingSurfaces() {
     val activity = compose.activity
     val models = ViewModelProvider(activity)
-    val today = LocalDate.now()
+    val today = FleetCalendar.today(presentationFixture().fleetTimeZone)
     val days = (6 downTo 0).filter { it != 3 }.map { HistoryDayDto(today.minusDays(it.toLong()).toString(), it * 2050.0) }
     val fixture = presentationFixture().copy(history = HistoryDto(daily = days),
       historyZoneId = FleetCalendar.zoneId(presentationFixture().fleetTimeZone))
@@ -54,7 +53,7 @@ class MochiDisplayTest {
       }
     }
     for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
-      for ((page, text) in listOf("overview" to "今日，全部设备", "analytics/trends" to "趋势",
+      for ((page, text) in listOf("overview" to "今日，全部设备", "analytics/trends" to "7 日",
         "settings" to "外观", "appearance" to "默认")) {
         compose.runOnIdle { screen = mode to page }
         compose.waitUntil(15000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }

@@ -147,7 +147,7 @@ private fun ProbeEditor(account: HubAccountDto, state: HubUiState, vm: HubViewMo
   val config = draft.config
   val dirty = edit.dirty
   val valid = edit.valid && edit.baseline == initial
-  val canRun = valid && !dirty && account.enabled && draft.fingerprint && draft.patch(version) != null && !state.accountBusy
+  val canRun = valid && !state.accountsLoading && !dirty && account.enabled && draft.fingerprint && draft.patch(version) != null && !state.accountBusy
   fun change(action: Consent, enabled: Boolean, current: ProbeDraft = draft) {
     if (enabled && current.needsConsent(version) && !(action == Consent.Save && edit.stopping)) {
       pending = action
@@ -231,7 +231,7 @@ private fun ProbeEditor(account: HubAccountDto, state: HubUiState, vm: HubViewMo
   AppCard {
     if (!edit.stopping && (!valid || edit.invalid)) Text(stringResource(R.string.probe_invalid), color = MaterialTheme.colorScheme.error)
     ActionButton(stringResource(R.string.probe_save), { change(Consent.Save, draft.quota || draft.fingerprint) },
-      enabled = valid && !state.accountBusy)
+      enabled = valid && !state.accountBusy && !state.accountsLoading)
     if (dirty) ActionButton(stringResource(R.string.probe_discard), { set(null) }, variant = ActionStyle.Quiet)
     ActionButton(stringResource(R.string.probe_run), { confirmRun = true }, enabled = canRun)
   }

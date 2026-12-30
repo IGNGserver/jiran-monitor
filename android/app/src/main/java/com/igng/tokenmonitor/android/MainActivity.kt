@@ -24,6 +24,7 @@ import com.igng.tokenmonitor.android.ui.TokenMonitorApp
 import com.igng.tokenmonitor.android.ui.LocalChooseStyle
 import com.igng.tokenmonitor.android.ui.LocalStyleHandoff
 import com.igng.tokenmonitor.android.ui.StyleHandoff
+import com.igng.tokenmonitor.android.ui.handoffAfterSave
 import com.igng.tokenmonitor.android.ui.haptics.LocalHapticsMode
 import com.igng.tokenmonitor.android.ui.theme.JiranTheme
 import com.igng.tokenmonitor.android.widget.WidgetIntents
@@ -92,7 +93,9 @@ class MainActivity : ComponentActivity() {
       // No style ID is accepted from another process. Selection requires a tap.
       val select: (String) -> Unit = {
         choosingStyle = false
-        preferencesStore.setComponentStyle(it)
+        if (handoff.editingCredentials && installedFrontends.resolve(it).isMochi != mochi) {
+          android.widget.Toast.makeText(this, "请先保存或取消账户编辑，再切换界面。", android.widget.Toast.LENGTH_LONG).show()
+        } else preferencesStore.setComponentStyle(it)
       }
       if (mochi) {
         MochiSurface(prefs, constrainToPane = false) {
@@ -135,9 +138,8 @@ class MainActivity : ComponentActivity() {
     super.onSaveInstanceState(outState)
     outState.putBoolean("choosingStyle", choosingStyle)
     outState.putString("pendingDestination", widgetDestination)
-    if (widgetDestination == null) {
-      outState.putString("styleHandoff", if (changingFrontend) handoff.current else handoff.resume)
-    }
+    outState.putString("styleHandoff",
+      handoffAfterSave(widgetDestination, changingFrontend, handoff.current, handoff.resume))
   }
 
   override fun onNewIntent(intent: Intent) {

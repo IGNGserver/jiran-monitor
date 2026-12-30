@@ -86,6 +86,8 @@ fun TokenMonitorApp(
   onDestinationConsumed: () -> Unit = {}
 ) {
   val hubState by hubViewModel.state.collectAsStateWithLifecycle()
+  val styleState = LocalStyleHandoff.current
+  androidx.compose.runtime.SideEffect { styleState?.editingCredentials = hubState.accountEditorTarget != null }
   // Pause the live stream while the app is backgrounded.
   ActivityForegroundEffect { foreground -> hubViewModel.setForeground(foreground) }
   val connectionState by connectionViewModel.state.collectAsStateWithLifecycle()
@@ -555,7 +557,10 @@ private fun AppNavHost(
   val handoff = LocalStyleHandoff.current
   val active by navController.currentBackStackEntryAsState()
   androidx.compose.runtime.SideEffect {
-    active?.destination?.route?.let { handoff?.current = sharedDestination(it) }
+    active?.destination?.route?.let { route ->
+      val account = active?.arguments?.getString("id")
+      handoff?.current = sharedDestination(if (route == "account/{id}" && account != null) "account/$account" else route)
+    }
   }
   // A widget tap carries a route, not a deep link URI. Apply it only once the
   // NavHost has installed its graph; before that there is no destination table.
@@ -563,7 +568,9 @@ private fun AppNavHost(
     val resume = handoff?.resume
     handoff?.resume = null
     if (initialDestination == null && resume != null) {
-      navController.navigate(sharedDestination(resume)) { launchSingleTop = true }
+      val target = sharedDestination(resume)
+      if (target.startsWith("account/")) navController.openAccount(target)
+      else navController.navigate(target) { launchSingleTop = true }
       return@LaunchedEffect
     }
     val route = initialDestination ?: return@LaunchedEffect

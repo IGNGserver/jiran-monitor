@@ -102,6 +102,11 @@ Check the new return action separately. On a clean install check Mochi, then
 switch to ColorOS, restart, return to Mochi, and repeat with motion reduced,
 large text and a widget deep link. Never run a paid check to test the UI.
 
+The upgrade check builds the pinned v1.22.0 sources with the same temporary
+debug identity as the candidate. It seeds the old XML with a theme colour and
+either no interface choice or explicit Classic, updates the installed package
+and verifies the cold start and pre-connection chooser. Production signature
+continuity still requires a release-signed upgrade on a separate test device.
 
 The presentation job captures synthetic Mochi pages in light and dark modes on
 a phone, a tablet and a phone at 200% font scale. Review the short-lived

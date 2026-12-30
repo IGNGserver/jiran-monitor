@@ -1395,7 +1395,7 @@ fun SettingsScreen(
             )
             Spacer(Modifier.height(Space.m))
             if (coui != null) {
-              StyleChooserButton()
+              StyleChooserButton(showDefault = true)
               Spacer(Modifier.height(Space.s))
             }
             ComponentStylePicker { id ->
