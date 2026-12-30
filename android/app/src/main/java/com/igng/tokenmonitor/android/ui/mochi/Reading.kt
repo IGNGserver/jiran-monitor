@@ -106,12 +106,12 @@ internal fun Readout(
 internal fun HubUiState.periodLabel() = if (analyticsPeriod == AnalyticsPeriodKind.Custom)
   customRange?.label ?: "自定义" else periods[analyticsPeriod.ordinal]
 
-internal fun LazyListScope.waiting(s: HubUiState, hub: HubViewModel) {
-  item {
+internal fun LazyListScope.waiting(s: HubUiState, hub: HubViewModel, overview: Boolean = false) {
+  item(key = if (overview) "ov-hero" else "wait-skeleton") {
     val device = ScopePeriod.detailToLoad(s)
     val fetchingDevice = device != null && s.deviceDetailStatusId == device && s.deviceDetailLoading
     if (s.isLoading || s.customRangeLoading || fetchingDevice) {
-      MochiOverviewSkeleton()
+      if (overview) MochiHeroSkeleton() else MochiOverviewSkeleton()
     } else Failure(
       s.deviceDetailError?.takeIf { device != null && s.deviceDetailStatusId == device }
         ?: "当前时段暂无数据"
@@ -181,15 +181,21 @@ internal fun Overview(s: HubUiState, vm: HubViewModel, prefs: UserPreferences, o
       MochiPeriodStrip(s, vm)
     }
     val missingRate = prefs.currency.code != "USD" && money.rate == null
-    if (p == null) waiting(s.copy(deviceFilter = null), vm)
+    if (p == null) waiting(s.copy(deviceFilter = null), vm, overview = true)
     else item(key = "ov-hero") {
       val (rtLabel, rtTint) = when (s.realtime) {
         RealtimeStatus.Live -> "实时" to MochiSemantic.positive(scheme.isDark)
         RealtimeStatus.Reconnecting -> "重连中" to MochiSemantic.warning(scheme.isDark)
-        else -> "已断开" to scheme.error
+        else -> "已断开" to MochiSemantic.error(scheme.isDark)
+      }
+      val heroLabel = when (s.analyticsPeriod) {
+        AnalyticsPeriodKind.Yesterday,
+        AnalyticsPeriodKind.Week,
+        AnalyticsPeriodKind.Custom -> s.customRange?.label.orEmpty()
+        else -> ""
       }
       Readout(
-        label = "${s.periodLabel()}，全部设备",
+        label = heroLabel,
         tokens = p.totalTokens,
         cost = p.costUsd,
         statusBadge = {
@@ -220,7 +226,7 @@ internal fun Overview(s: HubUiState, vm: HubViewModel, prefs: UserPreferences, o
       )
     }
     if (urgent != null) item(key = "ov-urgent-quota") {
-      MochiListCard(Modifier.fillMaxWidth()) {
+      MochiListCard(Modifier.fillMaxWidth().animateItem()) {
         Column {
           MochiSectionCardHeader(
             title = "紧急额度提醒",
@@ -243,43 +249,46 @@ internal fun Overview(s: HubUiState, vm: HubViewModel, prefs: UserPreferences, o
           )
         },
         columns = slots.size.coerceAtLeast(2),
-        cardWrapped = false
+        cardWrapped = false,
+        modifier = Modifier.animateItem()
       )
     }
   }
 
   fun LazyListScope.activityAndDevices() {
     if (history != null) {
-      item(key = "ov-activity") { HistorySummary(history.summary, full = false) }
+      item(key = "ov-activity") { HistorySummary(history.summary, full = false, modifier = Modifier.animateItem()) }
       item(key = "ov-trend") {
         TrendPlot(
           reports = history.daily,
           title = "近 7 天",
           today = FleetCalendar.today(s.fleetTimeZone),
           actionLabel = "完整趋势",
-          onAction = { open("drill/trends") }
+          onAction = { open("drill/trends") },
+          modifier = Modifier.animateItem()
         )
       }
     }
     if (sortedDevices.isNotEmpty()) {
       item(key = "ov-devices") {
         val online = fleetOnlineCount(sortedDevices)
-        val subtitle = "$online / ${sortedDevices.size} 台在线 · 今日用量"
+        val badge = "$online/${sortedDevices.size} 在线"
         if (activeDevices.size >= 2) {
           MochiDeviceComparisonCard(
             devices = activeDevices,
             title = "设备概览",
-            subtitle = subtitle,
+            badge = badge,
             actionLabel = "全部设备",
             onAction = { open("drill/devices") },
-            limit = 4
+            limit = 4,
+            modifier = Modifier.animateItem()
           )
         } else {
-          MochiListCard(Modifier.fillMaxWidth()) {
+          MochiListCard(Modifier.fillMaxWidth().animateItem()) {
             Column {
               MochiSectionCardHeader(
                 title = "设备概览",
-                subtitle = subtitle,
+                badge = badge,
                 actionLabel = "全部设备",
                 onAction = { open("drill/devices") },
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)
@@ -305,11 +314,10 @@ internal fun Overview(s: HubUiState, vm: HubViewModel, prefs: UserPreferences, o
       val tools = p.tools(5)
       if (tools.isNotEmpty()) item(key = "ov-tools") {
         val maxTool = tools.maxOfOrNull { if (it.creditsOnly) 0L else it.tokens } ?: 0L
-        MochiListCard(Modifier.fillMaxWidth()) {
+        MochiListCard(Modifier.fillMaxWidth().animateItem()) {
           Column {
             MochiSectionCardHeader(
               title = "主要来源",
-              subtitle = "${s.periodLabel()} · Top ${tools.size}",
               actionLabel = "全部工具",
               onAction = { open("drill/tools") },
               modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)
@@ -332,11 +340,10 @@ internal fun Overview(s: HubUiState, vm: HubViewModel, prefs: UserPreferences, o
       val models = topShareEntries(p.models, p.modelCosts, limit = 5)
       if (models.isNotEmpty()) item(key = "ov-models") {
         val maxModel = models.maxOfOrNull { it.tokens } ?: 0L
-        MochiListCard(Modifier.fillMaxWidth()) {
+        MochiListCard(Modifier.fillMaxWidth().animateItem()) {
           Column {
             MochiSectionCardHeader(
               title = "热门模型",
-              subtitle = "${s.periodLabel()} · Top ${models.size}",
               actionLabel = "全部模型",
               onAction = { open("drill/models") },
               modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)
@@ -358,11 +365,11 @@ internal fun Overview(s: HubUiState, vm: HubViewModel, prefs: UserPreferences, o
       }
     }
     if (others.isNotEmpty()) item(key = "ov-quotas") {
-      MochiListCard(Modifier.fillMaxWidth()) {
+      MochiListCard(Modifier.fillMaxWidth().animateItem()) {
         Column {
           MochiSectionCardHeader(
             title = "账户额度",
-            subtitle = "共 ${accounts.size} 个账户",
+            badge = "${accounts.size}",
             actionLabel = "全部额度",
             onAction = { open("drill/status") },
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)
