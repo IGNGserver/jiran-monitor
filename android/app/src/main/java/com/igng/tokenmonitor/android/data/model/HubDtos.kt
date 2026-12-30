@@ -115,6 +115,7 @@ data class HubCapabilitiesDto(
    */
   val hubAccounts: Boolean? = true,
   val accountProbes: Boolean = false,
+  val accountDirectory: Boolean = false,
   val disclaimerVersion: String? = null,
   /** Revocable device-session login (`/api/auth/login`). */
   val sessionAuth: Boolean = false,
@@ -244,7 +245,8 @@ data class LimitProviderDto(
   val resetCredits: ResetCreditsDto? = null,
   val windows: List<LimitWindowDto> = emptyList(),
   val stale: Boolean = false,
-  val reporting: QuotaReportingDto? = null
+  val reporting: QuotaReportingDto? = null,
+  val displayName: String? = null
 )
 
 @Serializable
@@ -629,8 +631,22 @@ data class HubAccountDto(
    * Typing it as the wrapper decoded to an empty `providers` list and blanked the
    * account's 当前额度 section.
    */
-  val limits: LimitProviderDto? = null
-)
+  val limits: LimitProviderDto? = null,
+  val displayName: String? = null,
+  val origin: String = "managed",
+  val archived: Boolean = false,
+  val sourceName: String? = null,
+  val capabilities: AccountCapabilities? = null,
+  val preferences: AccountPreferences = AccountPreferences(),
+  val modelChecks: List<ReportedCheck> = emptyList(),
+  val alerts: List<String> = emptyList()
+) {
+  val managed get() = origin == "managed"
+  val canRun get() = managed && capabilities?.runFingerprint != false
+  val canDiscover get() = managed && capabilities?.modelCatalog == true
+  val canEditCredential get() = managed && capabilities?.editCredential != false
+  val canTypeModel get() = managed && capabilities?.manualModel != false
+}
 
 @Serializable
 data class AccountsResponseDto(

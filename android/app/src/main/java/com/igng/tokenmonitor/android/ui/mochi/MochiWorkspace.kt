@@ -130,9 +130,6 @@ internal fun MochiWorkspace(
             }
           }
 
-          fun unavailable() {
-            toast.show("账户已删除或无权查看，已返回账户列表。")
-          }
           val accountsVisible = nav.current == "root" && tabs[tabState.selectedIndex].first == "accounts"
           BackHandler(enabled = accountsVisible && health) { health = false }
 
@@ -178,7 +175,7 @@ internal fun MochiWorkspace(
                     "overview" -> Overview(state, hub, prefs) { target -> open(target) }
                     "analytics" -> Analysis(state, hub, analysis, { analysis = it }, { target -> open(target) })
                     "accounts" -> if (health) Quotas(state, hub, { target -> open(target) })
-                    else AccountPanes(state, hub, { target -> open(target, if (target.startsWith("account/") && target != "account/create") target else null) }, ::unavailable)
+                    else Accounts(state, hub) { target -> open(target) }
                     "devices" -> Devices(state, hub, { target -> open(target) })
                     "more" -> Management(state, hub, prefs, preferences, connection, connect, updates) { target -> open(target) }
                   }
@@ -219,32 +216,17 @@ internal fun MochiWorkspace(
                     LaunchedEffect(state.accountEditorTarget) {
                       if (state.accountEditorTarget == null && nav.current == route && nav.canPop) nav.pop()
                     }
-                    AccountEditor(null, state, hub) {
+                    NewAccountEditor(state, hub) {
                       hub.closeAccountEditor()
                       if (nav.current == route && nav.canPop) nav.pop()
                     }
                   }
-                  route.startsWith("account/edit/") -> {
-                    val editId = route.removePrefix("account/edit/")
-                    val target = state.accounts.firstOrNull { it.id == editId }
-                    LaunchedEffect(state.accountEditorTarget) {
-                      if (state.accountEditorTarget == null && nav.current == route && nav.canPop) nav.pop()
-                    }
-                    AccountEditor(target, state, hub) {
-                      hub.closeAccountEditor()
-                      if (nav.current == route && nav.canPop) nav.pop()
+                  else -> AccountLink(id, state, hub) {
+                    if (nav.current == route && nav.canPop) {
+                      if (state.accounts.none { it.id == id }) toast.show("账户已删除或无权查看，已返回账户列表。")
+                      nav.pop()
                     }
                   }
-                  else -> AccountDetail(
-                    id, state, hub,
-                    open = { target -> open(target) },
-                    onUnavailable = {
-                      if (nav.current == route) {
-                        unavailable()
-                        nav.pop()
-                      }
-                    }
-                  )
                 }
                 "pricing" -> Pricing(state, hub)
                 "fingerprints" -> Fingerprints(state, hub)
@@ -284,35 +266,6 @@ internal fun BoxWithConstraintsScope.canSplit(minWidth: Dp = 840.dp): Boolean {
   val scale = LocalDensity.current.fontScale
   return maxWidth >= minWidth && scale <= 1.6f &&
     (minWidth < 1600.dp || maxWidth >= 1260.dp * scale.coerceAtLeast(1f))
-}
-
-@Composable
-private fun AccountPanes(
-  state: HubUiState, hub: HubViewModel, open: (String) -> Unit, unavailable: () -> Unit
-) {
-  var selected by rememberSaveable { mutableStateOf<String?>(null) }
-  BoxWithConstraints(Modifier.fillMaxSize()) {
-    val wide = canSplit()
-    val account = selected
-    val list: @Composable () -> Unit = {
-      Accounts(state, hub) { target ->
-        if (wide && target.startsWith("account/") && target != "account/create" && !target.startsWith("account/edit/")) {
-          val next = target.substringAfter('/')
-          if (!state.accountBusy && (state.accountEditorTarget == null || state.accountEditorTarget == next)) selected = next
-        } else open(target)
-      }
-    }
-    if (!wide && account == null) list()
-    else {
-      BackHandler(account != null && !wide) { selected = null }
-      MochiListDetailScaffold(account != null, list) {
-        if (account == null) Page("账户详情", back = false) { item { MochiEmptyState("选择账户") } }
-        else key(account) {
-          AccountDetail(account, state, hub, back = false, open = open, onUnavailable = { selected = null; unavailable() })
-        }
-      }
-    }
-  }
 }
 
 @Composable

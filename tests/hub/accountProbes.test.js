@@ -289,3 +289,72 @@ test('owner account routes expose only safe summaries, history, alerts and ackno
   assert.equal((await request('accounts')).accounts[0].fingerprint.openAlertsCount, 0);
   assert.deepEqual((await request('accounts/alerts?state=open')).alerts, []);
 });
+
+test('model catalogs isolate credential revisions, retain a stale list and never send a completion', async t => {
+  const calls = [];
+  let offline = false;
+  const { accounts, service, advance } = fixture(t, {
+    transport: async (url, target, headers, body, signal, options) => {
+      calls.push({ url, headers, body, options });
+      if (offline) throw Error('private upstream text');
+      return { data: [{ id: 'one' }, { id: 'one' }, { id: 'two' }, { id: 'fixture-key' }, { id: 'invalid id' }] };
+    }
+  });
+  const { id } = await accounts.addAccount(api);
+  const list = { models: ['one', 'two'], stale: false };
+  assert.deepEqual(await Promise.all([service.models(id), service.models(id)]), [list, list]);
+  assert.deepEqual(await service.models(id), list);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url.href, 'https://api.example.test/v1/models');
+  assert.equal(calls[0].options.method, 'GET');
+  assert.equal(calls[0].body, null);
+  offline = true;
+  advance(30000);
+  assert.deepEqual(await service.models(id, true), { ...list, stale: true });
+  await accounts.updateAccount(id, { credential: { apiKey: 'replacement' } });
+  await assert.rejects(service.models(id), { code: 'catalog_unavailable' });
+  assert.equal(calls.at(-1).headers.authorization, 'Bearer replacement');
+  await accounts.updateAccount(id, { enabled: false });
+  await assert.rejects(service.models(id), { code: 'account_disabled' });
+});
+
+test('OAuth model directories and AGY identity use fixed destinations and return only evidence', async t => {
+  const paths = [];
+  const { accounts, service } = fixture(t, {
+    transport: async (url, target, headers, body) => {
+      paths.push(url.pathname);
+      if (url.hostname === 'chatgpt.com') {
+        assert.equal(headers.accept, 'application/json');
+        assert.equal(headers['chatgpt-account-id'], 'workspace');
+        return { models: [{ slug: 'codex-a', visibility: 'list' }, { slug: 'secret', visibility: 'hide' }] };
+      }
+      assert.equal(url.hostname, 'daily-cloudcode-pa.googleapis.com');
+      assert.equal(headers.authorization, 'Bearer oauth-access');
+      if (url.pathname.endsWith('loadCodeAssist')) return { cloudaicompanionProject: { id: 'my-project' } };
+      assert.equal(body.project, 'my-project');
+      if (url.pathname.endsWith('fetchAvailableModels')) return { models: { atlas: {}, other: { hidden: true } } };
+      assert.equal(url.pathname, '/v1internal:generateContent');
+      assert.equal(body.model, 'atlas');
+      return { response: { modelVersion: 'atlas', candidates: [{ text: 'fixture response' }],
+        usageMetadata: { promptTokenCount: 6, candidatesTokenCount: 1 } } };
+    }
+  });
+  const data = { quotaProbeEnabled: false, credential: { accessToken: 'oauth-access', providerAccountId: 'workspace' } };
+  const codex = await accounts.addAccount({ ...data, provider: 'codex' });
+  assert.deepEqual((await service.models(codex.id)).models, ['codex-a']);
+  const agy = await accounts.addAccount({ ...data, provider: 'antigravity' });
+  assert.deepEqual((await service.models(agy.id)).models, ['atlas']);
+  assert.deepEqual(paths, ['/backend-api/codex/models', '/v1internal:loadCodeAssist', '/v1internal:fetchAvailableModels']);
+  const config = { models: [model], protocol: 'antigravity' };
+  await assert.rejects(accounts.updateAccount(agy.id, {
+    fingerprintConfig: { ...config, baseUrl: 'https://other.invalid' }
+  }), { code: 'unsafe_endpoint' });
+  await accounts.updateAccount(agy.id, {
+    fingerprintProbeEnabled: true, fingerprintConfig: config, disclaimerAcceptedVersion: DISCLAIMER_VERSION
+  });
+  const [run] = await service.runForAccount(agy.id, manual);
+  assert.equal(run.identityStatus, 'expected');
+  assert.equal(run.inputTokens, 6);
+  assert.doesNotMatch(JSON.stringify(run), /fixture response|oauth-access/);
+  assert.equal(paths.filter(p => p.endsWith('generateContent')).length, 1);
+});

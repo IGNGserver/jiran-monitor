@@ -39,6 +39,7 @@ const {
 const { createMySqlPool, createRepository } = require('./repository');
 const { poolMetrics, retryTransient } = require('./databaseConfig');
 const { calculateUsageEventDeltas, summarizeSessions, usageCandidates } = require('./usage-events');
+const { createAccountDirectory } = require('./accountDirectory');
 const { createQuotaStore } = require('./quotaReports/repository');
 const { createQuotaRoutes } = require('./quotaReports/routes');
 const { createFingerprints } = require('./fingerprints/routes');
@@ -390,15 +391,21 @@ function createHub({
       logger
     })
     : null);
-  const quotas = quotaReportsEnabled && auth.configured && (quotaStore || activePool)
+  const reports = quotaReportsEnabled && auth.configured && (quotaStore || activePool)
+    ? quotaStore || createQuotaStore(activePool, store.transaction) : null;
+  const quotas = reports
     ? createQuotaRoutes({
-      store: quotaStore || createQuotaStore(activePool, store.transaction),
+      store: reports,
       logger, clock: quotaClock,
       invalidate() {
         invalidateStatsCache({ fleet: false, limits: true });
         void broadcastStats('quota-update');
       }
     }) : null;
+  const directory = auth.configured && (accountService || reports) ? createAccountDirectory({
+    accounts: accountService, reports, probes: accountFingerprintService, clock: quotaClock,
+    changed: () => quotas.summary.changed(true)
+  }) : null;
   const oauthManager = createOAuthSessionManager();
   const usageAnalytics = createUsageAnalyticsService({ store, fleetTimeZone: resolvedFleetTimeZone });
   const capabilities = Object.freeze({
@@ -1279,7 +1286,7 @@ function createHub({
       return storage.route(req, res, url.pathname, action => audit(owner.principal, action));
     }
 
-    const reporting = url.pathname === '/api/quota-reports';
+    const reporting = url.pathname === '/api/quota-reports' || url.pathname === '/api/account-reports';
     if (reporting || url.pathname === '/api/quota-sources' || url.pathname.startsWith('/api/quota-sources/')) {
       if (!quotaReportsEnabled) return sendJson(res, 404, { ok: false, error: 'not_found' });
       if (!auth.configured) return sendJson(res, 403, { ok: false, error: 'owner_auth_required' });
@@ -1428,9 +1435,10 @@ function createHub({
          capabilities: auth.configured && secureRequest() ? {
            ...capabilities,
            ...(accountFingerprintService ? accountProbeCapabilities(DISCLAIMER_VERSION) : {}),
+           ...(directory ? { accountDirectory: true } : {}),
            ...(storage ? { hubStorage: true } : {}),
            ...(fingerprints ? { hubModelFingerprints: true, modelFingerprintVersion: 1 } : {}),
-           ...(quotas ? { hubQuotaReports: true, quotaReportVersion: 1 } : {})
+           ...(quotas ? { hubQuotaReports: true, quotaReportVersion: 1, accountReportVersion: 2 } : {})
          } : capabilities,
          authenticated: true
       }, { 'x-jiran-accept-ingest-encoding': 'gzip' });
@@ -1673,16 +1681,38 @@ function createHub({
       }
     }
 
+    if (url.pathname === '/api/account-directory' || url.pathname.startsWith('/api/account-directory/')) {
+      if (!auth.configured) return sendJson(res, 403, { error: 'owner_auth_required' });
+      const owner = authorize(AUTHENTICATED_SCOPE);
+      if (!owner) return;
+      if (!secureRequest()) return sendJson(res, 403, { error: 'secure_hub_required' });
+      if (!directory) return accountUnavailable(res);
+      try {
+        const result = await directory.handle(req.method, url, () => readJsonBody(req));
+        if (req.method === 'PATCH') audit(owner.principal, 'account.preferences', url.pathname.split('/')[3]);
+        return sendJson(res, 200, { ok: true, ...result }, { 'Cache-Control': 'no-store' });
+      } catch (error) {
+        if (error.statusCode) return sendRequestBodyError(res, error);
+        return sendJson(res, error.safe ? error.status : 500, { error: error.safe ? error.code : 'account_directory_failed' });
+      }
+    }
+
     const alertsPath = url.pathname === '/api/accounts/alerts';
     const ack = /^\/api\/accounts\/alerts\/([^/]+)\/ack$/.exec(url.pathname);
     const probe = /^\/api\/accounts\/([^/]+)\/fingerprint\/(runs?)$/.exec(url.pathname);
-    if (alertsPath || ack || probe) {
+    const catalog = /^\/api\/accounts\/([A-Za-z0-9_-]{1,128})\/models$/.exec(url.pathname);
+    if (alertsPath || ack || probe || catalog) {
       if (!auth.configured) return sendJson(res, 403, { error: 'owner_auth_required' });
       const owner = authorize(AUTHENTICATED_SCOPE);
       if (!owner) return;
       if (!accountFingerprintService) return accountUnavailable(res);
       if (!secureRequest()) return sendJson(res, 403, { error: 'secure_hub_required' });
       try {
+        if (catalog) {
+          check(req.method === 'GET', 'method_not_allowed', 405);
+          const data = await accountFingerprintService.models(catalog[1], url.searchParams.get('refresh') === '1');
+          return sendJson(res, 200, { ok: true, ...data }, { 'Cache-Control': 'no-store' });
+        }
         const read = alertsPath || probe?.[2] === 'runs';
         if (req.method !== (read ? 'GET' : 'POST')) return sendJson(res, 405, { error: 'method_not_allowed' });
         const limit = Number(url.searchParams.get('limit') ?? 50);

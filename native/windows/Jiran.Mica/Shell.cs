@@ -30,6 +30,12 @@ public sealed partial class Workspace
     private readonly Button Dates = new() { Content = new SymbolIcon(Symbol.Calendar) };
     private readonly AppBarButton Filter = new() { Icon = new SymbolIcon(Symbol.Filter) };
     private readonly ScrollViewer Scroll = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+    private readonly SplitView AccountPane = new() {
+        PanePlacement = SplitViewPanePlacement.Right, DisplayMode = SplitViewDisplayMode.Overlay,
+        OpenPaneLength = 560, IsPaneOpen = false
+    };
+    private readonly StackPanel AccountBody = new() { Padding = new Thickness(18), Spacing = 14 };
+    private readonly ScrollViewer AccountScroll = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly StackPanel Body = new() { Padding = new Thickness(0, 0, 12, 10) };
     private Grid surface = null!, head = null!, Scope = null!, Tools = null!;
 
@@ -46,7 +52,16 @@ public sealed partial class Workspace
         Add(Root, Caption);
         Add(Root, Navigation, true);
         surface = new Grid { Padding = new Thickness(28, 16, 20, 0) };
-        Navigation.Content = surface;
+        AccountScroll.Content = AccountBody;
+        AccountPane.Content = surface;
+        AccountPane.Pane = AccountScroll;
+        AccountPane.SizeChanged += (_, e) => AccountPane.OpenPaneLength = Math.Min(560, e.NewSize.Width);
+        AccountPane.PaneClosing += (_, e) => {
+            if (page["paneClose"] == null || updating) return;
+            e.Cancel = true;
+            if (!page["paneClose"].Flag("disabled")) Command(page["paneClose"].Text("key"));
+        };
+        Navigation.Content = AccountPane;
         var title = Stack(1);
         title.VerticalAlignment = VerticalAlignment.Top;
         title.Children.Add(Heading);

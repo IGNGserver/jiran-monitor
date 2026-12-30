@@ -67,10 +67,32 @@ async function exerciseQuotaStore(pool, repository) {
     assert.equal(+retained.observed_at, +now + 2);
     assert.equal(+retained.expires_at, +now + 2 + 86400000);
     assert.equal(retained.windows_json[0].usedPercent, 0);
+    const member = (await read()).find(r => r.status === 'ok');
+    await store.updatePreferences(member.report_id, () => ({ alias: 'Local label' }));
+    assert.equal((await store.directory(member.report_id))[0].preferences.alias, 'Local label');
+    await pool.execute('DELETE FROM hub_quota_reports WHERE report_id = ?', [member.report_id]);
+    await send(sample('slot', 4));
+    assert.equal((await read()).find(r => r.report_id === member.report_id).preferences.alias, 'Local label');
+    const external = {
+      externalId: 'slot', provider: 'codex', modelChecks: [{ requestedModel: 'sample',
+        status: 'match', checkedAt: now.toISOString(), expiresAt: new Date(+now + 60000).toISOString() }]
+    };
+    const sendEvidence = item => submit(store, auth, parseBatch({ schemaVersion: 2, accounts: [item] }, +now, 2), now, 2);
+    assert.equal((await sendEvidence(external)).summary.updated, 1);
+    assert.equal((await sendEvidence(external)).summary.unchanged, 1);
+    assert.equal((await store.directory(member.report_id))[0].observations.history.length, 1);
+    const listing = (await store.directory()).find(r => r.report_id === member.report_id);
+    assert.equal(listing.observations.latest[0].status, 'match');
+    assert.equal(listing.observations.history, undefined);
+    await pool.execute('DELETE FROM hub_quota_reports WHERE report_id = ?', [member.report_id]);
+    assert.equal((await store.directory(null, now)).find(r => r.report_id === member.report_id).observations.latest.length, 1);
+    assert.equal(Number((await store.list(now)).find(s => s.source_id === id).account_count), 2);
+    await send(sample('slot', 5));
     const race = await Promise.allSettled([send(sample('next', 1)), send(sample('last', 2))]);
     assert.equal(race.filter(r => r.status === 'fulfilled').length, 1);
     assert.equal(race.find(r => r.status === 'rejected').reason.code, 'source_capacity_exceeded');
     assert.equal(Number((await store.list(now)).find(s => s.source_id === id).account_count), 3);
+    await assert.rejects(sendEvidence({ ...external, externalId: 'fourth' }), { code: 'source_capacity_exceeded' });
     await manage(store, 'patch', id, { expireAfterSeconds: 3600 }, now);
     assert.equal((await createQuotaStore(pool, repository.transaction).visible(now)).filter(r => r.source_id === id).length, 3);
     await manage(store, 'revoke-key', id, null, now);

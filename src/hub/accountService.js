@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const { managedName } = require('./accountDirectory');
 const { DISCLAIMER_VERSION, SUBSCRIPTION_PROVIDERS, probeSettings } = require('./accountProbeConfig');
 const { canonical, check } = require('./fingerprints/policy');
 const { decodeJwtPayload } = require('../shared/codexAuth');
@@ -646,7 +647,11 @@ function createHubAccountService({
     return new Date(Math.max(now(), (Date.parse(account.updatedAt) || 0) + 1)).toISOString();
   }
 
-  function retryDelay(status, failures, retryAfterMs = null) {
+  function cadence(account) {
+    return account.preferences?.quotaIntervalMinutes * 60000 || intervalMs;
+  }
+
+  function retryDelay(status, failures, retryAfterMs = null, intervalMs = DEFAULT_REFRESH_MS) {
     if (status === 'notConfigured') return Math.max(intervalMs, 6 * 60 * 60 * 1000);
     if (status === 'unauthorized') {
       const step = AUTH_RETRY_STEPS_MS[Math.min(Math.max(0, failures - 1), AUTH_RETRY_STEPS_MS.length - 1)];
@@ -672,6 +677,7 @@ function createHubAccountService({
   }
 
   function scheduledLater(account, reason) {
+    const intervalMs = cadence(account);
     if (reason === 'startup') {
       const lastSuccess = Date.parse(account.lastSuccessAt || '');
       // A process restart must not inherit a backoff that belongs to the previous
@@ -714,7 +720,27 @@ function createHubAccountService({
     return snapshots;
   }
 
-  async function listAccounts({ includeCredentialMetadata = false } = {}) {
+  async function updatePreferences(id, merge) {
+    const saved = await runTransaction(async executor => {
+      const account = await (store.getHubAccountForUpdate || store.getHubAccount).call(store, id, executor);
+      if (!account) return null;
+      const preferences = merge(account.preferences);
+      const patch = { preferences };
+      if (preferences.quotaIntervalMinutes !== (account.preferences?.quotaIntervalMinutes || 0)
+          && account.status === 'ok' && account.lastSuccessAt) {
+        patch.nextRefreshAt = new Date(Date.parse(account.lastSuccessAt) + cadence(patch)).toISOString();
+      }
+      await store.updateHubAccount(id, patch, executor);
+      return preferences;
+    });
+    if (saved) {
+      await onUpdate?.({ type: 'account-preferences', accountId: id });
+      await scheduleNextCycle();
+    }
+    return saved;
+  }
+
+  async function listAccounts({ includeCredentialMetadata = false, directory = false } = {}) {
     const accounts = await store.listHubAccounts();
     const snapshots = await snapshotsFor(accounts);
     const summaries = await store.accountFingerprintSummaries?.(accounts.map(account => account.id));
@@ -745,6 +771,7 @@ function createHubAccountService({
       const visible = publicAccount(account, snapshot, summaries?.get(account.id));
       result.push({
         ...visible,
+        ...(directory ? { preferences: account.preferences } : {}),
         ...(credentialConfigured === null ? {} : { credentialConfigured }),
         ...(metadata ? { credentialMetadata: metadata } : {})
       });
@@ -756,9 +783,11 @@ function createHubAccountService({
     const accounts = await store.listHubAccounts();
     const snapshots = await snapshotsFor(accounts);
     const providers = [];
+    const names = new Map();
     for (const account of accounts) {
       const snapshot = snapshots.get(account.id) || null;
       if (account.quotaProbeEnabled !== false && snapshot?.provider) {
+        names.set(account.id, managedName(account));
         providers.push({
           ...snapshot.provider,
           authority: 'hub',
@@ -773,11 +802,13 @@ function createHubAccountService({
         });
       }
     }
-    return normalizeLimitsSummary({
+    const limits = normalizeLimitsSummary({
       updatedAt: new Date(now()).toISOString(),
       refreshMs: intervalMs,
       providers
     });
+    for (const provider of limits.providers) provider.displayName = names.get(provider.accountId);
+    return limits;
   }
 
   async function probeAccountRaw(account, credential, signal, state, fetch) {
@@ -982,7 +1013,7 @@ function createHubAccountService({
           lastSuccessAt: attemptAt,
           lastErrorCode: '',
           lastErrorMessage: '',
-          nextRefreshAt: new Date(Date.parse(attemptAt) + intervalMs).toISOString()
+          nextRefreshAt: new Date(Date.parse(attemptAt) + cadence(owner)).toISOString()
         }, executor);
         await store.saveHubAccountSnapshot(account.id, {
           provider: row,
@@ -1024,7 +1055,7 @@ function createHubAccountService({
           lastAttemptAt: attemptAt,
           lastErrorCode: cleanText(error?.code || status, 64),
           lastErrorMessage: errorMessage(error),
-          nextRefreshAt: new Date(now() + retryDelay(status, failures, error?.retryAfterMs)).toISOString()
+          nextRefreshAt: new Date(now() + retryDelay(status, failures, error?.retryAfterMs, cadence(owner))).toISOString()
         }, executor);
         await store.saveHubAccountSnapshot(account.id, {
           provider: failed,
@@ -1178,7 +1209,7 @@ function createHubAccountService({
     account.status = 'ok';
     account.lastAttemptAt = account.createdAt;
     account.lastSuccessAt = account.createdAt;
-    account.nextRefreshAt = new Date(now() + intervalMs).toISOString();
+    account.nextRefreshAt = new Date(now() + cadence(account)).toISOString();
     await runTransaction((executor) => store.createHubAccount(
       account,
       envelope,
@@ -1230,7 +1261,7 @@ function createHubAccountService({
           lastSuccessAt: row ? updatedAt : null,
           lastErrorCode: '',
           lastErrorMessage: '',
-          nextRefreshAt: row ? new Date(now() + intervalMs).toISOString() : null,
+          nextRefreshAt: row ? new Date(now() + cadence(entry.account)).toISOString() : null,
           updatedAt
         }, executor);
         await store.saveHubAccountSnapshot(id, {
@@ -1261,7 +1292,7 @@ function createHubAccountService({
             lastAttemptAt: updatedAt,
             lastErrorCode: '',
             lastErrorMessage: '',
-            nextRefreshAt: new Date(now() + intervalMs).toISOString(),
+            nextRefreshAt: new Date(now() + cadence(entry.account)).toISOString(),
             updatedAt
           }, executor);
           await store.saveHubAccountSnapshot(id, {
@@ -1324,7 +1355,7 @@ function createHubAccountService({
         status: 'notConfigured',
         lastErrorCode: '',
         lastErrorMessage: '',
-        nextRefreshAt: new Date(now() + intervalMs).toISOString(),
+        nextRefreshAt: new Date(now() + cadence(entry.account)).toISOString(),
         updatedAt
       }, executor);
       await store.saveHubAccountSnapshot(id, {
@@ -1387,7 +1418,7 @@ function createHubAccountService({
         lastSuccessAt: updatedAt,
         lastErrorCode: '',
         lastErrorMessage: '',
-        nextRefreshAt: new Date(now() + intervalMs).toISOString(),
+        nextRefreshAt: new Date(now() + cadence(entry.account)).toISOString(),
         updatedAt
       }, executor);
       await store.saveHubAccountSnapshot(id, {
@@ -1483,6 +1514,7 @@ function createHubAccountService({
     start,
     stop,
     updateAccount,
+    updatePreferences,
     supportedProviders: () => [...HUB_MANUAL_PROVIDERS]
   };
 }
