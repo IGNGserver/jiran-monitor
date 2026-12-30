@@ -53,7 +53,8 @@ class MochiDisplayTest {
       }
     }
     for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
-      for ((page, text) in listOf("overview" to "今日，全部设备", "analytics/trends" to "7 日",
+      // Today's compact hero has no period label; wait for its live status pill instead.
+      for ((page, text) in listOf("overview" to "实时", "analytics/trends" to "7 日",
         "settings" to "外观", "appearance" to "默认")) {
         compose.runOnIdle { screen = mode to page }
         compose.waitUntil(15000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
