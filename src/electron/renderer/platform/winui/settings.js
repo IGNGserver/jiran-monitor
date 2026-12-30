@@ -1,5 +1,5 @@
 import {
-  insightMetrics, insightSignals, insightEvidence, referenceOptions, referenceReview, insightRunSummary, stepEvidence
+  insightMetrics, insightSignals, insightEvidence, referenceOptions, referenceReview, stepEvidence
 } from '../../../../shared-ui/core/fingerprintInsights.js';
 import { traceTools } from './trace.js';
 import { CURRENCY_OPTIONS, LANGUAGE_OPTIONS, THEME_OPTIONS } from '../../../../shared-ui/core/data.js';

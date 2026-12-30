@@ -216,7 +216,7 @@ struct Overview: View {
         .toolbar {
             if showPresets {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Picker(tr("Period"), selection: Binding(get: { app.scope }, set: app.selectPreset)) {
+                    Picker(tr("Period"), selection: Binding(get: { app.scope }, set: { period in app.selectPreset(period) })) {
                         ForEach(Scope.presets, id: \.self) { period in
                             Text(tr(period.rawValue)).tag(period)
                         }

@@ -931,7 +931,6 @@ async function run() {
     const onOverview = (event, request) => {
       check(event);
       if (request?.model) overviewColors = request.model.colors;
-      if (sample) sample.observeReader(request);
       event.returnValue = (benchmark === 'native' || fingerprints) && overview.syncMacosOverview(win, request, 1,
         (id, index) => win.webContents.send('smoke:overviewAction', id, index));
     };
