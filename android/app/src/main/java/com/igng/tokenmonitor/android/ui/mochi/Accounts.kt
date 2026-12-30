@@ -167,12 +167,12 @@ internal fun Accounts(s: HubUiState, vm: HubViewModel, open: (String) -> Unit) {
               verticalAlignment = Alignment.CenterVertically
             ) {
               MochiListStatusChip(
-                text = stringResource(R.string.probe_quota) + " · " + if (a.quotaProbeEnabled) "开" else stringResource(R.string.probe_off),
+                text = stringResource(R.string.probe_quota) + "：" + if (a.quotaProbeEnabled) "开" else stringResource(R.string.probe_off),
                 containerColor = if (a.quotaProbeEnabled) scheme.primary.copy(alpha = 0.14f) else scheme.onSurface.copy(alpha = 0.08f),
                 contentColor = if (a.quotaProbeEnabled) scheme.primary else scheme.onSurfaceVariant
               )
               MochiListStatusChip(
-                text = stringResource(R.string.probe_fingerprint) + " · " + fpText,
+                text = stringResource(R.string.probe_fingerprint) + "：" + fpText,
                 containerColor = if (a.fingerprintProbeEnabled) MochiSemantic.violet(scheme.isDark).copy(alpha = 0.16f) else scheme.onSurface.copy(alpha = 0.08f),
                 contentColor = if (a.fingerprintProbeEnabled) MochiSemantic.violet(scheme.isDark) else scheme.onSurfaceVariant
               )
@@ -346,10 +346,10 @@ internal fun Pricing(s: HubUiState, vm: HubViewModel) {
     } else mochiListSection("prices", header = "每百万 Token 的美元单价") {
       rows(s.pricing, key = { it.key() }) { p ->
         val scopeText = listOf(p.deviceId, p.client, p.provider).filter { it.isNotBlank() }
-          .joinToString(" · ").ifBlank { "全部范围" }
+          .joinToString("，").ifBlank { "全部范围" }
         MochiListRow(
           title = p.model,
-          subtitle = "$scopeText · 输入 $${p.inputPricePerMillion} / 输出 $${p.outputPricePerMillion}",
+          subtitle = "$scopeText，输入 $${p.inputPricePerMillion}，输出 $${p.outputPricePerMillion}",
           leadingStyle = MochiListLeadingStyle.Tile,
           leading = { MochiTileIcon("tag", MochiSemantic.orange(scheme.isDark)) },
           chevron = true,

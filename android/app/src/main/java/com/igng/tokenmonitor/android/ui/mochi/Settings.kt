@@ -93,10 +93,10 @@ internal fun Management(
       }
 
       item(key = "mgmt-display") {
-        MochiListSection(header = "外观与显示") {
+        MochiListSection(header = "显示与交互") {
           MochiListRow(
             "外观",
-            value = "${selectedStyle.shortLabel} · ${prefs.themeMode.labelZh}",
+            value = "${selectedStyle.shortLabel}（${prefs.themeMode.labelZh}）",
             leadingStyle = MochiListLeadingStyle.Tile,
             leading = { MochiTileIcon("palette", scheme.primary) },
             chevron = true,
@@ -117,6 +117,8 @@ internal fun Management(
               leading = { MochiTileIcon("sliders-horizontal", MochiSemantic.teal(scheme.isDark)) },
               trailing = { MochiStepper(prefs.homeLimitAccountCount, preferences::setHomeLimitAccountCount, range = 1..12) }
             )
+          } else {
+            HomeAccountCount(prefs, preferences, "显示账户数")
           }
           MochiListRow(
             "桌面小组件",
@@ -125,17 +127,6 @@ internal fun Management(
             chevron = true,
             onClick = { open("widgets") }
           )
-        }
-      }
-
-      if (largeText) item(key = "mgmt-home-count") {
-        MochiListSection(header = "首页额度") {
-          HomeAccountCount(prefs, preferences, "账户数")
-        }
-      }
-
-      item(key = "mgmt-interaction") {
-        MochiListSection(header = "交互与反馈") {
           MochiListPickerRow(
             if (largeText) "动效" else "动态效果",
             ReduceMotionMode.entries.map {

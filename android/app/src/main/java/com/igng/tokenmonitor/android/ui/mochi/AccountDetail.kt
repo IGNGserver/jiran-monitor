@@ -227,12 +227,10 @@ private fun ProbeSettings(account: HubAccountDto, state: HubUiState, vm: HubView
   }
   val scheme = MochiTheme.colorScheme
   Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-    MochiListCard(Modifier.fillMaxWidth()) {
-      Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Hub 上次确认：$actual", style = MochiTheme.textStyles.subhead, color = scheme.onSurface)
-        feedback?.let { Text(it, style = MochiTheme.textStyles.footnote, color = MochiSemantic.positive(scheme.isDark)) }
-        status?.let { Text(it, style = MochiTheme.textStyles.footnote, color = MochiSemantic.warning(scheme.isDark)) }
-      }
+    Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Text("Hub 上次确认：$actual", style = MochiTheme.textStyles.subhead, color = scheme.onSurfaceVariant)
+      feedback?.let { Text(it, style = MochiTheme.textStyles.footnote, color = MochiSemantic.positive(scheme.isDark)) }
+      status?.let { Text(it, style = MochiTheme.textStyles.footnote, color = MochiSemantic.warning(scheme.isDark)) }
     }
     MochiListSection {
       SwitchSetting(stringResource(R.string.probe_quota), draft.quota) { change(Consent.Quota, it) }

@@ -87,7 +87,8 @@ internal fun Readout(
   tokens: Long,
   cost: Double?,
   statusBadge: (@Composable () -> Unit)? = null,
-  footer: (@Composable () -> Unit)? = null
+  footer: (@Composable () -> Unit)? = null,
+  cardWrapped: Boolean = true
 ) {
   var precise by rememberSaveable { mutableStateOf(false) }
   MochiHeroMetricCard(
@@ -97,7 +98,8 @@ internal fun Readout(
     precise = precise,
     onTogglePrecise = { precise = !precise },
     statusBadge = statusBadge,
-    footer = footer
+    footer = footer,
+    cardWrapped = cardWrapped
   )
 }
 
@@ -213,7 +215,8 @@ internal fun Overview(s: HubUiState, vm: HubViewModel, prefs: UserPreferences, o
               )
             }
           }
-        } else null
+        } else null,
+        cardWrapped = false
       )
     }
     if (urgent != null) item(key = "ov-urgent-quota") {
@@ -239,7 +242,8 @@ internal fun Overview(s: HubUiState, vm: HubViewModel, prefs: UserPreferences, o
             onClick = targetKind?.let { kind -> { vm.setAnalyticsPeriod(kind) } }
           )
         },
-        columns = slots.size.coerceAtLeast(2)
+        columns = slots.size.coerceAtLeast(2),
+        cardWrapped = false
       )
     }
   }
@@ -321,6 +325,7 @@ internal fun Overview(s: HubUiState, vm: HubViewModel, prefs: UserPreferences, o
                 accentColor = mochiSeriesColor(idx, scheme)
               )
             }
+            Spacer(Modifier.height(6.dp))
           }
         }
       }
@@ -347,6 +352,7 @@ internal fun Overview(s: HubUiState, vm: HubViewModel, prefs: UserPreferences, o
                 onClick = if (entry.key == "其他") null else ({ open(routeFor("model", entry.key, true)) })
               )
             }
+            Spacer(Modifier.height(6.dp))
           }
         }
       }

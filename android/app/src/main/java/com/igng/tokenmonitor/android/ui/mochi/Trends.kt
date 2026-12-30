@@ -12,7 +12,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -21,7 +20,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
@@ -75,6 +76,7 @@ internal fun HistorySummary(
     columns = if (full) 2 else 3,
     header = "活跃度",
     subtitle = if (full) "全量历史窗口统计" else null,
+    cardWrapped = full,
     footer = fav?.let { model ->
       {
         Text(
@@ -165,7 +167,7 @@ internal fun TrendPlot(
     else -> formatTokensShort(n.toLong())
   }
   val reading = point.report?.let {
-    if (metric == 3) "${formatTokensShort(it.tokens.toLong())} Token · ${money.format(it.cost)}" else format(value(it))
+    if (metric == 3) "${formatTokensShort(it.tokens.toLong())} Token，${money.format(it.cost)}" else format(value(it))
   } ?: "未上报"
   fun select(i: Int) { pinned = points[i.coerceIn(points.indices)].date }
 
@@ -191,7 +193,7 @@ internal fun TrendPlot(
 
   val rangeSummary = buildString {
     append("${points.first().date} 至 ${points.last().date}")
-    if (missingCount > 0) append(" · $missingCount 期未上报")
+    if (missingCount > 0) append("，$missingCount 期未上报")
   }
 
   Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -212,7 +214,7 @@ internal fun TrendPlot(
           horizontalArrangement = Arrangement.SpaceBetween
         ) {
           MochiBlurText(
-            text = "${point.date} · $reading",
+            text = "${point.date}   $reading",
             style = MochiTheme.textStyles.subhead.copy(
               fontWeight = FontWeight.SemiBold,
               fontFeatureSettings = "tnum"
@@ -487,7 +489,7 @@ private fun Breakdown(points: List<ReadingPoint>) {
         title = "每日构成",
         subtitle = buildString {
           append(if (mode == 0) "按工具堆叠" else "按模型堆叠")
-          if (missing > 0) append(" · 其中 $missing 天未上报，图中留空")
+          if (missing > 0) append("，其中 $missing 天未上报，图中留空")
         }
       )
       MochiSegmentedControl(mode, { mode = it }, persistentListOf("工具构成", "模型构成"))
@@ -549,7 +551,7 @@ private fun Heatmap(reports: List<HistoryDayDto>, today: LocalDate) {
   fun valueOf(day: HistoryDayDto) = if (metric == 1) day.cost else day.tokens
   val peak = points.maxOf { it.report?.let(::valueOf) ?: 0.0 }.coerceAtLeast(1e-6)
   val activeCount = points.count { (it.report?.let(::valueOf) ?: 0.0) > 0.0 }
-  val summary = "${points.first().date} 至 ${points.last().date} · ${points.count { it.report == null }} 天未上报"
+  val summary = "${points.first().date} 至 ${points.last().date}，${points.count { it.report == null }} 天未上报"
   var pinned by rememberSaveable { mutableStateOf<String?>(null) }
   var expanded by rememberSaveable { mutableStateOf(false) }
   val selected = points.indexOfFirst { it.date == pinned }.takeIf { it >= 0 } ?: points.lastIndex
@@ -557,7 +559,7 @@ private fun Heatmap(reports: List<HistoryDayDto>, today: LocalDate) {
   fun reading(point: ReadingPoint) = point.report?.let {
     if (metric == 1) money.format(it.cost) else formatTokens(it.tokens.toLong())
   } ?: "未上报"
-  val valueText = "${points[selected].date} · ${reading(points[selected])}"
+  val valueText = "${points[selected].date}   ${reading(points[selected])}"
   val columns = (points.size + 6) / 7
   val zeroFill = if (scheme.isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.05f)
 
@@ -625,35 +627,33 @@ private fun Heatmap(reports: List<HistoryDayDto>, today: LocalDate) {
           val gap = 2.5.dp.toPx()
           val cellW = (w - gap).coerceAtLeast(2f)
           val cellH = (h - gap).coerceAtLeast(2f)
-          val cr = CornerRadius(3.5.dp.toPx(), 3.5.dp.toPx())
+          val cellShape = MochiRoundedRectangle(3.5.dp)
+          val outline = cellShape.createOutline(Size(cellW, cellH), layoutDirection, this)
           points.forEachIndexed { index, p ->
             val topLeft = Offset(w * (index / 7), h * (index % 7))
-            val cellSize = Size(cellW, cellH)
             val day = p.report
-            if (day == null) {
-              drawRoundRect(
-                color = scheme.outlineVariant.copy(alpha = 0.4f),
-                topLeft = topLeft,
-                size = cellSize,
-                cornerRadius = cr,
-                style = Stroke(width = 1.dp.toPx())
-              )
-            } else {
-              val v = valueOf(day)
-              val fill = when {
-                v <= 0.0 -> zeroFill
-                else -> activeColor.copy(alpha = (0.22f + 0.78f * (v / peak).toFloat()).coerceIn(0.22f, 1f))
+            translate(left = topLeft.x, top = topLeft.y) {
+              if (day == null) {
+                drawOutline(
+                  outline = outline,
+                  color = scheme.outlineVariant.copy(alpha = 0.4f),
+                  style = Stroke(width = 1.dp.toPx())
+                )
+              } else {
+                val v = valueOf(day)
+                val fill = when {
+                  v <= 0.0 -> zeroFill
+                  else -> activeColor.copy(alpha = (0.22f + 0.78f * (v / peak).toFloat()).coerceIn(0.22f, 1f))
+                }
+                drawOutline(outline = outline, color = fill)
               }
-              drawRoundRect(fill, topLeft, cellSize, cr)
-            }
-            if (index == selected) {
-              drawRoundRect(
-                color = scheme.onSurface,
-                topLeft = topLeft,
-                size = cellSize,
-                cornerRadius = cr,
-                style = Stroke(width = 1.75.dp.toPx())
-              )
+              if (index == selected) {
+                drawOutline(
+                  outline = outline,
+                  color = scheme.onSurface,
+                  style = Stroke(width = 1.75.dp.toPx())
+                )
+              }
             }
           }
         }

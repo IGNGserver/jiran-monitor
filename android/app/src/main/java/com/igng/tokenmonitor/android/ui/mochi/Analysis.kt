@@ -103,7 +103,7 @@ internal fun Analysis(
         ScopePeriod.rangeSourceLabel(s.customRangeResult?.source)?.let { src ->
           item(key = "an-range-note") {
             Text(
-              "区间统计使用全部设备汇总 · $src",
+              "区间统计使用全部设备汇总，$src",
               style = MochiTheme.textStyles.footnote,
               color = scheme.onSurfaceVariant
             )
@@ -131,27 +131,7 @@ internal fun Analysis(
           )
         }
         item(key = "an-tools-list") {
-          val maxTool = tools.maxOfOrNull { if (it.creditsOnly) 0L else it.tokens } ?: 0L
-          MochiListCard(Modifier.fillMaxWidth()) {
-            Column {
-              MochiSectionCardHeader(
-                title = "用量排行",
-                subtitle = "共 ${tools.size} 个工具 · 点击查看拆分",
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)
-              )
-              tools.forEachIndexed { idx, entry ->
-                if (idx > 0) MochiHorizontalDivider(Modifier.padding(start = 48.dp))
-                ToolRow(
-                  row = entry,
-                  fleet = false,
-                  open = open,
-                  totalTokens = p.totalTokens,
-                  maxTokens = maxTool,
-                  accentColor = mochiSeriesColor(idx, scheme)
-                )
-              }
-            }
-          }
+          ToolsRankingCard(tools, p.totalTokens, open)
         }
       }
     } else {
@@ -221,28 +201,7 @@ internal fun Analysis(
         }
       } else {
         item(key = "an-models-list") {
-          val maxModel = visibleModels.maxOfOrNull { it.tokens } ?: 0L
-          val shown = visibleModels.take(100)
-          MochiListCard(Modifier.fillMaxWidth()) {
-            Column {
-              MochiSectionCardHeader(
-                title = "模型明细",
-                subtitle = if (visibleModels.size > 100) "共 ${visibleModels.size} 项，仅显示前 100 项" else "共 ${visibleModels.size} 项",
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)
-              )
-              shown.forEachIndexed { idx, row ->
-                if (idx > 0) MochiHorizontalDivider(Modifier.padding(start = 36.dp))
-                MochiShareRow(
-                  entry = ShareEntry(row.name, row.tokens, row.costUsd, estimated = false),
-                  totalTokens = p.totalTokens,
-                  maxTokens = maxModel,
-                  brandClient = false,
-                  accentColor = mochiSeriesColor(idx, scheme),
-                  onClick = { open(routeFor("model", row.name, false)) }
-                )
-              }
-            }
-          }
+          ModelsRankingCard(visibleModels, p.totalTokens, open)
         }
       }
       if (showCompareDock) {
@@ -354,6 +313,61 @@ internal fun Analysis(
           }
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun ToolsRankingCard(tools: List<ShareEntry>, totalTokens: Long, open: (String) -> Unit) {
+  val scheme = MochiTheme.colorScheme
+  val maxTool = tools.maxOfOrNull { if (it.creditsOnly) 0L else it.tokens } ?: 0L
+  MochiListCard(Modifier.fillMaxWidth()) {
+    Column {
+      MochiSectionCardHeader(
+        title = "用量排行",
+        subtitle = "共 ${tools.size} 个工具，点击查看拆分",
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)
+      )
+      tools.forEachIndexed { idx, entry ->
+        if (idx > 0) MochiHorizontalDivider(Modifier.padding(start = 48.dp))
+        ToolRow(
+          row = entry,
+          fleet = false,
+          open = open,
+          totalTokens = totalTokens,
+          maxTokens = maxTool,
+          accentColor = mochiSeriesColor(idx, scheme)
+        )
+      }
+      Spacer(Modifier.height(6.dp))
+    }
+  }
+}
+
+@Composable
+private fun ModelsRankingCard(visibleModels: List<ModelAnalyticsRow>, totalTokens: Long, open: (String) -> Unit) {
+  val scheme = MochiTheme.colorScheme
+  val maxModel = visibleModels.maxOfOrNull { it.tokens } ?: 0L
+  val shown = visibleModels.take(100)
+  MochiListCard(Modifier.fillMaxWidth()) {
+    Column {
+      MochiSectionCardHeader(
+        title = "模型明细",
+        subtitle = if (visibleModels.size > 100) "共 ${visibleModels.size} 项，仅显示前 100 项" else "共 ${visibleModels.size} 项",
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)
+      )
+      shown.forEachIndexed { idx, row ->
+        if (idx > 0) MochiHorizontalDivider(Modifier.padding(start = 36.dp))
+        MochiShareRow(
+          entry = ShareEntry(row.name, row.tokens, row.costUsd, estimated = false),
+          totalTokens = totalTokens,
+          maxTokens = maxModel,
+          brandClient = false,
+          accentColor = mochiSeriesColor(idx, scheme),
+          onClick = { open(routeFor("model", row.name, false)) }
+        )
+      }
+      Spacer(Modifier.height(6.dp))
     }
   }
 }
@@ -762,7 +776,7 @@ internal fun Records(s: HubUiState, vm: HubViewModel, projects: Boolean, open: (
           if (s.sessionsTotal > 0) item {
             Text(
               "已载入 ${s.sessionsShown} 条，共 ${s.sessionsTotal} 条" +
-                if (s.stats?.sessionDetailsOmitted == true) " · 部分会话未上报" else "",
+                if (s.stats?.sessionDetailsOmitted == true) "（部分会话未上报）" else "",
               style = MochiTheme.textStyles.footnote,
               color = scheme.onSurfaceVariant
             )

@@ -2,11 +2,9 @@ package com.igng.tokenmonitor.android.ui.mochi
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -38,6 +36,7 @@ import com.igng.tokenmonitor.android.ui.ScopePeriod
 import com.igng.tokenmonitor.android.ui.components.*
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
+import ui.feice.mochi.anim.MochiSprings
 import ui.feice.mochi.anim.mochiReduceMotion
 import ui.feice.mochi.basic.*
 import ui.feice.mochi.chart.*
@@ -236,7 +235,8 @@ internal fun MochiHeroMetricCard(
   precise: Boolean = false,
   onTogglePrecise: (() -> Unit)? = null,
   statusBadge: (@Composable () -> Unit)? = null,
-  footer: (@Composable () -> Unit)? = null
+  footer: (@Composable () -> Unit)? = null,
+  cardWrapped: Boolean = true
 ) {
   val scheme = MochiTheme.colorScheme
   val money = rememberCostFormatter()
@@ -252,11 +252,14 @@ internal fun MochiHeroMetricCard(
       )
   } else Modifier
 
-  MochiListCard(modifier = modifier.fillMaxWidth()) {
+  val body: @Composable () -> Unit = {
     Column(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(horizontal = 18.dp, vertical = 16.dp),
+        .padding(
+          horizontal = if (cardWrapped) 18.dp else 4.dp,
+          vertical = if (cardWrapped) 16.dp else 6.dp
+        ),
       verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
       Row(
@@ -326,6 +329,11 @@ internal fun MochiHeroMetricCard(
       }
     }
   }
+  if (cardWrapped) {
+    MochiListCard(modifier = modifier.fillMaxWidth(), content = body)
+  } else {
+    Box(modifier = modifier.fillMaxWidth()) { body() }
+  }
 }
 
 internal data class MochiMetricTile(
@@ -344,7 +352,8 @@ internal fun MochiMetricGrid(
   columns: Int = 3,
   header: String? = null,
   subtitle: String? = null,
-  footer: (@Composable () -> Unit)? = null
+  footer: (@Composable () -> Unit)? = null,
+  cardWrapped: Boolean = true
 ) {
   if (items.isEmpty()) return
   val scheme = MochiTheme.colorScheme
@@ -355,15 +364,15 @@ internal fun MochiMetricGrid(
     else -> columns.coerceAtLeast(1)
   }
   val tileShape = MochiRoundedRectangle(14.dp)
-  val tileFill = if (scheme.isDark) {
-    scheme.onSurface.copy(alpha = 0.06f)
+  val tileFill = if (cardWrapped) {
+    if (scheme.isDark) scheme.onSurface.copy(alpha = 0.06f) else scheme.onSurface.copy(alpha = 0.045f)
   } else {
-    scheme.onSurface.copy(alpha = 0.045f)
+    MochiListDefaults.colors().container
   }
 
-  MochiListCard(modifier = modifier.fillMaxWidth()) {
+  val body: @Composable () -> Unit = {
     Column(
-      modifier = Modifier.fillMaxWidth().padding(14.dp),
+      modifier = Modifier.fillMaxWidth().padding(if (cardWrapped) 14.dp else 0.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
       if (!header.isNullOrBlank()) {
@@ -446,6 +455,11 @@ internal fun MochiMetricGrid(
         Box(Modifier.padding(horizontal = 2.dp)) { footer() }
       }
     }
+  }
+  if (cardWrapped) {
+    MochiListCard(modifier = modifier.fillMaxWidth(), content = body)
+  } else {
+    Box(modifier = modifier.fillMaxWidth()) { body() }
   }
 }
 
@@ -558,7 +572,7 @@ internal fun MochiShareRow(
   }
   val progress by animateFloatAsState(
     targetValue = targetRatio,
-    animationSpec = if (reduce) snap() else spring(dampingRatio = 0.9f, stiffness = 360f),
+    animationSpec = if (reduce) snap() else MochiSprings.smooth(480),
     label = "shareBar"
   )
   val sharePct = if (!entry.creditsOnly && totalTokens > 0L) {
@@ -1072,7 +1086,7 @@ internal fun MochiSectorShareCard(
                     interactionSource = null,
                     indication = mochiPressIndication(),
                     role = Role.Button,
-                    onClick = { onSelectEntry?.invoke(entry) }
+                    onClick = { onSelectEntry(entry) }
                   ) else Modifier
                 )
                 .padding(horizontal = 6.dp, vertical = 4.dp),
@@ -1121,7 +1135,6 @@ internal fun MochiCompareDock(
       modifier = Modifier
         .fillMaxWidth()
         .padding(horizontal = 16.dp)
-        .border(0.5.dp, scheme.outlineVariant.copy(alpha = 0.45f), MochiRoundedRectangle(MochiListDefaults.SectionCorner))
     ) {
       Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
