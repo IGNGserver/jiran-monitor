@@ -99,17 +99,6 @@ internal fun Analysis(
       item(key = "an-periods") {
         MochiPeriodStrip(s, vm)
       }
-      if (s.analyticsPeriod.needsRange) {
-        ScopePeriod.rangeSourceLabel(s.customRangeResult?.source)?.let { src ->
-          item(key = "an-range-note") {
-            Text(
-              "区间统计使用全部设备汇总，$src",
-              style = MochiTheme.textStyles.footnote,
-              color = scheme.onSurfaceVariant
-            )
-          }
-        }
-      }
     }
     if (tab == 2) {
       trends(s, vm)
@@ -127,11 +116,12 @@ internal fun Analysis(
             totalTokens = p.totalTokens,
             totalCost = p.costUsd,
             brandClients = true,
-            onSelectEntry = { entry -> open(routeFor("client", entry.key, false)) }
+            onSelectEntry = { entry -> open(routeFor("client", entry.key, false)) },
+            modifier = Modifier.animateItem()
           )
         }
         item(key = "an-tools-list") {
-          ToolsRankingCard(tools, p.totalTokens, open)
+          ToolsRankingCard(tools, p.totalTokens, open, modifier = Modifier.animateItem())
         }
       }
     } else {
@@ -144,7 +134,8 @@ internal fun Analysis(
             totalTokens = p.totalTokens,
             totalCost = p.costUsd,
             brandClients = false,
-            onSelectEntry = { entry -> open(routeFor("model", entry.key, false)) }
+            onSelectEntry = { entry -> open(routeFor("model", entry.key, false)) },
+            modifier = Modifier.animateItem()
           )
         }
       }
@@ -318,14 +309,19 @@ internal fun Analysis(
 }
 
 @Composable
-private fun ToolsRankingCard(tools: List<ShareEntry>, totalTokens: Long, open: (String) -> Unit) {
+private fun ToolsRankingCard(
+  tools: List<ShareEntry>,
+  totalTokens: Long,
+  open: (String) -> Unit,
+  modifier: Modifier = Modifier
+) {
   val scheme = MochiTheme.colorScheme
   val maxTool = tools.maxOfOrNull { if (it.creditsOnly) 0L else it.tokens } ?: 0L
-  MochiListCard(Modifier.fillMaxWidth()) {
+  MochiListCard(modifier.fillMaxWidth()) {
     Column {
       MochiSectionCardHeader(
         title = "用量排行",
-        subtitle = "共 ${tools.size} 个工具，点击查看拆分",
+        badge = "${tools.size}",
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)
       )
       tools.forEachIndexed { idx, entry ->
