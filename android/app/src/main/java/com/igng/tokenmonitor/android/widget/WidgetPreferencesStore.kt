@@ -9,6 +9,8 @@ enum class WidgetTrendMetric(val storageKey: String) {
   Tokens("tokens"),
   Cost("cost");
 
+  fun visibleWhen(hideCost: Boolean) = if (hideCost) Tokens else this
+
   companion object {
     fun fromStorage(value: String?): WidgetTrendMetric =
       entries.firstOrNull { it.storageKey == value } ?: Tokens
@@ -21,7 +23,7 @@ enum class WidgetTrendMetric(val storageKey: String) {
  * other trend card on the launcher.
  *
  * Global preferences (refresh cadence, hide cost) live in [UserPreferencesStore]
- * because they apply to all four widget kinds.
+ * because they apply to all five widget kinds.
  */
 @Singleton
 class WidgetPreferencesStore @Inject constructor(

@@ -67,6 +67,9 @@ data class ProbeRequest(val confirmed: Boolean, val models: List<String>)
 private val routeId = Regex("[A-Za-z0-9_-]{1,128}")
 fun validAccountId(value: String) = routeId.matches(value)
 
+val HubAuthorizationDto?.canEditAccounts: Boolean
+  get() = this != null && authenticated && capabilities.hubAccounts != false
+
 val HubAuthorizationDto?.supportsAccountProbes: Boolean
   get() = this != null && authenticated && capabilities.hubAccounts != false && capabilities.accountProbes
 
@@ -98,6 +101,20 @@ data class ProbeDraft(
     return copy(config = config.copy(models = config.models + ProbeModel(model, target, alternate)))
   }
 
+  // Stopping a paid job must never depend on invalid, hidden draft fields.
+  // Reuse the last confirmed settings so stopping cannot enable other work.
+  fun stopPatch(saved: ProbeDraft): AccountRequestDto? = when {
+    saved.fingerprint && !fingerprint -> AccountRequestDto(
+      fingerprintProbeEnabled = false,
+      quotaProbeEnabled = false.takeIf { saved.quota && !quota },
+      fingerprintConfig = saved.config.copy(schedule = saved.config.schedule.copy(enabled = false))
+    )
+    saved.fingerprint && fingerprint && saved.config.schedule.enabled && !config.schedule.enabled ->
+      AccountRequestDto(fingerprintConfig = saved.config.copy(schedule = saved.config.schedule.copy(enabled = false)),
+        quotaProbeEnabled = false.takeIf { saved.quota && !quota })
+    else -> null
+  }
+
   fun patch(version: String?): AccountRequestDto? {
     if ((quota || fingerprint) && needsConsent(version)) return null
     val normalized = normalizedConfig() ?: return null
@@ -113,7 +130,8 @@ data class ProbeDraft(
   private fun normalizedConfig(): ProbeConfig? {
     if (fingerprint && config.models.isEmpty()) return null
     val schedule = config.schedule
-    val normalized = if (schedule.mode == "daily_time") {
+    val normalized = if (!schedule.enabled) ProbeSchedule()
+    else if (schedule.mode == "daily_time") {
       if (!clock.matches(schedule.timeOfDay.orEmpty()) || runCatching { ZoneId.of(schedule.timeZone) }.isFailure) return null
       schedule
     } else schedule.copy(timeOfDay = null)
@@ -140,4 +158,30 @@ data class ProbeDraft(
     val protocols = listOf("openai_chat", "openai_responses", "anthropic_messages")
     val intervals = listOf(360, 720, 1440, 10080)
   }
+}
+
+/** In-memory, per-account editor. Rotation, scrolling and opening credentials cannot lose it. */
+data class ProbeEdit(
+  val baseline: ProbeDraft,
+  val draft: ProbeDraft = baseline,
+  val name: String = "",
+  val expected: String = "",
+  val aliases: String = "",
+  val invalid: Boolean = false
+) {
+  val unadded get() = name.isNotEmpty() || expected.isNotEmpty() || aliases.isNotEmpty()
+  val dirty get() = draft != baseline || unadded
+  val stopping get() = draft.stopPatch(baseline) != null
+  val valid get() = stopping || (draft.validSettings() && (!draft.fingerprint || !unadded))
+  fun request(version: String?): AccountRequestDto? =
+    if (!valid) null else draft.stopPatch(baseline) ?: draft.patch(version)
+}
+
+/** A failed acknowledgement leaves both the in-app alert and the OS notification available. */
+internal fun List<AccountAlert>.afterAcknowledgement(
+  alertId: String, accepted: Boolean, dismiss: () -> Unit
+): List<AccountAlert> {
+  if (!accepted) return this
+  dismiss()
+  return filterNot { it.alertId == alertId }
 }

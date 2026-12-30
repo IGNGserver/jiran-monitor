@@ -15,7 +15,15 @@ object WidgetIntents {
   const val EXTRA_WIDGET_ID = "com.igng.tokenmonitor.android.extra.WIDGET_ID"
 
   const val ACTION_REFRESH = "com.igng.tokenmonitor.android.widget.action.REFRESH"
-  const val ACTION_TOGGLE_TREND = "com.igng.tokenmonitor.android.widget.action.TOGGLE_TREND"
+  const val ACTION_TOKENS = "com.igng.tokenmonitor.android.widget.action.SHOW_TOKENS"
+  const val ACTION_COST = "com.igng.tokenmonitor.android.widget.action.SHOW_COST"
+
+  fun metricFor(action: String?, hideCost: Boolean): WidgetTrendMetric? = when {
+    hideCost -> null // A stale PendingIntent must not overwrite the saved preference.
+    action == ACTION_TOKENS -> WidgetTrendMetric.Tokens
+    action == ACTION_COST -> WidgetTrendMetric.Cost
+    else -> null
+  }
 
   fun routeFor(kind: WidgetKind): String = when (kind) {
     WidgetKind.Today, WidgetKind.Dashboard -> "overview"
@@ -33,31 +41,28 @@ object WidgetIntents {
     }
     return PendingIntent.getActivity(
       context,
-      requestCode(widgetId, 1),
+      widgetId,
       intent,
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
   }
 
   fun refresh(context: Context, widgetId: Int): PendingIntent =
-    action(context, widgetId, ACTION_REFRESH, 2)
+    action(context, widgetId, ACTION_REFRESH)
 
-  fun toggleTrend(context: Context, widgetId: Int): PendingIntent =
-    action(context, widgetId, ACTION_TOGGLE_TREND, 3)
+  fun selectTrend(context: Context, widgetId: Int, metric: WidgetTrendMetric): PendingIntent =
+    action(context, widgetId, if (metric == WidgetTrendMetric.Tokens) ACTION_TOKENS else ACTION_COST)
 
-  private fun action(context: Context, widgetId: Int, action: String, slot: Int): PendingIntent {
+  private fun action(context: Context, widgetId: Int, action: String): PendingIntent {
     val intent = Intent(context, WidgetActionReceiver::class.java).apply {
       this.action = action
       putExtra(EXTRA_WIDGET_ID, widgetId)
     }
     return PendingIntent.getBroadcast(
       context,
-      requestCode(widgetId, slot),
+      widgetId,
       intent,
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
   }
-
-  private fun requestCode(widgetId: Int, slot: Int): Int =
-    (widgetId.coerceIn(0, 100_000) * 8) + slot
 }

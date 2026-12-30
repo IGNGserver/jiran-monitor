@@ -86,6 +86,8 @@ fun TokenMonitorApp(
   onDestinationConsumed: () -> Unit = {}
 ) {
   val hubState by hubViewModel.state.collectAsStateWithLifecycle()
+  val styleState = LocalStyleHandoff.current
+  androidx.compose.runtime.SideEffect { styleState?.editingCredentials = hubState.accountEditorTarget != null }
   // Pause the live stream while the app is backgrounded.
   ActivityForegroundEffect { foreground -> hubViewModel.setForeground(foreground) }
   val connectionState by connectionViewModel.state.collectAsStateWithLifecycle()
@@ -153,10 +155,16 @@ fun TokenMonitorApp(
     hubViewModel.publishWidgetsNow()
   }
   if (com.igng.tokenmonitor.android.ui.theme.installedFrontends.resolve(prefs.componentStyleId).isMochi) {
-    com.igng.tokenmonitor.android.ui.mochi.MochiWorkspace(
-      hubState, hubViewModel, connectionState, connectionViewModel, prefs, preferencesViewModel,
-      updateViewModel, initialDestination, onDestinationConsumed
-    )
+    FoldSafeArea(content = {
+      com.igng.tokenmonitor.android.ui.mochi.MochiWorkspace(
+        hubState, hubViewModel, connectionState, connectionViewModel, prefs, preferencesViewModel,
+        updateViewModel, initialDestination, onDestinationConsumed
+      )
+    }, supporting = {
+      if (connectionState.configured) {
+        com.igng.tokenmonitor.android.ui.mochi.TabletopSummary(hubState, prefs)
+      }
+    })
     return
   }
   val navController = rememberNavController()
@@ -164,6 +172,20 @@ fun TokenMonitorApp(
   val navBackStack by navController.currentBackStackEntryAsState()
   val destinationRoute = navBackStack?.destination?.route
   val currentRoute = destinationRoute
+  val chooseStyle = LocalChooseStyle.current
+  val regularLaunch = remember { initialDestination == null && styleState?.resume == null }
+  val showHint = regularLaunch && connectionState.configured && currentRoute == "overview" &&
+    lifecycleState == Lifecycle.State.RESUMED && hubState.error == null
+  LaunchedEffect(showHint) {
+    if (showHint && preferencesViewModel.claimStyleHint()) {
+      val result = snackbarHost.showSnackbar(
+        message = "已保留原有界面。现在可在外观设置中选择 Mochi。",
+        actionLabel = "查看", withDismissAction = true,
+        duration = androidx.compose.material3.SnackbarDuration.Long
+      )
+      if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) chooseStyle()
+    }
+  }
   val colors = MaterialTheme.colorScheme
 
   // A live stream retries on its own every few seconds, so the same transient
@@ -546,9 +568,25 @@ private fun AppNavHost(
     }
   }
 
+  val handoff = LocalStyleHandoff.current
+  val active by navController.currentBackStackEntryAsState()
+  androidx.compose.runtime.SideEffect {
+    active?.destination?.route?.let { route ->
+      val account = active?.arguments?.getString("id")
+      handoff?.current = sharedDestination(if (route == "account/{id}" && account != null) "account/$account" else route)
+    }
+  }
   // A widget tap carries a route, not a deep link URI. Apply it only once the
   // NavHost has installed its graph; before that there is no destination table.
   LaunchedEffect(initialDestination) {
+    val resume = handoff?.resume
+    handoff?.resume = null
+    if (initialDestination == null && resume != null) {
+      val target = sharedDestination(resume)
+      if (target.startsWith("account/")) navController.openAccount(target)
+      else navController.navigate(target) { launchSingleTop = true }
+      return@LaunchedEffect
+    }
     val route = initialDestination ?: return@LaunchedEffect
     if (route == "fingerprints" || (route.startsWith("account/") && validAccountId(route.removePrefix("account/")))) {
       navController.openAccount(route)

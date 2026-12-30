@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -65,6 +68,44 @@ class ComponentStyleTest {
     compose.onNodeWithText("Mochi").assertExists()
     assertEquals(original, UserPreferencesStore(isolated).read())
     file.edit().clear().apply()
+  }
+
+  @Test fun classicOffersMochiWithoutReselectingTheActiveStyle() {
+    var picked = ""
+    compose.setContent {
+      JiranTheme(ThemeSeedId.Indigo, ThemeMode.Light, ReduceMotionMode.Reduced, MATERIAL_STYLE_ID) {
+        Column(Modifier.verticalScroll(rememberScrollState())) { ComponentStylePicker { picked = it } }
+      }
+    }
+    compose.onNodeWithText("Mochi").performScrollTo().performClick()
+    assertEquals("mochi", picked)
+  }
+
+  @Test fun mochiKeepsOneReaderClearOfBothHingesAndAddsOnlyTabletopSupport() {
+    compose.setContent {
+      MochiSurface(UserPreferences(), constrainToPane = false) {
+        FoldSafeArea(
+          content = { Box(Modifier.fillMaxSize().testTag("reader")) },
+          supporting = { Box(Modifier.fillMaxSize().testTag("summary")) }
+        )
+      }
+    }
+    for (orientation in listOf(Orientation.HORIZONTAL, Orientation.VERTICAL)) {
+      val fold = compose.runOnIdle { FoldingFeature(compose.activity, size = 20, orientation = orientation) }
+      posture.overrideWindowLayoutInfo(TestWindowLayoutInfo(listOf(fold)))
+      compose.waitUntil(10000) {
+        val reader = compose.onNodeWithTag("reader").fetchSemanticsNode().boundsInWindow
+        val support = compose.onAllNodesWithTag("summary").fetchSemanticsNodes()
+        if (orientation == Orientation.VERTICAL) {
+          support.isEmpty() && (reader.right <= fold.bounds.left || reader.left >= fold.bounds.right)
+        } else {
+          reader.bottom <= fold.bounds.top && support.singleOrNull()?.boundsInWindow?.top?.let {
+            it >= fold.bounds.bottom
+          } == true
+        }
+      }
+    }
+    posture.overrideWindowLayoutInfo(TestWindowLayoutInfo())
   }
 
   @Test fun changingStyleWhileFoldedKeepsTheSelectionThroughBothHingeOrientations() {

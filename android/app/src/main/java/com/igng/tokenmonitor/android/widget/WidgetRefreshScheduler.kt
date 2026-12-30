@@ -18,8 +18,8 @@ import java.util.concurrent.TimeUnit
  * One periodic refresh for every placed widget, not one per instance.
  *
  * WorkManager is the scheduling authority (`updatePeriodMillis` is 0 in all
- * four appwidget infos): it survives reboot, coalesces across Doze, and honours
- * the 15-minute floor. A separate one-shot runs just after local midnight so a
+ * five appwidget infos): it survives reboot, coalesces across Doze, and honours
+ * the 15-minute floor. A separate one-shot runs just after reporting midnight so a
  * card does not keep calling yesterday "today" until the next 30-minute tick.
  */
 object WidgetRefreshScheduler {
@@ -49,17 +49,17 @@ object WidgetRefreshScheduler {
   }
 
   /**
-   * Best-effort 00:05 refresh. WorkManager may defer it; the renderer also
-   * downgrades a snapshot whose `capturedLocalDate` is not today to "昨日数据",
-   * so a late run can never present old numbers as current.
+   * Best-effort 00:05 refresh in the Hub calendar. When WorkManager defers
+   * it, the renderer still marks an earlier reporting date as stale.
    */
   fun scheduleMidnight(context: Context) {
     if (!WidgetRegistry.hasAnyWidgets(context)) return
-    val now = ZonedDateTime.now()
-    val next = now.toLocalDate().plusDays(1).atTime(0, 5).atZone(now.zone)
-    val minutes = Duration.between(now, next).toMinutes().coerceIn(1L, 24L * 60L)
+    val zone = context.widgetEntryPoint().snapshotStore().read()?.reportingZone() ?: java.time.ZoneId.systemDefault()
+    val now = ZonedDateTime.now(zone)
+    val next = now.toLocalDate().plusDays(1).atTime(0, 5).atZone(zone)
+    val delay = Duration.between(now, next).toMillis().coerceAtLeast(1L)
     val request = OneTimeWorkRequestBuilder<WidgetRefreshWorker>()
-      .setInitialDelay(minutes, TimeUnit.MINUTES)
+      .setInitialDelay(delay, TimeUnit.MILLISECONDS)
       .setConstraints(networkConstraints())
       .build()
     WorkManager.getInstance(context).enqueueUniqueWork(

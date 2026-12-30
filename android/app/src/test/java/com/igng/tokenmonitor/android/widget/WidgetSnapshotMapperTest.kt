@@ -10,6 +10,7 @@ import com.igng.tokenmonitor.android.data.model.PeriodsDto
 import com.igng.tokenmonitor.android.data.model.StatsDto
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -59,7 +60,7 @@ class WidgetSnapshotMapperTest {
   }
 
   @Test
-  fun `missing history leaves yesterday null and days zero-filled`() {
+  fun `missing history leaves yesterday null and no measured trend values`() {
     val snapshot = WidgetSnapshotMapper.build(
       stats = StatsDto(periods = PeriodsDto(today = PeriodDto(totalTokens = 500))),
       history = null,
@@ -71,7 +72,87 @@ class WidgetSnapshotMapperTest {
 
     assertNull(snapshot.yesterday)
     assertEquals(7, snapshot.days.size)
-    assertTrue(snapshot.days.all { it.tokens == 0L })
+    assertTrue(snapshot.days.none { it.reported })
+    val empty = WidgetCopy.trend(snapshot, now.toEpochMilli(), 30, true, WidgetTrendMetric.Tokens)
+    assertTrue(empty.points.all { it.value == null })
+    assertEquals("—", empty.totalText)
+    assertEquals("—", empty.averageText)
+    assertEquals("暂无上报", empty.totalCaption)
+  }
+
+  @Test
+  fun `zero reports survive serialization and only reported dates enter the average`() {
+    val history = HistoryDto(daily = listOf(
+      HistoryDayDto(date = "2026-10-19", tokens = 6_000_000_000.0),
+      HistoryDayDto(date = "2026-10-20", tokens = 0.0)
+    ))
+    val snapshot = WidgetSnapshotMapper.build(StatsDto(), history, emptyMap(), "USD", now, zone)
+    val raw = Json.encodeToString(WidgetSnapshot.serializer(), snapshot)
+    val copy = Json.decodeFromString(WidgetSnapshot.serializer(), raw)
+    val trend = WidgetCopy.trend(copy, now.toEpochMilli(), 30, true, WidgetTrendMetric.Tokens)
+    assertEquals(listOf(6_000_000_000.0, 0.0, null), trend.points.takeLast(3).map { it.value })
+    assertEquals("已报 2/7 日", trend.totalCaption)
+    assertEquals("6.0B", trend.totalText)
+    assertEquals("3.0B", trend.averageText)
+    assertTrue(trend.peakText.contains("6.0B"))
+    assertEquals("持平", WidgetCopy.deltaText(copy.today, copy.yesterday))
+    assertEquals("昨日为 0", WidgetCopy.deltaText(WidgetPeriodTotals(tokens = 5), copy.yesterday))
+  }
+
+  @Test
+  fun `legacy snapshots keep evidenced readings without inventing reports for zero padding`() {
+    val old = Json.decodeFromString(WidgetSnapshot.serializer(), """
+      {"schemaVersion":1,"capturedAtMs":1,"days":[
+        {"date":"2026-10-19","tokens":99},{"date":"2026-10-20","costUsd":1.5},
+        {"date":"2026-10-21","tokens":0,"costUsd":0.0}]}
+    """)
+    assertEquals(listOf(true, true, false), old.days.map { it.reported })
+    assertEquals(zone, old.reportingZone(zone))
+    assertEquals(zone, old.copy(fleetTimeZone = "invalid").reportingZone(zone))
+  }
+
+  @Test
+  fun `freshness follows the reporting date across device midnight`() {
+    val utc = ZoneId.of("UTC")
+    val captured = Instant.parse("2026-10-21T23:59:00Z")
+    val snapshot = WidgetSnapshotMapper.build(StatsDto(), null, emptyMap(), "USD", captured, utc)
+    val fresh = WidgetCopy.today(snapshot, captured.toEpochMilli(), 30, false, true, zone)
+    assertEquals(WidgetDataState.Fresh, fresh.state)
+    assertFalse(fresh.stateLine.contains("昨日"))
+    val stale = WidgetCopy.today(snapshot, captured.plusSeconds(120).toEpochMilli(), 30, false, true, zone)
+    assertEquals(WidgetDataState.Stale, stale.state)
+    assertTrue(stale.stateLine.contains("昨日"))
+  }
+
+  @Test
+  fun `hidden costs suppress balances spend and chart amounts including spoken totals`() {
+    val account = WidgetQuotaAccount(provider = "cursor", balanceAmount = 123.45, balanceCurrency = "USD")
+    val snapshot = WidgetSnapshot(
+      capturedAtMs = now.toEpochMilli(), accounts = listOf(account),
+      today = WidgetPeriodTotals(tokens = 100, costUsd = 123.45),
+      days = listOf(WidgetDay("2026-10-21", tokens = 100, costUsd = 123.45))
+    )
+    val hidden = WidgetCopy.dashboard(snapshot, now.toEpochMilli(), 30, true, true, WidgetTrendMetric.Cost)
+    assertEquals("••••", hidden.today.costText)
+    assertEquals("余额 ••••", hidden.quota.rows.single().remainingText)
+    assertEquals("••••", WidgetCopy.balanceText(account, hideCost = true))
+    assertEquals(WidgetTrendMetric.Tokens, hidden.trend.metric)
+    assertEquals(100.0, hidden.trend.points.single().value!!, 0.0)
+    assertFalse(hidden.trend.description.contains("123"))
+    assertFalse(hidden.trend.peakText.contains("123"))
+    val visible = WidgetCopy.dashboard(snapshot, now.toEpochMilli(), 30, false, true, WidgetTrendMetric.Cost)
+    assertTrue(visible.quota.rows.single().remainingText.contains("123.45"))
+    assertEquals(WidgetTrendMetric.Cost, visible.trend.metric)
+    assertEquals(123.45, visible.trend.points.single().value!!, 0.0)
+  }
+
+  @Test
+  fun `metric actions select explicitly and ignore stale taps in privacy mode`() {
+    assertEquals(WidgetTrendMetric.Tokens, WidgetIntents.metricFor(WidgetIntents.ACTION_TOKENS, false))
+    assertEquals(WidgetTrendMetric.Cost, WidgetIntents.metricFor(WidgetIntents.ACTION_COST, false))
+    assertNull(WidgetIntents.metricFor(WidgetIntents.ACTION_COST, true))
+    assertNull(WidgetIntents.metricFor(WidgetIntents.ACTION_TOKENS, true))
+    assertNull(WidgetIntents.metricFor(WidgetIntents.ACTION_REFRESH, false))
   }
 
   @Test

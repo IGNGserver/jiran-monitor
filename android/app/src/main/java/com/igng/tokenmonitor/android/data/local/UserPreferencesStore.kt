@@ -125,8 +125,14 @@ class UserPreferencesStore @Inject constructor(
     widgetHideCost = prefs.getBoolean(KEY_WIDGET_HIDE_COST, false)
   )
 
+  internal fun claimStyleHint(): Boolean {
+    if (!prefs.contains(KEY_COMPONENT_STYLE) || prefs.getBoolean(KEY_STYLE_HINT, false)) return false
+    prefs.edit().putBoolean(KEY_STYLE_HINT, true).apply()
+    return true
+  }
+
   fun setComponentStyle(id: String) {
-    prefs.edit().putString(KEY_COMPONENT_STYLE, id).apply()
+    prefs.edit().putString(KEY_COMPONENT_STYLE, id).putBoolean(KEY_STYLE_HINT, true).apply()
     _preferences.value = _preferences.value.copy(componentStyleId = id)
   }
 
@@ -190,6 +196,7 @@ class UserPreferencesStore @Inject constructor(
 
     private const val KEY_MOCHI_GLASS = "mochi_glass"
     const val PREFS_NAME = "token_monitor_prefs"
+    private const val KEY_STYLE_HINT = "mochi_hint_seen"
     const val KEY_COMPONENT_STYLE = "component_style"
     const val KEY_THEME_SEED = "theme_seed"
     const val KEY_CURRENCY = "display_currency"

@@ -49,7 +49,7 @@ class WidgetBitmaps(private val context: Context) {
   fun chart(
     widthDp: Float,
     heightDp: Float,
-    values: List<Double>,
+    values: List<Double?>,
     labels: List<String>,
     activeIndex: Int,
     palette: WidgetPalette,
@@ -63,7 +63,7 @@ class WidgetBitmaps(private val context: Context) {
     val labelHeight = if (showLabels && labels.isNotEmpty()) px(13f) else 0
     val top = px(1.5f).toFloat()
     val bottom = (height - labelHeight - px(1f)).toFloat().coerceAtLeast(top + 1f)
-    val maxValue = values.maxOrNull()?.coerceAtLeast(0.0) ?: 0.0
+    val maxValue = values.filterNotNull().maxOrNull()?.coerceAtLeast(0.0) ?: 0.0
 
     if (values.isEmpty() || maxValue <= 0.0) {
       val baseline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -71,7 +71,7 @@ class WidgetBitmaps(private val context: Context) {
         strokeWidth = px(0.75f).toFloat()
       }
       canvas.drawLine(0f, bottom, width.toFloat(), bottom, baseline)
-      return bitmap
+      if (values.isEmpty()) return bitmap
     }
 
     val count = values.size
@@ -80,6 +80,14 @@ class WidgetBitmaps(private val context: Context) {
     val radius = minOf(barWidth / 2f, px(10f).toFloat())
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     values.forEachIndexed { index, raw ->
+      if (raw == null) {
+        // Missing reports have a dash. A measured zero has no column.
+        val left = index * (barWidth + gap)
+        paint.color = palette.fg4
+        paint.strokeWidth = px(1f).toFloat()
+        canvas.drawLine(left + barWidth * 0.3f, bottom - 2f, left + barWidth * 0.7f, bottom - 2f, paint)
+        return@forEachIndexed
+      }
       val value = raw.coerceAtLeast(0.0)
       val barHeight = if (value <= 0.0) {
         0f

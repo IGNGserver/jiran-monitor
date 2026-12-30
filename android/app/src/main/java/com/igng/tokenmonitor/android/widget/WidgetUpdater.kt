@@ -97,10 +97,15 @@ class WidgetUpdater @Inject constructor(
    * the Hub again would double the request and, worse, could store an older
    * response than the screen the user is looking at.
    */
-  suspend fun publish(stats: StatsDto, history: HistoryDto?, rates: Map<String, Double>) {
-    val preferences = userPreferences.read()
-    commit(stats, history, rates, preferences.currency.code)
-  }
+  suspend fun publish(stats: StatsDto, history: HistoryDto?, rates: Map<String, Double>): Unit =
+    withContext(Dispatchers.IO) {
+      val preferences = userPreferences.read()
+      val previousZone = snapshotStore.read()?.fleetTimeZone
+      commit(stats, history, rates, preferences.currency.code)
+      if (previousZone != FleetCalendar.zoneId(stats.fleetTimeZone)) {
+        WidgetRefreshScheduler.scheduleMidnight(context)
+      }
+    }
 
   /**
    * A new Hub URL/secret must not leave the previous deployment's numbers on the

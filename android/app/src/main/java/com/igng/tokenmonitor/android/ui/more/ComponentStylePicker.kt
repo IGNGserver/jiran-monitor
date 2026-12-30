@@ -13,6 +13,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import com.igng.tokenmonitor.android.ui.components.RadioRow
 import com.igng.tokenmonitor.android.data.local.MOCHI_STYLE_ID
+import com.igng.tokenmonitor.android.data.local.COUI_STYLE_ID
+import com.igng.tokenmonitor.android.ui.components.ActionButton
+import com.igng.tokenmonitor.android.ui.components.ActionStyle
+import com.igng.tokenmonitor.android.ui.LocalChooseStyle
 import androidx.compose.runtime.*
 import com.igng.tokenmonitor.android.ui.components.FormDialog
 import com.igng.tokenmonitor.android.ui.theme.LocalComponentStyle
@@ -31,6 +35,13 @@ internal fun StyleShortcutDialog(select: (String) -> Unit, dismiss: () -> Unit) 
       }
     }
   }
+}
+
+@Composable
+internal fun StyleChooserButton(showDefault: Boolean = false) {
+  val label = stringResource(R.string.style_shortcut)
+  ActionButton(if (showDefault) "$label（含 Mochi）" else label, LocalChooseStyle.current,
+    variant = ActionStyle.Subtle, filledWidth = true)
 }
 
 @Composable
@@ -55,6 +66,12 @@ internal fun ComponentStylePicker(onSelect: (String) -> Unit) {
     Text(current.label, style = MaterialTheme.typography.bodyLarge)
   } else {
     Column(Modifier.selectableGroup()) {
+      // ColorOS keeps its original radio group. Settings offers the full chooser above it.
+      if (current.id != COUI_STYLE_ID) {
+        val mochi = installedFrontends.available.first { it.isMochi }
+        RadioRow(selected = false, label = mochi.label, description = mochi.family.title,
+          onSelect = { onSelect(mochi.id) })
+      }
       componentStyles.available.forEach { style ->
         RadioRow(
           selected = style == current,

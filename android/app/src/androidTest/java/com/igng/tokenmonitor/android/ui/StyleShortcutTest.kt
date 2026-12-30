@@ -36,6 +36,11 @@ class StyleShortcutTest {
       compose.waitUntil(12000) { activity.isDestroyed && store.read().componentStyleId == to }
       compose.waitForIdle()
     }
+    compose.onNodeWithText(context.getString(com.igng.tokenmonitor.android.R.string.style_shortcut))
+      .performScrollTo().performClick()
+    compose.onNodeWithText("ColorOS 17").assertExists()
+    compose.onNodeWithText("取消").performClick()
+    assertEquals(initial, store.read())
     choose("ColorOS 17", MOCHI_STYLE_ID, COUI_STYLE_ID)
     choose("Mochi", COUI_STYLE_ID, MOCHI_STYLE_ID)
     assertEquals(initial, store.read())

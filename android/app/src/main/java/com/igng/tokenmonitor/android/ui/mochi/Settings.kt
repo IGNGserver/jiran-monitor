@@ -58,20 +58,26 @@ internal fun Management(s: HubUiState, vm: HubViewModel, open: (String) -> Unit)
 @Composable
 internal fun SettingsPage(prefs: UserPreferences, vm: PreferencesViewModel, open: (String) -> Unit, back: Boolean = true) {
   val haptics = rememberAppHaptics()
+  val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
   Page("设置", back = back) {
     item {
       MochiListSection(header = "显示") {
         Link("外观", "Mochi") { open("appearance") }
         MochiListPickerRow("显示货币", DisplayCurrency.entries.map { it.code }.toImmutableList(), prefs.currency.ordinal,
           { vm.setCurrency(DisplayCurrency.entries[it]) })
-        MochiListRow("首页额度账户数", trailing = {
-          MochiStepper(prefs.homeLimitAccountCount, vm::setHomeLimitAccountCount, range = 1..12)
-        })
+        if (!largeText) HomeAccountCount(prefs, vm, "首页额度账户数")
+      }
+    }
+    if (largeText) item {
+      MochiListSection(header = "首页额度") {
+        HomeAccountCount(prefs, vm, "账户数")
       }
     }
     item {
       MochiListSection(header = "交互") {
-        MochiListPickerRow("动态效果", ReduceMotionMode.entries.map { it.labelZh }.toImmutableList(),
+        MochiListPickerRow(if (largeText) "动效" else "动态效果", ReduceMotionMode.entries.map {
+          if (largeText) it.labelZh.removeSuffix("动态效果") else it.labelZh
+        }.toImmutableList(),
           prefs.reduceMotionMode.ordinal, { vm.setReduceMotionMode(ReduceMotionMode.entries[it]) })
         SwitchSetting("触感反馈", prefs.hapticsMode != HapticsMode.Off) {
           vm.setHapticsMode(if (it) HapticsMode.Enhanced else HapticsMode.Off)
@@ -87,6 +93,13 @@ internal fun SettingsPage(prefs: UserPreferences, vm: PreferencesViewModel, open
       }
     }
   }
+}
+
+@Composable
+private fun HomeAccountCount(prefs: UserPreferences, vm: PreferencesViewModel, title: String) {
+  MochiListRow(title, trailing = {
+    MochiStepper(prefs.homeLimitAccountCount, vm::setHomeLimitAccountCount, range = 1..12)
+  })
 }
 
 @Composable
@@ -106,18 +119,19 @@ internal fun Appearance(prefs: UserPreferences, vm: PreferencesViewModel, back: 
   var glass by remember { mutableStateOf(false) }
   val reveal = LocalReveal.current
   val selected = installedFrontends.resolve(prefs.componentStyleId)
+  val selectStyle = LocalSelectStyle.current ?: vm::setComponentStyle
   Page("外观", back = back) {
     installedFrontends.available.groupBy { it.family }.forEach { (group, entries) ->
       item(group.name) {
         MochiListSection(header = group.title, footer = when (group) {
-          StyleFamily.Manufacturer -> "由计然适配。切换后，在外观中点按当前已选的组件风格即可返回 Mochi。"
-          StyleFamily.Classic -> "点按已选的组件风格可返回 Mochi。"
+          StyleFamily.Manufacturer -> "由计然适配。在外观中选择 Mochi 或「切换界面风格」即可返回。"
+          StyleFamily.Classic -> "在外观中选择 Mochi 即可返回。"
           else -> null
         }) {
           entries.forEach { style ->
             MochiListRow(style.shortLabel, checked = style == selected,
               selected = style == selected, role = androidx.compose.ui.semantics.Role.RadioButton,
-              onClick = { if (prefs.componentStyleId != style.id) vm.setComponentStyle(style.id) })
+              onClick = { if (prefs.componentStyleId != style.id) selectStyle(style.id) })
           }
         }
       }
@@ -147,38 +161,37 @@ internal fun Appearance(prefs: UserPreferences, vm: PreferencesViewModel, back: 
 }
 
 @Composable
-internal fun ConnectionPage(s: ConnectionUiState, vm: ConnectionViewModel, hub: HubViewModel, configured: Boolean) {
+internal fun ConnectionPage(s: ConnectionUiState, vm: ConnectionViewModel, hub: HubViewModel, configured: Boolean, back: Boolean = configured) {
   var confirm by remember { mutableStateOf(false) }
-  var saving by remember { mutableStateOf(false) }
-  val canSubmit = !saving && !s.testing && s.hubUrl.isNotBlank() && (s.connectedWithSession || s.secret.isNotBlank())
+  val canSubmit = !s.busy && s.hubUrl.isNotBlank() && (s.connectedWithSession || s.secret.isNotBlank())
   val brand = stringResource(R.string.app_name)
-  Page(if (configured) "Hub 连接" else "连接$brand", back = configured, actions = {
+  Page(if (configured) "Hub 连接" else "连接$brand", back = back, actions = {
     MochiBarButton("保存", {
-      saving = true
-      vm.save(hub::onConnectionChanged).invokeOnCompletion { saving = false }
+      vm.save(hub::onConnectionChanged)
     }, enabled = canSubmit, navId = "save")
   }) {
+    if (!configured) item {
+      val choose = LocalChooseStyle.current
+      MochiListSection { Link(stringResource(R.string.style_shortcut), onClick = choose) }
+    }
     item {
       Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Hub 地址", style = MochiTheme.textStyles.subhead)
-        MochiTextField(s.hubUrl, { next ->
-          if (configured && next.trim() != s.hubUrl.trim() && s.secret.isNotEmpty()) vm.updateSecret("")
-          vm.updateUrl(next)
-        }, placeholder = "https://hub.example.com", enabled = !saving)
+        MochiTextField(s.hubUrl, vm::updateUrl, placeholder = "https://hub.example.com", enabled = !s.saving)
         Text("连接密钥", style = MochiTheme.textStyles.subhead)
-        MochiTextField(s.secret, vm::updateSecret, secure = true, enabled = !saving,
+        MochiTextField(s.secret, vm::updateSecret, secure = true, enabled = !s.saving,
           placeholder = if (s.connectedWithSession) "已使用设备会话" else "输入密钥")
       }
     }
     item {
       MochiListSection(footer = if (s.allowInsecureHttp) "远程 HTTP 无法保护传输中的数据。" else null) {
-        SwitchSetting("允许远程 HTTP", s.allowInsecureHttp, change = vm::updateAllowInsecureHttp)
+        SwitchSetting("允许远程 HTTP", s.allowInsecureHttp, enabled = !s.saving, change = vm::updateAllowInsecureHttp)
         MochiListRow("测试连接", loading = s.testing, enabled = canSubmit, onClick = { vm.testConnection() })
       }
     }
     s.message?.let { item { Text(it) } }
     if (configured) item {
-      MochiListSection { MochiListRow("清除连接", destructive = true, enabled = !saving, onClick = { confirm = true }) }
+      MochiListSection { MochiListRow("清除连接", destructive = true, enabled = !s.busy, onClick = { confirm = true }) }
     }
   }
   if (confirm) Confirm("清除连接？", "这台设备需要重新连接 Hub。", "清除连接", { confirm = false }) {
@@ -187,23 +200,25 @@ internal fun ConnectionPage(s: ConnectionUiState, vm: ConnectionViewModel, hub: 
 }
 
 @Composable
-internal fun Updates(vm: UpdateViewModel) {
+internal fun Updates(vm: UpdateViewModel, back: Boolean = true) {
   val s by vm.state.collectAsStateWithLifecycle()
   val context = LocalContext.current
   val uri = LocalUriHandler.current
   val info = s.info
   val idle = !s.checking && !s.downloading
-  Page("版本与更新") {
+  Page("版本与更新", back = back) {
     item {
-      MochiListSection(header = stringResource(R.string.app_name), footer = s.message) {
-        MochiListRow("当前版本", value = s.currentVersion)
+      MochiListSection(header = stringResource(R.string.app_name), footer = s.message ?: if (s.channel == "preview") "检查预发布版和正式版。" else "只检查正式版，预发布版需切换通道。") {
+        MochiListRow("当前版本", value = s.currentVersion, subtitle = s.installedChannel?.let {
+          if (it == "preview") "预发布版" else "正式版"
+        })
         MochiListPickerRow("更新通道", persistentListOf("稳定版", "预发布版"), if (s.channel == "preview") 1 else 0,
           { vm.setChannel(if (it == 0) "stable" else "preview") }, enabled = idle)
         MochiListRow("检查更新", enabled = idle, loading = s.checking, onClick = { vm.checkForUpdate() })
       }
     }
     if (info?.available == true) item {
-      MochiListSection(header = info.latestVersion, footer = info.message) {
+      MochiListSection(header = info.latestVersion, footer = if (info.latestChannel == "preview") "预发布版" else "正式版") {
         when {
           s.downloading -> MochiListRow("取消下载", value = s.progress?.let { "${(it * 100).toInt()}%" },
             onClick = vm::cancelDownload)

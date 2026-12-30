@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -126,7 +125,7 @@ fun AccountsScreen(
   val owner = state.authorization?.let { it.authenticated && it.capabilities.hubAccounts != false } == true
   val supported = state.authorization.supportsAccountProbes
   val rows = state.accounts
-  var creating by rememberSaveable { mutableStateOf(false) }
+  val creating = state.accountEditorTarget == ""
   var deleting by remember { mutableStateOf<HubAccountDto?>(null) }
   LaunchedEffect(owner) { if (owner) viewModel.refreshAccounts() }
   Column(Modifier.fillMaxSize()) {
@@ -154,8 +153,8 @@ fun AccountsScreen(
               Text(stringResource(R.string.probe_fingerprint) + " · " + rows.count { it.fingerprintProbeEnabled })
               Text(stringResource(R.string.probe_alerts) + " · " + state.accountAlerts.size)
             }
-            ActionButton(stringResource(R.string.probe_add), { creating = true }, leadingIcon = Symbols.Add,
-              enabled = !state.accountBusy)
+            ActionButton(stringResource(R.string.probe_add), { viewModel.openAccountEditor("") }, leadingIcon = Symbols.Add,
+              enabled = !state.accountBusy && state.accountEditorTarget == null)
           }
         }
         if ((state.management as? ManagementCapabilities.Ready)?.fingerprints == true) {
@@ -180,8 +179,10 @@ fun AccountsScreen(
           if (supported) FingerprintSummary(account)
           Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             ActionButton(stringResource(R.string.probe_configure), { onConfigure(account.id) },
-              enabled = validAccountId(account.id))
-            ActionButton(stringResource(R.string.probe_delete), { deleting = account }, variant = ActionStyle.Quiet)
+              enabled = validAccountId(account.id) && !state.accountBusy &&
+                (state.accountEditorTarget == null || state.accountEditorTarget == account.id))
+            ActionButton(stringResource(R.string.probe_delete), { deleting = account }, variant = ActionStyle.Quiet,
+              enabled = !state.accountBusy && state.accountEditorTarget == null)
           }
         }
       }
@@ -194,7 +195,7 @@ fun AccountsScreen(
       Text(account.displayTitle())
     }
   }
-  if (creating && owner) CredentialEditor(null, state, viewModel) { creating = false }
+  if (creating && owner) CredentialEditor(null, state, viewModel)
 }
 
 internal fun HubAccountDto.displayTitle() = listOf(label, name, accountEmail, provider)
@@ -202,29 +203,24 @@ internal fun HubAccountDto.displayTitle() = listOf(label, name, accountEmail, pr
 
 @Composable
 internal fun CredentialEditor(
-  existing: HubAccountDto?, state: HubUiState, viewModel: HubViewModel, close: () -> Unit
+  existing: HubAccountDto?, state: HubUiState, viewModel: HubViewModel
 ) {
-  fun dismiss() {
-    viewModel.clearAccountDraft()
-    close()
-  }
   AccountEditorDialog(
     existing = existing,
     credentials = viewModel.accountDraft,
-    onDismiss = ::dismiss,
+    onDismiss = viewModel::closeAccountEditor,
     onSave = { provider, name, label, credential ->
       viewModel.saveAccount(existing?.id, provider, name, label, existing?.enabled ?: true, credential)
-      dismiss()
     },
     onStartOAuth = { viewModel.startOAuth(it) },
     onExchangeOAuth = { sessionId, pasted, name, label ->
       viewModel.exchangeOAuth(sessionId, pasted, name, label, existing?.id)
-      dismiss()
     },
     onClearOAuth = viewModel::clearOAuthSession,
     onClearCredential = existing?.let { account ->
-      { viewModel.clearAccountCredential(account.id); dismiss() }
+      { viewModel.clearAccountCredential(account.id) }
     },
+    busy = state.accountBusy, error = state.accountsError,
     oauthSession = state.oauthSession
   )
 }
@@ -245,19 +241,20 @@ internal fun AccountEditorDialog(
   onExchangeOAuth: (sessionId: String, pasted: String, name: String?, label: String?) -> Unit,
   onClearOAuth: () -> Unit,
   onClearCredential: (() -> Unit)?,
+  busy: Boolean, error: String?,
   oauthSession: com.igng.tokenmonitor.android.data.model.OAuthStartDto?
 ) {
   val colors = MaterialTheme.colorScheme
   val uriHandler = LocalUriHandler.current
-  var provider by rememberSaveable(existing?.id) { mutableStateOf(existing?.provider ?: "claude") }
-  var name by rememberSaveable(existing?.id) { mutableStateOf(existing?.name.orEmpty()) }
-  var label by rememberSaveable(existing?.id) { mutableStateOf(existing?.label.orEmpty()) }
+  var provider by remember(existing?.id) { mutableStateOf(existing?.provider ?: credentials.provider ?: "claude") }
+  var name by remember(existing?.id) { mutableStateOf(credentials.name ?: existing?.name.orEmpty()) }
+  var label by remember(existing?.id) { mutableStateOf(credentials.label ?: existing?.label.orEmpty()) }
   val fields = remember(provider) {
     AccountCredentials.fieldsFor(provider).ifEmpty { AccountCredentials.fallbackFieldsFor(provider) }
   }
   // Keep sensitive fields in memory across folding and rotation. Never put them in a Bundle.
   val values = remember(credentials, provider) { mutableStateOf(credentials.values) }
-  var pasted by remember(credentials, provider) { mutableStateOf(credentials.paste) }
+  var pasted by remember(credentials, provider, oauthSession?.sessionId) { mutableStateOf(credentials.paste) }
   val isOauth = AccountCredentials.oauthProviders.contains(provider)
   val needsCredential = !isOauth && existing == null
   val credentialFilled = values.value.values.any { it.isNotBlank() }
@@ -274,7 +271,7 @@ internal fun AccountEditorDialog(
     // The account is created by the *exchange* for an OAuth provider: posting a null
     // credential would leave a configured-but-empty account behind.
     confirmText = if (isOauth) null else stringResource(if (existing == null) R.string.probe_add else R.string.probe_save),
-    onConfirm = if (!isOauth && valid) {
+    onConfirm = if (!busy && !isOauth && valid) {
       {
         onSave(
           provider,
@@ -296,13 +293,16 @@ internal fun AccountEditorDialog(
       Modifier.fillMaxWidth(),
       verticalArrangement = Arrangement.spacedBy(Space.m)
     ) {
+      error?.let { Text(it, color = colors.error) }
+      if (busy) Busy()
       if (existing == null) {
         Text(stringResource(R.string.probe_create_hint))
         AccountProviderPicker(selected = provider, onSelect = {
-          if (it != provider) {
+          if (!busy && it != provider) {
             credentials.clear()
             onClearOAuth()
             provider = it
+            credentials.provider = it
           }
         })
       } else {
@@ -312,8 +312,8 @@ internal fun AccountEditorDialog(
           color = colors.onSurfaceVariant
         )
       }
-      FormField(value = name, onValueChange = { name = it }, label = stringResource(R.string.probe_name))
-      FormField(value = label, onValueChange = { label = it }, label = stringResource(R.string.probe_label))
+      FormField(value = name, enabled = !busy, onValueChange = { name = it; credentials.name = it }, label = stringResource(R.string.probe_name))
+      FormField(value = label, enabled = !busy, onValueChange = { label = it; credentials.label = it }, label = stringResource(R.string.probe_label))
       if (isOauth) {
         if (existing != null) {
           Text(stringResource(R.string.probe_reauth))
@@ -344,7 +344,7 @@ internal fun AccountEditorDialog(
             if (onClearCredential != null) {
               ActionButton(
                 label = stringResource(R.string.probe_clear),
-                onClick = onClearCredential,
+                onClick = onClearCredential, enabled = !busy,
                 variant = ActionStyle.Outline
               )
             }
@@ -352,6 +352,7 @@ internal fun AccountEditorDialog(
         }
         ActionButton(
           label = if (oauthSession != null) stringResource(R.string.probe_restart) else stringResource(R.string.probe_start),
+          enabled = !busy,
           onClick = {
             // A fresh sign-in invalidates the previous session; keeping its paste buffer
             // would let the next 完成登录 exchange a code that was never issued by it.
@@ -382,7 +383,7 @@ internal fun AccountEditorDialog(
                 onExchangeOAuth(sessionId, pasted, name.ifBlank { null }, label.ifBlank { null })
               }
             },
-            enabled = !session.sessionId.isNullOrBlank() && pasted.isNotBlank()
+            enabled = !busy && !session.sessionId.isNullOrBlank() && pasted.isNotBlank()
           )
         }
       } else {
@@ -394,6 +395,7 @@ internal fun AccountEditorDialog(
               credentials.values = values.value
             },
             label = field.resource?.let { stringResource(it) } ?: field.label,
+            enabled = !busy,
             isPassword = field.key !in setOf("adapter", "baseUrl", "endpoint", "region", "org", "project", "site", "enterpriseHost"),
             keyboardType = KeyboardType.Text
           )

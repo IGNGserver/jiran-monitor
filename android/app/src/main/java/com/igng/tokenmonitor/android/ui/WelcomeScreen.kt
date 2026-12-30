@@ -17,6 +17,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.igng.tokenmonitor.android.R
 import com.igng.tokenmonitor.android.ui.components.*
+import com.igng.tokenmonitor.android.ui.more.StyleChooserButton
 import com.igng.tokenmonitor.android.ui.theme.*
 import com.igng.tokenmonitor.android.ui.theme.coui.CouiKitHomeTitle
 import com.igng.tokenmonitor.android.ui.theme.coui.LocalCouiColors
@@ -26,7 +27,7 @@ import com.igng.tokenmonitor.android.ui.theme.coui.couiScroll
 @Composable
 internal fun WelcomeScreen(state: ConnectionUiState, vm: ConnectionViewModel, saved: () -> Unit) {
   val coui = LocalCouiColors.current
-  val ready = !state.testing && state.hubUrl.isNotBlank() && state.secret.isNotBlank()
+  val ready = !state.busy && state.hubUrl.isNotBlank() && state.secret.isNotBlank()
   if (coui != null) {
     val scroll = rememberScrollState()
     val imeModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -76,13 +77,13 @@ internal fun WelcomeScreen(state: ConnectionUiState, vm: ConnectionViewModel, sa
           )
         }
         AppCard(contentPadding = 20.dp) {
-          FormField(state.hubUrl, vm::updateUrl, "Hub 地址", placeholder = "https://hub.example.com",
+          FormField(state.hubUrl, vm::updateUrl, "Hub 地址", enabled = !state.saving, placeholder = "https://hub.example.com",
             keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri)
           Spacer(Modifier.height(14.dp))
-          FormField(state.secret, vm::updateSecret, "共享密钥", isPassword = true)
+          FormField(state.secret, vm::updateSecret, "共享密钥", enabled = !state.saving, isPassword = true)
           if (state.hubUrl.trim().startsWith("http://", true)) {
             Spacer(Modifier.height(12.dp))
-            SwitchRow(state.allowInsecureHttp, vm::updateAllowInsecureHttp, label = "允许远程 HTTP 连接", showLabel = true)
+            SwitchRow(state.allowInsecureHttp, vm::updateAllowInsecureHttp, enabled = !state.saving, label = "允许远程 HTTP 连接", showLabel = true)
           }
           state.message?.let {
             Spacer(Modifier.height(12.dp))
@@ -92,6 +93,7 @@ internal fun WelcomeScreen(state: ConnectionUiState, vm: ConnectionViewModel, sa
         ActionButton(if (state.testing) "正在测试…" else "测试连接", { vm.testConnection() },
           enabled = ready, variant = ActionStyle.Subtle, filledWidth = true)
         ActionButton("连接并保存", { vm.save(saved) }, enabled = ready, filledWidth = true)
+        StyleChooserButton()
       }
     }
     return
@@ -112,16 +114,17 @@ internal fun WelcomeScreen(state: ConnectionUiState, vm: ConnectionViewModel, sa
           Column(Modifier.fillMaxWidth().padding(24.dp), content = greeting)
         }
       }
-      FormField(state.hubUrl, vm::updateUrl, "Hub 地址", placeholder = "https://hub.example.com",
+      FormField(state.hubUrl, vm::updateUrl, "Hub 地址", enabled = !state.saving, placeholder = "https://hub.example.com",
         keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri)
-      FormField(state.secret, vm::updateSecret, "共享密钥", isPassword = true)
+      FormField(state.secret, vm::updateSecret, "共享密钥", enabled = !state.saving, isPassword = true)
       if (state.hubUrl.trim().startsWith("http://", true)) {
-        SwitchRow(state.allowInsecureHttp, vm::updateAllowInsecureHttp, label = "允许远程 HTTP 连接", showLabel = true)
+        SwitchRow(state.allowInsecureHttp, vm::updateAllowInsecureHttp, enabled = !state.saving, label = "允许远程 HTTP 连接", showLabel = true)
       }
       state.message?.let { Text(it, color = if (state.health == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.success) }
       ActionButton(if (state.testing) "正在测试…" else "测试连接", { vm.testConnection() },
         enabled = ready, variant = ActionStyle.Subtle, filledWidth = true)
       ActionButton("连接并保存", { vm.save(saved) }, enabled = ready, filledWidth = true)
+      StyleChooserButton()
     }
   }
 }

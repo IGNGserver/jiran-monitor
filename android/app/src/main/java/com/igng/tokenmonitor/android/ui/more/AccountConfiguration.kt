@@ -11,7 +11,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -56,13 +55,14 @@ internal fun FingerprintSummary(account: HubAccountDto) {
 
 @Composable
 internal fun AccountWarnings(id: String, state: HubUiState, vm: HubViewModel) {
-  val context = LocalContext.current
+  val context = LocalContext.current.applicationContext
   state.accountAlerts.filter { it.accountId == id }.forEach { alert ->
     Text(stringResource(R.string.probe_warning), color = MaterialTheme.colorScheme.error)
     ActionButton(stringResource(R.string.probe_ack), {
-      vm.acknowledgeAccountAlert(alert.alertId)
-      androidx.core.app.NotificationManagerCompat.from(context).cancel(alert.alertId, 1)
-    }, variant = ActionStyle.Outline)
+      vm.acknowledgeAccountAlert(alert.alertId) {
+        androidx.core.app.NotificationManagerCompat.from(context).cancel(alert.alertId, 1)
+      }
+    }, enabled = alert.alertId !in state.acknowledgingAlerts, variant = ActionStyle.Outline)
   }
 }
 
@@ -74,7 +74,7 @@ internal fun AccountConfiguration(
   val supported = state.authorization.supportsAccountProbes
   val account = state.accounts.firstOrNull { it.id == id }
   val scroll = rememberScrollState()
-  var editing by rememberSaveable(id) { mutableStateOf(false) }
+  val editing = state.accountEditorTarget == id
   fun reload() {
     if (owner && validAccountId(id)) {
       vm.refreshAccounts()
@@ -105,14 +105,14 @@ internal fun AccountConfiguration(
         SwitchRow(account.enabled, {
           vm.saveAccount(id, account.provider, account.name, account.label, it, null)
         }, enabled = !state.accountBusy, label = stringResource(R.string.probe_enabled), showLabel = true)
-        ActionButton(stringResource(R.string.probe_credentials), { editing = true }, enabled = !state.accountBusy)
+        ActionButton(stringResource(R.string.probe_credentials), { vm.openAccountEditor(id) }, enabled = !state.accountBusy)
         if (supported) NotificationPermission()
       }
       if (supported) ProbeEditor(account, state, vm)
       else AppCard { QuotaPreview(account, state, vm) }
     }
   }
-  if (editing && owner && account != null) CredentialEditor(account, state, vm) { editing = false }
+  if (editing && owner && account != null) CredentialEditor(account, state, vm)
 }
 
 @Composable
@@ -138,30 +138,46 @@ private enum class Consent { Quota, Fingerprint, Save }
 private fun ProbeEditor(account: HubAccountDto, state: HubUiState, vm: HubViewModel) {
   val version = state.authorization?.capabilities?.disclaimerVersion
   val initial = remember(account) { ProbeDraft(account) }
-  var draft by remember(account.id, initial) { mutableStateOf(initial) }
-  var pending by remember(account.id, version) { mutableStateOf<Consent?>(null) }
+  val edit = state.probeEdits[account.id] ?: ProbeEdit(initial)
+  fun set(next: ProbeEdit?) = vm.updateProbeEdit(account.id, next)
+  val draft = edit.draft
+  var pending by remember(account.id, version, initial) { mutableStateOf<Consent?>(null) }
   var confirmRun by remember(account.id, initial) { mutableStateOf(false) }
-  var name by remember(account.id) { mutableStateOf("") }
-  var expected by remember(account.id) { mutableStateOf("") }
-  var aliases by remember(account.id) { mutableStateOf("") }
-  var invalid by remember(account.id) { mutableStateOf(false) }
-  val unadded = name.isNotEmpty() || expected.isNotEmpty() || aliases.isNotEmpty()
+  val unadded = edit.unadded
   val config = draft.config
-  val dirty = initial != draft || unadded
-  val canRun = !dirty && account.enabled && draft.fingerprint && draft.patch(version) != null && !state.accountBusy
-  fun change(action: Consent, enabled: Boolean) {
-    if (enabled && draft.needsConsent(version)) {
+  val dirty = edit.dirty
+  val valid = edit.valid && edit.baseline == initial
+  val canRun = valid && !state.accountsLoading && !dirty && account.enabled && draft.fingerprint && draft.patch(version) != null && !state.accountBusy
+  fun change(action: Consent, enabled: Boolean, current: ProbeDraft = draft) {
+    if (enabled && current.needsConsent(version) && !(action == Consent.Save && edit.stopping)) {
       pending = action
       return
     }
     when (action) {
-      Consent.Quota -> draft = draft.copy(quota = enabled)
-      Consent.Fingerprint -> draft = draft.copy(fingerprint = enabled)
-      Consent.Save -> vm.saveProbes(account.id, draft)
+      Consent.Quota -> set(edit.copy(draft = current.copy(quota = enabled)))
+      Consent.Fingerprint -> set(edit.copy(draft = current.copy(fingerprint = enabled)))
+      Consent.Save -> vm.saveProbes(account.id, edit.copy(draft = current))
     }
   }
-  fun clear() { name = ""; expected = ""; aliases = ""; invalid = false }
+  fun update(next: ProbeConfig) = set(edit.copy(draft = draft.copy(config = next)))
+  val feedback = state.probeFeedback[account.id]
+  val status = when {
+    state.accountBusy -> "正在提交，请等待 Hub 确认。"
+    edit.baseline != initial -> "Hub 配置已变化，请放弃草稿并核对最新设置。"
+    edit.stopping -> "停用尚未提交。保存时仅停用所选功能，其他未保存的更改将放弃。"
+    dirty -> "更改尚未保存。"
+    else -> null
+  }
+  val actual = when {
+    !account.fingerprintProbeEnabled -> "指纹探测已关闭"
+    !account.enabled -> "账户已停用"
+    initial.config.schedule.enabled -> "自动探测已开启"
+    else -> "自动探测已关闭"
+  }
   AppCard {
+    Text("Hub 上次确认的状态，$actual")
+    feedback?.let { Text(it) }
+    status?.let { Text(it) }
     SwitchRow(draft.quota, { change(Consent.Quota, it) }, label = stringResource(R.string.probe_quota), showLabel = true)
     QuotaPreview(account, state, vm)
   }
@@ -174,11 +190,11 @@ private fun ProbeEditor(account: HubAccountDto, state: HubUiState, vm: HubViewMo
       } else {
         Text(stringResource(R.string.probe_protocol))
         ProbeDraft.protocols.forEach { protocol ->
-          ChoiceRow(protocol == config.protocol, { draft = draft.copy(config = config.copy(protocol = protocol)) }, protocol)
+          ChoiceRow(protocol == config.protocol, { update(config.copy(protocol = protocol)) }, protocol)
         }
-        FormField(config.baseUrl, { draft = draft.copy(config = config.copy(baseUrl = it.trim())) },
+        FormField(config.baseUrl, { update(config.copy(baseUrl = it.trim())) },
           stringResource(R.string.probe_base))
-        SwitchRow(config.allowPrivateNetwork, { draft = draft.copy(config = config.copy(allowPrivateNetwork = it)) },
+        SwitchRow(config.allowPrivateNetwork, { update(config.copy(allowPrivateNetwork = it)) },
           label = stringResource(R.string.probe_private), showLabel = true)
       }
     }
@@ -190,35 +206,33 @@ private fun ProbeEditor(account: HubAccountDto, state: HubUiState, vm: HubViewMo
         DataRow(model.requestedModel, secondary = (listOf(model.expectedModel) + model.acceptedAliases).joinToString(", "),
           trailing = {
             ActionButton(stringResource(R.string.probe_delete), {
-              draft = draft.copy(config = config.copy(models = config.models - model))
+              update(config.copy(models = config.models - model))
             }, variant = ActionStyle.Quiet)
           })
       }
       if (config.models.size < 10) {
         if (account.provider == "codex") ProbeDraft.presets.forEach { preset ->
-          ActionButton("+ $preset", { draft.add(preset)?.let { draft = it } }, variant = ActionStyle.Subtle,
+          ActionButton("+ $preset", { draft.add(preset)?.let { set(edit.copy(draft = it)) } }, variant = ActionStyle.Subtle,
             enabled = !unadded && config.models.none { it.requestedModel == preset })
         }
-        FormField(name, { name = it }, stringResource(R.string.probe_model))
-        FormField(expected, { expected = it }, stringResource(R.string.probe_expected_model))
-        FormField(aliases, { aliases = it }, stringResource(R.string.probe_aliases))
+        FormField(edit.name, { set(edit.copy(name = it, invalid = false)) }, stringResource(R.string.probe_model))
+        FormField(edit.expected, { set(edit.copy(expected = it, invalid = false)) }, stringResource(R.string.probe_expected_model))
+        FormField(edit.aliases, { set(edit.copy(aliases = it, invalid = false)) }, stringResource(R.string.probe_aliases))
         ActionButton(stringResource(R.string.probe_add_model), {
-          val updated = draft.add(name, expected, aliases)
-          if (updated == null) invalid = true else { draft = updated; clear() }
+          val updated = draft.add(edit.name, edit.expected, edit.aliases)
+          set(if (updated == null) edit.copy(invalid = true) else ProbeEdit(initial, updated))
         })
       }
-      if (invalid) Text(stringResource(R.string.probe_invalid), color = MaterialTheme.colorScheme.error)
     }
     AppCard {
-      ProbeScheduleEditor(config.schedule) { draft = draft.copy(config = config.copy(schedule = it)) }
+      ProbeScheduleEditor(config.schedule) { update(config.copy(schedule = it)) }
     }
   }
   AppCard {
-    val valid = draft.validSettings() && !unadded
-    if (!valid) Text(stringResource(R.string.probe_invalid), color = MaterialTheme.colorScheme.error)
+    if (!edit.stopping && (!valid || edit.invalid)) Text(stringResource(R.string.probe_invalid), color = MaterialTheme.colorScheme.error)
     ActionButton(stringResource(R.string.probe_save), { change(Consent.Save, draft.quota || draft.fingerprint) },
-      enabled = valid && !state.accountBusy)
-    if (dirty) ActionButton(stringResource(R.string.probe_discard), { draft = initial; clear() }, variant = ActionStyle.Quiet)
+      enabled = valid && !state.accountBusy && !state.accountsLoading)
+    if (dirty) ActionButton(stringResource(R.string.probe_discard), { set(null) }, variant = ActionStyle.Quiet)
     ActionButton(stringResource(R.string.probe_run), { confirmRun = true }, enabled = canRun)
   }
   AppCard {
@@ -235,8 +249,7 @@ private fun ProbeEditor(account: HubAccountDto, state: HubUiState, vm: HubViewMo
       confirmText = if (!version.isNullOrBlank()) stringResource(R.string.probe_accept) else null,
       dismissText = stringResource(R.string.probe_cancel), onConfirm = {
         if (!version.isNullOrBlank()) {
-          draft = draft.copy(accepted = version)
-          change(action, true)
+          change(action, true, draft.copy(accepted = version))
         }
         pending = null
       }) {

@@ -44,6 +44,7 @@ object WidgetSnapshotMapper {
     return WidgetSnapshot(
       capturedAtMs = now.toEpochMilli(),
       capturedLocalDate = today.toString(),
+      fleetTimeZone = zone.id,
       currency = currency,
       rate = if (currency == "USD") 1.0 else rates[currency],
       today = totals(stats.periods.today),
@@ -63,7 +64,8 @@ object WidgetSnapshotMapper {
         WidgetDay(
           date = date.toString(),
           tokens = day?.tokens?.toLong() ?: 0L,
-          costUsd = day?.cost ?: 0.0
+          costUsd = day?.cost ?: 0.0,
+          reported = day != null
         )
       },
       accounts = WidgetQuotaOrdering.sorted(
@@ -127,11 +129,12 @@ object WidgetSnapshotMapper {
     val used = headline?.second
     val remaining = used?.let { (100.0 - it).coerceIn(0.0, 100.0) }
     val credit = absoluteCredits.firstOrNull()
-    val balanceAmount = balance?.amount ?: balanceUsd ?: credit?.remaining
+    val monetary = balance?.takeIf { it.amount != null }
+    val balanceAmount = monetary?.amount ?: balanceUsd ?: credit?.remaining
     val balanceCurrency = when {
-      credit != null -> "积分"
-      balance?.currency != null -> balance.currency
+      monetary != null -> monetary.currency
       balanceUsd != null -> "USD"
+      credit != null -> "积分"
       else -> null
     }
 

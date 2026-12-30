@@ -62,4 +62,57 @@ class AccountProbeTest {
     assertTrue(json.encodeToString(request).contains("\"quotaProbeEnabled\":false"))
     assertTrue(json.encodeToString(ProbeRequest(true, listOf("a"))).contains("\"confirmed\":true"))
   }
+
+  @Test fun stoppingDailyScheduleIgnoresInvalidHiddenFieldsAndDoesNotEnableAnything() {
+    val schedule = ProbeSchedule(true, "daily_time", timeOfDay = "08:00", timeZone = "UTC")
+    val saved = ProbeDraft("claude", false, true, "old",
+      ProbeConfig("openai_chat", listOf(ProbeModel("existing")), schedule = schedule))
+    val draft = saved.copy(quota = true, config = saved.config.copy(
+      baseUrl = "invalid", models = emptyList(),
+      schedule = schedule.copy(enabled = false, timeOfDay = "", timeZone = "")))
+    val edit = ProbeEdit(saved, draft, name = "unfinished")
+    assertTrue(edit.stopping)
+    assertTrue(edit.valid)
+    val patch = edit.request(null)!!
+    assertEquals(saved.config.copy(schedule = schedule.copy(enabled = false)), patch.fingerprintConfig)
+    assertNull(patch.quotaProbeEnabled)
+    assertNull(patch.fingerprintProbeEnabled)
+    assertNull(patch.disclaimerAcceptedVersion)
+    assertFalse(json.encodeToString(patch).contains("confirmed"))
+  }
+
+  @Test fun unfinishedModelDoesNotBlockDisablingFingerprint() {
+    val scheduled = ProbeConfig("openai_chat", listOf(ProbeModel("m")), schedule = ProbeSchedule(true))
+    val saved = ProbeDraft("claude", true, true, "v1", scheduled)
+    val edit = ProbeEdit(saved, saved.copy(fingerprint = false), aliases = "draft")
+    val patch = edit.request("v2")!!
+    assertEquals(false, patch.fingerprintProbeEnabled)
+    assertEquals(false, patch.fingerprintConfig?.schedule?.enabled)
+    assertNull(patch.quotaProbeEnabled)
+    assertEquals(scheduled.models, patch.fingerprintConfig?.models)
+    assertFalse(json.encodeToString(patch).contains("draft"))
+    assertNull(edit.copy(draft = saved).request("v1"))
+    val disabled = saved.copy(fingerprint = false)
+    assertNull(ProbeEdit(disabled, saved).request("v2"))
+  }
+
+  @Test fun acknowledgementFailureKeepsAlertAndRetryOnlyDismissesItsNotification() {
+    val alert = AccountAlert("first", "demo", "fingerprint_mismatch", "open")
+    val other = alert.copy(alertId = "second")
+    val alerts = listOf(alert, other)
+    var dismissed = 0
+    val retry = alerts.afterAcknowledgement(alert.alertId, false) { dismissed++ }
+    assertEquals(alerts, retry)
+    assertEquals(0, dismissed)
+    assertEquals(listOf(other), retry.afterAcknowledgement(alert.alertId, true) { dismissed++ })
+    assertEquals(1, dismissed)
+  }
+
+  @Test fun accountWritesRequireAuthorizationAndCapability() {
+    val signedIn = HubAuthorizationDto(authenticated = true)
+    assertFalse((null as HubAuthorizationDto?).canEditAccounts)
+    assertFalse(signedIn.copy(authenticated = false).canEditAccounts)
+    assertFalse(signedIn.copy(capabilities = HubCapabilitiesDto(hubAccounts = false)).canEditAccounts)
+    assertTrue(signedIn.canEditAccounts)
+  }
 }

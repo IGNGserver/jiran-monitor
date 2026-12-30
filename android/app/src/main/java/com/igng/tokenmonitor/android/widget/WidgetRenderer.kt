@@ -8,7 +8,6 @@ import com.igng.tokenmonitor.android.R
 import com.igng.tokenmonitor.android.data.local.UserPreferences
 import com.igng.tokenmonitor.android.ui.components.ClientIcons
 import com.igng.tokenmonitor.android.ui.components.formatMoney
-import com.igng.tokenmonitor.android.ui.components.formatMoneyAmount
 import com.igng.tokenmonitor.android.ui.components.formatTokensShort
 import java.time.LocalDate
 import java.time.format.TextStyle
@@ -34,6 +33,8 @@ private data class RowIds(
  * depend on the app's foreground state.
  */
 object WidgetRenderer {
+  private val deliveryLock = Any()
+
   fun hasWidgets(context: Context): Boolean = WidgetRegistry.hasAnyWidgets(context)
 
   fun updateAll(context: Context) {
@@ -80,7 +81,7 @@ object WidgetRenderer {
     val entry = context.widgetEntryPoint()
     val connected = runCatching { entry.connection().read().isComplete }.getOrDefault(false)
     return RenderInput(
-      snapshot = entry.snapshotStore().read(),
+      snapshot = if (connected) entry.snapshotStore().read() else null,
       preferences = entry.preferences().read(),
       widgetPreferences = entry.widgetPreferences(),
       connected = connected
@@ -159,7 +160,12 @@ object WidgetRenderer {
       )
       WidgetKind.Models -> renderModels(views, size, input, palette)
     }
-    manager.updateAppWidget(widgetId, views)
+    // A worker can finish after a foreground privacy toggle. Never repaint the
+    // old unmasked frame after the user requested hidden amounts.
+    synchronized(deliveryLock) {
+      if (!input.preferences.widgetHideCost && context.widgetEntryPoint().preferences().preferences.value.widgetHideCost) return
+      manager.updateAppWidget(widgetId, views)
+    }
   }
 
   private fun renderModels(
@@ -297,8 +303,8 @@ object WidgetRenderer {
     )
 
     if (layout == WidgetLayout.TodaySmall) {
-      val values = input.snapshot?.days.orEmpty().map { it.tokens.toDouble() }
-      if (values.isNotEmpty() && values.any { it > 0.0 }) {
+      val values = input.snapshot?.days.orEmpty().map { it.reading(WidgetTrendMetric.Tokens) }
+      if (values.any { it != null }) {
         val width = max(60, size.widthDp - 16)
         views.image(
           R.id.today_spark,
@@ -325,8 +331,8 @@ object WidgetRenderer {
     } else {
       views.text(R.id.today_exact, copy.exactTokensText, palette.fg4, visible = copy.exactTokensText.isNotBlank())
       views.setInt(R.id.today_divider, "setBackgroundColor", palette.hairline)
-      val values = input.snapshot?.days.orEmpty().map { it.tokens.toDouble() }
-      if (values.isNotEmpty() && values.any { it > 0.0 }) {
+      val values = input.snapshot?.days.orEmpty().map { it.reading(WidgetTrendMetric.Tokens) }
+      if (values.any { it != null }) {
         views.image(
           R.id.today_chart,
           bitmaps.chart(
@@ -391,6 +397,7 @@ object WidgetRenderer {
       nowMs = now,
       refreshMinutes = input.preferences.widgetRefreshMinutes,
       connected = input.connected,
+      hideCost = input.preferences.widgetHideCost,
       selectedIds = selected
     )
     val badgeText = if (layout == WidgetLayout.QuotaSmall) shortBadge(copy) else copy.badgeText
@@ -430,7 +437,7 @@ object WidgetRenderer {
       val caption = if (statusWord != null) {
         "额度"
       } else if (account?.isBalanceOnly == true) {
-        formatMoneyAmount(account.balanceAmount, account.balanceCurrency)
+        WidgetCopy.balanceText(account, input.preferences.widgetHideCost)
       } else {
         "剩余"
       }
@@ -506,9 +513,10 @@ object WidgetRenderer {
       nowMs = now,
       refreshMinutes = input.preferences.widgetRefreshMinutes,
       connected = input.connected,
-      metric = metric
+      metric = metric,
+      hideCost = input.preferences.widgetHideCost
     )
-    val tokensActive = metric == WidgetTrendMetric.Tokens
+    val tokensActive = copy.metric == WidgetTrendMetric.Tokens
     if (tokensActive) {
       views.image(R.id.trend_tokens_bg, bitmaps.pill(52f, 32f, palette.brandTint))
       views.setViewVisibility(R.id.trend_cost_bg, View.GONE)
@@ -524,13 +532,14 @@ object WidgetRenderer {
     views.text(
       R.id.trend_cost,
       "费用",
-      if (!tokensActive) palette.brandTintFg else palette.fg3
+      if (!tokensActive) palette.brandTintFg else palette.fg3,
+      visible = !input.preferences.widgetHideCost
     )
-    views.setOnClickPendingIntent(R.id.trend_tokens, WidgetIntents.toggleTrend(context, widgetId))
-    views.setOnClickPendingIntent(R.id.trend_cost, WidgetIntents.toggleTrend(context, widgetId))
+    views.setOnClickPendingIntent(R.id.trend_tokens, WidgetIntents.selectTrend(context, widgetId, WidgetTrendMetric.Tokens))
+    views.setOnClickPendingIntent(R.id.trend_cost, WidgetIntents.selectTrend(context, widgetId, WidgetTrendMetric.Cost))
 
     views.text(R.id.trend_total, copy.totalText, palette.fg1)
-    views.text(R.id.trend_total_caption, "7 日合计", palette.fg4)
+    views.text(R.id.trend_total_caption, copy.totalCaption, palette.fg4)
     views.text(R.id.trend_average, copy.averageText, palette.fg2)
     views.text(
       R.id.trend_peak,
@@ -544,7 +553,7 @@ object WidgetRenderer {
     )
 
     val values = copy.points.map { it.value }
-    if (values.isNotEmpty() && values.any { it > 0.0 }) {
+    if (values.any { it != null }) {
       views.image(
         R.id.trend_chart,
         bitmaps.chart(
@@ -564,7 +573,7 @@ object WidgetRenderer {
     views.setCharSequence(
       R.id.widget_root,
       "setContentDescription",
-      "计然七日趋势，${copy.totalText}，${copy.stateLine}"
+      copy.description
     )
   }
 
@@ -614,8 +623,9 @@ object WidgetRenderer {
 
     val values = copy.trend.points.map { it.value }
     val showTrend = WidgetSizing.dashboardShowsTrend(size.heightDp) &&
-      values.isNotEmpty() && values.any { it > 0.0 }
+      values.any { it != null }
     if (showTrend) {
+      views.setViewVisibility(R.id.dash_divider, View.VISIBLE)
       views.image(
         R.id.dash_chart,
         bitmaps.chart(

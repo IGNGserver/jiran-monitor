@@ -10,6 +10,10 @@ import com.igng.tokenmonitor.android.data.model.AccountAlert
 import com.igng.tokenmonitor.android.data.model.AccountRun
 import com.igng.tokenmonitor.android.data.model.AccountsResponseDto
 import com.igng.tokenmonitor.android.data.model.ProbeDraft
+import com.igng.tokenmonitor.android.data.model.ProbeEdit
+import com.igng.tokenmonitor.android.data.model.canEditAccounts
+import com.igng.tokenmonitor.android.data.model.afterAcknowledgement
+import com.igng.tokenmonitor.android.data.repository.persistPrice
 import com.igng.tokenmonitor.android.data.model.ProbeRequest
 import com.igng.tokenmonitor.android.data.model.supportsAccountProbes
 import com.igng.tokenmonitor.android.data.model.validAccountId
@@ -68,6 +72,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -123,9 +128,13 @@ data class HubUiState(
   val history: HistoryDto? = null,
   /** Device id for [history], or an empty string for the fleet document. */
   val historyIdentity: String = "",
+  val historyZoneId: String? = null,
   val devices: List<DeviceDto> = emptyList(),
   val management: ManagementCapabilities = ManagementCapabilities.Loading,
   val pricing: List<PricingDto> = emptyList(),
+  val pricingBusy: Boolean = false,
+  val pricingError: String? = null,
+  val pricingReceipt: Long = 0,
   val pricingSuggestions: List<PricingSuggestionDto> = emptyList(),
   val isLoading: Boolean = false,
   val isRefreshing: Boolean = false,
@@ -150,6 +159,12 @@ data class HubUiState(
   val accountAlerts: List<AccountAlert> = emptyList(),
   val accountRuns: Map<String, List<AccountRun>> = emptyMap(),
   val accountBusy: Boolean = false,
+  /** Empty is a new account. One editor owns the in-memory credential buffer at a time. */
+  val accountEditorTarget: String? = null,
+  val accountsLoaded: Boolean = false,
+  val acknowledgingAlerts: Set<String> = emptySet(),
+  val probeEdits: Map<String, ProbeEdit> = emptyMap(),
+  val probeFeedback: Map<String, String> = emptyMap(),
   val accountsLoading: Boolean = false,
   val accountsError: String? = null,
   /** Pending OAuth sign-in started on the Hub; the user finishes it in a browser. */
@@ -163,6 +178,7 @@ data class HubUiState(
    * it; without this the trend the device page could draw was every machine's total.
    */
   val deviceHistories: Map<String, HistoryDto> = emptyMap(),
+  val deviceHistoryErrors: Map<String, String> = emptyMap(),
   /** Set when /api/history failed: trends and model splits fall back to the
    *  narrower historyPreview until it succeeds, so the UI can offer a retry. */
   val historyError: String? = null,
@@ -183,6 +199,7 @@ data class HubUiState(
   /** One normalized source for the session list and detail route. */
   val sessions: List<NormalizedSessionRow> = emptyList(),
   val sessionsPeriod: String = "today",
+  val sessionsLoaded: Boolean = false,
   val sessionsTotal: Int = 0,
   val sessionsShown: Int = 0,
   val sessionsLoading: Boolean = false,
@@ -196,7 +213,12 @@ data class HubUiState(
     get() = (management as? ManagementCapabilities.Ready)?.authorization
 
   fun historyForFilter(): HistoryDto? =
-    history.takeIf { historyIdentity == (deviceFilter ?: "") }
+    history.takeIf { historyIdentity == (deviceFilter ?: "") && historyZoneId == FleetCalendar.zoneId(fleetTimeZone) }
+
+  /** Never splice a scoped or previous-calendar document into the fleet dashboard. */
+  fun fleetHistory(): HistoryDto? =
+    history.takeIf { historyIdentity.isEmpty() && historyZoneId == FleetCalendar.zoneId(fleetTimeZone) }
+      ?: stats?.historyPreview
 
   fun normalizedSessionRows(): List<NormalizedSessionRow> {
     val capabilities = authorization?.capabilities
@@ -238,6 +260,22 @@ class HubViewModel @Inject constructor(
   private var rangeRetryAfterMs = 0L
   private val requestJobs = mutableSetOf<Job>()
   internal val accountDraft = AccountDraft()
+  fun openAccountEditor(target: String) {
+    val state = _state.value
+    if (state.accountBusy || !state.authorization.canEditAccounts || state.accountEditorTarget != null) return
+    if (target.isNotEmpty() && state.accounts.none { it.id == target }) return
+    accountDraft.reset()
+    clearOAuthSession()
+    _state.value = _state.value.copy(accountEditorTarget = target, accountsError = null)
+  }
+
+  fun closeAccountEditor() {
+    if (_state.value.accountBusy) return
+    accountDraft.reset()
+    clearOAuthSession()
+    _state.value = _state.value.copy(accountEditorTarget = null)
+  }
+
   internal fun clearAccountDraft() {
     accountDraft.clear()
     clearOAuthSession()
@@ -252,6 +290,9 @@ class HubViewModel @Inject constructor(
   private var historyEtag: String? = null
   private val historyRefresh = HistoryRefreshCoordinator()
   private val deviceDetailRequests = DeviceDetailRequestCoordinator()
+  private val detailJobs = mutableMapOf<String, Job>()
+  private val pendingDetailRefresh = mutableSetOf<String>()
+  private val deviceHistoryJobs = mutableMapOf<String, Job>()
   /** Whether a history document has been fetched at least once this session. */
   private var hasObservedHistory = false
   private var historySequence = 0L
@@ -316,6 +357,7 @@ class HubViewModel @Inject constructor(
         is HubResult.Failure -> ManagementCapabilities.Failed
       }
       _state.value = _state.value.copy(management = management)
+      refreshSelectedDevice()
       syncFingerprintCapability()
     }
   }
@@ -335,7 +377,7 @@ class HubViewModel @Inject constructor(
     // against it: the trend tab re-asks for history when it opens, and the
     // currency block tolerates a beat of latency. Racing them used to mean the
     // slowest of three requests decided when the spinner stopped.
-    val jobs = listOf(refreshStats())
+    val jobs = listOfNotNull(refreshStats(), refreshSelectedDevice())
     refreshJob = viewModelScope.launch {
       jobs.forEach { it.join() }
       if (isCurrent(generation)) _state.value = _state.value.copy(isRefreshing = false)
@@ -370,18 +412,21 @@ class HubViewModel @Inject constructor(
     // 200 and a 304 complete the requested revision; only a 200 replaces the body.
     val filter = _state.value.deviceFilter
     val identity = filter ?: ""
+    val zone = FleetCalendar.zoneId(_state.value.fleetTimeZone)
     val sequence = ++historySequence
     var job: Job? = null
     job = launchRequest { generation ->
-      val result = repository.historyIfChanged(etag = historyEtag, deviceId = filter)
-      val current = isCurrent(generation) && sequence == historySequence && _state.value.deviceFilter == filter
+      val result = repository.historyIfChanged(
+        etag = historyEtag.takeIf { _state.value.historyZoneId == zone }, deviceId = filter)
+      val current = isCurrent(generation) && sequence == historySequence && _state.value.deviceFilter == filter &&
+        zone == FleetCalendar.zoneId(_state.value.fleetTimeZone)
       when (result) {
         is HubResult.Success -> if (current) {
           result.value.etag?.let { historyEtag = it }
           val document = result.value.document
           if (document != null) {
             hasObservedHistory = true
-            _state.value = _state.value.copy(history = document, historyIdentity = identity)
+            _state.value = _state.value.copy(history = document, historyIdentity = identity, historyZoneId = zone)
             scheduleWidgetPublish()
           }
           _state.value = _state.value.copy(historyError = null)
@@ -451,10 +496,7 @@ class HubViewModel @Inject constructor(
             customRangeLoading = if (zoneChanged) false else _state.value.customRangeLoading,
             customRangeZoneId = if (zoneChanged) FleetCalendar.zoneId(result.value.fleetTimeZone) else _state.value.customRangeZoneId
           )
-          val selected = _state.value.deviceFilter
-          if (selected != null && result.value.devices.none { it.deviceId == selected }) {
-            setDeviceFilter(null)
-          }
+          reconcileDevices()
         } else {
           _state.value = _state.value.copy(isLoading = false)
         }
@@ -483,7 +525,7 @@ class HubViewModel @Inject constructor(
       val stats = current.stats ?: return@launch
       // A widget snapshot is a cache, not the screen's source of truth; a disk
       // failure must not take down the dashboard the user is reading.
-      runCatching { widgetUpdater.publish(stats, current.history, current.rates) }
+      runCatching { widgetUpdater.publish(stats, current.fleetHistory(), current.rates) }
     }
   }
 
@@ -493,8 +535,48 @@ class HubViewModel @Inject constructor(
     val stats = current.stats ?: return
     widgetPublishJob?.cancel()
     widgetPublishJob = viewModelScope.launch {
-      runCatching { widgetUpdater.publish(stats, current.history, current.rates) }
+      runCatching { widgetUpdater.publish(stats, current.fleetHistory(), current.rates) }
     }
+  }
+
+  private fun refreshSelectedDevice(): Job? = ScopePeriod.detailToLoad(_state.value)?.let(::refreshDeviceDetail)
+
+  /** The inventory owns existence and names. Do not retain actionable orphan details. */
+  private fun reconcileDevices(previous: DeviceDto? = null) {
+    val s = _state.value
+    val ids = s.devices.mapNotNull { it.deviceId }.toSet()
+    val tracked = s.deviceDetails.keys + s.deviceHistories.keys + s.deviceHistoryErrors.keys +
+      detailJobs.keys + deviceHistoryJobs.keys
+    for (id in tracked - ids) invalidateDevice(id)
+    val selected = s.deviceFilter ?: return
+    val current = s.devices.find { it.deviceId == selected }
+    if (current == null) {
+      setDeviceFilter(null)
+    } else if (ScopePeriod.detailToLoad(s) != null) {
+      // A newer revision arriving during a slow request needs one follow-up, not a
+      // request for every SSE frame. Never cancel and starve a slow connection.
+      if (previous != null && previous.periods != current.periods) {
+        if (detailJobs[selected]?.isActive == true) pendingDetailRefresh.add(selected)
+        else refreshSelectedDevice()
+      } else if (selected !in s.deviceDetails && s.deviceDetailStatusId != selected) {
+        refreshSelectedDevice()
+      }
+    }
+  }
+
+  private fun invalidateDevice(id: String) {
+    pendingDetailRefresh.remove(id)
+    detailJobs.remove(id)?.cancel()
+    deviceHistoryJobs.remove(id)?.cancel()
+    val s = _state.value
+    _state.value = s.copy(
+      deviceDetails = s.deviceDetails - id,
+      deviceHistories = s.deviceHistories - id,
+      deviceHistoryErrors = s.deviceHistoryErrors - id,
+      deviceDetailStatusId = s.deviceDetailStatusId?.takeUnless { it == id },
+      deviceDetailError = s.deviceDetailError?.takeUnless { s.deviceDetailStatusId == id },
+      deviceDetailLoading = s.deviceDetailLoading && s.deviceDetailStatusId != id
+    )
   }
 
   /**
@@ -507,6 +589,7 @@ class HubViewModel @Inject constructor(
   fun refreshDeviceDetail(deviceId: String): Job? {
     if (deviceId.isBlank()) return null
     if (_state.value.authorization?.capabilities?.deviceDetail != true) return null
+    detailJobs[deviceId]?.takeIf { it.isActive }?.let { return it }
     // Allocate at invocation time, not when a coroutine happens to be scheduled.
     val request = deviceDetailRequests.begin(deviceId)
     _state.value = _state.value.copy(
@@ -515,23 +598,29 @@ class HubViewModel @Inject constructor(
       deviceDetailError = null
     )
     return launchRequest { generation ->
-      when (val result = repository.device(deviceId)) {
+      val result = repository.device(deviceId)
+      kotlinx.coroutines.currentCoroutineContext().ensureActive()
+      when (result) {
         is HubResult.Success -> if (isCurrent(generation)) {
-          val device = result.value.device
+          val device = result.value.device?.takeIf { it.deviceId == deviceId }
           if (deviceDetailRequests.shouldPublishDetail(request)) {
-            _state.value = _state.value.copy(
-              deviceDetails = if (device != null) {
-                _state.value.deviceDetails + (deviceId to device)
-              } else {
-                _state.value.deviceDetails - deviceId
-              }
-            )
+            if (device != null) {
+              _state.value = _state.value.copy(deviceDetails = _state.value.deviceDetails + (deviceId to device))
+            } else if (result.value.device == null) {
+              // An explicit tombstone must retire the old row and its actions immediately.
+              _state.value = _state.value.copy(devices = _state.value.devices.filterNot { it.deviceId == deviceId })
+              reconcileDevices()
+            }
           }
           if (deviceDetailRequests.shouldPublishStatus(request)) {
             _state.value = _state.value.copy(
               deviceDetailStatusId = deviceId,
               deviceDetailLoading = false,
-              deviceDetailError = if (device == null) "设备已从当前 Hub 快照中移除。" else null
+              deviceDetailError = when {
+                result.value.device == null -> "设备已从当前 Hub 快照中移除。"
+                device == null -> "设备标识不匹配，请重新加载。"
+                else -> null
+              }
             )
           }
         }
@@ -544,6 +633,12 @@ class HubViewModel @Inject constructor(
             deviceDetailError = result.error.message
           )
         }
+      }
+    }.also { job ->
+      detailJobs[deviceId] = job
+      job.invokeOnCompletion { cause ->
+        if (detailJobs.remove(deviceId, job) && pendingDetailRefresh.remove(deviceId) &&
+          cause == null && _state.value.deviceFilter == deviceId) refreshSelectedDevice()
       }
     }
   }
@@ -564,6 +659,7 @@ class HubViewModel @Inject constructor(
       sessionsTotal = 0,
       sessionsShown = 0,
       sessionsLoading = true,
+      sessionsLoaded = false,
       sessionsError = null,
       sessionsPeriod = requested
     )
@@ -572,6 +668,7 @@ class HubViewModel @Inject constructor(
       is HubResult.Success -> if (isCurrent(generation) && sequence == sessionsSequence && _state.value.deviceFilter == filter) {
         _state.value = _state.value.copy(
           sessions = normalizeSessionRows(result.value.sessions, requested),
+          sessionsLoaded = true,
           sessionsPeriod = requested,
           sessionsTotal = result.value.total,
           sessionsShown = result.value.shown.takeIf { it > 0 } ?: result.value.sessions.size,
@@ -585,86 +682,62 @@ class HubViewModel @Inject constructor(
   }
 
   fun refreshDevices() = launchRequest { generation ->
+    val version = statsFrameVersion
     when (val result = repository.devices()) {
-      is HubResult.Success -> if (isCurrent(generation)) {
+      is HubResult.Success -> if (isCurrent(generation) && version == statsFrameVersion) {
         _state.value = _state.value.copy(devices = result.value.devices)
+        reconcileDevices()
       }
       is HubResult.Failure -> if (isCurrent(generation)) {
         _state.value = _state.value.copy(error = result.error.message)
       }
     }
   }
+
+  private var pricingSequence = 0L
 
   fun refreshPricing() = launchRequest { generation ->
-    if ((_state.value.management as? ManagementCapabilities.Ready)?.pricing != true) return@launchRequest
-    when (val result = repository.pricing()) {
-      is HubResult.Success -> if (isCurrent(generation)) {
-        _state.value = _state.value.copy(pricing = result.value.pricing, error = null)
-      }
-      is HubResult.Failure -> if (isCurrent(generation)) {
-        _state.value = _state.value.copy(error = result.error.message)
-      }
+    if ((_state.value.management as? ManagementCapabilities.Ready)?.pricing != true || _state.value.pricingBusy) return@launchRequest
+    val sequence = ++pricingSequence
+    val result = repository.pricing()
+    if (!isCurrent(generation) || sequence != pricingSequence) return@launchRequest
+    _state.value = when (result) {
+      is HubResult.Success -> _state.value.copy(pricing = result.value.pricing, pricingError = null)
+      is HubResult.Failure -> _state.value.copy(pricingError = result.error.message)
     }
-    // Suggestions only assist the editor. A failure keeps the previous chips and
-    // must not erase the list or surface a pricing error on its own.
-    when (val suggestions = repository.pricingSuggestions()) {
-      is HubResult.Success -> if (isCurrent(generation)) {
-        _state.value = _state.value.copy(pricingSuggestions = suggestions.value.suggestions)
-      }
-      is HubResult.Failure -> Unit
+    val suggestions = repository.pricingSuggestions()
+    if (suggestions is HubResult.Success && isCurrent(generation) && sequence == pricingSequence) {
+      _state.value = _state.value.copy(pricingSuggestions = suggestions.value.suggestions)
     }
   }
 
-  fun savePricing(request: PricingRequestDto, previous: PricingDto? = null) = launchRequest { generation ->
-    if ((_state.value.management as? ManagementCapabilities.Ready)?.pricing != true) return@launchRequest
-    val prior = previous
-    val scopeChanged = prior != null && (
-      prior.model != request.model ||
-        prior.deviceId != request.deviceId ||
-        prior.client != request.client ||
-        prior.provider != request.provider
-      )
-    if (scopeChanged && prior != null) {
-      val deleted = repository.deletePricing(
-        prior.model,
-        prior.deviceId,
-        prior.client,
-        prior.provider
-      )
-      if (deleted is HubResult.Failure) {
-        if (isCurrent(generation)) _state.value = _state.value.copy(error = deleted.error.message)
-        return@launchRequest
-      }
-      if (deleted is HubResult.Success && !deleted.value.ok) {
-        if (isCurrent(generation)) _state.value = _state.value.copy(error = "删除原定价范围失败。")
-        return@launchRequest
-      }
+  private fun changePricing(write: suspend (List<PricingDto>) -> String?) = launchRequest { generation ->
+    if ((_state.value.management as? ManagementCapabilities.Ready)?.pricing != true || _state.value.pricingBusy) return@launchRequest
+    pricingSequence++
+    _state.value = _state.value.copy(pricingBusy = true, pricingError = null)
+    // Preflight catches stale edits. A true compare-and-swap needs Hub support.
+    val latest = repository.pricing()
+    if (!isCurrent(generation)) return@launchRequest
+    val failure = when (latest) {
+      is HubResult.Failure -> latest.error.message
+      is HubResult.Success -> write(latest.value.pricing)
     }
     if (!isCurrent(generation)) return@launchRequest
-    when (val result = repository.putPricing(request)) {
-      is HubResult.Success -> if (isCurrent(generation)) {
-        _state.value = _state.value.copy(error = null)
-        refreshPricing()
-      }
-      is HubResult.Failure -> if (isCurrent(generation)) _state.value = _state.value.copy(error = result.error.message)
-    }
+    val current = _state.value
+    _state.value = current.copy(pricingBusy = false, pricingError = failure,
+      pricingReceipt = if (failure == null) current.pricingReceipt + 1 else current.pricingReceipt)
+    if (failure == null) refreshPricing()
   }
 
-  fun deletePricing(pricing: PricingDto) = launchRequest { generation ->
-    if ((_state.value.management as? ManagementCapabilities.Ready)?.pricing != true) return@launchRequest
-    when (
-      val result = repository.deletePricing(
-        pricing.model,
-        pricing.deviceId,
-        pricing.client,
-        pricing.provider
-      )
-    ) {
-      is HubResult.Success -> if (isCurrent(generation)) {
-        _state.value = _state.value.copy(error = null)
-        refreshPricing()
-      }
-      is HubResult.Failure -> if (isCurrent(generation)) _state.value = _state.value.copy(error = result.error.message)
+  fun savePricing(request: PricingRequestDto, previous: PricingDto? = null) = changePricing { latest ->
+    repository.persistPrice(request, previous, latest)
+  }
+
+  fun deletePricing(pricing: PricingDto) = changePricing { latest ->
+    if (pricing !in latest) return@changePricing "原规则已更改或删除，请刷新后重试。"
+    when (val result = repository.deletePricing(pricing.model, pricing.deviceId, pricing.client, pricing.provider)) {
+      is HubResult.Success -> if (result.value.ok && result.value.deleted) null else "Hub 未确认定价已删除。"
+      is HubResult.Failure -> result.error.message
     }
   }
 
@@ -675,7 +748,8 @@ class HubViewModel @Inject constructor(
    *  new Hub happened to answer — presenting one deployment's numbers as another's.
    */
   fun onConnectionChanged() {
-    clearAccountDraft()
+    accountDraft.reset()
+    clearOAuthSession()
     widgetPublishJob?.cancel()
     viewModelScope.launch { runCatching { widgetUpdater.clearForConnectionChange() } }
     connectionGeneration += 1
@@ -698,6 +772,7 @@ class HubViewModel @Inject constructor(
     historyEtag = null
     historyRefresh.reset()
     deviceDetailRequests.reset()
+    pendingDetailRefresh.clear()
     hasObservedHistory = false
     cancelFingerprintWork()
     fingerprintFeatureVisible = false
@@ -717,7 +792,10 @@ class HubViewModel @Inject constructor(
 
   fun setDeviceFilter(deviceId: String?) {
     val next = deviceId?.takeIf { it.isNotBlank() }
-    if (_state.value.deviceFilter == next) return
+    if (_state.value.deviceFilter == next) {
+      if (next != null && next !in _state.value.deviceDetails) refreshSelectedDevice()
+      return
+    }
     userPreferences.setDeviceFilter(next)
     historyRetryJob?.cancel()
     historyRetryJob = null
@@ -727,9 +805,13 @@ class HubViewModel @Inject constructor(
     historyEtag = null
     historyRefresh.reset()
     deviceDetailRequests.reset()
+    pendingDetailRefresh.clear()
+    detailJobs.values.toList().forEach { it.cancel() }
     hasObservedHistory = false
     _state.value = _state.value.copy(
       deviceFilter = next,
+      sessions = emptyList(),
+      sessionsLoaded = false,
       history = null,
       historyIdentity = next ?: "",
       historyError = null,
@@ -737,7 +819,7 @@ class HubViewModel @Inject constructor(
       deviceDetailLoading = false,
       deviceDetailError = null
     )
-    if (next != null) refreshDeviceDetail(next)
+    refreshSelectedDevice()
     refreshHistory()
     if (!_state.value.analyticsPeriod.needsRange) refreshSessions()
   }
@@ -801,6 +883,7 @@ class HubViewModel @Inject constructor(
       customRangeLoading = false,
       activePresetWindow = null
     )
+    refreshSelectedDevice()
     refreshSessions()
   }
 
@@ -1001,7 +1084,8 @@ class HubViewModel @Inject constructor(
               event.stats?.let { stats ->
               // Keep the device list in step with the stream's latest stale flags.
               // A frame without a device list retains the last REST snapshot.
-              val devices = stats.devices.ifEmpty { _state.value.devices }
+              val previous = _state.value
+              val devices = stats.devices.ifEmpty { previous.devices }
               statsFrameVersion += 1
               val zoneChanged = _state.value.fleetTimeZone != stats.fleetTimeZone
               if (zoneChanged) {
@@ -1019,6 +1103,9 @@ class HubViewModel @Inject constructor(
                 customRangeLoading = if (zoneChanged) false else _state.value.customRangeLoading,
                 customRangeZoneId = if (zoneChanged) FleetCalendar.zoneId(stats.fleetTimeZone) else _state.value.customRangeZoneId
               )
+              if (stats.devices.isNotEmpty()) {
+                reconcileDevices(previous.devices.find { it.deviceId == previous.deviceFilter })
+              }
               // A snapshot frame is also the clock check for a preset scope tab: past
               // local midnight the cached window no longer names 昨日/本周, so it is
               // re-resolved here.  The predicate is a date comparison unless the window
@@ -2790,12 +2877,21 @@ class HubViewModel @Inject constructor(
 // ─── Accounts (Hub-owned quota credentials) ──────────────────────────────────
 
   fun refreshAccounts() = launchRequest { generation ->
+    if (!_state.value.authorization.canEditAccounts) return@launchRequest
     val sequence = ++accountSequence
-    _state.value = _state.value.copy(accountsLoading = true, accountsError = null)
+    _state.value = _state.value.copy(accountsLoaded = false, accountsLoading = true, accountsError = null)
     val result = repository.accounts()
     if (!isCurrent(generation) || sequence != accountSequence) return@launchRequest
     _state.value = when (result) {
-      is HubResult.Success -> _state.value.copy(accounts = result.value.accounts, accountsLoading = false)
+      is HubResult.Success -> {
+        val accounts = result.value.accounts
+        val ids = accounts.map { it.id }.toSet()
+        val target = _state.value.accountEditorTarget
+        if (!target.isNullOrEmpty() && target !in ids) closeAccountEditor()
+        _state.value.copy(accounts = accounts, accountsLoaded = true, accountsLoading = false,
+          probeEdits = _state.value.probeEdits.filterKeys { it in ids },
+          probeFeedback = _state.value.probeFeedback.filterKeys { it in ids })
+      }
       is HubResult.Failure -> _state.value.copy(accountsLoading = false, accountsError = result.error.message)
     }
   }
@@ -2814,17 +2910,18 @@ class HubViewModel @Inject constructor(
     }
   }
 
-  fun acknowledgeAccountAlert(id: String) = launchRequest { generation ->
-    if (!_state.value.authorization.supportsAccountProbes || _state.value.accountAlerts.none { it.alertId == id }) return@launchRequest
+  fun acknowledgeAccountAlert(id: String, onAcknowledged: () -> Unit) = launchRequest { generation ->
+    val state = _state.value
+    if (!state.authorization.supportsAccountProbes || id in state.acknowledgingAlerts ||
+      state.accountAlerts.none { it.alertId == id }) return@launchRequest
+    _state.value = state.copy(acknowledgingAlerts = state.acknowledgingAlerts + id, accountsError = null)
     val result = repository.acknowledgeAccountAlert(id)
     if (!isCurrent(generation)) return@launchRequest
-    when (result) {
-      is HubResult.Success -> {
-        alertSequence++
-        _state.value = _state.value.copy(accountAlerts = _state.value.accountAlerts.filterNot { it.alertId == id })
-      }
-      is HubResult.Failure -> _state.value = _state.value.copy(accountsError = result.error.message)
-    }
+    val current = _state.value
+    if (result is HubResult.Success) alertSequence++
+    _state.value = current.copy(acknowledgingAlerts = current.acknowledgingAlerts - id,
+      accountAlerts = current.accountAlerts.afterAcknowledgement(id, result is HubResult.Success, onAcknowledged),
+      accountsError = (result as? HubResult.Failure)?.error?.message)
   }
 
   fun refreshAccountRuns(id: String) = launchRequest { generation ->
@@ -2842,7 +2939,8 @@ class HubViewModel @Inject constructor(
     val state = _state.value
     val account = state.accounts.firstOrNull { it.id == id } ?: return@launchRequest
     if (state.accountBusy || !state.authorization.supportsAccountProbes || !account.enabled ||
-      !account.fingerprintProbeEnabled || models.isEmpty() ||
+      !account.fingerprintProbeEnabled || id in state.probeEdits || models.isEmpty() ||
+      ProbeDraft(account).patch(state.authorization?.capabilities?.disclaimerVersion) == null ||
       account.fingerprintConfig?.models?.map { it.requestedModel } != models) return@launchRequest
     _state.value = state.copy(accountBusy = true, accountsError = null)
     val result = repository.runAccountProbe(id, ProbeRequest(confirmed = true, models = models))
@@ -2855,33 +2953,57 @@ class HubViewModel @Inject constructor(
   }
 
   // Mutations return a single redacted account (or just ok on delete), never the list.
-  private fun changeAccount(operation: suspend () -> HubResult<AccountsResponseDto>) = launchRequest { generation ->
-    if (_state.value.accountBusy) return@launchRequest
-    _state.value = _state.value.copy(accountBusy = true, accountsError = null)
+  private fun changeAccount(
+    editorTarget: String? = null, probeId: String? = null,
+    operation: suspend () -> HubResult<AccountsResponseDto>
+  ) = launchRequest { generation ->
+    val state = _state.value
+    if (state.accountBusy || !state.authorization.canEditAccounts ||
+      (editorTarget != null && editorTarget != state.accountEditorTarget)) return@launchRequest
+    _state.value = state.copy(accountBusy = true, accountsError = null,
+      probeFeedback = if (probeId == null) state.probeFeedback else state.probeFeedback - probeId)
     val result = operation()
     if (!isCurrent(generation)) return@launchRequest
-    _state.value = _state.value.copy(accountBusy = false)
-    when (result) {
-      is HubResult.Success -> {
-        clearAccountDraft()
-        refreshAccounts()
-        refreshAll()
-      }
-      is HubResult.Failure -> _state.value = _state.value.copy(accountsError = result.error.message)
+    val failure = when (result) {
+      is HubResult.Success -> if (result.value.ok) null else "Hub 未确认更改，请刷新后核对。"
+      is HubResult.Failure -> result.error.message
+    }
+    val current = _state.value
+    _state.value = current.copy(accountBusy = false, accountsError = failure,
+      probeEdits = if (probeId != null && failure == null) current.probeEdits - probeId else current.probeEdits,
+      probeFeedback = if (probeId == null) current.probeFeedback else current.probeFeedback +
+        (probeId to (failure ?: "Hub 已确认保存。")))
+    if (failure == null) {
+      if (editorTarget != null) closeAccountEditor()
+      refreshAccounts()
+      refreshAll()
     }
   }
 
-  fun saveProbes(id: String, draft: ProbeDraft) {
-    val auth = _state.value.authorization
+  fun updateProbeEdit(id: String, edit: ProbeEdit?) {
+    val state = _state.value
+    if (!state.authorization.supportsAccountProbes || state.accountBusy) return
+    _state.value = state.copy(probeEdits = if (edit?.dirty == true) state.probeEdits + (id to edit)
+      else state.probeEdits - id, probeFeedback = state.probeFeedback - id)
+  }
+
+  fun saveProbes(id: String, edit: ProbeEdit) {
+    val state = _state.value
+    val auth = state.authorization
     if (!auth.supportsAccountProbes || !validAccountId(id)) return
-    val patch = draft.patch(auth?.capabilities?.disclaimerVersion) ?: return
-    changeAccount { repository.saveAccountProbes(id, patch) }
+    val saved = state.accounts.firstOrNull { it.id == id }?.let { ProbeDraft(it) }
+    if (saved != edit.baseline) {
+      _state.value = state.copy(accountsError = "配置已变化，请放弃草稿并核对最新设置。")
+      return
+    }
+    val patch = edit.request(auth?.capabilities?.disclaimerVersion) ?: return
+    changeAccount(probeId = id) { repository.saveAccountProbes(id, patch) }
   }
 
   fun saveAccount(
     accountId: String?, provider: String, name: String?, label: String?, enabled: Boolean?,
     credential: kotlinx.serialization.json.JsonObject?
-  ) = changeAccount {
+  ) = changeAccount(editorTarget = if (credential != null) accountId.orEmpty() else null) {
     val request = AccountRequestDto(
       provider = provider, name = name?.trim()?.ifEmpty { null }, label = label?.trim()?.ifEmpty { null },
       enabled = enabled, credential = credential?.takeIf { it.isNotEmpty() },
@@ -2896,6 +3018,9 @@ class HubViewModel @Inject constructor(
 
   /** Begin a Hub-side OAuth sign-in.  The caller opens [OAuthStartDto.authUrl]. */
   fun startOAuth(provider: String) = launchRequest { generation ->
+    if (!_state.value.authorization.canEditAccounts || _state.value.accountBusy ||
+      _state.value.accountEditorTarget == null) return@launchRequest
+    clearOAuthSession()
     val sequence = ++oauthSequence
     val result = repository.startOAuth(provider)
     if (sequence != oauthSequence) return@launchRequest
@@ -2930,7 +3055,9 @@ class HubViewModel @Inject constructor(
     name: String?,
     label: String?,
     accountId: String? = null
-  ) = changeAccount {
+  ) = changeAccount(editorTarget = accountId.orEmpty()) {
+    // A code may be consumed even on a timeout. Never re-submit it.
+    clearAccountDraft()
     repository.exchangeOAuth(
       OAuthExchangeRequestDto(
         sessionId = sessionId, redirectUrl = pasted.trim(), name = name?.trim()?.ifEmpty { null },
@@ -2940,7 +3067,7 @@ class HubViewModel @Inject constructor(
     )
   }
 
-  fun clearAccountCredential(accountId: String) = changeAccount { repository.clearAccountCredential(accountId) }
+  fun clearAccountCredential(accountId: String) = changeAccount(editorTarget = accountId) { repository.clearAccountCredential(accountId) }
 
   // ─── Display rates ──────────────────────────────────────────────────────────
 
@@ -2949,19 +3076,38 @@ class HubViewModel @Inject constructor(
    * document from the fleet aggregate, so the device detail needs its own cache
    * instead of re-querying on every recomposition.
    */
-  fun refreshDeviceHistory(deviceId: String) = launchRequest { generation ->
-    when (val result = repository.history(deviceId)) {
-      is HubResult.Success -> if (isCurrent(generation)) _state.value = _state.value.copy(
-        deviceHistories = _state.value.deviceHistories + (deviceId to result.value)
-      )
-      is HubResult.Failure -> Unit
+  fun refreshDeviceHistory(deviceId: String): Job {
+    deviceHistoryJobs[deviceId]?.takeIf { it.isActive }?.let { return it }
+    return launchRequest { generation ->
+      val result = repository.history(deviceId)
+      kotlinx.coroutines.currentCoroutineContext().ensureActive()
+      if (!isCurrent(generation)) return@launchRequest
+      val s = _state.value
+      _state.value = when (result) {
+        is HubResult.Success -> s.copy(
+          deviceHistories = s.deviceHistories + (deviceId to result.value),
+          deviceHistoryErrors = s.deviceHistoryErrors - deviceId
+        )
+        is HubResult.Failure -> s.copy(deviceHistoryErrors = s.deviceHistoryErrors + (deviceId to result.error.message))
+      }
+    }.also { job ->
+      deviceHistoryJobs[deviceId] = job
+      job.invokeOnCompletion { deviceHistoryJobs.remove(deviceId, job) }
     }
   }
 
   fun renameDevice(deviceId: String, hostname: String) = launchRequest { generation ->
     when (val result = repository.renameDevice(deviceId, hostname)) {
       is HubResult.Success -> if (isCurrent(generation)) {
-        _state.value = _state.value.copy(devices = result.value.devices, error = null)
+        statsFrameVersion++
+        pendingDetailRefresh.remove(deviceId)
+        detailJobs.remove(deviceId)?.cancel()
+        _state.value = _state.value.copy(
+          devices = result.value.devices,
+          deviceDetails = _state.value.deviceDetails - deviceId,
+          error = null
+        )
+        if (result.value.devices.any { it.deviceId == deviceId }) refreshDeviceDetail(deviceId)
         refreshStats()
       }
       is HubResult.Failure -> if (isCurrent(generation)) _state.value = _state.value.copy(
@@ -2973,11 +3119,10 @@ class HubViewModel @Inject constructor(
   fun deleteDevice(deviceId: String) = launchRequest { generation ->
     when (val result = repository.deleteDevice(deviceId)) {
       is HubResult.Success -> if (isCurrent(generation)) {
-        _state.value = _state.value.copy(
-          devices = result.value.devices,
-          deviceHistories = _state.value.deviceHistories - deviceId,
-          error = null
-        )
+        statsFrameVersion++
+        invalidateDevice(deviceId)
+        _state.value = _state.value.copy(devices = result.value.devices, error = null)
+        if (_state.value.deviceFilter == deviceId) setDeviceFilter(null)
         refreshStats()
       }
       is HubResult.Failure -> if (isCurrent(generation)) _state.value = _state.value.copy(
@@ -3031,8 +3176,18 @@ fun formatRangeLabel(startDate: String, endDate: String, startHour: Int, endHour
 
 /** Ephemeral form values only. No StateHandle, disk or saved-instance serialization. */
 internal class AccountDraft {
+  var provider: String? = null
+  var name: String? = null
+  var label: String? = null
   var values = emptyMap<String, String>()
   var paste = ""
+
+  fun reset() {
+    provider = null
+    name = null
+    label = null
+    clear()
+  }
 
   fun clear() {
     values = emptyMap()
