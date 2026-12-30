@@ -105,8 +105,10 @@ struct Accounts: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { Task { await load() } } label: { Label(tr("Refresh"), systemImage: "arrow.clockwise") }
-                Button { editor = AccountEditorID(id: "") } label: { Label(tr("Add account"), systemImage: "plus") }
-                    .disabled(busy)
+                if app.accounts.managedAvailable {
+                    Button { editor = AccountEditorID(id: "") } label: { Label(tr("Add account"), systemImage: "plus") }
+                        .disabled(busy)
+                }
             }
         }
         .confirmationDialog(clearOnly ? tr("Clear credential") : tr("Delete"),

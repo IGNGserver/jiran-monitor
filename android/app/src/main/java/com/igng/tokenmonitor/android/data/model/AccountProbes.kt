@@ -123,6 +123,9 @@ fun validAccountId(value: String) = routeId.matches(value)
 val HubAuthorizationDto?.canEditAccounts: Boolean
   get() = this != null && authenticated && capabilities.hubAccounts != false
 
+val HubAuthorizationDto?.canOpenAccounts: Boolean
+  get() = canEditAccounts || (this != null && authenticated && capabilities.accountDirectory)
+
 val HubAuthorizationDto?.supportsAccountProbes: Boolean
   get() = this != null && authenticated && capabilities.hubAccounts != false && capabilities.accountProbes
 

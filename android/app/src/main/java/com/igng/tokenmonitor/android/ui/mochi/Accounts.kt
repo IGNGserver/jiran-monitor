@@ -36,7 +36,7 @@ internal fun AccountTabs(health: Boolean, open: (String) -> Unit) {
 }
 
 internal val HubUiState.canManageAccounts: Boolean
-  get() = authorization.canEditAccounts
+  get() = authorization.canOpenAccounts
 
 @Composable
 internal fun Accounts(s: HubUiState, vm: HubViewModel, open: (String) -> Unit) {
@@ -45,14 +45,14 @@ internal fun Accounts(s: HubUiState, vm: HubViewModel, open: (String) -> Unit) {
   val creating = s.accountEditorTarget == ""
   var delete by remember { mutableStateOf<HubAccountDto?>(null) }
   LaunchedEffect(owner, s.authorization?.capabilities?.accountDirectory) { if (owner) vm.refreshAccounts() }
-  if (owner && creating) {
+  if (s.authorization.canEditAccounts && creating) {
     val close = vm::closeAccountEditor
     BackHandler { if (!s.accountBusy) close() }
     NewAccountEditor(s, vm, close)
     return
   }
   Page(stringResource(R.string.probe_accounts), back = false, refresh = if (owner) ({ vm.refreshAccounts().join() }) else null,
-    actions = { if (owner) MochiBarButton(stringResource(R.string.probe_add), { vm.openAccountEditor("") },
+    actions = { if (s.authorization.canEditAccounts) MochiBarButton(stringResource(R.string.probe_add), { vm.openAccountEditor("") },
       enabled = !s.accountBusy && s.accountEditorTarget == null, navId = "add") }) {
     item { AccountTabs(false, open) }
     if ((s.management as? ManagementCapabilities.Ready)?.fingerprints == true) item {
@@ -88,7 +88,7 @@ internal fun Accounts(s: HubUiState, vm: HubViewModel, open: (String) -> Unit) {
             onClick = { vm.openAccountEditor(a.id) }, value = stringResource(R.string.probe_configure),
             subtitle = a.subtitle())
           a.alerts.forEach { MochiListRow(accountNotice(it), destructive = true) }
-          if (probes) {
+          if (probes || !a.managed) {
             AccountAlerts(a.id, s, vm)
             MochiListRow(stringResource(R.string.probe_quota),
               value = if (a.quotaProbeEnabled) a.status.orEmpty() else stringResource(R.string.probe_off))

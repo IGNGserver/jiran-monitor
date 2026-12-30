@@ -114,6 +114,11 @@ class AccountProbeTest {
     assertFalse(signedIn.copy(authenticated = false).canEditAccounts)
     assertFalse(signedIn.copy(capabilities = HubCapabilitiesDto(hubAccounts = false)).canEditAccounts)
     assertTrue(signedIn.canEditAccounts)
+    val reportsOnly = signedIn.copy(capabilities = HubCapabilitiesDto(hubAccounts = false, accountDirectory = true))
+    assertTrue(reportsOnly.canOpenAccounts)
+    assertFalse(reportsOnly.canEditAccounts)
+    assertFalse(reportsOnly.supportsAccountProbes)
+    assertFalse(reportsOnly.copy(authenticated = false).canOpenAccounts)
   }
 
   @Test fun directoryDefaultsProtectExternalAccountsAndKeepLegacyHubsWorking() {

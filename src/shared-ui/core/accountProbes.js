@@ -3,8 +3,9 @@ const subscriptions = new Set([
 ]);
 export const isSubscription = provider => subscriptions.has(provider);
 export const canManageAccounts = state => state.authorization?.authenticated === true
-  && state.authorization.capabilities?.hubAccounts !== false;
-export const canProbe = state => canManageAccounts(state) && state.authorization.capabilities?.accountProbes === true;
+  && (state.authorization.capabilities?.hubAccounts !== false || state.authorization.capabilities?.accountDirectory === true);
+export const canProbe = state => canManageAccounts(state) && state.authorization.capabilities?.hubAccounts !== false
+  && state.authorization.capabilities?.accountProbes === true;
 export const hasDirectory = state => canManageAccounts(state) && state.authorization.capabilities?.accountDirectory === true;
 export const hasSources = state => canManageAccounts(state) && state.authorization.capabilities?.hubQuotaReports === true;
 export const reported = account => account?.origin === 'reported' || account?.id?.startsWith('reported_');

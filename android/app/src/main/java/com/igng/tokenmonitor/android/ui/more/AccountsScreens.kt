@@ -4,6 +4,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.res.stringResource
 import com.igng.tokenmonitor.android.R
+import com.igng.tokenmonitor.android.data.model.canEditAccounts
+import com.igng.tokenmonitor.android.data.model.canOpenAccounts
 import com.igng.tokenmonitor.android.data.model.supportsAccountProbes
 import com.igng.tokenmonitor.android.data.model.validAccountId
 import com.igng.tokenmonitor.android.ui.core.ManagementCapabilities
@@ -121,7 +123,7 @@ fun AccountsScreen(
   state: HubUiState, viewModel: HubViewModel, onHealth: () -> Unit,
   onProfiles: () -> Unit, onConfigure: (String) -> Unit
 ) {
-  val owner = state.authorization?.let { it.authenticated && it.capabilities.hubAccounts != false } == true
+  val owner = state.authorization.canOpenAccounts
   val supported = state.authorization.supportsAccountProbes
   val rows = state.accounts
   val creating = state.accountEditorTarget == ""
@@ -156,7 +158,7 @@ fun AccountsScreen(
               SwitchRow(state.includeArchived, { viewModel.refreshAccounts(it) },
                 enabled = !state.accountsLoading && !state.accountBusy, label = stringResource(R.string.directory_archived), showLabel = true)
             }
-            ActionButton(stringResource(R.string.probe_add), { viewModel.openAccountEditor("") }, leadingIcon = Symbols.Add,
+            if (state.authorization.canEditAccounts) ActionButton(stringResource(R.string.probe_add), { viewModel.openAccountEditor("") }, leadingIcon = Symbols.Add,
               enabled = !state.accountBusy && state.accountEditorTarget == null)
           }
         }
@@ -180,7 +182,7 @@ fun AccountsScreen(
               if (account.quotaProbeEnabled) account.status.orEmpty() else stringResource(R.string.probe_off))
           }
           account.limits?.let { AccountLimitDetailsBody(it) }
-          if (supported) FingerprintSummary(account)
+          if (supported || !account.managed) FingerprintSummary(account)
           Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             ActionButton(stringResource(R.string.probe_configure), { onConfigure(account.id) },
               enabled = validAccountId(account.id) && !state.accountBusy &&
@@ -199,7 +201,7 @@ fun AccountsScreen(
       Text(account.displayTitle())
     }
   }
-  if (creating && owner) NewAccountEditor(state, viewModel)
+  if (creating && state.authorization.canEditAccounts) NewAccountEditor(state, viewModel)
   if (owner) rows.firstOrNull { it.id == state.accountEditorTarget }?.let { account ->
     androidx.compose.runtime.key(account.id) { AccountSheet(account, state, viewModel) }
   }

@@ -58,7 +58,7 @@ private enum class Consent { Quota, Fingerprint, Save }
 internal fun AccountPanelControls.AccountPanel(
   a: HubAccountDto, state: HubUiState, vm: HubViewModel, close: () -> Unit
 ) {
-  if (state.accountEditorTarget != a.id || !state.authorization.canEditAccounts) return
+  if (state.accountEditorTarget != a.id || !state.authorization.canOpenAccounts) return
   val directory = state.authorization?.capabilities?.accountDirectory == true
   val probes = state.authorization.supportsAccountProbes
   val version = state.authorization?.capabilities?.disclaimerVersion
@@ -176,7 +176,7 @@ internal fun AccountPanelControls.AccountPanel(
       change(Consent.Save, edit.dirty && (draft.quota || draft.fingerprint))
     }
     Button(stringResource(if (dirty) R.string.probe_discard else R.string.directory_close), !busy, false, close)
-    if (probes) Section {
+    if (probes || !a.managed) Section {
       Line(stringResource(R.string.probe_history), null)
       if (!a.managed) Reported(state.reportedHistory)
       else {
@@ -375,7 +375,7 @@ private fun AccountPanelControls.Schedule(schedule: ProbeSchedule, count: Int, u
 /** Notification and style-handoff links can arrive before the first authenticated directory read. */
 @Composable
 internal fun AccountLink(id: String, state: HubUiState, vm: HubViewModel, backToList: () -> Unit) {
-  val owner = state.authorization.canEditAccounts
+  val owner = state.authorization.canOpenAccounts
   val found = state.accounts.any { it.id == id }
   LaunchedEffect(id, owner, found) {
     if (owner && !found && !state.accountsLoading && !state.accountsLoaded) vm.refreshAccounts()

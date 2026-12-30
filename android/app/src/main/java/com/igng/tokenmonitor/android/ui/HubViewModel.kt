@@ -15,6 +15,7 @@ import com.igng.tokenmonitor.android.data.model.AccountsResponseDto
 import com.igng.tokenmonitor.android.data.model.ProbeDraft
 import com.igng.tokenmonitor.android.data.model.ProbeEdit
 import com.igng.tokenmonitor.android.data.model.canEditAccounts
+import com.igng.tokenmonitor.android.data.model.canOpenAccounts
 import com.igng.tokenmonitor.android.data.model.afterAcknowledgement
 import com.igng.tokenmonitor.android.data.repository.persistPrice
 import com.igng.tokenmonitor.android.data.model.ProbeRequest
@@ -269,7 +270,8 @@ class HubViewModel @Inject constructor(
   internal val accountDraft = AccountDraft()
   fun openAccountEditor(target: String) {
     val state = _state.value
-    if (state.accountBusy || !state.authorization.canEditAccounts || state.accountEditorTarget != null) return
+    if (state.accountBusy || !state.authorization.canOpenAccounts || state.accountEditorTarget != null) return
+    if (target.isEmpty() && !state.authorization.canEditAccounts) return
     if (target.isNotEmpty() && (!validAccountId(target) || state.accounts.none { it.id == target })) return
     accountDraft.reset()
     clearOAuthSession()
@@ -2890,7 +2892,7 @@ class HubViewModel @Inject constructor(
 // ─── Accounts (Hub-owned quota credentials) ──────────────────────────────────
 
   fun refreshAccounts(includeArchived: Boolean = _state.value.includeArchived) = launchRequest { generation ->
-    if (!_state.value.authorization.canEditAccounts) return@launchRequest
+    if (!_state.value.authorization.canOpenAccounts) return@launchRequest
     val sequence = ++accountSequence
     _state.value = _state.value.copy(accountsLoaded = false, accountsLoading = true, accountsError = null)
     val result = repository.accounts(_state.value.authorization?.capabilities?.accountDirectory == true, includeArchived)
@@ -2951,7 +2953,7 @@ class HubViewModel @Inject constructor(
 
   fun refreshAccountRuns(id: String) = launchRequest { generation ->
     val state = _state.value
-    if (!state.authorization.supportsAccountProbes || !validAccountId(id)) return@launchRequest
+    if (!state.authorization.canOpenAccounts || !validAccountId(id)) return@launchRequest
     val account = state.accounts.firstOrNull { it.id == id } ?: return@launchRequest
     val sequence = ++runSequence
     if (!account.managed) {
@@ -2964,6 +2966,7 @@ class HubViewModel @Inject constructor(
       }
       return@launchRequest
     }
+    if (!state.authorization.supportsAccountProbes) return@launchRequest
     val result = repository.accountRuns(id)
     if (!isCurrent(generation) || sequence != runSequence) return@launchRequest
     _state.value = when (result) {
@@ -2995,7 +2998,9 @@ class HubViewModel @Inject constructor(
     operation: suspend () -> HubResult<AccountsResponseDto>
   ) = launchRequest { generation ->
     val state = _state.value
-    if (state.accountBusy || !state.authorization.canEditAccounts ||
+    val preferencesOnly = !credentialAction && editorTarget != null && probeId == editorTarget &&
+      state.authorization.canOpenAccounts && state.accounts.any { it.id == editorTarget && !it.managed }
+    if (state.accountBusy || (!state.authorization.canEditAccounts && !preferencesOnly) ||
       (editorTarget != null && editorTarget != state.accountEditorTarget) ||
       (credentialAction && !editorTarget.isNullOrEmpty() &&
         state.accounts.none { it.id == editorTarget && it.canEditCredential })) return@launchRequest
@@ -3027,7 +3032,7 @@ class HubViewModel @Inject constructor(
   fun saveAccountConfiguration(id: String, edit: ProbeEdit, preferences: AccountPreferences, enabled: Boolean) {
     val state = _state.value
     val auth = state.authorization
-    if (!auth.canEditAccounts || state.accountEditorTarget != id || state.accountsLoading || state.accountBusy ||
+    if (!auth.canOpenAccounts || state.accountEditorTarget != id || state.accountsLoading || state.accountBusy ||
       !validAccountId(id) || (!edit.stopping && !preferences.valid())) return
     val account = state.accounts.firstOrNull { it.id == id } ?: return
     val directory = auth?.capabilities?.accountDirectory == true

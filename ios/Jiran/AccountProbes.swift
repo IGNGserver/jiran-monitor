@@ -161,6 +161,7 @@ final class AccountFeed {
     var alerts = [AccountAlert]()
     var supported = false
     var directory = false
+    var managedAvailable = true
     var accountPath: String { directory ? "account-directory" : "accounts" }
     var version = ""
     var changed = 0
@@ -182,7 +183,8 @@ final class AccountFeed {
                 let caps = auth["capabilities"]
                 let authorized = auth["authenticated"].yes && caps["hubAccounts"] != .flag(false)
                 supported = authorized && caps["accountProbes"].yes
-                directory = authorized && caps["accountDirectory"].yes
+                managedAvailable = authorized
+                directory = auth["authenticated"].yes && caps["accountDirectory"].yes
                 version = caps["disclaimerVersion"].text
                 guard supported else { alerts = []; return }
                 break
