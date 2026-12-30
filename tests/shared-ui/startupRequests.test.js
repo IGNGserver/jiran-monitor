@@ -12,9 +12,11 @@ function bootContext(prefs = {}, desktop = false) {
   const context = {
     state: {
       prefs: { view: 'overview', ...prefs },
-      health: {},
+      health: {}, formDrafts: new Map(),
       authorization: { authenticated: true, capabilities: {} }
     },
+    document: { querySelector: () => null },
+    clearFormDraft(key) { context.state.formDrafts.delete(key); },
     markLoadingStage() {}, showAuth() {}, render() {}, connectStream() {},
     refreshStats: async () => { requests.push('stats'); },
     fetchJson: async (path) => { requests.push(path); return { authenticated: true, capabilities: {} }; },
@@ -34,6 +36,16 @@ function bootContext(prefs = {}, desktop = false) {
   vm.runInContext(source.slice(source.indexOf('function connectionChanged('), source.indexOf('async function deleteDevice(')), context);
   return { context, requests };
 }
+
+test('reauthorization clears account drafts and closes the source key dialog', () => {
+  const { context } = bootContext();
+  let closed = false;
+  context.document.querySelector = selector => selector === 'dialog.account-source-key' && { close() { closed = true; } };
+  context.state.formDrafts.set('account:old', {}).set('pricing:other', {});
+  context.beginAuthorization();
+  assert.deepEqual([...context.state.formDrafts.keys()], ['pricing:other']);
+  assert.equal(closed, true);
+});
 
 test('authorization downloads one stats document and does not prefetch management data', async () => {
   const { context, requests } = bootContext();

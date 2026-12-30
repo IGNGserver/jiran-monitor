@@ -15,7 +15,7 @@ const version = '2026-12-v1';
 const mismatch = { accountId: 'a1', alertId: 'event1', kind: 'fingerprint_mismatch', state: 'open', message: 'never-copy' };
 const model = 'gpt-6.3-astra';
 
-function setup() {
+function setup(reply) {
   const account = {
     id: 'a1', provider: 'codex', name: 'Work', quotaProbeEnabled: false, fingerprintProbeEnabled: false,
     limits: { status: 'ok', windows: [{ kind: 'weekly', remainingPercent: 72 }] },
@@ -44,6 +44,8 @@ function setup() {
     confirmAction: async message => { confirmations.push(message); return accepted.shift(); },
     request: async (route, options) => {
       requests.push({ route, ...options });
+      const result = reply?.(route, options);
+      if (result !== undefined) return result;
       if (route.endsWith('/ack')) alerts = [];
       if (options.method === 'PATCH') Object.assign(account, options.body);
       return { alerts, runs: [] };
@@ -201,4 +203,121 @@ test('credential fields are excluded from drafts, editor HTML and native project
   assert.ok(page.nav.some(item => item.value === 'accounts'));
   assert.ok(page.cards.some(card => card.settings?.some(item => item.id === 'quotaProbeEnabled')));
   assert.doesNotMatch(JSON.stringify(page), /never-copy/);
+});
+
+test('directory OAuth settings use one inline panel, discovered models and a custom interval on Web and Mica', async () => {
+  for (const [provider, protocol] of [['codex', 'codex_cli'], ['antigravity', 'antigravity']]) {
+    const { state, account, controller, requests } = setup(route => route.endsWith('/models')
+      ? { models: ['alpha', 'alpha', 'beta', 'https://invalid.example'] } : undefined);
+    state.authorization.capabilities.accountDirectory = true;
+    Object.assign(account, {
+      provider, displayName: 'Personal', origin: 'managed', fingerprintProbeEnabled: true,
+      capabilities: { runFingerprint: true, modelCatalog: true, manualModel: false, editCredential: true, editSchedule: true },
+      fingerprintConfig: { protocol, models: [] }
+    });
+    await controller.refresh();
+    assert.deepEqual(state.accountCatalog.models, ['alpha', 'beta']);
+    await controller.field('catalogSelection', 'alpha');
+    await controller.field('scheduled', true);
+    await controller.field('frequency', 'custom');
+    await controller.field('intervalMinutes', '29');
+    await controller.command('save');
+    assert.equal(requests.some(r => r.method === 'PATCH'), false);
+    await controller.field('intervalUnit', '60');
+    await controller.field('intervalMinutes', '3');
+    assert.match(renderAccounts(), /about 56 per week/);
+    await controller.field('intervalUnit', '1');
+    await controller.field('intervalMinutes', '90');
+    const html = renderAccounts();
+    assert.match(html, /account-grid/);
+    assert.equal(html.match(/role="dialog"/g).length, 1);
+    assert.match(html, /data-account-oauth-start/);
+    assert.match(html, /data-probe-field="catalogSelection"/);
+    assert.match(html, /data-probe-field="intervalMinutes"/);
+    assert.match(html, /data-account-refresh="a1">/);
+    assert.doesNotMatch(html, /data-probe-field="(?:protocol|baseUrl|allowPrivateNetwork|requestedModel|expectedModel|acceptedAliases)"/);
+    const native = fixture();
+    const { prefs, ...rest } = state;
+    Object.assign(native.state, rest);
+    Object.assign(native.state.prefs, prefs);
+    const page = native.page('accounts');
+    assert.ok(page.paneClose);
+    assert.ok(page.cards.some(card => !card.inPane && card.title === 'Personal'));
+    const controls = page.cards.filter(card => card.inPane).flatMap(card => card.settings || []);
+    assert.ok(controls.some(field => field.id === 'catalogSelection'));
+    assert.ok(!controls.some(field => ['baseUrl', 'protocol', 'expectedModel'].includes(field.id)));
+    assert.doesNotMatch(JSON.stringify(page), /never-copy/);
+    await controller.command('save');
+    const patch = requests.find(r => r.method === 'PATCH').body.fingerprintConfig;
+    assert.equal(patch.protocol, protocol);
+    assert.equal(patch.schedule.intervalMinutes, 90);
+    assert.deepEqual(patch.models, [{ requestedModel: 'alpha', expectedModel: 'alpha', acceptedAliases: [] }]);
+    assert.ok(!('baseUrl' in patch));
+  }
+});
+
+test('reported accounts edit preferences and read external history without credential, probe or managed requests', async () => {
+  const { state, account, controller, requests } = setup();
+  state.authorization.capabilities.accountDirectory = true;
+  state.authorization.capabilities.hubQuotaReports = true;
+  state.accountId = 'reported_one';
+  Object.assign(account, {
+    id: state.accountId, origin: 'reported', displayName: 'Pool alias', sourceName: 'Pool A', sourceId: 'pool-a',
+    modelChecks: [{ requestedModel: 'alpha', reportedModel: 'beta', status: 'degraded', checkedAt: '2026-01-03T00:00:00Z' }],
+    alerts: ['degraded'], capabilities: { editCredential: false, runFingerprint: false }
+  });
+  const html = renderAccounts();
+  assert.match(html, /Pool A/);
+  assert.match(html, /Pool alias/);
+  assert.match(html, /alpha → beta/);
+  assert.match(html, /Degradation reported/);
+  assert.doesNotMatch(html, /data-account-(?:form|refresh|delete)|data-account-action="run"|data-probe-field="(?:scheduled|quotaIntervalMinutes)"/);
+  await controller.field('alias', 'New name');
+  await controller.field('quotaIntervalMinutes', '30');
+  await controller.command('run');
+  await controller.command('catalog');
+  await controller.command('save');
+  assert.deepEqual(requests[0].body, { alias: 'New name' });
+  assert.equal(requests[0].route, '/api/account-directory/reported_one/preferences');
+  assert.ok(requests.some(request => request.route.endsWith('reported_one/history')));
+  assert.ok(requests.every(request => !request.route.startsWith('/api/accounts/reported_')));
+});
+
+test('switching accounts discards a late catalog, and the one-time reporting key stays out of stored UI state', async () => {
+  let resolve;
+  const { state, account, controller, requests } = setup(route => {
+    if (route.endsWith('/models')) return new Promise(done => { resolve = done; });
+    if (route === '/api/quota-sources') return { sources: [], key: 'one-time-fixture' };
+  });
+  Object.assign(state.authorization.capabilities, { accountDirectory: true, hubQuotaReports: true });
+  account.fingerprintProbeEnabled = true;
+  account.capabilities = { runFingerprint: true, modelCatalog: true };
+  const pending = controller.catalog();
+  controller.select();
+  state.accountId = '';
+  resolve({ models: ['previous'] });
+  await pending;
+  assert.equal(state.accountCatalog, null);
+  state.prefs.limitTab = 'sources';
+  await controller.sourceAction('edit', '');
+  await controller.field('source.sourceName', 'My pool');
+  let displayed;
+  await controller.sourceAction('save', '', key => { displayed = key; });
+  assert.equal(displayed, 'one-time-fixture');
+  assert.equal(requests.find(r => r.method === 'POST').body.sourceName, 'My pool');
+  assert.doesNotMatch(JSON.stringify(state) + renderAccounts(), /one-time-fixture/);
+});
+
+test('preference failure after a managed update retains the unsaved preferences without replaying the probe patch', async () => {
+  const { state, controller, requests } = setup(route => {
+    if (route.endsWith('/preferences')) throw Error('unavailable');
+  });
+  state.authorization.capabilities.accountDirectory = true;
+  await controller.field('note', 'demo');
+  await controller.field('quotaProbeEnabled', false);
+  await controller.command('save');
+  assert.equal(state.accountProbeDraft, null);
+  assert.equal(state.accountPrefsDraft.note, 'demo');
+  await controller.command('save');
+  assert.equal(requests.filter(r => r.method === 'PATCH' && r.route === '/api/accounts/a1').length, 1);
 });

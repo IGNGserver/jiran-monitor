@@ -76,8 +76,8 @@ import {
   syncHealthStateLabel
 } from './core/syncHealth.js';
 import { renderAccounts } from './views/accounts.js';
-import { accountBanner } from './views/accountWorkspace.js';
-import { canManageAccounts, canProbe, createAccountController, publicEndpoint, validAccountId } from './core/accountProbes.js';
+import { accountBanner, checkCost } from './views/accountWorkspace.js';
+import { canManageAccounts, canProbe, createAccountController, hasDirectory, publicEndpoint, reported, validAccountId } from './core/accountProbes.js';
 import { renderHome } from './views/home.js';
 import { renderUsage, renderTokenMix } from './views/usage.js';
 import { rangeStatus } from './views/sections.js';
@@ -293,7 +293,7 @@ function routeFromLocation() {
       : '',
     limitTab: accountId || alertId ? 'overview'
       : target.limitTab === 'health' || params.get('tab') === 'health' ? 'health'
-        : profiles || params.get('tab') === 'profiles' ? 'profiles' : 'overview',
+        : profiles || params.get('tab') === 'profiles' ? 'profiles' : ['analysis', 'sources'].includes(params.get('tab')) ? params.get('tab') : 'overview',
     selectedModelId: String(params.get('model') || '').slice(0, 512),
     selectedSessionId: String(params.get('session') || '').slice(0, 512),
     analysisClient: String(params.get('client') || '').slice(0, 256),
@@ -317,7 +317,7 @@ function syncUrlForView(viewId, { replace = false, tab = '' } = {}) {
         ? state?.prefs?.limitTab
         : '');
     if (nextTab && ((viewId === 'usage' && usageTabs(state.presentation).includes(nextTab))
-      || (viewId === 'accounts' && ['health', 'profiles'].includes(nextTab)))) {
+      || (viewId === 'accounts' && ['health', 'profiles', 'analysis', 'sources'].includes(nextTab)))) {
       params.set('tab', nextTab);
     }
     if (viewId === 'accounts') {
@@ -511,7 +511,7 @@ const state = {
   accountsSaving: false,
   limitsRefreshing: false,
   accountFormError: '',
-  accountEditId: '',
+  accountEditId: initialRoute.accountId || '',
   accountDrawerOpen: false,
   accountFormMode: 'simple',
   accountSelectedProvider: 'deepseek',
@@ -600,16 +600,48 @@ let accountController;
 let storageController;
 function openAccount(accountId, alertId = '', replace = false) {
   if (!validAccountId(accountId)) return;
-  switchView('accounts', { accountId, alertId, tab: 'overview', replace, quiet: replace });
+  switchView('accounts', { accountId, alertId, tab: state.prefs.view === 'accounts' && state.prefs.limitTab === 'analysis' ? 'analysis' : 'overview', replace, quiet: replace });
 }
+
+// One-time key is confined to this live dialog. Do not include it in state,
+// HTML templates, form drafts, native page frames or clipboard automation.
+function revealSourceKey(key) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'account-source-key';
+  const label = document.createElement('label');
+  label.textContent = tr('accounts.showOnce');
+  const input = document.createElement('textarea');
+  input.readOnly = true;
+  input.value = key;
+  input.rows = 4;
+  label.append(input);
+  const close = document.createElement('fluent-button');
+  close.textContent = tr('actions.close');
+  close.addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', () => { input.value = ''; dialog.remove(); }, { once: true });
+  dialog.append(label, close);
+  document.body.append(dialog);
+  dialog.showModal();
+  input.select();
+}
+
 function accountAction(action, value) {
+  if (action.startsWith('source.')) return accountController.sourceAction(action.slice(7), value, revealSourceKey);
+  if (action === 'back') return closeManagementDrawer('account');
+  if (action === 'save' && !state.presentation?.backgroundController) {
+    const form = els.content.querySelector('[data-account-config] [data-account-form]');
+    if (form) {
+      form.requestSubmit();
+      return;
+    }
+  }
   if (action === 'configure') return openAccount(value);
   if (action === 'alert') {
     const target = state.accountAlerts.find(a => a.alertId === value);
     if (target) openAccount(target.accountId, target.alertId);
     return;
   }
-  if (action === 'back' || action === 'tab') return switchView('accounts', { tab: value || 'overview' });
+  if (action === 'tab') return switchView('accounts', { tab: value || 'overview' });
   if (action === 'refresh') return refreshAccount(value);
   if (action === 'refreshAll') return refreshAllLimits();
   if (action === 'delete') return deleteAccount(value);
@@ -1522,6 +1554,12 @@ function rememberManagementOpener(element) {
 }
 
 function closeManagementDrawer(kind) {
+  if (kind === 'source') return accountController.sourceAction('cancel', '');
+  if (kind === 'account' && state.accountId) {
+    if (state.accountsSaving || state.accountBusy || state.oauthLoading) return;
+    clearFormDraft(`account:${state.accountId}`);
+    return switchView('accounts', { tab: state.prefs.limitTab, replace: true });
+  }
   const stateKey = ({
     account: 'accountDrawerOpen',
     pricing: 'pricingDrawerOpen',
@@ -1668,7 +1706,7 @@ function findActiveElement(snapshot) {
 // Nested scroll regions that a frame must not reset. `#content` is rebuilt
 // wholesale, so a scroll the user made inside a table wrapper or a status list
 // is lost unless it is keyed and restored with the rest of the render state.
-const SCROLL_REGIONS = ['.trends-table-wrap', '.device-status-details .status-tags', '.pricing-table', '.account-list', '.table-scroll', '.model-compare-bar-items', '.chart-wrap', '.page-tabs', '.settings-section-nav'];
+const SCROLL_REGIONS = ['.account-center .drawer-body', '.trends-table-wrap', '.device-status-details .status-tags', '.pricing-table', '.account-list', '.table-scroll', '.model-compare-bar-items', '.chart-wrap', '.page-tabs', '.settings-section-nav'];
 
 function captureScrollRegions() {
   const regions = [];
@@ -2288,7 +2326,7 @@ function hasOpenTransientInteraction() {
     && content.querySelector('[data-model-fingerprint-form], [data-model-fingerprint-sheet]')) return true;
   if (content.querySelector('fluent-dropdown fluent-listbox:popover-open')) return true;
   if (content.querySelector('.management-drawer:not(.hidden)')
-    && !content.querySelector('[data-account-form][aria-busy="true"]')) return true;
+    && !content.querySelector('.account-center, [data-account-form][aria-busy="true"]')) return true;
   // Only the scope the focused control belongs to counts: a draft abandoned by
   // clicking elsewhere must not suppress updates for the rest of the session.
   const active = document?.activeElement;
@@ -2501,8 +2539,20 @@ function writeContentHtml(html, renderState) {
   }
   state.cancelEvidence?.();
   const commit = state.presentation?.commitContent;
+  // Retain live credential controls while the catalog, history or probe controls
+  // change. Their values must never be serialized into render snapshots.
+  const credential = state.accountId && state.accountBusy !== 'save' && !state.accountsSaving && !state.oauthLoading
+    ? els.content.querySelector('[data-account-config] [data-account-form]') : null;
   if (commit) commit(els.content, html, { view, quiet: renderState.quiet, tab: state.prefs.usageTab });
   else els.content.innerHTML = html;
+  if (credential && !credential.isConnected) {
+    const next = els.content.querySelector('[data-account-config] [data-account-form]');
+    if (next && next.dataset.draftKey === credential.dataset.draftKey && next.dataset.accountMode === credential.dataset.accountMode
+      && next.getAttribute('aria-busy') === credential.getAttribute('aria-busy')
+      && !next.querySelector('[data-account-oauth-start]')
+      && Boolean(next.querySelector('[data-account-oauth-open]')) === Boolean(credential.querySelector('[data-account-oauth-open]'))
+      && !next.querySelector('.account-form-error')) next.replaceWith(credential);
+  }
   lastRenderedHtml = html;
   lastRenderedView = view;
   const next = state.presentation?.readingSnapshot?.(els.content, state.prefs, renderState);
@@ -2741,7 +2791,9 @@ async function loadAccounts({ force = false } = {}) {
   state.accountsError = null;
   const request = (async () => {
     try {
-      const payload = await fetchJson('/api/accounts', { secret: state.secret, signal: controller.signal });
+      const directory = state.accountArchived ? '/api/account-directory?includeArchived=1' : '/api/account-directory';
+      const payload = await fetchJson(hasDirectory(state) ? directory : '/api/accounts',
+        { secret: state.secret, signal: controller.signal });
       if (!isCurrentManagementRequest('accounts', seq)) return state.accounts;
       state.accounts = Array.isArray(payload?.accounts) ? payload.accounts : [];
       return state.accounts;
@@ -2770,6 +2822,12 @@ async function loadAccounts({ force = false } = {}) {
 async function nativeCredential(key, value) {
   if (!canManageAccounts(state) || state.accountsSaving || state.oauthLoading) return;
   const account = state.accounts?.find(a => a.id === state.accountId);
+  if (reported(account) || account?.capabilities?.editCredential === false) return;
+  if (account && !state.nativeAccount && key !== 'cancel') {
+    state.accountEditId = account.id;
+    state.nativeAccount = { provider: account.provider, name: account.name, label: account.label || '',
+      baseUrl: publicEndpoint(account.credentialMetadata?.baseUrl), adapter: account.credentialMetadata?.adapter || 'newapi' };
+  }
   if (['new', 'edit', 'cancel'].includes(key)) {
     state.oauthSession = null;
     state.newAccountQuota = false;
@@ -2828,7 +2886,7 @@ async function nativeCredential(key, value) {
 
 async function saveAccountFromForm(form, values = new FormData(form), nativeMode) {
   const editing = state.accounts?.find((a) => a.id === state.accountEditId) || null;
-  if (state.accountEditId && !editing) throw new Error(tr('error.generic'));
+  if (reported(editing) || editing?.capabilities?.editCredential === false || (state.accountEditId && !editing)) throw new Error(tr('error.generic'));
   const mode = String(nativeMode || form?.dataset.accountMode || state.accountFormMode || 'simple');
   const draftKey = draftKeyForForm(form);
   const provider = editing ? editing.provider : String(values.get('provider') || '').trim().toLowerCase();
@@ -2845,7 +2903,7 @@ async function saveAccountFromForm(form, values = new FormData(form), nativeMode
 
   const oauthMode = mode === 'oauth' && isBrowserLoginProvider(provider);
   const oauthAccountId = editing ? editing.id : '';
-  if (oauthMode) {
+  if (oauthMode && (!editing || values.get('redirectUrl') || state.oauthSession)) {
     const agree = values.get('disclaimerAgree');
     // Legacy Hubs probe on creation. New Hubs gate each activation separately.
     if (!editing && !canProbe(state) && agree !== 'on') throw new Error(tr('accounts.disclaimerRequired'));
@@ -2870,10 +2928,16 @@ async function saveAccountFromForm(form, values = new FormData(form), nativeMode
       state.accountSelectedProvider = 'deepseek';
       state.accountFormError = '';
       state.accountDrawerOpen = false;
-      state.accountEditId = '';
+      state.accountEditId = state.accountId;
+      accountController.invalidateCatalog();
       clearFormDraft(draftKey);
       showToast(tr('accounts.updated'));
-      await loadAccounts({ force: true });
+      if (editing && (state.accountProbeDraft || state.accountPrefsDraft || enabled !== (editing.enabled !== false))) {
+        state.accountsSaving = false;
+        const patch = enabled !== (editing.enabled !== false) ? { enabled } : undefined;
+        await accountController.command('save', '', patch);
+      }
+      await accountController.refresh();
       await refreshStats();
     } catch {
       state.accountFormError = tr('error.generic');
@@ -2959,6 +3023,24 @@ async function saveAccountFromForm(form, values = new FormData(form), nativeMode
   if (!editing && !credential) {
     throw new Error(tr('accounts.credentialRequired'));
   }
+  if (editing && editing.id === state.accountId) {
+    const patch = {};
+    if (name !== editing.name) patch.name = name;
+    if (label !== (editing.label || '')) patch.label = label;
+    if (enabled !== (editing.enabled !== false)) patch.enabled = enabled;
+    if (credential && (mode === 'json' || Object.entries(credential).some(([key, value]) => editing.credentialMetadata?.[key] !== value))) {
+      patch.credential = credential;
+      patch.credentialMode = mode === 'json' ? 'replace' : 'merge';
+    }
+    const saved = await accountController.command('save', '', Object.keys(patch).length ? patch : undefined);
+    if (saved) {
+      clearFormDraft(draftKey);
+      state.accountFormError = '';
+      state.nativeAccount = null;
+      await refreshStats();
+    }
+    return;
+  }
 
   state.accountsSaving = true;
   state.accountFormError = '';
@@ -3002,7 +3084,7 @@ async function saveAccountFromForm(form, values = new FormData(form), nativeMode
 }
 
 async function refreshAccount(accountId) {
-  if (!accountId) return;
+  if (!accountId || reported(state.accounts?.find(a => a.id === accountId))) return;
   state.accountsSaving = true;
   render();
   try {
@@ -3045,7 +3127,7 @@ async function refreshAllLimits() {
 
 async function clearAccountCredential(accountId) {
   const account = state.accounts?.find((a) => a.id === accountId);
-  if (!account) return;
+  if (!account || reported(account)) return;
   if (!(await confirmAction(tr('accounts.confirmClearCredential', { name: account.name || account.provider })))) return;
   state.accountsSaving = true;
   render();
@@ -3055,6 +3137,7 @@ async function clearAccountCredential(accountId) {
       method: 'DELETE'
     });
     state.oauthSession = null;
+    accountController.invalidateCatalog();
     showToast(tr('accounts.credentialCleared'));
     await loadAccounts({ force: true });
     await refreshStats();
@@ -3068,7 +3151,7 @@ async function clearAccountCredential(accountId) {
 
 async function toggleAccount(accountId) {
   const account = state.accounts?.find((a) => a.id === accountId);
-  if (!account) return;
+  if (!account || reported(account)) return;
   state.accountsSaving = true;
   render();
   try {
@@ -3090,7 +3173,7 @@ async function toggleAccount(accountId) {
 
 async function deleteAccount(accountId) {
   const account = state.accounts?.find((a) => a.id === accountId);
-  if (!account) return;
+  if (!account || reported(account)) return;
   if (!(await confirmAction(tr('accounts.confirmDelete', { name: account.name || account.provider })))) return;
   state.accountsSaving = true;
   render();
@@ -3103,6 +3186,7 @@ async function deleteAccount(accountId) {
     if (Array.isArray(state.accounts)) {
       state.accounts = state.accounts.filter((a) => a.id !== accountId);
     }
+    if (state.accountId === accountId) switchView('accounts', { replace: true });
     clearFormDraft(`account:${accountId}`);
     showToast(tr('accounts.deleted'));
     await loadAccounts({ force: true });
@@ -3169,7 +3253,9 @@ function beginAuthorization() {
   state.accounts = null;
   state.accountsLoading = state.accountDrawerOpen = false;
   state.accountsError = state.oauthSession = state.nativeAccount = null;
-  state.accountEditId = '';
+  state.accountEditId = state.accountId;
+  for (const key of state.formDrafts.keys()) if (key.startsWith('account:')) clearFormDraft(key);
+  document.querySelector?.('dialog.account-source-key')?.close();
   state.newAccountQuota = false;
   accountController.reset();
   fingerprints?.reset();
@@ -3909,9 +3995,14 @@ function switchView(viewId, { updateHistory = true, replace = false, tab = '', s
     ? '' : state.managementStatus === 'ready'
       ? normalizeManagementSection(nextManagementSection)
       : normalizeKnownManagementSection(nextManagementSection);
-  const limitTab = ['health', 'profiles'].includes(nextLimitTab) ? nextLimitTab : 'overview';
+  const limitTab = ['health', 'profiles', 'analysis', 'sources'].includes(nextLimitTab) ? nextLimitTab : 'overview';
   const selectionChanged = accountId !== state.accountId || alertId !== state.accountAlertId;
   if (selectionChanged || validView !== 'accounts') accountController.select();
+  if (selectionChanged && state.accountId) clearFormDraft(`account:${state.accountId}`);
+  state.accountEditId = accountId;
+  state.accountFormMode = 'simple';
+  state.accountFormError = '';
+  state.accountSourceDraft = null;
   state.accountId = accountId;
   state.accountAlertId = alertId;
   state.oauthSession = null;
@@ -3952,7 +4043,7 @@ function switchView(viewId, { updateHistory = true, replace = false, tab = '', s
     });
   }
   openNav(false);
-  if (changed) {
+  if (changed && !(selectionChanged && validView === 'accounts' && lastRenderedView === 'accounts')) {
     // The tooltip lives outside #content, so replacing a hovered chart
     // during navigation can remove its target without a pointerleave.
     document.getElementById('chartTip')?.classList.add('hidden');
@@ -4401,6 +4492,9 @@ function bindEvents() {
     }
     const action = event.target.closest('[data-account-action]');
     if (action && action.dataset.accountAction !== 'new') {
+      if (action.dataset.accountAction === 'configure') {
+        state.managementReturnFocus = { attribute: 'data-value', value: action.dataset.value };
+      }
       if (!action.hasAttribute('disabled')) void accountAction(action.dataset.accountAction, action.dataset.value);
       return;
     }
@@ -4640,6 +4734,7 @@ function bindEvents() {
     }
     const accountOAuthStart = event.target.closest('[data-account-oauth-start]');
     if (accountOAuthStart) {
+      const editingId = state.accountId || null;
       const form = accountOAuthStart.closest('form');
       const providerInput = form?.querySelector('[data-account-provider-input]');
       const provider = String(providerInput?.value || accountOAuthStart.dataset.accountOAuthStart || state.accountSelectedProvider || '').trim().toLowerCase();
@@ -4653,7 +4748,7 @@ function bindEvents() {
             method: 'POST',
             body: { provider }
           });
-          if (state.accountDrawerOpen && state.authorizationGeneration === generation) state.oauthSession = res;
+          if ((state.accountDrawerOpen || state.accountId === editingId) && state.authorizationGeneration === generation) state.oauthSession = res;
         } catch (err) {
           showToast(err.message || tr('error.generic'));
         } finally {
@@ -4785,6 +4880,10 @@ function bindEvents() {
     if (input) {
       const key = input.dataset.probeField;
       void accountController.field(key, input.value, false).then(result => {
+        if (key === 'intervalMinutes' && input.isConnected && state.accountProbeDraft) {
+          const hint = els.content.querySelector('[data-check-cost]');
+          if (hint) hint.textContent = checkCost(state.accountProbeDraft);
+        }
         if (result === false) input.value = state.accountProbeDraft?.[key] ?? input.defaultValue;
       });
       els.content.querySelector('[data-account-action="run"]')?.setAttribute('disabled', '');
