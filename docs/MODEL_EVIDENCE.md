@@ -251,7 +251,9 @@ expected order within the 14-day retention period.
 
 All routes are relative to `/api/model-fingerprints` and require owner authentication, HTTPS and
 JSON-only mutations bounded to 16 KiB. Responses are `Cache-Control: no-store`. Lists use bounded
-cursor pagination. Key endpoints: `GET /options`, `GET /status?since=`, profiles CRUD,
+cursor pagination. The [active job progress endpoint](API.md#fingerprint-run-progress)
+returns a complete set of counters without samples. Key endpoints include
+`GET /options`, `GET /status?since=`, `GET /progress`, profiles CRUD,
 `GET /insights` (optional `referenceId`), `DELETE /profiles/{id}/credential?baseRevision=`,
 `PUT /profiles/{id}/schedule`,
 `PUT /profiles/{id}/reference`, `POST /profiles/{id}/review-hold`, `POST /profiles/{id}/runs`,

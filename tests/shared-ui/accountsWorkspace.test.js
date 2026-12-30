@@ -15,7 +15,8 @@ const version = '2026-12-v1';
 const mismatch = { accountId: 'a1', alertId: 'event1', kind: 'fingerprint_mismatch', state: 'open', message: 'never-copy' };
 const model = 'gpt-6.3-astra';
 
-function setup(reply) {
+function setup(overrides = {}) {
+  const reply = typeof overrides === "function" ? overrides : null;
   const account = {
     id: 'a1', provider: 'codex', name: 'Work', quotaProbeEnabled: false, fingerprintProbeEnabled: false,
     limits: { status: 'ok', windows: [{ kind: 'weekly', remainingPercent: 72 }] },
@@ -49,7 +50,8 @@ function setup(reply) {
       if (route.endsWith('/ack')) alerts = [];
       if (options.method === 'PATCH') Object.assign(account, options.body);
       return { alerts, runs: [] };
-    }
+    },
+    ...overrides
   });
   return { state, account, controller, requests, accepted, confirmations, notifications };
 }
@@ -149,6 +151,176 @@ test('run waits for confirmation of the saved target list and reloads history', 
   assert.equal(requests[0].route, '/api/accounts/a1/fingerprint/run');
   assert.deepEqual(requests[0].body, { confirmed: true, models: [model] });
   assert.ok(requests.some(r => r.route === '/api/accounts/a1/fingerprint/runs'));
+});
+
+test('account events batch one authorized refresh, skip unchanged history and never postpone the first read', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let lists = 0;
+  const { controller, state, notifications, requests } = setup({ reload() { lists++; } });
+  const flush = async (ms = 100) => {
+    t.mock.timers.tick(ms);
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  controller.invalidate('account-alert');
+  await flush(75);
+  for (let i = 0; i < 50; i++) {
+    controller.invalidate('account-fingerprint');
+    controller.invalidate('account-update');
+  }
+  assert.equal(requests.length, 0);
+  await flush(25);
+  assert.equal(lists, 1);
+  assert.deepEqual(requests.map(r => r.route), ['/api/accounts/alerts?state=open', '/api/accounts/a1/fingerprint/runs']);
+  assert.equal(notifications.length, 1);
+  controller.invalidate('account-alert-acknowledged');
+  controller.invalidate('account-update');
+  await flush();
+  assert.equal(lists, 2);
+  assert.equal(requests.length, 3);
+  assert.equal(requests[2].route, '/api/accounts/alerts?state=open');
+  state.prefs.view = 'overview';
+  controller.invalidate('account-fingerprint');
+  controller.invalidate('account-update');
+  await flush();
+  assert.equal(requests.length, 3);
+  controller.invalidate('account-alert');
+  await flush();
+  assert.equal(requests.length, 4);
+  assert.equal(lists, 2);
+  assert.equal(notifications.length, 1);
+  controller.invalidate('account-alert');
+  controller.reset();
+  state.authorization.authenticated = false;
+  controller.invalidate('account-alert');
+  await flush();
+  assert.equal(requests.length, 4);
+});
+
+test('stream startup checks alerts once, with a cancellable fallback and a fresh read on reconnect', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let lists = 0;
+  const { controller, state, requests } = setup({ reload() { lists++; } });
+  let handlers;
+  const context = { state, accountController: controller, openStatsStream(options) { handlers = options; },
+    setStreamStatus(status) { state.stream = status; } };
+  vm.runInNewContext(app.slice(app.indexOf('function connectStream()'), app.indexOf('function startManagementRequest('))
+    + '\nconnectStream();', context);
+  const count = () => requests.filter(r => r.route.includes('/alerts')).length;
+  await controller.refresh({ waitForStream: true });
+  assert.equal(count(), 0);
+  handlers.onStatus('live');
+  handlers.onStatus('live');
+  t.mock.timers.tick(1500);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(count(), 1);
+  assert.equal(lists, 1);
+  handlers.onStatus('disconnected');
+  handlers.onStatus('retrying');
+  handlers.onStatus('live');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(count(), 2);
+  assert.equal(lists, 2);
+  assert.equal(requests.filter(r => r.route.endsWith('/runs')).length, 2);
+  state.prefs.limitTab = 'health';
+  await controller.refresh({ waitForStream: true });
+  t.mock.timers.tick(1000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(count(), 3);
+  assert.equal(lists, 2);
+  await controller.refresh({ waitForStream: true });
+  controller.reset();
+  t.mock.timers.tick(1000);
+  assert.equal(count(), 3);
+});
+
+test('hidden account pages defer record reads, keep alert verification and catch up once on reveal', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let visible = false;
+  let lists = 0;
+  const { controller, requests, notifications } = setup({ visible: () => visible, reload() { lists++; } });
+  for (let i = 0; i < 20; i++) {
+    controller.invalidate('account-update');
+    controller.invalidate('account-fingerprint');
+    t.mock.timers.tick(500);
+  }
+  assert.deepEqual(requests, []);
+  assert.equal(lists, 0);
+  controller.invalidate('account-alert');
+  t.mock.timers.tick(100);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(requests.map(r => r.route), ['/api/accounts/alerts?state=open']);
+  assert.equal(notifications.length, 1);
+  assert.equal(lists, 0);
+  visible = true;
+  await controller.reveal();
+  await controller.reveal();
+  assert.equal(lists, 1);
+  assert.equal(requests.filter(r => r.route.endsWith('/runs')).length, 1);
+  assert.equal(notifications.length, 1);
+  visible = false;
+  controller.invalidate('account-update');
+  controller.reset();
+  visible = true;
+  await controller.reveal();
+  assert.equal(lists, 1);
+});
+
+test('in-flight account reads share work and ignore stale replies after selection or authorization changes', async () => {
+  const reads = [];
+  const { controller, state, notifications } = setup({
+    request(route, { signal }) {
+      const pending = Promise.withResolvers();
+      reads.push({ route, signal, ...pending });
+      return pending.promise;
+    }
+  });
+  const oldRuns = controller.runs();
+  assert.equal(controller.runs(), oldRuns);
+  const oldAlerts = controller.alerts();
+  assert.equal(controller.alerts(), oldAlerts);
+  assert.equal(reads.length, 2);
+  controller.select();
+  state.accountId = 'a2';
+  const next = controller.runs();
+  assert.equal(reads[0].signal.aborted, true);
+  assert.equal(reads[1].signal.aborted, false);
+  reads[2].resolve({ runs: [{ accountId: 'a2' }] });
+  await next;
+  reads[0].resolve({ runs: [{ accountId: 'a1' }] });
+  await oldRuns;
+  assert.deepEqual(state.accountRuns, [{ accountId: 'a2' }]);
+  controller.reset();
+  assert.equal(reads[1].signal.aborted, true);
+  reads[1].resolve({ alerts: [mismatch] });
+  await oldAlerts;
+  assert.deepEqual(state.accountAlerts, []);
+  assert.equal(notifications.length, 0);
+});
+
+test('an acknowledgement invalidates a stale alert reply and schedules one follow-up after slow reads', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const first = Promise.withResolvers();
+  let reads = 0;
+  let lists = 0;
+  const { controller, notifications, state } = setup({
+    reload() { lists++; },
+    request(route) {
+      if (route.includes('/alerts') && ++reads === 1) return first.promise;
+      return { alerts: [], runs: [] };
+    }
+  });
+  const initial = controller.refresh();
+  for (let i = 0; i < 10; i++) controller.invalidate('account-alert-acknowledged');
+  t.mock.timers.tick(1000);
+  assert.equal(lists, 1);
+  first.resolve({ alerts: [mismatch] });
+  await initial;
+  t.mock.timers.tick(100);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(lists, 2);
+  assert.equal(reads, 2);
+  assert.deepEqual(state.accountAlerts, []);
+  assert.equal(notifications.length, 0);
 });
 
 test('only authorized open mismatches notify once and alert links resolve before acknowledgement', async () => {

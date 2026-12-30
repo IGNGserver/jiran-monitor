@@ -43,21 +43,26 @@ function createSseWriter(res, { timeoutMs = SSE_WRITE_TIMEOUT_MS, summaryBytes =
 
   let closed = false;
   let drainTimer = null;
-  let pending = null;
+  // One latest payload per fixed event kind. An alert invalidates the entire
+  // open set, so even a stalled subscriber never needs a queue of alert IDs.
+  const pending = new Map();
 
   function onDrain() {
     clearTimeout(drainTimer);
     drainTimer = null;
-    const next = pending;
-    pending = null;
-    if (next) write(next);
+    while (!drainTimer && pending.size) {
+      const [kind, payload] = pending.entries().next().value;
+      pending.delete(kind);
+      if (!write(payload, kind)) break;
+    }
   }
 
   function write(payload, kind = 'data') {
     if (closed || res.destroyed || res.writableEnded) return false;
     if (drainTimer) {
-      // A heartbeat must never displace a newer data snapshot.
-      if (kind === 'data' || !pending) pending = payload;
+      if (kind === 'heartbeat' && pending.size) return true;
+      pending.delete('heartbeat');
+      pending.set(kind, payload);
       return true;
     }
     try {
@@ -66,8 +71,8 @@ function createSseWriter(res, { timeoutMs = SSE_WRITE_TIMEOUT_MS, summaryBytes =
       res.destroy();
       return false;
     }
-    // A large healthy snapshot often reaches the high-water mark. Keep one
-    // latest frame while the pipe drains, with a hard deadline for a stall.
+    // A large healthy snapshot often reaches the high-water mark. Bound
+    // the wait for the pipe to drain with a hard deadline for a stall.
     output.once('drain', onDrain);
     drainTimer = setTimeout(() => res.destroy(), timeoutMs);
     drainTimer.unref?.();
@@ -77,7 +82,7 @@ function createSseWriter(res, { timeoutMs = SSE_WRITE_TIMEOUT_MS, summaryBytes =
   function end() {
     if (closed) return;
     closed = true;
-    pending = null;
+    pending.clear();
     clearTimeout(drainTimer);
     output.off('drain', onDrain);
     // Revocation and shutdown have already released this connection's

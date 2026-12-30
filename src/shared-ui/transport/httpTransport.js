@@ -216,8 +216,12 @@ export function createHttpTransport(options = {}) {
     }
   }
 
-  function openStream({ secret, detail = 'full', onStats, onStatus, onRetry, onFallback, onAccountAlert } = {}) {
+  function openStream({ secret, detail = 'full', onStats, onStatus, onRetry, onFallback, onAccountAlert, onAccountChange } = {}) {
     const controller = new AbortController();
+    const query = new URLSearchParams();
+    if (detail === 'slim') query.set('detail', 'slim');
+    if (onAccountChange) query.set('accountEvents', '1');
+    const path = '/api/stats/stream' + (query.size ? '?' + query : '');
     let closed = false;
     let retryTimer = null;
     let retryResolve = null;
@@ -260,7 +264,7 @@ export function createHttpTransport(options = {}) {
           };
           let res;
           try {
-            res = await fetch(resolveUrl(`/api/stats/stream${detail === 'slim' ? '?detail=slim' : ''}`), {
+            res = await fetch(resolveUrl(path), {
               headers: authHeaders(secret !== undefined ? secret : getSecret(), { accept: 'text/event-stream' }),
               signal: attempt.signal,
               cache: 'no-store',
@@ -316,6 +320,10 @@ export function createHttpTransport(options = {}) {
                   const payload = JSON.parse(dataLines.join('\n'));
                   if (event === 'account-alert') {
                     onAccountAlert?.(payload);
+                    continue;
+                  }
+                  if (event === 'account-change') {
+                    onAccountChange?.(payload?.reason);
                     continue;
                   }
                   const stats = payload && Object.hasOwn(payload, 'stats') ? payload.stats : payload;

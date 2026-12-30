@@ -2691,18 +2691,26 @@ function connectStream() {
     state.stopStream();
     state.stopStream = null;
   }
+  let reconnecting = false;
   state.stopStream = openStatsStream({
     detail: state.authorization?.capabilities?.statsSummary === true ? 'slim' : 'full',
     secret: state.secret,
     onStatus(status, meta) {
-      if (status === 'live' && state.stream !== 'live') void accountController.alerts();
+      if (status === 'live' && state.stream !== 'live') {
+        // Compact events are invalidations, not a replayable history. Cover
+        // changes that happened while this connection was unavailable.
+        if (reconnecting) void accountController.refresh({ fresh: true });
+        else void accountController.alerts({ fresh: true });
+        reconnecting = false;
+      } else if (status !== 'live' && status !== 'connecting') reconnecting = true;
       setStreamStatus(status, meta);
     },
-    onAccountAlert: () => { if (canProbe(state)) void accountController.refresh(); },
+    onAccountAlert: () => accountController.invalidate('account-alert'),
+    onAccountChange: reason => accountController.invalidate(reason),
     onStats: (stats, _event, meta) => {
       const reason = meta?.reason || _event;
-      if (state.prefs.view === 'accounts' && (/^account-/.test(reason) || (reason === 'quota-update' && hasDirectory(state)))) void accountController.refresh();
-      else if (reason === 'account-alert-acknowledged') void accountController.alerts();
+      // Older Hubs deliver account invalidations alongside the fleet snapshot.
+      if (/^account-/.test(reason) || (reason === 'quota-update' && hasDirectory(state))) accountController.invalidate(reason);
       state.statsFrameVersion = (state.statsFrameVersion || 0) + 1;
       markLoadingStage('live');
       if (!stats.detail && state.authorization?.capabilities?.statsSummary === true) stats.detail = 'summary';
@@ -3262,11 +3270,11 @@ function beginAuthorization() {
   return state.authorizationGeneration;
 }
 
-function applyAuthorization(payload) {
+function applyAuthorization(payload, { waitForStream = false } = {}) {
   const valid = payload?.capabilities && typeof payload.capabilities === 'object';
   state.managementStatus = !valid || payload.managementStatus === 'failed' ? 'failed' : 'ready';
   state.authorization = valid ? payload : null;
-  void accountController.refresh();
+  void accountController.refresh({ waitForStream });
 }
 
 async function refreshAuthorizationAfterConnectionChange(generation = beginAuthorization()) {
@@ -3429,7 +3437,7 @@ async function tryConnect(secret, remember = true, { persist = false, silent = f
       await saveSecret(candidateSecret, remember);
       if (generation !== state.authorizationGeneration) return false;
     }
-    applyAuthorization(authorization);
+    applyAuthorization(authorization, { waitForStream: true });
     els.secretInput.value = '';
     if (els.settingsSecret) els.settingsSecret.value = '';
     els.authError.classList.add('hidden');
@@ -4466,7 +4474,10 @@ function bindEvents() {
   if (state.modelEvidenceAvailable) monitor.bind(els.content);
   state.cancelEvidence = bindModelEvidence(els.content, writeHtmlIfChanged, renderDeferred, monitor);
   fingerprints?.bind(els.content);
-  document.addEventListener('visibilitychange', () => void storageController.sync());
+  document.addEventListener('visibilitychange', () => {
+    void storageController.sync();
+    void accountController.reveal();
+  });
   els.content.addEventListener('click', (event) => {
     if (event.target.closest('[data-retry-management]')) {
       if (isCapable('desktopSettings')) void refreshAuthorizationAfterConnectionChange();
@@ -5579,6 +5590,7 @@ async function init() {
   });
   accountController = createAccountController({
     state, request: fetchJson, confirmAction, tr, render, toast: showToast,
+    visible: () => !document.hidden || state.presentation?.backgroundController === true,
     notify: alert => getTransport().notifyAccountAlert?.(alert),
     navigate: openAccount, reload: () => loadAccounts({ force: true })
   });

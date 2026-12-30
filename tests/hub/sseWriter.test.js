@@ -72,6 +72,46 @@ for (const encoding of ['identity', 'br', 'gzip;q=0, *;q=1', '']) {
 }
 
 for (const encoding of ['identity', 'gzip']) {
+  test('a stalled ' + encoding + ' stream preserves independent account invalidations and the latest snapshot', { timeout: 3000 }, async () => {
+    const decoder = encoding === 'gzip' ? createGunzip() : null;
+    const expected = 'snapshot\nalert-99\nstats-99\nprobe-99\nack-99\n';
+    const first = Promise.withResolvers();
+    const received = Promise.withResolvers();
+    let text = '';
+    function consume(chunk) {
+      text += chunk.toString();
+      if (text.length >= expected.length) received.resolve();
+    }
+    decoder?.on('data', consume);
+    let blocked = true;
+    const res = response(encoding, (chunk, _, done) => {
+      if (decoder) decoder.write(chunk);
+      else consume(chunk);
+      if (blocked) first.resolve(done);
+      else done();
+    }, 1);
+    const writer = createSseWriter(res);
+    writer.write('snapshot\n');
+    writer.write(': hb\n', 'heartbeat');
+    for (let i = 0; i < 100; i++) {
+      writer.write('alert-' + i + '\n', 'account-alert');
+      writer.write('stats-' + i + '\n');
+      writer.write('probe-' + i + '\n', 'account-fingerprint');
+      writer.write('ack-' + i + '\n', 'account-alert-acknowledged');
+    }
+    writer.write(': hb\n', 'heartbeat');
+    const release = await first.promise;
+    blocked = false;
+    release();
+    await received.promise;
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(text, expected);
+    const finished = once(res, 'finish');
+    writer.end();
+    await finished;
+    decoder?.destroy();
+  });
+
   test('closing a stalled ' + encoding + ' stream releases the socket on revocation', { timeout: 3000 }, async () => {
     let writing;
     const blocked = new Promise((resolve) => { writing = resolve; });

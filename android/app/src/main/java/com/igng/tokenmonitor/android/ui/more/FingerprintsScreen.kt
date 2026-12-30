@@ -105,7 +105,17 @@ fun FingerprintsScreen(
     stringResource(R.string.fingerprints_tab_profiles),
     stringResource(R.string.fingerprints_tab_runs),
     stringResource(R.string.fingerprints_tab_alerts)
-  )
+  ) + if (fingerprint.options?.insightsVersion == 1) listOf("渠道对比") else emptyList()
+  var selectedPin by remember { mutableStateOf<String?>(null) }
+  val currentPin = selectedPin?.takeIf { ref -> fingerprint.profiles.any { it.referenceId == ref } }
+  val comparing = supported && tab == 3 && tabs.size == 4 && !viewingRun
+  LaunchedEffect(comparing, currentPin, fingerprint.status?.revision, fingerprint.statusStale) {
+    if (comparing && !fingerprint.statusStale) viewModel.loadFingerprintInsights(currentPin)
+    else viewModel.closeFingerprintInsights()
+  }
+  DisposableEffect(viewModel) {
+    onDispose { viewModel.closeFingerprintInsights() }
+  }
   val subtitle = when {
     state.management == ManagementCapabilities.Loading -> "正在读取 Hub 功能…"
     state.management == ManagementCapabilities.Failed -> "无法读取 Hub 功能"
@@ -121,6 +131,7 @@ fun FingerprintsScreen(
   val refreshAllFingerprintViews: () -> Unit = {
     haptics.perform(HapticEvent.Refresh)
     if (supported) refreshFingerprintViews(viewModel, fingerprint.selectedRunId)
+    if (comparing) viewModel.loadFingerprintInsights(currentPin)
   }
   val renderBody: @Composable (PaddingValues?) -> Unit = { innerPadding ->
     val listPadding = if (innerPadding != null) {
@@ -221,13 +232,15 @@ fun FingerprintsScreen(
           OptionGroup(
             options = tabs,
             selectedIndex = tab.coerceIn(0, tabs.lastIndex),
+            scrollable = tabs.size > 3,
             onSelect = {
               haptics.perform(HapticEvent.Selection)
               tab = it
             }
           )
         }
-        when (tab) {
+        when (tab.coerceIn(0, tabs.lastIndex)) {
+          3 -> fingerprintInsightItems(fingerprint, currentPin, viewModel) { selectedPin = it }
           0 -> fingerprintProfileItems(
             fingerprint = fingerprint,
             viewModel = viewModel,
@@ -858,6 +871,103 @@ private fun FingerprintProfileCard(
           style = MaterialTheme.typography.bodyMedium
         )
       }
+    }
+  }
+}
+
+private fun LazyListScope.fingerprintInsightItems(
+  state: FingerprintUiState,
+  pin: String?,
+  viewModel: HubViewModel,
+  select: (String?) -> Unit
+) {
+  val pins = state.profiles.filter { !it.referenceId.isNullOrBlank() }
+  val report = state.insights?.takeIf { it.reference?.id == pin }
+  item(key = "insights-reference") {
+    AppCard {
+      SectionHeader(title = "渠道质量 · 近 ${report?.days ?: 14} 天")
+      Text("只分析已有记录，不会发起新的付费检测。", style = MaterialTheme.typography.bodySmall)
+      if (pins.isEmpty()) {
+        Text("在配置中选择可信渠道，完成两次稳定的手动行为对比，再固定基准。")
+      } else {
+        OptionGroup(
+          options = listOf("仅查看质量") + pins.map { it.name + " · " + it.expectedModel },
+          selectedIndex = pins.indexOfFirst { it.referenceId == pin } + 1,
+          onSelect = { index -> select(pins.getOrNull(index - 1)?.referenceId) },
+          scrollable = true
+        )
+      }
+      report?.reference?.let { ref ->
+        FingerprintFieldRow("参考渠道", "${ref.host} · ${ref.expectedModel} · ${formatIsoCompact(ref.createdAt)}")
+        FingerprintFieldRow("基准输入", "${ref.inputTotal ?: "—"} Token")
+        fingerprintReview(ref.review)?.let { review ->
+          val time = ref.reviewAt?.let { " · " + formatIsoCompact(it) }.orEmpty()
+          val warning = ref.review == "drift_candidate" || ref.review == "label_mismatch"
+          Text(review + time, color = if (warning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+        }
+      }
+      when {
+        state.insightsError != null -> {
+          Text(state.insightsError, color = MaterialTheme.colorScheme.error)
+          ActionButton(label = "重试", onClick = { viewModel.loadFingerprintInsights(pin) })
+        }
+        report == null && !state.statusStale -> Busy(size = 18.dp, strokeWidth = 2.dp)
+      }
+    }
+  }
+  itemsIndexed(report?.items.orEmpty(), key = { _, row -> "channel-" + row.profileId }) { _, row ->
+    AppCard {
+      SectionHeader(title = row.name)
+      val meta = listOf(row.expectedModel, fingerprintProtocolLabel(row.protocol), fingerprintRecipeLabel(row.recipe),
+        fingerprintPresetLabel(row.preset), row.outputCap.toString())
+      Text(meta.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+      if (row.alternating == true) Text("答案反复交替，建议复核路由", color = MaterialTheme.colorScheme.error)
+      if (row.mixedLabels > 0) Text("${row.mixedLabels} 批返回名称混杂")
+      if (row.unexpectedLabels > 0) Text("${row.unexpectedLabels} 批名称不符")
+      if (row.comparison == "incompatible") Text("对比条件不同")
+      if (row.runs == 0) {
+        Text("当前配置暂无已结束的检测记录。")
+      } else {
+        FingerprintFieldRow("批次成功率", fingerprintRate(row.successful, row.runs))
+        FingerprintFieldRow("请求耗时中位数", row.medianMs?.let { "${kotlin.math.round(it).toLong()} ms" } ?: "—")
+        if (row.recipe != "identity_v1") {
+          FingerprintFieldRow("每批输入中位数", row.inputMedian?.let { "$it Token" } ?: "—")
+        }
+        if (row.comparison == "compatible") {
+          FingerprintFieldRow("答案一致率", fingerprintRate(row.matching, row.comparable))
+          FingerprintFieldRow("输入差异", fingerprintPercent(row.inputDelta, signed = true))
+        }
+        val evidence = fingerprintEvidence(row)
+        val scores = row.taskAgreement.filter { it.comparable > 0 }
+        if (evidence.isNotEmpty() || scores.isNotEmpty()) {
+          var showingEvidence by remember { mutableStateOf(false) }
+          ActionButton(label = if (showingEvidence) "收起依据" else "对比依据", variant = ActionStyle.Quiet,
+            onClick = { showingEvidence = !showingEvidence })
+          if (showingEvidence) {
+            evidence.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+            if (scores.isNotEmpty()) Text("各稳定题的答案一致次数", style = MaterialTheme.typography.bodySmall)
+            scores.forEach { task ->
+              FingerprintFieldRow("第 ${task.task} 题", fingerprintRate(task.matching, task.comparable))
+            }
+          }
+        }
+        var expanded by remember { mutableStateOf(false) }
+        ActionButton(label = if (expanded) "收起记录" else "最近检测", variant = ActionStyle.Quiet,
+          onClick = { expanded = !expanded })
+        if (expanded) row.recent.asReversed().forEach { step ->
+          val result = step.behavior?.let(::fingerprintBehaviorLabel) ?: if (step.ok) "完成" else "失败"
+          ActionButton(label = formatIsoCompact(step.at) + " · " + result, variant = ActionStyle.Quiet,
+            onClick = { viewModel.selectFingerprintRun(step.id) })
+          val note = fingerprintDifferences(step.changedTasks) ?: fingerprintExclusion(step.exclusion)
+          if (step.ok && note != null) Text(note, style = MaterialTheme.typography.bodySmall)
+        }
+      }
+    }
+  }
+  item(key = "insights-notes") {
+    AppCard {
+      Text("仅对比期望模型、协议、题组、预设和输出上限一致的渠道。输入差异按每批输入中位数相对基准计算。")
+      Text("两组稳定答案至少相差四题，各出现两次以上且来回切换才提示复核。结果无法证明模型身份、替换或实际计费。")
     }
   }
 }

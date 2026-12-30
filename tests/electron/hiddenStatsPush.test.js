@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
@@ -20,17 +21,22 @@ function functionSource(name) {
   throw new Error(`Unbalanced ${name}`);
 }
 
-function harness() {
+function harness(platform = 'darwin') {
   const sent = [];
-  const windowState = { visible: false, minimized: false };
-  const mainWindow = {
+  const timers = new Set();
+  const windowState = { visible: false, minimized: false, trayIdle: false };
+  const mainWindow = Object.assign(new EventEmitter(), {
     isDestroyed: () => false,
     isVisible: () => windowState.visible,
     isMinimized: () => windowState.minimized,
     webContents: { send: (channel, payload) => sent.push({ channel, payload }) }
-  };
+  });
   const context = vm.createContext({
     mainWindow,
+    process: { platform },
+    pausedMacWindows: new WeakSet(),
+    clearHiddenWindowIdleTeardown() { windowState.trayIdle = false; },
+    armHiddenWindowIdleTeardown() { windowState.trayIdle = true; },
     settings: { exportAutoEnabled: false },
     latestStats: null,
     pendingPush: null,
@@ -38,17 +44,20 @@ function harness() {
     pendingPushTimer: null,
     pendingPushHistoryRevision: null,
     statsPushDeferred: false,
+    healthPushDeferred: false,
     deferredStatsCompose: null,
     PUSH_COALESCE_MS: 200,
     statsHistoryRevision: () => '',
     injectLocalDeviceStatus: (stats) => stats,
     desktopSnapshotMeta: () => ({ source: 'test' }),
     syncHealthSnapshot: () => ({ state: 'live' }),
-    clearTimeout,
-    setTimeout: () => 1,
+    clearTimeout: fn => timers.delete(fn),
+    setTimeout(fn) { timers.add(fn); return fn; },
     Date
   });
   vm.runInContext([
+    functionSource('isMainWindowHidden'),
+    functionSource('observeWindowVisibility'),
     functionSource('resolvePushStats'),
     functionSource('settleDeferredStats'),
     functionSource('sendPush'),
@@ -56,8 +65,111 @@ function harness() {
     functionSource('flushPendingPush'),
     functionSource('replayDeferredStatsPush')
   ].join('\n'), context);
-  return { context, sent, windowState };
+  context.observeWindowVisibility(mainWindow);
+  const tick = () => {
+    for (const fn of [...timers]) if (timers.delete(fn)) fn();
+  };
+  return { context, sent, windowState, win: mainWindow, timers, tick };
 }
+
+test('a covered Mac window skips work until after reveal, even though isVisible() stays true', () => {
+  const { context, sent, win, windowState, timers, tick } = harness();
+  windowState.visible = true;
+  win.emit('blur');
+  assert.equal(context.isMainWindowHidden(), false, 'a partly visible window keeps updating');
+  win.emit('hide');
+  assert.ok(win.isVisible() && !win.isMinimized() && context.isMainWindowHidden());
+  assert.equal(windowState.trayIdle, false);
+  const composed = [];
+  const push = revision => context.sendPush({
+    event: 'stats',
+    composeStats() { composed.push(revision); return { revision }; }
+  });
+  for (let revision = 1; revision <= 100; revision++) {
+    push(revision);
+    tick();
+  }
+  win.emit('focus');
+  win.emit('show');
+  win.emit('restore');
+  assert.equal(timers.size, 1, 'one replay for a burst of reveal notifications');
+  assert.deepEqual(composed, []);
+  assert.deepEqual(sent, []);
+  push(101);
+  context.sendPush({ event: 'sync-health', data: { health: { state: 'live' } } });
+  tick();
+  assert.deepEqual(composed, [101]);
+  assert.deepEqual(sent.map(({ payload }) => payload.event), ['stats', 'sync-health']);
+  assert.equal(sent[0].payload.data.stats.revision, 101);
+  assert.equal(context.isMainWindowHidden(), false);
+  push(102);
+  tick();
+  assert.deepEqual(composed, [101, 102]);
+});
+
+test('covering the Mac window again cancels replay, and a stale window cannot wake its replacement', () => {
+  const { context, sent, win, windowState, timers, tick } = harness();
+  windowState.visible = true;
+  win.emit('hide');
+  context.sendPush({ event: 'stats', data: { stats: { revision: 1 } } });
+  tick();
+  win.emit('show');
+  win.emit('hide');
+  tick();
+  assert.deepEqual(sent, []);
+  win.emit('show');
+  tick();
+  assert.equal(sent[0].payload.data.stats.revision, 1);
+  win.emit('hide');
+  context.sendPush({ event: 'stats', data: { stats: { revision: 2 } } });
+  tick();
+  win.emit('show');
+  context.mainWindow = { ...win };
+  assert.equal(context.isMainWindowHidden(), false, 'pause is local to one window');
+  tick();
+  assert.equal(sent.length, 2);
+  context.mainWindow = win;
+  win.emit('show');
+  win.emit('closed');
+  assert.equal(timers.size, 0);
+});
+
+test('a health-only update does not resend the previous dashboard on Mac reveal', () => {
+  const { context, sent, win, windowState, tick } = harness();
+  windowState.visible = true;
+  context.latestStats = { revision: 1 };
+  win.emit('hide');
+  context.sendPush({ event: 'sync-health', data: { health: {} } });
+  tick();
+  win.emit('show');
+  tick();
+  assert.deepEqual(sent.map(({ payload }) => payload.event), ['sync-health']);
+});
+
+test('a health update racing with reveal follows the deferred dashboard exactly once', () => {
+  const { context, sent, win, windowState, tick } = harness();
+  windowState.visible = true;
+  win.emit('hide');
+  context.sendPush({ event: 'stats', composeStats: () => ({ revision: 5 }) });
+  tick();
+  win.emit('show');
+  context.sendPush({ event: 'sync-health', data: { health: {} } });
+  tick();
+  assert.deepEqual(sent.map(({ payload }) => payload.event), ['stats', 'sync-health']);
+  assert.equal(sent[1].payload.data.health.state, 'live');
+});
+
+test('non-Mac windows retain their tray timer and immediate reveal', () => {
+  const { context, sent, win, windowState, tick } = harness('win32');
+  win.emit('hide');
+  assert.equal(windowState.trayIdle, true);
+  context.sendPush({ event: 'stats', data: { stats: { revision: 1 } } });
+  tick();
+  windowState.visible = true;
+  win.emit('show');
+  assert.equal(windowState.trayIdle, false);
+  assert.equal(sent[0].payload.data.stats.revision, 1);
+});
 
 test('hidden snapshots stay in main and the latest one is replayed on reveal', () => {
   const { context, sent, windowState } = harness();

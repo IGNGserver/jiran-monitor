@@ -27,10 +27,9 @@ function fakeMysql() {
       return [[{
         feed_rev: 7, dispatch_enabled: 1, last_tick_at: clock, clock,
         open_count: 1, acknowledged_count: 2, severity_rank: 2,
-        active_run_count: 1, next_due_at: clock
+        active_run_count: 1, next_due_at: clock, recent_id: 'incident-1'
       }], []];
     }
-    if (/SELECT id FROM hub_fp_incidents/.test(sql)) return [[{ id: 'incident-1' }], []];
     if (/SELECT UTC_TIMESTAMP\(3\) AS clock/.test(sql)) return [[{ clock }], []];
     if (/SELECT \* FROM hub_fp_bindings WHERE profile_id=\?/.test(sql)) {
       return [[{
@@ -151,7 +150,9 @@ test('MySQL fingerprint store reads and writes use bound parameters and map proj
   assert.equal(control.now, Date.parse('2026-12-22T00:00:00.000Z'));
   await store.touchWorker();
   await store.renewLease('run-1', 'lease-1', 90_000);
+  const before = mysql.calls.length;
   const status = await store.readStatus();
+  assert.equal(mysql.calls.length - before, 1, 'counts and recent ids share one snapshot');
   assert.equal(status.openCount, 1);
   assert.equal(status.highestSeverity, 'high');
   assert.deepEqual(status.recentIncidentIds, ['incident-1']);

@@ -32,6 +32,23 @@ Full compatibility responses still contain the complete archives. Further hot/co
 schema separation or a new database/runtime requires whole-stack profiles and the
 parity/fault tests below rather than extrapolation from JSON timings.
 
+Account fingerprint results and alert acknowledgements leave the fleet unchanged.
+With `accountEvents=1` subscribers only, they skip the stats publisher. Mixed
+connections still deliver snapshots to older clients. The Web and desktop
+controllers group related events for 100 ms, allow one follow-up after a slow
+refresh and skip probe history on quota updates and acknowledgements. The
+initial open-alert check runs when the stream connects or after one second
+if the connection stalls. Reconnection refreshes visible account data. Hidden
+pages defer list and history invalidations until the page is visible again.
+Open alerts can still be verified for desktop notifications in the background.
+
+The MySQL scheduler selects active schedules and the last scheduled start in
+one read. Include the correlated account ID in the descending index order so
+MySQL can stop at the first scheduled entry. Manual runs do not advance this
+clock. Account summaries rank run IDs before loading the latest details per
+case-sensitive model. Owner metadata loads at most 32 encrypted envelopes per
+batch. Other account list requests skip those reads.
+
 No production deployment or data migration is part of this change. NAS physical
 IO, long-running RSS/GC plateaus, real provider traffic, phone/browser acceptance
 and crash/power-loss testing remain rollout gates, not completed measurements.

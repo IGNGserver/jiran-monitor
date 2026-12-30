@@ -6,6 +6,7 @@ const test = require('node:test');
 const { createHub } = require('../../src/hub/server');
 const { randomUUID } = require('node:crypto');
 const { createMysqlFingerprintStore } = require('../../src/hub/fingerprints/repository');
+const { handle: handleFingerprint } = require('../../src/hub/fingerprints/routes');
 const { insights } = require('../../src/hub/fingerprints/insights');
 const { ORDER, TASKS, TASK_MANIFEST_VERSION } = require('../../src/hub/fingerprints/providers');
 const { EVALUATOR_VERSION } = require('../../src/hub/fingerprints/evaluation');
@@ -59,10 +60,13 @@ test('MySQL fingerprint reports use ordered samples and preserve reservation and
     // Exercise both the reservation column and the lease query on real MySQL.
     // Roll the fixtures back without starting a worker or contacting a provider.
     const fingerprints = createMysqlFingerprintStore({ pool, transaction: repository.transaction });
+    const originalControl = await fingerprints.readControl();
     const rollback = new Error('rollback fingerprint fixtures');
     await assert.rejects(fingerprints.write(async tx => {
       const originKey = randomUUID();
       const activeRunId = randomUUID();
+      const queuedRunId = randomUUID();
+      const queuedProfileId = randomUUID();
       const referenceId = randomUUID();
       const sourceId = randomUUID();
       const snapshot = {
@@ -71,8 +75,8 @@ test('MySQL fingerprint reports use ordered samples and preserve reservation and
         taskManifestVersion: TASK_MANIFEST_VERSION, evaluatorVersion: EVALUATOR_VERSION
       };
       for (const first of [true, false]) {
-        const profileId = first ? sourceId : randomUUID();
-        const runId = first ? activeRunId : randomUUID();
+        const profileId = first ? sourceId : queuedProfileId;
+        const runId = first ? activeRunId : queuedRunId;
         await tx.insertProfile({
           ...snapshot, id: profileId, name: 'Test route', baseUrl: 'https://gateway.example/v1',
           configRevision: 1, bindingRev: 1, referenceId: first ? referenceId : null
@@ -106,19 +110,98 @@ test('MySQL fingerprint reports use ordered samples and preserve reservation and
       }
       await tx.finishRun(activeRunId, { state: 'completed', valid: ORDER.length, outcome: 'ok', identity: 'expected', behavior: 'no_reference' });
       const reads = [];
+      let lastRows;
       const local = createMysqlFingerprintStore({
         pool: {
           async execute(sql, args) {
             assert.match(sql, /^SELECT /i);
             assert.doesNotMatch(sql, /hub_fp_bindings|FOR UPDATE/i);
             reads.push(sql);
-            return [await tx.query(sql, args)];
+            lastRows = await tx.query(sql, args);
+            return [lastRows];
           }
         },
         transaction: repository.transaction
       });
-      const observed = (await local.listInsightRuns(tx.now - 1000, tx.now)).find(row => row.id === activeRunId);
+      const empty = await local.readStatus();
+      assert.equal(empty.openCount, 0);
+      assert.equal(empty.acknowledgedCount, 0);
+      assert.equal(empty.highestSeverity, null);
+      assert.deepEqual(empty.recentIncidentIds, []);
+      assert.equal(empty.activeRunCount, 1);
+      assert.equal(reads.length, 1);
+      // Give every incident the same time. A high-severity acknowledged
+      // incident outside the most recent ten must still affect the totals.
+      const incidentIds = Array.from({ length: 13 }, () => randomUUID()).sort();
+      for (const [index, id] of incidentIds.entries()) {
+        await tx.insertIncident({
+          id, profileId: sourceId, evidenceRevision: 1, activeKey: id, family: 'identity',
+          severity: index === 0 ? 'high' : 'warning'
+        });
+      }
+      await tx.ackIncident(incidentIds[0]);
+      await tx.resolveIncident(incidentIds.at(-1), 'reviewed');
+      reads.length = 0;
+      const inbox = await local.readStatus();
+      assert.equal(inbox.openCount, 11);
+      assert.equal(inbox.unacknowledgedCount, 11);
+      assert.equal(inbox.acknowledgedCount, 1);
+      assert.equal(inbox.highestSeverity, 'high');
+      assert.deepEqual(inbox.recentIncidentIds, incidentIds.slice(2, 12).reverse());
+      assert.equal(reads.length, 1);
+      reads.length = 0;
+      const since = String(inbox.feedRev);
+      const live = await handleFingerprint(local, {}, 'GET', 'status', new URLSearchParams({ since, compact: 1 }));
+      assert.equal(live.unchanged, true);
+      assert.equal(live.revision, since);
+      assert.equal(reads.length, 1);
+      assert.doesNotMatch(reads[0], /hub_fp_(incidents|runs|profiles|samples)/i);
+      reads.length = 0;
+      const listProfiles = params => handleFingerprint(local, {}, 'GET', 'profiles', new URLSearchParams(params));
+      const profiles = await listProfiles({ limit: 100 });
+      assert.equal(profiles.items.find(p => p.id === sourceId).activeRunId, null);
+      assert.equal(profiles.items.find(p => p.id === queuedProfileId).activeRunId, queuedRunId);
+      assert.equal(reads.length, 2, 'one control read and one page read regardless of profile count');
+      // The fixtures share a creation timestamp. Page boundaries must also use the profile id.
+      const first = await listProfiles({ limit: 1 });
+      assert.ok(first.nextCursor);
+      const second = await listProfiles({ limit: 1, cursor: first.nextCursor });
+      assert.deepEqual([...first.items, ...second.items], profiles.items.slice(0, 2));
+      assert.equal(reads.length, 6);
+      reads.length = 0;
+      const progress = await handleFingerprint(local, {}, 'GET', 'progress', new URLSearchParams());
+      assert.equal(progress.revision, profiles.revision);
+      assert.deepEqual(progress.items.find(row => row.id === queuedRunId),
+        { id: queuedRunId, state: 'queued', sent: 0, valid: 0 });
+      assert.equal(progress.items.some(row => row.id === activeRunId), false);
+      assert.equal(reads.length, 1, 'progress uses one query for the entire active set');
+      assert.doesNotMatch(reads[0], /SELECT \*|snapshot|summary|hub_fp_samples/i);
+      const same = await local.readRunProgress(progress.revision);
+      assert.equal(String(same.feedRev), progress.revision);
+      assert.deepEqual(same.items, [], 'unchanged progress does not transfer active rows from MySQL');
+      const changed = await local.readRunProgress(String(Number(progress.revision) + 1));
+      assert.ok(changed.items.some(row => row.id === queuedRunId));
+      reads.length = 0;
+      const detailSince = new URLSearchParams({ since: progress.revision });
+      const queued = await handleFingerprint(local, {}, 'GET', 'runs/' + queuedRunId, detailSince);
+      assert.deepEqual(queued, { revision: progress.revision, unchanged: true });
+      assert.equal(reads.length, 1);
+      assert.doesNotMatch(reads[0], /SELECT \*|snapshot|summary|hub_fp_samples/i);
+      const completed = await handleFingerprint(local, {}, 'GET', 'runs/' + activeRunId, detailSince);
+      assert.equal(completed.samples.length, ORDER.length);
+      async function readObservedRun() {
+        const before = reads.length;
+        const batch = await local.listInsightRuns(tx.now - 1000, tx.now);
+        assert.equal(reads.length - before, 1);
+        assert.equal(lastRows.filter(row => row.run_id === activeRunId && row.snapshot != null).length, 1,
+          'only one copy of the run snapshot crosses the database connection');
+        const run = batch.find(row => row.id === activeRunId);
+        assert.deepEqual(run.snapshot, snapshot);
+        return run;
+      }
+      const observed = await readObservedRun();
       assert.equal(observed.state, 'completed');
+      assert.ok(observed.samples.every(sample => sample.runId === activeRunId));
       assert.deepEqual(observed.samples.map(item => item.observation.input), [1, 2, 3, 4, 5, 6, 7, 8]);
       reads.length = 0;
       const overview = await insights(local);
@@ -137,6 +220,96 @@ test('MySQL fingerprint reports use ordered samples and preserve reservation and
       assert.equal(source.timedRequests, 8);
       assert.equal(source.inputMedian, 36);
       assert.deepEqual(await local.listInsightRuns(tx.now + 1, tx.now + 2), []);
+      // Retention may have removed ordinal zero or the entire batch. Neither
+      // case should lose the run or turn partial evidence into a comparison.
+      for (const cutoff of [2, ORDER.length]) {
+        await tx.query('DELETE FROM hub_fp_samples WHERE run_id=? AND ordinal<?', [activeRunId, cutoff]);
+        const retained = await readObservedRun();
+        assert.deepEqual(retained.samples, observed.samples.slice(cutoff));
+        const partial = (await insights(local, referenceId)).items.find(item => item.profileId === sourceId);
+        assert.equal(partial.runs, 1);
+        assert.equal(partial.recent[0].exclusion, 'unavailable');
+        assert.equal(partial.recent[0].changed, null);
+      }
+      // Observe the same uncommitted fixtures without letting the worker
+      // dispatch them. Both the heartbeat and schedule changes roll back.
+      const heartbeat = createMysqlFingerprintStore({
+        pool: { execute: async (sql, args) => [await tx.query(sql, args)] },
+        transaction: repository.transaction
+      });
+      assert.equal((await heartbeat.touchWorker()).idle, false, 'queued job');
+      await tx.cancelRun(queuedRunId);
+      assert.equal((await heartbeat.touchWorker()).idle, true, 'terminal jobs only');
+      await tx.query('UPDATE hub_fp_profiles SET due_at=DATE_ADD(UTC_TIMESTAMP(3), INTERVAL 1 HOUR) WHERE id=?', [sourceId]);
+      assert.equal((await heartbeat.touchWorker()).idle, true, 'future schedule');
+      await tx.query('UPDATE hub_fp_profiles SET due_at=UTC_TIMESTAMP(3) WHERE id=?', [sourceId]);
+      const due = await heartbeat.touchWorker();
+      assert.equal(due.idle, false, 'a due schedule wakes an empty queue');
+      assert.ok((await heartbeat.listDueProfileIds(due.now)).includes(sourceId));
+      const control = await heartbeat.readControl();
+      assert.ok(Number.isFinite(control.lastTickAt) && control.lastTickAt <= due.now);
+      assert.equal(String(control.feedRev), profiles.revision);
+      throw rollback;
+    }), error => error === rollback);
+    const restored = await fingerprints.readControl();
+    assert.equal(restored.feedRev, originalControl.feedRev);
+    assert.equal(restored.lastTickAt, originalControl.lastTickAt);
+  } finally {
+    await pool.end();
+  }
+});
+
+test('MySQL account batches preserve credential scope, scheduled starts and case-sensitive model summaries', {
+  skip: !enabled && 'set MYSQL_TEST_PASSWORD and start docker-compose.test.yml'
+}, async () => {
+  const pool = createTestPool();
+  const repository = createRepository(pool);
+  try {
+    await runMigrations(pool);
+    const rollback = new Error('rollback account schedules');
+    await assert.rejects(repository.transaction(async tx => {
+      const schedule = { enabled: true, mode: 'interval', intervalMinutes: 30, timeZone: 'UTC' };
+      const config = { schedule, models: [{ requestedModel: 'atlas' }], protocol: 'openai_chat' };
+      const ids = new Set();
+      async function add(name, overrides = {}) {
+        const id = randomUUID();
+        ids.add(id);
+        await repository.createHubAccount({
+          id, name, provider: 'thirdparty', enabled: true, fingerprintProbeEnabled: true,
+          fingerprintConfig: config, ...overrides
+        }, { fixture: id }, null, tx);
+        return id;
+      }
+      const id = await add('active');
+      const first = await add('first');
+      const batch = await repository.listHubAccountCredentials([first, id], tx);
+      assert.deepEqual(batch, new Map([[id, { fixture: id }], [first, { fixture: first }]]));
+      assert.deepEqual(await repository.listHubAccountCredentials([], tx), new Map());
+      await add('disabled', { enabled: false });
+      await add('no probes', { fingerprintProbeEnabled: false });
+      await add('no models', { fingerprintConfig: { ...config, models: [] } });
+      await add('no schedule', { fingerprintConfig: { ...config, schedule: { enabled: false } } });
+      const createdAt = '2026-12-29T01:00:10.123Z';
+      for (const [suffix, triggerSource, startedAt] of [
+        ['a', 'scheduled', createdAt], ['b', 'scheduled', '2026-12-29T01:00:09.123Z'], ['c', 'manual', createdAt]
+      ]) {
+        await repository.createAccountFingerprintRun({
+          accountId: id, runId: id + suffix, state: 'running', requestedModel: 'atlas', expectedModel: 'atlas',
+          triggerSource, startedAt, createdAt
+        }, tx);
+      }
+      const rows = await repository.listAccountFingerprintSchedules(tx);
+      assert.deepEqual(rows.filter(row => ids.has(row.id)), [
+        { id, schedule, lastScheduledAt: '2026-12-29T01:00:09.123Z' },
+        { id: first, schedule, lastScheduledAt: null }
+      ]);
+      await repository.createAccountFingerprintRun({
+        accountId: id, runId: id + 'd', state: 'running', requestedModel: 'Atlas', expectedModel: 'Atlas',
+        triggerSource: 'manual', startedAt: createdAt, createdAt
+      }, tx);
+      const summaries = await repository.accountFingerprintSummaries([id, first], tx);
+      assert.deepEqual(summaries.get(id).models.map(run => run.runId), [id + 'd', id + 'c']);
+      assert.deepEqual(summaries.get(first), { models: [], openAlertsCount: 0 });
       throw rollback;
     }), error => error === rollback);
   } finally {

@@ -247,7 +247,7 @@ struct AccountConfiguration: View {
             if !models.isEmpty { LabeledContent(tr("Models"), value: models.joined(separator: ", ")) }
             if account["limits"] != .null {
                 let reading = QuotaReading(account["limits"], now: app.now)
-                if (reading.expiresAt ?? .distantFuture) > app.now { QuotaRow(reading: reading, compact: true) }
+                if (reading.expiresAt ?? .distantFuture) > app.now { ReportedQuotaRow(reading: reading, compact: true) }
                 else { Text(tr("account.expired")) }
             } else { Text(tr("No quotas")) }
         }
@@ -280,7 +280,7 @@ struct AccountConfiguration: View {
                 }
             }
             if account["limits"] != .null {
-                QuotaRow(reading: QuotaReading(account["limits"]), compact: true)
+                ReportedQuotaRow(reading: QuotaReading(account["limits"]), compact: true)
             } else { Text(tr("No quotas")) }
             Button(tr("probe_refresh")) { Task { await mutate("/refresh") } }.disabled(!account["enabled"].yes || hasInput)
         }

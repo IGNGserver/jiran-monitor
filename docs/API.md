@@ -117,6 +117,102 @@ bounded mutations and `Cache-Control: no-store`. See [Model records and model
 fingerprints](MODEL_EVIDENCE.md) for the full contract, private/LAN allowlist,
 crypto binding, scheduling, budget ledger, incidents and retention.
 
+### Fingerprint list refresh
+
+`GET /api/model-fingerprints/profiles`, `/runs` and `/alerts` can include a
+top-level `revision` alongside `items`, `nextCursor` and `asOf`. For example,
+an empty page can return
+
+```json
+{
+  "items": [],
+  "nextCursor": null,
+  "asOf": "2026-12-27T00:00:00.000Z",
+  "revision": "42"
+}
+```
+
+The Hub reads this decimal feed revision before selecting the page. It is
+a lower bound on the data observed by that read. A client can fetch lists
+in parallel with `GET /api/model-fingerprints/status` and compare the first
+page of each list with the next status revision. Even an `unchanged` status
+can be ahead of a page that started earlier. Keep the first page's revision
+when appending subsequent pages. Use each item's own revision for writes.
+
+`unchanged` refers only to the feed revision. A worker can pause or resume
+between polls. Use execution readiness from the newer of `/options` and
+`/status` by comparing their `asOf` timestamps. Fall back to `/options` if
+the status response lacks execution state or a valid timestamp.
+
+Older clients can ignore the extra field. When a Hub omits it, refresh the
+visible lists on a change to the status revision. Cursor format, ordering,
+access checks and polling intervals are unchanged.
+
+### Fingerprint status polling
+
+When `GET /api/model-fingerprints/options` advertises `compactStatusVersion: 1`,
+an owner with a full status snapshot can send
+`GET /api/model-fingerprints/status?since=42&compact=1`. A matching feed
+revision returns just the current execution state and timestamp.
+
+```json
+{
+  "revision": "42",
+  "unchanged": true,
+  "asOf": "2026-12-27T00:00:15.000Z",
+  "executionState": "paused",
+  "blockedReason": "worker_unavailable",
+  "ready": false,
+  "workerReady": false,
+  "dispatchEnabled": true,
+  "keyringReady": true
+}
+```
+
+Merge these fields only into a snapshot of the same revision. Retain the
+alert counts, severity, recent ids, active job count and next scheduled time.
+A different revision returns the full status. Omitting `compact` preserves
+the full response even when `since` matches. The only accepted value for
+`compact` is `1` and it requires a decimal `since`. Manual refreshes and
+older Hubs use the full response.
+
+### Fingerprint run progress
+
+When `GET /api/model-fingerprints/options` includes `progressVersion: 1`,
+an authenticated owner can poll `GET /api/model-fingerprints/progress`
+over HTTPS. A request without parameters returns the complete
+set of queued and running jobs. Each profile can have only one active job.
+
+```json
+{
+  "revision": "42",
+  "items": [
+    { "id": "50fb3b44-414a-4c89-9ed4-17d6109d8b66", "state": "running", "sent": 3, "valid": 0 }
+  ]
+}
+```
+
+With that snapshot in memory, request `/progress?since=42`. An unchanged
+feed returns `{"revision":"42","unchanged":true}`. Reuse the snapshot only
+if its revision matches. A changed feed always returns the complete set,
+including `items: []` if no jobs remain.
+
+Use the counters for list rows. If a tracked job leaves the set, refresh
+the lists to get its final result. A failed read gives no information about
+completion. `GET /api/model-fingerprints/runs/{id}` returns the full record,
+its samples and the feed revision observed before reading them. Reuse an
+open detail only while the job is active and its revision and counters match
+the progress response. A sample can finish without changing the counters.
+Clients connected to older Hubs continue polling individual records.
+
+When the only active job is already open, a client with `progressVersion: 1`
+can poll `GET /api/model-fingerprints/runs/{id}?since=42` directly using the
+revision of that detail. A matching active job returns
+`{"revision":"42","unchanged":true}`. Otherwise the response contains the
+full detail, including samples. Terminal records always use the full response
+because sample retention can change independently of the feed. A missing job
+still returns HTTP 404.
+
 ### Fingerprint channel comparison
 
 `GET /api/model-fingerprints/options` advertises `insightsVersion: 1` when the
@@ -588,7 +684,8 @@ every change, so a client never polls to stay live.
   terminates each event. Transport chunks may split an event.
 - The first frame is `event: snapshot`, and later frames are `event: stats` with
   `{ type: "stats", reason, stats, at }`. `reason` is one of `ingest`,
-  `account-update`, `delete`, `rename`, `transfer`, or the generic `update`.
+  `account-update`, `account-fingerprint`, `account-alert-acknowledged`, `quota-update`,
+  `calendar`, `delete`, `rename`, `transfer`, or the generic `update`.
 - **`?detail=slim` opts into the `/api/stats/summary` projection instead of the
   full `/api/stats` payload.** A frame is re-sent on every ingest broadcast, so
   the full snapshot makes each device's tick cost every subscriber megabytes. The
@@ -598,6 +695,17 @@ every change, so a client never polls to stay live.
   `GET /api/sessions`, `GET /api/history`).
   Without the parameter the stream is unchanged and carries the full document,
   for legacy clients. Current web and desktop hosts negotiate the slim shape.
+- A mismatch can emit `event: account-alert` with `type`, `accountId` and `alertId`.
+  Treat this as a hint to re-read `GET /api/accounts/alerts?state=open`. Only
+  notify after the authenticated response confirms an open mismatch.
+- Add `accountEvents=1` to receive lightweight events for account probes and
+  acknowledgements. A mismatch sends the alert above. Other completed or
+  failed probes and acknowledgements send `event: account-change` with just
+  `{"reason":"account-fingerprint"}` or `{"reason":"account-alert-acknowledged"}`.
+  These events carry no stats. Quota changes still produce stats frames.
+  Each slow reader retains the latest snapshot and one pending invalidation
+  per kind. Re-read open alerts and visible account records after reconnect.
+  Clients must also accept the stats reasons from older Hubs.
 - A `: hb` comment line is written on a fixed 30-second cadence purely to keep
   the connection alive; it never queries MySQL.
 - Streams are bounded. At capacity the Hub answers `503` with

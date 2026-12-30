@@ -28,6 +28,7 @@ const { createOutboundFetch } = require('../shared/outboundFetch');
 const MAX_ACCOUNT_NAME_LENGTH = 128;
 const MAX_ACCOUNT_LABEL_LENGTH = 256;
 const MAX_CREDENTIAL_BYTES = 128 * 1024;
+const CREDENTIAL_BATCH_SIZE = 32;
 const DEFAULT_REFRESH_MS = 5 * 60 * 1000;
 const DEFAULT_CONCURRENCY = 4;
 const MAX_RUNTIME_ACCOUNTS = 128;
@@ -720,6 +721,32 @@ function createHubAccountService({
     return snapshots;
   }
 
+  async function addCredentialMetadata(accounts) {
+    let envelopes;
+    try {
+      envelopes = await store.listHubAccountCredentials?.(accounts.map(account => account.id));
+    } catch {
+      // Fall back to independent reads so a failed batch can't hide every credential.
+      logger.warn?.('[hub-accounts] retrying metadata reads individually');
+    }
+    for (const account of accounts) {
+      try {
+        const envelope = envelopes ? envelopes.get(account.id) : await store.getHubAccountCredential(account.id);
+        const decrypted = decryptCredential(envelope, credentialKey, previousCredentialKeys);
+        if (credentialNeedsReencryption(envelope, credentialKey)
+          && typeof store.rotateHubAccountCredential === 'function') {
+          // Conditional rotation never overwrites a concurrent credential edit.
+          await store.rotateHubAccountCredential(account.id, envelope, encryptCredential(decrypted, credentialKey));
+        }
+        const metadata = credentialMetadata(decrypted);
+        account.credentialConfigured = credentialIsConfigured(decrypted);
+        if (metadata) account.credentialMetadata = metadata;
+      } catch (error) {
+        logger.warn?.(`[hub-accounts] metadata unavailable for ${account.id}: ${error.message}`);
+      }
+    }
+  }
+
   async function updatePreferences(id, merge) {
     const saved = await runTransaction(async executor => {
       const account = await (store.getHubAccountForUpdate || store.getHubAccount).call(store, id, executor);
@@ -744,37 +771,14 @@ function createHubAccountService({
     const accounts = await store.listHubAccounts();
     const snapshots = await snapshotsFor(accounts);
     const summaries = await store.accountFingerprintSummaries?.(accounts.map(account => account.id));
-    const result = [];
-    for (const account of accounts) {
-      const snapshot = snapshots.get(account.id) || null;
-      let metadata = null;
-      let credentialConfigured = null;
-      if (includeCredentialMetadata) {
-        try {
-          const envelope = await store.getHubAccountCredential(account.id);
-          const decrypted = decryptCredential(envelope, credentialKey, previousCredentialKeys);
-          if (credentialNeedsReencryption(envelope, credentialKey)
-            && typeof store.rotateHubAccountCredential === 'function') {
-            // Conditional rotation never overwrites a concurrent credential edit.
-            await store.rotateHubAccountCredential(
-              account.id,
-              envelope,
-              encryptCredential(decrypted, credentialKey)
-            );
-          }
-          metadata = credentialMetadata(decrypted);
-          credentialConfigured = credentialIsConfigured(decrypted);
-        } catch (error) {
-          logger.warn?.(`[hub-accounts] metadata unavailable for ${account.id}: ${error.message}`);
-        }
+    const result = accounts.map(account =>
+      ({ ...publicAccount(account, snapshots.get(account.id) || null, summaries?.get(account.id)),
+        ...(directory ? { preferences: account.preferences } : {}) }));
+    if (includeCredentialMetadata) {
+      // Only owner requests read envelopes. Bound memory even for large credentials.
+      for (let start = 0; start < result.length; start += CREDENTIAL_BATCH_SIZE) {
+        await addCredentialMetadata(result.slice(start, start + CREDENTIAL_BATCH_SIZE));
       }
-      const visible = publicAccount(account, snapshot, summaries?.get(account.id));
-      result.push({
-        ...visible,
-        ...(directory ? { preferences: account.preferences } : {}),
-        ...(credentialConfigured === null ? {} : { credentialConfigured }),
-        ...(metadata ? { credentialMetadata: metadata } : {})
-      });
     }
     return result;
   }

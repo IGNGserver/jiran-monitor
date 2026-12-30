@@ -9,6 +9,59 @@ const { LIMITS } = require('../../src/hub/fingerprints/policy');
 
 const PROFILE = '11111111-1111-4111-8111-111111111111';
 
+test('an idle worker keeps heartbeats and maintenance without loading three empty queues', async t => {
+  const ctx = createHarness(t, { start: false });
+  await ctx.createProfile({ profileId: PROFILE });
+  const calls = [];
+  for (const key of ['touchWorker', 'prune', 'listExpiredRuns', 'listDueProfileIds', 'listQueuedRuns']) {
+    const run = ctx.store[key];
+    ctx.store[key] = (...args) => {
+      calls.push(key);
+      return run(...args);
+    };
+  }
+  const revision = ctx.store.state.control.feedRev;
+  ctx.service.start();
+  await ctx.service.worker.drain();
+  ctx.advance(5000, { heartbeat: false });
+  await ctx.pump();
+  assert.deepEqual(calls, ['touchWorker', 'prune', 'touchWorker']);
+  assert.equal(ctx.store.state.control.lastTickAt, ctx.clock);
+  assert.equal(ctx.store.state.control.feedRev, revision);
+  assert.equal(ctx.calls.length, 0);
+});
+
+test('manual admission during an idle check wakes the worker once without waiting for the next interval', async t => {
+  const ctx = createHarness(t, { start: false });
+  const profile = await ctx.createProfile();
+  const checking = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let checks = 0;
+  const touch = ctx.store.touchWorker;
+  ctx.store.touchWorker = async () => {
+    const result = await touch();
+    if (++checks === 1) {
+      checking.resolve();
+      await release.promise;
+    }
+    return result;
+  };
+  ctx.service.start();
+  await checking.promise;
+  let admitted;
+  try {
+    admitted = await ctx.run(profile);
+    ctx.service.worker.wake();
+    ctx.service.worker.wake();
+  } finally {
+    release.resolve();
+  }
+  await ctx.service.worker.drain();
+  assert.equal(checks, 2);
+  assert.equal(ctx.calls.length, 1);
+  assert.equal((await ctx.store.getRun(admitted.runId)).state, 'completed');
+});
+
 test('save makes no requests, credential is encrypted, manual run is idempotent and durable', async t => {
   const ctx = createHarness(t);
   const profile = await ctx.createProfile({ profileId: PROFILE });

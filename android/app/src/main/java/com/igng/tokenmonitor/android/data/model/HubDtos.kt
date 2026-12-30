@@ -788,10 +788,79 @@ data class FingerprintOptionsDto(
   val destinations: FingerprintDestinationsDto = FingerprintDestinationsDto(),
   val execution: FingerprintExecutionDto = FingerprintExecutionDto(),
   val ready: Boolean = false,
-  val asOf: String? = null
+  val asOf: String? = null,
+  val insightsVersion: Int? = null
 )
 
 typealias FingerprintOptionsResponseDto = FingerprintOptionsDto
+
+@Serializable
+data class FingerprintInsightsDto(
+  val days: Int,
+  val reference: FingerprintInsightReferenceDto? = null,
+  val items: List<FingerprintChannelDto>
+)
+
+@Serializable
+data class FingerprintInsightReferenceDto(
+  val id: String,
+  val host: String,
+  val expectedModel: String,
+  val inputTotal: Long? = null,
+  val createdAt: String,
+  val review: String? = null,
+  val reviewAt: String? = null
+)
+
+@Serializable
+data class FingerprintAgreementDto(
+  val task: Int,
+  val matching: Int,
+  val comparable: Int
+)
+
+@Serializable
+data class FingerprintPatternDto(
+  val first: Int,
+  val second: Int,
+  val differentTasks: List<Int>
+)
+
+@Serializable
+data class FingerprintChannelDto(
+  val profileId: String,
+  val name: String,
+  val expectedModel: String,
+  val protocol: String,
+  val recipe: String,
+  val preset: String,
+  val outputCap: Int,
+  val runs: Int,
+  val successful: Int,
+  val medianMs: Double? = null,
+  val mixedLabels: Int,
+  val unexpectedLabels: Int,
+  val alternating: Boolean? = null,
+  val comparison: String,
+  val matching: Int,
+  val comparable: Int,
+  val inputMedian: Double? = null,
+  val inputDelta: Double? = null,
+  val taskAgreement: List<FingerprintAgreementDto> = emptyList(),
+  val excluded: Map<String, Int>? = null,
+  val patternEvidence: FingerprintPatternDto? = null,
+  val recent: List<FingerprintInsightStepDto> = emptyList()
+)
+
+@Serializable
+data class FingerprintInsightStepDto(
+  val id: String,
+  val at: String,
+  val ok: Boolean,
+  val behavior: String? = null,
+  val changedTasks: List<Int>? = null,
+  val exclusion: String? = null
+)
 
 @Serializable
 data class FingerprintScheduleDto(

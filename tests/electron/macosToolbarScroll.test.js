@@ -252,6 +252,22 @@ function mountToolbar(sidebar, { compact = false, attach = Object.keys, move, mo
   };
 }
 
+test('reactivation retries rejected native controls but reuses a mounted toolbar', async () => {
+  let available = false;
+  const { report, flush, sent } = mountToolbar(true, {
+    attach: next => available ? Object.keys(next) : []
+  });
+  await flush();
+  assert.equal(report.needsRetry(), true);
+  available = true;
+  await report(report.needsRetry());
+  assert.equal(report.needsRetry(), false);
+  assert.equal(sent.length, 2);
+  report(report.needsRetry());
+  await flush();
+  assert.equal(sent.length, 2, 'unchanged controls do not require another native attachment');
+});
+
 function mountThemePicker(sidebar) {
   const pending = new Set();
   const toolbar = mountToolbar(sidebar, { timers: {
@@ -379,10 +395,11 @@ test('split navigation retires stale views before saving and ignores late mount 
 
 test('compact split title clips scrolling controls and forwards the navigation action to the drawer', async () => {
   let clicks = 0;
-  let focused = false;
+  let focus = '';
   const menu = {
     isConnected: true, setAttribute() {}, removeAttribute() {},
-    getAttribute: () => 'Menu', matches: () => focused, closest: () => null,
+    getAttribute: () => 'Menu', closest: () => null,
+    matches: selector => selector === ':focus-visible' ? focus === 'keyboard' : selector === ':focus-within' && Boolean(focus),
     clientWidth: 32, scrollWidth: 32, click() { clicks++; },
     getBoundingClientRect: () => ({ x: 96, y: 112, width: 32, height: 32 })
   };
@@ -392,12 +409,16 @@ test('compact split title clips scrolling controls and forwards the navigation a
   assert.deepEqual(await flush(), ['comparebar', 'navigation']);
   action('navigation');
   assert.equal(clicks, 1);
-  focused = true;
+  focus = 'pointer';
+  menu.inert = false;
+  assert.deepEqual(await flush(), ['comparebar', 'navigation']);
+  assert.equal(menu.inert, true, 'AppKit reclaims the pointer-focused trigger after a layout change');
+  focus = 'keyboard';
   scroll(92);
   assert.deepEqual(await flush(), ['compare', 'comparebar']);
   action('navigation');
   assert.equal(clicks, 1);
-  focused = false;
+  focus = '';
   assert.deepEqual(await mountToolbar(true, { menu }).flush(), ['compare', 'comparebar', 'navigation']);
 });
 

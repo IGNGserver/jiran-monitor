@@ -507,7 +507,9 @@ function createMemoryFingerprintStore(options = {}) {
     async touchWorker() {
       const at = now();
       state.control.lastTickAt = at;
-      return at;
+      const active = [...state.runs.values()].some(row => row.activeProfileId);
+      const due = [...state.profiles.values()].some(row => !row.deletedAt && row.dueAt !== null && row.dueAt <= at);
+      return { now: at, idle: !active && !due };
     },
     async renewLease(id, leaseId, leaseMs) {
       const at = now();
@@ -550,6 +552,13 @@ function createMemoryFingerprintStore(options = {}) {
       return [...state.profiles.values()].filter(row => !row.deletedAt)
         .sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0)).map(clone);
     },
+    async listProfilePage({ cursor, limit }) {
+      const rows = await this.listProfiles();
+      return rows.filter(row => !cursor || row.createdAt < cursor.at
+        || (row.createdAt === cursor.at && row.id < cursor.id))
+        .slice(0, limit + 1)
+        .map(row => ({ ...row, activeRunId: activeProfile(row.id)?.id || null }));
+    },
     async getBinding(profileId) {
       const row = state.bindings.get(profileId);
       return row ? clone(row) : null;
@@ -582,6 +591,15 @@ function createMemoryFingerprintStore(options = {}) {
         && row.finishedAt <= to && row.sent > 0 && ['completed', 'failed'].includes(row.state))
         .sort((a, b) => a.finishedAt - b.finishedAt || a.id.localeCompare(b.id));
       return Promise.all(runs.map(async row => ({ ...clone(row), samples: await this.listSamples(row.id) })));
+    },
+    async readRunStatus(id) {
+      const run = state.runs.get(id);
+      return run ? { feedRev: state.control.feedRev, now: now(), active: Boolean(run.activeProfileId) } : null;
+    },
+    async readRunProgress(since = null) {
+      const { feedRev } = state.control;
+      const items = since === String(feedRev) ? [] : [...state.runs.values()].filter(row => row.activeProfileId).map(clone);
+      return { feedRev, items };
     },
     async listRuns(filters = {}) {
       return listRunsIn(state, filters);

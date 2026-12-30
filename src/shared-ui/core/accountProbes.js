@@ -1,3 +1,5 @@
+import { canUseFingerprints } from './modelFingerprintActions.js';
+
 const subscriptions = new Set([
   'codex', 'antigravity', 'claude', 'cursor', 'copilot', 'gemini', 'grok', 'warp', 'qoder', 'opencode', 'ollama'
 ]);
@@ -82,19 +84,50 @@ export function probePatch(account, draft, acceptedVersion) {
   };
 }
 
-export function createAccountController({ state, request, confirmAction, notify, tr, render, toast, reload, navigate }) {
+// Share concurrent reads until navigation, a write or an invalidation makes
+// the result obsolete. Late replies must be harmless even if IPC ignores abort.
+function sharedRead(load) {
+  let active;
+  function read() {
+    if (active) return active.promise;
+    const controller = new AbortController();
+    const promise = load(controller.signal).finally(() => {
+      if (active?.controller === controller) active = null;
+    });
+    active = { controller, promise };
+    return promise;
+  }
+  function cancel() {
+    active?.controller.abort();
+    active = null;
+  }
+  return { read, cancel };
+}
+
+export function createAccountController({
+  state, request, confirmAction, notify, tr, render, toast, reload, navigate, visible = () => true
+}) {
   const seen = new Set();
-  let alertSeq = 0;
-  let runSeq = 0;
   let catalogSeq = 0;
   let sourcesSeq = 0;
+  const alertRead = sharedRead(loadAlerts);
+  const runRead = sharedRead(loadRuns);
+  let pending = null;
+  let refreshing = null;
+  let initialAlerts;
+  let deferredRecords = false;
+  const needsRecords = () => state.prefs.view === 'accounts' && canManageAccounts(state)
+    && state.prefs.limitTab !== 'health' && !(state.prefs.limitTab === 'profiles' && canUseFingerprints(state));
   const quiet = () => render({ quiet: true });
   const selected = () => state.accounts?.find(a => a.id === state.accountId);
   const api = (path, options) => request('/api/accounts' + path, { secret: state.secret, ...options });
   const version = () => state.authorization?.capabilities?.disclaimerVersion;
   function reset() {
-    alertSeq++;
-    runSeq++;
+    clearTimeout(pending?.timer);
+    clearTimeout(initialAlerts);
+    pending = refreshing = null;
+    deferredRecords = false;
+    alertRead.cancel();
     seen.clear();
     sourcesSeq++;
     state.accountSources = null;
@@ -108,10 +141,10 @@ export function createAccountController({ state, request, confirmAction, notify,
     select();
   }
   function select() {
-    runSeq++;
     catalogSeq++;
     state.accountCatalog = null;
     state.accountPrefsDraft = null;
+    runRead.cancel();
     state.accountRuns = [];
     state.accountRunsError = false;
     state.accountProbeDraft = null;
@@ -137,12 +170,16 @@ export function createAccountController({ state, request, confirmAction, notify,
     state.accountAccepted = current;
     return true;
   }
-  async function alerts() {
+  function alerts({ fresh = false } = {}) {
+    clearTimeout(initialAlerts);
+    if (fresh) alertRead.cancel();
+    return alertRead.read();
+  }
+  async function loadAlerts(signal) {
     if (!canProbe(state)) return;
-    const seq = ++alertSeq;
     try {
-      const response = await api('/alerts?state=open');
-      if (seq !== alertSeq || !canProbe(state)) return;
+      const response = await api('/alerts?state=open', { signal });
+      if (signal.aborted || !canProbe(state)) return;
       const open = new Map();
       for (const alert of response.alerts || []) {
         const { accountId, alertId, kind, state: status } = alert;
@@ -160,9 +197,9 @@ export function createAccountController({ state, request, confirmAction, notify,
       const target = open.get(state.accountAlertId);
       if (target && !state.accountId && state.prefs.view === 'accounts') navigate(target.accountId, target.alertId, true);
     } catch {
-      if (seq === alertSeq) state.accountAlertError = true;
+      if (!signal.aborted) state.accountAlertError = true;
     } finally {
-      if (seq === alertSeq) quiet();
+      if (!signal.aborted) quiet();
     }
   }
   async function catalog(force = false) {
@@ -185,22 +222,21 @@ export function createAccountController({ state, request, confirmAction, notify,
       if (seq === catalogSeq) quiet();
     }
   }
-  async function runs() {
+  async function loadRuns(signal) {
     const id = state.accountId;
     const external = reported(selected()) || id?.startsWith('reported_');
-    if (!id || !(external ? hasDirectory(state) : canProbe(state)) || state.prefs.view !== 'accounts') return;
-    const seq = ++runSeq;
+    if (!id || !(external ? hasDirectory(state) : canProbe(state)) || !needsRecords() || !visible()) return;
     try {
       const result = external
-        ? await request('/api/account-directory/' + encodeURIComponent(id) + '/history', { secret: state.secret })
-        : await api('/' + encodeURIComponent(id) + '/fingerprint/runs');
-      if (seq !== runSeq) return;
+        ? await request('/api/account-directory/' + encodeURIComponent(id) + '/history', { secret: state.secret, signal })
+        : await api('/' + encodeURIComponent(id) + '/fingerprint/runs', { signal });
+      if (signal.aborted || id !== state.accountId || !(external ? hasDirectory(state) : canProbe(state))) return;
       state.accountRuns = (external ? result.modelChecks : result.runs) || [];
       state.accountRunsError = false;
     } catch {
-      if (seq === runSeq) state.accountRunsError = true;
+      if (!signal.aborted) state.accountRunsError = true;
     } finally {
-      if (seq === runSeq) quiet();
+      if (!signal.aborted) quiet();
     }
   }
   async function sources() {
@@ -268,10 +304,64 @@ export function createAccountController({ state, request, confirmAction, notify,
       }
     }
   }
-  async function refresh() {
-    const visible = state.prefs.view === 'accounts' && canManageAccounts(state);
-    await Promise.allSettled([alerts(), runs(), visible ? reload() : null, visible ? sources() : null]);
-    if (visible) await catalog();
+  function scheduleRefresh() {
+    // Legacy Hubs send the alert and its stats frame separately. Use a fixed
+    // window and one trailing refresh so a busy stream cannot starve reads.
+    if (!pending || pending.timer != null || refreshing) return;
+    pending.timer = setTimeout(() => { void refresh({ history: false }); }, 100);
+  }
+  function invalidate(reason) {
+    if (!canManageAccounts(state)) return;
+    const alert = reason === 'account-alert' || reason === 'account-alert-acknowledged';
+    if (reason !== 'account-update' && !(hasDirectory(state) && ['account-preferences', 'quota-update'].includes(reason)) && (!canProbe(state) || (!alert && reason !== 'account-fingerprint'))) return;
+    if (!alert && !needsRecords()) return;
+    if (!alert && !visible()) {
+      deferredRecords = true;
+      return;
+    }
+    if (alert) alertRead.cancel();
+    pending ??= { history: false };
+    pending.history ||= reason === 'account-alert' || reason === 'account-fingerprint';
+    scheduleRefresh();
+  }
+  function reveal() {
+    if (!deferredRecords || !visible()) return;
+    deferredRecords = false;
+    if (needsRecords()) return refresh({ fresh: true });
+  }
+  async function refresh({ history = true, waitForStream = false, fresh = false } = {}) {
+    if (pending) {
+      clearTimeout(pending.timer);
+      history ||= pending.history;
+      pending = null;
+      fresh = true;
+    }
+    if (fresh) {
+      alertRead.cancel();
+      if (history) runRead.cancel();
+    }
+    // Prefer the post-handshake read to cover changes during connection setup.
+    // A blocked stream must never prevent REST-only clients from seeing alerts.
+    const deferAlerts = waitForStream && canProbe(state);
+    if (deferAlerts) {
+      clearTimeout(initialAlerts);
+      initialAlerts = setTimeout(alerts, 1000);
+    }
+    // Keep alert verification available to desktop notifications while hidden.
+    // The account list and history only need one catch-up on reveal.
+    const records = needsRecords();
+    deferredRecords = records && !visible();
+    const task = Promise.allSettled([
+      deferAlerts ? null : alerts(), history ? runRead.read() : null, records && !deferredRecords ? reload() : null,
+      records && !deferredRecords ? sources() : null
+    ]);
+    refreshing = task;
+    await task;
+    if (refreshing === task) {
+      if (needsRecords() && visible()) await catalog();
+      refreshing = null;
+      scheduleRefresh();
+    }
   }
   async function field(key, value, repaint = true) {
     if (key === 'accountFilter' && hasDirectory(state) && typeof value === 'string') {
@@ -420,11 +510,10 @@ export function createAccountController({ state, request, confirmAction, notify,
         if (current()) toast(tr('accounts.updated'));
       }
       if (action === 'ack') {
-        alertSeq++;
         state.accountAlerts = state.accountAlerts.filter(item => item.alertId !== value);
       }
       if (generation !== state.authorizationGeneration) return;
-      await refresh();
+      await refresh({ history: action === 'run' || reported(account), fresh: true });
       return true;
     } catch {
       if (generation === state.authorizationGeneration) {
@@ -442,5 +531,5 @@ export function createAccountController({ state, request, confirmAction, notify,
     catalogSeq++;
     state.accountCatalog = null;
   }
-  return { reset, select, consent, alerts, runs, refresh, command, field, catalog, sourceAction, invalidateCatalog };
+  return { reset, select, consent, alerts, runs: runRead.read, refresh, invalidate, reveal, command, field, catalog, sourceAction, invalidateCatalog };
 }

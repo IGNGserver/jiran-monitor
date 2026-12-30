@@ -233,6 +233,108 @@ test('interval and daily schedules use scheduled history and local calendar date
   assert.equal(await count(daily.id), 2);
 });
 
+test('schedule scan skips idle accounts and rechecks stale candidates before dispatch', async t => {
+  const { service, accounts, store, advance, updates } = fixture(t, { logger: {} });
+  const schedule = { enabled: true, mode: 'interval', intervalMinutes: 30 };
+  const daily = { enabled: true, mode: 'daily_time', timeOfDay: '09:00', timeZone: 'Asia/Shanghai' };
+  const add = schedule => accounts.addAccount({ ...api, fingerprintConfig: { ...api.fingerprintConfig, schedule } });
+  const interval = await add(schedule);
+  const morning = await add(daily);
+  const disabled = await add(schedule);
+  await store.updateHubAccount(disabled.id, { fingerprintProbeEnabled: false });
+  const recent = '2026-12-29T00:58:00Z';
+  const candidates = [
+    { id: interval.id, schedule, lastScheduledAt: recent },
+    { id: morning.id, schedule: daily, lastScheduledAt: null }
+  ];
+  store.listAccountFingerprintSchedules = async () => candidates;
+  const get = store.getHubAccount.bind(store);
+  const reads = [];
+  store.getHubAccount = id => { reads.push(id); return get(id); };
+  await service.tick();
+  assert.deepEqual(reads, []);
+  advance(60_000);
+  candidates.unshift({ id: disabled.id, schedule }, { id: 'invalid', schedule: { ...daily, timeZone: 'bad-zone' } });
+  await service.tick();
+  assert.ok(reads.includes(disabled.id));
+  assert.deepEqual(updates.map(event => event.accountId), [morning.id]);
+  // A second scan with the same stale rows must see the newly persisted run.
+  await service.tick();
+  assert.equal(updates.length, 1);
+  advance(28 * 60_000);
+  await service.tick();
+  assert.deepEqual(updates.map(event => event.accountId), [morning.id, interval.id]);
+});
+
+test('compact account streams skip fleet snapshots without affecting concurrent legacy streams', async t => {
+  let reported = 'atlas';
+  const hub = createHub({
+    host: '127.0.0.1', port: 0, adminSecret: 'fixture-owner', trustProxy: true,
+    repository: new MemoryRepository(), logger: { warn() {}, info() {}, error() {} },
+    accountFingerprintOptions: { resolve, transport: async () => ({ model: reported }) }
+  });
+  await hub.start();
+  const base = 'http://127.0.0.1:' + hub.server.address().port + '/api/';
+  const headers = { authorization: 'Bearer fixture-owner', 'x-forwarded-proto': 'https' };
+  const readers = [];
+  t.after(async () => {
+    await Promise.allSettled(readers.map(reader => reader.cancel()));
+    await hub.stop();
+  });
+  async function stream(query) {
+    const response = await fetch(base + 'stats/stream' + query, { headers, signal: AbortSignal.timeout(5000) });
+    assert.equal(response.status, 200);
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    readers.push(reader);
+    let buffer = '';
+    async function next() {
+      while (!buffer.includes('\n\n')) {
+        const chunk = await reader.read();
+        assert.equal(chunk.done, false);
+        buffer += chunk.value;
+      }
+      const end = buffer.indexOf('\n\n');
+      const [event, data] = buffer.slice(0, end).split('\n');
+      buffer = buffer.slice(end + 2);
+      return { event: event.slice(7), data: JSON.parse(data.slice(6)) };
+    }
+    assert.equal((await next()).event, 'snapshot');
+    return next;
+  }
+  const first = await hub.accountService.addAccount(api);
+  const second = await hub.accountService.addAccount(api);
+  const third = await hub.accountService.addAccount(api);
+  const modern = await stream('?detail=slim&accountEvents=1');
+  const builds = hub.getResourceMetrics().publisher.builds;
+  const change = { event: 'account-change', data: { reason: 'account-fingerprint' } };
+  await hub.accountFingerprintService.runForAccount(first.id, manual);
+  assert.deepEqual(await modern(), change);
+  reported = 'unexpected-model';
+  await hub.accountFingerprintService.runForAccount(third.id, manual);
+  const alert = await modern();
+  assert.equal(alert.event, 'account-alert');
+  assert.equal(alert.data.accountId, third.id);
+  assert.deepEqual(Object.keys(alert.data).sort(), ['accountId', 'alertId', 'type']);
+  const ack = await fetch(base + 'accounts/alerts/' + alert.data.alertId + '/ack', { method: 'POST', headers });
+  assert.equal((await ack.json()).alert.state, 'acknowledged');
+  assert.deepEqual(await modern(), { event: 'account-change', data: { reason: 'account-alert-acknowledged' } });
+  assert.deepEqual(hub.getResourceMetrics().publisher, { builds, active: false, dirty: false });
+  reported = 'atlas';
+  const legacy = await stream('?detail=slim');
+  await hub.accountFingerprintService.runForAccount(second.id, manual);
+  assert.deepEqual(await modern(), change);
+  const snapshot = await legacy();
+  assert.equal(snapshot.event, 'stats');
+  assert.equal(snapshot.data.reason, 'account-fingerprint');
+  assert.ok(snapshot.data.stats);
+  await hub.accountService.updateAccount(first.id, { label: 'new label' });
+  for (const read of [modern, legacy]) {
+    const update = await read();
+    assert.equal(update.event, 'stats');
+    assert.equal(update.data.reason, 'account-update');
+  }
+});
+
 test('owner account routes expose only safe summaries, history, alerts and acknowledgements', async t => {
   const hub = createHub({
     host: '127.0.0.1', port: 0, adminSecret: 'fixture-owner', trustProxy: true,

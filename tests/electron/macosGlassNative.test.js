@@ -8,6 +8,7 @@ const {
   createMacosGlassApi,
   validateToolbarSlot,
   applyMacosGlass,
+  hideMacosSplitSidebar,
   refreshMacosGlass,
   macosGlassBackdropMode,
   syncMacosToolbar,
@@ -1138,6 +1139,49 @@ test('JiranSidebarBackdrop prefers Path A split-view host, reports Path B fallba
   assert.equal(harness.getBackdropSuperview(), 0n);
 });
 
+test('collapsing an edge-to-edge split sidebar keeps its host until window teardown', () => {
+  const harness = createMockObjcHarness({ sidebarBackdrop: true, backdropModeCode: 1, enableMinimizeBridge: true });
+  const api = createMacosGlassApi(harness.koffi);
+  const win = harness.makeWindow();
+  const { CONTENT_VIEW, BACKDROP_VIEW } = harness.constants;
+  const options = { platform: 'darwin', api, generation: '27' };
+  const expand = (width = 232) => applyMacosGlass(win, 'liquid-glass', {
+    ...options, sidebar: { x: 0, y: 0, width, height: 740, radius: 0 }
+  });
+  const hide = () => hideMacosSplitSidebar(win, options);
+  const hidden = () => harness.getBackingStats().backdropHidden;
+  assert.equal(hide(), false);
+  assert.ok(expand());
+  assert.ok(syncMacosMinimizeBacking(win, options));
+  for (const width of [232, 220, 232]) {
+    assert.ok(hide());
+    assert.ok(hide());
+    refreshMacosGlass(win, options);
+    assert.equal(hidden(), true);
+    assert.equal(macosGlassBackdropMode(win, options), null);
+    assert.equal(harness.getBackdropSuperview(), CONTENT_VIEW);
+    assert.ok(expand(width));
+    assert.equal(harness.backdropPayloads.at(-1).width, width);
+    assert.equal(hidden(), false);
+    assert.equal(macosGlassBackdropMode(win, options), 'split-view');
+  }
+  assert.equal(harness.calls.filter(([name, target]) => name === 'setHidden:' && target === BACKDROP_VIEW).length, 6);
+  assert.equal(harness.getBackdropReleased(), 0);
+  harness.postWindowNotification('NSWindowWillMiniaturizeNotification');
+  assert.ok(hide());
+  harness.postWindowNotification('NSWindowDidDeminiaturizeNotification');
+  assert.equal(hidden(), true, 'restore must not reopen the sidebar');
+  harness.postWindowNotification('NSWindowWillMiniaturizeNotification');
+  assert.ok(expand());
+  assert.equal(hidden(), true, 'minimize backing still covers the expanded sidebar');
+  harness.postWindowNotification('NSWindowDidDeminiaturizeNotification');
+  assert.equal(hidden(), false);
+  assert.ok(hide());
+  win.emitClosed();
+  assert.equal(harness.getBackdropReleased(), 1);
+  assert.equal(harness.getBackdropSuperview(), 0n);
+});
+
 test('edge-to-edge sidebar detachment and fallback preserve live toolbar actions', () => {
   for (const syncBackdropFails of [false, true]) {
     const harness = createMockObjcHarness({ enableMinimizeBridge: true, sidebarBackdrop: true, syncBackdropFails });
@@ -1150,6 +1194,8 @@ test('edge-to-edge sidebar detachment and fallback preserve live toolbar actions
     const sidebar = { x: 0, y: 0, width: 210, height: 740, radius: 0 };
     assert.ok(applyMacosGlass(win, 'liquid-glass', { ...options, sidebar }));
     assert.deepEqual(harness.backdropPayloads.at(-1), { ...sidebar, floating: false });
+    const split = macosGlassBackdropMode(win, options) === 'split-view';
+    assert.equal(hideMacosSplitSidebar(win, options), split);
     harness.pressRefresh();
     clearMacosGlass(win, { ...options, keepToolbar: true, keepMinimizeBacking: true });
     harness.pressRefresh();

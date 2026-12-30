@@ -174,8 +174,14 @@ function createMacosGlassApi(koffi) {
   const notificationCenterClass = objcGetClass('NSNotificationCenter');
   const caTransactionClass = objcGetClass('CATransaction');
   const NS_WINDOW_BELOW = -1;
+  const NS_VIEW_MIN_X_MARGIN = 1n;
   const NS_VIEW_WIDTH_SIZABLE = 1n << 1n;
+  const NS_VIEW_MIN_Y_MARGIN = 1n << 3n;
   const NS_VIEW_HEIGHT_SIZABLE = 1n << 4n;
+  const NS_VIEW_MAX_Y_MARGIN = 1n << 5n;
+  const pinWindowControls = modeApi.macosLiquidGlassGeneration({
+    platform: process.platform, osRelease: require('node:os').release()
+  }) === '27';
   // AppKit NSGlassEffectViewStyleRegular = 0 (1 is the thinner Clear style).
   const NS_GLASS_EFFECT_STYLE_REGULAR = 0;
   const BACKDROP_MODE_BY_CODE = Object.freeze({
@@ -207,6 +213,24 @@ function createMacosGlassApi(koffi) {
   function forgetSuppressedView(key, view) {
     const state = minimizeStates.get(key);
     if (state) state.hiddenViews = state.hiddenViews.filter(hidden => hidden !== view);
+  }
+
+  // Removing the edge-to-edge split controller makes AppKit lay out the
+  // standard window buttons at its default inset on the next run loop.
+  // Keep the host in its window until actual teardown.
+  function hideSplitSidebar(nativeView) {
+    const win = nativeView && sendPtr(nativeView, selWindow);
+    if (!win) return false;
+    const key = pointerKey(win);
+    const entry = glassViews.get(key);
+    if (entry?.mode !== 'split-view' || entry.floating) return false;
+    if (!entry.collapsed) {
+      sendVoidBool(entry.view, selSetHidden, true);
+      // Restoring a minimized window must not reveal a collapsed sidebar.
+      forgetSuppressedView(key, entry.view);
+      entry.collapsed = true;
+    }
+    return true;
   }
 
   function removeGlassByKey(key, keepToolbar = false) {
@@ -332,6 +356,12 @@ function createMacosGlassApi(koffi) {
           const modeCode = Number(sendUint64(backdropView, selector('jiranBackdropMode')));
           entry.floating = floating;
           entry.mode = BACKDROP_MODE_BY_CODE[modeCode] || 'regular-fallback';
+          if (entry.collapsed) {
+            const state = minimizeStates.get(key);
+            if (state?.suppressed) state.hiddenViews.push(backdropView);
+            else sendVoidBool(backdropView, selSetHidden, false);
+            entry.collapsed = false;
+          }
           if (createdNow) {
             syncGlassViewHierarchy(nativeWindow, contentView, backdropView, { invalidateShadow: true });
           }
@@ -401,7 +431,7 @@ function createMacosGlassApi(koffi) {
     const entry = glassViews.get(key);
     const glassView = entry?.view;
     let refreshedAny = false;
-    if (glassView) {
+    if (glassView && !entry.collapsed) {
       ensureWindowTransparentBacking(nativeWindow, contentView);
       if (entry.kind === 'backdrop' && responds(glassView, selector('jiranRefreshBackdrop'))) {
         sendVoid(glassView, selector('jiranRefreshBackdrop'));
@@ -884,6 +914,13 @@ function createMacosGlassApi(koffi) {
     }
   }
 
+  // AppKit moves pinned views synchronously during live resize. A cached
+  // origin alone can no longer tell us if the view is in the requested slot.
+  function toolbarPosition(entry, { bounds }, { origin }) {
+    const position = origin.x + '/' + origin.y;
+    return entry.pinned ? position + '/' + bounds.size.width + '/' + bounds.size.height : position;
+  }
+
   // Positions never create or reveal a view, change its action, or write a
   // selection back during AppKit tracking. Validate the entire batch first.
   function moveToolbarControls(nativeView, positions, zoom) {
@@ -899,7 +936,7 @@ function createMacosGlassApi(koffi) {
       moves.push({ entry, slot, frame });
     }
     for (const { entry, slot, frame } of moves) {
-      const position = frame.origin.x + '/' + frame.origin.y;
+      const position = toolbarPosition(entry, geometry, frame);
       if (entry.position === position) continue;
       placeToolbarControl(entry, slot, frame);
       entry.position = position;
@@ -1002,6 +1039,14 @@ function createMacosGlassApi(koffi) {
       else if (popupSlots.includes(slot)) entry = createPopupPicker(content, frame, bridge, items, label, controlSize);
       else entry = createToolbarButton(content, frame, bridge, slot, label, active, controlSize);
       if (!entry) return false;
+      // Only window chrome follows the edges. Scrolling slots still take
+      // their position and clipping exclusively from the reading pane.
+      if (pinWindowControls && ['navigation', 'device', 'refresh', 'periods', 'calendar'].includes(slot)) {
+        const trailing = slot !== 'navigation' && slot !== 'device';
+        const bottom = geometry.flipped ? NS_VIEW_MAX_Y_MARGIN : NS_VIEW_MIN_Y_MARGIN;
+        sendVoidUint64(entry.view, selSetAutoresizingMask, trailing ? bottom | NS_VIEW_MIN_X_MARGIN : bottom);
+        entry.pinned = true;
+      }
       createdNow = true;
       toolbarControls.set(id, entry);
       if (entry.menu && onTracking) {
@@ -1039,7 +1084,7 @@ function createMacosGlassApi(koffi) {
     // layout writes when the frame and state match, while still reconciling
     // native selection drift if an earlier click was ignored by the renderer.
     const stateKey = [width, height, index, interactive, layout.checked, layout.disabled].join('/');
-    const position = frame.origin.x + '/' + frame.origin.y;
+    const position = toolbarPosition(entry, geometry, frame);
     const moved = entry.position !== position;
     if (!createdNow && entry.stateKey === stateKey && !moved) {
       if (segmented && !entry.menu && Number(sendUint64(control, selector('selectedSegment'))) !== index) {
@@ -1304,10 +1349,12 @@ function createMacosGlassApi(koffi) {
     refresh(nativeView) {
       return refreshGlass(nativeView);
     },
+    hideSplitSidebar,
     backdropMode(nativeView) {
       if (!nativeView) return null;
       const nativeWindow = sendPtr(nativeView, selWindow);
-      return nativeWindow ? (glassViews.get(pointerKey(nativeWindow))?.mode || null) : null;
+      const entry = nativeWindow && glassViews.get(pointerKey(nativeWindow));
+      return entry && !entry.collapsed ? entry.mode : null;
     },
     clear(nativeView, keepToolbar = false) {
       if (!nativeView) return false;
@@ -1538,6 +1585,16 @@ function syncMacosToolbar(win, layouts, onSelect, onTracking, options = {}) {
     : runBatch();
 }
 
+function hideMacosSplitSidebar(win, options = {}) {
+  if ((options.platform || process.platform) !== 'darwin' || !win || win.isDestroyed?.()) return false;
+  const api = options.api || loadMacosGlassApi();
+  try {
+    return api?.hideSplitSidebar?.(nativeHandleValue(win)) === true;
+  } catch (_) {
+    return false;
+  }
+}
+
 function clearMacosGlass(win, options = {}) {
   if ((options.platform || process.platform) !== 'darwin') return false;
   if (!win) return false;
@@ -1644,6 +1701,7 @@ module.exports = {
   applyMacosGlass,
   refreshMacosGlass,
   macosGlassBackdropMode,
+  hideMacosSplitSidebar,
   syncMacosToolbar,
   validateToolbarSlot,
   clearMacosGlass,

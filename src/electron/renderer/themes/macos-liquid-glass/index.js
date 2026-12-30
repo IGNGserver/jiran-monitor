@@ -54,7 +54,7 @@ function readingSnapshot(root, prefs, snapshot) {
   usageLocation = undefined;
   const lastFingerprintPage = fingerprintPage;
   fingerprintPage = undefined;
-  if (prefs.view === 'usage' && prefs.usageTab === 'fingerprints') {
+  if (prefs.view === 'accounts' && prefs.limitTab === 'profiles') {
     const sheet = root.querySelector('[data-model-fingerprint-sheet]');
     const section = root.querySelector('[data-model-fingerprints]');
     if (!section) return;
@@ -227,18 +227,19 @@ export const presentation = {
   decorateSettingsNav,
   commitContent(root, html, meta) {
     const detail = meta.view === 'usage' && (meta.tab === 'models' || meta.tab === 'sessions');
-    const prepare = meta.view === 'devices' ? prepareDevices : detail ? prepareDetail : undefined;
+    const prepare = meta.view === 'devices' ? prepareDevices
+      : meta.view === 'accounts' ? prepareAccounts : detail ? prepareDetail : undefined;
     commitContent(root, html, meta, prepare);
-    if (meta.view === 'usage' && meta.tab === 'fingerprints') {
-      // Editors occupy the Usage panel. Do not leave a second
-      // set of focusable actions or a paid Run button behind the editor.
-      const editor = root.querySelector('[data-model-fingerprint-sheet-host]');
-      if (editor) editor.parentElement.replaceChildren(editor);
-    }
   },
   revealSection, filters: 'popover', rangeFocus: 'invoker', enterView: false, animateDisclosure: false,
   modelControls, searchIcon: true, suggestions: true, containCompareBar: true
 };
+
+function prepareAccounts(fragment) {
+  // Remove the underlying paid Run action before any native control binds.
+  const editor = fragment.querySelector('[data-model-fingerprint-sheet-host]');
+  if (editor) editor.parentElement.replaceChildren(editor);
+}
 
 export function mount({ bridge, transport, own }) {
   document.documentElement.setAttribute('data-system-scrollbars', '');

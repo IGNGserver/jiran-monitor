@@ -377,11 +377,7 @@ function createHub({
   const accountFingerprintService = accountService && auth.configured && store.listAccountFingerprintRuns
     ? createAccountFingerprintService({
       ...accountFingerprintOptions, store, accountService, logger,
-      onAlert({ accountId, alertId }) {
-        const event = JSON.stringify({ type: 'account-alert', accountId, alertId });
-        for (const writer of sseWriters.values()) writer.write(`event: account-alert\ndata: ${event}\n\n`);
-      },
-      onUpdate: () => { void broadcastStats('account-fingerprint'); }
+      onUpdate: ({ type, accountId }, alertId) => broadcastAccountChange(type, accountId, alertId)
     }) : null;
   const fingerprints = injectedFingerprints || (auth.configured
     ? createFingerprints({
@@ -645,6 +641,26 @@ function createHub({
     }
   }
 
+  function accountOnly(reason) {
+    return reason === 'account-fingerprint' || reason === 'account-alert-acknowledged';
+  }
+
+  // Neither probe results nor acknowledgements change usage or quota. Send
+  // one invalidation immediately, even if a concurrent ingest is coalesced.
+  function broadcastAccountChange(reason, accountId, alertId) {
+    const event = alertId ? 'account-alert' : 'account-change';
+    const data = alertId ? { type: event, accountId, alertId } : { reason };
+    const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+    let legacy = statsListeners.size > 0;
+    for (const writer of sseWriters.values()) {
+      if (!writer.accountEvents) legacy = true;
+      if (alertId || writer.accountEvents) writer.write(payload, alertId ? event : reason);
+    }
+    // A legacy refresh must never turn a queued fleet update into an
+    // account-only notification and hide it from newer subscribers.
+    if (legacy && !stopped) void publisher.request(reason, { preservePendingReason: true });
+  }
+
   // The frame each subscriber asked for, built once per shape per broadcast.
   //
   // A frame is re-sent on every ingest broadcast, so shipping the full snapshot to
@@ -668,7 +684,8 @@ function createHub({
     for (const res of sseClients) {
       // A registered connection only gets a writer after its snapshot is ready.
       // Do not send implicit headers or queue older broadcasts during that read.
-      sseWriters.get(res)?.write(payloadFor(sseShapes.get(res)));
+      const writer = sseWriters.get(res);
+      if (writer && !(writer.accountEvents && accountOnly(reason))) writer.write(payloadFor(sseShapes.get(res)));
     }
   }
 
@@ -1729,7 +1746,7 @@ function createHub({
           const alert = await store.updateAccountAlertState(ack[1], 'acknowledged', new Date());
           check(alert, 'alert_not_found', 404);
           await recordAccountAudit(owner.principal, 'account.alert.ack', alert.accountId, { alertId: alert.alertId });
-          void broadcastStats('account-alert-acknowledged');
+          broadcastAccountChange('account-alert-acknowledged');
           return sendJson(res, 200, { ok: true, alert });
         }
         const id = probe[1];
@@ -1894,7 +1911,7 @@ function createHub({
       if (!sseClients.has(res)) return;
       const initial = statsFrame('snapshot', 'snapshot', snapshot, new Date().toISOString());
       const writer = createSseWriter(res, { summaryBytes: slim ? initial.length : null });
-      sseWriters.set(res, writer);
+      sseWriters.set(res, { ...writer, accountEvents: url.searchParams.get('accountEvents') === '1' });
       if (!writer.write(initial)) return;
       // Heartbeats intentionally do not query MySQL. Slow reads therefore never
       // delay the fixed 30-second SSE keepalive cadence.

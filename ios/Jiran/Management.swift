@@ -42,6 +42,7 @@ struct Accounts: View {
     @State private var busy = false
     @State private var search = ""
     @State private var revision = 0
+    @State private var creation = AccountEditor()
     @State private var includeArchived = false
 
     var body: some View {
@@ -50,13 +51,22 @@ struct Accounts: View {
                 Text(tr("accounts")).tag(false)
                 Text(tr("probe_health")).tag(true)
             }.pickerStyle(.segmented).padding(.horizontal)
-            if health { Limits() } else { list }
+            if health {
+                if app.stats.quotas(at: app.now).contains(where: \.reported) { ReportedLimits() }
+                else { Limits() }
+            } else { list }
         }
-        .sheet(item: $editor) { target in
+        .sheet(item: $editor, onDismiss: { creation.draft = nil }) { target in
             if target.id.isEmpty {
-                AccountForm(supported: doc["providers"].rows.map(\.text)) {
-                    app.accounts.changed += 1
-                    await app.refresh()
+                if let draft = creation.draft {
+                    AccountForm(draft: draft) {
+                        app.accounts.changed += 1
+                        await app.refresh()
+                    }
+                } else {
+                    ProgressView().task {
+                        creation.draft = AccountDraft(existing: nil, supported: doc["providers"].rows.map(\.text))
+                    }
                 }
             } else {
                 AccountConfiguration(id: target.id)
@@ -69,7 +79,7 @@ struct Accounts: View {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         if query.isEmpty { return rows }
         return rows.filter { row in
-            [row.accountTitle, row.accountSource, row["provider"].text, row["accountEmail"].text, row["preferences"]["group"].text]
+            row.matchesManagedAccount(query) || [row.accountTitle, row.accountSource, row["provider"].text, row["accountEmail"].text, row["preferences"]["group"].text]
                 .contains { $0.localizedCaseInsensitiveContains(query) }
         }
     }
@@ -133,6 +143,7 @@ struct Accounts: View {
                 Button(tr("probe_configure")) { editor = AccountEditorID(id: account.id) }
                     .buttonStyle(.bordered).controlSize(.small)
                     .accessibilityLabel(tr("probe_configure") + " " + account.accountTitle)
+                    .accessibilityIdentifier("accounts.edit")
             }
             if !account.accountAlertLabels.isEmpty {
                 Label(account.accountAlertLabels.joined(separator: " · "), systemImage: "exclamationmark.triangle")
@@ -152,7 +163,7 @@ struct Accounts: View {
                 let reading = QuotaReading(account["limits"], now: app.now)
                 if (reading.expiresAt ?? .distantFuture) > app.now {
                     Divider()
-                    QuotaRow(reading: reading, compact: true)
+                    ReportedQuotaRow(reading: reading, compact: true)
                 }
             }
             if !account.isReportedAccount {
@@ -274,65 +285,380 @@ struct AccountCredentialFields: View {
     }
 }
 
+// Use the same human-readable identity for the card, search and confirmation.
+// A custom label can be shared by several logins on the same service.
+@MainActor
+struct ManagedAccountIdentity {
+    let title: String
+    let details: [String]
+    let plan: String
+    var summary: String { ([title] + details).joined(separator: " · ") }
+
+    init(_ account: Value) {
+        let limits = account["limits"]
+        let identity = limits.quotaIdentity
+        let tool = Tool.name(account["provider"].text)
+        let handles = [account["id"], account["accountKey"], limits["accountId"], limits["accountKey"]]
+        var seen = Set(handles.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
+        func distinct(_ input: String) -> String? {
+            let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+            return !value.isEmpty && seen.insert(value.lowercased()).inserted ? value : nil
+        }
+        let names = [account["label"].text, account["name"].text].compactMap(distinct)
+        let heading = names.first ?? (tool.isEmpty ? tr("Account") : tool)
+        title = heading
+        seen.insert(tool.lowercased())
+        plan = distinct(account.planLabel(beside: heading)) ?? ""
+        let reported = [identity.name, identity.alias, identity.email, account["accountEmail"].text]
+        details = Array(names.dropFirst()) + reported.compactMap(distinct)
+    }
+}
+
+enum AccountScope: String, CaseIterable {
+    case all = "All", attention = "Needs attention", disabled = "Quota disabled"
+
+    func includes(_ account: Value) -> Bool {
+        switch self {
+        case .all: true
+        case .attention: account.managedStatus.quotaNeedsAttention
+        case .disabled: !account.accountEnabled
+        }
+    }
+
+    var emptyReason: EmptyAccountFilter.Reason {
+        switch self {
+        case .all: .search
+        case .attention: .attention
+        case .disabled: .disabled
+        }
+    }
+}
+
+// A successful account sync doesn't necessarily include a quota window.
+// Disabled or unconfigured accounts may still carry an old cached meter.
+enum AccountReading: Equatable {
+    case quota(Value)
+    case retry(String)
+    case lastSync(String)
+    case unreported
+    case none
+
+    init(_ account: Value) {
+        let limits = account["limits"]
+        if account.canRefreshAccount && limits.hasQuotaReadings {
+            self = .quota(limits)
+        } else if account.canRefreshAccount && account.managedStatus.quotaNeedsAttention && !account["nextRefreshAt"].text.isEmpty {
+            self = .retry(account["nextRefreshAt"].text)
+        } else if !account["lastSuccessAt"].text.isEmpty {
+            self = .lastSync(account["lastSuccessAt"].text)
+        } else {
+            self = account.canRefreshAccount ? .unreported : .none
+        }
+    }
+}
+
+extension Value {
+    var accountEnabled: Bool {
+        // On older Hubs the status can be the only indication that an account is disabled.
+        if self["enabled"] != .null { return self["enabled"].yes }
+        let status = self["status"] == .null ? self["limits"]["status"] : self["status"]
+        return status.text.lowercased() != "disabled"
+    }
+
+    var canRefreshAccount: Bool {
+        accountEnabled && self["credentialConfigured"] != .flag(false)
+    }
+
+    var managedStatus: Value {
+        // The switch is authoritative even while the last quota snapshot is cached.
+        if !accountEnabled { return .map(["status": .string("disabled")]) }
+        if !canRefreshAccount { return .map(["status": .string("notConfigured")]) }
+        let limits = self["limits"]
+        if self["status"].text.isEmpty || (!quotaNeedsAttention && limits.quotaNeedsAttention) {
+            return limits
+        }
+        return self
+    }
+}
+
+@MainActor
+extension Value {
+    func planLabel(beside name: String) -> String {
+        let plan = self["limits"].quotaIdentity.plan
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Provider-generated titles can already contain the plan, e.g. “Codex (Plus)”.
+        let suffix = "(\(plan))"
+        let options: String.CompareOptions = [.caseInsensitive, .widthInsensitive, .anchored, .backwards]
+        if title.caseInsensitiveCompare(plan) == .orderedSame || title.range(of: suffix, options: options) != nil {
+            return ""
+        }
+        return plan
+    }
+
+    func matchesManagedAccount(_ search: String) -> Bool {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        if query.isEmpty { return true }
+        let identity = ManagedAccountIdentity(self)
+        let fields = [identity.title, identity.plan, self["provider"].text, Tool.name(self["provider"].text)] + identity.details
+        return fields.contains { $0.localizedCaseInsensitiveContains(query) }
+    }
+
+}
+
+// Present the editor above the adaptive tabs. Reparenting the sidebar can
+// otherwise remove a SecureField that the user is still editing.
+@MainActor
+struct AccountEditor {
+    var draft: AccountDraft? {
+        willSet {
+            if draft !== newValue { draft?.clearCredentialInput() }
+        }
+    }
+    var revision = 0
+}
+
+@MainActor @Observable
+final class AccountDraft: Identifiable {
+    let id = UUID()
+    let accountID: Value?
+    let email: String
+    let missingCredentials: Bool
+    let providers: [String]
+    private let original: (name: String, label: String, enabled: Bool)
+    var provider: String {
+        didSet {
+            guard provider != oldValue else { return }
+            clearCredentialInput()
+            oauth = .null
+            error = ""
+        }
+    }
+    var name: String
+    var label: String
+    var enabled: Bool
+    var fields: [String: String] = [:]
+    var oauth: Value = .null
+    var callback = ""
+    var busy = false
+    var error = ""
+
+    init(existing: Value?, supported: [String]) {
+        let available = supported.isEmpty ? ["claude", "codex", "opencode", "cursor", "qoder", "antigravity"] : supported
+        let current = existing?["provider"].text
+        let choices = Array(Set(available + [current ?? ""])).filter { !$0.isEmpty }.sorted()
+        providers = choices
+        accountID = existing?["id"]
+        let address = existing?["accountEmail"].text ?? ""
+        email = address.isEmpty ? existing?["limits"]["accountEmail"].text ?? "" : address
+        missingCredentials = existing?["credentialConfigured"] == .flag(false)
+        provider = current ?? choices.first ?? ""
+        let initial = (name: existing?["name"].text.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
+                       label: existing?["label"].text.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
+                       enabled: existing?.accountEnabled ?? true)
+        original = initial
+        name = initial.name
+        label = initial.label
+        enabled = initial.enabled
+    }
+
+    var supportsOAuth: Bool { provider == "codex" || provider == "antigravity" }
+
+    func clearCredentialInput() {
+        fields.removeAll()
+        callback = ""
+    }
+
+    var formFields: [String] {
+        switch provider {
+        case "claude","codex": ["accessToken","refreshToken"]
+        case "opencode","commandcode": ["apiKey","cookie"]
+        case "cursor","ollama": ["cookie"]
+        case "qoder","qodercn": ["cookie","site"]
+        case "antigravity": ["csrfToken","endpoint"]
+        case "kimi": ["apiKey","webAccessToken"]
+        case "grok","kiro": ["accessToken"]
+        case "copilot": ["accessToken","enterpriseHost"]
+        case "mimo": ["serviceToken","userId","cookie"]
+        case "zai": ["apiKey","region"]
+        case "zaiteam": ["apiKey","org","project"]
+        case "volcengine": ["accessKeyId","secretAccessKey","apiKey","region"]
+        case "thirdparty": ["adapter","baseUrl","apiKey"]
+        default: ["apiKey"]
+        }
+    }
+
+    // Only submit values entered for the current provider. Omitted fields
+    // preserve the Hub's existing credentials on a metadata-only edit.
+    var enteredCredentials: [String: String] {
+        let keys = formFields
+        return fields.filter { keys.contains($0.key) && !$0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    var canSave: Bool { saveBody != nil }
+
+    var saveBody: [String: Value]? {
+        guard !provider.isEmpty else { return nil }
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let label = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        var body: [String: Value] = [:]
+        if oauth != .null {
+            let redirect = callback.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !redirect.isEmpty else { return nil }
+            body = ["sessionId": oauth["sessionId"], "redirectUrl": .string(redirect),
+                    "name": .string(name), "label": .string(label)]
+            if let accountID { body["accountId"] = accountID }
+            return body
+        }
+        let credentials = enteredCredentials
+        if !credentials.isEmpty { body["credential"] = .map(credentials.mapValues(Value.string)) }
+        if accountID == nil {
+            guard !credentials.isEmpty else { return nil }
+            body["provider"] = .string(provider)
+            body["name"] = .string(name)
+            body["label"] = .string(label)
+        } else {
+            // A second client may have edited other fields while the sheet was open.
+            if name != original.name { body["name"] = .string(name) }
+            if label != original.label { body["label"] = .string(label) }
+            if enabled != original.enabled { body["enabled"] = .flag(enabled) }
+        }
+        return body.isEmpty ? nil : body
+    }
+}
+
 struct AccountForm: View {
-    let supported: [String]
+    @Bindable var draft: AccountDraft
+    @Environment(\.scenePhase) private var phase
     let done: () async -> Void
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.scenePhase) private var phase
     @Environment(Workspace.self) private var app
-    @State private var busy = false
-    @State private var callback = ""
-    @State private var provider = ""
-    @State private var label = ""
-    @State private var fields: [String: String] = [:]
-    @State private var oauth = Value.null
-    @State private var error = ""
+    @Environment(\.dynamicTypeSize) private var type
+    @FocusState private var focus: String?
 
-    private var providers: [String] {
-        supported.isEmpty ? ["claude", "codex", "opencode", "cursor", "qoder", "antigravity", "thirdparty"] : supported.sorted()
+    private var fieldAlignment: TextAlignment { type.isAccessibilitySize ? .leading : .trailing }
+
+    private var credentialHelp: String {
+        if draft.accountID == nil {
+            return tr(draft.supportsOAuth ? "Enter credentials or authorize" : "Enter account credentials")
+        }
+        return tr(draft.missingCredentials ? "No saved credentials" : "Keep credentials")
     }
 
     var body: some View {
-        EditorForm(title: tr("Add account"), busy: busy, error: error,
-                   canSave: !provider.isEmpty && (oauth == .null ? fields.values.contains { !$0.isEmpty } : !callback.isEmpty),
-                   save: save) {
+        EditorForm(title: draft.accountID == nil ? tr("Add account") : tr("Edit account"),
+                   busy: draft.busy, error: draft.error, canSave: draft.canSave, save: save) {
             Section {
-                Picker(tr("Provider"), selection: $provider) {
-                    ForEach(providers, id: \.self) { Text(Tool.name($0)).tag($0) }
+                if draft.accountID == nil {
+                    Picker(tr("Provider"), selection: $draft.provider) {
+                        ForEach(draft.providers, id: \.self) { Text(Tool.name($0)).tag($0) }
+                    }
+                } else {
+                    LabeledContent(tr("Provider")) { Tool(draft.provider, size: 20).foregroundStyle(.primary) }
+                    if !draft.email.isEmpty {
+                        LabeledContent(tr("Account email")) {
+                            Text(draft.email).textSelection(.enabled).privacySensitive()
+                        }
+                    }
                 }
-                .onChange(of: provider) { fields = [:]; oauth = .null; callback = ""; error = "" }
-                TextField(tr("account.displayName"), text: $label)
+                LabeledContent(tr("Name")) {
+                    TextField(tr("Name"), text: $draft.name, prompt: Text(tr("Optional")))
+                        .multilineTextAlignment(fieldAlignment)
+                        .focused($focus, equals: "name")
+                        .submitLabel(.next)
+                        .onSubmit { focus = "label" }
+                        .privacySensitive()
+                        .accessibilityIdentifier("account.name")
+                }
+                LabeledContent(tr("Label")) {
+                    let next = draft.accountID == nil && draft.oauth == .null ? draft.formFields.first : nil
+                    TextField(tr("Label"), text: $draft.label, prompt: Text(tr("Optional")))
+                        .multilineTextAlignment(fieldAlignment)
+                        .focused($focus, equals: "label")
+                        .submitLabel(next == nil ? .done : .next)
+                        .onSubmit { focus = next }
+                        .privacySensitive()
+                        .accessibilityIdentifier("account.label")
+                }
+                if draft.accountID != nil && draft.oauth == .null {
+                    Toggle(tr("Enabled"), isOn: $draft.enabled)
+                }
             }
-            if app.accounts.supported { Text(tr("probe_create_hint")) }
-            AccountCredentialFields(provider: provider, existing: .null, fields: $fields, oauth: $oauth,
-                                    callback: $callback, busy: $busy, error: $error)
+            if draft.oauth == .null {
+                Section {
+                    let fields = draft.formFields
+                    ForEach(Array(fields.enumerated()), id: \.element) { index, key in
+                        let next = fields.dropFirst(index + 1).first
+                        LabeledContent(tr(key)) {
+                            SecureField(tr(key), text: Binding(
+                                get: { draft.fields[key] ?? "" },
+                                set: { draft.fields[key] = $0 }
+                            ), prompt: Text(tr(draft.accountID == nil || draft.missingCredentials ? "Enter value" : "Unchanged")))
+                            .keyboardType(["endpoint", "baseUrl", "enterpriseHost"].contains(key) ? .URL : .default)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .multilineTextAlignment(fieldAlignment)
+                            .focused($focus, equals: key)
+                            .submitLabel(next == nil ? .done : .next)
+                            .onSubmit { focus = next }
+                            .privacySensitive()
+                            .accessibilityIdentifier("account.credential." + key)
+                        }
+                    }
+                } header: {
+                    Text(tr("Account credentials"))
+                } footer: {
+                    Text(credentialHelp)
+                }
+            }
+            if draft.supportsOAuth {
+                Section {
+                    Button(draft.oauth == .null ? tr("Start OAuth") : tr("Restart OAuth")) { Task { await startOAuth() } }
+                    if let url = URL(string: draft.oauth["authUrl"].text), url.scheme == "https" {
+                        Link(tr("Open authorization"), destination: url)
+                        LabeledContent(tr("Callback URL")) {
+                            SecureField(tr("Callback URL"), text: $draft.callback, prompt: Text(tr("Enter value")))
+                                .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                                .multilineTextAlignment(fieldAlignment).privacySensitive()
+                        }
+                        Button(tr("Cancel OAuth")) { draft.oauth = .null; draft.callback = "" }
+                    }
+                }
+            }
         }
-        .onDisappear { fields = [:]; callback = ""; oauth = .null }
-        .onChange(of: phase) { _, phase in
-            if phase == .background { fields = [:]; callback = "" }
+        .onChange(of: phase) { _, next in
+            if next == .background { draft.clearCredentialInput() }
         }
-        .onAppear { if provider.isEmpty { provider = providers.first ?? "" } }
+    }
+
+    private func startOAuth() async {
+        guard let hub = app.hub, !draft.busy else { return }
+        draft.busy = true
+        defer { draft.busy = false }
+        do {
+            let session = try await hub.call("accounts/oauth/start", "POST", .map(["provider": .string(draft.provider)]))
+            guard !session["sessionId"].text.isEmpty,
+                  URL(string: session["authUrl"].text)?.scheme == "https" else { throw Failure.invalid }
+            draft.clearCredentialInput()
+            draft.oauth = session
+            draft.error = ""
+        } catch { draft.error = error.localizedDescription }
     }
 
     private func save() async {
-        guard let hub = app.hub, !busy else { return }
-        busy = true
-        defer { busy = false }
-        var body: [String: Value] = ["label": .string(label), "quotaProbeEnabled": .flag(false)]
+        guard let hub = app.hub, !draft.busy, var body = draft.saveBody else { return }
+        if draft.accountID == nil { body["quotaProbeEnabled"] = .flag(false) }
+        draft.busy = true
+        defer { draft.busy = false }
         do {
-            if oauth != .null {
-                body["sessionId"] = oauth["sessionId"]
-                body["redirectUrl"] = .string(callback.trimmingCharacters(in: .whitespacesAndNewlines))
+            if draft.oauth != .null {
                 _ = try await hub.call("accounts/oauth/exchange", "POST", .map(body))
+            } else if let accountID = draft.accountID {
+                _ = try await hub.call("accounts/" + Hub.segment(accountID.text), "PATCH", .map(body))
             } else {
-                let credentials = fields.filter { !$0.value.isEmpty }
-                body["credential"] = .map(credentials.mapValues(Value.string))
-                body["provider"] = .string(provider)
                 _ = try await hub.call("accounts", "POST", .map(body))
             }
-            fields = [:]; callback = ""; oauth = .null
             await done()
             dismiss()
-        } catch { self.error = error.localizedDescription }
+        } catch { draft.error = error.localizedDescription }
     }
 }

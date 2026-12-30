@@ -46,6 +46,43 @@ async function waitFor(win, expression) {
   throw new Error('Timed out waiting for ' + expression);
 }
 
+async function checkSidebarMetrics(win) {
+  for (const width of [861, 1470, 1180]) {
+    win.setContentSize(width, 780);
+    await waitFor(win, 'innerWidth === ' + width + " && !!document.querySelector('.mac-toolbar > .topbar')");
+    const layout = await win.webContents.executeJavaScript(`(() => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      const pane = rect('#navigationPane');
+      const row = rect('#nav-overview');
+      const icon = rect('#nav-overview .nav-ico');
+      const active = document.querySelector('#primaryNav .nav-btn.active');
+      const label = getComputedStyle(active.querySelector('.nav-label'));
+      const otherLabel = getComputedStyle(document.querySelector('#primaryNav .nav-btn:not(.active) .nav-label'));
+      const fill = () => getComputedStyle(active, '::before').backgroundColor;
+      const selected = fill();
+      const ink = getComputedStyle(active).color;
+      const iconInk = getComputedStyle(active.querySelector('.nav-ico')).color;
+      document.body.setAttribute('data-window-inactive', '');
+      const inactive = fill();
+      document.body.removeAttribute('data-window-inactive');
+      return {
+        columns: [pane.width, rect('.main').left, rect('.main').right],
+        row: [row.left, pane.right - row.right, row.height, icon.left, icon.width, rect('#nav-overview .nav-label').left],
+        labels: [label.fontSize, label.fontWeight, otherLabel.fontSize, otherLabel.fontWeight],
+        gaps: [rect('#nav-usage').top - row.bottom, rect('#nav-devices').top - rect('#nav-trends').bottom],
+        ink, iconInk, selected, inactive
+      };
+    })()`);
+    assert.deepEqual(layout.columns, [232, 232, width]);
+    assert.deepEqual(layout.row, [10, 10, 32, 17, 24, 46]);
+    assert.deepEqual(layout.labels, ['12.75px', '600', '12.75px', '400']);
+    assert.deepEqual(layout.gaps, [0, 13]);
+    assert.equal(layout.ink, layout.iconInk);
+    assert.notEqual(layout.ink, layout.selected);
+    assert.notEqual(layout.selected, layout.inactive);
+  }
+}
+
 async function checkGlassSidebar(win, macosGen) {
   // Exercise both material policies even when the runner starts with
   // reduced transparency. Emulation is scoped to this test window.
@@ -72,6 +109,7 @@ async function checkGlassSidebar(win, macosGen) {
     })()`);
     const inset = macosGen === '26' ? 8 : 0;
     assert.deepEqual(sidebar, [inset, inset, 0, 'rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)']);
+    if (macosGen === '27') await checkSidebarMetrics(win);
     console.log('AppKit sidebar', macosGen, sidebarMode);
     for (const [transparency, contrast] of [['reduce', 'no-preference'], ['no-preference', 'more']]) {
       await policy(transparency, contrast);
@@ -87,9 +125,83 @@ async function checkGlassSidebar(win, macosGen) {
     // Detaching restores the host's settings. A runner with reduced
     // transparency correctly removes the backdrop while keeping the button.
     await checkSidebarToggle(win, { glass: true });
+    await checkSidebarPointer(win, inspector, macosGen);
+    await waitFor(win, attached);
+    assert.equal(mac.macosGlassBackdropMode(win), sidebarMode, 'the wide window restores its sidebar material');
   } finally {
     inspector.detach();
   }
+}
+
+function windowButtonProbe(win) {
+  const lib = path.join(app.getPath('userData'), 'sidebar-probe.dylib');
+  require('node:child_process').execFileSync('xcrun', ['clang', '-fobjc-arc', '-dynamiclib', '-framework', 'AppKit',
+    path.join(__dirname, 'OverviewProbe.m'), '-o', lib]);
+  const probe = require('koffi').load(lib).func('int sidebarWindowButtons(uintptr_t, _Out_ double *)');
+  const handle = win.getNativeWindowHandle().readBigUInt64LE();
+  return () => {
+    const positions = new Float64Array(6);
+    assert.equal(probe(handle, positions), 1, 'all three standard window buttons stay visible');
+    return [...positions];
+  };
+}
+
+async function checkSidebarPointer(win, inspector, macosGen) {
+  const read = expression => win.webContents.executeJavaScript(expression);
+  const attached = "document.querySelector('#menuToggle[data-native-owner=navigation]')?.inert";
+  const buttons = macosGen === '27' ? windowButtonProbe(win) : null;
+  // A scripted .click() doesn't give the link pointer focus.
+  await inspector.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+  async function click(id) {
+    const point = await read(`(() => {
+      const rect = document.getElementById('${id}').getBoundingClientRect();
+      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    })()`);
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await inspector.sendCommand('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+    }
+  }
+  async function toggleWide() {
+    const before = buttons?.();
+    for (const expanded of [false, true]) {
+      win.webContents.send('smoke:action', 'navigation', true);
+      // Sample across AppKit layout passes. Waiting just for the final
+      // renderer state misses an inset reset followed by a delayed restore.
+      if (buttons) {
+        for (let i = 0; i < 16; i++) {
+          await delay(4);
+          assert.deepEqual(buttons(), before, 'toggling the sidebar moved the window buttons');
+        }
+      }
+      await waitFor(win, attached + ` && document.getElementById('menuToggle').getAttribute('aria-expanded') === '${expanded}'`);
+    }
+  }
+  await click('nav-trends');
+  await waitFor(win, "!!document.querySelector('#nav-trends[aria-current=page]:focus:not(:focus-visible)')");
+  await toggleWide();
+  await click('nav-trends');
+  await waitFor(win, "document.activeElement.id === 'nav-trends'");
+  win.setContentSize(780, 700);
+  await waitFor(win, attached + " && innerWidth === 780 && document.getElementById('navigationPane').inert");
+  for (const target of ['navScrim', 'nav-overview']) {
+    win.webContents.send('smoke:action', 'navigation', true);
+    await waitFor(win, "document.querySelector('#navigationPane[aria-modal=true]') && document.activeElement.id === 'nav-trends'");
+    await read("Promise.all(document.getElementById('navigationPane').getAnimations().map(a => a.finished.catch(() => {})))");
+    await click(target);
+    await waitFor(win, attached + " && document.getElementById('navigationPane').inert");
+  }
+  // Escape must still return keyboard focus to the trigger. Resizing back
+  // to the wide layout transfers it to the selected link and restores glass.
+  win.webContents.send('smoke:action', 'navigation', true);
+  await waitFor(win, "document.activeElement.id === 'nav-overview'");
+  for (const type of ['keyDown', 'keyUp']) {
+    await inspector.sendCommand('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  }
+  await waitFor(win, "document.querySelector('#menuToggle:focus-visible') && document.getElementById('refreshBtn').inert");
+  win.setContentSize(1180, 780);
+  await waitFor(win, attached + " && innerWidth === 1180 && document.querySelector('#nav-overview:focus-visible')");
+  await toggleWide();
+  await inspector.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: false });
 }
 
 async function checkSidebarToggle(win, { glass }) {
@@ -796,7 +908,15 @@ async function run() {
           ...(benchmark ? ['--overview-sample', '--device-workspace-sample'] : [])] : []
       }
     });
-    let toolbarState, sidebarState;
+    let toolbarState, sidebarState, menuState;
+    if (profile.nativeToolbar) {
+      require('../../src/electron/macosWindowChrome').applyMacosNativeWindowButtons(win, { surface: id, osRelease });
+    }
+    const onMenu = (event, state) => {
+      assert.equal(event.sender, win.webContents);
+      menuState = state;
+    };
+    ipcMain.on('smoke:dataMenu', onMenu);
     const overview = require('../../src/electron/macosOverview');
     const workspaceControls = require('../../src/electron/macosWorkspaceControls');
     const sample = fingerprints && require('./macos-fingerprints-smoke')(win, waitFor, checkUsageTabPosition);
@@ -811,10 +931,10 @@ async function run() {
     const onOverview = (event, request) => {
       check(event);
       if (request?.model) overviewColors = request.model.colors;
-      event.returnValue = benchmark === 'native' && overview.syncMacosOverview(win, request, 1,
+      event.returnValue = (benchmark === 'native' || fingerprints) && overview.syncMacosOverview(win, request, 1,
         (id, index) => win.webContents.send('smoke:overviewAction', id, index));
     };
-    if (benchmark) ipcMain.on('smoke:overview', onOverview);
+    if (benchmark || fingerprints) ipcMain.on('smoke:overview', onOverview);
     const moves = [];
     const check = event => assert.equal(event.sender, win.webContents);
     ipcMain.handle('smoke:info', event => {
@@ -827,7 +947,10 @@ async function run() {
       check(event);
       assert.ok(profile.nativeToolbar);
       sidebarState = sidebar;
-      if (!sidebar) return mac.clearMacosGlass(win, { keepToolbar: true });
+      if (!sidebar) {
+        if (!mac.hideMacosSplitSidebar(win)) mac.clearMacosGlass(win, { keepToolbar: true });
+        return false;
+      }
       return { sidebar: mac.applyMacosGlass(win, id, { sidebar, generation: macosGen, zoomFactor: 1 }) };
     });
     const handleToolbar = (event, layouts) => {
@@ -868,10 +991,15 @@ async function run() {
           continue;
         }
         await checkGlassSidebar(win, macosGen);
+        if (macosGen === '27') assert.equal(sidebarState.width, 232, 'native sidebar receives the full column');
         await checkGlassSyncDisclosure(win);
         await checkGlassNavigationFocus(win);
         await checkGlassLayout(win, moves);
         await checkGlassLists(win);
+        assert.equal(menuState.view, 'overview');
+        assert.ok(menuState.periods.some(option => option.value === 'month'));
+        win.webContents.send('smoke:dataCommand', 'overview', 'periods', 'allTime');
+        await waitFor(win, "document.querySelector('#periodTabs').value === 'allTime'");
         win.webContents.send('smoke:action', 'periods', 'month');
         await waitFor(win, "document.querySelector('#periodTabs').value === 'month'");
         await win.webContents.executeJavaScript("document.querySelector('#nav-usage').click()");
@@ -885,12 +1013,17 @@ async function run() {
           return [group.inert, getComputedStyle(group).opacity, getComputedStyle(group).boxShadow,
             getComputedStyle(group.querySelector('.selected'), '::before').content];
         })()`), [true, '0', 'none', 'none']);
+        assert.equal(menuState.view, 'usage');
+        assert.equal(menuState.exportModels, true);
         await checkGlassDetails(win);
         for (const tab of ['tools', 'models', 'tools']) win.webContents.send('smoke:action', 'usage', tab);
         await waitFor(win, "!!document.querySelector('.tools-layout') && !document.querySelector('#modelSearch')");
         assert.equal(await read("document.body.matches('[data-native-glass-compare], [data-native-glass-columns]')"), false);
         await win.webContents.executeJavaScript("document.querySelector('#nav-settings').click()");
         await waitFor(win, "document.querySelector('[data-native-owner=theme]') !== null");
+        assert.equal(menuState.view, 'settings');
+        assert.deepEqual(menuState.periods, []);
+        assert.equal(menuState.exportModels, false);
         await checkGlassSettings(win);
       }
       console.log('PASS', platform, osRelease, id);
@@ -919,8 +1052,9 @@ async function run() {
       }
       if (sample) ipcMain.removeHandler('smoke:fingerprints');
       if (benchmark || fingerprints) ipcMain.removeListener('smoke:controls', onControls);
-      if (benchmark) ipcMain.removeListener('smoke:overview', onOverview);
+      if (benchmark || fingerprints) ipcMain.removeListener('smoke:overview', onOverview);
       win.destroy();
+      ipcMain.removeListener('smoke:dataMenu', onMenu);
       ipcMain.removeListener('smoke:toolbarSync', handleToolbarSync);
       for (const name of ['info', 'sidebar', 'toolbar']) ipcMain.removeHandler('smoke:' + name);
     }
