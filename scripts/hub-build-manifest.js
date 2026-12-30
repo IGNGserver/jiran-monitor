@@ -54,6 +54,7 @@ const NODE_RUNTIME_SOURCE_FILES = Object.freeze([
   'src/hub/eventPricing.js',
   'src/hub/pricingRepository.js',
   'src/hub/quotaReports/auth.js',
+  'src/hub/quotaReports/observations.js',
   'src/hub/quotaReports/repository.js',
   'src/hub/quotaReports/routes.js',
   'src/hub/quotaReports/service.js',

@@ -1286,7 +1286,7 @@ function createHub({
       return storage.route(req, res, url.pathname, action => audit(owner.principal, action));
     }
 
-    const reporting = url.pathname === '/api/quota-reports';
+    const reporting = url.pathname === '/api/quota-reports' || url.pathname === '/api/account-reports';
     if (reporting || url.pathname === '/api/quota-sources' || url.pathname.startsWith('/api/quota-sources/')) {
       if (!quotaReportsEnabled) return sendJson(res, 404, { ok: false, error: 'not_found' });
       if (!auth.configured) return sendJson(res, 403, { ok: false, error: 'owner_auth_required' });
@@ -1438,7 +1438,7 @@ function createHub({
            ...(directory ? { accountDirectory: true } : {}),
            ...(storage ? { hubStorage: true } : {}),
            ...(fingerprints ? { hubModelFingerprints: true, modelFingerprintVersion: 1 } : {}),
-           ...(quotas ? { hubQuotaReports: true, quotaReportVersion: 1 } : {})
+           ...(quotas ? { hubQuotaReports: true, quotaReportVersion: 1, accountReportVersion: 2 } : {})
          } : capabilities,
          authenticated: true
       }, { 'x-jiran-accept-ingest-encoding': 'gzip' });

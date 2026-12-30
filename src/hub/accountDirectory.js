@@ -67,30 +67,30 @@ function reportedEntry(row, now) {
   const limits = hasQuota ? project(row, row, now) : null;
   const archived = !hasQuota && !modelChecks.some(c => c.status !== 'expired');
   const displayName = prefs.alias || row.display_name || row.report_id.slice(0, 8);
-  const enabled = info.state !== 'disabled';
+  const enabled = info.metadata?.state !== 'disabled';
   return {
     id: 'reported_' + row.report_id, origin: 'reported', provider: row.provider, sourceName: row.source_name,
     sourceId: row.source_id, name: displayName, displayName, label: '', accountEmail: '', preferences: prefs,
     enabled, status: enabled ? limits?.status || 'unavailable' : 'disabled', archived,
-    accountState: info.state || 'unknown', quotaProbeEnabled: hasQuota, fingerprintProbeEnabled: false,
+    accountState: info.metadata?.state || 'unknown', quotaProbeEnabled: hasQuota, fingerprintProbeEnabled: false,
     limits, lastAttemptAt: limits?.lastAttemptAt || null, lastSuccessAt: limits?.lastSuccessAt || null,
-    modelChecks, models: info.models || modelChecks.map(c => c.requestedModel),
-    alerts: alerts(prefs, limits || { stale: archived }, modelChecks),
+    modelChecks, models: info.metadata?.models || modelChecks.map(c => c.requestedModel),
+    alerts: enabled ? alerts(prefs, limits || { stale: archived }, modelChecks) : [],
     capabilities: { editCredential: false, modelCatalog: false, runFingerprint: false, manualModel: false, editSchedule: false }
   };
 }
 
 function createAccountDirectory({ accounts, reports, probes, clock = Date.now, changed }) {
-  async function external(id) {
+  async function external(id, archived = false) {
     if (!reports) return [];
-    const rows = reports.directory ? await reports.directory(id) : await reports.visible(new Date(clock()));
+    const rows = reports.directory ? await reports.directory(id, archived ? null : new Date(clock())) : await reports.visible(new Date(clock()));
     return rows.filter(r => !id || r.report_id === id);
   }
 
   async function list(id, archived) {
     const [managed, rows] = await Promise.all([
       accounts && !id?.startsWith('reported_') ? accounts.listAccounts({ includeCredentialMetadata: true, directory: true }) : [],
-      !id || id.startsWith('reported_') ? external(id?.slice(9)) : []
+      !id || id.startsWith('reported_') ? external(id?.slice(9), archived || Boolean(id)) : []
     ]);
     const now = clock();
     return [
@@ -119,7 +119,7 @@ function createAccountDirectory({ accounts, reports, probes, clock = Date.now, c
     check(method === 'GET', 'method_not_allowed', 405);
     if (op === 'history') {
       check(id.startsWith('reported_'), 'account_not_found', 404);
-      const [row] = await external(id.slice(9));
+      const [row] = await external(id.slice(9), true);
       check(row, 'account_not_found', 404);
       return { modelChecks: row.observations?.history || [] };
     }

@@ -20,14 +20,17 @@ function createQuotaStore(pool, transaction) {
         'SELECT source_id, enabled, key_digest, key_version, revoked_at FROM hub_quota_sources WHERE key_id = ?', [keyId]);
       return rows[0];
     },
-    async directory(id) {
+    async directory(id, visibleAt = null) {
+      const condition = id ? 'AND a.report_id = ?' : visibleAt
+        ? "AND (r.expires_at > ? OR a.observations->>'$.validUntil' > ?)" : '';
+      const params = id ? [id] : visibleAt ? [visibleAt, visibleAt.toISOString()] : [];
       const [rows] = await pool.execute(`SELECT a.report_id, a.source_id, a.provider, a.display_name,
-        a.preferences, a.observations, s.source_name, s.source_kind, r.plan_label, r.status, r.windows_json,
+        a.preferences, ${id ? 'a.observations' : "JSON_REMOVE(a.observations, '$.history')"} AS observations, s.source_name, s.source_kind, r.plan_label, r.status, r.windows_json,
         r.balance_json, r.observed_at, r.last_attempt_at, r.received_at, r.stale_at, r.expires_at
         FROM hub_reported_accounts a JOIN hub_quota_sources s ON s.source_id = a.source_id
         LEFT JOIN hub_quota_reports r ON r.report_id = a.report_id
         WHERE s.enabled = 1 AND s.revoked_at IS NULL AND s.key_digest IS NOT NULL
-        ${id ? 'AND a.report_id = ?' : ''} ORDER BY a.source_id, a.provider, a.report_id`, id ? [id] : []);
+        ${condition} ORDER BY a.source_id, a.provider, a.report_id`, params);
       return rows;
     },
     updatePreferences(id, merge) {
@@ -82,6 +85,25 @@ function createQuotaStore(pool, transaction) {
             const [rows] = await connection.execute(`SELECT report_id, provider, external_id, display_name
               FROM hub_reported_accounts WHERE source_id = ? FOR UPDATE`, [sourceId]);
             return rows;
+          },
+          async observations(ids) {
+            if (!ids.length) return [];
+            const [rows] = await connection.query('SELECT report_id, observations FROM hub_reported_accounts WHERE report_id IN (?) FOR UPDATE', [ids]);
+            return rows;
+          },
+          async activeCounts(sourceId, now) {
+            // Reserve capacity for retained quota rows as well as model-only members.
+            const [rows] = await connection.execute(`SELECT COUNT(*) AS total,
+              SUM(IF(a.source_id = ?, 1, 0)) AS own
+              FROM hub_reported_accounts a LEFT JOIN hub_quota_reports r ON r.report_id = a.report_id
+              WHERE r.report_id IS NOT NULL OR a.observations->>'$.validUntil' > ?`, [sourceId, now.toISOString()]);
+            return rows[0];
+          },
+          async saveObservations(items) {
+            const values = items.map(r => [r.report_id, r.source_id, r.provider, r.external_id, r.display_name, JSON.stringify(r.observations)]);
+            await connection.query(`INSERT INTO hub_reported_accounts
+              (report_id, source_id, provider, external_id, display_name, observations) VALUES ?
+              ON DUPLICATE KEY UPDATE observations = VALUES(observations)`, [values]);
           },
           async saveSource(source, create) {
             if (create) {

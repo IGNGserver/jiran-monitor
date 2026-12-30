@@ -1063,3 +1063,53 @@ A missing response model remains unknown. Preserve custom expected models
 and accepted aliases on edit. New selections default to their requested ID.
 The schedule accepts an integer interval of 30 to 10080 minutes or a daily
 time with an IANA time zone. Saving a configuration does not run a manual check.
+
+### External account reports (v2)
+
+Enable the existing external quota service. The owner grant advertises
+`accountReportVersion: 2` separately from `quotaReportVersion: 1`. Submit
+`POST /api/account-reports` with the same HTTPS-only, source-scoped
+JiranQuota authorization, strict JSON, limits and retry semantics as v1.
+Existing `POST /api/quota-reports` clients remain unchanged.
+
+```json
+{"schemaVersion":2,"accounts":[{
+  "externalId":"member-003","provider":"codex","displayName":"Studio",
+  "state":"active","models":["model-a"],
+  "quota":{"observedAt":"2026-12-30T10:00:00Z","windows":[{"kind":"weekly","usedPercent":32}]},
+  "modelChecks":[{"requestedModel":"model-a","reportedModel":"model-a","kind":"capability",
+    "status":"match","confidence":0.96,"samples":3,"samplesExpected":3,
+    "checkedAt":"2026-12-30T09:58:00Z","expiresAt":"2026-12-31T09:58:00Z"}]
+}]}
+```
+
+Use current UTC timestamps. Supply quota (v1 measurement fields) or one
+to ten model checks, one per requested ID. Optional state (active, disabled,
+cooldown, exhausted or unknown) and models (up to 100 IDs) describe the
+account at observedAt, defaulting to quota.observedAt. They are a separate
+snapshot. Each model has its own checkedAt and expiresAt (up to 30 days).
+Kind is identity by default, availability or capability. Status is match,
+mismatch, degraded, unknown, unavailable or disabled. Optional confidence
+is 0–1. Optional samples and samplesExpected are nonnegative integers.
+nextCheckAt is UTC. Allowed reasonCode values are auth_disabled,
+fingerprint_match, fingerprint_mismatch, insufficient_samples, cooldown,
+quota_exhausted, upstream_error and unknown. Omit raw responses and reasons.
+Disabled accounts do not raise new directory alerts. A missing check is
+unknown. The Hub never charges, schedules or executes checks for reported
+members. These are reporter assertions, separate from Hub-verified alerts.
+
+Order by observation time per measurement, ignore older data, replay
+identical timestamps idempotently and reject conflicting observations
+atomically. A fresh quota never extends a model result. Directory reads
+return up to ten current checks with expired results marked. Owner-only
+`GET /api/account-directory/:id/history` returns the last 50 accepted
+changes in modelChecks, with their original statuses. Source revocation
+hides this history. Keep archived IDs when moving or renaming a member.
+
+The optional Python 3 adapter `scripts/account_report.py` accepts pool
+status JSON on stdin, using the accounts map, externalId and an optional
+displayName per member. Assign IDs in the reporter's private persistent
+inventory. Never send an email, account filename or provider identifier.
+An unmapped member is skipped. Check the output count before submitting
+batches of at most 100. The adapter never reads a provider credential or
+sends network requests.
