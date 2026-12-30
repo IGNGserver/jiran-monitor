@@ -9,6 +9,7 @@ import com.igng.tokenmonitor.android.data.model.validAccountId
 import com.igng.tokenmonitor.android.ui.core.ManagementCapabilities
 import com.igng.tokenmonitor.android.ui.components.PageHeading
 import com.igng.tokenmonitor.android.ui.components.OptionGroup
+import com.igng.tokenmonitor.android.ui.components.SwitchRow
 import com.igng.tokenmonitor.android.ui.theme.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -30,7 +31,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
@@ -38,6 +38,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.igng.tokenmonitor.android.data.model.HubAccountDto
 import com.igng.tokenmonitor.android.ui.HubUiState
+import com.igng.tokenmonitor.android.ui.accountNotice
 import com.igng.tokenmonitor.android.ui.HubViewModel
 import com.igng.tokenmonitor.android.ui.components.AccountLimitDetailsBody
 import com.igng.tokenmonitor.android.ui.components.AppCard
@@ -54,7 +55,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 
-/** Only write-only provider fields belong here. Probe settings use a separate PATCH. */
+/** Field descriptions shared by account creation and inline credential replacement. */
 internal object AccountCredentials {
   /** Providers whose credential is obtained by a Hub-side OAuth dance, not typed. */
   val oauthProviders = setOf("codex", "antigravity")
@@ -63,10 +64,8 @@ internal object AccountCredentials {
     "gemini" to listOf(Field("accessToken", R.string.probe_access), Field("refreshToken", R.string.probe_renew)),
     "warp" to listOf(Field("apiKey", "API Key")),
     "claude" to listOf(Field("accessToken", R.string.probe_access), Field("refreshToken", R.string.probe_renew)),
-    "codex" to listOf(Field("accessToken", R.string.probe_access), Field("refreshToken", R.string.probe_renew)),
     "opencode" to listOf(Field("apiKey", "API Key"), Field("cookie", "Cookie")),
     "cursor" to listOf(Field("cookie", "Cookie")),
-    "antigravity" to listOf(Field("csrfToken", "CSRF Token"), Field("endpoint", R.string.probe_endpoint)),
     "kimi" to listOf(Field("apiKey", "API Key"), Field("webAccessToken", R.string.probe_web_token)),
     "grok" to listOf(Field("accessToken", R.string.probe_access)),
     "copilot" to listOf(Field("accessToken", R.string.probe_access), Field("enterpriseHost", R.string.probe_host)),
@@ -127,7 +126,7 @@ fun AccountsScreen(
   val rows = state.accounts
   val creating = state.accountEditorTarget == ""
   var deleting by remember { mutableStateOf<HubAccountDto?>(null) }
-  LaunchedEffect(owner) { if (owner) viewModel.refreshAccounts() }
+  LaunchedEffect(owner, state.authorization?.capabilities?.accountDirectory) { if (owner) viewModel.refreshAccounts() }
   Column(Modifier.fillMaxSize()) {
     PageHeading(stringResource(R.string.probe_accounts), trailing = {
       if (owner) IconAction(Symbols.ArrowSync, stringResource(R.string.probe_reload), {
@@ -150,8 +149,12 @@ fun AccountsScreen(
             Text(stringResource(R.string.probe_accounts) + " · " + rows.size, style = MaterialTheme.typography.titleLarge)
             if (supported) {
               Text(stringResource(R.string.probe_quota) + " · " + rows.count { it.quotaProbeEnabled })
-              Text(stringResource(R.string.probe_fingerprint) + " · " + rows.count { it.fingerprintProbeEnabled })
-              Text(stringResource(R.string.probe_alerts) + " · " + state.accountAlerts.size)
+              Text(stringResource(R.string.probe_fingerprint) + " · " + rows.count { it.fingerprintProbeEnabled || it.modelChecks.isNotEmpty() })
+              Text(stringResource(R.string.probe_alerts) + " · " + state.accounts.count { it.alerts.isNotEmpty() || state.accountAlerts.any { alert -> alert.accountId == it.id } })
+            }
+            if (state.authorization?.capabilities?.accountDirectory == true) {
+              SwitchRow(state.includeArchived, { viewModel.refreshAccounts(it) },
+                enabled = !state.accountsLoading && !state.accountBusy, label = stringResource(R.string.directory_archived), showLabel = true)
             }
             ActionButton(stringResource(R.string.probe_add), { viewModel.openAccountEditor("") }, leadingIcon = Symbols.Add,
               enabled = !state.accountBusy && state.accountEditorTarget == null)
@@ -169,7 +172,8 @@ fun AccountsScreen(
       if (owner) items(rows, key = { it.id }) { account ->
         AppCard {
           Text(account.displayTitle(), style = MaterialTheme.typography.titleMedium)
-          Text(account.provider + " · " + account.status.orEmpty())
+          Text(account.subtitle())
+          account.alerts.forEach { Text(accountNotice(it), color = MaterialTheme.colorScheme.error) }
           if (supported) {
             AccountWarnings(account.id, state, viewModel)
             Text(stringResource(R.string.probe_quota) + " · " +
@@ -181,7 +185,7 @@ fun AccountsScreen(
             ActionButton(stringResource(R.string.probe_configure), { onConfigure(account.id) },
               enabled = validAccountId(account.id) && !state.accountBusy &&
                 (state.accountEditorTarget == null || state.accountEditorTarget == account.id))
-            ActionButton(stringResource(R.string.probe_delete), { deleting = account }, variant = ActionStyle.Quiet,
+            if (account.managed) ActionButton(stringResource(R.string.probe_delete), { deleting = account }, variant = ActionStyle.Quiet,
               enabled = !state.accountBusy && state.accountEditorTarget == null)
           }
         }
@@ -195,38 +199,44 @@ fun AccountsScreen(
       Text(account.displayTitle())
     }
   }
-  if (creating && owner) CredentialEditor(null, state, viewModel)
+  if (creating && owner) NewAccountEditor(state, viewModel)
+  if (owner) rows.firstOrNull { it.id == state.accountEditorTarget }?.let { account ->
+    androidx.compose.runtime.key(account.id) { AccountSheet(account, state, viewModel) }
+  }
 }
 
-internal fun HubAccountDto.displayTitle() = listOf(label, name, accountEmail, provider)
+@Composable
+internal fun HubAccountDto.subtitle() = listOfNotNull(
+  com.igng.tokenmonitor.android.ui.components.providerDisplayName(provider),
+  if (managed) stringResource(R.string.directory_direct, stringResource(R.string.app_name)) else sourceName,
+  preferences.group.takeIf { it.isNotBlank() }, if (archived) stringResource(R.string.directory_archived_status) else status
+).joinToString(" · ")
+
+internal fun HubAccountDto.displayTitle() = listOf(displayName, label, name, accountEmail, provider)
   .firstOrNull { !it.isNullOrBlank() }.orEmpty()
 
 @Composable
-internal fun CredentialEditor(
-  existing: HubAccountDto?, state: HubUiState, viewModel: HubViewModel
+private fun NewAccountEditor(
+  state: HubUiState, viewModel: HubViewModel
 ) {
   AccountEditorDialog(
-    existing = existing,
     credentials = viewModel.accountDraft,
     onDismiss = viewModel::closeAccountEditor,
     onSave = { provider, name, label, credential ->
-      viewModel.saveAccount(existing?.id, provider, name, label, existing?.enabled ?: true, credential)
+      viewModel.addAccount(provider, name, label, credential)
     },
     onStartOAuth = { viewModel.startOAuth(it) },
     onExchangeOAuth = { sessionId, pasted, name, label ->
-      viewModel.exchangeOAuth(sessionId, pasted, name, label, existing?.id)
+      viewModel.exchangeOAuth(sessionId, pasted, name, label, null)
     },
     onClearOAuth = viewModel::clearOAuthSession,
-    onClearCredential = existing?.let { account ->
-      { viewModel.clearAccountCredential(account.id) }
-    },
     busy = state.accountBusy, error = state.accountsError,
     oauthSession = state.oauthSession
   )
 }
 
 /**
- * Create/edit dialog.  A credential is typed into local state and handed to the
+ * New account dialog.  A credential is typed into local state and handed to the
  * callback as a [JsonObject]; it is never stored in [HubUiState], because the Hub
  * does not return one and a client that kept its own copy would be holding plaintext
  * it cannot refresh or reconcile.
@@ -234,21 +244,19 @@ internal fun CredentialEditor(
 @Composable
 internal fun AccountEditorDialog(
   credentials: com.igng.tokenmonitor.android.ui.AccountDraft,
-  existing: HubAccountDto?,
   onDismiss: () -> Unit,
   onSave: (provider: String, name: String?, label: String?, credential: JsonObject?) -> Unit,
   onStartOAuth: (String) -> Unit,
   onExchangeOAuth: (sessionId: String, pasted: String, name: String?, label: String?) -> Unit,
   onClearOAuth: () -> Unit,
-  onClearCredential: (() -> Unit)?,
   busy: Boolean, error: String?,
   oauthSession: com.igng.tokenmonitor.android.data.model.OAuthStartDto?
 ) {
   val colors = MaterialTheme.colorScheme
   val uriHandler = LocalUriHandler.current
-  var provider by remember(existing?.id) { mutableStateOf(existing?.provider ?: credentials.provider ?: "claude") }
-  var name by remember(existing?.id) { mutableStateOf(credentials.name ?: existing?.name.orEmpty()) }
-  var label by remember(existing?.id) { mutableStateOf(credentials.label ?: existing?.label.orEmpty()) }
+  var provider by remember { mutableStateOf(credentials.provider ?: "claude") }
+  var name by remember { mutableStateOf(credentials.name ?: "") }
+  var label by remember { mutableStateOf(credentials.label ?: "") }
   val fields = remember(provider) {
     AccountCredentials.fieldsFor(provider).ifEmpty { AccountCredentials.fallbackFieldsFor(provider) }
   }
@@ -256,13 +264,13 @@ internal fun AccountEditorDialog(
   val values = remember(credentials, provider) { mutableStateOf(credentials.values) }
   var pasted by remember(credentials, provider, oauthSession?.sessionId) { mutableStateOf(credentials.paste) }
   val isOauth = AccountCredentials.oauthProviders.contains(provider)
-  val needsCredential = !isOauth && existing == null
+  val needsCredential = !isOauth
   val credentialFilled = values.value.values.any { it.isNotBlank() }
   val valid = provider.isNotBlank() && (!needsCredential || credentialFilled)
 
   FormDialog(
     onDismissRequest = onDismiss,
-    title = stringResource(if (existing == null) R.string.probe_add else R.string.probe_credentials),
+    title = stringResource(R.string.probe_add),
     subtitle = if (isOauth) {
       stringResource(R.string.probe_oauth_help)
     } else {
@@ -270,7 +278,7 @@ internal fun AccountEditorDialog(
     },
     // The account is created by the *exchange* for an OAuth provider: posting a null
     // credential would leave a configured-but-empty account behind.
-    confirmText = if (isOauth) null else stringResource(if (existing == null) R.string.probe_add else R.string.probe_save),
+    confirmText = if (isOauth) null else stringResource(R.string.probe_add),
     onConfirm = if (!busy && !isOauth && valid) {
       {
         onSave(
@@ -295,61 +303,18 @@ internal fun AccountEditorDialog(
     ) {
       error?.let { Text(it, color = colors.error) }
       if (busy) Busy()
-      if (existing == null) {
-        Text(stringResource(R.string.probe_create_hint))
-        AccountProviderPicker(selected = provider, onSelect = {
-          if (!busy && it != provider) {
-            credentials.clear()
-            onClearOAuth()
-            provider = it
-            credentials.provider = it
-          }
-        })
-      } else {
-        Text(
-          stringResource(R.string.probe_provider) + " · " + existing.provider,
-          style = MaterialTheme.typography.bodyMedium,
-          color = colors.onSurfaceVariant
-        )
-      }
+      Text(stringResource(R.string.probe_create_hint))
+      AccountProviderPicker(selected = provider, onSelect = {
+        if (!busy && it != provider) {
+          credentials.clear()
+          onClearOAuth()
+          provider = it
+          credentials.provider = it
+        }
+      })
       FormField(value = name, enabled = !busy, onValueChange = { name = it; credentials.name = it }, label = stringResource(R.string.probe_name))
       FormField(value = label, enabled = !busy, onValueChange = { label = it; credentials.label = it }, label = stringResource(R.string.probe_label))
       if (isOauth) {
-        if (existing != null) {
-          Text(stringResource(R.string.probe_reauth))
-          // The Hub never echoes a credential, so the best this can show is whether
-          // one is stored — which is the question "am I still authorized?".
-          val configured = existing.credentialConfigured
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-              Text(
-                when (configured) {
-                  false -> stringResource(R.string.probe_missing)
-                  null -> stringResource(R.string.probe_unverified)
-                  else -> stringResource(R.string.probe_configured)
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = if (configured == false) colors.warning else colors.onSurface
-              )
-              existing.credentialMetadata?.let { metadata ->
-                val identity = listOfNotNull(
-                  existing.accountEmail?.takeIf { it.isNotBlank() },
-                  metadata["accountId"]?.let { it.toString().trim('"').takeIf { text -> text.isNotBlank() } }
-                ).joinToString(" · ")
-                if (identity.isNotBlank()) {
-                  Text(identity, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                }
-              }
-            }
-            if (onClearCredential != null) {
-              ActionButton(
-                label = stringResource(R.string.probe_clear),
-                onClick = onClearCredential, enabled = !busy,
-                variant = ActionStyle.Outline
-              )
-            }
-          }
-        }
         ActionButton(
           label = if (oauthSession != null) stringResource(R.string.probe_restart) else stringResource(R.string.probe_start),
           enabled = !busy,

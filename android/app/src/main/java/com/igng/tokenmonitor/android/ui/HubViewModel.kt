@@ -5,6 +5,9 @@ import androidx.lifecycle.viewModelScope
 import com.igng.tokenmonitor.android.data.local.UserPreferencesStore
 import com.igng.tokenmonitor.android.data.model.DeviceDto
 import com.igng.tokenmonitor.android.data.model.FleetCalendar
+import com.igng.tokenmonitor.android.data.model.AccountPreferences
+import com.igng.tokenmonitor.android.data.model.ModelCatalog
+import com.igng.tokenmonitor.android.data.model.ReportedCheck
 import com.igng.tokenmonitor.android.data.model.AccountRequestDto
 import com.igng.tokenmonitor.android.data.model.AccountAlert
 import com.igng.tokenmonitor.android.data.model.AccountRun
@@ -158,13 +161,17 @@ data class HubUiState(
   val accounts: List<HubAccountDto> = emptyList(),
   val accountAlerts: List<AccountAlert> = emptyList(),
   val accountRuns: Map<String, List<AccountRun>> = emptyMap(),
+  val accountCatalog: ModelCatalog? = null,
+  val catalogLoading: Boolean = false,
+  val catalogUnavailable: Boolean = false,
+  val reportedHistory: List<ReportedCheck> = emptyList(),
   val accountBusy: Boolean = false,
   /** Empty is a new account. One editor owns the in-memory credential buffer at a time. */
   val accountEditorTarget: String? = null,
+  val includeArchived: Boolean = false,
   val accountsLoaded: Boolean = false,
   val acknowledgingAlerts: Set<String> = emptySet(),
   val probeEdits: Map<String, ProbeEdit> = emptyMap(),
-  val probeFeedback: Map<String, String> = emptyMap(),
   val accountsLoading: Boolean = false,
   val accountsError: String? = null,
   /** Pending OAuth sign-in started on the Hub; the user finishes it in a browser. */
@@ -263,17 +270,22 @@ class HubViewModel @Inject constructor(
   fun openAccountEditor(target: String) {
     val state = _state.value
     if (state.accountBusy || !state.authorization.canEditAccounts || state.accountEditorTarget != null) return
-    if (target.isNotEmpty() && state.accounts.none { it.id == target }) return
+    if (target.isNotEmpty() && (!validAccountId(target) || state.accounts.none { it.id == target })) return
     accountDraft.reset()
     clearOAuthSession()
-    _state.value = _state.value.copy(accountEditorTarget = target, accountsError = null)
+    _state.value = _state.value.copy(accountEditorTarget = target, accountsError = null,
+      reportedHistory = emptyList(), accountCatalog = null, catalogLoading = false, catalogUnavailable = false)
+    if (target.isNotEmpty()) refreshAccountRuns(target)
   }
 
   fun closeAccountEditor() {
     if (_state.value.accountBusy) return
     accountDraft.reset()
     clearOAuthSession()
-    _state.value = _state.value.copy(accountEditorTarget = null)
+    runSequence++
+    catalogSequence++
+    _state.value = _state.value.copy(accountEditorTarget = null, probeEdits = emptyMap(),
+      accountCatalog = null, catalogLoading = false, catalogUnavailable = false, reportedHistory = emptyList())
   }
 
   internal fun clearAccountDraft() {
@@ -285,6 +297,7 @@ class HubViewModel @Inject constructor(
   private var alertSequence = 0L
   private var accountSequence = 0L
   private var runSequence = 0L
+  private var catalogSequence = 0L
   private var connectionGeneration = 0L
   /** Validator for the fleet history document, so a repeat read can be a 304. */
   private var historyEtag: String? = null
@@ -2876,11 +2889,11 @@ class HubViewModel @Inject constructor(
 
 // ─── Accounts (Hub-owned quota credentials) ──────────────────────────────────
 
-  fun refreshAccounts() = launchRequest { generation ->
+  fun refreshAccounts(includeArchived: Boolean = _state.value.includeArchived) = launchRequest { generation ->
     if (!_state.value.authorization.canEditAccounts) return@launchRequest
     val sequence = ++accountSequence
     _state.value = _state.value.copy(accountsLoaded = false, accountsLoading = true, accountsError = null)
-    val result = repository.accounts()
+    val result = repository.accounts(_state.value.authorization?.capabilities?.accountDirectory == true, includeArchived)
     if (!isCurrent(generation) || sequence != accountSequence) return@launchRequest
     _state.value = when (result) {
       is HubResult.Success -> {
@@ -2888,9 +2901,8 @@ class HubViewModel @Inject constructor(
         val ids = accounts.map { it.id }.toSet()
         val target = _state.value.accountEditorTarget
         if (!target.isNullOrEmpty() && target !in ids) closeAccountEditor()
-        _state.value.copy(accounts = accounts, accountsLoaded = true, accountsLoading = false,
-          probeEdits = _state.value.probeEdits.filterKeys { it in ids },
-          probeFeedback = _state.value.probeFeedback.filterKeys { it in ids })
+        _state.value.copy(accounts = accounts, accountsLoaded = true, accountsLoading = false, includeArchived = includeArchived,
+          probeEdits = _state.value.probeEdits.filterKeys { it in ids })
       }
       is HubResult.Failure -> _state.value.copy(accountsLoading = false, accountsError = result.error.message)
     }
@@ -2924,9 +2936,34 @@ class HubViewModel @Inject constructor(
       accountsError = (result as? HubResult.Failure)?.error?.message)
   }
 
+  fun refreshAccountModels(id: String, force: Boolean = false) = launchRequest { generation ->
+    val state = _state.value
+    if (!state.authorization.supportsAccountProbes || state.authorization?.capabilities?.accountDirectory != true ||
+      state.accountEditorTarget != id || !validAccountId(id) || state.accounts.none { it.id == id && it.canDiscover }) return@launchRequest
+    val sequence = ++catalogSequence
+    _state.value = state.copy(catalogLoading = true, catalogUnavailable = false)
+    val result = repository.accountModels(id, force)
+    if (!isCurrent(generation) || sequence != catalogSequence || _state.value.accountEditorTarget != id) return@launchRequest
+    val catalog = (result as? HubResult.Success)?.value
+    _state.value = _state.value.copy(accountCatalog = catalog ?: _state.value.accountCatalog?.copy(stale = true),
+      catalogLoading = false, catalogUnavailable = catalog?.models.isNullOrEmpty())
+  }
+
   fun refreshAccountRuns(id: String) = launchRequest { generation ->
-    if (!_state.value.authorization.supportsAccountProbes || !validAccountId(id)) return@launchRequest
+    val state = _state.value
+    if (!state.authorization.supportsAccountProbes || !validAccountId(id)) return@launchRequest
+    val account = state.accounts.firstOrNull { it.id == id } ?: return@launchRequest
     val sequence = ++runSequence
+    if (!account.managed) {
+      if (state.authorization?.capabilities?.accountDirectory != true) return@launchRequest
+      val history = repository.reportedHistory(id)
+      if (!isCurrent(generation) || sequence != runSequence) return@launchRequest
+      _state.value = when (history) {
+        is HubResult.Success -> _state.value.copy(reportedHistory = history.value.modelChecks)
+        is HubResult.Failure -> _state.value.copy(accountsError = history.error.message)
+      }
+      return@launchRequest
+    }
     val result = repository.accountRuns(id)
     if (!isCurrent(generation) || sequence != runSequence) return@launchRequest
     _state.value = when (result) {
@@ -2939,7 +2976,7 @@ class HubViewModel @Inject constructor(
     val state = _state.value
     val account = state.accounts.firstOrNull { it.id == id } ?: return@launchRequest
     if (state.accountBusy || !state.authorization.supportsAccountProbes || !account.enabled ||
-      !account.fingerprintProbeEnabled || id in state.probeEdits || models.isEmpty() ||
+      !account.canRun || !account.fingerprintProbeEnabled || id in state.probeEdits || models.isEmpty() ||
       ProbeDraft(account).patch(state.authorization?.capabilities?.disclaimerVersion) == null ||
       account.fingerprintConfig?.models?.map { it.requestedModel } != models) return@launchRequest
     _state.value = state.copy(accountBusy = true, accountsError = null)
@@ -2954,14 +2991,15 @@ class HubViewModel @Inject constructor(
 
   // Mutations return a single redacted account (or just ok on delete), never the list.
   private fun changeAccount(
-    editorTarget: String? = null, probeId: String? = null,
+    editorTarget: String? = null, probeId: String? = null, credentialAction: Boolean = false,
     operation: suspend () -> HubResult<AccountsResponseDto>
   ) = launchRequest { generation ->
     val state = _state.value
     if (state.accountBusy || !state.authorization.canEditAccounts ||
-      (editorTarget != null && editorTarget != state.accountEditorTarget)) return@launchRequest
-    _state.value = state.copy(accountBusy = true, accountsError = null,
-      probeFeedback = if (probeId == null) state.probeFeedback else state.probeFeedback - probeId)
+      (editorTarget != null && editorTarget != state.accountEditorTarget) ||
+      (credentialAction && !editorTarget.isNullOrEmpty() &&
+        state.accounts.none { it.id == editorTarget && it.canEditCredential })) return@launchRequest
+    _state.value = state.copy(accountBusy = true, accountsError = null)
     val result = operation()
     if (!isCurrent(generation)) return@launchRequest
     val failure = when (result) {
@@ -2970,9 +3008,7 @@ class HubViewModel @Inject constructor(
     }
     val current = _state.value
     _state.value = current.copy(accountBusy = false, accountsError = failure,
-      probeEdits = if (probeId != null && failure == null) current.probeEdits - probeId else current.probeEdits,
-      probeFeedback = if (probeId == null) current.probeFeedback else current.probeFeedback +
-        (probeId to (failure ?: "Hub 已确认保存。")))
+      probeEdits = if (probeId != null && failure == null) current.probeEdits - probeId else current.probeEdits)
     if (failure == null) {
       if (editorTarget != null) closeAccountEditor()
       refreshAccounts()
@@ -2984,42 +3020,73 @@ class HubViewModel @Inject constructor(
     val state = _state.value
     if (!state.authorization.supportsAccountProbes || state.accountBusy) return
     _state.value = state.copy(probeEdits = if (edit?.dirty == true) state.probeEdits + (id to edit)
-      else state.probeEdits - id, probeFeedback = state.probeFeedback - id)
+      else state.probeEdits - id)
   }
 
-  fun saveProbes(id: String, edit: ProbeEdit) {
+  /** Apply presentation changes first. A failed second write never replays credentials or a paid run. */
+  fun saveAccountConfiguration(id: String, edit: ProbeEdit, preferences: AccountPreferences, enabled: Boolean) {
     val state = _state.value
     val auth = state.authorization
-    if (!auth.supportsAccountProbes || !validAccountId(id)) return
-    val saved = state.accounts.firstOrNull { it.id == id }?.let { ProbeDraft(it) }
-    if (saved != edit.baseline) {
-      _state.value = state.copy(accountsError = "配置已变化，请放弃草稿并核对最新设置。")
-      return
+    if (!auth.canEditAccounts || state.accountEditorTarget != id || state.accountsLoading || state.accountBusy ||
+      !validAccountId(id) || (!edit.stopping && !preferences.valid())) return
+    val account = state.accounts.firstOrNull { it.id == id } ?: return
+    val directory = auth?.capabilities?.accountDirectory == true
+    val changes = preferences.changes(account.preferences, account.managed)
+    val patch = if (edit.dirty) {
+      if (!auth.supportsAccountProbes || !account.managed || ProbeDraft(account) != edit.baseline) return
+      edit.request(auth?.capabilities?.disclaimerVersion) ?: return
+    } else AccountRequestDto()
+    val replace = if (account.canEditCredential && !edit.stopping) kotlinx.serialization.json.buildJsonObject {
+      accountDraft.values.forEach { (key, value) ->
+        if (value.isNotBlank()) put(key, kotlinx.serialization.json.JsonPrimitive(value.trim()))
+      }
+    }.takeIf { it.isNotEmpty() } else null
+    val newLabel = preferences.alias.takeIf { !directory && it != account.label.orEmpty() }
+    val managedChange = account.managed && (edit.dirty || enabled != account.enabled || replace != null || newLabel != null)
+    if (!managedChange && (!directory || changes.isEmpty())) return
+    changeAccount(editorTarget = id, probeId = id) {
+      if (directory && changes.isNotEmpty() && !edit.stopping) {
+        val saved = repository.patchAccountPreferences(id, changes)
+        if (saved !is HubResult.Success || !saved.value.ok || !managedChange ||
+          _state.value.accountEditorTarget != id) return@changeAccount saved
+        // Reflect the confirmed write even if the managed account PATCH fails.
+        val current = _state.value
+        _state.value = current.copy(accounts = current.accounts.map {
+          if (it.id == id) it.copy(preferences = preferences, displayName = preferences.alias.ifBlank { it.displayName }) else it
+        })
+      }
+      val request = if (edit.stopping) patch else patch.copy(
+        enabled = enabled.takeIf { it != account.enabled }, label = newLabel, credential = replace
+      )
+      if (edit.dirty) repository.saveAccountProbes(id, request) else repository.patchAccount(id, request)
     }
-    val patch = edit.request(auth?.capabilities?.disclaimerVersion) ?: return
-    changeAccount(probeId = id) { repository.saveAccountProbes(id, patch) }
   }
 
-  fun saveAccount(
-    accountId: String?, provider: String, name: String?, label: String?, enabled: Boolean?,
-    credential: kotlinx.serialization.json.JsonObject?
-  ) = changeAccount(editorTarget = if (credential != null) accountId.orEmpty() else null) {
-    val request = AccountRequestDto(
+  fun addAccount(
+    provider: String, name: String?, label: String?, credential: kotlinx.serialization.json.JsonObject?
+  ) = changeAccount(editorTarget = "") {
+    repository.addAccount(AccountRequestDto(
       provider = provider, name = name?.trim()?.ifEmpty { null }, label = label?.trim()?.ifEmpty { null },
-      enabled = enabled, credential = credential?.takeIf { it.isNotEmpty() },
-      quotaProbeEnabled = if (accountId == null) false else null
-    )
-    if (accountId == null) repository.addAccount(request) else repository.patchAccount(accountId, request)
+      enabled = true, credential = credential?.takeIf { it.isNotEmpty() }, quotaProbeEnabled = false
+    ))
   }
 
-  fun deleteAccount(accountId: String) = changeAccount { repository.deleteAccount(accountId) }
+  fun deleteAccount(accountId: String) {
+    if (_state.value.accounts.any { it.id == accountId && it.managed }) changeAccount { repository.deleteAccount(accountId) }
+  }
 
-  fun refreshAccountQuota(accountId: String) = changeAccount { repository.refreshAccount(accountId) }
+  fun refreshAccountQuota(accountId: String) {
+    if (_state.value.accounts.any { it.id == accountId && it.managed }) changeAccount { repository.refreshAccount(accountId) }
+  }
 
   /** Begin a Hub-side OAuth sign-in.  The caller opens [OAuthStartDto.authUrl]. */
   fun startOAuth(provider: String) = launchRequest { generation ->
-    if (!_state.value.authorization.canEditAccounts || _state.value.accountBusy ||
-      _state.value.accountEditorTarget == null) return@launchRequest
+    val state = _state.value
+    val target = state.accountEditorTarget ?: return@launchRequest
+    if (!state.authorization.canEditAccounts || state.accountBusy ||
+      (target.isNotEmpty() && state.accounts.none { it.id == target && it.provider == provider && it.canEditCredential })) {
+      return@launchRequest
+    }
     clearOAuthSession()
     val sequence = ++oauthSequence
     val result = repository.startOAuth(provider)
@@ -3055,7 +3122,7 @@ class HubViewModel @Inject constructor(
     name: String?,
     label: String?,
     accountId: String? = null
-  ) = changeAccount(editorTarget = accountId.orEmpty()) {
+  ) = changeAccount(editorTarget = accountId.orEmpty(), credentialAction = true) {
     // A code may be consumed even on a timeout. Never re-submit it.
     clearAccountDraft()
     repository.exchangeOAuth(
@@ -3067,7 +3134,9 @@ class HubViewModel @Inject constructor(
     )
   }
 
-  fun clearAccountCredential(accountId: String) = changeAccount(editorTarget = accountId) { repository.clearAccountCredential(accountId) }
+  fun clearAccountCredential(accountId: String) = changeAccount(editorTarget = accountId, credentialAction = true) {
+    repository.clearAccountCredential(accountId)
+  }
 
   // ─── Display rates ──────────────────────────────────────────────────────────
 
@@ -3181,8 +3250,12 @@ internal class AccountDraft {
   var label: String? = null
   var values = emptyMap<String, String>()
   var paste = ""
+  var preferences: AccountPreferences? = null
+  var enabled: Boolean? = null
 
   fun reset() {
+    preferences = null
+    enabled = null
     provider = null
     name = null
     label = null

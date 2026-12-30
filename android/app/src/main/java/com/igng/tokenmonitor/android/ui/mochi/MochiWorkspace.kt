@@ -101,9 +101,6 @@ internal fun MochiWorkspace(
               else -> activeTab
             }
           }
-          fun unavailable() {
-            toast.show("账户已删除或无权查看，已返回账户列表。")
-          }
           val accountsVisible = nav.current == "root" && tabs[tabState.selectedIndex].first == "accounts"
           BackHandler(enabled = accountsVisible && health) { health = false }
           fun accountRoute(route: String) {
@@ -131,7 +128,7 @@ internal fun MochiWorkspace(
                   when (tabs[index].first) {
                     "overview" -> Overview(state, hub, prefs, ::open)
                     "analytics" -> Analysis(state, hub, analysis, { analysis = it }, ::open)
-                    "accounts" -> if (health) Quotas(state, hub, ::open) else AccountPanes(state, hub, ::open, ::unavailable)
+                    "accounts" -> if (health) Quotas(state, hub, ::open) else Accounts(state, hub, ::open)
                     "devices" -> Devices(state, hub, ::open)
                     "more" -> Management(state, hub, ::open)
                   }
@@ -148,12 +145,9 @@ internal fun MochiWorkspace(
                   route, prefs, preferences, connection, connect, hub, updates, ::open
                 )
                 "widgets" -> Widgets(prefs, preferences)
-                "account" -> AccountDetail(id, state, hub, onUnavailable = {
-                  if (nav.current == route) {
-                    unavailable()
-                    nav.pop()
-                  }
-                })
+                "account" -> AccountLink(id, state, hub) {
+                  if (nav.current == route) nav.pop()
+                }
                 "pricing" -> Pricing(state, hub)
                 "fingerprints" -> Fingerprints(state, hub)
               }
@@ -191,35 +185,6 @@ internal fun BoxWithConstraintsScope.canSplit(minWidth: Dp = 840.dp): Boolean {
   val scale = LocalDensity.current.fontScale
   return maxWidth >= minWidth && scale <= 1.6f &&
     (minWidth < 1600.dp || maxWidth >= 1260.dp * scale.coerceAtLeast(1f))
-}
-
-@Composable
-private fun AccountPanes(
-  state: HubUiState, hub: HubViewModel, open: (String) -> Unit, unavailable: () -> Unit
-) {
-  var selected by rememberSaveable { mutableStateOf<String?>(null) }
-  BoxWithConstraints(Modifier.fillMaxSize()) {
-    val wide = canSplit()
-    val account = selected
-    val list: @Composable () -> Unit = {
-      Accounts(state, hub) { target ->
-        if (wide && target.startsWith("account/")) {
-          val next = target.substringAfter('/')
-          if (!state.accountBusy && (state.accountEditorTarget == null || state.accountEditorTarget == next)) selected = next
-        } else open(target)
-      }
-    }
-    if (!wide && account == null) list()
-    else {
-      BackHandler(account != null && !wide) { selected = null }
-      MochiListDetailScaffold(account != null, list) {
-        if (account == null) Page("账户详情", back = false) { item { MochiEmptyState("选择账户") } }
-        else key(account) {
-          AccountDetail(account, state, hub, back = false, onUnavailable = { selected = null; unavailable() })
-        }
-      }
-    }
-  }
 }
 
 @Composable

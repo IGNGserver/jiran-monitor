@@ -17,6 +17,7 @@ import androidx.compose.ui.res.stringResource
 import com.igng.tokenmonitor.android.R
 import com.igng.tokenmonitor.android.ui.more.displayTitle
 import com.igng.tokenmonitor.android.ui.more.probeStatus
+import com.igng.tokenmonitor.android.ui.more.subtitle
 import androidx.compose.ui.platform.LocalUriHandler
 import com.igng.tokenmonitor.android.data.model.*
 import com.igng.tokenmonitor.android.ui.components.*
@@ -43,15 +44,15 @@ internal fun Accounts(s: HubUiState, vm: HubViewModel, open: (String) -> Unit) {
   val probes = s.authorization.supportsAccountProbes
   val creating = s.accountEditorTarget == ""
   var delete by remember { mutableStateOf<HubAccountDto?>(null) }
-  LaunchedEffect(owner) { if (owner) vm.refreshAccounts() }
+  LaunchedEffect(owner, s.authorization?.capabilities?.accountDirectory) { if (owner) vm.refreshAccounts() }
   if (owner && creating) {
     val close = vm::closeAccountEditor
     BackHandler { if (!s.accountBusy) close() }
-    AccountEditor(null, s, vm, close)
+    NewAccountEditor(s, vm, close)
     return
   }
-  Page("账户", back = false, refresh = if (owner) ({ vm.refreshAccounts().join() }) else null,
-    actions = { if (owner) MochiBarButton("添加", { vm.openAccountEditor("") },
+  Page(stringResource(R.string.probe_accounts), back = false, refresh = if (owner) ({ vm.refreshAccounts().join() }) else null,
+    actions = { if (owner) MochiBarButton(stringResource(R.string.probe_add), { vm.openAccountEditor("") },
       enabled = !s.accountBusy && s.accountEditorTarget == null, navId = "add") }) {
     item { AccountTabs(false, open) }
     if ((s.management as? ManagementCapabilities.Ready)?.fingerprints == true) item {
@@ -63,12 +64,19 @@ internal fun Accounts(s: HubUiState, vm: HubViewModel, open: (String) -> Unit) {
     }
     if (s.accountsLoading || s.accountBusy) item { MochiActivityIndicator() }
     s.accountsError?.let { item { Failure(it) { vm.refreshAccounts() } } }
+    if (s.authorization?.capabilities?.accountDirectory == true) item {
+      MochiListSection {
+        SwitchSetting(stringResource(R.string.directory_archived), s.includeArchived, !s.accountsLoading && !s.accountBusy) {
+          vm.refreshAccounts(it)
+        }
+      }
+    }
     if (probes) item {
-      MochiListSection(header = "Hub 托管") {
+      MochiListSection {
         MochiListRow(stringResource(R.string.probe_accounts), value = s.accounts.size.toString())
         MochiListRow(stringResource(R.string.probe_quota), value = s.accounts.count { it.quotaProbeEnabled }.toString())
-        MochiListRow(stringResource(R.string.probe_fingerprint), value = s.accounts.count { it.fingerprintProbeEnabled }.toString())
-        MochiListRow(stringResource(R.string.probe_alerts), value = s.accountAlerts.size.toString())
+        MochiListRow(stringResource(R.string.probe_fingerprint), value = s.accounts.count { it.fingerprintProbeEnabled || it.modelChecks.isNotEmpty() }.toString())
+        MochiListRow(stringResource(R.string.probe_alerts), value = s.accounts.count { it.alerts.isNotEmpty() || s.accountAlerts.any { alert -> alert.accountId == it.id } }.toString())
       }
     }
     if (s.accounts.isEmpty() && !s.accountsLoading && s.accountsError == null) item { MochiEmptyState(stringResource(R.string.probe_empty)) }
@@ -76,15 +84,22 @@ internal fun Accounts(s: HubUiState, vm: HubViewModel, open: (String) -> Unit) {
       item(key = "account/" + a.id) {
         MochiListSection {
           MochiListRow(a.displayTitle(), enabled = validAccountId(a.id) && !s.accountBusy &&
-            (s.accountEditorTarget == null || s.accountEditorTarget == a.id), chevron = true,
-            onClick = { open("account/" + a.id) }, value = stringResource(R.string.probe_configure),
-            subtitle = listOfNotNull(providerDisplayName(a.provider), a.lastError ?: a.status).joinToString("，"))
+            s.accountEditorTarget == null,
+            onClick = { vm.openAccountEditor(a.id) }, value = stringResource(R.string.probe_configure),
+            subtitle = a.subtitle())
+          a.alerts.forEach { MochiListRow(accountNotice(it), destructive = true) }
           if (probes) {
             AccountAlerts(a.id, s, vm)
             MochiListRow(stringResource(R.string.probe_quota),
               value = if (a.quotaProbeEnabled) a.status.orEmpty() else stringResource(R.string.probe_off))
             val summary = a.fingerprint
-            MochiListRow(stringResource(R.string.probe_fingerprint),
+            if (!a.managed) {
+              if (a.modelChecks.isEmpty()) MochiListRow(stringResource(R.string.probe_unknown))
+              a.modelChecks.forEach { check ->
+                MochiListRow(check.requestedModel, value = probeStatus(check.status),
+                  subtitle = check.checkedAt?.let { formatRelativeTime(it) })
+              }
+            } else MochiListRow(stringResource(R.string.probe_fingerprint),
               value = if (a.fingerprintProbeEnabled) probeStatus(summary?.lastStatus) else stringResource(R.string.probe_off),
               subtitle = summary?.lastRunAt?.let { formatRelativeTime(it) })
             a.fingerprintConfig?.models.orEmpty().forEach { model ->
@@ -93,10 +108,13 @@ internal fun Accounts(s: HubUiState, vm: HubViewModel, open: (String) -> Unit) {
             }
           }
           a.limits?.let { QuotaDetails(it) }
-          MochiListRow("删除账户", enabled = !s.accountBusy && s.accountEditorTarget == null, destructive = true, onClick = { delete = a })
+          if (a.managed) MochiListRow(stringResource(R.string.probe_delete), enabled = !s.accountBusy && s.accountEditorTarget == null, destructive = true, onClick = { delete = a })
         }
       }
     }
+  }
+  if (owner) s.accounts.firstOrNull { it.id == s.accountEditorTarget }?.let { account ->
+    key(account.id) { AccountSheet(account, s, vm) }
   }
   delete?.takeIf { owner }?.let { a ->
     Confirm("删除账户？", a.displayTitle(), "删除账户", { delete = null }) { vm.deleteAccount(a.id) }
@@ -113,28 +131,27 @@ internal fun AccountUnavailable(s: HubUiState, vm: HubViewModel) {
 }
 
 @Composable
-internal fun AccountEditor(existing: HubAccountDto?, s: HubUiState, vm: HubViewModel, close: () -> Unit) {
+internal fun NewAccountEditor(s: HubUiState, vm: HubViewModel, close: () -> Unit) {
   val busy = s.accountBusy
   val providers = AccountCredentials.providers
   val buffer = vm.accountDraft
-  var provider by remember(existing?.id) { mutableStateOf(existing?.provider ?: buffer.provider ?: providers.first()) }
-  var name by remember(existing?.id) { mutableStateOf(buffer.name ?: existing?.name.orEmpty()) }
-  var label by remember(existing?.id) { mutableStateOf(buffer.label ?: existing?.label.orEmpty()) }
-  var clear by remember { mutableStateOf(false) }
+  var provider by remember { mutableStateOf(buffer.provider ?: providers.first()) }
+  var name by remember { mutableStateOf(buffer.name ?: "") }
+  var label by remember { mutableStateOf(buffer.label ?: "") }
   var fields by remember(provider) { mutableStateOf(vm.accountDraft.values) }
   var paste by remember(provider, s.oauthSession?.sessionId) { mutableStateOf(vm.accountDraft.paste) }
   val oauth = provider in AccountCredentials.oauthProviders
   val uri = LocalUriHandler.current
   val options = AccountCredentials.fieldsFor(provider).ifEmpty { AccountCredentials.fallbackFieldsFor(provider) }
-  MochiLazyCompactTitleScaffold(if (existing == null) "添加账户" else "编辑账户",
+  MochiLazyCompactTitleScaffold(stringResource(R.string.probe_add),
     navigationIcon = { MochiBackButton(onClick = { if (!busy) close() }) },
     actions = {
-      if (!oauth) MochiBarButton("保存", {
+      if (!oauth) MochiBarButton(stringResource(R.string.probe_save), {
         val credential = buildJsonObject {
           fields.forEach { (k, v) -> if (v.isNotBlank()) put(k, JsonPrimitive(v.trim())) }
         }
-        vm.saveAccount(existing?.id, provider, name, label, existing?.enabled ?: true, credential)
-      }, enabled = !busy && (existing != null || fields.values.any { it.isNotBlank() }), navId = "save")
+        vm.addAccount(provider, name, label, credential)
+      }, enabled = !busy && (fields.values.any { it.isNotBlank() }), navId = "save")
     }) {
     if (busy) item { MochiActivityIndicator() }
     s.accountsError?.let { item { Text(it) } }
@@ -142,8 +159,8 @@ internal fun AccountEditor(existing: HubAccountDto?, s: HubUiState, vm: HubViewM
       MochiListSection(header = "账户信息", footer = stringResource(
         if (oauth) R.string.probe_oauth_help else R.string.probe_secret_help
       )) {
-        if (existing == null) MochiListRow(stringResource(R.string.probe_create_hint))
-        if (existing == null) MochiListPickerRow("提供商", providers.map(::providerDisplayName).toImmutableList(),
+        MochiListRow(stringResource(R.string.probe_create_hint))
+        MochiListPickerRow(stringResource(R.string.probe_provider), providers.map(::providerDisplayName).toImmutableList(),
           providers.indexOf(provider), {
             if (provider != providers[it]) {
               vm.clearAccountDraft()
@@ -151,43 +168,32 @@ internal fun AccountEditor(existing: HubAccountDto?, s: HubUiState, vm: HubViewM
               buffer.provider = provider
             }
           }, enabled = !busy)
-        else MochiListRow("提供商", value = providerDisplayName(provider))
       }
     }
-    item { MochiTextField(name, { name = it; buffer.name = it }, placeholder = "名称（可选）", enabled = !busy) }
-    item { MochiTextField(label, { label = it; buffer.label = it }, placeholder = "展示标签（可选）", enabled = !busy) }
-    if (existing != null) item {
-      MochiListSection {
-        MochiListRow("凭据", value = when (existing.credentialConfigured) {
-          true -> "已保存"
-          false -> "未填写"
-          null -> "未知"
-        })
-        MochiListRow("清除凭据", enabled = !busy, destructive = true, onClick = { clear = true })
-      }
-    }
+    item { MochiTextField(name, { name = it; buffer.name = it }, placeholder = stringResource(R.string.probe_name), enabled = !busy) }
+    item { MochiTextField(label, { label = it; buffer.label = it }, placeholder = stringResource(R.string.probe_label), enabled = !busy) }
     if (oauth) {
       val session = s.oauthSession?.takeIf { it.provider == null || it.provider == provider }
       item {
         MochiListSection(header = "浏览器授权") {
-          MochiListRow(if (session == null) "开始登录" else "重新登录", enabled = !busy, onClick = {
+          MochiListRow(stringResource(if (session == null) R.string.probe_start else R.string.probe_restart), enabled = !busy, onClick = {
             vm.clearAccountDraft()
             paste = ""
             vm.startOAuth(provider)
           })
           session?.authUrl?.takeIf { it.startsWith("https://") }?.let { url ->
-            Link("在浏览器中授权") { uri.openUri(url) }
+            Link(stringResource(R.string.probe_authorize)) { uri.openUri(url) }
           }
         }
       }
       session?.sessionId?.takeIf { it.isNotBlank() }?.let { sid ->
         item {
-          MochiTextField(paste, { paste = it; vm.accountDraft.paste = it }, placeholder = "回调地址或授权码", secure = true)
+          MochiTextField(paste, { paste = it; vm.accountDraft.paste = it }, placeholder = stringResource(R.string.probe_callback), secure = true)
         }
         item {
           MochiButton(onClick = {
-            vm.exchangeOAuth(sid, paste, name, label, existing?.id)
-          }, enabled = !busy && paste.isNotBlank()) { Text("完成登录") }
+            vm.exchangeOAuth(sid, paste, name, label, null)
+          }, enabled = !busy && paste.isNotBlank()) { Text(stringResource(R.string.probe_finish)) }
         }
       }
     } else options.forEach { option ->
@@ -195,12 +201,10 @@ internal fun AccountEditor(existing: HubAccountDto?, s: HubUiState, vm: HubViewM
         MochiTextField(fields[option.key].orEmpty(), {
           fields = fields + (option.key to it)
           vm.accountDraft.values = fields
-        }, secure = true, enabled = !busy, placeholder = option.resource?.let { stringResource(it) } ?: option.label)
+        }, secure = option.key !in setOf("adapter", "baseUrl", "endpoint", "region", "org", "project", "site", "enterpriseHost"),
+          enabled = !busy, placeholder = option.resource?.let { stringResource(it) } ?: option.label)
       }
     }
-  }
-  if (clear && existing != null) Confirm("清除凭据？", "需要重新授权后才能抓取额度。", "清除凭据", { clear = false }) {
-    vm.clearAccountCredential(existing.id)
   }
 }
 

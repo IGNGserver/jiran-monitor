@@ -391,6 +391,40 @@ class HubRepositoryTest {
     assertEquals(listOf("2026-09"), history.monthly.map { it.month })
   }
 
+  @Test fun accountDirectoryRequestsUseOnlyTheAdvertisedEndpoints() = runBlocking {
+    server.enqueue(MockResponse().setBody(
+      """{"ok":true,"accounts":[{"id":"reported_1","origin":"reported","sourceName":"Pool"}]}"""))
+    val external = (repository.accounts(directory = true) as HubResult.Success).value.accounts.single()
+    assertEquals("/api/account-directory", server.takeRequest().path)
+    assertEquals("Pool", external.sourceName)
+    server.enqueue(MockResponse().setBody(
+      """{"ok":true,"accounts":[{"id":"reported_2","origin":"reported","archived":true}]}"""))
+    val archived = repository.accounts(directory = true, includeArchived = true)
+    assertTrue((archived as HubResult.Success).value.accounts.single().archived)
+    assertEquals("/api/account-directory?includeArchived=1", server.takeRequest().path)
+
+    server.enqueue(MockResponse().setBody("""{"ok":true,"modelChecks":[{"requestedModel":"m","status":"disabled"}]}"""))
+    val history = (repository.reportedHistory(external.id) as HubResult.Success).value
+    assertEquals("/api/account-directory/reported_1/history", server.takeRequest().path)
+    assertEquals("disabled", history.modelChecks.single().status)
+
+    server.enqueue(MockResponse().setBody("""{"ok":true,"preferences":{"alias":"Test"}}"""))
+    val patch = external.preferences.copy(alias = "Test").changes(external.preferences, external.managed)
+    assertTrue((repository.patchAccountPreferences(external.id, patch) as HubResult.Success).value.ok)
+    val request = server.takeRequest()
+    assertEquals("PATCH", request.method)
+    assertEquals("/api/account-directory/reported_1/preferences", request.path)
+    assertEquals("""{"alias":"Test"}""", request.body.readUtf8())
+
+    for (force in listOf(false, true)) {
+      server.enqueue(MockResponse().setBody("""{"models":["a","b"],"stale":true}"""))
+      val catalog = (repository.accountModels("acct", force) as HubResult.Success).value
+      assertTrue(catalog.stale)
+      assertEquals(listOf("a", "b"), catalog.models)
+      assertEquals("/api/accounts/acct/models" + if (force) "?refresh=1" else "", server.takeRequest().path)
+    }
+  }
+
   @Test fun accountsDecodeProviderIdStringsAndASingleProviderLimitSnapshot() = runBlocking {
     server.enqueue(MockResponse().setResponseCode(200).setBody(
       """{"ok":true,"authority":"hub","providers":["claude","codex","deepseek"],""" +

@@ -348,3 +348,7 @@ Web and connected desktop keep configuration in a single secondary panel
 over Accounts. Use the directory fields and actions shared by the drawer
 and WinUI. Keep source keys out of native projections. Preserve old Hub
 account controls when the directory capability is absent.
+
+On iOS and Android use the same capability checks in the account sheet.
+Show reported measurements and local preferences without offering credential
+or probe actions. Convert custom intervals to whole minutes before saving.

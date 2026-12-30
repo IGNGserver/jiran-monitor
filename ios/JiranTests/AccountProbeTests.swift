@@ -47,6 +47,70 @@ final class AccountProbeTests: XCTestCase {
         XCTAssertEqual(draft.patch(version: "")["fingerprintConfig"]["schedule"]["intervalMinutes"], .number(10080))
     }
 
+    func testAntigravityCatalogSelectionAndCustomInterval() {
+        var draft = ProbeDraft(.map(["provider": .string("antigravity")]))
+        draft.fingerprint = true
+        draft.scheduled = true
+        draft.base = "https://example.org"
+        draft.allowPrivate = true
+        XCTAssertTrue(draft.add("example/model-1"))
+        for minutes in [30, 45, 93, 10080] {
+            draft.minutes = minutes
+            XCTAssertTrue(draft.valid)
+            let config = draft.patch(version: "")["fingerprintConfig"]
+            XCTAssertEqual(config["protocol"], .string("antigravity"))
+            XCTAssertEqual(config["baseUrl"], .null)
+            XCTAssertEqual(config["allowPrivateNetwork"], .null)
+            XCTAssertEqual(config["schedule"]["intervalMinutes"].count, Int64(minutes))
+            XCTAssertEqual(config["models"].rows.first?["expectedModel"], .string("example/model-1"))
+        }
+        for minutes in [0, 29, 10081] {
+            draft.minutes = minutes
+            XCTAssertFalse(draft.valid)
+        }
+        draft.scheduled = false
+        XCTAssertTrue(draft.valid)
+        XCTAssertEqual(draft.patch(version: "")["fingerprintConfig"]["schedule"], .map(["enabled": .flag(false)]))
+    }
+
+    func testExternalAccountAndQuotaRespectDirectoryNamingAndCapabilities() {
+        let row: Value = .map(["id": .string("reported_abc"), "origin": .string("reported"),
+            "displayName": .string("Working group"), "label": .string("Legacy"), "provider": .string("codex"),
+            "accountEmail": .string("example@example.org"), "sourceName": .string("Pool"),
+            "capabilities": .map(["editCredential": .flag(true), "runFingerprint": .flag(true)])])
+        XCTAssertTrue(row.isReportedAccount)
+        XCTAssertFalse(row.allowsAccountAction("editCredential", legacy: true))
+        XCTAssertFalse(row.allowsAccountAction("runFingerprint"))
+        XCTAssertEqual(row.accountTitle, "Working group")
+        XCTAssertEqual(row.accountSource, "Pool")
+        XCTAssertEqual(DisplayFormat.limitAccountDisplayName(row), row.accountTitle)
+        let managed: Value = .map(["provider": .string("codex")])
+        XCTAssertTrue(managed.allowsAccountAction("editCredential", legacy: true))
+        XCTAssertFalse(managed.allowsAccountAction("modelCatalog"))
+    }
+
+    func testPartialPreferenceEditsNeverScheduleExternalProbes() {
+        let saved = AccountPreferences(.null)
+        XCTAssertTrue(saved.mismatch)
+        var prefs = saved
+        prefs.alias = "Daily"
+        prefs.stale = true
+        prefs.quotaMinutes = 11
+        XCTAssertEqual(prefs.changes(from: saved, reported: true), ["alias": .string("Daily"), "notifyStale": .flag(true)])
+        XCTAssertEqual(prefs.changes(from: saved, reported: false)["quotaIntervalMinutes"], .number(11))
+        for minutes in [0, 5, 10080] {
+            prefs.quotaMinutes = minutes
+            XCTAssertTrue(prefs.valid)
+        }
+        for minutes in [1, 4, 10081] {
+            prefs.quotaMinutes = minutes
+            XCTAssertFalse(prefs.valid)
+        }
+        prefs.quotaMinutes = 0
+        prefs.note = String(repeating: "1", count: 257)
+        XCTAssertFalse(prefs.valid)
+    }
+
     @MainActor
     func testOnlyOpenMismatchesCanRouteToAValidatedAccount() throws {
         let alert = Value.map(["kind": .string("fingerprint_mismatch"), "state": .string("open"),
@@ -63,9 +127,8 @@ final class AccountProbeTests: XCTestCase {
         navigation.configure("../other")
         XCTAssertEqual(navigation.page, .overview)
         navigation.configure("acct_1")
-        var path = NavigationPath()
-        path.append(Route.account("acct_1"))
         XCTAssertEqual(navigation.page, .accounts)
-        XCTAssertEqual(navigation[.accounts], path)
+        XCTAssertEqual(navigation[.accounts], NavigationPath())
+        XCTAssertEqual(navigation.accountEditor?.id, "acct_1")
     }
 }

@@ -115,4 +115,55 @@ class AccountProbeTest {
     assertFalse(signedIn.copy(capabilities = HubCapabilitiesDto(hubAccounts = false)).canEditAccounts)
     assertTrue(signedIn.canEditAccounts)
   }
+
+  @Test fun directoryDefaultsProtectExternalAccountsAndKeepLegacyHubsWorking() {
+    val managed = json.decodeFromString<HubAccountDto>("""{"id":"a","provider":"codex"}""")
+    assertTrue(managed.canEditCredential)
+    assertFalse(managed.canDiscover)
+    val external = json.decodeFromString<HubAccountDto>(
+      """{"id":"reported_slot","provider":"codex","origin":"reported","displayName":"Worker",
+        "sourceName":"Pool","modelChecks":[{"requestedModel":"m","status":"unknown"}],
+        "capabilities":{"runFingerprint":true,"modelCatalog":true,"editCredential":true}}"""
+    )
+    assertTrue(validAccountId(external.id))
+    assertFalse(external.canEditCredential || external.canRun || external.canDiscover || external.canTypeModel)
+    assertEquals("Worker", external.displayName)
+    assertEquals("unknown", external.modelChecks.single().status)
+    assertFalse(HubCapabilitiesDto().accountDirectory)
+  }
+
+  @Test fun directoryPreferencePatchKeepsResetsAndNeverChangesAnExternalSchedule() {
+    val before = AccountPreferences(alias = "Worker", notifyMismatch = false, notifyStale = true, quotaIntervalMinutes = 90)
+    val changed = AccountPreferences()
+    val body = changed.changes(before, managed = false)
+    assertEquals(setOf("alias", "notifyMismatch", "notifyStale"), body.keys)
+    assertEquals(JsonPrimitive(""), body["alias"])
+    assertEquals(JsonPrimitive(true), body["notifyMismatch"])
+    assertEquals(JsonPrimitive(false), body["notifyStale"])
+    assertEquals(JsonPrimitive(0), changed.changes(before, managed = true)["quotaIntervalMinutes"])
+    assertTrue(changed.changes(changed, managed = true).isEmpty())
+    assertFalse(changed.copy(quotaIntervalMinutes = 4).valid())
+    assertFalse(changed.copy(note = "a".repeat(257)).valid())
+  }
+
+  @Test fun nativeAgyUsesOnlyTheAuthorizedDestinationAndValidCustomIntervals() {
+    val account = HubAccountDto(provider = "antigravity", capabilities = AccountCapabilities(
+      modelCatalog = true, runFingerprint = true, editSchedule = true
+    ))
+    val draft = ProbeDraft(account).add("m")!!.copy(fingerprint = true, accepted = "v1")
+    fun config(minutes: Int) = draft.copy(config = draft.config.copy(
+      protocol = "openai_chat", baseUrl = "https://example.org", allowPrivateNetwork = true,
+      schedule = ProbeSchedule(enabled = true, intervalMinutes = minutes)
+    )).patch("v1")?.fingerprintConfig
+    for (minutes in listOf(30, 90, 10080)) {
+      val saved = config(minutes)!!
+      assertEquals("antigravity", saved.protocol)
+      assertFalse(saved.allowPrivateNetwork)
+      assertEquals("", saved.baseUrl)
+      assertEquals(minutes, saved.schedule.intervalMinutes)
+      assertEquals("m", saved.models.single().expectedModel)
+    }
+    assertNull(config(29))
+    assertNull(config(10081))
+  }
 }

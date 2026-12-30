@@ -1,8 +1,61 @@
 package com.igng.tokenmonitor.android.data.model
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.net.URI
 import java.time.ZoneId
+
+@Serializable
+data class AccountCapabilities(
+  val runFingerprint: Boolean = false,
+  val modelCatalog: Boolean = false,
+  val manualModel: Boolean = false,
+  val editCredential: Boolean = false,
+  val editSchedule: Boolean = false
+)
+
+@Serializable
+data class AccountPreferences(
+  val alias: String = "",
+  val group: String = "",
+  val note: String = "",
+  val notifyMismatch: Boolean = true,
+  val notifyStale: Boolean = false,
+  val notifyLowQuota: Boolean = false,
+  val quotaIntervalMinutes: Int = 0
+) {
+  fun valid() = alias.length <= 64 && group.length <= 64 && note.length <= 256 &&
+    (quotaIntervalMinutes == 0 || quotaIntervalMinutes in 5..10080)
+
+  // A sparse PATCH must still transmit explicit resets to default values.
+  fun changes(previous: AccountPreferences, managed: Boolean) = buildJsonObject {
+    if (alias != previous.alias) put("alias", alias.trim())
+    if (group != previous.group) put("group", group.trim())
+    if (note != previous.note) put("note", note.trim())
+    if (notifyMismatch != previous.notifyMismatch) put("notifyMismatch", notifyMismatch)
+    if (notifyStale != previous.notifyStale) put("notifyStale", notifyStale)
+    if (notifyLowQuota != previous.notifyLowQuota) put("notifyLowQuota", notifyLowQuota)
+    if (managed && quotaIntervalMinutes != previous.quotaIntervalMinutes) put("quotaIntervalMinutes", quotaIntervalMinutes)
+  }
+}
+
+@Serializable
+data class ReportedCheck(
+  val requestedModel: String,
+  val reportedModel: String? = null,
+  val status: String = "unknown",
+  val checkedAt: String? = null,
+  val expiresAt: String? = null,
+  val confidence: Double? = null,
+  val samples: Int? = null
+)
+
+@Serializable
+data class ReportedHistory(val modelChecks: List<ReportedCheck> = emptyList())
+
+@Serializable
+data class ModelCatalog(val models: List<String> = emptyList(), val stale: Boolean = false)
 
 @Serializable
 data class ProbeModel(
@@ -79,14 +132,20 @@ data class ProbeDraft(
   val quota: Boolean,
   val fingerprint: Boolean,
   val accepted: String,
-  val config: ProbeConfig
+  val config: ProbeConfig,
+  val nativeAgy: Boolean = false
 ) {
   constructor(account: HubAccountDto) : this(
     account.provider, account.quotaProbeEnabled, account.fingerprintProbeEnabled, account.disclaimerAcceptedVersion,
     account.fingerprintConfig ?: ProbeConfig(
-      if (account.provider == "codex") "codex_cli" else "openai_chat", emptyList(),
+      when {
+        account.provider == "codex" -> "codex_cli"
+        account.provider == "antigravity" && account.canDiscover -> "antigravity"
+        else -> "openai_chat"
+      }, emptyList(),
       schedule = ProbeSchedule(timeZone = ZoneId.systemDefault().id)
-    )
+    ),
+    nativeAgy = account.provider == "antigravity" && (account.canDiscover || account.fingerprintConfig?.protocol == "antigravity")
   )
 
   fun needsConsent(version: String?) =
@@ -133,10 +192,15 @@ data class ProbeDraft(
     val normalized = if (!schedule.enabled) ProbeSchedule()
     else if (schedule.mode == "daily_time") {
       if (!clock.matches(schedule.timeOfDay.orEmpty()) || runCatching { ZoneId.of(schedule.timeZone) }.isFailure) return null
-      schedule
-    } else schedule.copy(timeOfDay = null)
+      schedule.copy(intervalMinutes = 1440)
+    } else {
+      if (schedule.mode != "interval" || schedule.intervalMinutes !in 30..10080) return null
+      schedule.copy(timeOfDay = null)
+    }
     val endpoint = if (provider == "codex") {
       config.copy(protocol = "codex_cli", baseUrl = "", allowPrivateNetwork = false)
+    } else if (provider == "antigravity" && nativeAgy) {
+      config.copy(protocol = "antigravity", baseUrl = "", allowPrivateNetwork = false)
     } else {
       if (config.protocol !in protocols) return null
       if (config.baseUrl.isNotEmpty()) {
@@ -154,7 +218,6 @@ data class ProbeDraft(
       "grok", "warp", "qoder", "opencode", "ollama")
     private val identifier = Regex("[A-Za-z0-9][A-Za-z0-9._:/+-]{0,159}")
     private val clock = Regex("(?:[01]\\d|2[0-3]):[0-5]\\d")
-    val presets = listOf("gpt-6.3-astra", "gpt-6.2-sol")
     val protocols = listOf("openai_chat", "openai_responses", "anthropic_messages")
     val intervals = listOf(360, 720, 1440, 10080)
   }

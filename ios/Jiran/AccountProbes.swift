@@ -7,7 +7,15 @@ struct ProbeDraft: Equatable {
         "codex", "antigravity", "claude", "cursor", "copilot", "gemini",
         "grok", "warp", "qoder", "opencode", "ollama"
     ]
-    static let presets = ["gpt-6.3-astra", "gpt-6.2-sol"]
+    static let intervals = [360, 720, 1440, 10080]
+    static let intervalRange = 30...10080
+    var fixedProtocol: String? {
+        switch provider {
+        case "codex": "codex_cli"
+        case "antigravity": "antigravity"
+        default: nil
+        }
+    }
     static let protocols = ["openai_chat", "openai_responses", "anthropic_messages"]
     let provider: String
     var quota: Bool
@@ -61,9 +69,10 @@ struct ProbeDraft: Equatable {
 
     var valid: Bool {
         if fingerprint && models.isEmpty { return false }
-        if daily && (time.range(of: #"^(?:[01]\d|2[0-3]):[0-5]\d$"#, options: .regularExpression) == nil ||
+        if scheduled && !daily && !Self.intervalRange.contains(minutes) { return false }
+        if scheduled && daily && (time.range(of: #"^(?:[01]\d|2[0-3]):[0-5]\d$"#, options: .regularExpression) == nil ||
                      TimeZone(identifier: zone) == nil) { return false }
-        if provider != "codex" && !base.isEmpty {
+        if fixedProtocol == nil && !base.isEmpty {
             guard let url = URLComponents(string: base), let scheme = url.scheme, ["http", "https"].contains(scheme),
                   url.host != nil, url.user == nil, url.password == nil, url.query == nil, url.fragment == nil
             else { return false }
@@ -73,13 +82,14 @@ struct ProbeDraft: Equatable {
 
     func patch(version: String) -> Value {
         var schedule: Value = .map(["enabled": .flag(scheduled), "mode": .string(daily ? "daily_time" : "interval")])
-        if daily {
+        if !scheduled { schedule = .map(["enabled": .flag(false)]) }
+        else if daily {
             schedule["timeOfDay"] = .string(time)
             schedule["timeZone"] = .string(zone)
         } else { schedule["intervalMinutes"] = .number(Decimal(minutes)) }
-        var config: Value = .map(["protocol": .string(provider == "codex" ? "codex_cli" : channel),
+        var config: Value = .map(["protocol": .string(fixedProtocol ?? channel),
                                   "models": .list(models), "schedule": schedule])
-        if provider != "codex" {
+        if fixedProtocol == nil {
             config["baseUrl"] = .string(base)
             config["allowPrivateNetwork"] = .flag(allowPrivate)
         }
@@ -87,6 +97,45 @@ struct ProbeDraft: Equatable {
                                 "fingerprintConfig": config])
         if !version.isEmpty && accepted == version { body["disclaimerAcceptedVersion"] = .string(version) }
         return body
+    }
+}
+
+struct AccountPreferences: Equatable {
+    var alias: String
+    var group: String
+    var note: String
+    var mismatch: Bool
+    var stale: Bool
+    var lowQuota: Bool
+    var quotaMinutes: Int
+
+    init(_ value: Value) {
+        alias = value["alias"].text
+        group = value["group"].text
+        note = value["note"].text
+        mismatch = value["notifyMismatch"] != .flag(false)
+        stale = value["notifyStale"].yes
+        lowQuota = value["notifyLowQuota"].yes
+        quotaMinutes = Int(value["quotaIntervalMinutes"].count ?? 0)
+    }
+
+    var valid: Bool {
+        alias.utf16.count <= 64 && group.utf16.count <= 64 && note.utf16.count <= 256 &&
+            (quotaMinutes == 0 || (5...10080).contains(quotaMinutes))
+    }
+
+    func changes(from saved: AccountPreferences, reported: Bool) -> [String: Value] {
+        var changes = [String: Value]()
+        if alias != saved.alias { changes["alias"] = .string(alias) }
+        if group != saved.group { changes["group"] = .string(group) }
+        if note != saved.note { changes["note"] = .string(note) }
+        if mismatch != saved.mismatch { changes["notifyMismatch"] = .flag(mismatch) }
+        if stale != saved.stale { changes["notifyStale"] = .flag(stale) }
+        if lowQuota != saved.lowQuota { changes["notifyLowQuota"] = .flag(lowQuota) }
+        if !reported && quotaMinutes != saved.quotaMinutes {
+            changes["quotaIntervalMinutes"] = .number(Decimal(quotaMinutes))
+        }
+        return changes
     }
 }
 
@@ -111,6 +160,8 @@ struct AccountAlert: Identifiable {
 final class AccountFeed {
     var alerts = [AccountAlert]()
     var supported = false
+    var directory = false
+    var accountPath: String { directory ? "account-directory" : "accounts" }
     var version = ""
     var changed = 0
     private var sequence = 0
@@ -129,7 +180,9 @@ final class AccountFeed {
                 let auth = try await hub.call("capabilities")
                 guard !Task.isCancelled, !invalidated else { return }
                 let caps = auth["capabilities"]
-                supported = auth["authenticated"].yes && caps["accountProbes"].yes && caps["hubAccounts"] != .flag(false)
+                let authorized = auth["authenticated"].yes && caps["hubAccounts"] != .flag(false)
+                supported = authorized && caps["accountProbes"].yes
+                directory = authorized && caps["accountDirectory"].yes
                 version = caps["disclaimerVersion"].text
                 guard supported else { alerts = []; return }
                 break
