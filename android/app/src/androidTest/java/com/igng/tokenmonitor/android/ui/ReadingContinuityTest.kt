@@ -42,7 +42,7 @@ class ReadingContinuityTest {
         }
       }
     }
-    fun positions() = listOf("配额账号", "小组件", "设置").map {
+    fun positions() = listOf("小组件", "设置").map {
       compose.onNodeWithText(it).fetchSemanticsNode().positionInRoot
     }
     for (id in listOf(MATERIAL_STYLE_ID, "miuix", "coui17")) {

@@ -4,8 +4,8 @@
 // live on the Hub; this view never holds one — it posts the user's input and
 // renders the normalized result the Hub returns.
 
-import { publicEndpoint } from '../core/accountProbes.js';
-import { renderAccountWorkspace } from './accountWorkspace.js';
+import { canManageAccounts, hasDirectory, publicEndpoint, reported } from '../core/accountProbes.js';
+import { accountNote, config, originLabel, renderAccountWorkspace, titleFor } from './accountWorkspace.js';
 import { clientLabel, HUB_ACCOUNT_PROVIDERS, isBrowserLoginProvider } from '../core/data.js';
 import { tr, escapeHtml, appState, viewHelper } from '../core/viewContext.js';
 
@@ -48,13 +48,25 @@ function accountCredentialMetadataLine(record) {
 
 export function renderAccounts(options = {}) {
   const workspace = renderAccountWorkspace(options);
-  if (!appState().accountDrawerOpen || !appState().authorization?.authenticated) return workspace;
-  return workspace + credentialDrawer();
+  const state = appState();
+  const selected = accountRecords().find(item => item.id === state.accountId);
+  if (!canManageAccounts(state) || (!state.accountDrawerOpen && !selected)) return workspace;
+  const editing = selected || accountRecords().find(record => record.id === state.accountEditId) || null;
+  const credential = reported(editing) || editing?.capabilities?.editCredential === false ? '' : credentialForm(editing, Boolean(selected));
+  const title = selected ? titleFor(selected) : tr(editing ? 'accounts.edit' : 'accounts.add');
+  const hint = selected ? [originLabel(selected), accountNote(selected)].filter(Boolean).join(' · ') : tr('accounts.hint');
+  return workspace + `<div class="drawer management-drawer${selected ? ' account-center' : ''}" data-management-drawer="account" aria-hidden="false">
+    <div class="drawer-backdrop" data-close-management-drawer></div>
+    <aside class="drawer-panel management-drawer-panel" role="dialog" aria-modal="true" aria-labelledby="account-form-title" tabindex="-1">
+      <header class="drawer-head"><div><h2 id="account-form-title">${escapeHtml(title)}</h2><p class="muted tiny">${escapeHtml(hint)}</p></div>
+        <fluent-button appearance="transparent" icon-only type="button" class="icon-btn" data-close-management-drawer aria-label="${escapeHtml(tr('actions.close'))}">${uiIcon('close')}</fluent-button>
+      </header>
+      <div class="drawer-body" data-scroll-key="account-${escapeHtml(selected?.id || 'new')}">${selected ? config(selected, credential) : credential}</div>
+    </aside>
+  </div>`;
 }
 
-function credentialDrawer() {
-  const records = accountRecords();
-  const editing = records.find((record) => record.id === appState().accountEditId) || null;
+function credentialForm(editing, inline) {
   const currentProvider = editing?.provider || appState().accountSelectedProvider || 'deepseek';
   const isEditing = Boolean(editing);
   const providerOptionsHtml = HUB_ACCOUNT_PROVIDERS.map((provider) => {
@@ -67,7 +79,6 @@ function credentialDrawer() {
       <fluent-dropdown id="account-provider-select" class="account-provider-dropdown" aria-label="${escapeHtml(tr('accounts.provider'))}" data-account-provider-select${isEditing ? ' disabled' : ''}><fluent-listbox>${providerOptionsHtml}</fluent-listbox></fluent-dropdown>
       <input type="hidden" name="provider" value="${escapeHtml(currentProvider)}" data-account-provider-input />
     </div>`;
-  const formTitle = isEditing ? tr('accounts.edit') : tr('accounts.add');
   // Codex and Antigravity only know the browser sign-in: their manual token /
   // endpoint shapes are gone from the UI, on add and on edit alike. Everything
   // else keeps the simple / JSON pair.
@@ -303,9 +314,10 @@ function credentialDrawer() {
   }
 
   const accountDraftKey = `account:${editing?.id || 'new'}`;
+  const identityDetails = inline && hasDirectory(appState()) && editing.name;
   const form = `<form class="management-form account-form" data-account-form aria-busy="${Boolean(appState().accountsSaving || appState().oauthLoading)}" data-account-mode="${escapeHtml(effectiveMode)}" data-draft-key="${escapeHtml(accountDraftKey)}">
     <fieldset class="account-credential-fields"${appState().accountsSaving || appState().oauthLoading ? ' disabled' : ''}>
-    <div class="form-section-head">
+    ${browserLogin && inline ? '' : `<div class="form-section-head">
       <div>${isEditing && !browserLogin ? `<p class="muted tiny">${tr('accounts.credentialKeepHint')}</p>` : ''}</div>
       ${browserLogin ? '' : `<div class="account-form-head-actions">
         <div class="mode-toggle-group">
@@ -313,7 +325,8 @@ function credentialDrawer() {
           <fluent-button appearance="transparent" type="button" class="ghost-btn ${!simpleModeActive ? 'active' : ''}" data-account-mode="json">${tr('accounts.modeJson')}</fluent-button>
         </div>
       </div>`}
-    </div>
+    </div>`}
+    ${identityDetails ? `<details data-row-key="account-identity"><summary>${escapeHtml(editing.name)}</summary>` : ''}
     <div class="form-grid">
       ${providerSelectHtml}
       <fluent-text-input class="field" name="name" required value="${accountField(editing, 'name')}" placeholder="${escapeHtml(currentProvider)}-1" maxlength="128">${tr('accounts.name')}</fluent-text-input>
@@ -324,6 +337,7 @@ function credentialDrawer() {
         <span>${tr('accounts.enabled')}</span>
       </label>` : ''}
     </div>
+    ${identityDetails ? '</details>' : ''}
     ${credentialInputsHtml}
     ${!isEditing && appState().authorization?.capabilities?.accountProbes ? `<label class="check-row">
       <fluent-switch data-new-account-quota ${appState().newAccountQuota ? 'checked' : ''}></fluent-switch>
@@ -342,20 +356,14 @@ function credentialDrawer() {
       </label>` : ''}
     </div>` : ''}
     ${appState().accountFormError ? `<p class="form-error account-form-error" role="alert">${escapeHtml(appState().accountFormError)}</p>` : ''}
-    <div class="drawer-actions management-form-actions">
+    ${inline ? '' : `<div class="drawer-actions management-form-actions">
       <fluent-button appearance="transparent" type="button" class="ghost-btn" data-account-reset>${tr('actions.cancel')}</fluent-button>
       <fluent-button appearance="primary" type="submit" class="primary-btn" ${appState().accountsSaving ? 'disabled' : ''}>
         ${appState().accountsSaving ? tr('actions.saving') : tr('actions.save')}
       </fluent-button>
-    </div>
+    </div>`}
     </fieldset>
   </form>`;
 
-  return `<div class="drawer management-drawer${appState().accountDrawerOpen ? '' : ' hidden'}" data-management-drawer="account" aria-hidden="${appState().accountDrawerOpen ? 'false' : 'true'}">
-        <div class="drawer-backdrop" data-close-management-drawer></div>
-        <aside class="drawer-panel management-drawer-panel" role="dialog" aria-modal="true" aria-labelledby="account-form-title" tabindex="-1">
-          <header class="drawer-head"><div><h2 id="account-form-title">${escapeHtml(formTitle)}</h2><p class="muted tiny">${escapeHtml(tr('accounts.hint'))}</p></div><fluent-button appearance="transparent" icon-only type="button" class="icon-btn" data-close-management-drawer aria-label="${escapeHtml(tr('actions.close'))}"><span class="ui-icon-slot" data-ui-icon="close"></span></fluent-button></header>
-          <div class="drawer-body">${form}</div>
-        </aside>
-      </div>`;
+  return form;
 }

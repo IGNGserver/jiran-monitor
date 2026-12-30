@@ -22,13 +22,10 @@ class WidgetActionReceiver : BroadcastReceiver() {
         runCatching { WidgetRenderer.showRefreshing(context, widgetId) }
         WidgetRefreshScheduler.refreshNow(context)
       }
-      WidgetIntents.ACTION_TOGGLE_TREND -> {
-        val store = context.widgetEntryPoint().widgetPreferences()
-        val next = when (store.trendMetric(widgetId)) {
-          WidgetTrendMetric.Tokens -> WidgetTrendMetric.Cost
-          WidgetTrendMetric.Cost -> WidgetTrendMetric.Tokens
-        }
-        store.setTrendMetric(widgetId, next)
+      WidgetIntents.ACTION_TOKENS, WidgetIntents.ACTION_COST -> {
+        val entry = context.widgetEntryPoint()
+        val metric = WidgetIntents.metricFor(intent.action, entry.preferences().read().widgetHideCost)
+        if (metric != null) entry.widgetPreferences().setTrendMetric(widgetId, metric)
         runCatching { WidgetRenderer.updateWidget(context, widgetId) }
       }
     }

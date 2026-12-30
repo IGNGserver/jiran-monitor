@@ -281,7 +281,7 @@ fun WidgetsScreen(
   }
 }
 
-private fun requestPin(context: android.content.Context, kind: WidgetKind): String {
+internal fun requestPin(context: android.content.Context, kind: WidgetKind): String {
   val manager = AppWidgetManager.getInstance(context)
   if (!manager.isRequestPinAppWidgetSupported) {
     return "当前启动器不支持直接添加。请长按桌面 → 小组件 → 计然。"

@@ -44,7 +44,7 @@ function normalizeFingerprintConfig(config, provider) {
   if (config === null) return null;
   onlyFields(config, ['models', 'protocol', 'baseUrl', 'allowPrivateNetwork', 'schedule']);
   const { protocol, models } = config;
-  check(['codex_cli', 'openai_chat', 'openai_responses', 'anthropic_messages'].includes(protocol), 'invalid_protocol');
+  check(['antigravity', 'codex_cli', 'openai_chat', 'openai_responses', 'anthropic_messages'].includes(protocol), 'invalid_protocol');
   check(Array.isArray(models) && models.length <= 10, 'invalid_models');
   const unique = new Map();
   for (const model of models) {
@@ -59,6 +59,9 @@ function normalizeFingerprintConfig(config, provider) {
   }
   const allowPrivateNetwork = flag(config.allowPrivateNetwork);
   let baseUrl = config.baseUrl === undefined || config.baseUrl === '' ? '' : canonical(config.baseUrl);
+  if (protocol === 'antigravity') {
+    check(provider === 'antigravity' && !allowPrivateNetwork && !baseUrl, 'unsafe_endpoint');
+  }
   if (protocol === 'codex_cli') {
     // An OAuth bearer must never be redirected to a configurable API host.
     check(provider === 'codex' && !allowPrivateNetwork && (!baseUrl || baseUrl === CODEX_BASE), 'unsafe_endpoint');
@@ -89,5 +92,5 @@ function probeSettings(provider, input, now, previous = null) {
 }
 
 module.exports = {
-  DISCLAIMER_VERSION, SUBSCRIPTION_PROVIDERS, requireDisclaimer, onlyFields, normalizeFingerprintConfig, probeSettings
+  CODEX_BASE, DISCLAIMER_VERSION, SUBSCRIPTION_PROVIDERS, requireDisclaimer, onlyFields, normalizeFingerprintConfig, probeSettings
 };

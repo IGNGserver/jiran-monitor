@@ -3,12 +3,13 @@
 const crypto = require('node:crypto');
 const { normalizeReportedProvider } = require('../../shared/limits');
 const { issueKey, active, invalidKey } = require('./auth');
+const { mergeObservations } = require('./observations');
 const { QuotaError, sourceSettings } = require('./validation');
 
 function project(row, source, now, fallback = false) {
   const id = 'reported:' + row.report_id;
-  const name = row.display_name || row.report_id.slice(0, 8);
-  return normalizeReportedProvider({
+  const name = row.preferences?.alias || row.display_name || row.report_id.slice(0, 8);
+  const provider = normalizeReportedProvider({
     provider: row.provider, accountId: id, accountKey: id, accountName: name,
     accountLabel: name, planLabel: row.plan_label, authority: 'hub', source: 'api',
     status: row.status, stale: fallback || (row.status !== 'ok' && row.observed_at != null) || row.stale_at <= now,
@@ -18,6 +19,8 @@ function project(row, source, now, fallback = false) {
     sourceId: row.source_id, sourceName: source.source_name, sourceKind: source.source_kind,
     receivedAt: row.received_at, staleAt: row.stale_at, expiresAt: row.expires_at
   });
+  provider.displayName = name;
+  return provider;
 }
 
 function sourceInfo(row) {
@@ -115,15 +118,23 @@ async function manage(store, action, id, input, now) {
   });
 }
 
-async function submit(store, auth, accounts, now) {
+async function submit(store, auth, accounts, now, schemaVersion = 1) {
   return store.write(async tx => {
     const source = tx.sources.find(s => s.source_id === auth.sourceId);
     if (!active(source) || source.key_id !== auth.keyId || source.key_version !== auth.version) throw invalidKey();
     const reports = await tx.reports();
     const own = new Map(reports.filter(r => r.source_id === auth.sourceId).map(r => [r.provider + ':' + r.external_id, r]));
+    const identities = new Map((await tx.identities?.(source.source_id) || []).map(r => [r.provider + ':' + r.external_id, r]));
+    const observations = new Map();
+    if (schemaVersion === 2) {
+      const ids = accounts.map(a => identities.get(a.provider + ':' + a.externalId)?.report_id).filter(Boolean);
+      for (const row of await tx.observations(ids)) observations.set(row.report_id, row.observations);
+    }
+    const evidenceWrites = [];
+    let allocated = identities.size;
     const summary = { received: accounts.length, created: 0, updated: 0, unchanged: 0, outdated: 0 };
     const writes = [];
-    function apply(account, index) {
+    function applyQuota(account, index, identity) {
       const { provider, externalId, observedAt, status, windows, balance, displayName, planLabel } = account;
       if (+observedAt + source.expire_after_seconds * 1000 <= +now) {
         throw new QuotaError(422, 'invalid_quota_report', { index, field: 'observedAt', code: 'expired' });
@@ -136,7 +147,7 @@ async function submit(store, auth, accounts, now) {
         return 'unchanged';
       }
       const row = previous || {
-        report_id: crypto.randomUUID(), source_id: auth.sourceId, external_id: externalId,
+        report_id: identity?.report_id || crypto.randomUUID(), source_id: auth.sourceId, external_id: externalId,
         provider, created_at: now, observed_at: null, payload_digest: null,
         windows_json: [], balance_json: null, ...deadlines(observedAt, source)
       };
@@ -154,7 +165,20 @@ async function submit(store, auth, accounts, now) {
       return previous ? 'updated' : 'created';
     }
     const results = accounts.map((account, index) => {
-      const outcome = apply(account, index);
+      const { evidence, hasQuota, ...quota } = account;
+      const key = account.provider + ':' + account.externalId;
+      const known = identities.get(key) || own.get(key);
+      if (!known && ++allocated > 4096) throw capacityError();
+      const identity = known || { report_id: crypto.randomUUID(), source_id: source.source_id,
+        external_id: account.externalId, provider: account.provider, display_name: account.displayName };
+      let outcome = hasQuota === false ? 'outdated' : applyQuota(quota, index, identity);
+      if (evidence) {
+        const merged = mergeObservations(observations.get(identity.report_id), evidence);
+        if (merged.outcome === 'updated') {
+          evidenceWrites.push({ ...identity, observations: merged.next });
+          if (outcome !== 'created') outcome = known ? 'updated' : 'created';
+        } else if (outcome === 'outdated') outcome = merged.outcome;
+      }
       summary[outcome]++;
       return { index, outcome };
     });
@@ -162,8 +186,15 @@ async function submit(store, auth, accounts, now) {
       checkCapacity(tx.sources, reports, source);
       await tx.saveReports(writes);
     }
-    await tx.saveSource({ ...source, last_report_at: now, ...(writes.length ? { last_updated_at: now } : {}) });
-    return { schemaVersion: 1, receivedAt: now, summary, results };
+    if (evidenceWrites.length) {
+      await tx.saveObservations(evidenceWrites);
+    }
+    if ((writes.length || evidenceWrites.length) && tx.activeCounts) {
+      const counts = await tx.activeCounts(source.source_id, now);
+      if (counts.own > source.account_limit || counts.total > 512) throw capacityError();
+    }
+    await tx.saveSource({ ...source, last_report_at: now, ...(writes.length || evidenceWrites.length ? { last_updated_at: now } : {}) });
+    return { schemaVersion, receivedAt: now, summary, results };
   });
 }
 

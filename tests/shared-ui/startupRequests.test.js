@@ -12,9 +12,11 @@ function bootContext(prefs = {}, desktop = false) {
   const context = {
     state: {
       prefs: { view: 'overview', ...prefs },
-      health: {},
+      health: {}, formDrafts: new Map(),
       authorization: { authenticated: true, capabilities: {} }
     },
+    document: { querySelector: () => null },
+    clearFormDraft(key) { context.state.formDrafts.delete(key); },
     markLoadingStage() {}, showAuth() {}, render() {}, connectStream() {},
     refreshStats: async () => { requests.push('stats'); },
     fetchJson: async (path) => { requests.push(path); return { authenticated: true, capabilities: {} }; },
@@ -25,6 +27,7 @@ function bootContext(prefs = {}, desktop = false) {
     isCapable: () => desktop, saveSecret: async () => {}, testSecret: async () => ({}),
     reconcileManagementSection: () => false, syncFingerprints() {},
     accountController: { reset() {}, refresh() {} },
+    storageController: { reset() {}, sync() { requests.push('storage'); } },
     fingerprints: { reset() {}, sync() {} },
     pendingFingerprintRoute: { runId: '', alertId: '' },
     els: { authError: { classList: { add() {}, remove() {} } }, secretInput: {}, settingsSecret: {} }
@@ -33,6 +36,16 @@ function bootContext(prefs = {}, desktop = false) {
   vm.runInContext(source.slice(source.indexOf('function connectionChanged('), source.indexOf('async function deleteDevice(')), context);
   return { context, requests };
 }
+
+test('reauthorization clears account drafts and closes the source key dialog', () => {
+  const { context } = bootContext();
+  let closed = false;
+  context.document.querySelector = selector => selector === 'dialog.account-source-key' && { close() { closed = true; } };
+  context.state.formDrafts.set('account:old', {}).set('pricing:other', {});
+  context.beginAuthorization();
+  assert.deepEqual([...context.state.formDrafts.keys()], ['pricing:other']);
+  assert.equal(closed, true);
+});
 
 test('authorization downloads one stats document and does not prefetch management data', async () => {
   const { context, requests } = bootContext();
@@ -132,4 +145,13 @@ test('a desktop snapshot failure keeps a usable dashboard retry and the confirme
   assert.equal(context.state.loading, false);
   assert.equal(context.state.managementStatus, 'ready');
   assert.equal(context.state.authorization.authenticated, true);
+});
+
+test('a storage deep link requests storage on Web, not on desktop', async () => {
+  for (const desktop of [false, true]) {
+    const { context, requests } = bootContext({ view: 'settings', managementSection: 'storage' }, desktop);
+    context.state.authorization.capabilities.hubStorage = true;
+    await context.bootstrapAuthorized();
+    assert.deepEqual(requests, desktop ? ['stats'] : ['stats', 'storage']);
+  }
 });

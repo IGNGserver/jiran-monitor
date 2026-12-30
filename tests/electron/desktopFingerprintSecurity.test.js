@@ -119,7 +119,7 @@ test('direct IPC checks client mode and JSON bodies for the fingerprint namespac
 
 test('authorized capability projection is fresh, client-only, invalidated and fail-closed', () => {
   assert.match(MAIN, /const \{ createHubCapabilityProjection, mergeAuthorizedCapabilities \} = require\('\.\/hubCapabilityProjection'\);/);
-  assert.match(MAIN, /mergeAuthorizedCapabilities\(baseCapabilities, \{\s*clientMode,\s*advertised: hubCapabilities\.advertised\(\),\s*disclaimerVersion: hubCapabilities\.disclaimerVersion\(\)\s*\}\)/);
+  assert.match(MAIN, /mergeAuthorizedCapabilities\(baseCapabilities, \{\s*clientMode,\s*advertised: hubCapabilities\.advertised\(\),\s*\.\.\.hubCapabilities\.accountFeatures\(\),\s*disclaimerVersion: hubCapabilities\.disclaimerVersion\(\)\s*\}\)/);
   assert.doesNotMatch(MAIN, /localCapabilitiesForRenderer[\s\S]{0,1600}hubModelFingerprints/,
     'the renderer projection must not advertise fingerprint capability from local stats/cached fields');
   assert.match(MAIN, /getCapabilities: async \(\) => \{\s*await hubCapabilities\.ensureFresh\(\);/);

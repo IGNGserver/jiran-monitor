@@ -308,6 +308,7 @@ fun limitAccountDisplayName(
   provider: com.igng.tokenmonitor.android.data.model.LimitProviderDto,
   peers: List<com.igng.tokenmonitor.android.data.model.LimitProviderDto> = emptyList()
 ): String {
+  provider.displayName?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
   val id = provider.provider.trim().lowercase()
   val email = provider.accountEmail?.trim().orEmpty()
   val accountName = provider.accountName?.trim().orEmpty()

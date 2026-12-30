@@ -1,5 +1,6 @@
 'use strict';
 
+const { identifier } = require('../fingerprints/policy');
 const { LIMIT_PROVIDER_IDS } = require('../../shared/limitProviders');
 const { normalizeLimitWindow } = require('../../shared/limits');
 
@@ -107,15 +108,65 @@ function observation(input, now) {
   return { provider, externalId, displayName, planLabel, observedAt, status, windows: normalized, balance };
 }
 
-function parseBatch(body, now) {
+function modelCheck(input, now) {
+  fields(input, ['requestedModel', 'reportedModel', 'status', 'kind', 'confidence', 'samples', 'samplesExpected',
+    'reasonCode', 'checkedAt', 'expiresAt', 'nextCheckAt'], 'modelCheck');
+  const { requestedModel, reportedModel = '', status, kind = 'identity', confidence, samples, samplesExpected } = input;
+  check(identifier(requestedModel) && (reportedModel === '' || identifier(reportedModel)), 'model');
+  check(['identity', 'availability', 'capability'].includes(kind), 'kind');
+  check(['match', 'mismatch', 'degraded', 'unknown', 'disabled', 'unavailable'].includes(status), 'status');
+  const checkedAt = timestamp(input.checkedAt, 'checkedAt');
+  const expiresAt = timestamp(input.expiresAt, 'expiresAt');
+  check(+checkedAt <= now + 120000 && +checkedAt >= now - 30 * 86400000
+    && +expiresAt > +checkedAt && +expiresAt - checkedAt <= 30 * 86400000, 'checkedAt', 'out_of_range');
+  const value = { requestedModel, reportedModel, status, kind,
+    checkedAt: checkedAt.toISOString(), expiresAt: expiresAt.toISOString() };
+  if (confidence !== undefined) value.confidence = amount(confidence, 'confidence', 1);
+  for (const [k, n] of Object.entries({ samples, samplesExpected })) {
+    if (n === undefined) continue;
+    check(Number.isInteger(n) && n >= 0 && n <= 1000000, k);
+    value[k] = n;
+  }
+  if (input.nextCheckAt !== undefined) value.nextCheckAt = timestamp(input.nextCheckAt, 'nextCheckAt').toISOString();
+  if (input.reasonCode !== undefined) {
+    check(['auth_disabled', 'fingerprint_match', 'fingerprint_mismatch', 'insufficient_samples', 'cooldown',
+      'quota_exhausted', 'upstream_error', 'unknown'].includes(input.reasonCode), 'reasonCode');
+    value.reasonCode = input.reasonCode;
+  }
+  return value;
+}
+
+function accountReport(input, now) {
+  fields(input, ['provider', 'externalId', 'displayName', 'planLabel', 'quota', 'state', 'models', 'modelChecks', 'observedAt'], 'account');
+  const { provider, externalId, displayName, planLabel, quota, state, models, modelChecks = [] } = input;
+  if (quota !== undefined) fields(quota, ['observedAt', 'status', 'windows', 'balance'], 'quota');
+  const spec = observation({ provider, externalId, displayName, planLabel,
+    ...(quota || { status: 'unavailable', observedAt: new Date(now).toISOString() }) }, now);
+  check(Array.isArray(modelChecks) && modelChecks.length <= 10, 'modelChecks');
+  const checks = modelChecks.map(c => modelCheck(c, now));
+  check(new Set(checks.map(c => c.requestedModel)).size === checks.length, 'modelChecks', 'duplicate_model');
+  let metadata;
+  if (state !== undefined || models !== undefined) {
+    check(state === undefined || ['active', 'disabled', 'cooldown', 'exhausted', 'unknown'].includes(state), 'state');
+    check(models === undefined || (Array.isArray(models) && models.length <= 100 && models.every(identifier)), 'models');
+    const at = timestamp(input.observedAt ?? quota?.observedAt, 'observedAt');
+    check(+at >= now - 3600000 && +at <= now + 120000, 'observedAt');
+    metadata = { observedAt: at.toISOString(), state: state || 'unknown',
+      ...(models ? { models: [...new Set(models)].sort() } : {}) };
+  }
+  check(quota || checks.length > 0, 'measurements');
+  return { ...spec, evidence: { metadata, modelChecks: checks }, hasQuota: Boolean(quota) };
+}
+
+function parseBatch(body, now, version = 1) {
   fields(body, ['schemaVersion', 'accounts'], 'request');
-  if (body.schemaVersion !== 1) throw new QuotaError(400, 'unsupported_schema_version');
+  if (body.schemaVersion !== version) throw new QuotaError(400, 'unsupported_schema_version');
   check(Array.isArray(body.accounts) && body.accounts.length >= 1 && body.accounts.length <= 100, 'accounts');
   const seen = new Set();
   const issues = [];
   const accounts = body.accounts.map((input, index) => {
     try {
-      const account = observation(input, now);
+      const account = version === 2 ? accountReport(input, now) : observation(input, now);
       const key = account.provider + ':' + account.externalId;
       check(!seen.has(key), 'externalId', 'duplicate_account');
       seen.add(key);

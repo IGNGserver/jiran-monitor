@@ -67,7 +67,18 @@ object WidgetPalettes {
       ThemeMode.System -> systemDark
     }
     val style = componentStyles.resolve(preferences.componentStyleId)
-    val tokens = style.presentation.environment(context, preferences.themeSeed, dark).scheme
+    val tokens = if (installedFrontends.resolve(preferences.componentStyleId).isMochi) {
+      val palette = com.igng.tokenmonitor.android.ui.mochi.mochiPalette(context, preferences.themeSeed, dark)
+      // Preserve the existing status/contrast roles, substitute the same Mochi surfaces as the app.
+      staticScheme(preferences.themeSeed, dark).copy(
+        surface = palette.surface, surfaceContainerLow = palette.surfaceContainerLow,
+        onSurface = palette.onSurface, onSurfaceVariant = palette.onSurfaceVariant,
+        primary = palette.primary, onPrimary = palette.onPrimary,
+        primaryContainer = palette.primaryContainer, onPrimaryContainer = palette.onPrimaryContainer,
+        surfaceContainerHighest = palette.surfaceContainerHighest, outlineVariant = palette.outlineVariant,
+        error = palette.error, errorContainer = palette.errorContainer, onErrorContainer = palette.onErrorContainer
+      )
+    } else style.presentation.environment(context, preferences.themeSeed, dark).scheme
     return WidgetPalette(
       isDark = dark,
       surfaceTop = tokens.surfaceContainerLow.toArgb(),

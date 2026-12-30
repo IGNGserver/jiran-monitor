@@ -1,8 +1,43 @@
 import SwiftUI
 import Charts
 
-struct More: View {
+struct AccountProfilesLink: View {
     @Environment(Workspace.self) var app
+    var body: some View {
+        let feed = app.fingerprints
+        switch feed.discovery {
+        case .unknown:
+            Section {
+                Label {
+                    Text(tr("Loading")).foregroundStyle(.secondary)
+                } icon: {
+                    ProgressView().controlSize(.small).accessibilityHidden(true)
+                }
+                .accessibilityIdentifier("accounts.capability.loading")
+            }
+        case .supported:
+            Section {
+                NavigationLink(value: Route.fingerprints) { Label(tr("Model fingerprints"), systemImage: "point.3.connected.trianglepath.dotted") }
+                    .badge(feed.pending)
+                    .accessibilityIdentifier("accounts.fingerprints")
+            }
+        case .failed:
+            Section {
+                Button {
+                    Task { await feed.retryDiscovery() }
+                } label: {
+                    Label(tr("Retry loading Hub features"), systemImage: "arrow.clockwise")
+                }
+                .accessibilityHint(feed.refreshError)
+                .accessibilityIdentifier("accounts.capability.retry")
+            }
+        case .unsupported:
+            EmptyView()
+        }
+    }
+}
+
+struct More: View {
     var body: some View {
         List {
             Section {
@@ -10,44 +45,11 @@ struct More: View {
                 link(.projects, "Projects", "folder")
             }
             Section {
-                link(.accounts, "accounts", "person.2")
                 link(.pricing, "pricing", "tag")
             }
             Section {
                 link(.widgets, "Widgets", "square.grid.2x2")
                 link(.settings, "Settings", "gearshape")
-            }
-            // Keep the variable row after all fixed destinations, including
-            // local settings, so a response never moves a visible target.
-            let feed = app.fingerprints
-            switch feed.discovery {
-            case .unknown:
-                Section {
-                    Label {
-                        Text(tr("Loading")).foregroundStyle(.secondary)
-                    } icon: {
-                        ProgressView().controlSize(.small).accessibilityHidden(true)
-                    }
-                    .accessibilityIdentifier("more.capability.loading")
-                }
-            case .supported:
-                Section {
-                    link(.fingerprints, "Model fingerprints", "point.3.connected.trianglepath.dotted")
-                        .badge(feed.pending)
-                        .accessibilityIdentifier("more.fingerprints")
-                }
-            case .failed:
-                Section {
-                    Button {
-                        Task { await feed.retryDiscovery() }
-                    } label: {
-                        Label(tr("Retry loading Hub features"), systemImage: "arrow.clockwise")
-                    }
-                    .accessibilityHint(feed.refreshError)
-                    .accessibilityIdentifier("more.capability.retry")
-                }
-            case .unsupported:
-                EmptyView()
             }
         }
     }
@@ -321,14 +323,7 @@ struct Limits: View {
         }
         .onChange(of: groups.source) { source = groups.source }
         .onChange(of: groups.provider) { provider = groups.provider }
-        .navigationTitle(tr("Quota"))
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                NavigationLink(value: Route.accounts) {
-                    Label(tr("accounts"), systemImage: "person.2")
-                }
-            }
-        }
+
     }
 
     @ViewBuilder private func quotaRows(_ rows: [QuotaReading]) -> some View {

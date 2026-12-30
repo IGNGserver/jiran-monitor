@@ -90,7 +90,6 @@ internal val LocalCouiFullBleedTop = staticCompositionLocalOf { false }
 @DrawableRes
 internal fun couiNavigationIcon(item: Destination): Int = when (item.icon) {
   Symbols.Poll -> R.drawable.coui_jiran_analysis
-  Symbols.Heart -> R.drawable.coui_jiran_quota
   Symbols.Apps -> R.drawable.coui_jiran_controls
   else -> item.icon
 }
@@ -226,7 +225,7 @@ private fun KitFloatingBar(
 ): Boolean {
   val renderer = remember { runCatching { CouiFloatingRenderer() }.getOrNull() } ?: return false
   val items = Destinations.all.map { item ->
-    CouiNavigationItem(title = item.label, icon = ImageVector.vectorResource(couiNavigationIcon(item)))
+    CouiNavigationItem(title = item.localizedLabel(), icon = ImageVector.vectorResource(couiNavigationIcon(item)))
   }
   KitNavigationBar(
     renderer = renderer,
@@ -290,7 +289,7 @@ private fun PlainFloatingNavCapsule(
           Icon(painterResource(couiNavigationIcon(item)), null, Modifier.size(24.dp), tint = tint)
           Spacer(Modifier.height(2.dp))
           Text(
-            item.label, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            item.localizedLabel(), color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.labelSmall.copy(
               fontSize = 10.sp, lineHeight = 12.sp,
               fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium

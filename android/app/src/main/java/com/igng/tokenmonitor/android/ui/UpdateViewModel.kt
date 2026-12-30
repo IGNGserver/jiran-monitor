@@ -31,6 +31,7 @@ import kotlinx.coroutines.launch
 data class UpdateUiState(
   val currentVersion: String = BuildConfig.VERSION_NAME,
   val channel: String = "stable",
+  val installedChannel: String? = null,
   val checking: Boolean = false,
   val info: AppUpdateDto? = null,
   val downloading: Boolean = false,
@@ -127,7 +128,8 @@ class UpdateViewModel @Inject constructor(
         it.copy(
           checking = false,
           info = null,
-          message = if (info.message == "no_compatible_release") "当前通道暂无适用的更高版本。" else "当前已是最新版本（v${BuildConfig.VERSION_NAME}）。",
+          installedChannel = info.currentChannel,
+          message = if (it.channel == "preview") "预发布通道暂无可升级版本。" else "稳定通道暂无可升级的正式版。",
           isError = false
         )
       }
@@ -148,6 +150,7 @@ class UpdateViewModel @Inject constructor(
       it.copy(
         checking = false,
         info = info,
+        installedChannel = info.currentChannel,
         // A release without an installable asset is still shown so the user can
         // open its notes; the card carries the specific reason, so a second
         // generic error line would only repeat it.

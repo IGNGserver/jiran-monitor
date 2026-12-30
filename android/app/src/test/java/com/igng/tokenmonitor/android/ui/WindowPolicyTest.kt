@@ -33,8 +33,9 @@ class WindowPolicyTest {
     for (route in listOf("analytics/trends", "models/compare", "model/{id}", "session/{key}", "projects"))
       assertEquals("analytics", topDestination(route))
     assertEquals("devices", topDestination("device/{id}"))
-    assertEquals("status", topDestination("status"))
-    assertEquals("more", topDestination("accounts"))
+    for (route in listOf("accounts", "account/abc", "quota", "status", "fingerprints")) {
+      assertEquals("accounts", topDestination(route))
+    }
     assertEquals("overview", topDestination("overview"))
   }
 }

@@ -6,6 +6,9 @@ import android.appwidget.AppWidgetManager
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.ui.res.stringResource
 import com.igng.tokenmonitor.android.R
+import com.igng.tokenmonitor.android.ui.theme.installedFrontends
+import com.igng.tokenmonitor.android.ui.mochi.MochiSurface
+import ui.feice.mochi.utils.mochiEnableEdgeToEdge
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -59,7 +62,7 @@ import java.time.ZoneId
 import javax.inject.Inject
 
 /**
- * Shared configure screen for all four providers. The launcher launches it
+ * Shared configure screen for all five providers. The launcher launches it
  * explicitly on first placement and (on Android 12+) from "Edit"; it must return
  * the appWidgetId in RESULT_OK or the host discards the card.
  */
@@ -70,8 +73,10 @@ class WidgetConfigActivity : ComponentActivity() {
   @Inject lateinit var snapshotStore: WidgetSnapshotStore
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    val mochi = installedFrontends.resolve(UserPreferencesStore.startupStyle(this)).isMochi
+    if (mochi) mochiEnableEdgeToEdge()
     super.onCreate(savedInstanceState)
-    enableEdgeToEdge()
+    if (!mochi) enableEdgeToEdge()
     val widgetId = intent?.extras?.getInt(
       AppWidgetManager.EXTRA_APPWIDGET_ID,
       AppWidgetManager.INVALID_APPWIDGET_ID
@@ -94,6 +99,24 @@ class WidgetConfigActivity : ComponentActivity() {
 
     setContent {
       val prefs by preferences.preferences.collectAsStateWithLifecycle()
+      if (mochi) {
+        MochiSurface(prefs) {
+          com.igng.tokenmonitor.android.ui.mochi.WidgetSetup(
+            kind, prefs, remember { snapshotStore.read() },
+            remember { widgetPreferences.trendMetric(widgetId) },
+            remember { widgetPreferences.selectedAccountIds(widgetId) },
+            onCancel = { finish() },
+            onSave = { metric, accounts, hide ->
+              widgetPreferences.setTrendMetric(widgetId, metric)
+              widgetPreferences.setSelectedAccountIds(widgetId, accounts)
+              preferences.setWidgetHideCost(hide)
+              runCatching { WidgetRenderer.updateAll(this) }
+              complete(widgetId)
+            }
+          )
+        }
+        return@setContent
+      }
       val dark = when (prefs.themeMode) {
         ThemeMode.Light -> false
         ThemeMode.Dark -> true
@@ -121,21 +144,23 @@ class WidgetConfigActivity : ComponentActivity() {
             runCatching { WidgetRenderer.updateAll(this) }
           },
           onCancel = { finish() },
-          onDone = {
-            runCatching { WidgetRenderer.updateWidget(this, widgetId) }
-            // The host normally follows configure with onUpdate, but a launcher is
-            // not required to; scheduling here is what guarantees the first poll.
-            WidgetRefreshScheduler.ensureScheduled(this)
-            WidgetRefreshScheduler.refreshNow(this)
-            setResult(
-              RESULT_OK,
-              Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
-            )
-            finish()
-          }
+          onDone = { complete(widgetId) }
         )
       }
     }
+  }
+
+  private fun complete(widgetId: Int) {
+    runCatching { WidgetRenderer.updateWidget(this, widgetId) }
+    // The host normally follows configure with onUpdate, but a launcher is
+    // not required to; scheduling here is what guarantees the first poll.
+    WidgetRefreshScheduler.ensureScheduled(this)
+    WidgetRefreshScheduler.refreshNow(this)
+    setResult(
+      RESULT_OK,
+      Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+    )
+    finish()
   }
 }
 
@@ -193,7 +218,9 @@ private fun WidgetConfigContent(
       if (kind == WidgetKind.Trend || kind == WidgetKind.Dashboard) {
         SettingsGroup(
           title = stringResource(R.string.widget_config_trend_metric),
-          subtitle = if (kind == WidgetKind.Trend) {
+          subtitle = if (prefs.widgetHideCost) {
+            "隐藏费用时仅显示 Token"
+          } else if (kind == WidgetKind.Trend) {
             "点按组件上的两个标签也可以随时切换"
           } else {
             "仪表盘的趋势图使用这个指标"
@@ -202,15 +229,17 @@ private fun WidgetConfigContent(
         ) {
           RowGroup {
             ChoiceRow(
-              selected = metric == WidgetTrendMetric.Tokens,
+              selected = metric.visibleWhen(prefs.widgetHideCost) == WidgetTrendMetric.Tokens,
               onSelect = {
-                metric = WidgetTrendMetric.Tokens
-                onSaveMetric(metric)
+                if (!prefs.widgetHideCost) {
+                  metric = WidgetTrendMetric.Tokens
+                  onSaveMetric(metric)
+                }
               },
               label = stringResource(R.string.widget_config_trend_tokens),
               role = androidx.compose.ui.semantics.Role.RadioButton
             )
-            ChoiceRow(
+            if (!prefs.widgetHideCost) ChoiceRow(
               selected = metric == WidgetTrendMetric.Cost,
               onSelect = {
                 metric = WidgetTrendMetric.Cost
@@ -242,7 +271,7 @@ private fun WidgetConfigContent(
           } else {
             RowGroup {
               available.forEach { account ->
-                val row = WidgetCopy.row(account, now, ZoneId.systemDefault())
+                val row = WidgetCopy.row(account, now, ZoneId.systemDefault(), prefs.widgetHideCost)
                 ChoiceRow(
                   selected = account.id in accounts,
                   onSelect = {

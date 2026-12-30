@@ -59,7 +59,7 @@ test('Windows integrates native controls with the desktop surface', () => {
 });
 
 test('the app no longer declares itself as a macOS accessory', () => {
-  assert.equal(pkg.build.mac.extendInfo, undefined, 'LSUIElement must be gone or the app cannot be focused or Cmd-Tabbed to');
+  assert.equal(pkg.build.mac.extendInfo?.LSUIElement, undefined, 'LSUIElement must be gone or the app cannot be focused or Cmd-Tabbed to');
 });
 
 test('closing the window hides to the tray while explicit quit remains allowed', () => {

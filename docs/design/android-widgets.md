@@ -41,11 +41,15 @@ back to the device zone only when the Hub does not advertise one. The snapshot k
 - today / month / all-time tokens and USD cost, plus an aggregate estimate flag;
 - today's five highest-token models and their exact USD cost when the snapshot
   provides it (`modelsCaptured` distinguishes an old document from an empty day);
-- yesterday and the trailing seven daily points (missing dates are zero-filled);
+- yesterday and the trailing seven dates with an explicit report flag and the reporting time zone;
 - one row per quota account, reduced to the highest-used window, with status,
   reset instant, balance fallback and a stable id;
 - fleet online/total, display currency/rate, capture time, last attempt, error.
 
+A missing date gets a dash in the chart. A reported zero has no column and
+counts toward the daily average. The seven-day summary states how many days
+contributed when coverage is partial. Old snapshot rows with both values zero
+have ambiguous provenance and stay unknown until a fresh report arrives.
 The document is the only render source. A killed process, a launcher restart or
 an unreachable Hub therefore still shows the last known numbers with an honest
 "updated X ago" line.
@@ -57,8 +61,8 @@ an unreachable Hub therefore still shows the last known numbers with an honest
   appwidget info so the platform alarm and WorkManager cannot double-fire.
 - A network-connected constraint and exponential backoff; the platform may defer
   the run under Doze, and the UI says so rather than pretending to be live.
-- A one-shot at 00:05 local time. The renderer also compares the snapshot's
-  captured date with today and downgrades a stale card to "昨日数据".
+- A one-shot at 00:05 in the reporting time zone. The renderer also compares the snapshot's
+  captured date with today in the same zone. Only the previous date is labelled "昨日数据".
 - Adding a card, tapping refresh, or a successful foreground refresh publishes
   immediately. The foreground `HubViewModel` debounces SSE-driven publishes so a
   burst of frames writes one snapshot.
@@ -69,8 +73,8 @@ an unreachable Hub therefore still shows the last known numbers with an honest
 RemoteViews renders native text for font scaling and accessibility. Canvas bitmaps
 supply the surface, seven-day chart, quota ring and progress bars. The render path
 resolves the installed presentation and uses its colour scheme and semantic status colours.
-The default Material theme follows the wallpaper on Android 12 and later for the system
-seed, with a static indigo fallback. ColorOS uses its own accent and surface roles. The launcher
+The [Mochi default](android-mochi.md) takes its system accent from the wallpaper on Android 12
+and later and uses indigo on older devices. Classic Material retains its dynamic colour scheme. ColorOS uses its own accent and surface roles. The launcher
 picker uses platform placeholders. Run `npm run verify:android` for static colour
 checks and verify wallpaper combinations on a device.
 
@@ -94,11 +98,14 @@ the progress fill instead of rendering a stale gauge.
   plan) only; no credential, token or secret ever leaves `ConnectionStore`.
 - The refresh/metric receiver is non-exported. Its `PendingIntent`s are explicit
   and immutable. Whole-card taps carry a route name, not a URL or credential.
-- "Hide cost" is global: every card shows `••••` instead of money.
+- "Hide cost" is global: all cards and configuration previews mask amounts
+  with `••••`, including quota balances. Trend and Dashboard use token counts
+  for plots and spoken summaries while this setting is active. The stored
+  metric is preserved. Token and cost taps select the named metric explicitly.
 
 ## Verification
 
-- JVM tests pin the mapper (periods, yesterday, zero-filled days, window choice,
+- JVM tests pin the mapper (periods, yesterday, reporting gaps, window choice,
   quota ordering, failure retention), copy/status decisions, and size
   breakpoints. Compose is not loadable in this suite, which is why the mapper and
   `WidgetCopy` are free of Compose types.

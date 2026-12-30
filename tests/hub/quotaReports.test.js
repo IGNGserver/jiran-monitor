@@ -27,7 +27,7 @@ const sourcesPath = '/api/quota-sources';
 
 function memoryStore() {
   const store = {
-    sources: [], reports: [],
+    sources: [], reports: [], identities: [],
     async lookup(keyId) { return store.sources.find(s => s.key_id === keyId); },
     async list() { return store.sources; },
     async visible(now) {
@@ -37,13 +37,42 @@ function memoryStore() {
           ? [{ ...row, source_name: s.source_name, source_kind: s.source_kind }] : [];
       });
     },
+    async directory() {
+      return store.identities.flatMap(identity => {
+        const source = store.sources.find(s => s.source_id === identity.source_id);
+        return source?.enabled && source.key_digest ? [{ ...identity,
+          ...store.reports.find(r => r.report_id === identity.report_id), source_name: source.source_name }] : [];
+      });
+    },
+    async updatePreferences(id, merge) {
+      const row = (await this.visible(new Date(epoch))).find(r => r.report_id === id);
+      if (!row) return null;
+      const saved = merge(row.preferences);
+      store.reports.find(r => r.report_id === id).preferences = saved;
+      return saved;
+    },
     async cleanup() {},
     async write(work) {
-      const [sources, reports] = deserialize(serialize([store.sources, store.reports]));
+      const [sources, reports, identities] = deserialize(serialize([store.sources, store.reports, store.identities]));
       const result = await work({
         sources,
         async reports() { return reports; },
-        async saveReports() {},
+        async identities(source) { return identities.filter(r => r.source_id === source); },
+        async observations(ids) { return identities.filter(r => ids.includes(r.report_id)); },
+        async saveObservations(writes) {
+          for (const r of writes) {
+            const record = identities.find(item => item.report_id === r.report_id);
+            if (record) record.observations = r.observations;
+            else identities.push(r);
+          }
+        },
+        async saveReports(rows) {
+          for (const { report_id, source_id, provider, external_id, display_name } of rows) {
+            if (!identities.some(item => item.report_id === report_id)) {
+              identities.push({ report_id, source_id, provider, external_id, display_name });
+            }
+          }
+        },
         async saveSource(row) {
           const i = sources.findIndex(s => s.source_id === row.source_id);
           sources[i < 0 ? sources.length : i] = row;
@@ -53,6 +82,7 @@ function memoryStore() {
         }
       });
       store.sources = sources;
+      store.identities = identities.filter(r => sources.some(s => s.source_id === r.source_id));
       store.reports = reports.filter(r => sources.some(s => s.source_id === r.source_id));
       return result;
     }
@@ -460,4 +490,98 @@ test('failed authenticated report and management requests record sourceId in aud
   assert.ok(!serialized.includes(marker) && !serialized.includes(key));
   const corsCheck = await fetch(base + path, { method: 'OPTIONS' });
   assert.match(corsCheck.headers.get('access-control-allow-methods') || '', /\bPATCH\b/);
+});
+
+test('directory joins both origins without granting writes, leaking preferences or merging names', async t => {
+  const { request, create } = await setup(t, {
+    accountProbe: async provider => ({ provider, status: 'ok', windows: [{ kind: 'session', usedPercent: 96 }] })
+  });
+  const dir = '/api/account-directory';
+  const pool = await create();
+  await pool.send(account());
+  const managed = await request('/api/accounts', 'POST', {
+    name: 'Worker', provider: 'deepseek', credential: { apiKey: 'fixture' }
+  });
+  assert.equal(managed.status, 201);
+  assert.equal((await request('/api/capabilities')).data.capabilities.accountDirectory, true);
+  assert.equal((await request('/api/health')).data.capabilities.accountDirectory, undefined);
+  assert.equal((await request(dir, 'GET', undefined, pool.headers)).status, 401);
+  assert.equal((await request('/api/accounts')).data.accounts.length, 1);
+  const items = (await request(dir)).data.accounts;
+  assert.equal(items.length, 2);
+  const [direct, reported] = items;
+  assert.equal(direct.displayName, reported.displayName);
+  assert.equal(direct.origin, 'managed');
+  assert.equal(reported.origin, 'reported');
+  assert.match(reported.id, /^reported_[a-f0-9-]+$/);
+  assert.equal(reported.capabilities.editCredential, false);
+  assert.equal(reported.capabilities.runFingerprint, false);
+  assert.equal(reported.sourceName, 'Pool A');
+  const pref = (a, patch) => request(dir + '/' + a.id + '/preferences', 'PATCH', patch);
+  assert.equal((await pref(reported, { quotaIntervalMinutes: 5 })).status, 422);
+  assert.equal((await pref(reported, { enabled: false })).status, 422);
+  assert.equal((await pref(direct, { alias: 'Bad\nname' })).status, 422);
+  assert.equal((await pref(direct, { quotaIntervalMinutes: 4 })).status, 422);
+  assert.equal((await pref(direct, { alias: 'Local', quotaIntervalMinutes: 90, notifyLowQuota: true })).status, 200);
+  assert.equal((await pref(reported, { alias: 'Member', note: 'Owner only' })).status, 200);
+  await pool.send(account(1, { displayName: 'Renamed' }));
+  const [a, b] = (await request(dir)).data.accounts;
+  assert.equal(a.displayName, 'Local');
+  assert.equal(Date.parse(a.nextRefreshAt) - Date.parse(a.lastSuccessAt), 90 * 60000);
+  assert.deepEqual(a.alerts, ['low_quota']);
+  assert.equal(b.id, reported.id);
+  assert.equal(b.displayName, 'Member');
+  assert.equal(b.preferences.note, 'Owner only');
+  const stats = (await request('/api/stats')).data;
+  assert.deepEqual(stats.limits.providers.map(p => p.displayName), ['Local', 'Member']);
+  assert.doesNotMatch(JSON.stringify(stats), /Owner only/);
+  await request(pool.path + '/revoke-key', 'POST');
+  assert.equal((await request(dir + '/' + reported.id)).status, 404);
+  assert.equal((await pref(reported, { alias: 'Hidden' })).status, 404);
+});
+
+test('v2 separates measurement clocks and keeps paid work, model evidence and source auth isolated', async t => {
+  const { request, create, advance, repository } = await setup(t);
+  const a = await create();
+  const endpoint = '/api/account-reports';
+  const dir = '/api/account-directory';
+  const check = { requestedModel: 'model-a', status: 'degraded', kind: 'capability',
+    checkedAt: iso(-500), expiresAt: iso(1000), confidence: 0.9, samples: 3 };
+  const entry = { externalId: 'member', provider: 'codex', displayName: 'Member', state: 'active',
+    quota: { observedAt: iso(0), windows: account().windows }, modelChecks: [check] };
+  const send = (...accounts) => request(endpoint, 'POST', { schemaVersion: 2, accounts }, a.headers);
+  assert.equal((await request(endpoint, 'POST', { schemaVersion: 2, accounts: [entry] })).status, 401);
+  assert.equal((await a.send(account(0, { modelChecks: [] }))).status, 422);
+  assert.equal((await send(entry)).data.summary.created, 1);
+  assert.equal((await send(entry)).data.summary.unchanged, 1);
+  const [record] = (await request(dir)).data.accounts;
+  assert.deepEqual(record.alerts, ['degraded']);
+  assert.equal(record.modelChecks[0].samples, 3);
+  assert.equal((await send({ ...entry, quota: { ...entry.quota, observedAt: iso(10) }, modelChecks: [] })).status, 200);
+  assert.equal((await send({ ...entry, modelChecks: [{ ...check, status: 'match' }] })).status, 409);
+  for (const bad of [{ status: 'made_up' }, { confidence: 1.1 }, { reason: 'unsafe' },
+    { reportedModel: 'sk-example' }, { samples: -1 }, { expiresAt: iso(-501) }]) {
+    assert.equal((await send({ ...entry, modelChecks: [{ ...check, ...bad }] })).status, 422);
+  }
+  advance(1200);
+  const snapshot = (await request(dir + '/' + record.id)).data.account;
+  assert.equal(snapshot.modelChecks[0].status, 'expired');
+  assert.equal(Boolean(snapshot.limits.stale), false);
+  assert.deepEqual(snapshot.alerts, []);
+  const next = { ...check, checkedAt: iso(1200), expiresAt: iso(2000), status: 'match' };
+  const modelsOnly = { externalId: 'member', provider: 'codex', modelChecks: [next] };
+  assert.equal((await send(modelsOnly)).data.summary.updated, 1);
+  assert.equal((await send({ ...modelsOnly, externalId: 'another' })).data.summary.created, 1);
+  assert.equal((await request(dir)).data.accounts.length, 2);
+  assert.equal((await request('/api/stats')).data.limits.providers.length, 1);
+  assert.equal((await request('/api/accounts')).data.accounts.length, 0);
+  assert.doesNotMatch(JSON.stringify((await request('/api/stats')).data), /model-a|degraded|confidence/);
+  const history = (await request(dir + '/' + record.id + '/history')).data.modelChecks;
+  assert.deepEqual(history.map(r => r.status), ['match', 'degraded']);
+  assert.equal(repository.accountRuns.size, 0);
+  advance(1000);
+  assert.equal((await request(dir)).data.accounts.length, 1);
+  assert.equal((await request(dir + '?includeArchived=1')).data.accounts.length, 2);
+  await request(a.path + '/revoke-key', 'POST');
+  assert.equal((await request(dir + '/' + record.id + '/history')).status, 404);
 });

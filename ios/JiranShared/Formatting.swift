@@ -212,6 +212,8 @@ enum DisplayFormat {
     }
 
     static func limitAccountDisplayName(_ provider: Value, peers: [Value] = []) -> String {
+        let title = provider["displayName"].text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !title.isEmpty { return title }
         let id = provider["provider"].text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let email = provider["accountEmail"].text.trimmingCharacters(in: .whitespacesAndNewlines)
         let accountName = provider["accountName"].text.trimmingCharacters(in: .whitespacesAndNewlines)

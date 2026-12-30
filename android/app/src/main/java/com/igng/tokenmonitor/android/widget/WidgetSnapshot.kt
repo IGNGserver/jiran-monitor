@@ -1,5 +1,7 @@
 package com.igng.tokenmonitor.android.widget
 
+import com.igng.tokenmonitor.android.data.model.FleetCalendar
+import java.time.ZoneId
 import java.util.Locale
 import kotlinx.serialization.Serializable
 
@@ -38,8 +40,11 @@ data class WidgetSnapshot(
   val totalDevices: Int = 0,
   val lastAttemptMs: Long = 0L,
   val lastError: String? = null,
-  val lastErrorKind: String? = null
+  val lastErrorKind: String? = null,
+  val fleetTimeZone: String? = null
 ) {
+  fun reportingZone(fallback: ZoneId = ZoneId.systemDefault()) = FleetCalendar.zone(fleetTimeZone, fallback)
+
   val hasData: Boolean get() = capturedAtMs > 0L
 
   /** A failed attempt keeps the last good numbers and only records the failure. */
@@ -75,8 +80,16 @@ data class WidgetModel(
 data class WidgetDay(
   val date: String = "",
   val tokens: Long = 0L,
-  val costUsd: Double = 0.0
-)
+  val costUsd: Double = 0.0,
+  // Legacy snapshots filled gaps with zero. Only nonzero rows prove a report was present.
+  val reported: Boolean = tokens != 0L || costUsd != 0.0
+) {
+  fun reading(metric: WidgetTrendMetric): Double? = when {
+    !reported -> null
+    metric == WidgetTrendMetric.Cost -> costUsd
+    else -> tokens.toDouble()
+  }
+}
 
 /**
  * One quota row, already reduced to the single window the widget shows.

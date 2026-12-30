@@ -3,7 +3,7 @@ import SwiftUI
 enum Route: Hashable {
     case settings, widgets, devices, limits, comparison
     case device(String), breakdown(String, model: Bool)
-    case accounts, pricing, projects, fingerprints
+    case pricing, projects, fingerprints
     case sessions(model: String = "", client: String = "", project: String = "")
 }
 
@@ -13,11 +13,17 @@ struct SessionLink: Hashable {
     func hash(into hasher: inout Hasher) { hasher.combine(row.sessionKey) }
 }
 
+struct AccountEditorID: Identifiable, Equatable {
+    let id: String
+}
+
 // Lives for one connection. Resizing changes the system tab presentation,
 // never the identity of a page, its stack, or an editor presented from it.
 struct NavigationState {
     var page = Page.overview
     private var paths: [Page: NavigationPath] = [:]
+    var accountEditor: AccountEditorID?
+    var health = false
     var analysis = "Tools"
     var search = ""
 
@@ -26,14 +32,22 @@ struct NavigationState {
         set { paths[page] = newValue }
     }
 
+    mutating func configure(_ id: String) {
+        guard accountEditor == nil, (try? Hub.accountSegment(id)) != nil else { return }
+        page = .accounts
+        health = false
+        paths[page] = NavigationPath()
+        accountEditor = AccountEditorID(id: id)
+    }
+
     mutating func open(_ url: URL) {
         guard url.scheme == "jiran", let host = url.host else { return }
         switch host {
-        case "quota": page = .quota
-        case "fingerprints":
-            page = .more
+        case "accounts", "quota", "fingerprints":
+            page = .accounts
+            health = host == "quota"
             paths[page] = NavigationPath()
-            paths[page]?.append(Route.fingerprints)
+            if host == "fingerprints" { paths[page]?.append(Route.fingerprints) }
             return
         case "trend", "models":
             page = .analysis
@@ -47,13 +61,29 @@ struct NavigationState {
 }
 
 struct MainNavigation: View {
+    @Environment(Workspace.self) private var app
     @State private var navigation = NavigationState()
     @AppStorage("haptics") private var haptics = "standard"
 
     var body: some View {
         tabs
             .tint(JiranBrand.selection)
-            .safeAreaInset(edge: .top, spacing: 0) { ConnectionNotice() }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(spacing: 0) {
+                    ConnectionNotice()
+                    if navigation.page != .accounts, let alert = app.accounts.alerts.first {
+                        Button { navigation.configure(alert.accountId) } label: {
+                            Label(tr("probe_warning"), systemImage: "exclamationmark.triangle.fill")
+                                .font(.subheadline).padding(8)
+                        }
+                    }
+                }
+            }
+            .onChange(of: AccountNotifications.shared.target, initial: true) { _, id in
+                guard let id else { return }
+                navigation.configure(id)
+                AccountNotifications.shared.target = nil
+            }
             .onOpenURL { navigation.open($0) }
             .sensoryFeedback(trigger:navigation.page) { _,_ in
                 haptics == "off" ? nil : haptics == "enhanced" ? .impact(weight:.medium) : .selection
@@ -83,7 +113,7 @@ struct MainNavigation: View {
                 switch page {
                 case .overview: Overview()
                 case .analysis: Analysis(tab: $navigation.analysis, search: $navigation.search)
-                case .quota: Limits()
+                case .accounts: Accounts(health: $navigation.health, editor: $navigation.accountEditor)
                 case .devices: Devices()
                 case .more: More()
                 }
@@ -111,12 +141,11 @@ struct MainNavigation: View {
         case .widgets: WidgetPreferences()
         case .devices: Devices()
         case .device(let id): DeviceDetail(id: id)
-        case .limits: Limits()
+        case .limits: Limits().navigationTitle(tr("Quota"))
         case .breakdown(let id, let model): Breakdown(id: id, model: model)
         case .comparison: ModelComparison()
         case .sessions(let model, let client, let project): Sessions(model: model, client: client, project: project)
         case .projects: Projects()
-        case .accounts: Accounts()
         case .pricing: Pricing()
         case .fingerprints: FingerprintManager()
         }

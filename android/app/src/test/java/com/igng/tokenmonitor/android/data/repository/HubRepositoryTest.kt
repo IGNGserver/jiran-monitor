@@ -75,6 +75,28 @@ class HubRepositoryTest {
     assertEquals("/api/pricing/suggestions", server.takeRequest().path)
   }
 
+  @Test fun rejectedCopyOnlyWritesTheNewScopeAndNeverDeletesTheOriginal() = runBlocking {
+    server.enqueue(MockResponse().setBody("""{"pricing":[{"id":1,"model":"m","deviceId":"a"}]}"""))
+    server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"Forbidden"}"""))
+    val latest = (repository.pricing() as HubResult.Success).value.pricing
+    val copy = PricingRequestDto("m", "b", "", "", 1.0, 2.0, 0.0, 0.0)
+    assertTrue(repository.persistPrice(copy, latest.single(), latest) != null)
+    assertTrue(repository.persistPrice(copy, null, latest) != null)
+    assertEquals(2, server.requestCount)
+    assertEquals("GET", server.takeRequest().method)
+    val write = server.takeRequest()
+    assertEquals("PUT", write.method)
+    assertEquals("/api/pricing", write.path)
+    assertTrue(write.body.readUtf8().contains("\"deviceId\":\"b\""))
+  }
+
+  @Test fun failedAlertAcknowledgementKeepsTheLocalWarning() = runBlocking {
+    server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"Forbidden"}"""))
+    assertTrue(repository.acknowledgeAccountAlert("sample") is HubResult.Failure)
+    assertEquals(1, server.requestCount)
+    assertEquals("/api/accounts/alerts/sample/ack", server.takeRequest().path)
+  }
+
   @Test fun scopedPricingPutSendsScopeFieldsToTheCollectionEndpoint() = runBlocking {
     server.enqueue(MockResponse().setResponseCode(200).setBody("""{"ok":true,"pricing":{"id":2,"model":"gpt-5","deviceId":"dev-a","client":"codex","provider":"openai","inputPricePerMillion":1.25,"outputPricePerMillion":10,"cacheReadPricePerMillion":0.125,"cacheWritePricePerMillion":0,"source":"manual"}}"""))
 
@@ -367,6 +389,40 @@ class HubRepositoryTest {
     val history = (result as HubResult.Success).value
     assertEquals(listOf("2026-09-30"), history.daily.map { it.date })
     assertEquals(listOf("2026-09"), history.monthly.map { it.month })
+  }
+
+  @Test fun accountDirectoryRequestsUseOnlyTheAdvertisedEndpoints() = runBlocking {
+    server.enqueue(MockResponse().setBody(
+      """{"ok":true,"accounts":[{"id":"reported_1","origin":"reported","sourceName":"Pool"}]}"""))
+    val external = (repository.accounts(directory = true) as HubResult.Success).value.accounts.single()
+    assertEquals("/api/account-directory", server.takeRequest().path)
+    assertEquals("Pool", external.sourceName)
+    server.enqueue(MockResponse().setBody(
+      """{"ok":true,"accounts":[{"id":"reported_2","origin":"reported","archived":true}]}"""))
+    val archived = repository.accounts(directory = true, includeArchived = true)
+    assertTrue((archived as HubResult.Success).value.accounts.single().archived)
+    assertEquals("/api/account-directory?includeArchived=1", server.takeRequest().path)
+
+    server.enqueue(MockResponse().setBody("""{"ok":true,"modelChecks":[{"requestedModel":"m","status":"disabled"}]}"""))
+    val history = (repository.reportedHistory(external.id) as HubResult.Success).value
+    assertEquals("/api/account-directory/reported_1/history", server.takeRequest().path)
+    assertEquals("disabled", history.modelChecks.single().status)
+
+    server.enqueue(MockResponse().setBody("""{"ok":true,"preferences":{"alias":"Test"}}"""))
+    val patch = external.preferences.copy(alias = "Test").changes(external.preferences, external.managed)
+    assertTrue((repository.patchAccountPreferences(external.id, patch) as HubResult.Success).value.ok)
+    val request = server.takeRequest()
+    assertEquals("PATCH", request.method)
+    assertEquals("/api/account-directory/reported_1/preferences", request.path)
+    assertEquals("""{"alias":"Test"}""", request.body.readUtf8())
+
+    for (force in listOf(false, true)) {
+      server.enqueue(MockResponse().setBody("""{"models":["a","b"],"stale":true}"""))
+      val catalog = (repository.accountModels("acct", force) as HubResult.Success).value
+      assertTrue(catalog.stale)
+      assertEquals(listOf("a", "b"), catalog.models)
+      assertEquals("/api/accounts/acct/models" + if (force) "?refresh=1" else "", server.takeRequest().path)
+    }
   }
 
   @Test fun accountsDecodeProviderIdStringsAndASingleProviderLimitSnapshot() = runBlocking {

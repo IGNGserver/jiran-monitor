@@ -1004,3 +1004,129 @@ Response:
 2. **`usage_events`** (fallback only) — used when no overlapping history day exists for the window. The event ledger can mis-date first-ingest / counter-reset dumps via `lastUsedAt`, so it must not win over history.
 
 `clientModels` / `clientModelCosts` are populated for the `usage_events` path; the `history_daily` path fills per-client and per-model maps from daily rollups when present, and may leave nested client→model maps empty.
+
+## Hub storage management
+
+Only authenticated HTTPS owners on a MySQL Hub receive `hubStorage: true` from `GET /api/capabilities`. Session mutations require same-origin requests. The [retention guide](USAGE_STORAGE.md) describes precision, backups and recovery.
+
+- `GET /api/storage` returns `policy`, estimated `bytes` (total, raw, rollups), `job` (running, processed, lastRunAt, error) and UTC process-day `diagnostics` (written, filteredZero, precisionNoise, costOnly, byDevice).
+- `PUT /api/storage` saves a complete policy and returns the same shape. For example, `{"enabled":true,"rawDays":30,"hourlyDays":180,"includeDeleted":true}` schedules daily compaction. The initial policy has enabled set to false.
+- `POST /api/storage/preview` accepts the same policy including unsaved drafts. It returns estimated `rawRows`, `hourlyRows`, `estimatedBytes` and a short-lived `token`. This does not schedule work.
+- `POST /api/storage/run` accepts `{"token":"<preview token>"}` for the latest preview of the saved, enabled policy. Returns 202 and `{"ok":true}`. Poll the GET endpoint for completion. Invalid policies return 400. Stale previews, disabled retention and concurrent manual runs return 409.
+
+Event queries that require discarded precision may return 422 with `usage_precision_unavailable`.
+
+### Account directory
+
+On an authenticated HTTPS connection, check `accountDirectory` in the
+capabilities grant. Older Hubs still use `GET /api/accounts`. The latter
+remains exclusively for accounts with Hub-managed credentials.
+
+- `GET /api/account-directory` returns `{ok, authority, providers, accounts}`.
+  Each item adds `origin` (managed or reported), `displayName`, `sourceName`,
+  `preferences`, `alerts`, `modelChecks` and per-item `capabilities` (editCredential,
+  modelCatalog, runFingerprint, editSchedule, manualModel). Use the same
+  displayName in the quota card. Sources disabled or revoked are hidden.
+  Expired accounts are archived. Use `?includeArchived=1` to include them.
+- `GET /api/account-directory/:id` returns one item. The ID is opaque.
+  A reported ID is stable across display name changes and snapshot cleanup
+  for the same source, canonical provider and case-sensitive external ID.
+  Use an opaque persistent member ID even during outages. Never match by
+  name or email. Each source reserves up to 4096 identities including archives.
+  Deleting the source removes its identities, preferences and observations.
+- `PATCH /api/account-directory/:id/preferences` accepts a partial object.
+  For example, `{"alias":"Studio","notifyStale":true}` changes two fields.
+  The response includes the merged `preferences`. Alias and group default
+  to empty strings (64 characters each), note to empty (256), notifyMismatch
+  to true, notifyStale and notifyLowQuota to false. quotaIntervalMinutes
+  defaults to 0 (Hub cadence). Only managed accounts can set 5 to 10080.
+  Rate-limit backoff still applies. Alerts include low_quota (95% used),
+  stale, mismatch and degraded. These settings never confer control of a
+  reporter or modify a provider credential.
+
+### Account model discovery
+
+For a directory member advertising modelCatalog, use authenticated HTTPS
+`GET /api/accounts/:id/models`. The response is
+`{"ok":true,"models":["model-a","model-b"],"stale":false}`. Use
+`?refresh=1` for an explicit reload. The Hub shares simultaneous reads,
+limits upstream refreshes to once per 15 seconds per account revision and
+caches the sanitized list for 15 minutes. A failed refresh can return a
+stale list for up to 24 hours within that revision. No list request calls
+a generation method. A catalog lists candidates, not a guarantee of access.
+API channels with manualModel may accept a user-supplied ID.
+
+Use protocol `codex_cli` for Codex and `antigravity` for Antigravity.
+Both use fixed destinations and the existing Hub OAuth renewal path.
+A confirmed run issues one generation request per selected model.
+A missing response model remains unknown. Preserve custom expected models
+and accepted aliases on edit. New selections default to their requested ID.
+The schedule accepts an integer interval of 30 to 10080 minutes or a daily
+time with an IANA time zone. Saving a configuration does not run a manual check.
+
+### External account reports (v2)
+
+Enable the existing external quota service. The owner grant advertises
+`accountReportVersion: 2` separately from `quotaReportVersion: 1`. Submit
+`POST /api/account-reports` with the same HTTPS-only, source-scoped
+JiranQuota authorization, strict JSON, limits and retry semantics as v1.
+Existing `POST /api/quota-reports` clients remain unchanged.
+
+```json
+{"schemaVersion":2,"accounts":[{
+  "externalId":"member-003","provider":"codex","displayName":"Studio",
+  "state":"active","models":["model-a"],
+  "quota":{"observedAt":"2026-12-30T10:00:00Z","windows":[{"kind":"weekly","usedPercent":32}]},
+  "modelChecks":[{"requestedModel":"model-a","reportedModel":"model-a","kind":"capability",
+    "status":"match","confidence":0.96,"samples":3,"samplesExpected":3,
+    "checkedAt":"2026-12-30T09:58:00Z","expiresAt":"2026-12-31T09:58:00Z"}]
+}]}
+```
+
+Use current UTC timestamps. Supply quota (v1 measurement fields) or one
+to ten model checks, one per requested ID. Optional state (active, disabled,
+cooldown, exhausted or unknown) and models (up to 100 IDs) describe the
+account at observedAt, defaulting to quota.observedAt. They are a separate
+snapshot. Each model has its own checkedAt and expiresAt (up to 30 days).
+Kind is identity by default, availability or capability. Status is match,
+mismatch, degraded, unknown, unavailable or disabled. Optional confidence
+is 0–1. Optional samples and samplesExpected are nonnegative integers.
+nextCheckAt is UTC. Allowed reasonCode values are auth_disabled,
+fingerprint_match, fingerprint_mismatch, insufficient_samples, cooldown,
+quota_exhausted, upstream_error and unknown. Omit raw responses and reasons.
+Disabled accounts do not raise new directory alerts. A missing check is
+unknown. The Hub never charges, schedules or executes checks for reported
+members. These are reporter assertions, separate from Hub-verified alerts.
+
+Order by observation time per measurement, ignore older data, replay
+identical timestamps idempotently and reject conflicting observations
+atomically. A fresh quota never extends a model result. Directory reads
+return up to ten current checks with expired results marked. Owner-only
+`GET /api/account-directory/:id/history` returns the last 50 accepted
+changes in modelChecks, with their original statuses. Source revocation
+hides this history. Keep archived IDs when moving or renaming a member.
+
+The optional Python 3 adapter `scripts/account_report.py` accepts pool
+status JSON on stdin, using the accounts map, externalId and an optional
+displayName per member. Assign IDs in the reporter's private persistent
+inventory. Never send an email, account filename or provider identifier.
+By default the adapter only prints the v2 JSON. With a private inventory,
+each input key must have an explicit binding. Missing and duplicate IDs
+abort the entire batch. The inventory is a JSON object like
+`{"slot-a":{"externalId":"member-003","displayName":"Studio"}}`.
+For existing accounts preserve the verified v1 externalId for the same
+source and provider. Move the binding when renaming a slot, and allocate
+a new ID when replacing its owner. Never infer continuity from labels.
+
+```sh
+python3 -B scripts/account_report.py --inventory "$INVENTORY" < "$STATUS"
+```
+
+To submit after checking the mapping and upgrading the Hub, add
+`--submit-config "$CONFIG"`. The private configuration must contain the
+HTTPS origin in `hubUrl` and a JiranQuota source key in `key`. Protect
+both files with owner-only permissions. Submission makes a single POST,
+follows no redirects and prints only the accepted count. No provider
+credentials are needed. Split large inputs before submission (100 members
+and 256 KiB per request). Keep the previous v1 timer stopped while testing
+v2 submissions. Restore it to roll back, keeping the same IDs and source.

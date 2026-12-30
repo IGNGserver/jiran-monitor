@@ -4,6 +4,7 @@ const { randomUUID } = require('node:crypto');
 const { runWithProbeDeadline } = require('../shared/probeDeadline');
 const { check, createAllowlist, LIMITS } = require('./fingerprints/policy');
 const { normalizeFingerprintConfig, requireDisclaimer, onlyFields } = require('./accountProbeConfig');
+const { createModelCatalog } = require('./accountModels');
 const { probeIdentity } = require('./accountFingerprintProbe');
 
 function configuredAllowlist() {
@@ -55,6 +56,7 @@ function createAccountFingerprintService({
   const flights = new Map();
   const shutdown = new AbortController();
   const options = { fetchImpl, transport, resolve, allowlist };
+  const models = createModelCatalog({ accounts: accountService, store, clock: now, options, signal: shutdown.signal });
   let timer;
   let ticking;
 
@@ -94,7 +96,8 @@ function createAccountFingerprintService({
     const finish = now();
     run.latencyMs = Math.max(0, finish - start);
     run.finishedAt = new Date(finish).toISOString();
-    const alert = run.identityStatus === 'unexpected' ? mismatchAlert(run) : null;
+    const alert = run.identityStatus === 'unexpected' && account.preferences?.notifyMismatch !== false
+      ? mismatchAlert(run) : null;
     const persist = async executor => {
       const saved = await store.finishAccountFingerprintRun(run, executor);
       if (saved === false) return false;
@@ -179,7 +182,7 @@ function createAccountFingerprintService({
     await Promise.allSettled([ticking, ...flights.values()]);
   }
 
-  return { runForAccount, tick, start, stop };
+  return { runForAccount, models, tick, start, stop };
 }
 
 module.exports = { createAccountFingerprintService, normalizeFingerprintConfig, scheduleDue };

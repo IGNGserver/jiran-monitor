@@ -2,6 +2,11 @@ package com.igng.tokenmonitor.android.data.repository
 
 import com.igng.tokenmonitor.android.data.local.ConnectionConfig
 import com.igng.tokenmonitor.android.data.local.ConnectionStorage
+import com.igng.tokenmonitor.android.data.model.ModelCatalog
+import com.igng.tokenmonitor.android.data.model.ReportedHistory
+import com.igng.tokenmonitor.android.data.model.AccountAlertsDto
+import com.igng.tokenmonitor.android.data.model.AccountRunsDto
+import com.igng.tokenmonitor.android.data.model.ProbeRequest
 import com.igng.tokenmonitor.android.data.model.AccountRequestDto
 import com.igng.tokenmonitor.android.data.model.AccountsResponseDto
 import com.igng.tokenmonitor.android.data.model.AppUpdateDto
@@ -266,7 +271,7 @@ class HubRepository @Inject constructor(
   suspend fun capabilities(): HubResult<HubAuthorizationDto> = withConnection { config ->
     val auth = apiFactory.create(config).capabilities()
     if (apiFactory.supportsFingerprints(config)) auth else auth.copy(
-      capabilities = auth.capabilities.copy(hubModelFingerprints = false, modelFingerprintVersion = null)
+      capabilities = auth.capabilities.copy(accountProbes = false, accountDirectory = false, hubModelFingerprints = false, modelFingerprintVersion = null)
     )
   }
 
@@ -392,11 +397,32 @@ class HubRepository @Inject constructor(
 
   suspend fun rates(): HubResult<RatesResponseDto> = withConnection { apiFactory.create(it).rates() }
 
-  suspend fun accounts(): HubResult<AccountsResponseDto> = withConnection { apiFactory.create(it).accounts() }
+  suspend fun accountAlerts(): HubResult<AccountAlertsDto> =
+    withConnection(fingerprintSafe = true) { apiFactory.fingerprints(it).accountAlerts() }
+  suspend fun acknowledgeAccountAlert(id: String): HubResult<Unit> =
+    withConnection(fingerprintSafe = true) { apiFactory.fingerprints(it).acknowledgeAccountAlert(id) }
+  suspend fun accountRuns(id: String): HubResult<AccountRunsDto> =
+    withConnection(fingerprintSafe = true) { apiFactory.fingerprints(it).accountRuns(id) }
+  suspend fun runAccountProbe(id: String, request: ProbeRequest): HubResult<AccountRunsDto> =
+    withConnection(fingerprintSafe = true) { apiFactory.fingerprints(it).runAccountProbe(id, request) }
+  suspend fun saveAccountProbes(id: String, request: AccountRequestDto): HubResult<AccountsResponseDto> =
+    withConnection(fingerprintSafe = true) { apiFactory.fingerprints(it).patchAccount(id, request) }
+
+  suspend fun accounts(directory: Boolean = false, includeArchived: Boolean = false): HubResult<AccountsResponseDto> =
+    withConnection(fingerprintSafe = directory) {
+      if (directory) apiFactory.fingerprints(it).accountDirectory(1.takeIf { includeArchived })
+      else apiFactory.create(it).accounts()
+    }
+  suspend fun accountModels(id: String, refresh: Boolean): HubResult<ModelCatalog> =
+    withConnection(fingerprintSafe = true) { apiFactory.fingerprints(it).accountModels(id, 1.takeIf { refresh }) }
+  suspend fun reportedHistory(id: String): HubResult<ReportedHistory> =
+    withConnection(fingerprintSafe = true) { apiFactory.fingerprints(it).reportedHistory(id) }
+  suspend fun patchAccountPreferences(id: String, changes: kotlinx.serialization.json.JsonObject): HubResult<AccountsResponseDto> =
+    withConnection(fingerprintSafe = true) { apiFactory.fingerprints(it).patchAccountPreferences(id, changes) }
   suspend fun addAccount(request: AccountRequestDto): HubResult<AccountsResponseDto> =
-    withConnection { apiFactory.create(it).addAccount(request) }
+    withConnection(fingerprintSafe = true) { apiFactory.create(it).addAccount(request) }
   suspend fun patchAccount(id: String, request: AccountRequestDto): HubResult<AccountsResponseDto> =
-    withConnection { apiFactory.create(it).patchAccount(id, request) }
+    withConnection(fingerprintSafe = true) { apiFactory.create(it).patchAccount(id, request) }
   suspend fun deleteAccount(id: String): HubResult<AccountsResponseDto> =
     withConnection { apiFactory.create(it).deleteAccount(id) }
   suspend fun clearAccountCredential(id: String): HubResult<AccountsResponseDto> =
@@ -404,9 +430,9 @@ class HubRepository @Inject constructor(
   suspend fun refreshAccount(id: String): HubResult<AccountsResponseDto> =
     withConnection { apiFactory.create(it).refreshAccount(id) }
   suspend fun startOAuth(provider: String): HubResult<OAuthStartDto> =
-    withConnection { apiFactory.create(it).startOAuth(mapOf("provider" to provider)) }
+    withConnection(fingerprintSafe = true) { apiFactory.create(it).startOAuth(mapOf("provider" to provider)) }
   suspend fun exchangeOAuth(request: OAuthExchangeRequestDto): HubResult<AccountsResponseDto> =
-    withConnection { apiFactory.create(it).exchangeOAuth(request) }
+    withConnection(fingerprintSafe = true) { apiFactory.create(it).exchangeOAuth(request) }
 
   suspend fun renameDevice(id: String, hostname: String): HubResult<DevicesResponseDto> =
     withConnection { apiFactory.create(it).renameDevice(id, mapOf("hostname" to hostname)) }

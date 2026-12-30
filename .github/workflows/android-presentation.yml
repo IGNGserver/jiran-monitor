@@ -1,0 +1,80 @@
+name: Android presentation
+on:
+  pull_request:
+    paths:
+      - 'android/app/build.gradle.kts'
+      - 'android/app/src/main/java/**/ui/mochi/**'
+      - 'android/app/src/main/java/**/ui/theme/FrontendCatalog.kt'
+      - 'android/app/src/androidTest/**/ManufacturerFrameTest.kt'
+      - 'android/app/src/androidTest/**/StyleShortcutTest.kt'
+      - 'android/app/src/androidTest/**/MochiWorkspaceTest.kt'
+      - 'android/app/src/androidTest/**/MochiDisplayTest.kt'
+      - 'android/app/src/androidTest/**/ComponentStyleTest.kt'
+      - 'android/app/src/androidTest/**/LegacyUpgradeTest.kt'
+      - 'scripts/android-emulator.sh'
+      - 'android/app/src/main/res/xml/shortcuts.xml'
+      - 'android/app/src/main/java/**/MainActivity.kt'
+      - 'android/app/src/main/java/**/ui/more/ComponentStylePicker.kt'
+      - '.github/workflows/android-presentation.yml'
+      - 'scripts/android-presentation.sh'
+permissions:
+  contents: read
+concurrency:
+  group: android-presentation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: baseline
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: legacy
+          ref: b696f5c90d7f1c8af4b56ae86c231aaa5e7ef167 # v1.22.0, before Mochi
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Compare ColorOS frames and switch between presentations
+        run: bash candidate/scripts/android-presentation.sh
+      - name: Save synthetic Mochi screenshots for review
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mochi-screens
+          path: ${{ runner.temp }}/mochi/
+          retention-days: 5
+          if-no-files-found: error
+      - name: Check Mochi design rules and run the standalone JVM suite
+        if: ${{ !cancelled() }}
+        working-directory: candidate
+        run: |
+          bash android/gradlew -p android --build-cache :app:runUnitTests :app:lintDebug
+          report=android/app/build/reports/lint-results-debug.xml
+          python3 - "$report" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          warnings = []
+          for issue in ET.parse(sys.argv[1]).iter('issue'):
+              if not issue.get('id', '').startswith('Mochi'):
+                  continue
+              for loc in issue.findall('location'):
+                  if '/ui/mochi/' in loc.get('file', ''):
+                      print(loc.get('file'), loc.get('line'), issue.get('id'), issue.get('message'))
+                      if issue.get('severity') in ('Warning', 'Error', 'Fatal'):
+                          warnings.append(issue.get('id'))
+          if warnings:
+              sys.exit(f'Mochi checks failed: {warnings}')
+          print('No Mochi design warnings in the default frontend.')
+          PY

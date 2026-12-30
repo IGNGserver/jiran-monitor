@@ -3774,6 +3774,7 @@ function localCapabilitiesForRenderer() {
     capabilities: mergeAuthorizedCapabilities(baseCapabilities, {
       clientMode,
       advertised: hubCapabilities.advertised(),
+      ...hubCapabilities.accountFeatures(),
       disclaimerVersion: hubCapabilities.disclaimerVersion()
     })
   };
@@ -3787,7 +3788,7 @@ async function requestHubRoute(path, options = {}) {
   const method = String(options.method || 'GET').toUpperCase();
   const normalizedPath = path.startsWith('/api') ? path : `/api${path.startsWith('/') ? '' : '/'}${path}`;
   const fingerprintPath = normalizedPath === '/api/model-fingerprints' || normalizedPath.startsWith('/api/model-fingerprints/');
-  const accountPath = /^\/api\/accounts(?:[/?]|$)/.test(normalizedPath);
+  const accountPath = /^\/api\/(?:accounts|account-directory|quota-sources)(?:[/?]|$)/.test(normalizedPath);
   const runProbe = accountPath && /\/fingerprint\/run(?:\?|$)/.test(normalizedPath);
   if ((fingerprintPath || accountPath) && settings?.hubMode !== 'client') {
     throw Object.assign(new Error('Hub client mode required'), { code: 'not_supported' });
@@ -3796,7 +3797,7 @@ async function requestHubRoute(path, options = {}) {
   if (fingerprintPath && !/^https:\/\//i.test(config.url)) {
     throw Object.assign(new Error('HTTPS required for Model Fingerprints'), { code: 'secure_hub_required' });
   }
-  const needsSecret = method !== 'GET' || normalizedPath.startsWith('/api/accounts') || normalizedPath.startsWith('/api/pricing') || fingerprintPath;
+  const needsSecret = method !== 'GET' || accountPath || normalizedPath.startsWith('/api/pricing') || fingerprintPath;
   if (needsSecret && !config.secret) {
     throw Object.assign(new Error('Hub secret is not configured'), { code: 'hub_secret_not_configured' });
   }
