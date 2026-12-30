@@ -3,8 +3,16 @@ const subscriptions = new Set([
 ]);
 export const isSubscription = provider => subscriptions.has(provider);
 export const canManageAccounts = state => state.authorization?.authenticated === true
-  && state.authorization.capabilities?.hubAccounts !== false;
-export const canProbe = state => canManageAccounts(state) && state.authorization.capabilities?.accountProbes === true;
+  && (state.authorization.capabilities?.hubAccounts !== false || state.authorization.capabilities?.accountDirectory === true);
+export const canProbe = state => canManageAccounts(state) && state.authorization.capabilities?.hubAccounts !== false
+  && state.authorization.capabilities?.accountProbes === true;
+export const hasDirectory = state => canManageAccounts(state) && state.authorization.capabilities?.accountDirectory === true;
+export const hasSources = state => canManageAccounts(state) && state.authorization.capabilities?.hubQuotaReports === true;
+export const reported = account => account?.origin === 'reported' || account?.id?.startsWith('reported_');
+export const fixedProtocol = account => account.provider === 'codex' ? 'codex_cli'
+  : account.provider === 'antigravity' ? 'antigravity' : '';
+export const canRun = account => !reported(account) && (account.capabilities?.runFingerprint
+  ?? (account.provider !== 'antigravity'));
 export const validAccountId = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id);
 export const protocols = ['openai_chat', 'openai_responses', 'anthropic_messages'];
 export const intervals = [360, 720, 1440, 10080];
@@ -16,19 +24,29 @@ export function publicEndpoint(value) {
   return typeof value === 'string' && value.length <= 512 && !/[\s\\%@?#]/.test(value) && !secretLike.test(value) ? value : '';
 }
 
+export function preferences(account) {
+  const p = account.preferences || {};
+  return {
+    alias: p.alias || '', group: p.group || '', note: p.note || '',
+    notifyMismatch: p.notifyMismatch !== false, notifyStale: Boolean(p.notifyStale), notifyLowQuota: Boolean(p.notifyLowQuota),
+    ...reported(account) ? {} : { quotaIntervalMinutes: String(p.quotaIntervalMinutes || 0) }
+  };
+}
+
 export function probeDraft(account) {
   const config = account.fingerprintConfig || {};
   const schedule = config.schedule || {};
   return {
     quotaProbeEnabled: account.quotaProbeEnabled !== false,
     fingerprintProbeEnabled: account.fingerprintProbeEnabled === true,
-    protocol: account.provider === 'codex' ? 'codex_cli' : config.protocol || 'openai_chat',
+    protocol: fixedProtocol(account) || config.protocol || 'openai_chat',
     baseUrl: publicEndpoint(config.baseUrl), allowPrivateNetwork: Boolean(config.allowPrivateNetwork),
     models: (config.models || []).map(({ requestedModel, expectedModel, acceptedAliases }) =>
       ({ requestedModel, expectedModel: expectedModel || requestedModel, acceptedAliases: acceptedAliases || [] })),
     requestedModel: '', expectedModel: '', acceptedAliases: '',
+    frequency: schedule.mode === 'daily_time' ? 'daily_time' : intervals.includes(schedule.intervalMinutes || 1440) ? String(schedule.intervalMinutes || 1440) : 'custom',
     scheduled: Boolean(schedule.enabled), mode: schedule.mode || 'interval',
-    intervalMinutes: String(schedule.intervalMinutes || 1440), timeOfDay: schedule.timeOfDay || '09:00',
+    intervalUnit: '1', intervalMinutes: String(schedule.intervalMinutes || 1440), timeOfDay: schedule.timeOfDay || '09:00',
     timeZone: schedule.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
   };
 }
@@ -45,16 +63,22 @@ export function addModel(draft, preset) {
   return true;
 }
 
+export function intervalInMinutes(draft) {
+  const amount = Number(draft.intervalMinutes);
+  const unit = draft.frequency === 'custom' ? Number(draft.intervalUnit) : 1;
+  return Number.isInteger(amount) && [1, 60, 1440].includes(unit) ? amount * unit : NaN;
+}
+
 export function probePatch(account, draft, acceptedVersion) {
   const { quotaProbeEnabled, fingerprintProbeEnabled, models, mode, scheduled, timeOfDay, timeZone } = draft;
   const schedule = { enabled: scheduled, mode, ...(mode === 'daily_time'
-    ? { timeOfDay, timeZone } : { intervalMinutes: Number(draft.intervalMinutes) }) };
-  const endpoint = account.provider === 'codex' ? { protocol: 'codex_cli' }
+    ? { timeOfDay, timeZone } : { intervalMinutes: intervalInMinutes(draft) }) };
+  const endpoint = fixedProtocol(account) ? { protocol: fixedProtocol(account) }
     : { protocol: draft.protocol, baseUrl: draft.baseUrl.trim(), allowPrivateNetwork: draft.allowPrivateNetwork };
   return {
-    quotaProbeEnabled, fingerprintProbeEnabled,
+    quotaProbeEnabled, ...(canRun(account) ? { fingerprintProbeEnabled } : {}),
     ...(acceptedVersion ? { disclaimerAcceptedVersion: acceptedVersion } : {}),
-    fingerprintConfig: { ...endpoint, models, schedule }
+    ...(canRun(account) ? { fingerprintConfig: { ...endpoint, models, schedule } } : {})
   };
 }
 
@@ -62,6 +86,8 @@ export function createAccountController({ state, request, confirmAction, notify,
   const seen = new Set();
   let alertSeq = 0;
   let runSeq = 0;
+  let catalogSeq = 0;
+  let sourcesSeq = 0;
   const quiet = () => render({ quiet: true });
   const selected = () => state.accounts?.find(a => a.id === state.accountId);
   const api = (path, options) => request('/api/accounts' + path, { secret: state.secret, ...options });
@@ -70,6 +96,12 @@ export function createAccountController({ state, request, confirmAction, notify,
     alertSeq++;
     runSeq++;
     seen.clear();
+    sourcesSeq++;
+    state.accountSources = null;
+    state.accountFilter = '';
+    state.accountArchived = false;
+    state.sourceError = false;
+    state.accountSourceDraft = null;
     state.accountAlerts = [];
     state.accountModal = state.accountBusy = false;
     state.accountAlertError = false;
@@ -77,6 +109,9 @@ export function createAccountController({ state, request, confirmAction, notify,
   }
   function select() {
     runSeq++;
+    catalogSeq++;
+    state.accountCatalog = null;
+    state.accountPrefsDraft = null;
     state.accountRuns = [];
     state.accountRunsError = false;
     state.accountProbeDraft = null;
@@ -130,14 +165,37 @@ export function createAccountController({ state, request, confirmAction, notify,
       if (seq === alertSeq) quiet();
     }
   }
+  async function catalog(force = false) {
+    const account = selected();
+    if (!hasDirectory(state) || !canProbe(state) || !account || account.enabled === false || !canRun(account) || !account.capabilities?.modelCatalog
+      || account.credentialConfigured === false || (!force && state.accountCatalog)
+      || !(state.accountProbeDraft || account).fingerprintProbeEnabled) return;
+    const seq = ++catalogSeq;
+    state.accountCatalog = { ...state.accountCatalog, loading: true };
+    if (force) render();
+    try {
+      const data = await api('/' + encodeURIComponent(account.id) + '/models' + (force ? '?refresh=1' : ''));
+      if (seq !== catalogSeq || selected()?.id !== account.id) return;
+      const models = [...new Set((data.models || []).filter(m => typeof m === 'string' && !secretLike.test(m)
+        && /^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,159}$/.test(m) && !m.includes('://')))];
+      state.accountCatalog = { models, stale: Boolean(data.stale), error: !models.length };
+    } catch {
+      if (seq === catalogSeq) state.accountCatalog = { ...state.accountCatalog, loading: false, error: true };
+    } finally {
+      if (seq === catalogSeq) quiet();
+    }
+  }
   async function runs() {
     const id = state.accountId;
-    if (!id || !canProbe(state) || state.prefs.view !== 'accounts') return;
+    const external = reported(selected()) || id?.startsWith('reported_');
+    if (!id || !(external ? hasDirectory(state) : canProbe(state)) || state.prefs.view !== 'accounts') return;
     const seq = ++runSeq;
     try {
-      const result = await api('/' + encodeURIComponent(id) + '/fingerprint/runs');
+      const result = external
+        ? await request('/api/account-directory/' + encodeURIComponent(id) + '/history', { secret: state.secret })
+        : await api('/' + encodeURIComponent(id) + '/fingerprint/runs');
       if (seq !== runSeq) return;
-      state.accountRuns = result.runs || [];
+      state.accountRuns = (external ? result.modelChecks : result.runs) || [];
       state.accountRunsError = false;
     } catch {
       if (seq === runSeq) state.accountRunsError = true;
@@ -145,14 +203,111 @@ export function createAccountController({ state, request, confirmAction, notify,
       if (seq === runSeq) quiet();
     }
   }
+  async function sources() {
+    if (!hasSources(state) || state.prefs.limitTab !== 'sources') return;
+    const seq = ++sourcesSeq;
+    try {
+      const result = await request('/api/quota-sources', { secret: state.secret });
+      if (seq !== sourcesSeq) return;
+      state.accountSources = result.sources || [];
+      state.sourceError = false;
+    } catch {
+      if (seq === sourcesSeq) state.sourceError = true;
+    } finally { quiet(); }
+  }
+  async function sourceAction(action, id, reveal) {
+    if (!hasSources(state) || state.accountBusy || state.prefs.limitTab !== 'sources') return;
+    const generation = state.authorizationGeneration;
+    const current = () => generation === state.authorizationGeneration && state.prefs.limitTab === 'sources';
+    const source = state.accountSources?.find(s => s.sourceId === id);
+    if (id && !source) return;
+    if (action === 'cancel') {
+      state.accountSourceDraft = null;
+      render();
+      return;
+    }
+    if (action === 'edit') {
+      if (!id && state.presentation?.backgroundController) return;
+      state.accountSourceDraft = {
+        sourceId: id, sourceName: source?.sourceName || '', sourceKind: source?.sourceKind || 'account_pool',
+        enabled: source?.enabled ?? true, staleAfterSeconds: String(source?.staleAfterSeconds ?? 900),
+        expireAfterSeconds: String(source?.expireAfterSeconds ?? 86400), accountLimit: String(source?.accountLimit ?? 64)
+      };
+      render();
+      return;
+    }
+    let path = '/api/quota-sources' + (source ? '/' + encodeURIComponent(id) : '');
+    const options = { method: 'POST', secret: state.secret };
+    if (action === 'save') {
+      const draft = state.accountSourceDraft;
+      if (!draft || draft.sourceId !== id) return;
+      const { sourceName, sourceKind, enabled, staleAfterSeconds, expireAfterSeconds, accountLimit } = draft;
+      options.method = id ? 'PATCH' : 'POST';
+      options.body = { sourceName, sourceKind, enabled, staleAfterSeconds: +staleAfterSeconds,
+        expireAfterSeconds: +expireAfterSeconds, accountLimit: +accountLimit };
+    } else if (source && ['rotate-key', 'revoke-key'].includes(action)) {
+      if (!await ask(tr('accounts.invalidate', { name: source.sourceName }), tr('accounts.' + action)) || !current()) return;
+      path += '/' + action;
+    } else return;
+    if ((!id || action === 'rotate-key') && (state.presentation?.backgroundController || !reveal)) return;
+    state.accountBusy = action;
+    render();
+    try {
+      const result = await request(path, options);
+      if (!current()) return;
+      state.accountSourceDraft = null;
+      if (result.key) reveal(result.key);
+      else toast(tr('accounts.updated'));
+      await refresh();
+    } catch {
+      if (current()) toast(tr('fingerprints.error.generic'));
+    } finally {
+      if (generation === state.authorizationGeneration) {
+        state.accountBusy = false;
+        quiet();
+      }
+    }
+  }
   async function refresh() {
     const visible = state.prefs.view === 'accounts' && canManageAccounts(state);
-    await Promise.allSettled([alerts(), runs(), visible ? reload() : null]);
+    await Promise.allSettled([alerts(), runs(), visible ? reload() : null, visible ? sources() : null]);
+    if (visible) await catalog();
   }
   async function field(key, value, repaint = true) {
+    if (key === 'accountFilter' && hasDirectory(state) && typeof value === 'string') {
+      state.accountFilter = value;
+      render();
+      return;
+    }
+    if (key.startsWith('source.') && hasSources(state) && state.accountSourceDraft && !state.accountBusy) {
+      const name = key.slice(7);
+      if (name !== 'sourceId' && Object.hasOwn(state.accountSourceDraft, name) && typeof state.accountSourceDraft[name] === typeof value
+        && (typeof value !== 'string' || (value.length <= 64 && !secretLike.test(value)))) {
+        state.accountSourceDraft[name] = value;
+        if (repaint) render();
+        return;
+      }
+      return false;
+    }
     const account = selected();
-    if (!account || !canProbe(state) || state.accountBusy || state.accountsSaving || state.accountModal) return;
+    if (!account || state.accountBusy || state.accountsSaving || state.accountModal) return;
+    if (hasDirectory(state) && Object.hasOwn(preferences(account), key)) {
+      const original = preferences(account);
+      if (typeof original[key] !== typeof value || (typeof value === 'string'
+        && (secretLike.test(value) || value.length > (key === 'note' ? 256 : 64)))) return false;
+      state.accountPrefsDraft = { ...state.accountPrefsDraft, [key]: value };
+      if (repaint) render();
+      return;
+    }
+    if (reported(account) || !canProbe(state) || (!canRun(account) && key !== 'quotaProbeEnabled')) return;
+    if (key === 'catalogSelection') {
+      if (value && state.accountCatalog?.models?.includes(value)) return command('add', value);
+      return;
+    }
     const draft = state.accountProbeDraft || probeDraft(account);
+    if ((fixedProtocol(account) && ['baseUrl', 'allowPrivateNetwork', 'protocol'].includes(key))
+      || (account.capabilities?.manualModel === false && ['requestedModel', 'expectedModel', 'acceptedAliases'].includes(key))
+      || (account.capabilities?.editSchedule === false && ['scheduled', 'mode', 'intervalMinutes', 'intervalUnit', 'frequency', 'timeOfDay', 'timeZone'].includes(key))) return;
     if (!Object.hasOwn(draft, key) || key === 'models' || typeof draft[key] !== typeof value) return;
     if (typeof value === 'string' && (value.length > 4096 || secretLike.test(value)
       || (key === 'baseUrl' && publicEndpoint(value) !== value))) {
@@ -164,23 +319,39 @@ export function createAccountController({ state, request, confirmAction, notify,
       return;
     }
     if (selected()?.id !== account.id) return;
+    if (key === 'frequency') draft.mode = value === 'daily_time' ? 'daily_time' : 'interval';
+    if (key === 'frequency' && value !== 'custom' && value !== 'daily_time') {
+      draft.intervalMinutes = value;
+      draft.intervalUnit = '1';
+    }
     draft[key] = value;
     state.accountProbeDraft = draft;
+    if (key === 'fingerprintProbeEnabled' && value) void catalog();
     if (repaint) render();
   }
-  async function command(action, value) {
-    if (!canProbe(state) || state.accountBusy || state.accountModal) return;
+  async function command(action, value, credentialPatch) {
+    if (!canManageAccounts(state) || state.accountBusy || state.accountsSaving || state.accountModal) return;
     const account = selected();
     const generation = state.authorizationGeneration;
     const current = () => generation === state.authorizationGeneration && account?.id === state.accountId;
+    if (action === 'archived' && hasDirectory(state)) {
+      state.accountArchived = !state.accountArchived;
+      await reload();
+      return;
+    }
     if (action !== 'ack' && !account) return;
     if (action === 'discard') {
+      state.accountPrefsDraft = null;
       state.accountProbeDraft = null;
       state.accountAccepted = '';
       render();
       return;
     }
+    if (action !== 'save' && (reported(account) || !canProbe(state))) return;
+    if (action === 'catalog') return catalog(true);
     if (action === 'add' || action === 'remove') {
+      if (!canRun(account)) return;
+      if (action === 'add' && account.capabilities?.manualModel === false && !state.accountCatalog?.models?.includes(value)) return;
       const draft = state.accountProbeDraft || probeDraft(account);
       if (action === 'remove') draft.models = draft.models.filter(item => item.requestedModel !== value);
       else if (!addModel(draft, value)) return toast(tr('accounts.modelLimit'));
@@ -189,12 +360,14 @@ export function createAccountController({ state, request, confirmAction, notify,
       return;
     }
     let path;
+    let preferencePatch;
+    let draftEndpointChanged = false;
     let options = { method: 'POST' };
     if (action === 'ack') {
       if (!state.accountAlerts.some(item => item.alertId === value)) return;
       path = '/alerts/' + encodeURIComponent(value) + '/ack';
     } else if (action === 'run') {
-      if (state.accountProbeDraft || !account.fingerprintProbeEnabled || account.enabled === false) return;
+      if (!canRun(account) || state.accountProbeDraft || !account.fingerprintProbeEnabled || account.enabled === false) return;
       const models = account.fingerprintConfig?.models?.map(item => item.requestedModel) || [];
       if (!models.length || !await ask(tr('accounts.confirmRun', {
         name: account.name, models: models.join(', ')
@@ -203,30 +376,61 @@ export function createAccountController({ state, request, confirmAction, notify,
       options = { ...options, body: { confirmed: true, models }, timeoutMs: 600000 };
     } else if (action === 'save') {
       const draft = state.accountProbeDraft;
-      if (!draft) return;
-      if (draft.requestedModel.trim() || (draft.fingerprintProbeEnabled && !draft.models.length)) return toast(tr('accounts.modelLimit'));
-      if (((draft.quotaProbeEnabled && !account.quotaProbeEnabled) || (draft.fingerprintProbeEnabled && !account.fingerprintProbeEnabled))
-        && (!await consent(account) || !current())) return;
-      path = '/' + encodeURIComponent(account.id);
-      options = { method: 'PATCH', body: probePatch(account, draft, state.accountAccepted) };
+      preferencePatch = hasDirectory(state) && state.accountPrefsDraft ? { ...state.accountPrefsDraft } : null;
+      if (preferencePatch && Object.hasOwn(preferencePatch, 'quotaIntervalMinutes')) {
+        const minutes = Number(preferencePatch.quotaIntervalMinutes);
+        if (!Number.isInteger(minutes) || (minutes !== 0 && (minutes < 5 || minutes > 10080))) return toast(tr('accounts.quotaMinutes'));
+        preferencePatch.quotaIntervalMinutes = minutes;
+      }
+      if (!reported(account) && (draft || credentialPatch)) {
+        if (draft) {
+          if (!canProbe(state)) return;
+          draftEndpointChanged = ['protocol', 'baseUrl', 'allowPrivateNetwork'].some(key => draft[key] !== probeDraft(account)[key]);
+          if (draft.requestedModel.trim() || (draft.fingerprintProbeEnabled && !draft.models.length)) return toast(tr('accounts.modelLimit'));
+          if (draft.mode === 'interval' && (!Number.isInteger(intervalInMinutes(draft))
+            || intervalInMinutes(draft) < 30 || intervalInMinutes(draft) > 10080)) return toast(tr('accounts.minutes'));
+          if (((draft.quotaProbeEnabled && !account.quotaProbeEnabled) || (draft.fingerprintProbeEnabled && !account.fingerprintProbeEnabled))
+            && (!await consent(account) || !current())) return;
+        }
+        path = '/' + encodeURIComponent(account.id);
+        options = { method: 'PATCH', body: { ...credentialPatch, ...draft ? probePatch(account, draft, state.accountAccepted) : {} } };
+      }
+      if (!path && !preferencePatch) return toast(tr('accounts.updated'));
     } else return;
     state.accountBusy = action;
     render();
+    let committed = false;
     try {
-      await api(path, options);
+      if (path) await api(path, options);
       if (generation !== state.authorizationGeneration) return;
-      if (action === 'save' && current()) {
-        state.accountProbeDraft = null;
-        state.accountAccepted = '';
-        toast(tr('accounts.updated'));
+      if (action === 'save') {
+        committed = Boolean(path);
+        if (current()) {
+          state.accountProbeDraft = null;
+          state.accountAccepted = '';
+          if (credentialPatch?.credential || credentialPatch?.enabled || draftEndpointChanged) {
+            invalidateCatalog();
+          }
+        }
+        if (preferencePatch) {
+          await request('/api/account-directory/' + encodeURIComponent(account.id) + '/preferences',
+            { secret: state.secret, method: 'PATCH', body: preferencePatch });
+          if (current()) state.accountPrefsDraft = null;
+        }
+        if (current()) toast(tr('accounts.updated'));
       }
       if (action === 'ack') {
         alertSeq++;
         state.accountAlerts = state.accountAlerts.filter(item => item.alertId !== value);
       }
+      if (generation !== state.authorizationGeneration) return;
       await refresh();
+      return true;
     } catch {
-      if (generation === state.authorizationGeneration) toast(tr('fingerprints.error.generic'));
+      if (generation === state.authorizationGeneration) {
+        toast(tr(committed ? 'accounts.partial' : 'fingerprints.error.generic'));
+        if (committed) await refresh();
+      }
     } finally {
       if (generation === state.authorizationGeneration) {
         state.accountBusy = false;
@@ -234,5 +438,9 @@ export function createAccountController({ state, request, confirmAction, notify,
       }
     }
   }
-  return { reset, select, consent, alerts, runs, refresh, command, field };
+  function invalidateCatalog() {
+    catalogSeq++;
+    state.accountCatalog = null;
+  }
+  return { reset, select, consent, alerts, runs, refresh, command, field, catalog, sourceAction, invalidateCatalog };
 }

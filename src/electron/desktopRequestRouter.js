@@ -186,7 +186,9 @@ function createRequestRouter(deps) {
       return fingerprintRoute(cleanPath, method, query, options);
     }
 
-    if (cleanPath === '/accounts' || cleanPath.startsWith('/accounts/')) {
+    if (cleanPath === '/accounts' || cleanPath.startsWith('/accounts/')
+      || /^\/account-directory(?:\/[A-Za-z0-9_-]{1,128}\/(?:preferences|history))?$/.test(cleanPath)
+      || /^\/quota-sources(?:\/[0-9a-f-]{36}(?:\/(?:rotate-key|revoke-key))?)?$/.test(cleanPath)) {
       const mode = typeof deps.getSettings === 'function'
         ? (await call(deps.getSettings))?.hubMode
         : (await call(deps.getCapabilities))?.role;

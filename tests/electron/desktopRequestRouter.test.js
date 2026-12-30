@@ -217,6 +217,12 @@ test('account probes, history and alert actions use the client proxy exclusively
   const local = router({ getSettings: () => ({ hubMode: 'local' }) });
   const client = router({ getSettings: () => ({ hubMode: 'client' }) });
   for (const [path, method] of [
+    ['/api/account-directory', 'GET'],
+    ['/api/account-directory/reported_a/preferences', 'PATCH'],
+    ['/api/account-directory/reported_a/history', 'GET'],
+    ['/api/accounts/one/models?refresh=1', 'GET'],
+    ['/api/quota-sources', 'GET'],
+    ['/api/quota-sources/00000000-0000-0000-0000-000000000001/rotate-key', 'POST'],
     ['/api/accounts/one/fingerprint/run', 'POST'],
     ['/api/accounts/one/fingerprint/runs?limit=1', 'GET'],
     ['/api/accounts/alerts?state=open', 'GET'],

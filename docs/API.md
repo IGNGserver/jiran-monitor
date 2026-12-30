@@ -1110,6 +1110,23 @@ The optional Python 3 adapter `scripts/account_report.py` accepts pool
 status JSON on stdin, using the accounts map, externalId and an optional
 displayName per member. Assign IDs in the reporter's private persistent
 inventory. Never send an email, account filename or provider identifier.
-An unmapped member is skipped. Check the output count before submitting
-batches of at most 100. The adapter never reads a provider credential or
-sends network requests.
+By default the adapter only prints the v2 JSON. With a private inventory,
+each input key must have an explicit binding. Missing and duplicate IDs
+abort the entire batch. The inventory is a JSON object like
+`{"slot-a":{"externalId":"member-003","displayName":"Studio"}}`.
+For existing accounts preserve the verified v1 externalId for the same
+source and provider. Move the binding when renaming a slot, and allocate
+a new ID when replacing its owner. Never infer continuity from labels.
+
+```sh
+python3 -B scripts/account_report.py --inventory "$INVENTORY" < "$STATUS"
+```
+
+To submit after checking the mapping and upgrading the Hub, add
+`--submit-config "$CONFIG"`. The private configuration must contain the
+HTTPS origin in `hubUrl` and a JiranQuota source key in `key`. Protect
+both files with owner-only permissions. Submission makes a single POST,
+follows no redirects and prints only the accepted count. No provider
+credentials are needed. Split large inputs before submission (100 members
+and 256 KiB per request). Keep the previous v1 timer stopped while testing
+v2 submissions. Restore it to roll back, keeping the same IDs and source.

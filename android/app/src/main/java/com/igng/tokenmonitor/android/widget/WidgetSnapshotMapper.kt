@@ -141,7 +141,8 @@ object WidgetSnapshotMapper {
     return WidgetQuotaAccount(
       id = identity(this, index),
       provider = provider.trim().lowercase(Locale.US),
-      accountLabel = accountLabel?.takeIf { it.isNotBlank() }
+      accountLabel = displayName?.takeIf { it.isNotBlank() }
+        ?: accountLabel?.takeIf { it.isNotBlank() }
         ?: accountName?.takeIf { it.isNotBlank() }
         ?: accountEmail?.takeIf { it.isNotBlank() },
       planLabel = planLabel?.takeIf { it.isNotBlank() }

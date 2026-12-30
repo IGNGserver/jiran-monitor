@@ -177,13 +177,13 @@ test('no upstream request is made without an active client connection', async ()
 
 test('account probe consent version comes only from the current authenticated Hub', async () => {
   const connection = { url: 'https://hub.example', secret: 'fixture' };
-  const capabilities = { accountProbes: true, accountProbesVersion: 1, disclaimerVersion: '2026-12-v1' };
+  const capabilities = { accountDirectory: true, hubQuotaReports: true, accountProbes: true, accountProbesVersion: 1, disclaimerVersion: '2026-12-v1' };
   const projection = createHubCapabilityProjection({
     getConnection: () => connection,
     fetchImpl: async () => response({ authenticated: true, capabilities })
   });
   const project = clientMode => mergeAuthorizedCapabilities(capabilities, {
-    clientMode, disclaimerVersion: projection.disclaimerVersion()
+    clientMode, ...projection.accountFeatures(), disclaimerVersion: projection.disclaimerVersion()
   });
   assert.deepEqual(project(true), {});
   await projection.ensureFresh();
