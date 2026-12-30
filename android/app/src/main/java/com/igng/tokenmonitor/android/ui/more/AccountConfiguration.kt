@@ -32,7 +32,7 @@ internal fun probeStatus(value: String?) = stringResource(when (value) {
 })
 
 @Composable
-internal fun FingerprintSummary(account: HubAccountDto) {
+internal fun FingerprintSummary(account: HubAccountDto, checkLabel: String) {
   if (!account.managed) {
     if (account.modelChecks.isEmpty()) Text(stringResource(R.string.probe_unknown))
     account.modelChecks.forEach { check -> DataRow(check.requestedModel, trailingPrimary = probeStatus(check.status)) }
@@ -40,7 +40,7 @@ internal fun FingerprintSummary(account: HubAccountDto) {
   }
   val summary = account.fingerprint
   val result = if (account.fingerprintProbeEnabled) probeStatus(summary?.lastStatus) else stringResource(R.string.probe_off)
-  Text(listOfNotNull(stringResource(R.string.probe_fingerprint), result,
+  Text(listOfNotNull(checkLabel, result,
     summary?.lastRunAt?.let { formatRelativeTime(it) }).joinToString(" · "))
   account.fingerprintConfig?.models.orEmpty().forEach { model ->
     val status = summary?.models?.firstOrNull { it.requestedModel == model.requestedModel }?.status

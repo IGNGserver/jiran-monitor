@@ -125,6 +125,8 @@ fun AccountsScreen(
 ) {
   val owner = state.authorization.canOpenAccounts
   val supported = state.authorization.supportsAccountProbes
+  val directory = state.authorization?.capabilities?.accountDirectory == true
+  val checkLabel = stringResource(if (directory) R.string.probe_fingerprint else R.string.probe_legacy_fingerprint)
   val rows = state.accounts
   val creating = state.accountEditorTarget == ""
   var deleting by remember { mutableStateOf<HubAccountDto?>(null) }
@@ -151,7 +153,7 @@ fun AccountsScreen(
             Text(stringResource(R.string.probe_accounts) + " · " + rows.size, style = MaterialTheme.typography.titleLarge)
             if (supported) {
               Text(stringResource(R.string.probe_quota) + " · " + rows.count { it.quotaProbeEnabled })
-              Text(stringResource(R.string.probe_fingerprint) + " · " + rows.count { it.fingerprintProbeEnabled || it.modelChecks.isNotEmpty() })
+              Text(checkLabel + " · " + rows.count { it.fingerprintProbeEnabled || it.modelChecks.isNotEmpty() })
               Text(stringResource(R.string.probe_alerts) + " · " + state.accounts.count { it.alerts.isNotEmpty() || state.accountAlerts.any { alert -> alert.accountId == it.id } })
             }
             if (state.authorization?.capabilities?.accountDirectory == true) {
@@ -174,7 +176,7 @@ fun AccountsScreen(
       if (owner) items(rows, key = { it.id }) { account ->
         AppCard {
           Text(account.displayTitle(), style = MaterialTheme.typography.titleMedium)
-          Text(account.subtitle())
+          Text(if (directory) account.subtitle() else account.provider + " · " + account.status.orEmpty())
           account.alerts.forEach { Text(accountNotice(it), color = MaterialTheme.colorScheme.error) }
           if (supported) {
             AccountWarnings(account.id, state, viewModel)
@@ -182,7 +184,7 @@ fun AccountsScreen(
               if (account.quotaProbeEnabled) account.status.orEmpty() else stringResource(R.string.probe_off))
           }
           account.limits?.let { AccountLimitDetailsBody(it) }
-          if (supported || !account.managed) FingerprintSummary(account)
+          if (supported || !account.managed) FingerprintSummary(account, checkLabel)
           Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             ActionButton(stringResource(R.string.probe_configure), { onConfigure(account.id) },
               enabled = validAccountId(account.id) && !state.accountBusy &&

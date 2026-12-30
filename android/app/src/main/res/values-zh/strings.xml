@@ -28,6 +28,7 @@
   <string name="probe_health">健康状态</string>
   <string name="probe_configure">配置</string>
   <string name="probe_quota">额度探测</string>
+  <string name="probe_legacy_fingerprint">指纹探测</string>
   <string name="probe_fingerprint">模型检测</string>
   <string name="probe_off">已关闭</string>
   <string name="probe_alerts">待处理提醒</string>

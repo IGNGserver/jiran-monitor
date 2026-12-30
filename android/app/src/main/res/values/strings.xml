@@ -118,6 +118,7 @@
   <string name="probe_health">Health</string>
   <string name="probe_configure">Configure</string>
   <string name="probe_quota">Quota probe</string>
+  <string name="probe_legacy_fingerprint">Fingerprint probe</string>
   <string name="probe_fingerprint">Model checks</string>
   <string name="probe_off">Off</string>
   <string name="probe_alerts">Open alerts</string>
