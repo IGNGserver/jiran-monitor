@@ -1,164 +1,350 @@
 package com.igng.tokenmonitor.android.ui.mochi
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.igng.tokenmonitor.android.data.model.*
 import com.igng.tokenmonitor.android.ui.*
+import com.igng.tokenmonitor.android.ui.components.*
+import com.igng.tokenmonitor.android.ui.overview.deviceSecondaryPeriods
 import kotlinx.collections.immutable.persistentListOf
-import kotlinx.collections.immutable.toImmutableList
 import ui.feice.mochi.basic.*
+import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.*
 import ui.feice.mochi.navigation.*
 import ui.feice.mochi.theme.MochiTheme
-import androidx.activity.compose.BackHandler
-import com.igng.tokenmonitor.android.data.model.*
-import com.igng.tokenmonitor.android.ui.components.*
-import com.igng.tokenmonitor.android.ui.overview.deviceSecondaryPeriods
-import ui.feice.mochi.basic.Text
 import kotlin.math.roundToInt
 
-private fun LimitProviderDto.statusText(): String = when (status?.lowercase()) {
-  "unauthorized" -> "凭据失效"
-  "ratelimited", "sourceratelimited" -> "请求受限"
-  "unavailable", "error" -> "获取失败"
-  "notconfigured" -> "尚未配置"
-  "ok", "active", "available" -> if (lastKnown || stale) "上次已知" else "正常"
-  else -> if (lastKnown || stale) "上次已知" else status ?: "未知"
-}
-
-private fun LimitProviderDto.remaining(): String? = limitingWindow(this)?.let(::windowUsedPercent)
-  ?.let { "剩余 ${(100 - it).roundToInt()}%" }
-
-private fun LimitProviderDto.summary(): String {
-  val window = limitingWindow(this)
-  return listOfNotNull(providerDisplayName(provider), statusText(),
-    window?.let { it.label ?: windowKindLabel(it.kind) },
-    window?.resetDescription ?: window?.resetsAt?.let { "${formatIsoCompact(it)} 重置" },
-    if (stale || lastKnown) (updatedAt ?: reporting?.receivedAt)?.let { "上次获取 ${formatIsoCompact(it)}" } else null
-  ).joinToString("，")
-}
+/** Resolve a stable unique key for pushing QuotaDetail without ever falling back to a tab switch. */
+internal fun stableQuotaKey(p: LimitProviderDto, peers: List<LimitProviderDto>): String =
+  keyedQuotas(peers).firstOrNull { it.second === p }?.first ?: quotaIdentity(p)
 
 @Composable
 internal fun QuotaSummary(p: LimitProviderDto, peers: List<LimitProviderDto>, open: () -> Unit) {
-  Link(limitAccountDisplayName(p, peers), p.remaining(), p.summary(), open)
+  MochiQuotaCardRow(p, peers, onClick = open)
 }
 
 @Composable
 internal fun QuotaDetail(id: String, s: HubUiState) {
+  val scheme = MochiTheme.colorScheme
   val accounts = rememberActiveLimits(s.stats?.limits)?.providers.orEmpty()
-  val account = accounts.singleOrNull { quotaIdentity(it) == id }
-  Page(account?.let { limitAccountDisplayName(it, accounts) } ?: "账户额度") {
+  val account = keyedQuotas(accounts).firstOrNull { it.first == id }?.second
+    ?: accounts.singleOrNull { quotaIdentity(it) == id }
+
+  MochiLazyCompactTitleScaffold(
+    account?.let { limitAccountDisplayName(it, accounts) } ?: "账户额度",
+    navigationIcon = { MochiBackButton() },
+    contentSpacing = 16.dp
+  ) {
     if (account == null) item { MochiEmptyState("此账户已不在当前额度列表中") }
-    else item { MochiListSection(header = account.summary()) { QuotaDetails(account) } }
+    else {
+      val (statusLabel, statusTint, statusBg) = quotaStatusMeta(account, scheme)
+      val limiting = limitingWindow(account)
+      val limitingPct = limiting?.let(::windowUsedPercent)?.let { (100.0 - it).coerceIn(0.0, 100.0) }
+      item {
+        MochiListCard(Modifier.fillMaxWidth()) {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+              Text(
+                providerDisplayName(account.provider),
+                style = MochiTheme.textStyles.subhead.copy(fontWeight = FontWeight.Medium),
+                color = scheme.onSurfaceVariant
+              )
+              MochiStatusPill(statusLabel, statusTint, statusBg)
+            }
+            if (limitingPct != null && limiting != null) {
+              MochiGauge(
+                value = limitingPct.toFloat(),
+                range = 0f..100f,
+                label = limiting.label ?: windowKindLabel(limiting.kind),
+                minLabel = "0%",
+                maxLabel = "100%",
+                color = mochiSeverityColor(limitingPct, scheme)
+              )
+              val reset = limiting.resetDescription ?: limiting.resetsAt?.let { "${formatIsoCompact(it)} 重置" }
+              if (!reset.isNullOrBlank()) {
+                Text(reset, style = MochiTheme.textStyles.footnote, color = scheme.onSurfaceVariant)
+              }
+            }
+          }
+        }
+      }
+      item {
+        MochiListCard(Modifier.fillMaxWidth()) {
+          Column {
+            MochiSectionCardHeader(
+              "额度明细",
+              subtitle = account.sourceLabel,
+              modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)
+            )
+            QuotaDetails(account)
+          }
+        }
+      }
+    }
   }
 }
 
 @Composable
 internal fun QuotaDetails(p: LimitProviderDto) {
-  MochiListRow("状态", value = p.statusText(), subtitle = if (p.stale || p.lastKnown) "上次已知数据" else null)
+  val scheme = MochiTheme.colorScheme
+  val (statusLabel, _, _) = quotaStatusMeta(p, scheme)
+  MochiListRow("状态", value = statusLabel, subtitle = if (p.stale || p.lastKnown) "上次已知数据" else null)
   MochiListRow("来源", value = p.sourceLabel, subtitle = (p.updatedAt ?: p.reporting?.receivedAt)?.let { formatIsoCompact(it) })
   val plan = limitPlanLabel(p)
   if (plan.isNotBlank()) MochiListRow("方案", value = plan)
   limitBalanceLines(p).forEach { MochiListRow(it) }
   val windows = meteredLimitWindows(p)
   val grouped = groupAntigravityWindows(windows)
-  @Composable fun window(w: LimitWindowDto) {
-    val percentage = windowUsedPercent(w)
-    if (percentage != null && w.showMeter) {
-      MochiProgressBar(((100 - percentage) / 100).toFloat().coerceIn(0f, 1f),
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+
+  @Composable fun windowMeter(w: LimitWindowDto) {
+    val used = windowUsedPercent(w)
+    val remaining = used?.let { (100.0 - it).coerceIn(0.0, 100.0) }
+    val title = w.label ?: windowKindLabel(w.kind)
+    val reset = w.resetDescription ?: w.resetsAt?.let { "${formatIsoCompact(it)} 重置" } ?: w.detail
+    if (remaining != null && w.showMeter) {
+      Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        MochiLinearGauge(
+          value = remaining.toFloat(),
+          range = 0f..100f,
+          label = title,
+          valueSuffix = "%",
+          minLabel = reset,
+          maxLabel = "剩余",
+          color = mochiSeverityColor(remaining, scheme)
+        )
+      }
+    } else {
+      MochiListRow(
+        title,
+        value = remaining?.let { "剩余 ${it.roundToInt()}%" } ?: "—",
+        subtitle = reset
+      )
     }
-    MochiListRow(w.label ?: windowKindLabel(w.kind),
-      value = percentage?.let { "剩余 ${(100 - it).roundToInt()}%" } ?: "—",
-      subtitle = w.resetDescription ?: w.resetsAt?.let { "${formatIsoCompact(it)} 重置" } ?: w.detail)
   }
+
   grouped?.groups?.forEach { group ->
     MochiListRow(group.title)
-    group.items.forEach { window(it) }
+    group.items.forEach { windowMeter(it) }
   }
-  (grouped?.ungrouped ?: windows).forEach { window(it) }
+  (grouped?.ungrouped ?: windows).forEach { windowMeter(it) }
 }
 
 @Composable
-internal fun Quotas(s: HubUiState, hub: HubViewModel, open: (String) -> Unit) {
+internal fun Quotas(
+  s: HubUiState,
+  hub: HubViewModel,
+  open: (String) -> Unit,
+  back: Boolean = false
+) {
+  val scheme = MochiTheme.colorScheme
   val page = rememberQuotaPage(s.stats?.limits)
   val projection = page.projection
   var selected by rememberSaveable { mutableStateOf<String?>(null) }
   val entries = keyedQuotas(projection.rows)
   val active = entries.firstOrNull { it.first == selected }?.second
+
   BoxWithConstraints(Modifier.fillMaxSize()) {
     val wide = canSplit()
-    val list: @Composable () -> Unit = {
-      Page("账户", back = false, refresh = hub::refreshAndAwaitSummary) {
-        item { AccountTabs(true, open) }
-        if (projection.sources.isNotEmpty() || projection.providers.isNotEmpty()) item {
-          MochiListSection {
-            if (projection.sources.isNotEmpty()) {
-              MochiListPickerRow("来源", (listOf("全部来源") + projection.sources.map { it.second }).toImmutableList(),
-                1 + projection.sources.indexOfFirst { it.first == projection.sourceFilter },
-                { page.selectSource(projection.sources.getOrNull(it - 1)?.first.orEmpty()) })
-            }
-            if (projection.providers.isNotEmpty()) {
-              MochiListPickerRow("提供商", (listOf("全部提供商") + projection.providers.map(::providerDisplayName)).toImmutableList(),
-                1 + projection.providers.indexOf(projection.providerFilter),
-                { page.selectProvider(projection.providers.getOrNull(it - 1).orEmpty()) })
+    val body: LazyListScope.() -> Unit = {
+      if (!back) item(key = "q-tabs") { AccountTabs(true, open) }
+      if (projection.sources.size > 1) item(key = "q-sources") {
+        MochiChipGroup(contentPadding = PaddingValues(0.dp), bleed = 16.dp) {
+          key("all-src") {
+            MochiChip("全部来源", projection.sourceFilter.isEmpty(), { page.selectSource("") })
+          }
+          projection.sources.forEach { (id, label) ->
+            key("src:$id") {
+              MochiChip(label, projection.sourceFilter == id, { page.selectSource(id) })
             }
           }
         }
-        if (entries.isEmpty()) item { MochiEmptyState("暂无额度记录") }
-        else mochiListSection("quota", header = "账户") {
-          rows(entries, key = { it.first }) { (key, p) ->
-            if (wide) QuotaSummary(p, projection.rows) { selected = key }
-            else MochiListDisclosure(
-              limitAccountDisplayName(p, projection.rows), selected == key,
-              { selected = if (it) key else null }, value = p.remaining(),
-              subtitle = p.summary()
-            ) { QuotaDetails(p) }
+      }
+      if (projection.providers.size > 1) item(key = "q-providers") {
+        MochiChipGroup(contentPadding = PaddingValues(0.dp), bleed = 16.dp) {
+          key("all-prov") {
+            MochiChip("全部提供商", projection.providerFilter.isEmpty(), { page.selectProvider("") })
+          }
+          projection.providers.forEach { providerId ->
+            key("prov:$providerId") {
+              MochiChip(
+                providerDisplayName(providerId),
+                projection.providerFilter == providerId,
+                { page.selectProvider(providerId) }
+              )
+            }
           }
         }
-        if (s.devices.isNotEmpty()) mochiListSection("health", header = "设备健康") {
-          rows(keyedDevices(s.devices), key = { it.key }) { (device, _) -> DeviceRow(device, open) }
+      }
+      if (entries.isEmpty()) item(key = "q-empty") { MochiEmptyState("暂无额度记录") }
+      else item(key = "q-list") {
+        MochiListCard(Modifier.fillMaxWidth()) {
+          Column {
+            MochiSectionCardHeader(
+              "额度账户",
+              subtitle = "共 ${entries.size} 项",
+              modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)
+            )
+            entries.forEachIndexed { idx, (key, provider) ->
+              if (idx > 0) MochiHorizontalDivider(Modifier.padding(start = 16.dp))
+              if (wide) {
+                MochiQuotaCardRow(provider, projection.rows, onClick = { selected = key })
+              } else {
+                MochiQuotaCardRow(
+                  provider = provider,
+                  peers = projection.rows,
+                  expanded = selected == key,
+                  onClick = { selected = if (selected == key) null else key },
+                  detailContent = { QuotaDetails(provider) }
+                )
+              }
+            }
+          }
+        }
+      }
+      if (s.devices.isNotEmpty()) item(key = "q-device-health") {
+        val online = fleetOnlineCount(s.devices)
+        MochiListSection(header = "设备健康") {
+          MochiListRow(
+            title = "查看全部设备",
+            value = "$online / ${s.devices.size} 在线",
+            leadingStyle = MochiListLeadingStyle.Tile,
+            leading = { MochiTileIcon("monitor-smartphone", MochiSemantic.info(scheme.isDark)) },
+            chevron = true,
+            onClick = { open("drill/devices") }
+          )
         }
       }
     }
+
+    val list: @Composable () -> Unit = {
+      if (back) {
+        MochiLazyCompactTitleScaffold(
+          title = "账户额度",
+          navigationIcon = { MochiBackButton() },
+          onRefresh = hub::refreshAndAwaitSummary,
+          contentSpacing = 16.dp,
+          content = body
+        )
+      } else {
+        MochiLazyLargeTitleScaffold(
+          title = "账户",
+          onRefresh = hub::refreshAndAwaitSummary,
+          contentSpacing = 16.dp,
+          content = body
+        )
+      }
+    }
+
     if (!wide) list()
     else MochiListDetailScaffold(false, list) {
-      Page("账户详情", back = false) {
-        item { if (active == null) MochiEmptyState("选择账户") else MochiListSection { QuotaDetails(active) } }
+      MochiLazyCompactTitleScaffold("账户详情", contentSpacing = 16.dp) {
+        item {
+          if (active == null) MochiEmptyState("选择账户")
+          else MochiListCard(Modifier.fillMaxWidth()) {
+            Column {
+              MochiSectionCardHeader(
+                limitAccountDisplayName(active, projection.rows),
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)
+              )
+              QuotaDetails(active)
+            }
+          }
+        }
       }
     }
   }
 }
 
 @Composable
-private fun DeviceRow(d: DeviceDto, open: (String) -> Unit) {
-  val id = d.deviceId?.takeIf { it.isNotBlank() }
-  val status = deviceConnectionLabel(d.stale, d.clientStatus)
-  val count = formatTokensShort(d.periods.today.totalTokens)
-  val cost = rememberCostFormatter().format(d.periods.today.costUsd)
-  MochiListRow(d.hostname ?: id ?: "未知设备", value = count,
-    subtitle = "$status，${formatRelativeTime(d.receivedAt ?: d.updatedAt)}，$cost",
-    chevron = id != null, onClick = if (id == null) null else ({ open(routeFor("device", id)) }))
-}
-
-@Composable
-internal fun Devices(s: HubUiState, hub: HubViewModel, open: (String) -> Unit) {
+internal fun Devices(
+  s: HubUiState,
+  hub: HubViewModel,
+  open: (String) -> Unit,
+  back: Boolean = false
+) {
   var selected by rememberSaveable { mutableStateOf<String?>(null) }
   val current = selected
+  val sorted = remember(s.devices) { fleetSorted(s.devices) }
+  val activeDevices = remember(sorted) { sorted.filter { deviceCountsAsOnline(it.stale, it.clientStatus) } }
+
   BoxWithConstraints(Modifier.fillMaxSize()) {
     val split = canSplit()
-    val list: @Composable () -> Unit = {
-      Page("设备", back = false, refresh = { hub.refreshDevices().join() }) {
-        if (s.devices.isEmpty()) item { MochiEmptyState(if (s.isLoading) "正在读取设备" else "暂无设备") }
-        else mochiListSection("devices", header = "今日用量，${fleetOnlineCount(s.devices)} 台在线") {
-          rows(keyedDevices(fleetSorted(s.devices)), key = { it.key }) { entry ->
-            DeviceRow(entry.device) { route -> if (split) selected = entry.device.deviceId else open(route) }
+    val body: LazyListScope.() -> Unit = {
+      if (s.devices.isEmpty()) {
+        item { MochiEmptyState(if (s.isLoading) "正在读取设备" else "暂无设备") }
+      } else {
+        if (activeDevices.size >= 2) {
+          item(key = "dev-compare") {
+            MochiDeviceComparisonCard(
+              devices = activeDevices,
+              title = "今日对比",
+              subtitle = "${fleetOnlineCount(s.devices)} / ${s.devices.size} 台在线",
+              limit = 8
+            )
+          }
+        }
+        item(key = "dev-list") {
+          val keyed = keyedDevices(sorted)
+          MochiListCard(Modifier.fillMaxWidth()) {
+            Column {
+              MochiSectionCardHeader(
+                title = "全部设备",
+                subtitle = "${fleetOnlineCount(s.devices)} 台在线 · 今日用量",
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)
+              )
+              keyed.forEachIndexed { idx, entry ->
+                val id = entry.device.deviceId?.takeIf { it.isNotBlank() }
+                if (idx > 0) MochiHorizontalDivider(Modifier.padding(start = 64.dp))
+                MochiDeviceRow(
+                  device = entry.device,
+                  selected = split && current == id,
+                  onClick = id?.let { deviceId ->
+                    {
+                      if (split) selected = deviceId else open(routeFor("device", deviceId))
+                    }
+                  }
+                )
+              }
+            }
           }
         }
       }
     }
+
+    val list: @Composable () -> Unit = {
+      if (back) {
+        MochiLazyCompactTitleScaffold(
+          title = "设备",
+          navigationIcon = { MochiBackButton() },
+          onRefresh = { hub.refreshDevices().join() },
+          contentSpacing = 16.dp,
+          content = body
+        )
+      } else {
+        MochiLazyLargeTitleScaffold(
+          title = "设备",
+          onRefresh = { hub.refreshDevices().join() },
+          contentSpacing = 16.dp,
+          content = body
+        )
+      }
+    }
+
     BackHandler(current != null && !split) { selected = null }
     if (split || current != null) {
       MochiListDetailScaffold(current != null, list) {
@@ -174,6 +360,7 @@ internal fun DeviceDetail(
   id: String, s: HubUiState, vm: HubViewModel, open: (String) -> Unit,
   inline: Boolean = false, close: () -> Unit = {}
 ) {
+  val scheme = MochiTheme.colorScheme
   val auth = s.authorization
   val d = s.visibleDevice(id)
   var seen by rememberSaveable(id) { mutableStateOf(false) }
@@ -181,43 +368,86 @@ internal fun DeviceDetail(
     if (d != null) seen = true else if (seen && !s.isLoading) close()
   }
   var period by rememberSaveable(id) { mutableIntStateOf(0) }
-  var rename by rememberSaveable(id) { mutableStateOf(false) }
   var remove by remember(id) { mutableStateOf(false) }
-  var name by rememberSaveable(id) { mutableStateOf("") }
   LaunchedEffect(id, auth, d != null) {
     if (d == null) return@LaunchedEffect
     if (auth?.authenticated == true) vm.refreshDeviceHistory(id)
     if (auth?.capabilities?.deviceDetail == true) vm.refreshDeviceDetail(id)
   }
-  Page(d?.hostname ?: id, back = !inline, actions = {
-    if (inline) MochiBarButton("关闭", close, navId = "close")
-  }) {
+
+  MochiLazyCompactTitleScaffold(
+    d?.hostname ?: id,
+    navigationIcon = if (!inline) ({ MochiBackButton() }) else null,
+    actions = { if (inline) MochiBarButton("关闭", close, navId = "close") },
+    contentSpacing = 16.dp
+  ) {
     if (s.deviceDetailStatusId == id && s.deviceDetailError != null) item {
       Failure(s.deviceDetailError) { vm.refreshDeviceDetail(id) }
     }
     if (d == null) {
       item { MochiEmptyState("未找到设备") }
-      return@Page
+      return@MochiLazyCompactTitleScaffold
     }
     val p = listOf(d.periods.today, d.periods.month, d.periods.allTime)[period]
+    val online = deviceCountsAsOnline(d.stale, d.clientStatus)
     item { MochiSegmentedControl(period, { period = it }, persistentListOf("今日", "本月", "全部")) }
-    item { Readout(deviceConnectionLabel(d.stale, d.clientStatus), p.totalTokens, p.costUsd) }
     item {
-      MochiListSection(header = "其他时段") {
-        deviceSecondaryPeriods(period, d.periods).forEach { slot ->
-          MochiListRow(slot.label, value = slot.period?.let { formatTokensShort(it.totalTokens) } ?: "—")
+      Readout(
+        label = listOfNotNull(d.osName ?: d.platform, d.osVersion).joinToString(" ").ifBlank { "设备用量" },
+        tokens = p.totalTokens,
+        cost = p.costUsd,
+        statusBadge = {
+          MochiStatusPill(
+            deviceConnectionLabel(d.stale, d.clientStatus),
+            if (online) MochiSemantic.positive(scheme.isDark) else scheme.onSurfaceVariant
+          )
         }
-      }
+      )
     }
-    mochiListSection("tools", header = "工具") {
-      rows(p.tools(), key = { it.key }) { tool ->
-        var expanded by rememberSaveable { mutableStateOf(false) }
-        val models = p.clientModels[tool.key].orEmpty()
-        val count = if (tool.creditsOnly) tool.credits?.let(::formatCredits) else formatTokensShort(tool.tokens)
-        if (models.isEmpty()) MochiListRow(ClientBranding.label(tool.key), value = count)
-        else MochiListDisclosure(ClientBranding.label(tool.key), expanded, { expanded = it }, value = count) {
-          models.entries.sortedByDescending { it.value }.forEach { (model, n) ->
-            MochiListRow(model, value = formatTokensShort(n))
+    item {
+      val slots = deviceSecondaryPeriods(period, d.periods)
+      MochiMetricGrid(
+        items = slots.map { slot ->
+          val nextIndex = when (slot.label) {
+            "今日" -> 0
+            "本月" -> 1
+            "全部" -> 2
+            else -> period
+          }
+          MochiMetricTile(
+            label = slot.label,
+            value = slot.period?.let { formatTokensShort(it.totalTokens) } ?: "—",
+            onClick = { period = nextIndex }
+          )
+        },
+        columns = 2
+      )
+    }
+    val tools = p.tools()
+    if (tools.isNotEmpty()) item(key = "dev-tools") {
+      val maxTool = tools.maxOfOrNull { if (it.creditsOnly) 0L else it.tokens } ?: 0L
+      MochiListCard(Modifier.fillMaxWidth()) {
+        Column {
+          MochiSectionCardHeader("工具用量", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp))
+          tools.forEachIndexed { idx, tool ->
+            if (idx > 0) MochiHorizontalDivider(Modifier.padding(start = 48.dp))
+            var expanded by rememberSaveable(tool.key) { mutableStateOf(false) }
+            val models = p.clientModels[tool.key].orEmpty()
+            MochiShareRow(
+              entry = tool,
+              totalTokens = p.totalTokens,
+              maxTokens = maxTool,
+              brandClient = true,
+              accentColor = mochiSeriesColor(idx, scheme),
+              onClick = if (models.isEmpty()) null else ({ expanded = !expanded })
+            )
+            if (models.isNotEmpty() && expanded) {
+              Column(Modifier.padding(start = 32.dp, bottom = 6.dp)) {
+                models.entries.sortedByDescending { it.value }.forEach { (model, n) ->
+                  MochiListRow(model, value = formatTokensShort(n))
+                }
+              }
+            }
           }
         }
       }
@@ -239,19 +469,24 @@ internal fun DeviceDetail(
         }
       }
     }
-    if (auth?.authenticated == true) item {
-      MochiListSection {
-        if (auth.capabilities.deviceRename) {
-          if (rename) {
-            MochiTextField(name, { name = it }, placeholder = "设备名称")
-            MochiListRow("保存名称", enabled = name.isNotBlank(), onClick = {
-              vm.renameDevice(id, name.trim())
-              rename = false
-            })
-            MochiListRow("取消", onClick = { rename = false })
-          } else MochiListRow("重命名", onClick = { name = d.hostname.orEmpty(); rename = true })
+    if (auth?.authenticated == true && (auth.capabilities.deviceRename || auth.capabilities.deviceDelete)) {
+      if (auth.capabilities.deviceRename) item {
+        MochiListSection(header = "设备管理") {
+          MochiListInputRow(
+            title = "重命名",
+            value = d.hostname.orEmpty(),
+            placeholder = "设备名称",
+            validate = { if (it.isBlank()) "请输入设备名称" else null },
+            onConfirm = { vm.renameDevice(id, it.trim()) },
+            leadingStyle = MochiListLeadingStyle.Tile,
+            leading = { MochiTileIcon("pencil", MochiSemantic.info(scheme.isDark)) }
+          )
         }
-        if (auth.capabilities.deviceDelete) MochiListRow("删除设备", destructive = true, onClick = { remove = true })
+      }
+      if (auth.capabilities.deviceDelete) item {
+        MochiListSection {
+          MochiListButton("删除设备", onClick = { remove = true }, destructive = true, centered = true)
+        }
       }
     }
   }

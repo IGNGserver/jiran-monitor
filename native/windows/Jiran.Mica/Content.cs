@@ -493,8 +493,8 @@ public sealed partial class Workspace
         bool animateLayout = ready && !reset && MotionEnabled;
         var snapshots = new List<(FrameworkElement Element, double Height, double Width)>();
         var pendingSlots = new List<PendingSlot>();
-        var old = previous.Rows("cards").ToArray();
-        var cards = page.Rows("cards").ToArray();
+        var old = previous.Rows("cards").Where(c => !c.Flag("inPane")).ToArray();
+        var cards = page.Rows("cards").Where(c => !c.Flag("inPane")).ToArray();
         if (expandedTools.Count > 0)
             expandedTools.IntersectWith(page["detail"].Rows("rows").Select(row => row.Text("disclosure")));
         var addedRegions = animateLayout && old.Length > 0 ? new List<FrameworkElement>() : null;
@@ -532,6 +532,21 @@ public sealed partial class Workspace
             loading = toolbar = metrics = null;
         }
 
+        if (reset) AccountBody.Children.Clear();
+        var oldPane = previous.Rows("cards").Where(c => c.Flag("inPane")).ToArray();
+        var pane = page.Rows("cards").Where(c => c.Flag("inPane")).ToArray();
+        var contents = new List<UIElement?>();
+        if (page["paneClose"] is JsonObject close) contents.Add(ActionButton(close));
+        // Reserve negative slots below the shared detail region for the inspector.
+        for (int i = 0; i < Math.Max(oldPane.Length, pane.Length); i++)
+        {
+            var region = Card(-2 - i, oldPane.ElementAtOrDefault(i), pane.ElementAtOrDefault(i),
+                true, 0, _ => { }, ref layoutChanged);
+            if (region != null) contents.Add(region);
+        }
+        Arrange(AccountBody, contents.ToArray());
+        AccountPane.IsPaneOpen = page["paneClose"] != null;
+        if (AccountPane.IsPaneOpen && oldPane.Length == 0) AccountScroll.ChangeView(null, 0, null, true);
         if (reset || previous.Text("loading") != page.Text("loading"))
         {
             loading = null;

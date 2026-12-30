@@ -51,6 +51,8 @@ function createHubCapabilityProjection({ getConnection, fetchImpl, timeoutMs = 1
     const promise = (async () => {
       let status = 'failed';
       let disclaimerVersion = '';
+      let accountDirectory = false;
+      let hubQuotaReports = false;
       try {
         const response = await doFetch(fetchFn, `${String(connection.url).replace(/\/$/, '')}/api/capabilities`, {
           headers: { authorization: `Bearer ${connection.secret}` },
@@ -60,6 +62,8 @@ function createHubCapabilityProjection({ getConnection, fetchImpl, timeoutMs = 1
         if (response && response.ok) {
           const body = await response.json();
           const caps = body && body.capabilities && typeof body.capabilities === 'object' ? body.capabilities : {};
+          accountDirectory = body?.authenticated === true && caps.accountDirectory === true;
+          hubQuotaReports = body?.authenticated === true && caps.hubQuotaReports === true;
           if (body?.authenticated === true && caps.accountProbes === true && caps.accountProbesVersion === 1
             && typeof caps.disclaimerVersion === 'string' && /^[a-zA-Z0-9._-]{1,32}$/.test(caps.disclaimerVersion)) {
             disclaimerVersion = caps.disclaimerVersion;
@@ -73,7 +77,7 @@ function createHubCapabilityProjection({ getConnection, fetchImpl, timeoutMs = 1
         status = 'failed';
       }
       if (currentGeneration === generation && connectionKey() === key) {
-        projection = { key, status, disclaimerVersion };
+        projection = { key, status, disclaimerVersion, accountDirectory, hubQuotaReports };
       }
       return { supported: currentGeneration === generation && advertised() };
     })();
@@ -111,16 +115,24 @@ function createHubCapabilityProjection({ getConnection, fetchImpl, timeoutMs = 1
     refresh,
     ensureFresh,
     status,
+    accountFeatures: () => ({
+      accountDirectory: projection.key === connectionKey() && Boolean(projection.accountDirectory),
+      hubQuotaReports: projection.key === connectionKey() && Boolean(projection.hubQuotaReports)
+    }),
     disclaimerVersion: () => projection.key === connectionKey() ? projection.disclaimerVersion || '' : '',
     advertised
   };
 }
 
 /** Merge the authorized fingerprint gate for client mode only; never leak extras. */
-function mergeAuthorizedCapabilities(baseCapabilities, { clientMode = false, advertised = false, disclaimerVersion = '' } = {}) {
+function mergeAuthorizedCapabilities(baseCapabilities, { clientMode = false, advertised = false, disclaimerVersion = '', accountDirectory = false, hubQuotaReports = false } = {}) {
   const merged = { ...(baseCapabilities && typeof baseCapabilities === 'object' ? baseCapabilities : {}) };
   delete merged.hubModelFingerprints;
   delete merged.modelFingerprintVersion;
+  delete merged.accountDirectory;
+  delete merged.hubQuotaReports;
+  if (clientMode && accountDirectory) merged.accountDirectory = true;
+  if (clientMode && hubQuotaReports) merged.hubQuotaReports = true;
   delete merged.accountProbes;
   delete merged.accountProbesVersion;
   delete merged.disclaimerVersion;

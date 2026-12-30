@@ -335,3 +335,20 @@ capabilities in [the API contract](docs/API.md#account-directory). Migration
 preserves the source/provider/external ID mapping past snapshot cleanup.
 Keep reported identities out of credential operations and paid dispatch.
 Use displayName consistently. Never project notes or detection evidence into stats.
+
+Catalog reads share the managed credential resolver and vetted transports.
+Keep OAuth destinations fixed, catalog cache entries scoped to an account
+revision, and catalog requests separate from confirmed generation.
+
+External v2 account observations reuse the v1 write-only source boundary.
+Merge model checks by their own timestamps. Never renew a model verdict
+on a quota refresh or promote a reporter assertion to a paid Hub check.
+
+Web and connected desktop keep configuration in a single secondary panel
+over Accounts. Use the directory fields and actions shared by the drawer
+and WinUI. Keep source keys out of native projections. Preserve old Hub
+account controls when the directory capability is absent.
+
+On iOS and Android use the same capability checks in the account sheet.
+Show reported measurements and local preferences without offering credential
+or probe actions. Convert custom intervals to whole minutes before saving.

@@ -1,34 +1,11 @@
 'use strict';
 
-const { SUBSCRIPTION_PROVIDERS } = require('./accountProbeConfig');
-const { codexAuthIdentity } = require('../shared/codexAuth');
+const { antigravityClient, apiAccess, requireKey, codexAccess } = require('./accountModels');
 const { canonical, check, destination, identifier, LIMITS } = require('./fingerprints/policy');
 const { exchange, paths } = require('./fingerprints/providers');
 
-const API_BASES = {
-  deepseek: 'https://api.deepseek.com/v1',
-  openrouter: 'https://openrouter.ai/api/v1',
-  minimax: 'https://api.minimax.io/v1',
-  zai: 'https://api.z.ai/api/paas/v4'
-};
-
 function codexRequest(credential, metadata, model) {
-  let auth = credential.authJson || credential;
-  if (typeof auth === 'string') {
-    try { auth = JSON.parse(auth); } catch { auth = {}; }
-  }
-  const tokens = auth?.tokens || {};
-  const key = credential.accessToken || credential.access_token || credential.fields?.accessToken
-    || tokens.access_token || tokens.accessToken || credential.token || credential.value;
-  const accountId = metadata?.accountId || metadata?.providerAccountId || credential.account_id
-    || codexAuthIdentity(auth).providerAccountId
-    || codexAuthIdentity({ id_token: credential.idToken || credential.id_token }).providerAccountId
-    || codexAuthIdentity({ id_token: key }).providerAccountId;
-  const headers = { originator: 'codex_cli_rs', accept: 'text/event-stream' };
-  if (accountId) {
-    check(identifier(accountId), 'invalid_account_id');
-    headers['chatgpt-account-id'] = accountId;
-  }
+  const { key, headers } = codexAccess(credential, metadata);
   return {
     key, headers, path: '/responses',
     body: {
@@ -39,17 +16,14 @@ function codexRequest(credential, metadata, model) {
   };
 }
 
-function apiRequest(credential, protocol, model, provider) {
-  const profile = credential.profile || credential;
-  const key = profile.apiKey || profile.fields?.apiKey || profile.key
-    || (!SUBSCRIPTION_PROVIDERS.has(provider) && profile.value);
-  const headers = { accept: 'application/json' };
-  if (protocol === 'anthropic_messages') headers['anthropic-version'] = '2023-06-01';
+function apiRequest(resolved, config, model) {
+  const { protocol } = config;
+  const { headers, key, base } = apiAccess(resolved, config);
   const prompt = 'Reply with OK.';
   const body = protocol === 'openai_responses'
     ? { model, input: prompt, max_output_tokens: 32, store: false }
     : { model, messages: [{ role: 'user', content: prompt }], max_tokens: 32 };
-  return { key, headers, body, path: paths[protocol] };
+  return { key, base, headers, body, path: paths[protocol] };
 }
 
 // Read across arbitrary HTTP chunk boundaries. Never retain prompts, completions
@@ -112,20 +86,37 @@ function units(value) {
   return Number.isInteger(value) && value >= 0 && value <= 0xffffffff ? value : null;
 }
 
-async function probeIdentity({ account, credential, metadata = {} }, config, model, options, signal) {
+async function probeIdentity(resolved, config, model, options, signal) {
+  if (config.protocol === 'antigravity') {
+    check(resolved.account.provider === 'antigravity', 'invalid_protocol');
+    const { call, project, key } = await antigravityClient(resolved, options, signal);
+    const result = await call('generateContent', {
+      project, model: model.requestedModel,
+      request: {
+        contents: [{ role: 'user', parts: [{ text: 'Reply with OK.' }] }],
+        generationConfig: { maxOutputTokens: 32 }
+      }
+    });
+    const data = result?.response || result;
+    check(!result?.error && !data?.error && data?.candidates?.length > 0, 'invalid_response');
+    return evidence({
+      model: data.modelVersion || data.model,
+      usage: { input_tokens: data.usageMetadata?.promptTokenCount, output_tokens: data.usageMetadata?.candidatesTokenCount }
+    }, key, model);
+  }
   const codex = config.protocol === 'codex_cli';
-  const base = canonical(config.baseUrl || metadata?.baseUrl || metadata?.endpoint || API_BASES[account.provider]);
-  const { key, headers, path, body } = codex
-    ? codexRequest(credential, metadata, model.requestedModel)
-    : apiRequest(credential, config.protocol, model.requestedModel, account.provider);
-  check(typeof key === 'string' && /^[\x21-\x7e]{1,16384}$/.test(key), 'credential_required');
+  const request = codex
+    ? codexRequest(resolved.credential, resolved.metadata, model.requestedModel)
+    : apiRequest(resolved, config, model.requestedModel);
+  const { key, headers, path, body } = request;
+  const base = request.base || canonical(config.baseUrl);
+  requireKey(key);
   const target = await destination(base, codex ? null : options.allowlist, {
     resolve: options.resolve, signal, allowPrivate: config.allowPrivateNetwork
   });
   signal.throwIfAborted();
   headers['content-type'] = 'application/json';
-  if (config.protocol === 'anthropic_messages') headers['x-api-key'] = key;
-  else headers.authorization = 'Bearer ' + key;
+  if (codex) headers.authorization = 'Bearer ' + key;
   const url = new URL(base + (new URL(base).pathname === '/' ? '/v1' : '') + path);
   const readStream = codex ? readCodexStream : null;
   const json = options.fetchImpl
@@ -133,6 +124,10 @@ async function probeIdentity({ account, credential, metadata = {} }, config, mod
     : await (options.transport || exchange)(url, target, headers, body, signal, { readStream });
   check(json && typeof json === 'object' && !Array.isArray(json) && !json.error
     && !['failed', 'cancelled'].includes(json.status), 'invalid_response');
+  return evidence(json, key, model);
+}
+
+function evidence(json, key, model) {
   const reportedModel = identifier(json.model) && !json.model.includes(key) && !key.includes(json.model)
     ? json.model : '';
   const identityStatus = !reportedModel ? 'unknown'

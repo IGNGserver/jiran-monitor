@@ -3082,7 +3082,7 @@ fluent-text-input::part(label) { font-size: 12px; line-height: 16px; font-weight
   overflow-wrap: anywhere;
 }
 .account-line > strong, .account-line > span, .account-line > h2 { min-width: 0; }
-.account-control:has(fluent-switch) { justify-content: space-between; font-weight: 600; }
+.account-control:has(fluent-switch) { flex-direction: row; justify-content: space-between; font-weight: 600; }
 .account-control, .account-control input, .account-control fluent-dropdown { min-width: 0; max-width: 100%; }
 .account-line > [data-account-action="configure"], .account-line > [data-account-edit],
 .account-line > [data-account-action="ack"] { margin-inline-start: auto; }
@@ -3091,3 +3091,27 @@ fluent-text-input::part(label) { font-size: 12px; line-height: 16px; font-weight
 .account-tile .limit-windows { margin: 0; }
 
 .account-credential-fields { display: grid; gap: 14px; padding: 0; margin: 0; min-width: 0; border: 0; }
+
+.account-center .drawer-head > div { min-width: 0; overflow-wrap: anywhere; }
+.account-center .drawer-head p { margin: 4px 0 0; }
+.account-center .account-config > .drawer-actions {
+  position: sticky;
+  bottom: -22px;
+  padding: 14px 0 18px;
+  background: var(--bg-elevated);
+  border-top: 1px solid var(--line);
+  justify-content: flex-end;
+  z-index: 1;
+}
+.account-center .account-tile > h3 { margin: 0; }
+.account-center details > summary { cursor: pointer; color: var(--accent); }
+.account-center details[open] > summary { margin-bottom: 12px; }
+.account-source-key {
+  width: min(440px, 90vw);
+  background: var(--bg-elevated);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 20px;
+}
+.account-source-key textarea { display: block; width: 100%; margin: 12px 0; font: inherit; }

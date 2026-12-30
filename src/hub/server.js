@@ -1286,7 +1286,7 @@ function createHub({
       return storage.route(req, res, url.pathname, action => audit(owner.principal, action));
     }
 
-    const reporting = url.pathname === '/api/quota-reports';
+    const reporting = url.pathname === '/api/quota-reports' || url.pathname === '/api/account-reports';
     if (reporting || url.pathname === '/api/quota-sources' || url.pathname.startsWith('/api/quota-sources/')) {
       if (!quotaReportsEnabled) return sendJson(res, 404, { ok: false, error: 'not_found' });
       if (!auth.configured) return sendJson(res, 403, { ok: false, error: 'owner_auth_required' });
@@ -1438,7 +1438,7 @@ function createHub({
            ...(directory ? { accountDirectory: true } : {}),
            ...(storage ? { hubStorage: true } : {}),
            ...(fingerprints ? { hubModelFingerprints: true, modelFingerprintVersion: 1 } : {}),
-           ...(quotas ? { hubQuotaReports: true, quotaReportVersion: 1 } : {})
+           ...(quotas ? { hubQuotaReports: true, quotaReportVersion: 1, accountReportVersion: 2 } : {})
          } : capabilities,
          authenticated: true
       }, { 'x-jiran-accept-ingest-encoding': 'gzip' });
@@ -1700,13 +1700,19 @@ function createHub({
     const alertsPath = url.pathname === '/api/accounts/alerts';
     const ack = /^\/api\/accounts\/alerts\/([^/]+)\/ack$/.exec(url.pathname);
     const probe = /^\/api\/accounts\/([^/]+)\/fingerprint\/(runs?)$/.exec(url.pathname);
-    if (alertsPath || ack || probe) {
+    const catalog = /^\/api\/accounts\/([A-Za-z0-9_-]{1,128})\/models$/.exec(url.pathname);
+    if (alertsPath || ack || probe || catalog) {
       if (!auth.configured) return sendJson(res, 403, { error: 'owner_auth_required' });
       const owner = authorize(AUTHENTICATED_SCOPE);
       if (!owner) return;
       if (!accountFingerprintService) return accountUnavailable(res);
       if (!secureRequest()) return sendJson(res, 403, { error: 'secure_hub_required' });
       try {
+        if (catalog) {
+          check(req.method === 'GET', 'method_not_allowed', 405);
+          const data = await accountFingerprintService.models(catalog[1], url.searchParams.get('refresh') === '1');
+          return sendJson(res, 200, { ok: true, ...data }, { 'Cache-Control': 'no-store' });
+        }
         const read = alertsPath || probe?.[2] === 'runs';
         if (req.method !== (read ? 'GET' : 'POST')) return sendJson(res, 405, { error: 'method_not_allowed' });
         const limit = Number(url.searchParams.get('limit') ?? 50);

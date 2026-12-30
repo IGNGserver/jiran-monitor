@@ -17,7 +17,7 @@ class MochiWorkspaceTest {
 
   @Test fun widgetRoutesReachTheWorkspace() {
     val activity = compose.activity
-    val state = presentationFixture()
+    var state by mutableStateOf(presentationFixture())
     val prefs = UserPreferences(reduceMotionMode = ReduceMotionMode.Reduced)
     var destination by mutableStateOf<String?>(null)
     compose.runOnIdle {
@@ -37,7 +37,11 @@ class MochiWorkspaceTest {
       "accounts" to activity.getString(com.igng.tokenmonitor.android.R.string.probe_alerts), "account/demo" to activity.getString(com.igng.tokenmonitor.android.R.string.probe_credentials),
       "settings" to "显示货币", "widgets" to "固定到桌面"
     )) {
-      compose.runOnIdle { destination = route }
+      compose.runOnIdle {
+        // This fixture is independent of the live VM. Project its selected account just as the deep link does.
+        state = state.copy(accountEditorTarget = route.takeIf { it.startsWith("account/") }?.substringAfter('/'))
+        destination = route
+      }
       compose.waitUntil(12000) {
         destination == null && compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
       }

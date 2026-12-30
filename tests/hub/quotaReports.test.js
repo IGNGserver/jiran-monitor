@@ -27,7 +27,7 @@ const sourcesPath = '/api/quota-sources';
 
 function memoryStore() {
   const store = {
-    sources: [], reports: [],
+    sources: [], reports: [], identities: [],
     async lookup(keyId) { return store.sources.find(s => s.key_id === keyId); },
     async list() { return store.sources; },
     async visible(now) {
@@ -35,6 +35,13 @@ function memoryStore() {
         const s = store.sources.find(item => item.source_id === row.source_id);
         return s?.enabled && s.key_digest && row.expires_at > now
           ? [{ ...row, source_name: s.source_name, source_kind: s.source_kind }] : [];
+      });
+    },
+    async directory() {
+      return store.identities.flatMap(identity => {
+        const source = store.sources.find(s => s.source_id === identity.source_id);
+        return source?.enabled && source.key_digest ? [{ ...identity,
+          ...store.reports.find(r => r.report_id === identity.report_id), source_name: source.source_name }] : [];
       });
     },
     async updatePreferences(id, merge) {
@@ -46,11 +53,26 @@ function memoryStore() {
     },
     async cleanup() {},
     async write(work) {
-      const [sources, reports] = deserialize(serialize([store.sources, store.reports]));
+      const [sources, reports, identities] = deserialize(serialize([store.sources, store.reports, store.identities]));
       const result = await work({
         sources,
         async reports() { return reports; },
-        async saveReports() {},
+        async identities(source) { return identities.filter(r => r.source_id === source); },
+        async observations(ids) { return identities.filter(r => ids.includes(r.report_id)); },
+        async saveObservations(writes) {
+          for (const r of writes) {
+            const record = identities.find(item => item.report_id === r.report_id);
+            if (record) record.observations = r.observations;
+            else identities.push(r);
+          }
+        },
+        async saveReports(rows) {
+          for (const { report_id, source_id, provider, external_id, display_name } of rows) {
+            if (!identities.some(item => item.report_id === report_id)) {
+              identities.push({ report_id, source_id, provider, external_id, display_name });
+            }
+          }
+        },
         async saveSource(row) {
           const i = sources.findIndex(s => s.source_id === row.source_id);
           sources[i < 0 ? sources.length : i] = row;
@@ -60,6 +82,7 @@ function memoryStore() {
         }
       });
       store.sources = sources;
+      store.identities = identities.filter(r => sources.some(s => s.source_id === r.source_id));
       store.reports = reports.filter(r => sources.some(s => s.source_id === r.source_id));
       return result;
     }
@@ -515,4 +538,50 @@ test('directory joins both origins without granting writes, leaking preferences 
   await request(pool.path + '/revoke-key', 'POST');
   assert.equal((await request(dir + '/' + reported.id)).status, 404);
   assert.equal((await pref(reported, { alias: 'Hidden' })).status, 404);
+});
+
+test('v2 separates measurement clocks and keeps paid work, model evidence and source auth isolated', async t => {
+  const { request, create, advance, repository } = await setup(t);
+  const a = await create();
+  const endpoint = '/api/account-reports';
+  const dir = '/api/account-directory';
+  const check = { requestedModel: 'model-a', status: 'degraded', kind: 'capability',
+    checkedAt: iso(-500), expiresAt: iso(1000), confidence: 0.9, samples: 3 };
+  const entry = { externalId: 'member', provider: 'codex', displayName: 'Member', state: 'active',
+    quota: { observedAt: iso(0), windows: account().windows }, modelChecks: [check] };
+  const send = (...accounts) => request(endpoint, 'POST', { schemaVersion: 2, accounts }, a.headers);
+  assert.equal((await request(endpoint, 'POST', { schemaVersion: 2, accounts: [entry] })).status, 401);
+  assert.equal((await a.send(account(0, { modelChecks: [] }))).status, 422);
+  assert.equal((await send(entry)).data.summary.created, 1);
+  assert.equal((await send(entry)).data.summary.unchanged, 1);
+  const [record] = (await request(dir)).data.accounts;
+  assert.deepEqual(record.alerts, ['degraded']);
+  assert.equal(record.modelChecks[0].samples, 3);
+  assert.equal((await send({ ...entry, quota: { ...entry.quota, observedAt: iso(10) }, modelChecks: [] })).status, 200);
+  assert.equal((await send({ ...entry, modelChecks: [{ ...check, status: 'match' }] })).status, 409);
+  for (const bad of [{ status: 'made_up' }, { confidence: 1.1 }, { reason: 'unsafe' },
+    { reportedModel: 'sk-example' }, { samples: -1 }, { expiresAt: iso(-501) }]) {
+    assert.equal((await send({ ...entry, modelChecks: [{ ...check, ...bad }] })).status, 422);
+  }
+  advance(1200);
+  const snapshot = (await request(dir + '/' + record.id)).data.account;
+  assert.equal(snapshot.modelChecks[0].status, 'expired');
+  assert.equal(Boolean(snapshot.limits.stale), false);
+  assert.deepEqual(snapshot.alerts, []);
+  const next = { ...check, checkedAt: iso(1200), expiresAt: iso(2000), status: 'match' };
+  const modelsOnly = { externalId: 'member', provider: 'codex', modelChecks: [next] };
+  assert.equal((await send(modelsOnly)).data.summary.updated, 1);
+  assert.equal((await send({ ...modelsOnly, externalId: 'another' })).data.summary.created, 1);
+  assert.equal((await request(dir)).data.accounts.length, 2);
+  assert.equal((await request('/api/stats')).data.limits.providers.length, 1);
+  assert.equal((await request('/api/accounts')).data.accounts.length, 0);
+  assert.doesNotMatch(JSON.stringify((await request('/api/stats')).data), /model-a|degraded|confidence/);
+  const history = (await request(dir + '/' + record.id + '/history')).data.modelChecks;
+  assert.deepEqual(history.map(r => r.status), ['match', 'degraded']);
+  assert.equal(repository.accountRuns.size, 0);
+  advance(1000);
+  assert.equal((await request(dir)).data.accounts.length, 1);
+  assert.equal((await request(dir + '?includeArchived=1')).data.accounts.length, 2);
+  await request(a.path + '/revoke-key', 'POST');
+  assert.equal((await request(dir + '/' + record.id + '/history')).status, 404);
 });
