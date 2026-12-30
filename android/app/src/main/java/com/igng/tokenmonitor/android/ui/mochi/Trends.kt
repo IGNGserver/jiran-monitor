@@ -45,6 +45,7 @@ import kotlinx.collections.immutable.toImmutableList
 import ui.feice.mochi.anim.mochiReduceMotion
 import ui.feice.mochi.basic.*
 import ui.feice.mochi.chart.*
+import ui.feice.mochi.effect.content.MochiBlurText
 import ui.feice.mochi.list.*
 import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.MochiTheme

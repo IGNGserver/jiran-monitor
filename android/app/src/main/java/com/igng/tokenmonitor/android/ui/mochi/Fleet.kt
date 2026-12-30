@@ -466,8 +466,8 @@ internal fun DeviceDetail(
       auth?.capabilities?.deviceDetail == true &&
       (id !in s.deviceDetails) &&
       ((s.deviceDetailStatusId == id && s.deviceDetailLoading) || s.deviceDetailError == null)
-    val reduce = mochiReduceMotion()
     if (tools.isNotEmpty() || loadingTools) item(key = "dev-tools") {
+      val reduce = mochiReduceMotion()
       Crossfade(
         targetState = tools.isNotEmpty(),
         animationSpec = tween(if (reduce) 0 else 220),
@@ -517,6 +517,7 @@ internal fun DeviceDetail(
       s.deviceHistoryErrors[id] == null &&
       (id in s.deviceHistoryLoadingIds)
     if (history != null || loadingHistory) item(key = "dev-history") {
+      val reduce = mochiReduceMotion()
       Crossfade(
         targetState = history != null,
         animationSpec = tween(if (reduce) 0 else 220),
