@@ -85,9 +85,9 @@ export function accounts(state, page, stats, bind, quota, limits) {
   if (archived) page.buttons.push(action('archived', archived));
   page.metrics = accountSummary(records, state.locale);
   const analysis = tab === 'analysis';
-  if (!analysis) page.buttons.push({ title: tr('accounts.add'), key: bind('nativeCredential', ['new']) },
+  if (!analysis && state.authorization.capabilities?.hubAccounts !== false) page.buttons.push({ title: tr('accounts.add'), key: bind('nativeCredential', ['new']) },
     action('refreshAll', tr('limits.refreshHub'), '', state.limitsRefreshing));
-  else if (canUseFingerprints(state)) page.buttons.push(action('tab', tr('accounts.advanced'), 'profiles'));
+  else if (analysis && canUseFingerprints(state)) page.buttons.push(action('tab', tr('accounts.advanced'), 'profiles'));
   page.empty = tr('accounts.empty');
   for (const item of records) {
     const rows = alertLabels(item).map(title => ({ title, warning: true }));

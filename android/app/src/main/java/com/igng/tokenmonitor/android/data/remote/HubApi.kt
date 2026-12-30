@@ -1,5 +1,7 @@
 package com.igng.tokenmonitor.android.data.remote
 
+import com.igng.tokenmonitor.android.data.model.ModelCatalog
+import com.igng.tokenmonitor.android.data.model.ReportedHistory
 import com.igng.tokenmonitor.android.data.model.AccountAlertsDto
 import com.igng.tokenmonitor.android.data.model.AccountRunsDto
 import com.igng.tokenmonitor.android.data.model.ProbeRequest
@@ -133,6 +135,16 @@ interface HubApi {
     @Path("id") id: String, @Body body: ProbeRequest
   ): AccountRunsDto
 
+  @GET("api/account-directory") suspend fun accountDirectory(
+    @Query("includeArchived") includeArchived: Int?
+  ): AccountsResponseDto
+  @GET("api/accounts/{id}/models") suspend fun accountModels(
+    @Path("id") id: String, @Query("refresh") refresh: Int?
+  ): ModelCatalog
+  @GET("api/account-directory/{id}/history") suspend fun reportedHistory(@Path("id") id: String): ReportedHistory
+  @PATCH("api/account-directory/{id}/preferences") suspend fun patchAccountPreferences(
+    @Path("id") id: String, @Body request: kotlinx.serialization.json.JsonObject
+  ): AccountsResponseDto
   @GET("api/accounts") suspend fun accounts(): AccountsResponseDto
   @POST("api/accounts") suspend fun addAccount(@Body request: AccountRequestDto): AccountsResponseDto
   @PATCH("api/accounts/{id}") suspend fun patchAccount(

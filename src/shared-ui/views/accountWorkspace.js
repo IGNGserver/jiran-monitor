@@ -317,7 +317,7 @@ export function renderAccountWorkspace(options) {
     `<div class="summary-chip"><span class="summary-label">${esc(title)}</span><strong>${value}</strong></div>`).join('');
   const analysis = tab === 'analysis';
   const actions = analysis ? (canUseFingerprints(state) ? button('tab', tr('accounts.advanced'), 'profiles') : '')
-    : button('new', tr('accounts.add'), '', false, true)
+    : state.authorization.capabilities?.hubAccounts === false ? '' : button('new', tr('accounts.add'), '', false, true)
       + `<fluent-button data-limits-refresh-all${state.limitsRefreshing ? ' disabled' : ''}>${tr('limits.refreshHub')}</fluent-button>`;
   return `${tabs}<div class="summary-grid account-summary">${summary}</div>
     <div class="account-line account-actions">${controls(filters)}${archived ? button('archived', archived) : ''}${actions}</div>

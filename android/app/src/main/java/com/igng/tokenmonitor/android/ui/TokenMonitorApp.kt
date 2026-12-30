@@ -9,7 +9,6 @@ import com.igng.tokenmonitor.android.R
 import com.igng.tokenmonitor.android.data.model.supportsAccountProbes
 import com.igng.tokenmonitor.android.data.model.validAccountId
 import com.igng.tokenmonitor.android.ui.components.ActionButton
-import com.igng.tokenmonitor.android.ui.more.AccountConfiguration
 import com.igng.tokenmonitor.android.ui.more.AccountSegments
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -399,15 +398,14 @@ private fun AppNavHost(
           state = hubState, viewModel = hubViewModel,
           onHealth = { navController.navigate("status") },
           onProfiles = { navController.navigate("fingerprints") },
-          onConfigure = { navController.navigate("account/$it") }
+          onConfigure = hubViewModel::openAccountEditor
         )
       }
     }
     composable("account/{id}") { entry ->
       val id = entry.arguments?.getString("id").orEmpty()
-      Workspace("account", hubState, navController, hubViewModel) {
-        AccountConfiguration(id, hubState, hubViewModel, { navController.popBackStack() }, navigateHome)
-      }
+      // A notification or style handoff opens the same sheet over the list.
+      AccountLink(id, hubState, hubViewModel) { navController.popBackStack() }
     }
     composable("pricing") {
       Workspace("pricing", hubState, navController, hubViewModel) {

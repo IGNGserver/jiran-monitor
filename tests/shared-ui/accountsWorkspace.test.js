@@ -260,6 +260,8 @@ test('reported accounts edit preferences and read external history without crede
   const { state, account, controller, requests } = setup();
   state.authorization.capabilities.accountDirectory = true;
   state.authorization.capabilities.hubQuotaReports = true;
+  state.authorization.capabilities.hubAccounts = false;
+  state.authorization.capabilities.accountProbes = false;
   state.accountId = 'reported_one';
   Object.assign(account, {
     id: state.accountId, origin: 'reported', displayName: 'Pool alias', sourceName: 'Pool A', sourceId: 'pool-a',
@@ -268,6 +270,7 @@ test('reported accounts edit preferences and read external history without crede
   });
   const html = renderAccounts();
   assert.match(html, /Pool A/);
+  assert.doesNotMatch(html, /data-account-add|data-limits-refresh-all/);
   assert.match(html, /Pool alias/);
   assert.match(html, /alpha → beta/);
   assert.match(html, /Degradation reported/);

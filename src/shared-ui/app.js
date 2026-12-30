@@ -2701,7 +2701,7 @@ function connectStream() {
     onAccountAlert: () => { if (canProbe(state)) void accountController.refresh(); },
     onStats: (stats, _event, meta) => {
       const reason = meta?.reason || _event;
-      if (state.prefs.view === 'accounts' && /^account-/.test(reason)) void accountController.refresh();
+      if (state.prefs.view === 'accounts' && (/^account-/.test(reason) || (reason === 'quota-update' && hasDirectory(state)))) void accountController.refresh();
       else if (reason === 'account-alert-acknowledged') void accountController.alerts();
       state.statsFrameVersion = (state.statsFrameVersion || 0) + 1;
       markLoadingStage('live');
@@ -2820,7 +2820,7 @@ async function loadAccounts({ force = false } = {}) {
 // Native PasswordBox sends one write at a time. Only non-secret fields
 // survive a frame. The same credential submission handles both presentations.
 async function nativeCredential(key, value) {
-  if (!canManageAccounts(state) || state.accountsSaving || state.oauthLoading) return;
+  if (!canManageAccounts(state) || state.authorization.capabilities?.hubAccounts === false || state.accountsSaving || state.oauthLoading) return;
   const account = state.accounts?.find(a => a.id === state.accountId);
   if (reported(account) || account?.capabilities?.editCredential === false) return;
   if (account && !state.nativeAccount && key !== 'cancel') {
@@ -4500,6 +4500,7 @@ function bindEvents() {
     }
     const accountAdd = event.target.closest('[data-account-add]');
     if (accountAdd) {
+      if (state.authorization?.capabilities?.hubAccounts === false) return;
       rememberManagementOpener(accountAdd);
       state.accountEditId = '';
       state.newAccountQuota = false;

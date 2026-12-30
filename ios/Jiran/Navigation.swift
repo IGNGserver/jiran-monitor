@@ -3,7 +3,7 @@ import SwiftUI
 enum Route: Hashable {
     case settings, widgets, devices, limits, comparison
     case device(String), breakdown(String, model: Bool)
-    case account(String), pricing, projects, fingerprints
+    case pricing, projects, fingerprints
     case sessions(model: String = "", client: String = "", project: String = "")
 }
 
@@ -13,11 +13,16 @@ struct SessionLink: Hashable {
     func hash(into hasher: inout Hasher) { hasher.combine(row.sessionKey) }
 }
 
+struct AccountEditorID: Identifiable, Equatable {
+    let id: String
+}
+
 // Lives for one connection. Resizing changes the system tab presentation,
 // never the identity of a page, its stack, or an editor presented from it.
 struct NavigationState {
     var page = Page.overview
     private var paths: [Page: NavigationPath] = [:]
+    var accountEditor: AccountEditorID?
     var health = false
     var analysis = "Tools"
     var search = ""
@@ -28,11 +33,11 @@ struct NavigationState {
     }
 
     mutating func configure(_ id: String) {
-        guard (try? Hub.accountSegment(id)) != nil else { return }
+        guard accountEditor == nil, (try? Hub.accountSegment(id)) != nil else { return }
         page = .accounts
         health = false
         paths[page] = NavigationPath()
-        paths[page]?.append(Route.account(id))
+        accountEditor = AccountEditorID(id: id)
     }
 
     mutating func open(_ url: URL) {
@@ -108,7 +113,7 @@ struct MainNavigation: View {
                 switch page {
                 case .overview: Overview()
                 case .analysis: Analysis(tab: $navigation.analysis, search: $navigation.search)
-                case .accounts: Accounts(health: $navigation.health)
+                case .accounts: Accounts(health: $navigation.health, editor: $navigation.accountEditor)
                 case .devices: Devices()
                 case .more: More()
                 }
@@ -141,7 +146,6 @@ struct MainNavigation: View {
         case .comparison: ModelComparison()
         case .sessions(let model, let client, let project): Sessions(model: model, client: client, project: project)
         case .projects: Projects()
-        case .account(let id): AccountConfiguration(id: id).id(id)
         case .pricing: Pricing()
         case .fingerprints: FingerprintManager()
         }

@@ -1,9 +1,12 @@
-"""Convert a pool status document to a Jiran account report without making requests.
+"""Convert a pool status document to a Jiran account report with optional HTTPS submission.
 
 Read one JSON object on stdin and write the v2 body on stdout. A member must have
 an explicit, persistent reporter-side ID. No fallback to a filename or email.
 """
+import argparse
 import datetime as dt
+import http.client
+from urllib.parse import urlsplit
 import json
 import math
 import re
@@ -44,7 +47,7 @@ def checks(account, now):
         # A disabled member may have no check at all. Do not synthesize one.
         if not checked or not expires or not checked < expires:
             continue
-        if not -120 <= (now - checked).total_seconds() <= 2592000 or (expires - checked).days >= 30:
+        if not -120 <= (now - checked).total_seconds() <= 2592000 or expires - checked > dt.timedelta(days=30):
             continue
         status = record.get("status")
         if status not in {"match", "mismatch", "unknown", "degraded", "unavailable", "disabled"}:
@@ -99,7 +102,7 @@ def build_payload(data, now=None):
     for member in data["accounts"].values():
         external = member.get("externalId")
         if not external:
-            continue
+            raise ValueError("missing external identity")
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", external) or external in output:
             raise ValueError("invalid or ambiguous external identity")
         item = dict(provider="codex", externalId=external, observedAt=iso(now),
@@ -120,5 +123,68 @@ def build_payload(data, now=None):
     return {"schemaVersion": 2, "accounts": list(output.values())}
 
 
+def unique_object(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate field")
+    return result
+
+
+def bind(data, inventory):
+    # Trust only the local inventory for IDs and labels. An account_id can
+    # change or disappear when the upstream blocks a quota read.
+    for slot, member in data["accounts"].items():
+        binding = inventory[slot]
+        member["externalId"] = binding["externalId"]
+        member["displayName"] = binding.get("displayName")
+
+
+def submit(payload, config):
+    target = urlsplit(config["hubUrl"])
+    if (target.scheme != "https" or not target.hostname or target.username is not None
+            or target.query or target.fragment or target.path.strip("/")):
+        raise ValueError("expected Hub HTTPS origin")
+    key = config["key"]
+    if not re.fullmatch(r"[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}", key):
+        raise ValueError("invalid reporting key")
+    body = json.dumps(payload, allow_nan=False, separators=(",", ":"), ensure_ascii=False).encode()
+    if len(body) > 256 * 1024 or not 1 <= len(payload["accounts"]) <= 100:
+        raise ValueError("batch out of range")
+    connection = http.client.HTTPSConnection(target.hostname, target.port, timeout=15)
+    try:
+        connection.request("POST", "/api/account-reports", body, {
+            "Content-Type": "application/json", "Authorization": "JiranQuota " + key})
+        response = connection.getresponse()
+        if response.status != 200:
+            raise SystemExit("Report refused (HTTP %d)" % response.status)
+        result = json.loads(response.read(65537))
+        if (result.get("ok") is not True or result.get("schemaVersion") != 2
+                or result["summary"]["received"] != len(payload["accounts"])):
+            raise ValueError("invalid receipt")
+    finally:
+        connection.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--inventory", type=argparse.FileType("r", encoding="utf-8"))
+    parser.add_argument("--submit-config", type=argparse.FileType("r", encoding="utf-8"))
+    args = parser.parse_args()
+    if args.submit_config and not args.inventory:
+        parser.error("submission requires an inventory")
+    try:
+        data = json.load(sys.stdin, object_pairs_hook=unique_object)
+        if args.inventory:
+            bind(data, json.load(args.inventory, object_pairs_hook=unique_object))
+        payload = build_payload(data)
+        if args.submit_config:
+            submit(payload, json.load(args.submit_config, object_pairs_hook=unique_object))
+            print("Accepted %d members" % len(payload["accounts"]))
+        else:
+            json.dump(payload, sys.stdout, allow_nan=False)
+    except (KeyError, AttributeError, TypeError, ValueError, OSError, http.client.HTTPException):
+        raise SystemExit("Report failed. Check inventory, input and Hub configuration.") from None
+
+
 if __name__ == "__main__":
-    json.dump(build_payload(json.load(sys.stdin)), sys.stdout, allow_nan=False)
+    main()
