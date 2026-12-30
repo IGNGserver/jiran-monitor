@@ -48,12 +48,12 @@ function managedEntry(account, probes) {
   const oauth = ['codex', 'antigravity'].includes(account.provider);
   const supported = oauth || ['thirdparty', 'deepseek', 'openrouter', 'minimax', 'zai'].includes(account.provider)
     || Boolean(account.fingerprintConfig?.baseUrl);
-  const run = Boolean(probes && supported && account.provider !== 'antigravity');
+  const run = Boolean(probes && supported);
   const displayName = managedName(account);
   return {
     ...account, displayName, origin: 'managed', sourceName: '', preferences: prefs,
     limits: account.limits && { ...account.limits, displayName },
-    capabilities: { editCredential: true, modelCatalog: false, runFingerprint: run, manualModel: run && !oauth, editSchedule: run },
+    capabilities: { editCredential: true, modelCatalog: run, runFingerprint: run, manualModel: run && !oauth, editSchedule: run },
     alerts: alerts(prefs, account.quotaProbeEnabled ? account.limits : null, [], account.fingerprint?.openAlertsCount > 0),
     modelChecks: []
   };

@@ -335,3 +335,7 @@ capabilities in [the API contract](docs/API.md#account-directory). Migration
 preserves the source/provider/external ID mapping past snapshot cleanup.
 Keep reported identities out of credential operations and paid dispatch.
 Use displayName consistently. Never project notes or detection evidence into stats.
+
+Catalog reads share the managed credential resolver and vetted transports.
+Keep OAuth destinations fixed, catalog cache entries scoped to an account
+revision, and catalog requests separate from confirmed generation.

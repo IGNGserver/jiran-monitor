@@ -1043,3 +1043,23 @@ remains exclusively for accounts with Hub-managed credentials.
   Rate-limit backoff still applies. Alerts include low_quota (95% used),
   stale, mismatch and degraded. These settings never confer control of a
   reporter or modify a provider credential.
+
+### Account model discovery
+
+For a directory member advertising modelCatalog, use authenticated HTTPS
+`GET /api/accounts/:id/models`. The response is
+`{"ok":true,"models":["model-a","model-b"],"stale":false}`. Use
+`?refresh=1` for an explicit reload. The Hub shares simultaneous reads,
+limits upstream refreshes to once per 15 seconds per account revision and
+caches the sanitized list for 15 minutes. A failed refresh can return a
+stale list for up to 24 hours within that revision. No list request calls
+a generation method. A catalog lists candidates, not a guarantee of access.
+API channels with manualModel may accept a user-supplied ID.
+
+Use protocol `codex_cli` for Codex and `antigravity` for Antigravity.
+Both use fixed destinations and the existing Hub OAuth renewal path.
+A confirmed run issues one generation request per selected model.
+A missing response model remains unknown. Preserve custom expected models
+and accepted aliases on edit. New selections default to their requested ID.
+The schedule accepts an integer interval of 30 to 10080 minutes or a daily
+time with an IANA time zone. Saving a configuration does not run a manual check.
