@@ -1,33 +1,35 @@
 package com.igng.tokenmonitor.android.ui.mochi
 
+import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.igng.tokenmonitor.android.R
+import com.igng.tokenmonitor.android.data.local.UserPreferences
+import com.igng.tokenmonitor.android.data.model.supportsAccountProbes
+import com.igng.tokenmonitor.android.data.model.validAccountId
 import com.igng.tokenmonitor.android.ui.*
+import com.igng.tokenmonitor.android.ui.components.DisplayFx
+import com.igng.tokenmonitor.android.ui.components.LocalDisplayFx
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import ui.feice.mochi.basic.*
+import ui.feice.mochi.effect.content.MochiBlurVisibility
+import ui.feice.mochi.icons.MochiIconStyle
+import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.*
 import ui.feice.mochi.navigation.*
 import ui.feice.mochi.theme.MochiTheme
-import android.net.Uri
-import androidx.activity.compose.BackHandler
-import androidx.compose.ui.res.stringResource
-import com.igng.tokenmonitor.android.R
-import com.igng.tokenmonitor.android.data.model.validAccountId
-import com.igng.tokenmonitor.android.data.model.supportsAccountProbes
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import com.igng.tokenmonitor.android.data.local.UserPreferences
-import com.igng.tokenmonitor.android.ui.components.DisplayFx
-import com.igng.tokenmonitor.android.ui.components.LocalDisplayFx
-import ui.feice.mochi.icons.MochiLucideIcon
 
 private val tabs = listOf(
   Triple("overview", "总览", "house"),
@@ -60,9 +62,11 @@ internal fun MochiWorkspace(
   val fx = remember(prefs.currency, state.rates) { DisplayFx(prefs.currency.code, state.rates) }
   CompositionLocalProvider(LocalDisplayFx provides fx) {
     // Consume the same horizontal insets as MochiListDetailScaffold before any split decision.
-    Box(Modifier.fillMaxSize().windowInsetsPadding(
-      WindowInsets.safeDrawing.union(WindowInsets.mandatorySystemGestures).only(WindowInsetsSides.Horizontal)
-    )) {
+    Box(
+      Modifier.fillMaxSize().windowInsetsPadding(
+        WindowInsets.safeDrawing.union(WindowInsets.mandatorySystemGestures).only(WindowInsetsSides.Horizontal)
+      )
+    ) {
       when {
         connection.loading -> Box(Modifier.align(Alignment.Center)) { MochiActivityIndicator() }
         !connection.configured -> ConnectionPage(connection, connect, hub, false)
@@ -71,29 +75,53 @@ internal fun MochiWorkspace(
           val tabState = rememberMochiTabScaffoldState()
           var health by rememberSaveable { mutableStateOf(false) }
           var analysis by rememberSaveable { mutableIntStateOf(0) }
-          val items = remember {
-            tabs.map { (_, label, icon) ->
-              MochiTabItem(label) { tint -> MochiLucideIcon(icon, tint = tint) }
+          val alertCount = state.accountAlerts.size
+          val showAlertsBadge = state.authorization.supportsAccountProbes && alertCount > 0
+          val items = remember(showAlertsBadge, alertCount) {
+            tabs.map { (key, label, icon) ->
+              MochiTabItem(
+                label = label,
+                selectedIcon = { tint -> MochiLucideIcon(icon, tint = tint, style = MochiIconStyle.Filled) },
+                badge = if (key == "accounts" && showAlertsBadge) alertCount.toString() else null,
+                icon = { tint -> MochiLucideIcon(icon, tint = tint) }
+              )
             }.toImmutableList()
           }
-          fun open(target: String) {
-            val tab = if (target == "status") "accounts" else target.substringBefore('/')
-            val root = tabs.indexOfFirst { it.first == tab }
-            if (root >= 0) {
-              if (nav.canPop) nav.popToRootImmediately()
-              if (tab == "accounts") health = target == "status"
-              when (target) {
-                "analytics/tools" -> analysis = 0
-                "analytics/models" -> analysis = 1
-                "analytics/trends" -> analysis = 2
+
+          fun open(target: String, from: String? = null) {
+            val prefix = target.substringBefore('/')
+            val isExplicitRoot = target == "status" ||
+              target in listOf("overview", "analytics", "analytics/tools", "analytics/models", "analytics/trends", "accounts", "devices", "more")
+            if (isExplicitRoot) {
+              val tab = if (target == "status") "accounts" else prefix
+              val root = tabs.indexOfFirst { it.first == tab }
+              if (root >= 0) {
+                if (nav.canPop) nav.popToRootImmediately()
+                if (tab == "accounts") health = target == "status"
+                when (target) {
+                  "analytics/tools" -> analysis = 0
+                  "analytics/models" -> analysis = 1
+                  "analytics/trends" -> analysis = 2
+                }
+                tabState.select(root)
               }
-              tabState.select(root)
-            } else if (target != nav.current) nav.push(target)
+            } else if (target != nav.current) {
+              nav.push(target, from = from)
+            }
           }
+
           val handoff = LocalStyleHandoff.current
           val activeTab = tabs[tabState.selectedIndex].first
           SideEffect {
             handoff?.current = when {
+              nav.current.startsWith("drill/") -> when (nav.current.removePrefix("drill/")) {
+                "tools" -> "analytics"
+                "models" -> "analytics/models"
+                "trends" -> "analytics/trends"
+                "devices" -> "devices"
+                "status" -> "status"
+                else -> activeTab
+              }
               nav.current != "root" -> sharedDestination(nav.current)
               activeTab == "accounts" && health -> "status"
               activeTab == "analytics" && analysis == 1 -> "analytics/models"
@@ -101,58 +129,111 @@ internal fun MochiWorkspace(
               else -> activeTab
             }
           }
+
           val accountsVisible = nav.current == "root" && tabs[tabState.selectedIndex].first == "accounts"
           BackHandler(enabled = accountsVisible && health) { health = false }
+
           fun accountRoute(route: String) {
             open("accounts")
             open(route)
           }
+
           Column(Modifier.fillMaxSize()) {
             val warning = state.accountAlerts.firstOrNull()
-            if (warning != null && state.authorization.supportsAccountProbes &&
-              (!accountsVisible || health) && !nav.current.startsWith("account/")) {
-              Box(Modifier.statusBarsPadding()) {
-                MochiListRow(stringResource(R.string.probe_warning), destructive = true,
-                  onClick = { accountRoute("account/" + warning.accountId) }, chevron = true)
+            val showBanner = warning != null && state.authorization.supportsAccountProbes &&
+              (!accountsVisible || health) && !nav.current.startsWith("account/")
+            MochiBlurVisibility(visible = showBanner) {
+              if (warning != null) {
+                Box(
+                  Modifier
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                  MochiListCard(Modifier.fillMaxWidth()) {
+                    MochiListRow(
+                      stringResource(R.string.probe_warning),
+                      destructive = true,
+                      leadingStyle = MochiListLeadingStyle.Tile,
+                      leading = { MochiTileIcon("triangle-alert", MochiTheme.colorScheme.error) },
+                      chevron = true,
+                      onClick = { accountRoute("account/" + warning.accountId) }
+                    )
+                  }
+                }
               }
             }
+
             MochiNavHost(nav) { route ->
               val id = Uri.decode(route.substringAfter('/').substringBefore('?'))
               val fleet = route.endsWith("?fleet=true")
               val scoped = if (fleet && state.deviceFilter != null) {
-                // Paged rows belong to the analysis filter until a matching request completes.
                 state.copy(deviceFilter = null, sessions = emptyList(), sessionsPeriod = "")
               } else state
               when (route.substringBefore('/')) {
                 "root" -> MochiTabScaffold(items, state = tabState, swipeBetweenTabs = false) { index ->
                   when (tabs[index].first) {
-                    "overview" -> Overview(state, hub, prefs, ::open)
-                    "analytics" -> Analysis(state, hub, analysis, { analysis = it }, ::open)
-                    "accounts" -> if (health) Quotas(state, hub, ::open) else Accounts(state, hub, ::open)
-                    "devices" -> Devices(state, hub, ::open)
-                    "more" -> Management(state, hub, ::open)
+                    "overview" -> Overview(state, hub, prefs) { target -> open(target) }
+                    "analytics" -> Analysis(state, hub, analysis, { analysis = it }, { target -> open(target) })
+                    "accounts" -> if (health) Quotas(state, hub, { target -> open(target) })
+                    else Accounts(state, hub) { target -> open(target) }
+                    "devices" -> Devices(state, hub, { target -> open(target) })
+                    "more" -> Management(state, hub, prefs, preferences, connection, connect, updates) { target -> open(target) }
                   }
                 }
-                "client" -> ClientDetail(id, scoped, fleet, ::open)
-                "model" -> ModelDetail(id, scoped, hub, fleet, ::open)
-                "models" -> Compare(scoped, hub, fleet, ::open)
-                "sessions" -> Records(state, hub, false, ::open)
-                "projects" -> Records(state, hub, true, ::open)
-                "session" -> SessionDetail(id, scoped, fleet, ::open)
-                "device" -> DeviceDetail(id, state, hub, ::open, close = { if (nav.current == route) nav.pop() })
+                "drill" -> {
+                  val sub = route.removePrefix("drill/")
+                  when (sub) {
+                    "tools" -> {
+                      var drillTab by rememberSaveable { mutableIntStateOf(0) }
+                      Analysis(state, hub, drillTab, { drillTab = it }, { target -> open(target) }, back = true)
+                    }
+                    "models" -> {
+                      var drillTab by rememberSaveable { mutableIntStateOf(1) }
+                      Analysis(state, hub, drillTab, { drillTab = it }, { target -> open(target) }, back = true)
+                    }
+                    "trends" -> {
+                      var drillTab by rememberSaveable { mutableIntStateOf(2) }
+                      Analysis(state, hub, drillTab, { drillTab = it }, { target -> open(target) }, back = true)
+                    }
+                    "devices" -> Devices(state, hub, { target -> open(target) }, back = true)
+                    "status" -> Quotas(state, hub, { target -> open(target) }, back = true)
+                  }
+                }
+                "client" -> ClientDetail(id, scoped, fleet) { target -> open(target) }
+                "model" -> ModelDetail(id, scoped, hub, fleet) { target -> open(target) }
+                "models" -> Compare(scoped, hub, fleet) { target -> open(target) }
+                "sessions" -> Records(state, hub, false) { target -> open(target) }
+                "projects" -> Records(state, hub, true) { target -> open(target) }
+                "session" -> SessionDetail(id, scoped, fleet, open = { target -> open(target) })
+                "device" -> DeviceDetail(id, state, hub, { target -> open(target) }, close = { if (nav.current == route) nav.pop() })
                 "quota" -> QuotaDetail(id, state)
                 "settings", "appearance", "updates" -> SettingsPanes(
-                  route, prefs, preferences, connection, connect, hub, updates, ::open
-                )
+                  route, prefs, preferences, connection, connect, hub, updates
+                ) { target -> open(target) }
                 "widgets" -> Widgets(prefs, preferences)
-                "account" -> AccountLink(id, state, hub) {
-                  if (nav.current == route) nav.pop()
+                "account" -> when {
+                  route == "account/create" -> {
+                    LaunchedEffect(state.accountEditorTarget) {
+                      if (state.accountEditorTarget == null && nav.current == route && nav.canPop) nav.pop()
+                    }
+                    NewAccountEditor(state, hub) {
+                      hub.closeAccountEditor()
+                      if (nav.current == route && nav.canPop) nav.pop()
+                    }
+                  }
+                  else -> AccountLink(id, state, hub) {
+                    if (nav.current == route && nav.canPop) {
+                      if (state.accounts.none { it.id == id }) toast.show("账户已删除或无权查看，已返回账户列表。")
+                      nav.pop()
+                    }
+                  }
                 }
                 "pricing" -> Pricing(state, hub)
                 "fingerprints" -> Fingerprints(state, hub)
               }
             }
           }
+
           LaunchedEffect(initial) {
             val resume = handoff?.resume
             handoff?.resume = null
@@ -213,7 +294,6 @@ private fun SettingsPanes(
       wide -> MochiListDetailScaffold(false, directory, detailPane = detail)
       selected == route && route == "settings" -> directory()
       selected != route -> {
-        // After a resize the compact page needs a real back target.
         LaunchedEffect(selected) {
           val target = selected
           selected = route
@@ -247,8 +327,10 @@ internal fun Link(title: String, value: String? = null, subtitle: String? = null
 @Composable
 internal fun SwitchSetting(label: String, checked: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
   MochiListRow(label, trailing = {
-    MochiSwitch(checked, change, enabled = enabled, hapticProfile = LocalFeedback.current,
-      modifier = Modifier.semantics { contentDescription = label })
+    MochiSwitch(
+      checked, change, enabled = enabled, hapticProfile = LocalFeedback.current,
+      modifier = Modifier.semantics { contentDescription = label }
+    )
   })
 }
 
@@ -261,8 +343,11 @@ internal fun Confirm(
     visible = true, title = title, message = message, onDismissRequest = cancel,
     actions = persistentListOf(
       MochiDialogAction("取消", MochiDialogActionRole.Cancel, onClick = cancel),
-      MochiDialogAction(action, if (destructive) MochiDialogActionRole.Destructive else MochiDialogActionRole.Primary,
-        onClick = { cancel(); accept() })
+      MochiDialogAction(
+        action,
+        if (destructive) MochiDialogActionRole.Destructive else MochiDialogActionRole.Primary,
+        onClick = { cancel(); accept() }
+      )
     )
   )
 }
@@ -277,11 +362,11 @@ internal fun Failure(message: String, retry: () -> Unit) {
 internal fun TabletopSummary(state: HubUiState, prefs: UserPreferences) {
   val fx = remember(prefs.currency, state.rates) { DisplayFx(prefs.currency.code, state.rates) }
   CompositionLocalProvider(LocalDisplayFx provides fx) {
-    Page("全部设备", back = false) {
+    MochiLazyCompactTitleScaffold("全部设备", contentSpacing = 16.dp) {
       val totals = ScopePeriod.resolve(state.copy(deviceFilter = null))
       if (totals != null) item { Readout(state.periodLabel(), totals.totalTokens, totals.costUsd) }
       val history = state.fleetHistory()
-      if (history != null) item { HistorySummary(history.summary) }
+      if (history != null) item { HistorySummary(history.summary, full = false) }
     }
   }
 }

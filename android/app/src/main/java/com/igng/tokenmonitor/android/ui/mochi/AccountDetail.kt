@@ -22,11 +22,18 @@ import com.igng.tokenmonitor.android.ui.more.displayTitle
 internal fun AccountAlerts(id: String, state: HubUiState, vm: HubViewModel) {
   val context = LocalContext.current.applicationContext
   state.accountAlerts.filter { it.accountId == id }.forEach { alert ->
-    MochiListRow(stringResource(R.string.probe_ack), subtitle = stringResource(R.string.probe_warning),
+    MochiListRow(
+      stringResource(R.string.probe_ack),
+      subtitle = stringResource(R.string.probe_warning),
+      leadingStyle = MochiListLeadingStyle.Tile,
+      leading = { MochiTileIcon("bell", MochiTheme.colorScheme.error) },
       enabled = alert.alertId !in state.acknowledgingAlerts,
       onClick = {
-        vm.acknowledgeAccountAlert(alert.alertId) { NotificationManagerCompat.from(context).cancel(alert.alertId, 1) }
-      })
+        vm.acknowledgeAccountAlert(alert.alertId) {
+          NotificationManagerCompat.from(context).cancel(alert.alertId, 1)
+        }
+      }
+    )
   }
 }
 
