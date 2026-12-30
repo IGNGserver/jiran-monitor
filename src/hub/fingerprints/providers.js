@@ -229,8 +229,9 @@ function exchange(url, record, headers, body, signal, options = {}) {
   // A fresh socket connects only to the vetted answer. Keep Host, SNI and TLS
   // verification bound to the original URL. No proxy, redirects or HTTP retries.
   return new Promise((resolve, reject) => {
-    const payload = Buffer.from(JSON.stringify(body), 'utf8');
-    const requestHeaders = { ...headers, 'content-length': String(payload.length) };
+    const get = options.method === 'GET';
+    const payload = get ? undefined : Buffer.from(JSON.stringify(body), 'utf8');
+    const requestHeaders = get ? headers : { ...headers, 'content-length': String(payload.length) };
     const send = url.protocol === 'https:' ? secureRequest : insecureRequest;
     const connectTimeoutMs = options.connectTimeoutMs || LIMITS.connectTimeoutMs;
     let settled = false;
@@ -242,7 +243,7 @@ function exchange(url, record, headers, body, signal, options = {}) {
       fn(value);
     };
     const req = send(url, {
-      method: 'POST',
+      method: get ? 'GET' : 'POST',
       agent: false,
       signal,
       headers: requestHeaders,

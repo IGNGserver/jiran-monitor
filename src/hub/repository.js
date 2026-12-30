@@ -172,6 +172,7 @@ function hubAccountRow(row) {
     disclaimerAcceptedVersion: row.disclaimer_accepted_version || '',
     disclaimerAcceptedAt: row.disclaimer_accepted_at ? iso(row.disclaimer_accepted_at) : null,
     fingerprintConfig: parseJson(row.fingerprint_config),
+    preferences: parseJson(row.directory_preferences),
     status: String(row.status || 'pending'),
     lastErrorCode: String(row.last_error_code || ''),
     lastErrorMessage: String(row.last_error_message || ''),
@@ -633,6 +634,7 @@ function createRepository(pool) {
       disclaimerAcceptedVersion: 'disclaimer_accepted_version',
       disclaimerAcceptedAt: 'disclaimer_accepted_at',
       fingerprintConfig: 'fingerprint_config',
+      preferences: 'directory_preferences',
       status: 'status',
       lastErrorCode: 'last_error_code',
       lastErrorMessage: 'last_error_message',
@@ -647,7 +649,7 @@ function createRepository(pool) {
     if (!entries.length) return getHubAccount(accountId, executor);
     const assignments = entries.map(([key]) => `${allowed[key]} = ?`);
     const values = entries.map(([key, value]) => {
-      if (key === 'fingerprintConfig') return value ? json(value) : null;
+      if (key === 'fingerprintConfig' || key === 'preferences') return value ? json(value) : null;
       if (['lastAttemptAt', 'lastSuccessAt', 'nextRefreshAt', 'updatedAt', 'disclaimerAcceptedAt'].includes(key)) {
         return value === null ? null : date(value);
       }

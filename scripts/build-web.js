@@ -42,7 +42,8 @@ async function buildWeb({ outdir = path.join(ROOT, 'dist/web') } = {}) {
     entryPoints: { app: 'src/hub/web/js/boot.js', styles: 'src/shared-ui/styles/app.css' },
     outdir: path.join(outdir, 'assets'), entryNames: '[name]-[hash]',
     bundle: true, splitting: false, format: 'esm', platform: 'browser',
-    target: ['es2022'], minify: true, metafile: true, write: true,
+    // Keep bundled locale strings as UTF-8 instead of expanding each CJK character.
+    charset: 'utf8', target: ['es2022'], minify: true, metafile: true, write: true,
     plugins: [{ name: 'shared-ui-root', setup(build) {
       build.onResolve({ filter: /^\/ui\// }, ({ path: specifier }) => ({ path: path.join(ui, specifier.slice(4)) }));
     } }]

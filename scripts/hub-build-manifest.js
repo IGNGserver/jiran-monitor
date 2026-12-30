@@ -30,8 +30,10 @@ const CORE_SOURCE_FILES = Object.freeze([
 const NODE_RUNTIME_SOURCE_FILES = Object.freeze([
   'package.json',
   'src/hub/accountCrypto.js',
+  'src/hub/accountDirectory.js',
   'src/hub/accountFingerprintProbe.js',
   'src/hub/accountFingerprintService.js',
+  'src/hub/accountModels.js',
   'src/hub/accountProbeConfig.js',
   'src/hub/accountService.js',
   'src/hub/databaseConfig.js',
@@ -52,6 +54,7 @@ const NODE_RUNTIME_SOURCE_FILES = Object.freeze([
   'src/hub/eventPricing.js',
   'src/hub/pricingRepository.js',
   'src/hub/quotaReports/auth.js',
+  'src/hub/quotaReports/observations.js',
   'src/hub/quotaReports/repository.js',
   'src/hub/quotaReports/routes.js',
   'src/hub/quotaReports/service.js',

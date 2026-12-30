@@ -326,3 +326,29 @@ Never add an AI `Co-Authored-By` trailer. **Do** keep the genuine human `Co-auth
 ### Authoring GitHub content via `gh`
 
 Write PR/issue bodies and comments to a file and pass it, rather than inline heredocs: `gh issue comment --body-file <path>`, `gh api -X PATCH … -F body=@<path>`. Inline `--body "$(cat <<EOF … EOF)"` mangles backtick escaping and renders as a literal `` \` `` in GitHub markdown. Same spirit for prose: write paragraphs as continuous lines and let GitHub wrap them — don't hard-wrap at 80 columns.
+
+### Account directory
+
+Use the authenticated HTTPS accountDirectory capability and the per-account
+capabilities in [the API contract](docs/API.md#account-directory). Migration
+015 stores owner preferences separately from reporter measurements and
+preserves the source/provider/external ID mapping past snapshot cleanup.
+Keep reported identities out of credential operations and paid dispatch.
+Use displayName consistently. Never project notes or detection evidence into stats.
+
+Catalog reads share the managed credential resolver and vetted transports.
+Keep OAuth destinations fixed, catalog cache entries scoped to an account
+revision, and catalog requests separate from confirmed generation.
+
+External v2 account observations reuse the v1 write-only source boundary.
+Merge model checks by their own timestamps. Never renew a model verdict
+on a quota refresh or promote a reporter assertion to a paid Hub check.
+
+Web and connected desktop keep configuration in a single secondary panel
+over Accounts. Use the directory fields and actions shared by the drawer
+and WinUI. Keep source keys out of native projections. Preserve old Hub
+account controls when the directory capability is absent.
+
+On iOS and Android use the same capability checks in the account sheet.
+Show reported measurements and local preferences without offering credential
+or probe actions. Convert custom intervals to whole minutes before saving.

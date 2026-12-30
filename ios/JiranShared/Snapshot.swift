@@ -57,9 +57,9 @@ struct Snapshot: Codable, Sendable {
                 ?? p["windows"].rows.max { ($0.percent ?? -1) < ($1.percent ?? -1) }
                 ?? .null
             let providerName = DisplayFormat.providerName(p["provider"].text)
-            let label = (row.reported ? p.first("accountName", "accountLabel") : p["accountLabel"].text)
+            let label = (row.reported ? p.first("displayName", "accountName", "accountLabel") : p.first("displayName", "accountLabel"))
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            let title = [providerName, label].filter { !$0.isEmpty }.joined(separator: " · ")
+            let title = label.isEmpty || label == providerName ? providerName : providerName + " · " + label
             return Quota(title: title, usage: window.percent, status: row.status.label,
                          sourceName: row.reported ? row.sourceName : nil,
                          absolute: hide && p["balance"]["amount"] != .null ? nil : DisplayFormat.absoluteQuota(p),
