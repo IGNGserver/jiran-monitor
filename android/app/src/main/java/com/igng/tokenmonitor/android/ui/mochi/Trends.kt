@@ -1,5 +1,12 @@
 package com.igng.tokenmonitor.android.ui.mochi
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -35,9 +42,9 @@ import com.igng.tokenmonitor.android.ui.*
 import com.igng.tokenmonitor.android.ui.components.*
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import ui.feice.mochi.anim.mochiReduceMotion
 import ui.feice.mochi.basic.*
 import ui.feice.mochi.chart.*
-import ui.feice.mochi.effect.content.MochiBlurText
 import ui.feice.mochi.list.*
 import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.MochiTheme
@@ -166,6 +173,11 @@ internal fun TrendPlot(
     2 -> formatActiveTimeMs(n)
     else -> formatTokensShort(n.toLong())
   }
+  fun formatAxis(n: Double) = when (metric) {
+    1 -> money.format(n, compact = true)
+    2 -> formatActiveTimeMs(n)
+    else -> formatTokensShort(n.toLong())
+  }
   val reading = point.report?.let {
     if (metric == 3) "${formatTokensShort(it.tokens.toLong())} Token，${money.format(it.cost)}" else format(value(it))
   } ?: "未上报"
@@ -191,10 +203,8 @@ internal fun TrendPlot(
       setProgress { select(it.roundToInt()); true }
     }
 
-  val rangeSummary = buildString {
-    append("${points.first().date} 至 ${points.last().date}")
-    if (missingCount > 0) append("，$missingCount 期未上报")
-  }
+  val costColor = MochiSemantic.cost(scheme.isDark)
+  val reduce = mochiReduceMotion()
 
   Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
     MochiListCard(Modifier.fillMaxWidth()) {
@@ -202,7 +212,12 @@ internal fun TrendPlot(
         modifier = Modifier.fillMaxWidth().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
       ) {
-        MochiSectionCardHeader(title, subtitle = rangeSummary, actionLabel = actionLabel, onAction = onAction)
+        MochiSectionCardHeader(
+          title = title,
+          badge = if (missingCount > 0) "${missingCount} 期未上报" else null,
+          actionLabel = actionLabel,
+          onAction = onAction
+        )
         MochiSegmentedControl(
           metric,
           { metric = it },
@@ -213,15 +228,26 @@ internal fun TrendPlot(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween
         ) {
-          MochiBlurText(
-            text = "${point.date}   $reading",
-            style = MochiTheme.textStyles.subhead.copy(
-              fontWeight = FontWeight.SemiBold,
-              fontFeatureSettings = "tnum"
-            ),
-            color = if (point.report == null) scheme.onSurfaceVariant else scheme.onSurface,
+          AnimatedContent(
+            targetState = "${point.date}   $reading" to (point.report == null),
+            transitionSpec = {
+              if (reduce) EnterTransition.None togetherWith ExitTransition.None
+              else fadeIn(tween(160)) togetherWith fadeOut(tween(100))
+            },
+            label = "trendReadout",
             modifier = Modifier.weight(1f)
-          )
+          ) { (text, isMissing) ->
+            Text(
+              text = text,
+              style = MochiTheme.textStyles.subhead.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontFeatureSettings = "tnum"
+              ),
+              color = if (isMissing) scheme.onSurfaceVariant else scheme.onSurface,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+          }
           if (point.report == null) {
             MochiStatusPill("留空", scheme.onSurfaceVariant, dot = false)
           }
@@ -232,7 +258,7 @@ internal fun TrendPlot(
               points = points,
               dual = metric == 3,
               metric = ::value,
-              formatAxis = ::format,
+              formatAxis = ::formatAxis,
               selected = selected,
               select = ::select,
               modifier = inspect
@@ -240,14 +266,8 @@ internal fun TrendPlot(
             if (metric == 3) {
               Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 LegendDot("Token", scheme.primary)
-                LegendDot("费用（独立峰值缩放）", MochiSemantic.info(scheme.isDark))
+                LegendDot("费用", costColor)
               }
-            } else {
-              Text(
-                "空心圆点表示未上报日期，曲线在缺口处保持断开。",
-                style = MochiTheme.textStyles.footnote,
-                color = scheme.onSurfaceVariant
-              )
             }
           }
           days <= 10 && !monthly -> {
@@ -257,8 +277,8 @@ internal fun TrendPlot(
                 MochiChartPoint(shortLabel, value(requireNotNull(it.report)).toFloat())
               }.toImmutableList(),
               modifier = inspect,
-              color = if (metric == 1) MochiSemantic.info(scheme.isDark) else scheme.primary,
-              valueFormatter = { format(it.toDouble()) },
+              color = if (metric == 1) costColor else scheme.primary,
+              valueFormatter = { formatAxis(it.toDouble()) },
               colors = mochiChartColors(scheme),
               behavior = MochiChartDefaults.behavior(keepSelection = true, hapticProfile = LocalFeedback.current),
               onSelectionChange = { index -> pinned = index?.let { points.getOrNull(it)?.date } }
@@ -271,12 +291,12 @@ internal fun TrendPlot(
                 MochiChartPoint(shortLabel, value(requireNotNull(it.report)).toFloat())
               }.toImmutableList(),
               modifier = inspect,
-              color = if (metric == 1) MochiSemantic.info(scheme.isDark) else scheme.primary,
+              color = if (metric == 1) costColor else scheme.primary,
               smooth = true,
               showArea = true,
               showPoints = points.size < 10,
               includeZero = true,
-              valueFormatter = { format(it.toDouble()) },
+              valueFormatter = { formatAxis(it.toDouble()) },
               colors = mochiChartColors(scheme),
               behavior = MochiChartDefaults.behavior(keepSelection = true, hapticProfile = LocalFeedback.current),
               onSelectionChange = { index -> pinned = index?.let { points.getOrNull(it)?.date } }
@@ -328,7 +348,7 @@ private fun MochiGapTrendChart(
   modifier: Modifier
 ) {
   val scheme = MochiTheme.colorScheme
-  val secondaryColor = MochiSemantic.info(scheme.isDark)
+  val secondaryColor = MochiSemantic.cost(scheme.isDark)
   val pick by rememberUpdatedState(select)
   val primaryValues = remember(points, metric) {
     points.map { p -> p.report?.let(metric)?.takeIf { it.isFinite() } }

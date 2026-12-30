@@ -1,7 +1,14 @@
 package com.igng.tokenmonitor.android.ui.mochi
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -40,7 +47,6 @@ import ui.feice.mochi.anim.MochiSprings
 import ui.feice.mochi.anim.mochiReduceMotion
 import ui.feice.mochi.basic.*
 import ui.feice.mochi.chart.*
-import ui.feice.mochi.effect.content.MochiBlurText
 import ui.feice.mochi.effect.content.MochiBlurVisibility
 import ui.feice.mochi.effect.content.MochiCounterText
 import ui.feice.mochi.effect.glow.mochiPressIndication
@@ -55,24 +61,25 @@ import kotlin.math.roundToInt
 
 /** Harmonized semantic tones tuned for both light and dark Mochi palettes. */
 internal object MochiSemantic {
-  fun positive(dark: Boolean): Color = if (dark) Color(0xFF5AD17A) else Color(0xFF1A7F37)
-  fun warning(dark: Boolean): Color = if (dark) Color(0xFFF5B74C) else Color(0xFF9A6700)
-  fun info(dark: Boolean): Color = if (dark) Color(0xFF6CB6FF) else Color(0xFF0969DA)
-  fun violet(dark: Boolean): Color = if (dark) Color(0xFFC297FF) else Color(0xFF8250DF)
-  fun teal(dark: Boolean): Color = if (dark) Color(0xFF56D4DD) else Color(0xFF0B7A8B)
-  fun orange(dark: Boolean): Color = if (dark) Color(0xFFFFA657) else Color(0xFFBC4C00)
-  fun pink(dark: Boolean): Color = if (dark) Color(0xFFFF9BCE) else Color(0xFFBF3989)
+  fun positive(dark: Boolean): Color = if (dark) Color(0xFF4ADE80) else Color(0xFF16A34A)
+  fun warning(dark: Boolean): Color = if (dark) Color(0xFFFBBF24) else Color(0xFFD97706)
+  fun error(dark: Boolean): Color = if (dark) Color(0xFFF87171) else Color(0xFFDC2626)
+  fun cost(dark: Boolean): Color = if (dark) Color(0xFF2DD4BF) else Color(0xFF0D9488)
+  fun info(dark: Boolean): Color = if (dark) Color(0xFF60A5FA) else Color(0xFF2563EB)
+  fun violet(dark: Boolean): Color = if (dark) Color(0xFFA78BFA) else Color(0xFF7C3AED)
+  fun teal(dark: Boolean): Color = if (dark) Color(0xFF2DD4BF) else Color(0xFF0D9488)
+  fun orange(dark: Boolean): Color = if (dark) Color(0xFFFB923C) else Color(0xFFEA580C)
+  fun pink(dark: Boolean): Color = if (dark) Color(0xFFF472B6) else Color(0xFFDB2777)
 }
 
 internal fun mochiSeriesPalette(scheme: MochiColorScheme): List<Color> {
   val dark = scheme.isDark
   return listOf(
     scheme.primary,
-    MochiSemantic.info(dark),
-    MochiSemantic.violet(dark),
-    MochiSemantic.positive(dark),
-    MochiSemantic.orange(dark),
     MochiSemantic.teal(dark),
+    MochiSemantic.violet(dark),
+    MochiSemantic.orange(dark),
+    MochiSemantic.positive(dark),
     MochiSemantic.pink(dark),
     scheme.onSurfaceVariant
   ).distinct()
@@ -84,7 +91,7 @@ internal fun mochiSeriesColor(index: Int, scheme: MochiColorScheme): Color {
 }
 
 internal fun mochiSeverityColor(remainingPercent: Double, scheme: MochiColorScheme): Color = when {
-  remainingPercent < 15.0 -> scheme.error
+  remainingPercent < 15.0 -> MochiSemantic.error(scheme.isDark)
   remainingPercent < 35.0 -> MochiSemantic.warning(scheme.isDark)
   else -> MochiSemantic.positive(scheme.isDark)
 }
@@ -92,13 +99,20 @@ internal fun mochiSeverityColor(remainingPercent: Double, scheme: MochiColorSche
 internal fun quotaStatusMeta(p: LimitProviderDto, scheme: MochiColorScheme): Triple<String, Color, Color> {
   val dark = scheme.isDark
   val (label, tint) = when (p.status?.lowercase()) {
-    "unauthorized" -> "凭据失效" to scheme.error
+    "unauthorized" -> "凭据失效" to MochiSemantic.error(dark)
     "ratelimited", "sourceratelimited" -> "请求受限" to MochiSemantic.warning(dark)
-    "unavailable", "error" -> "获取失败" to scheme.error
+    "unavailable", "error" -> "获取失败" to MochiSemantic.error(dark)
     "notconfigured" -> "尚未配置" to scheme.onSurfaceVariant
     "ok", "active", "available" -> {
       if (p.lastKnown || p.stale) "上次已知" to MochiSemantic.warning(dark)
-      else "正常" to MochiSemantic.positive(dark)
+      else {
+        val rem = limitingWindow(p)?.let(::windowUsedPercent)?.let { (100.0 - it).coerceIn(0.0, 100.0) }
+        when {
+          rem != null && rem <= 0.5 -> "已用尽" to MochiSemantic.error(dark)
+          rem != null && rem < 15.0 -> "偏低" to MochiSemantic.warning(dark)
+          else -> "正常" to MochiSemantic.positive(dark)
+        }
+      }
     }
     else -> {
       if (p.lastKnown || p.stale) "上次已知" to MochiSemantic.warning(dark)
@@ -170,6 +184,7 @@ internal fun MochiStatusPill(
 internal fun MochiSectionCardHeader(
   title: String,
   subtitle: String? = null,
+  badge: String? = null,
   actionLabel: String? = null,
   onAction: (() -> Unit)? = null,
   modifier: Modifier = Modifier
@@ -181,13 +196,36 @@ internal fun MochiSectionCardHeader(
     horizontalArrangement = Arrangement.SpaceBetween
   ) {
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-      Text(
-        title,
-        style = MochiTheme.textStyles.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-        color = scheme.onSurface,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis
-      )
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        Text(
+          title,
+          style = MochiTheme.textStyles.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+          color = scheme.onSurface,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
+        if (!badge.isNullOrBlank()) {
+          Box(
+            modifier = Modifier
+              .clip(MochiCapsule)
+              .background(MochiDefaults.fill())
+              .padding(horizontal = 7.dp, vertical = 2.dp)
+          ) {
+            Text(
+              badge,
+              style = MochiTheme.textStyles.footnote.copy(
+                fontWeight = FontWeight.Medium,
+                fontFeatureSettings = "tnum"
+              ),
+              color = scheme.onSurfaceVariant,
+              maxLines = 1
+            )
+          }
+        }
+      }
       if (!subtitle.isNullOrBlank()) {
         Text(
           subtitle,
@@ -262,20 +300,41 @@ internal fun MochiHeroMetricCard(
         ),
       verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-      ) {
-        MochiBlurText(
-          text = label,
-          style = MochiTheme.textStyles.subhead.copy(fontWeight = FontWeight.Medium),
-          color = scheme.onSurfaceVariant,
-          modifier = Modifier.weight(1f)
-        )
-        if (statusBadge != null) {
-          Spacer(Modifier.width(8.dp))
-          statusBadge()
+      if (label.isNotBlank() || statusBadge != null) {
+        val reduce = mochiReduceMotion()
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+          if (label.isNotBlank()) {
+            AnimatedContent(
+              targetState = label,
+              transitionSpec = {
+                if (reduce) EnterTransition.None togetherWith ExitTransition.None
+                else fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+              },
+              label = "heroLabel",
+              modifier = Modifier.weight(1f)
+            ) { text ->
+              Text(
+                text = text,
+                style = MochiTheme.textStyles.subhead.copy(
+                  fontWeight = FontWeight.Medium,
+                  fontFeatureSettings = "tnum"
+                ),
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+          } else {
+            Spacer(Modifier.weight(1f))
+          }
+          if (statusBadge != null) {
+            Spacer(Modifier.width(8.dp))
+            statusBadge()
+          }
         }
       }
 
@@ -474,69 +533,25 @@ internal fun MochiPeriodStrip(s: HubUiState, vm: HubViewModel, modifier: Modifie
   val sheet = rememberSaveableMochiSheetState(listOf(MochiSheetDetent.Large))
   var editing by rememberSaveable { mutableStateOf(false) }
 
-  Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    MochiChipGroup(
-      contentPadding = PaddingValues(0.dp),
-      bleed = 16.dp
-    ) {
-      choices.forEach { kind ->
-        key(kind) {
-          MochiChip(
-            label = periodShortLabels[kind.ordinal],
-            selected = s.analyticsPeriod == kind,
-            onClick = {
-              if (kind == AnalyticsPeriodKind.Custom) {
-                editing = true
-                sheet.show()
-              } else {
-                vm.setAnalyticsPeriod(kind)
-              }
-            }
-          )
-        }
-      }
-    }
-    if (s.analyticsPeriod.needsRange) {
-      val source = ScopePeriod.rangeSourceLabel(s.customRangeResult?.source)
-      val activeLabel = s.customRange?.label ?: "未选择范围"
-      val unavailable = !s.customRangeLoading && ScopePeriod.resolve(s.copy(deviceFilter = null)) == null
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .clip(MochiRoundedRectangle(12.dp))
-          .background(MochiDefaults.fill())
-          .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-      ) {
-        MochiLucideIcon("calendar-days", size = 15.dp, tint = MochiTheme.colorScheme.onSurfaceVariant)
-        Text(
-          listOfNotNull(activeLabel, source).joinToString(" · "),
-          style = MochiTheme.textStyles.footnote,
-          color = MochiTheme.colorScheme.onSurfaceVariant,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.weight(1f)
-        )
-        if (s.analyticsPeriod == AnalyticsPeriodKind.Custom) {
-          MochiStatusPill(
-            label = "调整",
-            tint = MochiTheme.colorScheme.primary,
-            dot = false,
-            onClick = {
+  MochiChipGroup(
+    modifier = modifier.fillMaxWidth(),
+    contentPadding = PaddingValues(0.dp),
+    bleed = 16.dp
+  ) {
+    choices.forEach { kind ->
+      key(kind) {
+        MochiChip(
+          label = periodShortLabels[kind.ordinal],
+          selected = s.analyticsPeriod == kind,
+          onClick = {
+            if (kind == AnalyticsPeriodKind.Custom) {
               editing = true
               sheet.show()
+            } else {
+              vm.setAnalyticsPeriod(kind)
             }
-          )
-        }
-        if (unavailable) {
-          MochiStatusPill(
-            label = "重试",
-            tint = MochiTheme.colorScheme.error,
-            dot = false,
-            onClick = { vm.retryScopeRange() }
-          )
-        }
+          }
+        )
       }
     }
   }
@@ -670,7 +685,7 @@ internal fun MochiShareRow(
   }
 }
 
-/** Clean quota card replacing the old 5-comma subtitle dump. */
+/** Compact quota row without duplicate percentages, empty gaps, or squeezed labels. */
 @Composable
 internal fun MochiQuotaCardRow(
   provider: LimitProviderDto,
@@ -681,14 +696,25 @@ internal fun MochiQuotaCardRow(
   detailContent: (@Composable () -> Unit)? = null
 ) {
   val scheme = MochiTheme.colorScheme
+  val reduce = mochiReduceMotion()
   val (statusLabel, statusTint, statusBg) = quotaStatusMeta(provider, scheme)
   val window = limitingWindow(provider)
   val usedPct = window?.let(::windowUsedPercent)
   val remainingPct = usedPct?.let { (100.0 - it).coerceIn(0.0, 100.0) }
   val meterColor = remainingPct?.let { mochiSeverityColor(it, scheme) } ?: statusTint
-  val windowLabel = window?.let { it.label ?: windowKindLabel(it.kind) } ?: providerDisplayName(provider.provider)
-  val resetLabel = window?.resetDescription ?: window?.resetsAt?.let { "${formatIsoCompact(it)} 重置" }
+  val animatedProgress by animateFloatAsState(
+    targetValue = remainingPct?.let { (it / 100.0).toFloat().coerceIn(0f, 1f) } ?: 0f,
+    animationSpec = if (reduce) snap() else MochiSprings.smooth(420),
+    label = "quotaProgress"
+  )
+  val windowLabel = window?.let { it.label ?: windowKindLabel(it.kind) }?.takeIf { it.isNotBlank() }
+  val rawReset = window?.resetDescription ?: window?.resetsAt?.let { "${formatIsoCompact(it)} 重置" }
     ?: (provider.updatedAt ?: provider.reporting?.receivedAt)?.let { "更新 ${formatIsoCompact(it)}" }
+  val compactReset = compactQuotaResetLabel(rawReset)
+  val footnote = listOfNotNull(
+    windowLabel,
+    compactReset
+  ).joinToString(" · ").takeIf { it.isNotBlank() }
 
   Column(
     modifier = modifier
@@ -699,7 +725,7 @@ internal fun MochiQuotaCardRow(
         role = Role.Button,
         onClick = onClick
       )
-      .padding(horizontal = 16.dp, vertical = 13.dp),
+      .padding(horizontal = 16.dp, vertical = 12.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp)
   ) {
     Row(
@@ -707,7 +733,7 @@ internal fun MochiQuotaCardRow(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(
           limitAccountDisplayName(provider, peers),
           style = MochiTheme.textStyles.body.copy(fontWeight = FontWeight.SemiBold),
@@ -736,7 +762,8 @@ internal fun MochiQuotaCardRow(
             fontWeight = FontWeight.Bold,
             fontFeatureSettings = "tnum"
           ),
-          color = meterColor
+          color = meterColor,
+          maxLines = 1
         )
       }
       MochiLucideIcon(
@@ -749,19 +776,17 @@ internal fun MochiQuotaCardRow(
       )
     }
     if (remainingPct != null) {
-      MochiLinearGauge(
-        value = remainingPct.toFloat(),
-        range = 0f..100f,
-        label = windowLabel,
-        valueSuffix = "%",
-        minLabel = resetLabel,
-        maxLabel = if (provider.stale || provider.lastKnown) "上次已知" else "剩余",
-        color = meterColor
+      MochiProgressBar(
+        progress = animatedProgress,
+        modifier = Modifier.fillMaxWidth(),
+        color = meterColor,
+        height = 6.dp
       )
-    } else if (!resetLabel.isNullOrBlank()) {
+    }
+    if (footnote != null) {
       Text(
-        resetLabel,
-        style = MochiTheme.textStyles.footnote,
+        footnote,
+        style = MochiTheme.textStyles.footnote.copy(fontFeatureSettings = "tnum"),
         color = scheme.onSurfaceVariant,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis
@@ -1065,12 +1090,18 @@ internal fun MochiSectorShareCard(
           }
         }
       }
-      // Compact 2-column legend with tap-to-open support when a slice is clicked
+      // Compact legend adapting to single column when font scale is large or labels are long
       val chartTotal = chartEntries.sumOf { it.tokens }.coerceAtLeast(1L)
-      chartEntries.chunked(2).forEachIndexed { rowIdx, pair ->
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+      val fontScale = LocalDensity.current.fontScale
+      val singleCol = fontScale >= 1.25f || chartEntries.any {
+        val lbl = if (it.key == "其他" || !brandClients) it.key else ClientBranding.label(it.key)
+        lbl.length > 14
+      }
+      val cols = if (singleCol) 1 else 2
+      chartEntries.chunked(cols).forEachIndexed { rowIdx, pair ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           pair.forEachIndexed { colIdx, entry ->
-            val idx = rowIdx * 2 + colIdx
+            val idx = rowIdx * cols + colIdx
             val color = palette[idx.mod(palette.size)]
             val label = if (entry.key == "其他" || !brandClients) entry.key else ClientBranding.label(entry.key)
             val pct = (entry.tokens * 100.0 / chartTotal).roundToInt()
@@ -1089,7 +1120,7 @@ internal fun MochiSectorShareCard(
                     onClick = { onSelectEntry(entry) }
                   ) else Modifier
                 )
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+                .padding(horizontal = 4.dp, vertical = 4.dp),
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -1112,7 +1143,7 @@ internal fun MochiSectorShareCard(
               )
             }
           }
-          if (pair.size == 1) Spacer(Modifier.weight(1f))
+          if (pair.size < cols) Spacer(Modifier.weight(1f))
         }
       }
     }
@@ -1165,6 +1196,34 @@ internal fun MochiCompareDock(
   }
 }
 
+/** Compact hero metric placeholder that matches MochiHeroMetricCard height for Zero-CLS. */
+@Composable
+internal fun MochiHeroSkeleton(modifier: Modifier = Modifier) {
+  Column(
+    modifier = modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp)
+  ) {
+    MochiSkeleton(loading = true, shape = MochiRoundedRectangle(12.dp)) {
+      Spacer(Modifier.width(180.dp).height(42.dp))
+    }
+    MochiSkeleton(loading = true, shape = MochiRoundedRectangle(8.dp)) {
+      Spacer(Modifier.width(110.dp).height(20.dp))
+    }
+  }
+}
+
+/** Single rounded card skeleton for Zero-CLS detail slots. */
+@Composable
+internal fun MochiCardSkeleton(height: Dp, modifier: Modifier = Modifier) {
+  MochiSkeleton(
+    loading = true,
+    shape = MochiRoundedRectangle(MochiListDefaults.SectionCorner),
+    modifier = modifier.fillMaxWidth()
+  ) {
+    Spacer(Modifier.fillMaxWidth().height(height))
+  }
+}
+
 /** Structured skeleton placeholder mirroring the Overview dashboard geometry. */
 @Composable
 internal fun MochiOverviewSkeleton(modifier: Modifier = Modifier) {
@@ -1194,6 +1253,7 @@ internal fun MochiDeviceComparisonCard(
   devices: List<DeviceDto>,
   title: String = "设备概览",
   subtitle: String? = null,
+  badge: String? = null,
   actionLabel: String? = null,
   onAction: (() -> Unit)? = null,
   limit: Int = 6,
@@ -1204,7 +1264,7 @@ internal fun MochiDeviceComparisonCard(
   if (shown.isEmpty()) return
   val points: ImmutableList<MochiChartPoint> = remember(shown, scheme) {
     shown.mapIndexed { idx, d ->
-      val label = (d.hostname ?: d.deviceId ?: "设备").take(8)
+      val label = shortDeviceAxisLabel(d.hostname ?: d.deviceId ?: "设备")
       MochiChartPoint(
         label = label,
         value = d.periods.today.totalTokens.toFloat(),
@@ -1217,7 +1277,7 @@ internal fun MochiDeviceComparisonCard(
       modifier = Modifier.fillMaxWidth().padding(16.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-      MochiSectionCardHeader(title, subtitle, actionLabel, onAction)
+      MochiSectionCardHeader(title, subtitle, badge, actionLabel, onAction)
       MochiBarChart(
         points = points,
         modifier = Modifier.fillMaxWidth().height(180.dp),

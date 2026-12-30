@@ -179,6 +179,7 @@ data class HubUiState(
    */
   val deviceHistories: Map<String, HistoryDto> = emptyMap(),
   val deviceHistoryErrors: Map<String, String> = emptyMap(),
+  val deviceHistoryLoadingIds: Set<String> = emptySet(),
   /** Set when /api/history failed: trends and model splits fall back to the
    *  narrower historyPreview until it succeeds, so the UI can offer a retry. */
   val historyError: String? = null,
@@ -258,6 +259,8 @@ class HubViewModel @Inject constructor(
   private var rangeSequence = 0
   private var rangeFailedKey = ""
   private var rangeRetryAfterMs = 0L
+  private val presetRangeCache = mutableMapOf<String, UsageRangeDto>()
+  private val presetPrefetchInFlight = mutableSetOf<String>()
   private val requestJobs = mutableSetOf<Job>()
   internal val accountDraft = AccountDraft()
   fun openAccountEditor(target: String) {
@@ -359,6 +362,7 @@ class HubViewModel @Inject constructor(
       _state.value = _state.value.copy(management = management)
       refreshSelectedDevice()
       syncFingerprintCapability()
+      prefetchPresetRanges()
     }
   }
 
@@ -370,6 +374,7 @@ class HubViewModel @Inject constructor(
   fun refreshAll() {
     if (refreshJob?.isActive == true) return
     val generation = connectionGeneration
+    presetRangeCache.clear()
     _state.value = _state.value.copy(isLoading = _state.value.stats == null, isRefreshing = true)
     // First paint is the snapshot alone. `/api/stats` (full) and
     // `/api/stats/summary` (staged) both carry every headline number the
@@ -486,6 +491,8 @@ class HubViewModel @Inject constructor(
           if (zoneChanged) {
             rangeJob?.cancel()
             rangeSequence += 1
+            presetRangeCache.clear()
+            presetPrefetchInFlight.clear()
           }
           _state.value = _state.value.copy(
             stats = result.value,
@@ -497,6 +504,7 @@ class HubViewModel @Inject constructor(
             customRangeZoneId = if (zoneChanged) FleetCalendar.zoneId(result.value.fleetTimeZone) else _state.value.customRangeZoneId
           )
           reconcileDevices()
+          prefetchPresetRanges()
         } else {
           _state.value = _state.value.copy(isLoading = false)
         }
@@ -573,6 +581,7 @@ class HubViewModel @Inject constructor(
       deviceDetails = s.deviceDetails - id,
       deviceHistories = s.deviceHistories - id,
       deviceHistoryErrors = s.deviceHistoryErrors - id,
+      deviceHistoryLoadingIds = s.deviceHistoryLoadingIds - id,
       deviceDetailStatusId = s.deviceDetailStatusId?.takeUnless { it == id },
       deviceDetailError = s.deviceDetailError?.takeUnless { s.deviceDetailStatusId == id },
       deviceDetailLoading = s.deviceDetailLoading && s.deviceDetailStatusId != id
@@ -761,6 +770,8 @@ class HubViewModel @Inject constructor(
     rangeSequence += 1
     rangeFailedKey = ""
     rangeRetryAfterMs = 0L
+    presetRangeCache.clear()
+    presetPrefetchInFlight.clear()
     sseJob?.cancel()
     sseJob = null
     refreshJob?.cancel()
@@ -846,6 +857,40 @@ class HubViewModel @Inject constructor(
       if (ScopePeriod.rangeAnswerIsCurrent(_state.value.copy(analyticsPeriod = kind))) {
         _state.value = _state.value.copy(analyticsPeriod = kind, customRangeLoading = false)
         return
+      }
+      // Serve a matching in-memory preset cache immediately for zero-jitter tab switches.
+      val current = _state.value
+      val zoneId = FleetCalendar.zoneId(current.fleetTimeZone)
+      val window = com.igng.tokenmonitor.android.ui.core.DateRanges.presetRangeWindow(
+        kind.presetPeriodName(),
+        FleetCalendar.today(current.fleetTimeZone)
+      )
+      if (window != null) {
+        val key = presetCacheKey(zoneId, window)
+        val cached = presetRangeCache[key]
+        if (cached != null &&
+          (cached.startDate == null || cached.startDate == window.startDate.toString()) &&
+          (cached.endDate == null || cached.endDate == window.endDate.toString())
+        ) {
+          rangeJob?.cancel()
+          rangeSequence += 1
+          _state.value = current.copy(
+            analyticsPeriod = kind,
+            customRange = CustomRangeSelection(
+              startDate = window.startDate.toString(),
+              endDate = window.endDate.toString(),
+              startHour = window.startHour,
+              endHour = window.endHour,
+              label = window.label()
+            ),
+            customRangeResult = cached,
+            customRangeLoading = false,
+            activePresetWindow = window,
+            customRangeZoneId = zoneId,
+            error = null
+          )
+          return
+        }
       }
       // Select first, then ask: `retryScopeRange()` derives the window from the kind, so
       // the tab the user chose and the span that answers it cannot drift apart.
@@ -948,6 +993,51 @@ class HubViewModel @Inject constructor(
   private fun rangeKey(startDate: String, endDate: String, startHour: Int, endHour: Int): String =
     "${FleetCalendar.zoneId(_state.value.fleetTimeZone)}:$startDate:$endDate:$startHour:$endHour"
 
+  private fun presetCacheKey(
+    zoneId: String,
+    window: com.igng.tokenmonitor.android.ui.core.PresetRangeWindow
+  ): String = "$zoneId|${window.startDate}|${window.endDate}"
+
+  /** Silently warm Yesterday and Week range caches behind the first paint. */
+  private fun prefetchPresetRanges() {
+    val current = _state.value
+    if (current.authorization?.capabilities?.usageRange != true) return
+    val zone = FleetCalendar.zone(current.fleetTimeZone)
+    val today = FleetCalendar.today(current.fleetTimeZone)
+    for (kind in listOf(AnalyticsPeriodKind.Yesterday, AnalyticsPeriodKind.Week)) {
+      if (current.analyticsPeriod == kind && ScopePeriod.rangeAnswerIsCurrent(current)) continue
+      val window = com.igng.tokenmonitor.android.ui.core.DateRanges.presetRangeWindow(
+        kind.presetPeriodName(), today
+      ) ?: continue
+      val cacheKey = presetCacheKey(zone.id, window)
+      if (cacheKey in presetRangeCache || !presetPrefetchInFlight.add(cacheKey)) continue
+      val instants = runCatching {
+        com.igng.tokenmonitor.android.ui.core.DateRanges.windowInstants(
+          window.startDate, window.endDate, window.startHour, window.endHour, zone
+        )
+      }.getOrNull()
+      launchRequest { generation ->
+        try {
+          when (val result = repository.usageRange(
+            window.startDate.toString(),
+            window.endDate.toString(),
+            window.startHour,
+            window.endHour,
+            instants?.from,
+            instants?.to
+          )) {
+            is HubResult.Success -> if (isCurrent(generation) && FleetCalendar.zoneId(_state.value.fleetTimeZone) == zone.id) {
+              presetRangeCache[cacheKey] = result.value
+            }
+            is HubResult.Failure -> Unit
+          }
+        } finally {
+          presetPrefetchInFlight.remove(cacheKey)
+        }
+      }
+    }
+  }
+
   fun loadCustomRange(
     startDate: String,
     endDate: String,
@@ -995,6 +1085,9 @@ class HubViewModel @Inject constructor(
       if (!isCurrent(generation)) return@launch
       when (val result = repository.usageRange(startDate, endDate, startHour, endHour, instants?.from, instants?.to)) {
         is HubResult.Success -> if (isCurrent(generation) && sequence == rangeSequence) {
+          if (presetWindow != null && startHour == presetWindow.startHour && endHour == presetWindow.endHour) {
+            presetRangeCache[presetCacheKey(zone.id, presetWindow)] = result.value
+          }
           _state.value = _state.value.copy(
             customRangeResult = result.value,
             customRangeLoading = false
@@ -1091,6 +1184,8 @@ class HubViewModel @Inject constructor(
               if (zoneChanged) {
                 rangeJob?.cancel()
                 rangeSequence += 1
+                presetRangeCache.clear()
+                presetPrefetchInFlight.clear()
               }
               _state.value = _state.value.copy(
                 stats = stats,
@@ -3078,6 +3173,9 @@ class HubViewModel @Inject constructor(
    */
   fun refreshDeviceHistory(deviceId: String): Job {
     deviceHistoryJobs[deviceId]?.takeIf { it.isActive }?.let { return it }
+    _state.value = _state.value.copy(
+      deviceHistoryLoadingIds = _state.value.deviceHistoryLoadingIds + deviceId
+    )
     return launchRequest { generation ->
       val result = repository.history(deviceId)
       kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -3086,13 +3184,23 @@ class HubViewModel @Inject constructor(
       _state.value = when (result) {
         is HubResult.Success -> s.copy(
           deviceHistories = s.deviceHistories + (deviceId to result.value),
-          deviceHistoryErrors = s.deviceHistoryErrors - deviceId
+          deviceHistoryErrors = s.deviceHistoryErrors - deviceId,
+          deviceHistoryLoadingIds = s.deviceHistoryLoadingIds - deviceId
         )
-        is HubResult.Failure -> s.copy(deviceHistoryErrors = s.deviceHistoryErrors + (deviceId to result.error.message))
+        is HubResult.Failure -> s.copy(
+          deviceHistoryErrors = s.deviceHistoryErrors + (deviceId to result.error.message),
+          deviceHistoryLoadingIds = s.deviceHistoryLoadingIds - deviceId
+        )
       }
     }.also { job ->
       deviceHistoryJobs[deviceId] = job
-      job.invokeOnCompletion { deviceHistoryJobs.remove(deviceId, job) }
+      job.invokeOnCompletion {
+        deviceHistoryJobs.remove(deviceId, job)
+        val s = _state.value
+        if (deviceId in s.deviceHistoryLoadingIds) {
+          _state.value = s.copy(deviceHistoryLoadingIds = s.deviceHistoryLoadingIds - deviceId)
+        }
+      }
     }
   }
 

@@ -98,4 +98,37 @@ class ReadingDataTest {
     assertEquals("至少 2", partial.countLabel(2))
     assertEquals(SessionCoverage.Partial, loaded.copy(stats = StatsDto(sessionDetailsOmitted = true)).sessionCoverage())
   }
+
+  @Test fun compactQuotaResetLabelCondensesEnglishProseAndPreservesShortChinese() {
+    assertNull(compactQuotaResetLabel(null))
+    assertNull(compactQuotaResetLabel("   "))
+    assertEquals(
+      "2 天 8 小时后重置",
+      compactQuotaResetLabel("You have hit your weekly limit, it refreshes in 2 days, 8 hours. On a supported paid plan, you can use AI credits.")
+    )
+    assertEquals(
+      "3 小时 13 分后重置",
+      compactQuotaResetLabel("You have used some of your 5-hour limit, it will fully refresh in 3 hours, 13 minutes.")
+    )
+    assertEquals(
+      "5 天后重置",
+      compactQuotaResetLabel("It refreshes in 5 days.")
+    )
+    assertEquals(
+      "12-30 14:11 重置",
+      compactQuotaResetLabel("12-30 14:11 重置")
+    )
+    assertEquals(
+      "更新 12-30 14:11",
+      compactQuotaResetLabel("更新 12-30 14:11")
+    )
+  }
+
+  @Test fun shortDeviceAxisLabelStripsLocalSuffixAndTrailingSeparators() {
+    assertEquals("nas", shortDeviceAxisLabel("nas"))
+    assertEquals("iMac", shortDeviceAxisLabel("iMac.local"))
+    assertEquals("macos26…", shortDeviceAxisLabel("macos26-dev"))
+    assertEquals("ubuntu…", shortDeviceAxisLabel("ubuntu_dev_box"))
+    assertEquals("win11", shortDeviceAxisLabel("win11.LOCAL"))
+  }
 }

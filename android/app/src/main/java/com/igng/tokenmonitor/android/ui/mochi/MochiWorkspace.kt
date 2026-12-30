@@ -2,6 +2,14 @@ package com.igng.tokenmonitor.android.ui.mochi
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.*
@@ -23,6 +31,7 @@ import com.igng.tokenmonitor.android.ui.components.DisplayFx
 import com.igng.tokenmonitor.android.ui.components.LocalDisplayFx
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import ui.feice.mochi.anim.mochiReduceMotion
 import ui.feice.mochi.basic.*
 import ui.feice.mochi.effect.content.MochiBlurVisibility
 import ui.feice.mochi.icons.MochiIconStyle
@@ -174,13 +183,23 @@ internal fun MochiWorkspace(
               } else state
               when (route.substringBefore('/')) {
                 "root" -> MochiTabScaffold(items, state = tabState, swipeBetweenTabs = false) { index ->
-                  when (tabs[index].first) {
-                    "overview" -> Overview(state, hub, prefs) { target -> open(target) }
-                    "analytics" -> Analysis(state, hub, analysis, { analysis = it }, { target -> open(target) })
-                    "accounts" -> if (health) Quotas(state, hub, { target -> open(target) })
-                    else AccountPanes(state, hub, { target -> open(target, if (target.startsWith("account/") && target != "account/create") target else null) }, ::unavailable)
-                    "devices" -> Devices(state, hub, { target -> open(target) })
-                    "more" -> Management(state, hub, prefs, preferences, connection, connect, updates) { target -> open(target) }
+                  val reduce = mochiReduceMotion()
+                  AnimatedContent(
+                    targetState = index,
+                    transitionSpec = {
+                      if (reduce) EnterTransition.None togetherWith ExitTransition.None
+                      else (fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 48 }) togetherWith fadeOut(tween(130))
+                    },
+                    label = "mochiTabSwitch"
+                  ) { activeIndex ->
+                    when (tabs[activeIndex].first) {
+                      "overview" -> Overview(state, hub, prefs) { target -> open(target) }
+                      "analytics" -> Analysis(state, hub, analysis, { analysis = it }, { target -> open(target) })
+                      "accounts" -> if (health) Quotas(state, hub, { target -> open(target) })
+                      else AccountPanes(state, hub, { target -> open(target, if (target.startsWith("account/") && target != "account/create") target else null) }, ::unavailable)
+                      "devices" -> Devices(state, hub, { target -> open(target) })
+                      "more" -> Management(state, hub, prefs, preferences, connection, connect, updates) { target -> open(target) }
+                    }
                   }
                 }
                 "drill" -> {

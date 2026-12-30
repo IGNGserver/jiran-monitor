@@ -1,6 +1,8 @@
 package com.igng.tokenmonitor.android.ui.mochi
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.*
@@ -14,7 +16,9 @@ import com.igng.tokenmonitor.android.ui.*
 import com.igng.tokenmonitor.android.ui.components.*
 import com.igng.tokenmonitor.android.ui.overview.deviceSecondaryPeriods
 import kotlinx.collections.immutable.persistentListOf
+import ui.feice.mochi.anim.mochiReduceMotion
 import ui.feice.mochi.basic.*
+import ui.feice.mochi.effect.content.MochiBlurVisibility
 import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.*
 import ui.feice.mochi.navigation.*
@@ -76,8 +80,9 @@ internal fun QuotaDetail(id: String, s: HubUiState) {
                 color = mochiSeverityColor(limitingPct, scheme)
               )
               val reset = limiting.resetDescription ?: limiting.resetsAt?.let { "${formatIsoCompact(it)} 重置" }
-              if (!reset.isNullOrBlank()) {
-                Text(reset, style = MochiTheme.textStyles.footnote, color = scheme.onSurfaceVariant)
+              val compactReset = compactQuotaResetLabel(reset)
+              if (!compactReset.isNullOrBlank()) {
+                Text(compactReset, style = MochiTheme.textStyles.footnote, color = scheme.onSurfaceVariant)
               }
             }
           }
@@ -88,7 +93,6 @@ internal fun QuotaDetail(id: String, s: HubUiState) {
           Column {
             MochiSectionCardHeader(
               "额度明细",
-              subtitle = account.sourceLabel,
               modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)
             )
             QuotaDetails(account)
@@ -115,24 +119,57 @@ internal fun QuotaDetails(p: LimitProviderDto) {
     val used = windowUsedPercent(w)
     val remaining = used?.let { (100.0 - it).coerceIn(0.0, 100.0) }
     val title = w.label ?: windowKindLabel(w.kind)
-    val reset = w.resetDescription ?: w.resetsAt?.let { "${formatIsoCompact(it)} 重置" } ?: w.detail
+    val rawReset = w.resetDescription ?: w.resetsAt?.let { "${formatIsoCompact(it)} 重置" } ?: w.detail
+    val compactReset = compactQuotaResetLabel(rawReset)
     if (remaining != null && w.showMeter) {
-      Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-        MochiLinearGauge(
-          value = remaining.toFloat(),
-          range = 0f..100f,
-          label = title,
-          valueSuffix = "%",
-          minLabel = reset,
-          maxLabel = "剩余",
-          color = mochiSeverityColor(remaining, scheme)
+      val meterColor = mochiSeverityColor(remaining, scheme)
+      Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+          Text(
+            title,
+            style = MochiTheme.textStyles.subhead.copy(fontWeight = FontWeight.Medium),
+            color = scheme.onSurface,
+            maxLines = 1,
+            modifier = Modifier.weight(1f)
+          )
+          Spacer(Modifier.width(8.dp))
+          Text(
+            "${remaining.roundToInt()}%",
+            style = MochiTheme.textStyles.subhead.copy(
+              fontWeight = FontWeight.Bold,
+              fontFeatureSettings = "tnum"
+            ),
+            color = meterColor,
+            maxLines = 1
+          )
+        }
+        MochiProgressBar(
+          progress = (remaining / 100.0).toFloat().coerceIn(0f, 1f),
+          modifier = Modifier.fillMaxWidth(),
+          color = meterColor,
+          height = 6.dp
         )
+        if (!compactReset.isNullOrBlank()) {
+          Text(
+            compactReset,
+            style = MochiTheme.textStyles.footnote.copy(fontFeatureSettings = "tnum"),
+            color = scheme.onSurfaceVariant,
+            maxLines = 2
+          )
+        }
       }
     } else {
       MochiListRow(
         title,
-        value = remaining?.let { "剩余 ${it.roundToInt()}%" } ?: "—",
-        subtitle = reset
+        value = remaining?.let { "${it.roundToInt()}%" } ?: "—",
+        subtitle = compactReset
       )
     }
   }
@@ -196,7 +233,7 @@ internal fun Quotas(
           Column {
             MochiSectionCardHeader(
               "额度账户",
-              subtitle = "共 ${entries.size} 项",
+              badge = "${entries.size}",
               modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)
             )
             entries.forEachIndexed { idx, (key, provider) ->
@@ -293,18 +330,19 @@ internal fun Devices(
             MochiDeviceComparisonCard(
               devices = activeDevices,
               title = "今日对比",
-              subtitle = "${fleetOnlineCount(s.devices)} / ${s.devices.size} 台在线",
-              limit = 8
+              badge = "${fleetOnlineCount(s.devices)}/${s.devices.size} 在线",
+              limit = 8,
+              modifier = Modifier.animateItem()
             )
           }
         }
         item(key = "dev-list") {
           val keyed = keyedDevices(sorted)
-          MochiListCard(Modifier.fillMaxWidth()) {
+          MochiListCard(Modifier.fillMaxWidth().animateItem()) {
             Column {
               MochiSectionCardHeader(
                 title = "全部设备",
-                subtitle = "${fleetOnlineCount(s.devices)} 台在线 · 今日用量",
+                badge = "${fleetOnlineCount(s.devices)}/${s.devices.size} 在线",
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)
               )
               keyed.forEachIndexed { idx, entry ->
@@ -424,27 +462,45 @@ internal fun DeviceDetail(
       )
     }
     val tools = p.tools()
-    if (tools.isNotEmpty()) item(key = "dev-tools") {
-      val maxTool = tools.maxOfOrNull { if (it.creditsOnly) 0L else it.tokens } ?: 0L
-      MochiListCard(Modifier.fillMaxWidth()) {
-        Column {
-          MochiSectionCardHeader("工具用量", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp))
-          tools.forEachIndexed { idx, tool ->
-            if (idx > 0) MochiHorizontalDivider(Modifier.padding(start = 48.dp))
-            var expanded by rememberSaveable(tool.key) { mutableStateOf(false) }
-            val models = p.clientModels[tool.key].orEmpty()
-            MochiShareRow(
-              entry = tool,
-              totalTokens = p.totalTokens,
-              maxTokens = maxTool,
-              brandClient = true,
-              accentColor = mochiSeriesColor(idx, scheme),
-              onClick = if (models.isEmpty()) null else ({ expanded = !expanded })
-            )
-            if (models.isNotEmpty() && expanded) {
-              Column(Modifier.padding(start = 32.dp, bottom = 6.dp)) {
-                models.entries.sortedByDescending { it.value }.forEach { (model, n) ->
-                  MochiListRow(model, value = formatTokensShort(n))
+    val loadingTools = tools.isEmpty() &&
+      auth?.capabilities?.deviceDetail == true &&
+      (id !in s.deviceDetails) &&
+      ((s.deviceDetailStatusId == id && s.deviceDetailLoading) || s.deviceDetailError == null)
+    val reduce = mochiReduceMotion()
+    if (tools.isNotEmpty() || loadingTools) item(key = "dev-tools") {
+      Crossfade(
+        targetState = tools.isNotEmpty(),
+        animationSpec = tween(if (reduce) 0 else 220),
+        label = "deviceToolsSlot",
+        modifier = Modifier.animateItem()
+      ) { hasTools ->
+        if (!hasTools) {
+          MochiCardSkeleton(height = 148.dp)
+        } else {
+          val maxTool = tools.maxOfOrNull { if (it.creditsOnly) 0L else it.tokens } ?: 0L
+          MochiListCard(Modifier.fillMaxWidth()) {
+            Column {
+              MochiSectionCardHeader("工具用量", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp))
+              tools.forEachIndexed { idx, tool ->
+                if (idx > 0) MochiHorizontalDivider(Modifier.padding(start = 48.dp))
+                var expanded by rememberSaveable(tool.key) { mutableStateOf(false) }
+                val models = p.clientModels[tool.key].orEmpty()
+                MochiShareRow(
+                  entry = tool,
+                  totalTokens = p.totalTokens,
+                  maxTokens = maxTool,
+                  brandClient = true,
+                  accentColor = mochiSeriesColor(idx, scheme),
+                  onClick = if (models.isEmpty()) null else ({ expanded = !expanded })
+                )
+                if (models.isNotEmpty()) {
+                  MochiBlurVisibility(visible = expanded) {
+                    Column(Modifier.padding(start = 32.dp, bottom = 6.dp)) {
+                      models.entries.sortedByDescending { it.value }.forEach { (model, n) ->
+                        MochiListRow(model, value = formatTokensShort(n))
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -453,10 +509,26 @@ internal fun DeviceDetail(
       }
     }
     s.deviceHistoryErrors[id]?.let { error ->
-      item { Failure("设备历史加载失败，$error") { vm.refreshDeviceHistory(id) } }
+      item(key = "dev-history-err") { Failure("设备历史加载失败，$error") { vm.refreshDeviceHistory(id) } }
     }
-    s.deviceHistories[id]?.let { history ->
-      item { TrendPlot(history.daily, "近 30 天", 30, today = FleetCalendar.today(s.fleetTimeZone)) }
+    val history = s.deviceHistories[id]
+    val loadingHistory = history == null &&
+      auth?.authenticated == true &&
+      s.deviceHistoryErrors[id] == null &&
+      (id in s.deviceHistoryLoadingIds)
+    if (history != null || loadingHistory) item(key = "dev-history") {
+      Crossfade(
+        targetState = history != null,
+        animationSpec = tween(if (reduce) 0 else 220),
+        label = "deviceHistorySlot",
+        modifier = Modifier.animateItem()
+      ) { hasHistory ->
+        if (!hasHistory) {
+          MochiCardSkeleton(height = 260.dp)
+        } else {
+          TrendPlot(requireNotNull(history).daily, "近 30 天", 30, today = FleetCalendar.today(s.fleetTimeZone))
+        }
+      }
     }
     item {
       MochiListSection(header = "采集诊断") {
