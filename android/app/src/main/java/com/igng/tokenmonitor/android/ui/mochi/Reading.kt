@@ -1,33 +1,25 @@
 package com.igng.tokenmonitor.android.ui.mochi
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.igng.tokenmonitor.android.data.local.UserPreferences
+import com.igng.tokenmonitor.android.data.model.*
 import com.igng.tokenmonitor.android.ui.*
+import com.igng.tokenmonitor.android.ui.components.*
+import com.igng.tokenmonitor.android.ui.overview.overviewSecondaryPeriods
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import ui.feice.mochi.basic.*
+import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.*
 import ui.feice.mochi.navigation.*
-import ui.feice.mochi.theme.MochiTheme
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
-import ui.feice.mochi.effect.glow.mochiPressIndication
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
-import com.igng.tokenmonitor.android.data.local.UserPreferences
-import com.igng.tokenmonitor.android.data.model.*
-import com.igng.tokenmonitor.android.ui.components.*
-import com.igng.tokenmonitor.android.ui.overview.overviewSecondaryPeriods
-import ui.feice.mochi.basic.Text
-import ui.feice.mochi.effect.content.MochiCounterText
-import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.picker.MochiDate
 import ui.feice.mochi.picker.MochiDatePicker
+import ui.feice.mochi.theme.MochiTheme
 import java.time.LocalDate
 
 private val periods = listOf("今日", "昨日", "本周", "本月", "全部", "自定义")
@@ -60,7 +52,7 @@ internal fun PeriodAction(s: HubUiState, vm: HubViewModel) {
 private fun LocalDate.pickerDate() = MochiDate(year, monthValue, dayOfMonth)
 
 @Composable
-private fun RangeEditor(s: HubUiState, apply: (LocalDate, LocalDate, Int, Int) -> Unit) {
+internal fun RangeEditor(s: HubUiState, apply: (LocalDate, LocalDate, Int, Int) -> Unit) {
   val today = FleetCalendar.today(s.fleetTimeZone)
   val initial = s.customRange
   var start by rememberSaveable { mutableStateOf(initial?.startDate?.let(LocalDate::parse) ?: today) }
@@ -70,35 +62,43 @@ private fun RangeEditor(s: HubUiState, apply: (LocalDate, LocalDate, Int, Int) -
   var select by rememberSaveable { mutableIntStateOf(0) }
   val valid = start < end || start == end && from <= to
   MochiSheetHeader("自定义时段", actions = {
-    MochiBarButton("应用", { apply(start, end, from, to) }, enabled = valid)
+    MochiBarButton("应用", { apply(start, end, from, to) }, enabled = valid, navId = "apply-range")
   })
-  Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    MochiSegmentedControl(select, { select = it }, persistentListOf("开始", "结束"))
-    Text("$start $from 时至 $end $to 时")
-    MochiDatePicker((if (select == 0) start else end).pickerDate(), {
-      val date = LocalDate.of(it.year, it.month, it.day)
-      if (select == 0) start = date else end = date
-    }, max = today.pickerDate())
-    MochiListSection(footer = if (valid) FleetCalendar.zoneId(s.fleetTimeZone) else "结束时间不能早于开始时间") {
-      MochiListRow("小时", trailing = {
-        MochiStepper(if (select == 0) from else to, { if (select == 0) from = it else to = it }, range = 0..23)
-      })
+  MochiSheetContent {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      MochiSegmentedControl(select, { select = it }, persistentListOf("开始", "结束"))
+      Text("$start $from 时至 $end $to 时", style = MochiTheme.textStyles.subhead)
+      MochiDatePicker((if (select == 0) start else end).pickerDate(), {
+        val date = LocalDate.of(it.year, it.month, it.day)
+        if (select == 0) start = date else end = date
+      }, max = today.pickerDate())
+      MochiListSection(footer = if (valid) FleetCalendar.zoneId(s.fleetTimeZone) else "结束时间不能早于开始时间") {
+        MochiListRow("小时", trailing = {
+          MochiStepper(if (select == 0) from else to, { if (select == 0) from = it else to = it }, range = 0..23)
+        })
+      }
     }
   }
 }
 
 @Composable
-internal fun Readout(label: String, tokens: Long, cost: Double?) {
+internal fun Readout(
+  label: String,
+  tokens: Long,
+  cost: Double?,
+  statusBadge: (@Composable () -> Unit)? = null,
+  footer: (@Composable () -> Unit)? = null
+) {
   var precise by rememberSaveable { mutableStateOf(false) }
-  val money = rememberCostFormatter()
-  Column(Modifier.fillMaxWidth().clickable(
-    interactionSource = null, indication = mochiPressIndication(), role = Role.Button, onClickLabel = "切换精度"
-  ) { precise = !precise }) {
-    Text(label, color = MochiTheme.colorScheme.onSurfaceVariant, style = MochiTheme.textStyles.subhead)
-    MochiCounterText(value = tokens, style = MochiTheme.textStyles.largeTitle.copy(fontFeatureSettings = "tnum"),
-      format = { formatTokens(it, compact = !precise) })
-    Text(cost?.let { money.format(it) } ?: "费用未知", style = MochiTheme.textStyles.body)
-  }
+  MochiHeroMetricCard(
+    label = label,
+    tokens = tokens,
+    cost = cost,
+    precise = precise,
+    onTogglePrecise = { precise = !precise },
+    statusBadge = statusBadge,
+    footer = footer
+  )
 }
 
 internal fun HubUiState.periodLabel() = if (analyticsPeriod == AnalyticsPeriodKind.Custom)
@@ -109,9 +109,11 @@ internal fun LazyListScope.waiting(s: HubUiState, hub: HubViewModel) {
     val device = ScopePeriod.detailToLoad(s)
     val fetchingDevice = device != null && s.deviceDetailStatusId == device && s.deviceDetailLoading
     if (s.isLoading || s.customRangeLoading || fetchingDevice) {
-      MochiSkeleton(true) { Spacer(Modifier.fillMaxWidth().height(116.dp)) }
-    } else Failure(s.deviceDetailError?.takeIf { device != null && s.deviceDetailStatusId == device }
-      ?: "当前时段暂无数据") {
+      MochiOverviewSkeleton()
+    } else Failure(
+      s.deviceDetailError?.takeIf { device != null && s.deviceDetailStatusId == device }
+        ?: "当前时段暂无数据"
+    ) {
       when {
         s.analyticsPeriod.needsRange -> hub.retryScopeRange()
         device != null -> hub.refreshDeviceDetail(device)
@@ -125,31 +127,28 @@ internal fun PeriodDto.tools(limit: Int = Int.MAX_VALUE) =
   topShareEntries(clients, clientCosts, clientEstimated, clientCredits, clientMeasurements, limit)
 
 @Composable
-internal fun ToolRow(row: ShareEntry, fleet: Boolean, open: (String) -> Unit) {
-  val money = rememberCostFormatter()
-  val icon = ClientIcons.drawable(row.key)
-  val extras = listOfNotNull(
-    if (row.estimated) "估算" else null,
-    row.credits?.let(::formatCredits),
-    row.costUsd?.let { money.format(it) }
-  )
+internal fun ToolRow(
+  row: ShareEntry,
+  fleet: Boolean,
+  open: (String) -> Unit,
+  totalTokens: Long = 0L,
+  maxTokens: Long = 0L,
+  accentColor: androidx.compose.ui.graphics.Color = MochiTheme.colorScheme.primary
+) {
   val other = row.key == "其他"
-  MochiListRow(
-    if (other) row.key else ClientBranding.label(row.key),
-    subtitle = extras.takeIf { it.isNotEmpty() }?.joinToString("，"),
-    value = if (row.creditsOnly) null else formatTokensShort(row.tokens),
-    leading = if (icon == 0) null else ({
-      Image(painterResource(icon), null, Modifier.size(24.dp),
-        colorFilter = if (ClientIcons.isMulticolor(row.key)) null else ColorFilter.tint(MochiTheme.colorScheme.onSurface))
-    }),
-    chevron = !other,
+  MochiShareRow(
+    entry = row,
+    totalTokens = totalTokens,
+    maxTokens = maxTokens,
+    brandClient = true,
+    accentColor = accentColor,
     onClick = if (other) null else ({ open(routeFor("client", row.key, fleet)) })
   )
 }
 
 @Composable
-@OptIn(ExperimentalLayoutApi::class)
 internal fun Overview(s: HubUiState, vm: HubViewModel, prefs: UserPreferences, open: (String) -> Unit) {
+  val scheme = MochiTheme.colorScheme
   val p = ScopePeriod.resolve(s.copy(deviceFilter = null))
   val limits = rememberActiveLimits(s.stats?.limits)
   val urgent = findUrgentLimit(limits)?.first
@@ -157,87 +156,236 @@ internal fun Overview(s: HubUiState, vm: HubViewModel, prefs: UserPreferences, o
   val others = sortLimitProvidersByUrgency(accounts).filter { it !== urgent }
     .take((prefs.homeLimitAccountCount - if (urgent == null) 0 else 1).coerceAtLeast(0))
   val history = s.fleetHistory()
-  fun showQuota(p: LimitProviderDto) {
-    val key = quotaIdentity(p)
-    open(if (accounts.count { quotaIdentity(it) == key } == 1) routeFor("quota", key) else "status")
-  }
   val money = rememberCostFormatter()
+  val sortedDevices = remember(s.devices) { fleetSorted(s.devices) }
+  val activeDevices = remember(sortedDevices) {
+    sortedDevices.filter { deviceCountsAsOnline(it.stale, it.clientStatus) }
+  }
+
+  fun openQuota(provider: LimitProviderDto) {
+    val stableKey = stableQuotaKey(provider, accounts)
+    open(routeFor("quota", stableKey))
+  }
+
+  fun secondaryKindFor(label: String): AnalyticsPeriodKind? = when (label) {
+    "今日" -> AnalyticsPeriodKind.Today
+    "本月" -> AnalyticsPeriodKind.Month
+    "全部" -> AnalyticsPeriodKind.AllTime
+    else -> null
+  }
+
   fun LazyListScope.headline() {
-    if (p == null) waiting(s.copy(deviceFilter = null), vm)
-    else item { Readout("${s.periodLabel()}，全部设备", p.totalTokens, p.costUsd) }
+    item(key = "ov-periods") {
+      MochiPeriodStrip(s, vm)
+    }
     val missingRate = prefs.currency.code != "USD" && money.rate == null
-    if (s.realtime != RealtimeStatus.Live || missingRate || urgent != null) item {
-      MochiListSection(header = "需要关注") {
-        if (s.realtime != RealtimeStatus.Live) {
-          Link(if (s.realtime == RealtimeStatus.Reconnecting) "正在重新连接" else "连接已断开",
-            subtitle = if (s.stats != null) "当前显示上次收到的数据" else null) { open("settings/connection") }
+    if (p == null) waiting(s.copy(deviceFilter = null), vm)
+    else item(key = "ov-hero") {
+      val (rtLabel, rtTint) = when (s.realtime) {
+        RealtimeStatus.Live -> "实时" to MochiSemantic.positive(scheme.isDark)
+        RealtimeStatus.Reconnecting -> "重连中" to MochiSemantic.warning(scheme.isDark)
+        else -> "已断开" to scheme.error
+      }
+      Readout(
+        label = "${s.periodLabel()}，全部设备",
+        tokens = p.totalTokens,
+        cost = p.costUsd,
+        statusBadge = {
+          MochiStatusPill(
+            label = rtLabel,
+            tint = rtTint,
+            onClick = if (s.realtime == RealtimeStatus.Live) null else ({ open("settings/connection") })
+          )
+        },
+        footer = if (missingRate) {
+          {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+              Text(
+                "费用暂以美元显示",
+                style = MochiTheme.textStyles.footnote,
+                color = MochiSemantic.warning(scheme.isDark)
+              )
+              MochiStatusPill(
+                label = "重试",
+                tint = scheme.primary,
+                dot = false,
+                onClick = { vm.refreshRates() }
+              )
+            }
+          }
+        } else null
+      )
+    }
+    if (urgent != null) item(key = "ov-urgent-quota") {
+      MochiListCard(Modifier.fillMaxWidth()) {
+        Column {
+          MochiSectionCardHeader(
+            title = "紧急额度提醒",
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp)
+          )
+          MochiQuotaCardRow(urgent, accounts, onClick = { openQuota(urgent) })
         }
-        if (missingRate) MochiListRow("费用暂以美元显示", value = "重试", onClick = { vm.refreshRates() })
-        if (urgent != null) QuotaSummary(urgent, accounts) { showQuota(urgent) }
       }
     }
-    item {
-      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        overviewSecondaryPeriods(s.analyticsPeriod, s.stats?.periods).forEach { period ->
-          Column(Modifier.weight(1f)) {
-            Text(period.label, style = MochiTheme.textStyles.subhead, color = MochiTheme.colorScheme.onSurfaceVariant)
-            Text(period.period?.let { formatTokensShort(it.totalTokens) } ?: "—", style = MochiTheme.textStyles.titleLarge)
+    item(key = "ov-secondary") {
+      val slots = overviewSecondaryPeriods(s.analyticsPeriod, s.stats?.periods)
+      MochiMetricGrid(
+        items = slots.map { slot ->
+          val targetKind = secondaryKindFor(slot.label)
+          MochiMetricTile(
+            label = slot.label,
+            value = slot.period?.let { formatTokensShort(it.totalTokens) } ?: "—",
+            subtitle = slot.period?.costUsd?.let { money.format(it, compact = true) },
+            onClick = targetKind?.let { kind -> { vm.setAnalyticsPeriod(kind) } }
+          )
+        },
+        columns = slots.size.coerceAtLeast(2)
+      )
+    }
+  }
+
+  fun LazyListScope.activityAndDevices() {
+    if (history != null) {
+      item(key = "ov-activity") { HistorySummary(history.summary, full = false) }
+      item(key = "ov-trend") {
+        TrendPlot(
+          reports = history.daily,
+          title = "近 7 天",
+          today = FleetCalendar.today(s.fleetTimeZone),
+          actionLabel = "完整趋势",
+          onAction = { open("drill/trends") }
+        )
+      }
+    }
+    if (sortedDevices.isNotEmpty()) {
+      item(key = "ov-devices") {
+        val online = fleetOnlineCount(sortedDevices)
+        val subtitle = "$online / ${sortedDevices.size} 台在线 · 今日用量"
+        if (activeDevices.size >= 2) {
+          MochiDeviceComparisonCard(
+            devices = activeDevices,
+            title = "设备概览",
+            subtitle = subtitle,
+            actionLabel = "全部设备",
+            onAction = { open("drill/devices") },
+            limit = 4
+          )
+        } else {
+          MochiListCard(Modifier.fillMaxWidth()) {
+            Column {
+              MochiSectionCardHeader(
+                title = "设备概览",
+                subtitle = subtitle,
+                actionLabel = "全部设备",
+                onAction = { open("drill/devices") },
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)
+              )
+              sortedDevices.take(3).forEachIndexed { idx, device ->
+                if (idx > 0) MochiHorizontalDivider(Modifier.padding(start = 64.dp))
+                MochiDeviceRow(
+                  device = device,
+                  onClick = device.deviceId?.takeIf { it.isNotBlank() }?.let { id ->
+                    { open(routeFor("device", id)) }
+                  }
+                )
+              }
+            }
           }
         }
       }
     }
   }
-  fun LazyListScope.activitySummary() {
-    if (history != null) {
-      item { HistorySummary(history.summary) }
-      item { TrendPlot(history.daily, title = "近 7 天", today = FleetCalendar.today(s.fleetTimeZone)) }
-    }
-  }
+
   fun LazyListScope.supporting(wide: Boolean) {
     if (p != null) {
       val tools = p.tools(5)
-      val models = p.models.entries.sortedByDescending { it.value }.take(5)
-      if (tools.isNotEmpty()) item {
-        MochiListSection(header = "主要来源") {
-          tools.forEach { ToolRow(it, true, open) }
-          Link("全部工具") { open("analytics/tools") }
-        }
-      }
-      if (models.isNotEmpty()) item {
-        MochiListSection(header = "热门模型") {
-          models.forEach { (name, count) ->
-            Link(name, formatTokensShort(count), p.modelCosts[name]?.let { money.format(it) }) {
-              open(routeFor("model", name, true))
+      if (tools.isNotEmpty()) item(key = "ov-tools") {
+        val maxTool = tools.maxOfOrNull { if (it.creditsOnly) 0L else it.tokens } ?: 0L
+        MochiListCard(Modifier.fillMaxWidth()) {
+          Column {
+            MochiSectionCardHeader(
+              title = "主要来源",
+              subtitle = "${s.periodLabel()} · Top ${tools.size}",
+              actionLabel = "全部工具",
+              onAction = { open("drill/tools") },
+              modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)
+            )
+            tools.forEachIndexed { idx, entry ->
+              if (idx > 0) MochiHorizontalDivider(Modifier.padding(start = 48.dp))
+              ToolRow(
+                row = entry,
+                fleet = true,
+                open = open,
+                totalTokens = p.totalTokens,
+                maxTokens = maxTool,
+                accentColor = mochiSeriesColor(idx, scheme)
+              )
             }
           }
-          Link("查看模型") { open("analytics/models") }
+        }
+      }
+      val models = topShareEntries(p.models, p.modelCosts, limit = 5)
+      if (models.isNotEmpty()) item(key = "ov-models") {
+        val maxModel = models.maxOfOrNull { it.tokens } ?: 0L
+        MochiListCard(Modifier.fillMaxWidth()) {
+          Column {
+            MochiSectionCardHeader(
+              title = "热门模型",
+              subtitle = "${s.periodLabel()} · Top ${models.size}",
+              actionLabel = "全部模型",
+              onAction = { open("drill/models") },
+              modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)
+            )
+            models.forEachIndexed { idx, entry ->
+              if (idx > 0) MochiHorizontalDivider(Modifier.padding(start = 36.dp))
+              MochiShareRow(
+                entry = entry,
+                totalTokens = p.totalTokens,
+                maxTokens = maxModel,
+                brandClient = false,
+                accentColor = mochiSeriesColor(idx, scheme),
+                onClick = if (entry.key == "其他") null else ({ open(routeFor("model", entry.key, true)) })
+              )
+            }
+          }
         }
       }
     }
-    if (others.isNotEmpty()) item {
-      MochiListSection(header = "账户额度") { others.forEach { QuotaSummary(it, accounts) { showQuota(it) } } }
-    }
-    if (!wide) activitySummary()
-    item {
-      FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        MochiButton(onClick = { open("analytics/trends") }, style = MochiButtonStyle.Tonal) { Text("查看趋势") }
-        MochiButton(onClick = { open("devices") }, style = MochiButtonStyle.Tonal) {
-          Text("在线设备 ${fleetOnlineCount(s.devices)} / ${s.devices.size}")
+    if (others.isNotEmpty()) item(key = "ov-quotas") {
+      MochiListCard(Modifier.fillMaxWidth()) {
+        Column {
+          MochiSectionCardHeader(
+            title = "账户额度",
+            subtitle = "共 ${accounts.size} 个账户",
+            actionLabel = "全部额度",
+            onAction = { open("drill/status") },
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)
+          )
+          others.forEachIndexed { idx, provider ->
+            if (idx > 0) MochiHorizontalDivider(Modifier.padding(start = 16.dp))
+            MochiQuotaCardRow(provider, accounts, onClick = { openQuota(provider) })
+          }
         }
       }
     }
+    if (!wide) activityAndDevices()
   }
+
   BoxWithConstraints(Modifier.fillMaxSize()) {
     val wide = canSplit()
     val main: @Composable () -> Unit = {
-      Page("总览", back = false, refresh = vm::refreshAndAwaitSummary, actions = { PeriodAction(s, vm) }) {
+      MochiLazyLargeTitleScaffold(
+        title = "总览",
+        onRefresh = vm::refreshAndAwaitSummary,
+        contentSpacing = 16.dp
+      ) {
         headline()
-        if (wide) activitySummary() else supporting(false)
+        if (wide) activityAndDevices() else supporting(false)
       }
     }
     if (wide) {
-      MochiListDetailScaffold(false, main, listWidth = 380.dp) {
-        Page("用量明细", back = false) { supporting(true) }
+      MochiListDetailScaffold(false, main, listWidth = 400.dp) {
+        MochiLazyCompactTitleScaffold("用量明细", contentSpacing = 16.dp) { supporting(true) }
       }
     } else main()
   }
