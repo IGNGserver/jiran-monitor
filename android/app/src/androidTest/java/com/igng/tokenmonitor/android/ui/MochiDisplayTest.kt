@@ -65,7 +65,25 @@ class MochiDisplayTest {
         check(bitmap.width > 0 && bitmap.height > 0)
         val file = File(output, "$mode-${page.substringAfter('/')}.png")
         file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        if (page == "settings" && mode == ThemeMode.Dark) checkDarkGutters(bitmap)
       }
+    }
+  }
+
+  /** A light window showing through a transparent gutter spans the whole column. */
+  private fun checkDarkGutters(frame: Bitmap) {
+    val pixels = IntArray(frame.width)
+    val brightRows = IntArray(frame.width)
+    for (row in 1..15) {
+      frame.getPixels(pixels, 0, frame.width, 0, frame.height * row / 16, frame.width, 1)
+      pixels.forEachIndexed { x, color ->
+        if (android.graphics.Color.green(color) > 200) brightRows[x]++
+      }
+    }
+    var run = 0
+    brightRows.forEachIndexed { x, count ->
+      run = if (count >= 14) run + 1 else 0
+      check(run < 8) { "Light gutter on dark settings at x=$x of ${frame.width}" }
     }
   }
 }

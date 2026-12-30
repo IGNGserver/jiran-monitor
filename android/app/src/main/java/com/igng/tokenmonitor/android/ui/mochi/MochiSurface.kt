@@ -2,7 +2,11 @@ package com.igng.tokenmonitor.android.ui.mochi
 
 import android.content.Context
 import android.os.Build
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
@@ -61,7 +65,11 @@ internal fun MochiSurface(prefs: UserPreferences, constrainToPane: Boolean = tru
     ) {
       ProvideMochiOverscroll {
         MochiThemeRevealHost(reveal) {
-          if (constrainToPane) FoldSafeArea(content) else content()
+          // The space between panes is transparent. Cover the whole window, including
+          // the gutter, when the app's colour mode differs from the system.
+          Box(Modifier.fillMaxSize().background(MochiDefaults.groupedBackground())) {
+            if (constrainToPane) FoldSafeArea(content) else content()
+          }
         }
       }
     }

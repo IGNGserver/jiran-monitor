@@ -41,5 +41,18 @@ class LegacyUpgradeTest {
     compose.onNodeWithText(label).performScrollTo().performClick()
     val alternative = if (mochi) "ColorOS 17" else "Mochi"
     compose.waitUntil(10000) { compose.onAllNodesWithText(alternative).fetchSemanticsNodes().isNotEmpty() }
+    val store = activity.preferencesStore
+    if (mochi) {
+      compose.onNodeWithText("取消").performClick()
+      compose.waitForIdle()
+      assertEquals(requested, UserPreferencesStore.startupStyle(activity))
+    } else {
+      // Exercise the actual host recreation so native springs are disposed on Android's
+      // UI thread before the Compose test dispatcher shuts down.
+      compose.onNodeWithText("Mochi").performClick()
+      compose.waitUntil(15000) { activity.isDestroyed && store.read().componentStyleId == MOCHI_STYLE_ID }
+      compose.waitUntil(15000) { compose.onAllNodesWithText("连接密钥").fetchSemanticsNodes().isNotEmpty() }
+      assertEquals(prefs.copy(componentStyleId = MOCHI_STYLE_ID), store.read())
+    }
   }
 }
