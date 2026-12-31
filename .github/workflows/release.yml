@@ -19,14 +19,64 @@ on:
         default: prerelease
 
 permissions:
+  actions: read
   contents: read
 
 env:
   RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && format('v{0}', inputs.version) || github.ref_name }}
 
 jobs:
+  linux-route:
+    name: Route Linux runner
+    runs-on: ${{ fromJSON((vars.FORCE_SELF_HOSTED_LINUX == 'true' && vars.PVE1_LINUX_OFFLINE != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork)) && '["self-hosted","Linux","X64","pve1-linux"]' || '"ubuntu-latest"') }}
+    timeout-minutes: 2
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      runner: ${{ steps.pick.outputs.runner }}
+    steps:
+      - name: Pick official or pve1-linux runner
+        id: pick
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_RUNNER: ubuntu-latest
+          FORCE_SELF_HOSTED: ${{ vars.FORCE_SELF_HOSTED_LINUX }}
+          PVE1_OFFLINE: ${{ vars.PVE1_LINUX_OFFLINE }}
+          IS_FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork }}
+        run: |
+          set -euo pipefail
+          OFFICIAL="\"${BASE_RUNNER}\""
+          SELF='["self-hosted","Linux","X64","pve1-linux"]'
+          if [[ "$IS_FORK_PR" == "true" || "$PVE1_OFFLINE" == "true" ]]; then
+            echo "runner=$OFFICIAL" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$FORCE_SELF_HOSTED" == "true" ]]; then
+            echo "runner=$SELF" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          pick="$OFFICIAL"
+          if command -v gh >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+            qwait=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs" \
+              --jq '.jobs[] | select(.name=="Route Linux runner" and .started_at != null and .created_at != null) | (((.started_at | fromdateiso8601) - (.created_at | fromdateiso8601)))' 2>/dev/null | head -n 1 || echo 0)
+            stale_queued=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?status=queued&per_page=20" 2>/dev/null | jq -r --argjson rid "${GITHUB_RUN_ID}" '[.workflow_runs[] | select(.id != $rid and ((now - (.created_at | fromdateiso8601)) >= 15))] | length' 2>/dev/null | head -n 1 || echo 0)
+            inprog=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?status=in_progress&per_page=20" 2>/dev/null | jq -r --argjson rid "${GITHUB_RUN_ID}" '[.workflow_runs[] | select(.id != $rid)] | length' 2>/dev/null | head -n 1 || echo 0)
+            [[ "$qwait" =~ ^[0-9]+$ ]] || qwait=0
+            [[ "$stale_queued" =~ ^[0-9]+$ ]] || stale_queued=0
+            [[ "$inprog" =~ ^[0-9]+$ ]] || inprog=0
+            echo "probe: qwait=${qwait}s stale_queued=${stale_queued} in_progress=${inprog}"
+            if [[ "$qwait" -ge 15 || "$stale_queued" -gt 0 || "$inprog" -ge 10 ]]; then
+              pick="$SELF"
+            fi
+          fi
+          echo "selected=$pick"
+          echo "runner=$pick" >> "$GITHUB_OUTPUT"
+
   version:
-    runs-on: ubuntu-latest
+    needs: [linux-route]
+    runs-on: ${{ fromJSON(needs.linux-route.outputs.runner) }}
     outputs:
       sha: ${{ steps.tag.outputs.sha }}
     steps:
@@ -47,8 +97,8 @@ jobs:
   # validated tag checkout, but every publish-* job still waits for this verify
   # job and its own platform verification.
   verify:
-    needs: version
-    runs-on: ubuntu-latest
+    needs: [linux-route, version]
+    runs-on: ${{ fromJSON(needs.linux-route.outputs.runner) }}
     steps:
       - &tag_checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -80,11 +130,20 @@ jobs:
     name: iOS unsigned archive (official)
     needs: [version]
     if: ${{ always() && !cancelled() && needs.version.result == 'success' }}
-    runs-on: macos-26
+    runs-on: ${{ fromJSON((vars.FORCE_OFFICIAL_MACOS == 'true' || vars.PVE1_MACOS_OFFLINE == 'true' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork)) && '"macos-26"' || '["self-hosted","macOS","X64","pve1-macos26","ios27-sdk"]') }}
     timeout-minutes: 15
     steps:
       - *tag_checkout
       - *check_revision
+      - name: Configure self-hosted Xcode 26.6
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+          printf 'DEVELOPER_DIR=%s\n' "$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          printf '%s\n/usr/local/opt/node@24/bin\n/usr/local/bin\n' "$DEVELOPER_DIR/usr/bin" >> "$GITHUB_PATH"
+          xcodebuild -version
       - name: Generate iOS resources
         run: node scripts/prepare-ios.mjs
       - name: Build unsigned iOS archive
@@ -98,9 +157,9 @@ jobs:
 
   ios:
     name: iOS unsigned archive gate
-    needs: [version, ios_official]
+    needs: [linux-route, version, ios_official]
     if: always() && needs.version.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(needs.linux-route.outputs.runner) }}
     timeout-minutes: 5
     steps:
       - name: Require official iOS job to succeed
@@ -137,6 +196,15 @@ jobs:
     steps: &desktop_steps
       - *tag_checkout
       - *check_revision
+      - name: Configure self-hosted Xcode 26.6
+        if: runner.environment == 'self-hosted' && runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+          printf 'DEVELOPER_DIR=%s\n' "$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          printf '%s\n/usr/local/opt/node@24/bin\n/usr/local/bin\n' "$DEVELOPER_DIR/usr/bin" >> "$GITHUB_PATH"
+          xcodebuild -version
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
@@ -510,7 +578,7 @@ jobs:
               dist/*.zip
               dist/latest-mac.yml
               dist/*.blockmap
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-26' && fromJSON((vars.FORCE_OFFICIAL_MACOS == 'true' || vars.PVE1_MACOS_OFFLINE == 'true' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork)) && '"macos-26"' || '["self-hosted","macOS","X64","pve1-macos26","ios27-sdk"]') || matrix.os }}
     timeout-minutes: 25
     permissions:
       actions: read
@@ -519,9 +587,9 @@ jobs:
 
   mac-x64:
     name: mac-x64 gate
-    needs: [version, mac-x64-official]
+    needs: [linux-route, version, mac-x64-official]
     if: always() && needs.version.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(needs.linux-route.outputs.runner) }}
     timeout-minutes: 5
     steps:
       - name: Require official mac-x64 job to succeed
@@ -582,7 +650,7 @@ jobs:
     steps: *desktop_steps
 
   linux:
-    needs: [version]
+    needs: [linux-route, version]
     strategy:
       matrix:
         include:
@@ -595,15 +663,15 @@ jobs:
               dist/*.deb
               dist/latest-linux.yml
               dist/*.blockmap
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'ubuntu-latest' && fromJSON(needs.linux-route.outputs.runner) || matrix.os }}
     permissions:
       actions: read
       contents: read
     steps: *desktop_steps
 
   android:
-    needs: [version]
-    runs-on: ubuntu-latest
+    needs: [linux-route, version]
+    runs-on: ${{ fromJSON(needs.linux-route.outputs.runner) }}
     steps:
       - *tag_checkout
       - *check_revision
@@ -654,8 +722,8 @@ jobs:
           path: android/app/build/outputs/apk/release/jiran-android-v*.apk
 
   hub-image:
-    needs: [version]
-    runs-on: ubuntu-latest
+    needs: [linux-route, version]
+    runs-on: ${{ fromJSON(needs.linux-route.outputs.runner) }}
     permissions:
       contents: read
       packages: write
@@ -728,8 +796,8 @@ jobs:
   # this job is the one place the Dockerfile, the entrypoint, the migration runner
   # and the healthcheck actually run together.
   compose-smoke:
-    needs: [version]
-    runs-on: ubuntu-latest
+    needs: [linux-route, version]
+    runs-on: ${{ fromJSON(needs.linux-route.outputs.runner) }}
     timeout-minutes: 25
     steps:
       - *tag_checkout
@@ -788,9 +856,9 @@ jobs:
   # The default concurrency queue evicts pending jobs. Queue every writer, including
   # final promotions and dispatches racing a tag push. Build jobs stay read-only.
   publish-ios:
-    needs: [version, verify, ios]
+    needs: [linux-route, version, verify, ios]
     if: ${{ !cancelled() && needs.version.result == 'success' && needs.verify.result == 'success' && needs.ios.result == 'success' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(needs.linux-route.outputs.runner) }}
     env:
       PLATFORM: ios
     permissions: &publish_permissions
@@ -814,8 +882,8 @@ jobs:
         run: node scripts/publish-release.js "$PLATFORM"
 
   publish-android:
-    needs: [version, verify, android]
-    runs-on: ubuntu-latest
+    needs: [linux-route, version, verify, android]
+    runs-on: ${{ fromJSON(needs.linux-route.outputs.runner) }}
     env:
       PLATFORM: android
     permissions: *publish_permissions
@@ -823,8 +891,8 @@ jobs:
     steps: *publish_steps
 
   publish-windows:
-    needs: [version, verify, windows]
-    runs-on: ubuntu-latest
+    needs: [linux-route, version, verify, windows]
+    runs-on: ${{ fromJSON(needs.linux-route.outputs.runner) }}
     env:
       PLATFORM: windows
     permissions: *publish_permissions
@@ -832,8 +900,8 @@ jobs:
     steps: *publish_steps
 
   publish-windows-arm64:
-    needs: [version, verify, windows-arm64]
-    runs-on: ubuntu-latest
+    needs: [linux-route, version, verify, windows-arm64]
+    runs-on: ${{ fromJSON(needs.linux-route.outputs.runner) }}
     env:
       PLATFORM: windows-arm64
     permissions: *publish_permissions
@@ -841,8 +909,8 @@ jobs:
     steps: *publish_steps
 
   publish-linux:
-    needs: [version, verify, linux]
-    runs-on: ubuntu-latest
+    needs: [linux-route, version, verify, linux]
+    runs-on: ${{ fromJSON(needs.linux-route.outputs.runner) }}
     env:
       PLATFORM: linux
     permissions: *publish_permissions
@@ -850,8 +918,8 @@ jobs:
     steps: *publish_steps
 
   publish-mac-arm64:
-    needs: [version, verify, mac-arm64]
-    runs-on: ubuntu-latest
+    needs: [linux-route, version, verify, mac-arm64]
+    runs-on: ${{ fromJSON(needs.linux-route.outputs.runner) }}
     env:
       PLATFORM: mac-arm64
     permissions: *publish_permissions
@@ -859,9 +927,9 @@ jobs:
     steps: *publish_steps
 
   publish-mac-x64:
-    needs: [version, verify, mac-x64]
+    needs: [linux-route, version, verify, mac-x64]
     if: ${{ !cancelled() && needs.version.result == 'success' && needs.verify.result == 'success' && needs.mac-x64.result == 'success' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(needs.linux-route.outputs.runner) }}
     env:
       PLATFORM: mac-x64
     permissions: *publish_permissions
@@ -869,12 +937,12 @@ jobs:
     steps: *publish_steps
 
   release:
-    needs: [version, hub-image, compose-smoke,
+    needs: [linux-route, version, hub-image, compose-smoke,
             publish-ios, publish-android, publish-windows, publish-windows-arm64,
             publish-linux, publish-mac-arm64, publish-mac-x64]
     if: ${{ !cancelled() && needs.version.result == 'success' && needs.hub-image.result == 'success' && needs.compose-smoke.result == 'success' && needs.publish-ios.result == 'success' && needs.publish-android.result == 'success' && needs.publish-windows.result == 'success' && needs.publish-windows-arm64.result == 'success' && needs.publish-linux.result == 'success' && needs.publish-mac-arm64.result == 'success' && needs.publish-mac-x64.result == 'success' }}
     concurrency: *release_writes
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(needs.linux-route.outputs.runner) }}
     permissions:
       contents: write
       packages: write
