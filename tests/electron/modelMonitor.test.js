@@ -14,7 +14,7 @@ const { createModelMonitor } = require('../../src/electron/modelMonitor');
 const { createModelEvidenceStore } = require('../../src/electron/modelEvidenceStore');
 const { loadCallEvidence } = require('../../src/electron/callEvidence');
 
-function legacyRecord(createdAt = '2026-12-01T00:00:00.000Z') {
+function legacyRecord(createdAt = new Date(Date.now() - 86_400_000).toISOString()) {
   return {
     id: 'legacy-run-1',
     endpoint: 'gateway.example',
