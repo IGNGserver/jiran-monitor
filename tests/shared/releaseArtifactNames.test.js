@@ -462,9 +462,9 @@ test('Windows release builds x64 and ARM64 installers and merges the updater fee
   }
 
   assert.equal(jobs['publish-windows'].env.PLATFORM, 'windows');
-  assert.deepEqual(jobs['publish-windows'].needs, ['version', 'verify', 'windows']);
+  assert.deepEqual(jobs['publish-windows'].needs, ['linux-route', 'version', 'verify', 'windows']);
   assert.equal(jobs['publish-windows-arm64'].env.PLATFORM, 'windows-arm64');
-  assert.deepEqual(jobs['publish-windows-arm64'].needs, ['version', 'verify', 'windows-arm64']);
+  assert.deepEqual(jobs['publish-windows-arm64'].needs, ['linux-route', 'version', 'verify', 'windows-arm64']);
   assert.equal(jobs['publish-windows'].permissions.contents, 'write');
   assert.equal(jobs['publish-windows-arm64'].permissions.contents, 'write');
   assert.ok(jobs.release.needs.includes('publish-windows'));

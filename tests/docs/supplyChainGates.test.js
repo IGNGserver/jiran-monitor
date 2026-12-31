@@ -123,7 +123,7 @@ test('Windows x64 and ARM64 build and sign natively in release and CI', () => {
   assert.equal(jobs['windows-arm64'].strategy.matrix.include[0].os, 'windows-11-arm');
   assert.equal(jobs['windows-arm64'].strategy.matrix.include[0].arch, 'arm64');
   assert.equal(jobs['windows-arm64'].strategy.matrix.include[0].dist_script, 'dist:win:arm64');
-  assert.deepEqual(jobs['publish-windows-arm64'].needs, ['version', 'verify', 'windows-arm64']);
+  assert.deepEqual(jobs['publish-windows-arm64'].needs, ['linux-route', 'version', 'verify', 'windows-arm64']);
   assert.ok(jobs.release.needs.includes('publish-windows-arm64'));
 
   const release = read(path.join('.github', 'workflows', 'release.yml'));

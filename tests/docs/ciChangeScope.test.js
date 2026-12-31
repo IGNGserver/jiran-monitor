@@ -19,7 +19,7 @@ function needsOf(job) {
 
 test('documentation-only CI keeps the required verify gate and the full fallback', () => {
   const { jobs } = load('.github/workflows/ci.yml');
-  assert.deepEqual(jobs.verify.needs, ['changes', ...HEAVY_JOBS, 'docs-check']);
+  assert.deepEqual(jobs.verify.needs, ['linux-route', 'changes', ...HEAVY_JOBS, 'docs-check']);
   assert.equal(jobs.verify.name, 'verify');
   assert.equal(jobs.changes.outputs.docs_only, '${{ steps.scope.outputs.docs_only }}');
   assert.match(JSON.stringify(jobs.changes), /scripts\/classify-docs-change\.js/);
@@ -30,7 +30,7 @@ test('documentation-only CI keeps the required verify gate and the full fallback
     assert.match(String(jobs[name].if), /docs_only != 'true'/, name);
   }
 
-  assert.deepEqual(needsOf(jobs['docs-check']), ['changes']);
+  assert.deepEqual(needsOf(jobs['docs-check']), ['linux-route', 'changes']);
   assert.equal(jobs['docs-check'].if, "needs.changes.result == 'success' && needs.changes.outputs.docs_only == 'true'");
   assert.match(JSON.stringify(jobs['docs-check']), /npm run verify/);
 
