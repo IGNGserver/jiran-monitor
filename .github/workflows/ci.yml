@@ -344,7 +344,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
-          cache: ${{ runner.environment == 'self-hosted' && '' || 'npm' }}
+          cache: ${{ runner.environment != 'self-hosted' && 'npm' || '' }}
       - run: npm ci --omit=dev --ignore-scripts
       - name: Generate iOS resources
         run: node scripts/prepare-ios.mjs
@@ -414,7 +414,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
-          cache: ${{ runner.environment == 'self-hosted' && '' || 'npm' }}
+          cache: ${{ runner.environment != 'self-hosted' && 'npm' || '' }}
       - run: npm ci
       - name: Exercise AppKit and the Liquid Glass fallback in Electron
         run: |
