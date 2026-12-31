@@ -135,21 +135,18 @@ jobs:
     steps:
       - *tag_checkout
       - *check_revision
-      - name: Configure self-hosted Xcode 26.6 + iOS 27.0 SDK
+      - name: Configure self-hosted Xcode 26.6
         if: runner.environment == 'self-hosted'
         shell: bash
         run: |
           set -euo pipefail
-          source /usr/local/etc/xcode-ios27-env.sh
-          printf 'DEVELOPER_DIR=%s\nTOOLCHAINS=%s\n' "$DEVELOPER_DIR" "$TOOLCHAINS" >> "$GITHUB_ENV"
+          export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+          printf 'DEVELOPER_DIR=%s\n' "$DEVELOPER_DIR" >> "$GITHUB_ENV"
           printf '%s\n/usr/local/opt/node@24/bin\n/usr/local/bin\n' "$DEVELOPER_DIR/usr/bin" >> "$GITHUB_PATH"
           xcodebuild -version
-          xcodebuild -showsdks | grep -i iphoneos
       - name: Generate iOS resources
         run: node scripts/prepare-ios.mjs
       - name: Build unsigned iOS archive
-        env:
-          SDKROOT: ${{ runner.environment == 'self-hosted' && 'iphoneos27.0' || '' }}
         run: bash scripts/build-ios.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -199,13 +196,13 @@ jobs:
     steps: &desktop_steps
       - *tag_checkout
       - *check_revision
-      - name: Configure self-hosted Xcode 26.6 + iOS 27.0 SDK
+      - name: Configure self-hosted Xcode 26.6
         if: runner.environment == 'self-hosted' && runner.os == 'macOS'
         shell: bash
         run: |
           set -euo pipefail
-          source /usr/local/etc/xcode-ios27-env.sh
-          printf 'DEVELOPER_DIR=%s\nTOOLCHAINS=%s\n' "$DEVELOPER_DIR" "$TOOLCHAINS" >> "$GITHUB_ENV"
+          export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+          printf 'DEVELOPER_DIR=%s\n' "$DEVELOPER_DIR" >> "$GITHUB_ENV"
           printf '%s\n/usr/local/opt/node@24/bin\n/usr/local/bin\n' "$DEVELOPER_DIR/usr/bin" >> "$GITHUB_PATH"
           xcodebuild -version
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
