@@ -353,6 +353,7 @@ jobs:
           set -euo pipefail
           if [[ "${RUNNER_ENVIRONMENT:-}" == "self-hosted" ]]; then
             export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+            export PATH="$DEVELOPER_DIR/usr/bin:$PATH"
             unset TOOLCHAINS
           fi
           fixture=ios/JiranTests/Loopback.json
