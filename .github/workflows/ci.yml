@@ -351,6 +351,10 @@ jobs:
       - name: Run iOS tests
         run: |
           set -euo pipefail
+          if [[ "${RUNNER_ENVIRONMENT:-}" == "self-hosted" ]]; then
+            export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+            unset TOOLCHAINS
+          fi
           fixture=ios/JiranTests/Loopback.json
           node scripts/ios-test-hub.cjs "$fixture" "$RUNNER_TEMP/ios-hub-complete" &
           hub_pid=$!
