@@ -27,7 +27,7 @@ jobs:
     #   - https://gh.io/supported-runners-and-hardware-resources
     #   - https://gh.io/using-larger-runners (GitHub.com only)
     # Consider using larger runners or machines with greater resources for possible analysis time improvements.
-    runs-on: ${{ (matrix.language == 'swift' && 'macos-latest') || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.language == 'swift' && 'macos-latest' || fromJSON((vars.FORCE_SELF_HOSTED_LINUX == 'true' && vars.PVE1_LINUX_OFFLINE != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork)) && '["self-hosted","Linux","X64","pve1-linux"]' || '"ubuntu-latest"') }}
     permissions:
       # required for all workflows
       security-events: write

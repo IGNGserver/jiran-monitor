@@ -40,13 +40,13 @@ test('documentation-only CI keeps the required verify gate and the full fallback
   assert.match(gate.run, /success\|skipped/);
 });
 
-test('iOS and macOS jobs run directly on official macos-26 runners', () => {
+test('iOS and macOS jobs prefer pve1-macos26 with official macos-26 fallback', () => {
   const { jobs } = load('.github/workflows/ci.yml');
   assert.equal(jobs.macos_runner, undefined);
   assert.equal(jobs.ios_self_hosted, undefined);
   assert.equal(jobs['test-macos-self-hosted'], undefined);
-  assert.equal(jobs.ios_official['runs-on'], 'macos-26');
-  assert.equal(jobs['test-macos-official']['runs-on'], 'macos-26');
+  assert.equal(jobs.ios_official['runs-on'], '${{ fromJSON((vars.FORCE_OFFICIAL_MACOS == \'true\' || vars.PVE1_MACOS_OFFLINE == \'true\' || (github.event_name == \'pull_request\' && github.event.pull_request.head.repo.fork)) && \'"macos-26"\' || \'["self-hosted","macOS","X64","pve1-macos26","ios27-sdk"]\') }}');
+  assert.equal(jobs['test-macos-official']['runs-on'], '${{ fromJSON((vars.FORCE_OFFICIAL_MACOS == \'true\' || vars.PVE1_MACOS_OFFLINE == \'true\' || (github.event_name == \'pull_request\' && github.event.pull_request.head.repo.fork)) && \'"macos-26"\' || \'["self-hosted","macOS","X64","pve1-macos26","ios27-sdk"]\') }}');
 });
 
 test('the verify gate accepts only the intended skipped jobs and fails closed', {
