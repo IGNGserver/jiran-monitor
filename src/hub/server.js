@@ -563,7 +563,7 @@ function createHub({
   }
 
   const { getUsageRange } = createUsageRangeService({
-    store, getStats, getHistory, resolvedFleetTimeZone, logger
+    store, getStats, getHistory: fleet.calendarRange, resolvedFleetTimeZone, logger
   });
 
   const usageRoutes = createUsageRoutes({ usageAnalytics, getUsageRange, errorMessageForApi });

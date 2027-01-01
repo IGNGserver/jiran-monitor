@@ -212,7 +212,7 @@ function createUsageRangeService({ store, getStats, getHistory, resolvedFleetTim
     if (producerMonth.size === 0) producerMonth.add(hubMonthKey());
     let periodName = null;
     let source = 'live_periods';
-    if (range.isSameDay && producerToday.has(startDate)) {
+    if (range.coversFullDays && range.isSameDay && producerToday.has(startDate)) {
       periodName = 'today';
       source = 'live_today';
     } else if (
@@ -228,6 +228,11 @@ function createUsageRangeService({ store, getStats, getHistory, resolvedFleetTim
       source = 'live_month';
     }
     if (!periodName) return empty;
+    // An expired peer may still advertise yesterday's key. Never substitute
+    // another producer's live aggregate under that label.
+    const key = periodName === 'today' ? startDate : startDate.slice(0, 7);
+    if (devices.some(device => device.periods?.[periodName]?.totalTokens > 0
+      && device.periodWindows?.[periodName]?.key && device.periodWindows[periodName].key !== key)) return empty;
     const period = stats?.periods?.[periodName];
     if (!period || number(period.totalTokens) <= 0) return empty;
     return { ...periodToUsageRangePayload(period), source };
@@ -303,11 +308,21 @@ function createUsageRangeService({ store, getStats, getHistory, resolvedFleetTim
     // Prefer tokscale graph daily history (same scan family as day/month tabs and
     // Home trends). usage_events attribute deltas by lastUsedAt and can dump
     // all-time counters into recent windows on first ingest / counter reset.
-    const historyAgg = aggregateHistoryRange(await getHistory(), from, to, {
+    const history = await getHistory(range);
+    const historyAgg = aggregateHistoryRange(history, from, to, {
       startDate: range.startDate,
       endDate: range.endDate,
       timeZone: resolvedFleetTimeZone
     });
+    if (history.livePeriod && history.livePeriod.totalTokens >= historyAgg.totalTokens) {
+      return {
+        from: from.toISOString(), to: to.toISOString(),
+        startDate: range.startDate, endDate: range.endDate,
+        startHour: range.startHour, endHour: range.endHour,
+        source: range.isSameDay ? 'live_today' : 'live_month',
+        ...periodToUsageRangePayload(history.livePeriod)
+      };
+    }
     if (number(historyAgg.matchedDays) > 0 || number(historyAgg.totalTokens) > 0) {
       const { matchedDays, ...payload } = historyAgg;
       const response = {

@@ -36,6 +36,7 @@ const NODE_RUNTIME_SOURCE_FILES = Object.freeze([
   'src/hub/accountModels.js',
   'src/hub/accountProbeConfig.js',
   'src/hub/accountService.js',
+  'src/hub/calendarUsage.js',
   'src/hub/databaseConfig.js',
   'src/hub/displayRates.js',
   'src/hub/fingerprints/evaluation.js',

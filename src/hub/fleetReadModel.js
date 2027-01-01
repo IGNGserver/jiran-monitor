@@ -1,5 +1,6 @@
 'use strict';
 
+const { reconcileCalendarPeriods, rangeHistory } = require('./calendarUsage');
 const { randomBytes } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
 const { PERIODS, aggregateDevices, aggregateHistory, normalizeDeviceRecord, projectDeviceForNow, summarizeStats } = require('../shared/usage');
@@ -56,7 +57,7 @@ function createFleetReadModel({ store, staleAfterMs, timeZone = '', now = Date.n
   }
 
   function put(input, { normalized = false } = {}) {
-    const record = normalized ? input : normalizeDeviceRecord(input);
+    const record = reconcileCalendarPeriods(normalized ? input : normalizeDeviceRecord(input));
     if (!normalized) metrics.normalizedDevices++;
     const previous = records?.get(record.deviceId) || pending.get(record.deviceId);
     remember(record, previous);
@@ -98,7 +99,7 @@ function createFleetReadModel({ store, staleAfterMs, timeZone = '', now = Date.n
         if (version !== resetVersion) return;
         const next = new Map();
         for (const row of rows) {
-          const record = normalizeDeviceRecord(row);
+          const record = reconcileCalendarPeriods(normalizeDeviceRecord(row));
           metrics.normalizedDevices++;
           next.set(record.deviceId, record);
           if (!details.has(record.deviceId)) details.set(record.deviceId, revision());
@@ -134,6 +135,13 @@ function createFleetReadModel({ store, staleAfterMs, timeZone = '', now = Date.n
   async function history(deviceId = '') {
     const rows = await getRecords();
     return buildHistory(rows, now(), deviceId);
+  }
+
+  async function calendarRange(range) {
+    const rows = await getRecords();
+    const at = now();
+    const history = buildHistory(rows, at).document;
+    return rangeHistory(history, rows, range, at);
   }
 
   function buildHistory(rows, at, deviceId = '') {
@@ -248,7 +256,7 @@ function createFleetReadModel({ store, staleAfterMs, timeZone = '', now = Date.n
     return boundary;
   }
 
-  return { getRecords, put, remove, reset, history, usage, snapshot, device, nextBoundary,
+  return { getRecords, put, remove, reset, history, calendarRange, usage, snapshot, device, nextBoundary,
     metrics: () => ({ ...metrics }) };
 }
 

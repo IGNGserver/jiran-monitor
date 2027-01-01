@@ -253,3 +253,17 @@ export function resolveScopePeriod({ period, customRange, customPeriod, periods 
   if (isPresetRangePeriod(period)) return null;
   return periods?.[String(period || '')] || null;
 }
+
+/** Format calendar keys in UTC so a viewer in another zone sees the same dates. */
+export function scopeDates(period, now, timeZone, locale) {
+  if (!['today', 'yesterday', 'week', 'month'].includes(period)) return '';
+  const zone = isValidTimeZone(timeZone) ? timeZone : '';
+  const end = zonedDayKey(now, zone);
+  const last = period === 'yesterday' ? addDaysToKey(end, -1) : end;
+  const first = period === 'week' ? weekStartKey(end) : period === 'month' ? end.slice(0, 8) + '01' : last;
+  const format = new Intl.DateTimeFormat(locale, {
+    timeZone: 'UTC', month: 'short', day: 'numeric',
+    ...(first.slice(0, 4) !== last.slice(0, 4) ? { year: 'numeric' } : {})
+  });
+  return format.formatRange(new Date(first), new Date(last));
+}

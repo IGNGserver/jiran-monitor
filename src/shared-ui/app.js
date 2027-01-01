@@ -65,6 +65,7 @@ import {
   isPresetRangePeriod,
   coerceRangeInstants,
   localDayKey,
+  scopeDates,
   presetRangeWindow,
   presetRangeWindowMatches,
   resolveScopePeriod
@@ -538,6 +539,7 @@ const state = {
   presetController: null,
   presetRangeRequestKey: '',
   presetRangeSequence: 0,
+  presetDataKey: null,
   presetRangeFailedKey: '',
   presetRangeRetryAfter: 0,
   stream: 'offline',
@@ -1318,7 +1320,8 @@ function renderChrome() {
   // page with no statement of which window its figures describe whenever all
   // devices were selected, which is the default.
   const deviceScope = showScopeRow ? `${scopedDeviceCount} ${deviceCountLabel.toLowerCase()}` : '';
-  const scopeMeta = [periodLabel, deviceScope, dataAsOf].filter(Boolean).join(' · ');
+  const dates = scopeDates(selectedPeriod, new Date(), fleetTimeZone(), state.locale);
+  const scopeMeta = [periodLabel, dates, deviceScope, dataAsOf].filter(Boolean).join(' · ');
   const desc = String(viewDescription() || '').replace(/[。.]+$/u, '');
   const kicker = viewKicker();
   if (els.desktopScopeMeta) els.desktopScopeMeta.textContent = showScopeRow ? scopeMeta : '';
@@ -2655,11 +2658,13 @@ function applyStatsSnapshot(stats, meta = null) {
   // restored before any range has been fetched, and the first snapshot is the signal
   // that the host can answer it.
   const presetRange = pendingPresetRangeWindow();
+  // Clear an expired window before painting its new calendar label.
+  const presetRequest = presetRange && loadPresetRange(presetRange);
   // A snapshot frame is data-driven: it must not tear down an open dropdown or a
   // form the user is typing into. Deferring still accepts the frame; it just paints
   // after the interaction ends.
   render({ quiet: true });
-  if (presetRange) void loadPresetRange(presetRange).then(() => render({ quiet: true }));
+  if (presetRequest) void presetRequest.then(() => render({ quiet: true }));
   // Painted with real data: release a desktop window that is waiting to reveal.
   signalContentReady();
 }
@@ -3911,20 +3916,28 @@ function presetRangeKey(rangeWindow) {
   return `${rangeWindow.period}:${rangeWindow.startDate}:${rangeWindow.endDate}`;
 }
 
-/**
- * The calendar window the current selection asks for but does not have yet, or null.
- *
- * The window identity is what makes a range that crossed midnight refetch on the
- * next snapshot, and it is also the guard against re-requesting on every frame:
- * once `customRange` describes this window, nothing is pending.
- */
+// Local requests run a physical scan. Hub ranges can cheaply follow changes
+// to closed history and, for this week, each device's open day.
+function presetDataKey(period) {
+  const stats = state.stats;
+  if (!stats || (isCapable('desktopSettings') && state.desktopSettings?.hubMode !== 'client')) return null;
+  const live = period === 'week' ? stats.devices?.map(device => [
+    device.deviceId, device.periods?.today?.totalTokens, device.periods?.today?.costUsd
+  ]) : null;
+  return JSON.stringify([fleetTimeZone(), stats.historyRevision, stats.deviceHistoryRevision, live,
+    period === 'week' ? stats.periods?.today?.totalTokens : null]);
+}
+
 function pendingPresetRangeWindow() {
   if (!presetRangesEnabled() || state.customRange?.kind === 'custom'
     || (state.presetController && !state.presetRangeRequestKey)) return null;
   const rangeWindow = presetRangeWindow(state.prefs.period, new Date(), fleetTimeZone());
   if (!rangeWindow) return null;
-  if (presetRangeWindowMatches(rangeWindow, state.customRange)
-    && (state.customPeriod?.source !== 'local_fallback_after_hub_error' || Date.now() < state.presetRangeRetryAfter)) return null;
+  if (presetRangeWindowMatches(rangeWindow, state.customRange)) {
+    const fallback = state.customPeriod?.source === 'local_fallback_after_hub_error';
+    if (Date.now() < state.presetRangeRetryAfter
+      || (!fallback && state.presetDataKey === presetDataKey(rangeWindow.period))) return null;
+  }
   const key = presetRangeKey(rangeWindow);
   if (state.presetRangeRequest && state.presetRangeRequestKey === key) return null;
   if (key === state.presetRangeFailedKey && Date.now() < state.presetRangeRetryAfter) return null;
@@ -3934,8 +3947,8 @@ function pendingPresetRangeWindow() {
 /**
  * Fetch one preset calendar range.
  *
- * Deliberately not a poll: in local mode a range request runs tokscale, so it stays
- * a user action plus the snapshot-driven rollover check in pendingPresetRangeWindow().
+ * Coalesce snapshots while the request is running. Only a changed Hub
+ * measurement or calendar rollover invalidates a successful response.
  * A failure exposes a retry state for this window, and
  * backs off before the next snapshot retries it — a background retry stays quiet,
  * because the toast belongs to the click that asked for the number.
@@ -3945,6 +3958,12 @@ function loadPresetRange(rangeWindow, { notify = false } = {}) {
   const controller = new AbortController();
   state.presetController = controller;
   const key = presetRangeKey(rangeWindow);
+  const dataKey = presetDataKey(rangeWindow.period);
+  const refreshing = presetRangeWindowMatches(rangeWindow, state.customRange);
+  if (!refreshing) {
+    state.customRange = null;
+    state.customPeriod = null;
+  }
   const sequence = state.presetRangeSequence;
   state.presetRangeRequestKey = key;
   const current = () => sequence === state.presetRangeSequence
@@ -3968,13 +3987,16 @@ function loadPresetRange(rangeWindow, { notify = false } = {}) {
         endDate: rangeWindow.endDate
       };
       state.customPeriod = customPeriodFromRangePayload(payload);
+      state.presetDataKey = dataKey;
       state.presetRangeFailedKey = '';
       if (state.customPeriod.source === 'local_fallback_after_hub_error') state.presetRangeRetryAfter = Date.now() + PRESET_RANGE_RETRY_MS;
     } catch (error) {
       if (!current()) return;
       if (error?.status === 401) showAuth(true);
-      state.customRange = null;
-      state.customPeriod = null;
+      if (!refreshing || error?.status === 401) {
+        state.customRange = null;
+        state.customPeriod = null;
+      }
       state.presetRangeFailedKey = key;
       state.presetRangeRetryAfter = Date.now() + PRESET_RANGE_RETRY_MS;
       if (notify) showToast(tr('range.failed'));
@@ -3983,6 +4005,13 @@ function loadPresetRange(rangeWindow, { notify = false } = {}) {
         state.presetController = null;
         state.presetRangeRequest = null;
         state.presetRangeRequestKey = '';
+        // The last frame may have arrived while the request was pending.
+        // Replay its invalidation once, even if the stream goes idle.
+        if (current() && dataKey !== null && !state.presetRangeRetryAfter
+          && dataKey !== presetDataKey(rangeWindow.period)) {
+          const pending = pendingPresetRangeWindow();
+          if (pending) void loadPresetRange(pending).then(() => render({ quiet: true }));
+        }
       }
     }
   })();
