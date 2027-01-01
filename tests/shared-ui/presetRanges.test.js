@@ -242,3 +242,64 @@ test('leaving a preset cancels the request and ignores late success and failure'
     assert.equal(context.pendingPresetRangeWindow(), null, 'background stats must keep a manual selection');
   }
 });
+
+test('scope dates follow the fleet day and make both years visible across New Year', () => {
+  const { scopeDates } = require('../../src/shared-ui/core/dateRanges.js');
+  const now = new Date('2026-12-31T18:00:00Z');
+  const label = period => scopeDates(period, now, 'Asia/Shanghai', 'en-US');
+  assert.match(label('week'), /Dec.*28.*2026.*Jan.*1.*2027/);
+  assert.equal(label('month'), label('today'));
+  assert.match(label('today'), /Jan.*1/);
+  assert.match(label('yesterday'), /Dec.*31/);
+  assert.equal(label('allTime'), '');
+  assert.equal(label('custom'), '');
+});
+
+test('Hub week follows live totals and history, coalesces requests and leaves local scans alone', async () => {
+  const vm = require('node:vm');
+  const source = fs.readFileSync(path.join(REPO_ROOT, 'src/shared-ui/app.js'), 'utf8');
+  const loaders = source.slice(source.indexOf('const PRESET_RANGE_RETRY_MS'), source.indexOf('function switchView('));
+  const state = {
+    prefs: { period: 'week' }, presetRangeSequence: 0, stats: {
+      historyRevision: 'v1', periods: { today: { totalTokens: 10 } }
+    }
+  };
+  const requests = [];
+  const context = {
+    state, AbortController, presetRangeWindow, presetRangeWindowMatches,
+    fleetTimeZone: () => 'UTC', presetRangesEnabled: () => true,
+    isCapable: () => false, customPeriodFromRangePayload: payload => payload, render() {},
+    requestUsageRange() {
+      const request = Promise.withResolvers();
+      requests.push(request);
+      return request.promise;
+    }
+  };
+  vm.runInNewContext(loaders, context);
+  const pending = () => context.pendingPresetRangeWindow();
+  const first = context.loadPresetRange(pending());
+  state.stats.periods.today.totalTokens = 11;
+  assert.equal(pending(), null);
+  requests[0].resolve({ totalTokens: 100 });
+  await first;
+  assert.equal(requests.length, 2);
+  assert.equal(state.customPeriod.totalTokens, 100);
+  requests[1].resolve({ totalTokens: 101 });
+  await state.presetRangeRequest;
+  assert.equal(pending(), null);
+  state.stats.historyRevision = 'v2';
+  const refresh = context.loadPresetRange(pending());
+  requests[2].reject(new Error('offline'));
+  await refresh;
+  assert.equal(state.customPeriod.totalTokens, 101);
+  assert.equal(pending(), null, 'backoff');
+  state.presetRangeRetryAfter = 0;
+  assert.ok(pending());
+  context.isCapable = key => key === 'desktopSettings';
+  state.desktopSettings = { hubMode: 'local' };
+  state.presetDataKey = null;
+  state.stats.periods.today.totalTokens++;
+  assert.equal(pending(), null);
+  state.desktopSettings.hubMode = 'client';
+  assert.ok(pending());
+});
