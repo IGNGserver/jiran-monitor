@@ -13,6 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import com.igng.tokenmonitor.android.R
 import com.igng.tokenmonitor.android.data.model.HubAccountDto
 import com.igng.tokenmonitor.android.data.model.LimitProviderDto
+import com.igng.tokenmonitor.android.data.model.canEditAccounts
 import com.igng.tokenmonitor.android.ui.AccountPanel
 import com.igng.tokenmonitor.android.ui.AccountPanelControls
 import com.igng.tokenmonitor.android.ui.HubUiState

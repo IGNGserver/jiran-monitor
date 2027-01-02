@@ -318,12 +318,12 @@ test('a data update does not replay the entrance or chart sweep', () => {
 });
 
 test('the Android syncing indicator cannot change the header height', () => {
-  // The Material indicator is a Box overlay. Its translated position cannot move list items.
-  const overview = fs.readFileSync(path.join(
-    __dirname, '..', '..', 'android', 'app', 'src', 'main', 'java', 'com', 'igng', 'tokenmonitor', 'android', 'ui', 'overview', 'OverviewScreen.kt'
+  // The Mochi pull-to-refresh slot is owned by the scaffold, never a conditionally composed header row.
+  const reading = fs.readFileSync(path.join(
+    __dirname, '..', '..', 'android', 'app', 'src', 'main', 'java', 'com', 'igng', 'tokenmonitor', 'android', 'ui', 'mochi', 'Reading.kt'
   ), 'utf8');
-  assert.match(overview, /PullToRefreshDefaults\.Indicator\(\s*state = refreshState,\s*isRefreshing = state\.isRefreshing,\s*modifier = Modifier\s*\.align\(Alignment\.TopCenter\)/);
-  assert.doesNotMatch(overview, /if \(state\.isRefreshing\) \{\s*\n\s*Row\(/, 'the row is not conditionally composed');
+  assert.match(reading, /MochiLazyLargeTitleScaffold\(\s*title = "总览",\s*onRefresh = vm::refreshAndAwaitSummary/);
+  assert.doesNotMatch(reading, /if \(state\.isRefreshing\) \{\s*\n\s*Row\(/, 'the row is not conditionally composed');
 });
 
 test('the device action menu carries a stable key so it reopens on the same row', () => {
