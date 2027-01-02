@@ -38,3 +38,22 @@
 -keep class com.igng.tokenmonitor.android.widget.*Provider { public <init>(); }
 -keep class com.igng.tokenmonitor.android.widget.WidgetActionReceiver { public <init>(); }
 -keep class com.igng.tokenmonitor.android.widget.WidgetConfigActivity { public <init>(); }
+
+# Room databases (including WorkManager's WorkDatabase_Impl) are instantiated reflectively
+# via Class.forName(...).getDeclaredConstructor().newInstance(). WorkManager 2.9.x pulls
+# room-runtime 2.5.x whose consumer rules omit `<init>()` under AGP 9 / R8 full mode.
+-keep class * extends androidx.room.RoomDatabase {
+  <init>();
+}
+-keep class androidx.work.impl.WorkDatabase_Impl {
+  public <init>();
+}
+-keep class * extends androidx.work.ListenableWorker {
+  public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class * extends androidx.work.InputMerger {
+  public <init>();
+}
+-keep class * implements androidx.startup.Initializer {
+  public <init>();
+}

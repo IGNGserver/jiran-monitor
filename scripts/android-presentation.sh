@@ -252,14 +252,30 @@ subprocess.run(["adb", "shell", "input", "keyevent", "4"], check=True)
 time.sleep(0.5)
 
 root = dump_root(xml_path)
-_, http_pt = find_node(root, lambda n: "允许远程 HTTP" in (n.attrib.get("text", "") + n.attrib.get("content-desc", "")))
+http_node, http_pt = find_node(root, lambda n: "允许远程 HTTP" in (n.attrib.get("text", "") + n.attrib.get("content-desc", "")))
 if http_pt:
-    tap(http_pt)
+    row_y = http_pt[1]
+    toggles = all_nodes(
+        root,
+        lambda n: (n.attrib.get("checkable") == "true" or n.attrib.get("clickable") == "true")
+        and parse_bounds(n.attrib.get("bounds")) is not None
+        and abs(parse_bounds(n.attrib.get("bounds"))[1] - row_y) <= 80,
+    )
+    checkable = [item for item in toggles if item[0].attrib.get("checkable") == "true"]
+    if checkable:
+        target_pt = checkable[0][1]
+    elif toggles:
+        target_pt = toggles[-1][1]
+    else:
+        target_pt = http_pt
+    print(f"Tapping 允许远程 HTTP control at {target_pt}")
+    tap(target_pt)
     time.sleep(0.5)
     root = dump_root(xml_path)
 
 _, save_pt = find_node(root, lambda n: n.attrib.get("text") == "保存" or n.attrib.get("content-desc") == "保存")
 if not save_pt:
+    print("Latest UI XML:\n" + open(xml_path, encoding="utf-8", errors="replace").read()[:4000])
     sys.exit("Could not find 保存 button")
 tap(save_pt)
 print("Tapped 保存; waiting for 总览...")
@@ -282,6 +298,7 @@ for i in range(10):
         pass
 
 if not overview_seen:
+    print("Latest UI XML:\n" + open(xml_path, encoding="utf-8", errors="replace").read()[:4000])
     sys.exit("Did not observe 总览 after saving Hub connection")
 
 for tab_label in ("账户", "管理"):
