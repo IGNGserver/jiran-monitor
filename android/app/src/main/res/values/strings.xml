@@ -196,8 +196,6 @@
   <string name="probe_project">Project</string>
   <string name="probe_site">Site (global / cn)</string>
   <string name="probe_adapter">Adapter</string>
-  <string name="style_shortcut">Switch interface</string>
-  <string name="style_return">Switch to Mochi</string>
   <string name="directory_alias">Display name</string>
   <string name="directory_group">Group</string>
   <string name="directory_note">Note</string>

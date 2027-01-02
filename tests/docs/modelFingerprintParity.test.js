@@ -108,14 +108,16 @@ test('Web/PWA and connected desktop expose the shared Model Fingerprint page saf
   assert.doesNotMatch(actions, /Notification\.requestPermission|new Notification|serviceWorker\.showNotification|webhook|telegram|bark/i);
 });
 
-test('Android exposes the feature under More with Material 3, non-saveable secret input and connection generation', () => {
+test('Android exposes the feature under Mochi Management/Accounts with non-saveable secret input and connection generation', () => {
   const api = read('android/app/src/main/java/com/igng/tokenmonitor/android/data/remote/HubApi.kt');
   const dtos = read('android/app/src/main/java/com/igng/tokenmonitor/android/data/model/HubDtos.kt');
   const repository = read('android/app/src/main/java/com/igng/tokenmonitor/android/data/repository/HubRepository.kt');
   const viewModel = read('android/app/src/main/java/com/igng/tokenmonitor/android/ui/HubViewModel.kt');
   const uiModel = read('android/app/src/main/java/com/igng/tokenmonitor/android/ui/fingerprints/FingerprintUiModel.kt');
-  const screen = read('android/app/src/main/java/com/igng/tokenmonitor/android/ui/more/FingerprintsScreen.kt');
-  const more = read('android/app/src/main/java/com/igng/tokenmonitor/android/ui/more/MoreScreens.kt');
+  const screen = read('android/app/src/main/java/com/igng/tokenmonitor/android/ui/mochi/Fingerprints.kt');
+  const settings = read('android/app/src/main/java/com/igng/tokenmonitor/android/ui/mochi/Settings.kt');
+  const accounts = read('android/app/src/main/java/com/igng/tokenmonitor/android/ui/mochi/Accounts.kt');
+  const workspace = read('android/app/src/main/java/com/igng/tokenmonitor/android/ui/mochi/MochiWorkspace.kt');
   const app = read('android/app/src/main/java/com/igng/tokenmonitor/android/ui/TokenMonitorApp.kt');
   assert.match(dtos, /hubModelFingerprints: Boolean = false/);
   assert.match(dtos, /modelFingerprintVersion: Int\? = null/);
@@ -142,23 +144,15 @@ test('Android exposes the feature under More with Material 3, non-saveable secre
   assert.match(uiModel, /fun supportsFingerprints|hubModelFingerprints/);
   assert.match(uiModel, /class FingerprintRequestGuard/);
   assert.match(uiModel, /operationId|operationId/);
-  assert.match(screen, /fun FingerprintSecretInput[\s\S]*?FormField\([\s\S]*?isPassword = true/);
-  const controls = read('android/app/src/main/java/com/igng/tokenmonitor/android/ui/components/Controls.kt');
-  for (const implementation of [
-    controls,
-    read('android/app/src/main/java/com/igng/tokenmonitor/android/ui/theme/coui/CouiComponents.kt'),
-    read('android/app/src/main/java/com/igng/tokenmonitor/android/ui/theme/coui/CouiKitBridge.kt'),
-    read('android/app/src/miuix/kotlin/com/igng/tokenmonitor/android/ui/theme/miuix/CommunityMiuix.kt')
-  ]) {
-    assert.match(implementation, /if \(isPassword\) PasswordVisualTransformation/);
-    assert.match(implementation, /autoCorrectEnabled = if \(isPassword\) false/);
-  }
-  assert.match(screen, /var apiKey by remember\(/);
-  assert.doesNotMatch(screen, /var apiKey by rememberSaveable/);
-  assert.match(screen, /apiKey = ""/);
-  assert.match(more, /if \(ready.fingerprints\)/);
-  assert.match(more, /navigate\("fingerprints"\)/);
-  assert.match(app, /composable\("fingerprints"\)/);
+  assert.match(screen, /MochiTextField\(\s*secret,[\s\S]*?secure = true/);
+  assert.match(screen, /var secret by remember\(/);
+  assert.doesNotMatch(screen, /var secret by rememberSaveable/);
+  assert.match(screen, /clearFingerprintSecretState\(\)/);
+  assert.match(settings, /if \(ready\.fingerprints/);
+  assert.match(settings, /open\("fingerprints"\)/);
+  assert.match(accounts, /fingerprints/);
+  assert.match(workspace, /"fingerprints" -> Fingerprints\(/);
+  assert.match(app, /MochiWorkspace\(/);
   assert.doesNotMatch(screen, /WorkManager|NotificationManager|showNotification|webhook|telegram|bark/i);
 });
 

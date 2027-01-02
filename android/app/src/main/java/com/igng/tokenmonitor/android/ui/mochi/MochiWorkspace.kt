@@ -8,7 +8,8 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
@@ -20,6 +21,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.igng.tokenmonitor.android.R
@@ -100,9 +102,13 @@ internal fun MochiWorkspace(
           fun open(target: String, from: String? = null) {
             val prefix = target.substringBefore('/')
             val isExplicitRoot = target == "status" ||
-              target in listOf("overview", "analytics", "analytics/tools", "analytics/models", "analytics/trends", "accounts", "devices", "more")
+              target in listOf("overview", "analytics", "analytics/tools", "analytics/models", "analytics/trends", "accounts", "devices", "more", "settings")
             if (isExplicitRoot) {
-              val tab = if (target == "status") "accounts" else prefix
+              val tab = when (target) {
+                "status" -> "accounts"
+                "settings" -> "more"
+                else -> prefix
+              }
               val root = tabs.indexOfFirst { it.first == tab }
               if (root >= 0) {
                 if (nav.canPop) nav.popToRootImmediately()
@@ -116,26 +122,6 @@ internal fun MochiWorkspace(
               }
             } else if (target != nav.current) {
               nav.push(target, from = from)
-            }
-          }
-
-          val handoff = LocalStyleHandoff.current
-          val activeTab = tabs[tabState.selectedIndex].first
-          SideEffect {
-            handoff?.current = when {
-              nav.current.startsWith("drill/") -> when (nav.current.removePrefix("drill/")) {
-                "tools" -> "analytics"
-                "models" -> "analytics/models"
-                "trends" -> "analytics/trends"
-                "devices" -> "devices"
-                "status" -> "status"
-                else -> activeTab
-              }
-              nav.current != "root" -> sharedDestination(nav.current)
-              activeTab == "accounts" && health -> "status"
-              activeTab == "analytics" && analysis == 1 -> "analytics/models"
-              activeTab == "analytics" && analysis == 2 -> "analytics/trends"
-              else -> activeTab
             }
           }
 
@@ -185,15 +171,32 @@ internal fun MochiWorkspace(
                     targetState = index,
                     transitionSpec = {
                       if (reduce) EnterTransition.None togetherWith ExitTransition.None
-                      else (fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 48 }) togetherWith fadeOut(tween(130))
+                      else {
+                        val forward = targetState > initialState
+                        (fadeIn(tween(200)) + slideInHorizontally(tween(220)) { if (forward) it / 16 else -it / 16 }) togetherWith
+                          (fadeOut(tween(130)) + slideOutHorizontally(tween(160)) { if (forward) -it / 24 else it / 24 })
+                      }
                     },
                     label = "mochiTabSwitch"
                   ) { activeIndex ->
                     when (tabs[activeIndex].first) {
                       "overview" -> Overview(state, hub, prefs) { target -> open(target) }
                       "analytics" -> Analysis(state, hub, analysis, { analysis = it }, { target -> open(target) })
-                      "accounts" -> if (health) Quotas(state, hub, { target -> open(target) })
-                      else Accounts(state, hub) { target -> open(target) }
+                      "accounts" -> AnimatedContent(
+                        targetState = health,
+                        transitionSpec = {
+                          if (reduce) EnterTransition.None togetherWith ExitTransition.None
+                          else {
+                            val forward = targetState && !initialState
+                            (fadeIn(tween(200)) + slideInHorizontally(tween(220)) { if (forward) it / 14 else -it / 14 }) togetherWith
+                              (fadeOut(tween(120)) + slideOutHorizontally(tween(150)) { if (forward) -it / 20 else it / 20 })
+                          }
+                        },
+                        label = "mochiAccountsSubTab"
+                      ) { showHealth ->
+                        if (showHealth) Quotas(state, hub, { target -> open(target) })
+                        else Accounts(state, hub) { target -> open(target) }
+                      }
                       "devices" -> Devices(state, hub, { target -> open(target) })
                       "more" -> Management(state, hub, prefs, preferences, connection, connect, updates) { target -> open(target) }
                     }
@@ -254,22 +257,13 @@ internal fun MochiWorkspace(
           }
 
           LaunchedEffect(initial) {
-            val resume = handoff?.resume
-            handoff?.resume = null
-            if (initial == null) {
-              if (resume != null) {
-                val route = sharedDestination(resume)
-                open(com.igng.tokenmonitor.android.ui.core.topDestination(route))
-                open(route)
-              }
-              return@LaunchedEffect
-            }
-            if (initial == "fingerprints" ||
-              (initial.startsWith("account/") && validAccountId(initial.removePrefix("account/")))) {
-              accountRoute(initial)
-            } else if (initial in WIDGET_DESTINATIONS) {
-              if (initial == "settings" || initial == "widgets") tabState.select(tabs.lastIndex)
-              open(initial)
+            val target = initial ?: return@LaunchedEffect
+            if (target == "fingerprints" ||
+              (target.startsWith("account/") && validAccountId(target.removePrefix("account/")))) {
+              accountRoute(target)
+            } else if (target in WIDGET_DESTINATIONS) {
+              if (target == "settings" || target == "widgets") tabState.select(tabs.lastIndex)
+              open(target)
             }
             consumed()
           }
@@ -296,9 +290,12 @@ private fun SettingsPanes(
   var selected by rememberSaveable(route) { mutableStateOf(route) }
   BoxWithConstraints(Modifier.fillMaxSize()) {
     val wide = canSplit()
-    val section = if (wide && selected == "settings") "appearance" else selected
+    val section = if (wide && selected == "settings") "settings/connection" else selected
     val directory: @Composable () -> Unit = {
-      SettingsPage(prefs, preferences, { if (wide) selected = it else open(it) })
+      val liveState by hub.state.collectAsStateWithLifecycle()
+      Management(liveState, hub, prefs, preferences, connection, connect, updates) { target ->
+        if (wide && target in setOf("settings/connection", "updates")) selected = target else open(target)
+      }
     }
     val detail: @Composable () -> Unit = {
       key(section) {

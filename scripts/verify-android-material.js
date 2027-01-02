@@ -1,49 +1,44 @@
-// Android-specific checks. The browser and Electron keep their own platform contract.
+// Android-specific checks. The client is Mochi-only; other platforms keep their own contract.
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 
 const root = path.join(__dirname, '../android/app/src/main');
 const files = fs.readdirSync(root, { recursive: true }).filter(file => /\.(kt|xml)$/.test(file));
-// Theme packages can have identically named screens. Check each contract at its owning path.
 const source = file => fs.readFileSync(path.join(root, 'java/com/igng/tokenmonitor/android', file), 'utf8');
+
 for (const file of files) {
-  assert.doesNotMatch(file, /fluent/i);
+  assert.doesNotMatch(file, /fluent/i, file);
   const text = fs.readFileSync(path.join(root, file), 'utf8');
   assert.doesNotMatch(text, /fluent|indication\s*=\s*null/i, file);
+  assert.doesNotMatch(
+    text,
+    /import androidx\.compose\.material3\.(?!adaptive\.)|import androidx\.navigation\.|com\.itos\.coui|top\.yukonga\.miuix|KEY_COMPONENT_STYLE|"component_style"|FrontendCatalog|ThemePresentation|installedFrontends|StyleHandoff|MATERIAL_STYLE_ID|COUI_STYLE_ID/,
+    file
+  );
   if (file.split(path.sep).join('/').includes('/ui/mochi/')) {
-    assert.doesNotMatch(text, /import (androidx\.(compose\.material3|navigation\.compose)|.*\.theme\.(m3e|coui|miuix)\.)/, file);
-  }
-  const owner = file.split(path.sep).join('/').match(/\/ui\/theme\/(m3e|coui|miuix)\//)?.[1];
-  if (owner) {
-    for (const [, target] of text.matchAll(/\bcom\.igng\.tokenmonitor\.android\.ui\.theme\.(m3e|coui|miuix)\./g)) {
-      assert.equal(target, owner, file + ' must use shared contracts instead of a sibling theme');
-    }
+    assert.doesNotMatch(text, /import androidx\.compose\.material3\./, file);
   }
 }
 
 for (const [file, patterns] of Object.entries({
-  'data/local/UserPreferencesStore.kt': [/KEY_COMPONENT_STYLE\s*=\s*"component_style"/,
-    /MATERIAL_STYLE_ID\s*=\s*"m3e"/, /COUI_STYLE_ID\s*=\s*"coui17"/],
+  'MainActivity.kt': [/mochiEnableEdgeToEdge\(\)/, /MochiSurface\(/],
+  'TokenMonitorApplication.kt': [/@HiltAndroidApp/],
+  'ui/TokenMonitorApp.kt': [/MochiWorkspace\(/, /TabletopSummary\(/, /WIDGET_DESTINATIONS/],
   'ui/mochi/MochiSurface.kt': [/MochiTheme\(/, /ProvideMochiOverscroll/, /MochiThemeRevealHost/],
-  'ui/mochi/MochiWorkspace.kt': [/MochiNavHost\(/, /MochiTabScaffold\(/, /WIDGET_DESTINATIONS/],
+  'ui/mochi/MochiWorkspace.kt': [/MochiNavHost\(/, /MochiTabScaffold\(/],
   'ui/mochi/Trends.kt': [/setProgress\s*\{/, /onKeyEvent/],
-  'MainActivity.kt': [/mochiEnableEdgeToEdge\(\)/, /MochiSurface\(/, /JiranTheme\([^)]*prefs\.componentStyleId/],
-  'widget/WidgetConfigActivity.kt': [/JiranTheme\([^)]*prefs\.componentStyleId/],
-  'ui/more/MoreScreens.kt': [/ComponentStylePicker\s*\{[^}]*preferencesViewModel\.setComponentStyle\(/],
-  'ui/more/ComponentStylePicker.kt': [/componentStyles\.available/, /onSelect\(style\.id\)/],
-  'ui/theme/Theme.kt': [/dynamicDarkColorScheme/, /dynamicLightColorScheme/, /componentStyles\.resolve\(componentStyleId\)/],
-  'ui/theme/m3e/MaterialStyle.kt': [/MaterialExpressiveTheme\(/, /MotionScheme\.expressive\(/, /appScheme\(/],
-  'ui/components/Scaffold.kt': [/TouchMin\s*=\s*48\.dp/],
-  'ui/components/Controls.kt': [/LoadingIndicator\(/, /ButtonGroupDefaults/, /Switch\(/, /maxOf\(targetSize, TouchMin\)/],
-  'ui/AdaptiveWorkspace.kt': [/currentWindowAdaptiveInfo\(/, /NavigationSuiteScaffold\(/, /ListDetailPaneScaffold\(/,
-    /SupportingPaneScaffold\(/, /excludedBounds\s*=/, /isSeparating/, /isOccluding/],
-  'widget/WidgetPalette.kt': [/componentStyles\.resolve\(preferences\.componentStyleId\)/, /\.presentation\.environment\(/],
-  'ui/components/TrendCharts.kt': [/setProgress\s*\{/, /onKeyEvent/]
+  'widget/WidgetConfigActivity.kt': [/mochiEnableEdgeToEdge\(\)/, /MochiSurface\(/, /WidgetSetup\(/],
+  'widget/WidgetPalette.kt': [/mochiPalette\(/, /WidgetStatusColors\.forMode\(/]
 })) {
   const text = source(file);
   for (const pattern of patterns) assert.match(text, pattern, file);
 }
+
+const gradle = fs.readFileSync(path.join(__dirname, '../android/app/build.gradle.kts'), 'utf8');
+assert.match(gradle, /isMinifyEnabled\s*=\s*true/);
+assert.match(gradle, /isShrinkResources\s*=\s*true/);
+assert.doesNotMatch(gradle, /project\(":coui"\)|miuix-ui-android|compose\.material3/);
 
 function luminance(hex) {
   const values = hex.match(/../g).map(pair => Number.parseInt(pair, 16) / 255)
@@ -51,33 +46,38 @@ function luminance(hex) {
   return values[0] * 0.2126 + values[1] * 0.7152 + values[2] * 0.0722;
 }
 
-const statuses = [...source('ui/theme/Theme.kt').matchAll(/val ColorScheme\.(\w+): Color .*?Color\(0xFF(\w{6})\) else Color\(0xFF(\w{6})\)/g)];
-const palettes = [...source('ui/theme/Color.kt').matchAll(/(light|dark)ColorScheme\(([\s\S]*?)\n {2}\)/g)];
-assert.equal(palettes.length, 14, 'Seven custom seeds in both modes');
-let checked = 0;
-for (const [index, [, mode, body]] of palettes.entries()) {
-  const colors = Object.fromEntries([...body.matchAll(/(\w+) = Color\(0xFF(\w{6})\)/g)]
-    .map(([, key, hex]) => [key, hex]));
-  for (const [, name, dark, light] of statuses) colors[name] = mode === 'dark' ? dark : light;
-  const check = (fg, bg, minimum = 4.5) => {
-    assert.ok(colors[fg] && colors[bg], 'Missing roles ' + fg + '/' + bg);
-    const a = luminance(colors[fg]);
-    const b = luminance(colors[bg]);
-    const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-    assert.ok(ratio >= minimum, [index, mode, fg, bg, ratio].join(' '));
-    checked++;
-  };
-  for (const surface of ['surface', 'surfaceContainerLow', 'surfaceContainer', 'surfaceContainerHigh', 'surfaceContainerHighest']) {
-    check('onSurface', surface);
-    check('onSurfaceVariant', surface);
-  }
-  for (const role of ['Primary', 'Secondary', 'Tertiary', 'Error', 'Warning', 'Success']) {
-    const key = role[0].toLowerCase() + role.slice(1);
-    check(key, 'surface');
-    if (!['Warning', 'Success'].includes(role)) check('on' + role, key);
-    check('on' + role + 'Container', key + 'Container');
-  }
-  check('inverseOnSurface', 'inverseSurface');
-  check('outline', 'surface', 3);
+function contrast(fgHex, bgHex) {
+  const a = luminance(fgHex);
+  const b = luminance(bgHex);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
-console.log('Android frontend checks passed, Material contrast checked across ' + checked + ' colour pairs.');
+
+const tokens = source('ui/mochi/MochiThemeTokens.kt');
+const seedColors = [...tokens.matchAll(/ThemeSeedId\.(\w+)\s*->\s*Color\(0xFF(\w{6})\)/g)];
+assert.ok(seedColors.length >= 7, 'All theme seed primaries must be defined');
+let checked = 0;
+for (const [, name, hex] of seedColors) {
+  const ratio = contrast(hex, 'FFFFFF');
+  assert.ok(ratio >= 4.5, `Seed ${name} (#${hex}) contrast on white too low: ${ratio.toFixed(2)}`);
+  checked++;
+}
+
+for (const mode of ['dark', 'light']) {
+  const match = tokens.match(new RegExp(`private val ${mode} = StatusColorSet\\(([\\s\\S]*?)\\n  \\)`));
+  assert.ok(match, `Missing ${mode} WidgetStatusColors`);
+  const colors = Object.fromEntries([...match[1].matchAll(/(\w+)\s*=\s*Color\(0xFF(\w{6})\)/g)].map(([, k, h]) => [k, h]));
+  const surface = mode === 'dark' ? '131318' : 'FFFFFF';
+  for (const [fg, bg] of [
+    ['success', surface],
+    ['warning', surface],
+    ['onSuccessContainer', 'successContainer'],
+    ['onWarningContainer', 'warningContainer']
+  ]) {
+    assert.ok(colors[fg] && (colors[bg] || bg === surface), `Missing ${mode} ${fg}/${bg}`);
+    const ratio = contrast(colors[fg], colors[bg] || bg);
+    assert.ok(ratio >= 4.5, `${mode} ${fg}/${bg} contrast too low: ${ratio.toFixed(2)}`);
+    checked++;
+  }
+}
+
+console.log(`Android Mochi-only checks passed, contrast verified across ${checked} colour pairs.`);

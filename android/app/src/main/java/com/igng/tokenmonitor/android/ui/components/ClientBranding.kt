@@ -1,25 +1,6 @@
 package com.igng.tokenmonitor.android.ui.components
 
-import androidx.compose.material3.MaterialTheme
-import com.igng.tokenmonitor.android.ui.theme.*
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
-import com.igng.tokenmonitor.android.ui.theme.GroupShapes
-import com.igng.tokenmonitor.android.ui.theme.LocalDarkTheme
-import androidx.compose.ui.draw.clip
-import androidx.compose.material3.Icon
-import androidx.compose.ui.res.painterResource
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 
 /**
@@ -145,48 +126,44 @@ object ClientBranding {
     "micode" to Color(0xFF333333),
     "mimo" to Color(0xFFFF6700),
     "xiaomi" to Color(0xFFFF6700),
-    "zcode" to Color(0xFF333333),
+    "zcode" to Color(0xFF1C2026),
     "kiro" to Color(0xFF9046FF),
-    "codebuddy" to Color(0xFF6C4DFF),
-    "workbuddy" to Color(0xFF0DC8A5),
-    "proma" to Color(0xFF333333),
-    "moonshot" to Color(0xFF16191E),
+    "codebuddy" to Color(0xFF00D68F),
+    "workbuddy" to Color(0xFF00D68F),
+    "proma" to Color(0xFF2B2D30),
     "minimax" to Color(0xFFF23F5D),
-    "doubao" to Color(0xFF1E37FC),
-    "ollama" to Color(0xFF888888),
-    "zai" to Color(0xFF333333),
-    "zaiteam" to Color(0xFF333333),
+    "doubao" to Color(0xFF0066FF),
+    "ollama" to Color(0xFF4B5563),
+    "moonshot" to Color(0xFF16191E),
+    "zai" to Color(0xFF1C2026),
+    "zaiteam" to Color(0xFF1C2026),
     "cohere" to Color(0xFF39594D),
-    "volcengine" to Color(0xFF006EFF),
+    "volcengine" to Color(0xFF3370FF),
     "qoder" to Color(0xFF2ADB5C),
-    "openrouter" to Color(0xFF6B57FF),
-    "default" to Color(0xFF6AB4F0),
-
-    // Every remaining wired harness. These mirror CLIENT_LABELS /
-    // CLIENT_COLORS in src/shared-ui/core/data.js one-for-one; a new tracked id
-    // has to be added to both, which tests/shared/clientTracking.test.js asserts.
-    "roocode" to Color(0xFF7C3AED),
+    "openrouter" to Color(0xFF6467F2),
+    "default" to Color(0xFF6B57FF),
+    "roocode" to Color(0xFF3B82F6),
     "amp" to Color(0xFFF34E3F),
-    "droid" to Color(0xFF000000),
-    "mux" to Color(0xFF5B21B6),
+    "droid" to Color(0xFF4B5563),
+    "mux" to Color(0xFF6366F1),
     "kilo" to Color(0xFFF8F676),
-    "crush" to Color(0xFF7D5CFF),
-    "goose" to Color(0xFF000000),
-    "codebuff" to Color(0xFF4D8CFF),
-    "freebuff" to Color(0xFF22C55E),
-    "trae" to Color(0xFF0EA5E9),
+    "crush" to Color(0xFFEC4899),
+    "goose" to Color(0xFF475569),
+    "codebuff" to Color(0xFF10B981),
+    "freebuff" to Color(0xFF14B8A6),
+    "trae" to Color(0xFF00E599),
     "warp" to Color(0xFF01A4FF),
-    "gjc" to Color(0xFFF59E0B),
-    "jcode" to Color(0xFF6366F1),
-    "junie" to Color(0xFFFE2857),
-    "opencodereview" to Color(0xFF0EA5E9),
+    "gjc" to Color(0xFF8B5CF6),
+    "jcode" to Color(0xFFF59E0B),
+    "junie" to Color(0xFF47E054),
+    "opencodereview" to Color(0xFF64748B),
     "devin-cli" to Color(0xFF111827),
     "devin-desktop" to Color(0xFF111827),
-    "senpi" to Color(0xFF8B5CF6),
-    "augment" to Color(0xFFFF5C35),
+    "senpi" to Color(0xFF06B6D4),
+    "augment" to Color(0xFF7C3AED),
     "kimchi" to Color(0xFFE11D48),
-    "prime-agent" to Color(0xFF0F766E),
-    "cherrystudio" to Color(0xFFFF5A5F),
+    "prime-agent" to Color(0xFF2563EB),
+    "cherrystudio" to Color(0xFFEA4335),
     "mcode" to Color(0xFFF23F5D),
     "fx" to Color(0xFF3B82F6),
     "lmstudio" to Color(0xFF5A67D8),
@@ -234,28 +211,22 @@ object ClientBranding {
   fun color(id: String): Color = liftDark(rawColor(id))
 
   /**
-   * Brand colour usable as a *foreground* on this client's own quiet tile.
-   * Near-black monochrome marks (Kimi, Grok, Copilot, Cursor, Proma, ZCode, Cline, …)
-   * use neutral foreground on dark surfaces, saturated dark hues lift toward white,
-   * and ultra-bright yellow marks (Kilo) flip to dark ink on light surfaces.
+   * Brand colour usable as a foreground on a quiet tinted tile.
+   * Near-black monochrome marks use [onSurface] on dark surfaces, saturated dark hues
+   * lift toward white, and ultra-bright yellow marks flip to [onSurface] on light surfaces.
    */
-  @Composable
-  fun liftDarkTinted(clientId: String): Color {
+  fun adaptiveForeground(clientId: String, dark: Boolean, onSurface: Color): Color {
     val raw = rawColor(clientId)
     val lum = relativeLuminance(raw)
     val chroma = colorChroma(raw)
-    val scheme = MaterialTheme.colorScheme
-    // The *resolved* theme, not `isSystemInDarkTheme()`: the client lets a user pin dark
-    // while the platform stays light, and asking the system here made the lifted colour
-    // and the tile alpha disagree with the surface they were painted on.
-    return if (LocalDarkTheme.current) {
+    return if (dark) {
       when {
-        lum < 0.14f && chroma < 0.14f -> scheme.onSurface
+        lum < 0.14f && chroma < 0.14f -> onSurface
         lum < 0.14f -> blend(raw, Color.White, 0.45f)
         else -> raw
       }
     } else {
-      if (lum > 0.65f) scheme.onSurface else raw
+      if (lum > 0.65f) onSurface else raw
     }
   }
 
@@ -310,93 +281,4 @@ object ClientBranding {
       else -> "?"
     }
   }
-}
-
-@Composable
-fun ClientMonogram(
-  clientId: String,
-  modifier: Modifier = Modifier,
-  size: Dp = 28.dp
-) {
-  val bg = ClientBranding.color(clientId)
-  val isDark = LocalDarkTheme.current
-  val fg = if (0.2126f * bg.red + 0.7152f * bg.green + 0.0722f * bg.blue > 0.55f) {
-    Color(0xFF1A1A1A)
-  } else {
-    Color.White
-  }
-  val mark = ClientIcons.drawable(clientId)
-  if (mark != 0) {
-    val colors = MaterialTheme.colorScheme
-    val isMulticolor = ClientIcons.isMulticolor(clientId)
-    val iconTint = if (isMulticolor) Color.Unspecified else ClientBranding.liftDarkTinted(clientId)
-    val useNeutralTile = isMulticolor || (isDark && ClientBranding.isNeutralDarkBrand(clientId))
-    val useWarmLightTile = !isMulticolor && !isDark && ClientBranding.isHighLuminanceBrand(clientId)
-    // Multicolor marks keep their authored brand palette (`Color.Unspecified`) on a
-    // quiet neutral tile so layered colours and gradients are never flattened into a
-    // single silhouette. Near-black monochrome brands on dark theme also use the
-    // neutral tile with neutralForeground1 for reliable contrast.
-    val tileBg = when {
-      useNeutralTile -> colors.surfaceContainer
-      useWarmLightTile -> bg.copy(alpha = 0.45f)
-      isDark -> iconTint.copy(alpha = 0.20f)
-      else -> bg.copy(alpha = 0.12f)
-    }
-    val tileBorder = when {
-      useNeutralTile -> colors.outlineVariant
-      useWarmLightTile -> bg.copy(alpha = 0.85f)
-      isDark -> iconTint.copy(alpha = 0.34f)
-      else -> bg.copy(alpha = 0.18f)
-    }
-    Box(
-      modifier = modifier
-        .size(size)
-        .clip(GroupShapes.controlCorner)
-        .background(tileBg)
-        .border(0.5.dp, tileBorder, GroupShapes.controlCorner),
-      contentAlignment = Alignment.Center
-    ) {
-      Icon(
-        painter = painterResource(mark),
-        contentDescription = ClientBranding.label(clientId),
-        tint = iconTint,
-        modifier = Modifier.size(size * 0.65f)
-      )
-    }
-    return
-  }
-  Box(
-    modifier = modifier
-      .size(size)
-      .clip(GroupShapes.controlCorner)
-      .background(bg),
-    contentAlignment = Alignment.Center
-  ) {
-    Text(
-      ClientBranding.monogram(clientId),
-      color = fg,
-      fontSize = (size.value * 0.36f).sp,
-      fontWeight = FontWeight.Bold,
-      style = MaterialTheme.typography.labelSmall.copy(fontSize = (size.value * 0.36f).sp)
-    )
-  }
-}
-
-@Composable
-fun PlatformOsIcon(
-  platform: String?,
-  modifier: Modifier = Modifier,
-  size: Dp = 16.dp
-) {
-  val iconId = ClientBranding.platformIconId(platform) ?: return
-  val mark = ClientIcons.drawable(iconId)
-  if (mark == 0) return
-  val colors = MaterialTheme.colorScheme
-  val isMulticolor = ClientIcons.isMulticolor(iconId)
-  Icon(
-    painter = painterResource(mark),
-    contentDescription = null,
-    tint = if (isMulticolor) Color.Unspecified else colors.onSurfaceVariant,
-    modifier = modifier.size(size)
-  )
 }

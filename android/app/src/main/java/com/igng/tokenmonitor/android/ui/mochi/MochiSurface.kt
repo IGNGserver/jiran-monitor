@@ -1,21 +1,24 @@
 package com.igng.tokenmonitor.android.ui.mochi
 
 import android.content.Context
-import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.runtime.*
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import com.igng.tokenmonitor.android.data.local.*
+import com.igng.tokenmonitor.android.data.local.HapticsMode
+import com.igng.tokenmonitor.android.data.local.ThemeMode
+import com.igng.tokenmonitor.android.data.local.ThemeSeedId
+import com.igng.tokenmonitor.android.data.local.UserPreferences
 import com.igng.tokenmonitor.android.ui.FoldSafeArea
-import com.igng.tokenmonitor.android.ui.theme.rememberMotionEnabled
-import com.igng.tokenmonitor.android.ui.theme.staticScheme
 import ui.feice.mochi.anim.LocalMochiReduceMotion
 import ui.feice.mochi.anim.mochiReduceMotion
 import ui.feice.mochi.effect.content.*
@@ -28,9 +31,7 @@ internal val LocalReveal = staticCompositionLocalOf<MochiThemeRevealState?> { nu
 
 // Also callable by the widget worker, without a composition or a live Activity.
 internal fun mochiPalette(context: Context, seed: ThemeSeedId, dark: Boolean): MochiColorScheme {
-  val color = if (seed == ThemeSeedId.System && Build.VERSION.SDK_INT >= 31) {
-    Color(context.getColor(android.R.color.system_accent1_500))
-  } else staticScheme(seed, false).primary
+  val color = resolveSeedColor(context, seed)
   return if (dark) darkColorScheme(color) else lightColorScheme(color)
 }
 

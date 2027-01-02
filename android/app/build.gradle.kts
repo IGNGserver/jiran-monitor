@@ -32,7 +32,8 @@ android {
 
   buildTypes {
     release {
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       val keystorePath = providers.gradleProperty("androidKeystorePath").orNull
       val keystorePassword = providers.gradleProperty("androidKeystorePassword").orNull
       val keyAlias = providers.gradleProperty("androidKeyAlias").orNull
@@ -47,11 +48,6 @@ android {
       }
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
-  }
-
-  sourceSets.named("main") {
-    kotlin.srcDir("src/miuix/kotlin")
-    resources.srcDir("src/miuix/resources")
   }
 
   compileOptions {
@@ -91,7 +87,6 @@ private fun releaseVersionCode(version: String): Int {
 }
 
 dependencies {
-  implementation(project(":coui"))
   val mochiVersion = "0.8.5"
   implementation("io.github.feice11:mochi-compose:$mochiVersion")
   implementation("io.github.feice11:mochi-icons:$mochiVersion")
@@ -100,18 +95,15 @@ dependencies {
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
-  implementation(libs.androidx.navigation.compose)
   implementation(platform(libs.compose.bom))
   implementation(libs.compose.ui)
+  implementation(libs.compose.foundation)
+  implementation(libs.compose.animation)
   implementation(libs.compose.ui.tooling.preview)
-  implementation(libs.compose.material3)
   implementation(libs.compose.adaptive)
-  implementation(libs.compose.adaptive.layout)
-  implementation(libs.compose.navigation.suite)
   implementation(libs.androidx.security.crypto)
   implementation(libs.androidx.work.runtime.ktx)
   implementation(libs.hilt.android)
-  implementation(libs.androidx.hilt.navigation.compose)
   ksp(libs.hilt.compiler)
   implementation(libs.retrofit)
   implementation(libs.retrofit.kotlinx)
@@ -125,16 +117,6 @@ dependencies {
   testImplementation(libs.kotlinx.coroutines.test)
   debugImplementation(libs.compose.ui.tooling)
   debugImplementation("androidx.compose.ui:ui-test-manifest")
-
-  val miuixVersion = "0.9.5-rc03"
-  // Mochi 0.8.5 builds its palette against the MaterialKolor 4.1.1 SchemeTonalSpot
-  // constructor. MIUIX brings in 6.1.0 for its optional ThemeController, whose
-  // dynamic scheme API moved packages. CommunityMiuix passes explicit Colors.
-  for (module in listOf("miuix-ui-android", "miuix-preference-android", "miuix-glass-android")) {
-    implementation("top.yukonga.miuix.kmp:$module:$miuixVersion") {
-      exclude(group = "com.materialkolor")
-    }
-  }
 
   constraints {
     // Keep the target APK and Compose UI tests on the same futures API.

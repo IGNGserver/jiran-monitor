@@ -6,6 +6,9 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -128,8 +131,8 @@ class AppHaptics(
 fun rememberAppHaptics(): AppHaptics {
   val context = LocalContext.current
   val compose = LocalHapticFeedback.current
-  val mode = LocalHapticsMode.current
-  return AppHaptics(context, compose) { mode }
+  val mode by rememberUpdatedState(LocalHapticsMode.current)
+  return remember(context, compose) { AppHaptics(context, compose) { mode } }
 }
 
 private fun Context.vibratorOrNull(): Vibrator? {

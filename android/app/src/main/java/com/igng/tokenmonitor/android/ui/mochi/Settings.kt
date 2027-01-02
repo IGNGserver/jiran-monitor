@@ -1,14 +1,23 @@
 package com.igng.tokenmonitor.android.ui.mochi
 
+import android.net.Uri
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.igng.tokenmonitor.android.R
@@ -16,18 +25,24 @@ import com.igng.tokenmonitor.android.data.local.*
 import com.igng.tokenmonitor.android.ui.*
 import com.igng.tokenmonitor.android.ui.core.ManagementCapabilities
 import com.igng.tokenmonitor.android.ui.haptics.*
-import com.igng.tokenmonitor.android.ui.theme.StyleFamily
-import com.igng.tokenmonitor.android.ui.theme.installedFrontends
-import com.igng.tokenmonitor.android.ui.theme.themeSeedSwatch
 import com.igng.tokenmonitor.android.ui.update.openInstallPermissionSettings
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import ui.feice.mochi.basic.*
 import ui.feice.mochi.effect.content.revealOrChange
+import ui.feice.mochi.effect.glow.mochiPressIndication
 import ui.feice.mochi.icons.MochiLucideIcon
 import ui.feice.mochi.list.*
 import ui.feice.mochi.navigation.*
+import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.MochiTheme
+
+private fun hubHostLabel(url: String): String {
+  val trimmed = url.trim()
+  if (trimmed.isEmpty()) return "计然中枢"
+  val parsed = runCatching { Uri.parse(trimmed).host }.getOrNull()
+  return parsed?.takeIf { it.isNotBlank() } ?: trimmed.removePrefix("https://").removePrefix("http://").substringBefore('/')
+}
 
 @Composable
 internal fun Management(
@@ -44,21 +59,100 @@ internal fun Management(
   val haptics = rememberAppHaptics()
   val largeText = LocalDensity.current.fontScale >= 1.3f
   val updateState by updates.state.collectAsStateWithLifecycle()
-  val selectedStyle = installedFrontends.resolve(prefs.componentStyleId)
-  var selectedPane by remember { mutableStateOf("appearance") }
+  var selectedPane by remember { mutableStateOf("settings/connection") }
+  var confirmGlass by remember { mutableStateOf(false) }
+  val reveal = LocalReveal.current
 
   fun openSub(route: String, split: Boolean) {
-    if (split && route in setOf("appearance", "settings/connection", "updates")) selectedPane = route
+    if (split && route in setOf("settings/connection", "updates")) selectedPane = route
     else open(route)
   }
 
   val directory: @Composable (Boolean) -> Unit = { split ->
-    MochiLazyLargeTitleScaffold("管理", contentSpacing = 20.dp) {
-      val ready = s.management
-      if (ready !is ManagementCapabilities.Ready || !ready.authorization.authenticated ||
-        ready.pricing || (ready.fingerprints && !ready.authorization.capabilities.accountProbes)) {
+    val rtColor = when (s.realtime) {
+      RealtimeStatus.Live -> MochiSemantic.positive(scheme.isDark)
+      RealtimeStatus.Reconnecting -> MochiSemantic.warning(scheme.isDark)
+      else -> scheme.error
+    }
+    val rtText = when (s.realtime) {
+      RealtimeStatus.Live -> "已连接"
+      RealtimeStatus.Reconnecting -> "重连中"
+      else -> "已断开"
+    }
+    val roleLabel = when {
+      s.authorization?.authenticated == true -> "管理员"
+      s.management is ManagementCapabilities.Ready -> "只读模式"
+      else -> null
+    }
+    val ready = s.management
+    val showHubSection = ready !is ManagementCapabilities.Ready ||
+      !ready.authorization.authenticated ||
+      ready.pricing ||
+      (ready.fingerprints && !ready.authorization.capabilities.accountProbes)
+
+    MochiLazyLargeTitleScaffold("管理", contentSpacing = 16.dp) {
+      // Hero Hub connection card
+      item(key = "mgmt-hero") {
+        MochiListCard(modifier = Modifier.fillMaxWidth()) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clickable(
+                interactionSource = null,
+                indication = mochiPressIndication(),
+                role = Role.Button,
+                onClick = { openSub("settings/connection", split) }
+              )
+              .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+          ) {
+            Box(Modifier.size(44.dp)) {
+              MochiTileIcon("server", MochiSemantic.teal(scheme.isDark), size = 44.dp)
+              Canvas(
+                Modifier
+                  .size(12.dp)
+                  .align(Alignment.BottomEnd)
+              ) {
+                drawCircle(scheme.surface)
+                drawCircle(rtColor, radius = size.minDimension * 0.36f)
+              }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+              Text(
+                text = hubHostLabel(connection.hubUrl),
+                style = MochiTheme.textStyles.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+              ) {
+                MochiStatusPill(rtText, rtColor)
+                if (roleLabel != null) {
+                  MochiCompactTag(
+                    text = roleLabel,
+                    contentColor = scheme.onSurfaceVariant,
+                    containerColor = scheme.onSurface.copy(alpha = if (scheme.isDark) 0.08f else 0.06f)
+                  )
+                }
+              }
+            }
+            MochiLucideIcon(
+              name = "chevron-right",
+              size = 16.dp,
+              tint = scheme.onSurface.copy(alpha = 0.35f)
+            )
+          }
+        }
+      }
+
+      // 1. Hub management (capability-gated)
+      if (showHubSection) {
         item(key = "mgmt-hub") {
-          MochiListSection(header = "Hub 管理") {
+          MochiListSection(header = "中枢管理") {
             if (ready is ManagementCapabilities.Ready) {
               if (!ready.pricing && !ready.fingerprints && !ready.authorization.authenticated) {
                 MochiListRow("当前连接仅可查看用量")
@@ -66,6 +160,7 @@ internal fun Management(
               if (ready.pricing) {
                 MochiListRow(
                   "手动定价",
+                  value = s.pricing.takeIf { it.isNotEmpty() }?.let { "${it.size} 条" },
                   leadingStyle = MochiListLeadingStyle.Tile,
                   leading = { MochiTileIcon("tag", MochiSemantic.orange(scheme.isDark)) },
                   chevron = true,
@@ -92,15 +187,78 @@ internal fun Management(
         }
       }
 
+      // 2. Appearance & Display (inlined directly)
       item(key = "mgmt-display") {
-        MochiListSection(header = "显示与交互") {
+        MochiListSection(header = "外观与显示") {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+          ) {
+            Text(
+              "明暗模式",
+              style = MochiTheme.textStyles.body.copy(fontWeight = FontWeight.Medium),
+              color = scheme.onSurface
+            )
+            MochiSegmentedControl(
+              prefs.themeMode.ordinal,
+              { idx ->
+                val next = ThemeMode.entries[idx]
+                if (next != prefs.themeMode) {
+                  reveal.revealOrChange { preferences.setThemeMode(next) }
+                }
+              },
+              ThemeMode.entries.map { it.labelZh }.toImmutableList()
+            )
+          }
+          MochiHorizontalDivider(Modifier.padding(start = 16.dp))
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+              Text(
+                "主题色",
+                style = MochiTheme.textStyles.body.copy(fontWeight = FontWeight.Medium),
+                color = scheme.onSurface
+              )
+              Text(
+                prefs.themeSeed.labelZh,
+                style = MochiTheme.textStyles.footnote,
+                color = scheme.onSurfaceVariant
+              )
+            }
+            MochiThemeSeedStrip(
+              selectedSeed = prefs.themeSeed,
+              onSelect = { next ->
+                reveal.revealOrChange { preferences.setThemeSeed(next) }
+              }
+            )
+          }
+          MochiHorizontalDivider(Modifier.padding(start = 16.dp))
           MochiListRow(
-            "外观",
-            value = "${selectedStyle.shortLabel}（${prefs.themeMode.labelZh}）",
+            "液态玻璃",
+            subtitle = "卡片与浮层采用半透明材质",
             leadingStyle = MochiListLeadingStyle.Tile,
-            leading = { MochiTileIcon("palette", scheme.primary) },
-            chevron = true,
-            onClick = { openSub("appearance", split) }
+            leading = { MochiTileIcon("sparkles", scheme.primary) },
+            trailing = {
+              MochiSwitch(
+                prefs.mochiGlass,
+                { enabled ->
+                  if (enabled) confirmGlass = true
+                  else reveal.revealOrChange { preferences.setMochiGlass(false) }
+                },
+                hapticProfile = LocalFeedback.current,
+                modifier = Modifier.semantics { contentDescription = "液态玻璃" }
+              )
+            }
           )
           MochiListPickerRow(
             "显示货币",
@@ -108,20 +266,33 @@ internal fun Management(
             prefs.currency.ordinal,
             { preferences.setCurrency(DisplayCurrency.entries[it]) },
             leadingStyle = MochiListLeadingStyle.Tile,
-            leading = { MochiTileIcon("coins", MochiSemantic.positive(scheme.isDark)) }
+            leading = { MochiTileIcon("coins", MochiSemantic.teal(scheme.isDark)) }
           )
           if (!largeText) {
             MochiListRow(
               "首页额度账户数",
               leadingStyle = MochiListLeadingStyle.Tile,
-              leading = { MochiTileIcon("sliders-horizontal", MochiSemantic.teal(scheme.isDark)) },
-              trailing = { MochiStepper(prefs.homeLimitAccountCount, preferences::setHomeLimitAccountCount, range = 1..12) }
+              leading = { MochiTileIcon("sliders-horizontal", scheme.primary) },
+              trailing = {
+                MochiStepper(
+                  prefs.homeLimitAccountCount,
+                  preferences::setHomeLimitAccountCount,
+                  range = 1..12
+                )
+              }
             )
           } else {
-            HomeAccountCount(prefs, preferences, "显示账户数")
+            HomeAccountCount(prefs, preferences, "账户数")
           }
+        }
+      }
+
+      // 3. Widgets & Interaction
+      item(key = "mgmt-experience") {
+        MochiListSection(header = "桌面与体验") {
           MochiListRow(
             "桌面小组件",
+            value = "${prefs.widgetRefreshMinutes} 分钟",
             leadingStyle = MochiListLeadingStyle.Tile,
             leading = { MochiTileIcon("layout-grid", MochiSemantic.info(scheme.isDark)) },
             chevron = true,
@@ -135,51 +306,40 @@ internal fun Management(
             prefs.reduceMotionMode.ordinal,
             { preferences.setReduceMotionMode(ReduceMotionMode.entries[it]) },
             leadingStyle = MochiListLeadingStyle.Tile,
-            leading = { MochiTileIcon("sparkles", MochiSemantic.pink(scheme.isDark)) }
+            leading = { MochiTileIcon("gauge", MochiSemantic.info(scheme.isDark)) }
           )
+          val hapticsOn = prefs.hapticsMode != HapticsMode.Off
           MochiListRow(
             "触感反馈",
             leadingStyle = MochiListLeadingStyle.Tile,
-            leading = { MochiTileIcon("vibrate", MochiSemantic.violet(scheme.isDark)) },
+            leading = { MochiTileIcon("vibrate", scheme.onSurfaceVariant) },
             trailing = {
-              MochiSwitch(
-                prefs.hapticsMode != HapticsMode.Off,
-                { preferences.setHapticsMode(if (it) HapticsMode.Enhanced else HapticsMode.Off) },
-                hapticProfile = LocalFeedback.current
-              )
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+              ) {
+                if (hapticsOn && !largeText) {
+                  MochiButton(
+                    onClick = { haptics.perform(HapticEvent.Success) },
+                    style = MochiButtonStyle.Tonal
+                  ) { Text("试听") }
+                }
+                MochiSwitch(
+                  hapticsOn,
+                  { preferences.setHapticsMode(if (it) HapticsMode.Enhanced else HapticsMode.Off) },
+                  hapticProfile = LocalFeedback.current,
+                  modifier = Modifier.semantics { contentDescription = "触感反馈" }
+                )
+              }
             }
-          )
-          MochiListRow(
-            "试听触感",
-            leadingStyle = MochiListLeadingStyle.Tile,
-            leading = { MochiTileIcon("waves", MochiSemantic.info(scheme.isDark)) },
-            enabled = prefs.hapticsMode != HapticsMode.Off,
-            onClick = { haptics.perform(HapticEvent.Success) }
           )
         }
       }
 
-      item(key = "mgmt-app") {
-        val rtText = when (s.realtime) {
-          RealtimeStatus.Live -> "已连接"
-          RealtimeStatus.Reconnecting -> "重连中"
-          else -> "已断开"
-        }
+      // 4. About & Updates
+      item(key = "mgmt-about") {
         val hasUpdate = updateState.info?.available == true
-        MochiListSection(header = "连接与版本") {
-          MochiListRow(
-            "Hub 连接",
-            value = rtText,
-            leadingStyle = MochiListLeadingStyle.Tile,
-            leading = {
-              MochiTileIcon(
-                "server",
-                if (s.realtime == RealtimeStatus.Live) MochiSemantic.positive(scheme.isDark) else scheme.error
-              )
-            },
-            chevron = true,
-            onClick = { openSub("settings/connection", split) }
-          )
+        MochiListSection(header = "关于与更新") {
           MochiListRow(
             "版本与更新",
             value = updateState.currentVersion,
@@ -200,89 +360,22 @@ internal fun Management(
       MochiListDetailScaffold(false, { directory(true) }) {
         key(selectedPane) {
           when (selectedPane) {
-            "settings/connection" -> ConnectionPage(connection, connect, vm, true, back = false)
             "updates" -> Updates(updates, back = false)
-            else -> Appearance(prefs, preferences, back = false)
+            else -> ConnectionPage(connection, connect, vm, true, back = false)
           }
         }
       }
     } else directory(false)
   }
-}
 
-@Composable
-internal fun SettingsPage(prefs: UserPreferences, vm: PreferencesViewModel, open: (String) -> Unit, back: Boolean = true) {
-  val scheme = MochiTheme.colorScheme
-  val haptics = rememberAppHaptics()
-  val largeText = LocalDensity.current.fontScale >= 1.3f
-  val selectedStyle = installedFrontends.resolve(prefs.componentStyleId)
-  Page("设置", back = back) {
-    item {
-      MochiListSection(header = "显示") {
-        MochiListRow(
-          "外观",
-          value = selectedStyle.shortLabel,
-          leadingStyle = MochiListLeadingStyle.Tile,
-          leading = { MochiTileIcon("palette", scheme.primary) },
-          chevron = true,
-          onClick = { open("appearance") }
-        )
-        MochiListPickerRow(
-          "显示货币",
-          DisplayCurrency.entries.map { it.code }.toImmutableList(),
-          prefs.currency.ordinal,
-          { vm.setCurrency(DisplayCurrency.entries[it]) },
-          leadingStyle = MochiListLeadingStyle.Tile,
-          leading = { MochiTileIcon("coins", MochiSemantic.positive(scheme.isDark)) }
-        )
-        if (!largeText) HomeAccountCount(prefs, vm, "首页额度账户数")
+  if (confirmGlass) {
+    LiquidGlassConfirmDialog(
+      onDismiss = { confirmGlass = false },
+      onConfirm = {
+        confirmGlass = false
+        reveal.revealOrChange { preferences.setMochiGlass(true) }
       }
-    }
-    if (largeText) item {
-      MochiListSection(header = "首页额度") {
-        HomeAccountCount(prefs, vm, "账户数")
-      }
-    }
-    item {
-      MochiListSection(header = "交互") {
-        MochiListPickerRow(
-          if (largeText) "动效" else "动态效果",
-          ReduceMotionMode.entries.map {
-            if (largeText) it.labelZh.removeSuffix("动态效果") else it.labelZh
-          }.toImmutableList(),
-          prefs.reduceMotionMode.ordinal,
-          { vm.setReduceMotionMode(ReduceMotionMode.entries[it]) },
-          leadingStyle = MochiListLeadingStyle.Tile,
-          leading = { MochiTileIcon("sparkles", MochiSemantic.pink(scheme.isDark)) }
-        )
-        SwitchSetting("触感反馈", prefs.hapticsMode != HapticsMode.Off) {
-          vm.setHapticsMode(if (it) HapticsMode.Enhanced else HapticsMode.Off)
-        }
-        MochiListRow(
-          "试听触感",
-          enabled = prefs.hapticsMode != HapticsMode.Off,
-          onClick = { haptics.perform(HapticEvent.Success) }
-        )
-      }
-    }
-    item {
-      MochiListSection(header = "应用") {
-        MochiListRow(
-          "Hub 连接",
-          leadingStyle = MochiListLeadingStyle.Tile,
-          leading = { MochiTileIcon("server", MochiSemantic.positive(scheme.isDark)) },
-          chevron = true,
-          onClick = { open("settings/connection") }
-        )
-        MochiListRow(
-          "版本与更新",
-          leadingStyle = MochiListLeadingStyle.Tile,
-          leading = { MochiTileIcon("circle-arrow-up", MochiSemantic.info(scheme.isDark)) },
-          chevron = true,
-          onClick = { open("updates") }
-        )
-      }
-    }
+    )
   }
 }
 
@@ -294,131 +387,139 @@ private fun HomeAccountCount(prefs: UserPreferences, vm: PreferencesViewModel, t
 }
 
 @Composable
-internal fun MochiStyleShortcutDialog(select: (String) -> Unit, dismiss: () -> Unit) {
-  val alternatives = installedFrontends.available.filter { !it.isMochi && it.family != StyleFamily.Debug }
-  MochiConfirmationDialog(
-    visible = true,
-    title = stringResource(R.string.style_shortcut),
-    onDismissRequest = dismiss,
-    message = "当前使用 Mochi。切换后，长按桌面图标可再次选择。",
-    actions = (alternatives.map { style ->
-      MochiDialogAction(style.shortLabel, onClick = { select(style.id) })
-    } + MochiDialogAction("取消", MochiDialogActionRole.Cancel)).toImmutableList()
+private fun LiquidGlassConfirmDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
+  MochiDialog(
+    true,
+    onDismissRequest = onDismiss,
+    title = "开启液态玻璃？",
+    icon = { MochiLucideIcon("triangle-alert") },
+    message = "导航栏和浮层的实时模糊会增加耗电。部分设备会使用毛玻璃或实色。",
+    actions = persistentListOf(
+      MochiDialogAction("取消", MochiDialogActionRole.Cancel, onClick = onDismiss),
+      MochiDialogAction("开启玻璃", MochiDialogActionRole.Primary, onClick = onConfirm)
+    )
   )
 }
 
 @Composable
 internal fun Appearance(prefs: UserPreferences, vm: PreferencesViewModel, back: Boolean = true) {
-  var glass by remember { mutableStateOf(false) }
+  var confirmGlass by remember { mutableStateOf(false) }
   val reveal = LocalReveal.current
-  val selected = installedFrontends.resolve(prefs.componentStyleId)
-  val selectStyle = LocalSelectStyle.current ?: vm::setComponentStyle
   val scheme = MochiTheme.colorScheme
   Page("外观", back = back) {
-    installedFrontends.available.groupBy { it.family }.forEach { (group, entries) ->
-      item(group.name) {
-        MochiListSection(
-          header = group.title,
-          footer = when (group) {
-            StyleFamily.Manufacturer -> "由计然适配。在外观中选择 Mochi 或「切换界面风格」即可返回。"
-            StyleFamily.Classic -> "在外观中选择 Mochi 即可返回。"
-            else -> null
-          }
+    item {
+      MochiListSection(header = "外观与显示") {
+        Column(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-          entries.forEach { style ->
-            MochiListRow(
-              style.shortLabel,
-              checked = style == selected,
-              selected = style == selected,
-              role = Role.RadioButton,
-              onClick = { if (prefs.componentStyleId != style.id) selectStyle(style.id) }
+          Text("明暗模式", style = MochiTheme.textStyles.body.copy(fontWeight = FontWeight.Medium), color = scheme.onSurface)
+          MochiSegmentedControl(
+            prefs.themeMode.ordinal,
+            { reveal.revealOrChange { vm.setThemeMode(ThemeMode.entries[it]) } },
+            ThemeMode.entries.map { it.labelZh }.toImmutableList()
+          )
+        }
+        MochiHorizontalDivider(Modifier.padding(start = 16.dp))
+        Column(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+          ) {
+            Text("主题色", style = MochiTheme.textStyles.body.copy(fontWeight = FontWeight.Medium), color = scheme.onSurface)
+            Text(prefs.themeSeed.labelZh, style = MochiTheme.textStyles.footnote, color = scheme.onSurfaceVariant)
+          }
+          MochiThemeSeedStrip(prefs.themeSeed, { next -> reveal.revealOrChange { vm.setThemeSeed(next) } })
+        }
+        MochiHorizontalDivider(Modifier.padding(start = 16.dp))
+        SwitchSetting("液态玻璃", prefs.mochiGlass) {
+          if (it) confirmGlass = true else reveal.revealOrChange { vm.setMochiGlass(false) }
+        }
+      }
+    }
+  }
+  if (confirmGlass) {
+    LiquidGlassConfirmDialog(
+      onDismiss = { confirmGlass = false },
+      onConfirm = {
+        confirmGlass = false
+        reveal.revealOrChange { vm.setMochiGlass(true) }
+      }
+    )
+  }
+}
+
+@Composable
+internal fun ConnectionPage(
+  s: ConnectionUiState,
+  vm: ConnectionViewModel,
+  hub: HubViewModel,
+  configured: Boolean,
+  back: Boolean = configured
+) {
+  val scheme = MochiTheme.colorScheme
+  var confirm by remember { mutableStateOf(false) }
+  val canSubmit = !s.busy && s.hubUrl.isNotBlank() && (s.connectedWithSession || s.secret.isNotBlank())
+  val brand = stringResource(R.string.app_name)
+  Page(
+    if (configured) "Hub 连接" else "连接$brand",
+    back = back,
+    actions = {
+      MochiBarButton("保存", { vm.save(hub::onConnectionChanged) }, enabled = canSubmit, navId = "save")
+    }
+  ) {
+    item {
+      MochiListSection(header = "服务器凭据", footer = "连接地址与密钥仅保存在本机加密存储中。") {
+        Column(
+          modifier = Modifier.fillMaxWidth().padding(14.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Hub 地址", style = MochiTheme.textStyles.footnote, color = scheme.onSurfaceVariant)
+            MochiTextField(s.hubUrl, vm::updateUrl, placeholder = "https://hub.example.com", enabled = !s.saving)
+          }
+          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("连接密钥", style = MochiTheme.textStyles.footnote, color = scheme.onSurfaceVariant)
+            MochiTextField(
+              s.secret,
+              vm::updateSecret,
+              secure = true,
+              enabled = !s.saving,
+              placeholder = if (s.connectedWithSession) "已使用设备会话" else "输入密钥"
             )
           }
         }
       }
     }
     item {
-      MochiListSection(header = "Mochi 外观") {
-        MochiListPickerRow(
-          "明暗",
-          ThemeMode.entries.map { it.labelZh }.toImmutableList(),
-          prefs.themeMode.ordinal,
-          { reveal.revealOrChange { vm.setThemeMode(ThemeMode.entries[it]) } },
-          leadingStyle = MochiListLeadingStyle.Tile,
-          leading = { MochiTileIcon("palette", scheme.primary) }
-        )
-        MochiListPickerRow(
-          "主题色",
-          ThemeSeedId.entries.map { it.labelZh }.toImmutableList(),
-          prefs.themeSeed.ordinal,
-          { reveal.revealOrChange { vm.setThemeSeed(ThemeSeedId.entries[it]) } },
-          leading = {
-            val swatch = themeSeedSwatch(prefs.themeSeed)
-            Canvas(Modifier.size(20.dp)) { drawCircle(swatch) }
-          }
-        )
-        SwitchSetting("液态玻璃", prefs.mochiGlass) {
-          if (it) glass = true else reveal.revealOrChange { vm.setMochiGlass(false) }
-        }
-      }
-    }
-  }
-  if (glass) MochiDialog(
-    true,
-    onDismissRequest = { glass = false },
-    title = "开启液态玻璃？",
-    icon = { MochiLucideIcon("triangle-alert") },
-    message = "导航栏和浮层的实时模糊会增加耗电。部分设备会使用毛玻璃或实色。",
-    actions = persistentListOf(
-      MochiDialogAction("取消", MochiDialogActionRole.Cancel),
-      MochiDialogAction("开启玻璃", MochiDialogActionRole.Primary) {
-        glass = false
-        reveal.revealOrChange { vm.setMochiGlass(true) }
-      }
-    )
-  )
-}
-
-@Composable
-internal fun ConnectionPage(s: ConnectionUiState, vm: ConnectionViewModel, hub: HubViewModel, configured: Boolean, back: Boolean = configured) {
-  var confirm by remember { mutableStateOf(false) }
-  val canSubmit = !s.busy && s.hubUrl.isNotBlank() && (s.connectedWithSession || s.secret.isNotBlank())
-  val brand = stringResource(R.string.app_name)
-  Page(if (configured) "Hub 连接" else "连接$brand", back = back, actions = {
-    MochiBarButton("保存", { vm.save(hub::onConnectionChanged) }, enabled = canSubmit, navId = "save")
-  }) {
-    if (!configured) item {
-      val choose = LocalChooseStyle.current
-      MochiListSection {
-        MochiListRow(
-          stringResource(R.string.style_shortcut),
-          leadingStyle = MochiListLeadingStyle.Tile,
-          leading = { MochiTileIcon("palette", MochiTheme.colorScheme.primary) },
-          chevron = true,
-          onClick = choose
-        )
-      }
-    }
-    item {
-      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Hub 地址", style = MochiTheme.textStyles.subhead)
-        MochiTextField(s.hubUrl, vm::updateUrl, placeholder = "https://hub.example.com", enabled = !s.saving)
-        Text("连接密钥", style = MochiTheme.textStyles.subhead)
-        MochiTextField(
-          s.secret, vm::updateSecret, secure = true, enabled = !s.saving,
-          placeholder = if (s.connectedWithSession) "已使用设备会话" else "输入密钥"
-        )
-      }
-    }
-    item {
-      MochiListSection(footer = if (s.allowInsecureHttp) "远程 HTTP 无法保护传输中的数据。" else null) {
+      MochiListSection(
+        header = "连接选项",
+        footer = if (s.allowInsecureHttp) "远程 HTTP 无法保护传输中的数据。" else null
+      ) {
         SwitchSetting("允许远程 HTTP", s.allowInsecureHttp, enabled = !s.saving, change = vm::updateAllowInsecureHttp)
         MochiListRow("测试连接", loading = s.testing, enabled = canSubmit, onClick = { vm.testConnection() })
       }
     }
-    s.message?.let { item { Text(it) } }
+    s.message?.let { msg ->
+      item {
+        MochiListCard(modifier = Modifier.fillMaxWidth()) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+          ) {
+            MochiLucideIcon("info", size = 18.dp, tint = scheme.primary)
+            Text(msg, style = MochiTheme.textStyles.subhead, color = scheme.onSurface)
+          }
+        }
+      }
+    }
     if (configured) item {
-      MochiListSection {
+      MochiListSection(header = "危险操作") {
         MochiListButton("清除连接", onClick = { if (!s.busy) confirm = true }, destructive = true, centered = true)
       }
     }
@@ -430,22 +531,63 @@ internal fun ConnectionPage(s: ConnectionUiState, vm: ConnectionViewModel, hub: 
 
 @Composable
 internal fun Updates(vm: UpdateViewModel, back: Boolean = true) {
+  val scheme = MochiTheme.colorScheme
   val s by vm.state.collectAsStateWithLifecycle()
   val context = LocalContext.current
   val uri = LocalUriHandler.current
   val info = s.info
   val idle = !s.checking && !s.downloading
+  val channelLabel = if (s.channel == "preview") "预发布版" else "稳定版"
   Page("版本与更新", back = back) {
     item {
+      MochiListCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+          Box(
+            modifier = Modifier
+              .size(48.dp)
+              .clip(MochiRoundedRectangle(14.dp))
+              .background(scheme.primary.copy(alpha = if (scheme.isDark) 0.22f else 0.12f)),
+            contentAlignment = Alignment.Center
+          ) {
+            MochiLucideIcon("sparkles", size = 24.dp, tint = scheme.primary)
+          }
+          Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+              stringResource(R.string.app_name),
+              style = MochiTheme.textStyles.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+              color = scheme.onSurface
+            )
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              Text(
+                "v${s.currentVersion}",
+                style = MochiTheme.textStyles.subhead.copy(fontFeatureSettings = "tnum"),
+                color = scheme.onSurfaceVariant
+              )
+              MochiCompactTag(
+                text = s.installedChannel?.let { if (it == "preview") "预发布" else "正式版" } ?: channelLabel,
+                contentColor = scheme.primary,
+                containerColor = scheme.primary.copy(alpha = if (scheme.isDark) 0.18f else 0.12f)
+              )
+            }
+          }
+          if (info?.available == true) {
+            MochiStatusPill("有更新", MochiSemantic.positive(scheme.isDark))
+          }
+        }
+      }
+    }
+    item {
       MochiListSection(
-        header = stringResource(R.string.app_name),
+        header = "更新设置",
         footer = s.message ?: if (s.channel == "preview") "检查预发布版和正式版。" else "只检查正式版，预发布版需切换通道。"
       ) {
-        MochiListRow(
-          "当前版本",
-          value = s.currentVersion,
-          subtitle = s.installedChannel?.let { if (it == "preview") "预发布版" else "正式版" }
-        )
         MochiListPickerRow(
           "更新通道",
           persistentListOf("稳定版", "预发布版"),
@@ -457,9 +599,34 @@ internal fun Updates(vm: UpdateViewModel, back: Boolean = true) {
       }
     }
     if (info?.available == true) item {
-      MochiListSection(header = info.latestVersion, footer = if (info.latestChannel == "preview") "预发布版" else "正式版") {
+      MochiListSection(header = "发现新版本 ${info.latestVersion}", footer = if (info.latestChannel == "preview") "预发布版" else "正式版") {
         when {
-          s.downloading -> MochiListRow("取消下载", value = s.progress?.let { "${(it * 100).toInt()}%" }, onClick = vm::cancelDownload)
+          s.downloading -> {
+            Column(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Text("正在下载更新", style = MochiTheme.textStyles.subhead, color = scheme.onSurface)
+                Text(
+                  s.progress?.let { "${(it * 100).toInt()}%" } ?: "…",
+                  style = MochiTheme.textStyles.subhead.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                  color = scheme.primary
+                )
+              }
+              MochiProgressBar(
+                progress = (s.progress ?: 0f).coerceIn(0f, 1f),
+                modifier = Modifier.fillMaxWidth(),
+                color = scheme.primary,
+                height = 6.dp
+              )
+            }
+            MochiListRow("取消下载", destructive = true, onClick = vm::cancelDownload)
+          }
           s.needsInstallPermission -> MochiListRow("允许安装应用", onClick = {
             if (!openInstallPermissionSettings(context)) vm.onInstallSettingsUnavailable()
           })
@@ -470,7 +637,7 @@ internal fun Updates(vm: UpdateViewModel, back: Boolean = true) {
       }
     }
     item {
-      MochiListSection(header = "关于") {
+      MochiListSection(header = "更多信息") {
         Link("更新说明") {
           uri.openUri(info?.notesUrl ?: info?.releaseUrl ?: "https://github.com/IGNGserver/jiran-monitor/releases")
         }

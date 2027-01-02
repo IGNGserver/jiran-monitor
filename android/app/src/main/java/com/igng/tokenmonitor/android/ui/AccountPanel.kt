@@ -21,7 +21,7 @@ import com.igng.tokenmonitor.android.ui.more.probeStatus
 
 /** One editor for every Android presentation. The active toolkit owns every control. */
 internal interface AccountPanelControls {
-  @Composable fun Section(content: @Composable () -> Unit)
+  @Composable fun Section(header: String? = null, footer: String? = null, content: @Composable () -> Unit)
   @Composable fun Line(label: String, detail: String?)
   @Composable fun Button(label: String, enabled: Boolean, primary: Boolean, click: () -> Unit)
   @Composable fun Field(label: String, value: String, secure: Boolean, change: (String) -> Unit)
@@ -56,7 +56,12 @@ private enum class Consent { Quota, Fingerprint, Save }
 
 @Composable
 internal fun AccountPanelControls.AccountPanel(
-  a: HubAccountDto, state: HubUiState, vm: HubViewModel, close: () -> Unit
+  a: HubAccountDto,
+  state: HubUiState,
+  vm: HubViewModel,
+  close: () -> Unit,
+  headerContent: (@Composable () -> Unit)? = null,
+  footerContent: (@Composable () -> Unit)? = null
 ) {
   if (state.accountEditorTarget != a.id || !state.authorization.canOpenAccounts) return
   val directory = state.authorization?.capabilities?.accountDirectory == true
@@ -96,10 +101,11 @@ internal fun AccountPanelControls.AccountPanel(
   }
 
   Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    headerContent?.invoke()
     if (busy) Line(stringResource(R.string.directory_saving), null)
     state.accountsError?.let { Line(it, null) }
-    Section {
+    Section(header = "基本信息与偏好") {
       Alerts(a.id, state, vm)
       for (notice in a.alerts) Line(accountNotice(notice), null)
       Field(stringResource(R.string.directory_alias), prefs.alias, false) {
@@ -124,7 +130,7 @@ internal fun AccountPanelControls.AccountPanel(
       credentials = it
       buffer.values = it
     }
-    Section {
+    Section(header = "额度与探测") {
       if (a.managed && probes) {
         Toggle(stringResource(R.string.probe_quota), draft.quota, !busy) { change(Consent.Quota, it) }
         if (draft.quota && directory) {
@@ -142,23 +148,23 @@ internal fun AccountPanelControls.AccountPanel(
       }
     }
     if (a.managed && probes && (a.canRun || saved.fingerprint)) {
-      Section {
+      Section(header = "模型指纹探测") {
         Toggle(stringResource(R.string.probe_fingerprint), draft.fingerprint,
           !busy && (draft.fingerprint || a.canRun)) { change(Consent.Fingerprint, it) }
       }
       if (draft.fingerprint && a.canRun) {
         ProbeModels(a, edit, state, vm, ::set)
-        if (a.capabilities?.editSchedule != false) Section {
+        if (a.capabilities?.editSchedule != false) Section(header = "定时检查") {
           Schedule(draft.config.schedule, draft.config.models.size) {
             set(edit.copy(draft = draft.copy(config = draft.config.copy(schedule = it))))
           }
         }
       }
-    } else if (!a.managed) Section {
+    } else if (!a.managed) Section(header = "模型指纹") {
       Line(stringResource(R.string.probe_fingerprint), stringResource(R.string.directory_external))
       Reported(a.modelChecks)
     }
-    if (directory) Section {
+    if (directory) Section(header = "通知偏好") {
       Toggle(stringResource(R.string.directory_mismatch), prefs.notifyMismatch, !busy) { preference(prefs.copy(notifyMismatch = it)) }
       Toggle(stringResource(R.string.directory_low), prefs.notifyLowQuota, !busy) { preference(prefs.copy(notifyLowQuota = it)) }
       Toggle(stringResource(R.string.directory_stale), prefs.notifyStale, !busy) { preference(prefs.copy(notifyStale = it)) }
@@ -176,7 +182,7 @@ internal fun AccountPanelControls.AccountPanel(
       change(Consent.Save, edit.dirty && (draft.quota || draft.fingerprint))
     }
     Button(stringResource(if (dirty) R.string.probe_discard else R.string.directory_close), !busy, false, close)
-    if (probes || !a.managed) Section {
+    if (probes || !a.managed) Section(header = "检查记录") {
       Line(stringResource(R.string.probe_history), null)
       if (!a.managed) Reported(state.reportedHistory)
       else {
@@ -189,6 +195,7 @@ internal fun AccountPanelControls.AccountPanel(
         }
       }
     }
+    footerContent?.invoke()
   }
   pending?.let { action ->
     if (!version.isNullOrBlank()) Confirm(stringResource(R.string.probe_disclaimer), stringResource(R.string.probe_risk) + "\n" + version,
@@ -224,7 +231,7 @@ private fun AccountPanelControls.Credentials(
   var clear by remember { mutableStateOf(false) }
   var replacing by remember { mutableStateOf(fields.isNotEmpty()) }
   val enabled = !state.accountBusy && !dirty
-  Section {
+  Section(header = stringResource(R.string.probe_credentials)) {
     Line(stringResource(R.string.probe_credentials), stringResource(when (account.credentialConfigured) {
       true -> R.string.probe_configured
       false -> R.string.probe_missing
@@ -283,7 +290,7 @@ private fun AccountPanelControls.ProbeModels(
   LaunchedEffect(account.id, canDiscover) {
     if (canDiscover && state.accountCatalog == null && !state.catalogLoading) vm.refreshAccountModels(account.id)
   }
-  Section {
+  Section(header = "探测模型") {
     Line(stringResource(R.string.probe_models), config.models.size.toString() + "/10")
     config.models.forEach { model ->
       val missing = available.isNotEmpty() && state.accountCatalog?.stale == false && model.requestedModel !in available

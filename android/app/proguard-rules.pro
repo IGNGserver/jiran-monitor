@@ -1,5 +1,40 @@
-# Keep ServiceLoader provider for the MIUIX component style adapter.
--keep class com.igng.tokenmonitor.android.ui.theme.miuix.MiuixComponents { *; }
--keep class * implements com.igng.tokenmonitor.android.ui.theme.miuix.MiuixComponents {
-  public <init>();
+# Keep generic signatures, annotations, and metadata needed by Retrofit and kotlinx.serialization.
+-keepattributes Signature, InnerClasses, EnclosingMethod, RuntimeVisibleAnnotations, RuntimeVisibleParameterAnnotations
+
+# Retrofit interfaces and annotated service methods.
+-keepclassmembers,allowshrinking,allowobfuscation interface * {
+  @retrofit2.http.* <methods>;
 }
+-keep,allowobfuscation,allowshrinking interface com.igng.tokenmonitor.android.data.remote.HubApi
+-dontwarn retrofit2.**
+-dontwarn kotlin.Unit
+
+# kotlinx.serialization generated serializers and DTO companions.
+-keepclassmembers class kotlinx.serialization.json.** {
+  *** Companion;
+}
+-keepclasseswithmembers class kotlinx.serialization.json.** {
+  kotlinx.serialization.KSerializer serializer(...);
+}
+-keep,includedescriptorclasses class com.igng.tokenmonitor.android.**$$serializer { *; }
+-keepclassmembers class com.igng.tokenmonitor.android.** {
+  *** Companion;
+}
+-keepclasseswithmembers class com.igng.tokenmonitor.android.** {
+  kotlinx.serialization.KSerializer serializer(...);
+}
+
+# OkHttp / Okio optional runtime references.
+-dontwarn okio.**
+-dontwarn okhttp3.internal.platform.**
+-dontwarn org.codehaus.mojo.animal_sniffer.**
+-dontwarn javax.annotation.**
+-dontwarn org.conscrypt.**
+-dontwarn org.openjsse.**
+-dontwarn org.bouncycastle.**
+-dontwarn com.google.errorprone.annotations.**
+
+# App widget providers and action receiver instantiated by the Android framework.
+-keep class com.igng.tokenmonitor.android.widget.*Provider { public <init>(); }
+-keep class com.igng.tokenmonitor.android.widget.WidgetActionReceiver { public <init>(); }
+-keep class com.igng.tokenmonitor.android.widget.WidgetConfigActivity { public <init>(); }

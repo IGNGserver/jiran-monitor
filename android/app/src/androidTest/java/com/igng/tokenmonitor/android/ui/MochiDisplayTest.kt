@@ -39,14 +39,11 @@ class MochiDisplayTest {
         key(mode, route) {
           MochiSurface(prefs) {
             Box(Modifier.fillMaxSize().testTag("reading")) {
-              if (route == "appearance") Appearance(prefs, models[PreferencesViewModel::class.java], back = false)
-              else {
-                var destination by remember { mutableStateOf<String?>(route) }
-                MochiWorkspace(fixture, models[HubViewModel::class.java],
-                  ConnectionUiState(configured = true, loading = false), models[ConnectionViewModel::class.java],
-                  prefs, models[PreferencesViewModel::class.java], models[UpdateViewModel::class.java],
-                  destination, { destination = null })
-              }
+              var destination by remember { mutableStateOf<String?>(route) }
+              MochiWorkspace(fixture, models[HubViewModel::class.java],
+                ConnectionUiState(configured = true, loading = false), models[ConnectionViewModel::class.java],
+                prefs, models[PreferencesViewModel::class.java], models[UpdateViewModel::class.java],
+                destination, { destination = null })
             }
           }
         }
@@ -55,7 +52,7 @@ class MochiDisplayTest {
     for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
       // Today's compact hero has no period label; wait for its live status pill instead.
       for ((page, text) in listOf("overview" to "实时", "analytics/trends" to "7 日",
-        "settings" to "外观", "appearance" to "默认")) {
+        "accounts" to "账户", "settings" to "外观与显示")) {
         compose.runOnIdle { screen = mode to page }
         compose.waitUntil(15000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
