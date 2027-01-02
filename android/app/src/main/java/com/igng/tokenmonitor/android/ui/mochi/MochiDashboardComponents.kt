@@ -3,6 +3,7 @@ package com.igng.tokenmonitor.android.ui.mochi
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -12,9 +13,11 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import com.igng.tokenmonitor.android.data.local.ThemeSeedId
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -27,6 +30,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -1285,6 +1289,197 @@ internal fun MochiDeviceComparisonCard(
         colors = mochiChartColors(scheme),
         behavior = MochiChartDefaults.behavior(hapticProfile = LocalFeedback.current)
       )
+    }
+  }
+}
+
+/** Brand-tinted rounded badge using the synced client/provider vector mark or monogram fallback. */
+@Composable
+internal fun MochiProviderBadge(
+  providerId: String,
+  size: Dp = 38.dp,
+  modifier: Modifier = Modifier
+) {
+  val scheme = MochiTheme.colorScheme
+  val iconRes = ClientIcons.drawable(providerId)
+  val rawAccent = ClientBranding.color(providerId)
+  val fg = ClientBranding.adaptiveForeground(providerId, scheme.isDark, scheme.onSurface)
+  val bg = rawAccent.copy(alpha = if (scheme.isDark) 0.22f else 0.13f)
+  Box(
+    modifier = modifier
+      .size(size)
+      .clip(MochiRoundedRectangle(11.dp))
+      .background(bg),
+    contentAlignment = Alignment.Center
+  ) {
+    if (iconRes != 0) {
+      Image(
+        painter = painterResource(iconRes),
+        contentDescription = null,
+        modifier = Modifier.size(size * 0.56f),
+        colorFilter = if (ClientIcons.isMulticolor(providerId)) null else ColorFilter.tint(fg)
+      )
+    } else {
+      Text(
+        text = ClientBranding.monogram(providerId).take(2),
+        style = MochiTheme.textStyles.footnote.copy(
+          fontWeight = FontWeight.Bold,
+          fontSize = (size.value * 0.34f).sp
+        ),
+        color = fg,
+        maxLines = 1
+      )
+    }
+  }
+}
+
+/** Compact rounded tag for lightweight metadata inside high-density cards. */
+@Composable
+internal fun MochiCompactTag(
+  text: String,
+  contentColor: Color,
+  containerColor: Color,
+  modifier: Modifier = Modifier
+) {
+  Box(
+    modifier = modifier
+      .clip(MochiRoundedRectangle(7.dp))
+      .background(containerColor)
+      .padding(horizontal = 7.dp, vertical = 3.dp)
+  ) {
+    Text(
+      text = text,
+      style = MochiTheme.textStyles.footnote.copy(
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Medium,
+        fontFeatureSettings = "tnum"
+      ),
+      color = contentColor,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis
+    )
+  }
+}
+
+/** Structured Zero-CLS skeleton placeholder matching the compact Account card geometry. */
+@Composable
+internal fun MochiAccountListSkeleton(count: Int = 3, modifier: Modifier = Modifier) {
+  Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    repeat(count) {
+      MochiListCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+          ) {
+            MochiSkeleton(loading = true, shape = MochiRoundedRectangle(11.dp)) {
+              Spacer(Modifier.size(38.dp))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              MochiSkeleton(loading = true, shape = MochiRoundedRectangle(6.dp)) {
+                Spacer(Modifier.fillMaxWidth(0.55f).height(16.dp))
+              }
+              MochiSkeleton(loading = true, shape = MochiRoundedRectangle(5.dp)) {
+                Spacer(Modifier.fillMaxWidth(0.75f).height(12.dp))
+              }
+            }
+            MochiSkeleton(loading = true, shape = MochiCapsule) {
+              Spacer(Modifier.width(48.dp).height(22.dp))
+            }
+          }
+          MochiSkeleton(loading = true, shape = MochiRoundedRectangle(4.dp)) {
+            Spacer(Modifier.fillMaxWidth().height(6.dp))
+          }
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MochiSkeleton(loading = true, shape = MochiRoundedRectangle(7.dp)) {
+              Spacer(Modifier.width(68.dp).height(20.dp))
+            }
+            MochiSkeleton(loading = true, shape = MochiRoundedRectangle(7.dp)) {
+              Spacer(Modifier.width(96.dp).height(20.dp))
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/** Inline 8-color swatch picker for Mochi theme seed selection with animated ring. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun MochiThemeSeedStrip(
+  selectedSeed: ThemeSeedId,
+  onSelect: (ThemeSeedId) -> Unit,
+  modifier: Modifier = Modifier
+) {
+  val reduce = mochiReduceMotion()
+  FlowRow(
+    modifier = modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(4.dp),
+    verticalArrangement = Arrangement.spacedBy(6.dp)
+  ) {
+    ThemeSeedId.entries.forEach { seed ->
+      val swatch = themeSeedSwatch(seed)
+      val active = seed == selectedSeed
+      val checkTint = if (swatch.red * 0.299f + swatch.green * 0.587f + swatch.blue * 0.114f > 0.65f) {
+        Color.Black
+      } else {
+        Color.White
+      }
+      val ringWidth by animateDpAsState(
+        targetValue = if (active) 2.5.dp else 0.dp,
+        animationSpec = if (reduce) snap() else MochiSprings.smooth(300),
+        label = "seedRing"
+      )
+      val dotSize by animateDpAsState(
+        targetValue = if (active) 24.dp else 28.dp,
+        animationSpec = if (reduce) snap() else MochiSprings.smooth(300),
+        label = "seedDot"
+      )
+      Box(
+        modifier = Modifier
+          .size(42.dp)
+          .clip(CircleShape)
+          .clickable(
+            interactionSource = null,
+            indication = mochiPressIndication(),
+            role = Role.RadioButton,
+            onClickLabel = seed.labelZh,
+            onClick = { if (!active) onSelect(seed) }
+          )
+          .semantics {
+            selected = active
+            contentDescription = seed.labelZh
+          },
+        contentAlignment = Alignment.Center
+      ) {
+        Box(
+          modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .then(
+              if (active) Modifier.border(ringWidth, swatch, CircleShape)
+              else Modifier
+            ),
+          contentAlignment = Alignment.Center
+        ) {
+          Box(
+            modifier = Modifier
+              .size(dotSize)
+              .clip(CircleShape)
+              .background(swatch),
+            contentAlignment = Alignment.Center
+          ) {
+            if (active) {
+              MochiLucideIcon("check", size = 13.dp, tint = checkTint)
+            }
+          }
+        }
+      }
     }
   }
 }

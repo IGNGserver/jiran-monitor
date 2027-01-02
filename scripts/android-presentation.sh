@@ -15,7 +15,7 @@ capture_mochi() {
   local scenario="$1"
   instrument MochiDisplayTest || return 1
   mkdir -p "$RUNNER_TEMP/mochi/$scenario"
-  for frame in {Light,Dark}-{overview,trends,settings,appearance}.png; do
+  for frame in {Light,Dark}-{overview,trends,accounts,settings}.png; do
     adb exec-out run-as "$app" cat "files/mochi-frames/$frame" > "$RUNNER_TEMP/mochi/$scenario/$frame" || return 1
     test -s "$RUNNER_TEMP/mochi/$scenario/$frame" || return 1
   done

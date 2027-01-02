@@ -16,18 +16,11 @@
 -keepclasseswithmembers class kotlinx.serialization.json.** {
   kotlinx.serialization.KSerializer serializer(...);
 }
--keep,includedescriptorclasses class com.igng.tokenmonitor.android.data.model.**$$serializer { *; }
--keepclassmembers class com.igng.tokenmonitor.android.data.model.** {
+-keep,includedescriptorclasses class com.igng.tokenmonitor.android.**$$serializer { *; }
+-keepclassmembers class com.igng.tokenmonitor.android.** {
   *** Companion;
 }
--keepclasseswithmembers class com.igng.tokenmonitor.android.data.model.** {
-  kotlinx.serialization.KSerializer serializer(...);
-}
--keep,includedescriptorclasses class com.igng.tokenmonitor.android.widget.**$$serializer { *; }
--keepclassmembers class com.igng.tokenmonitor.android.widget.** {
-  *** Companion;
-}
--keepclasseswithmembers class com.igng.tokenmonitor.android.widget.** {
+-keepclasseswithmembers class com.igng.tokenmonitor.android.** {
   kotlinx.serialization.KSerializer serializer(...);
 }
 
