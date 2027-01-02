@@ -168,7 +168,7 @@ internal fun Accounts(s: HubUiState, vm: HubViewModel, open: (String) -> Unit) {
                   onClick = if (alertAccountsCount > 0) ({ filterAlertsOnly = !filterAlertsOnly }) else null
                 )
               ),
-              columns = 4
+              columns = 2
             )
           }
         }
@@ -178,7 +178,7 @@ internal fun Accounts(s: HubUiState, vm: HubViewModel, open: (String) -> Unit) {
             MochiChipGroup(contentPadding = PaddingValues(0.dp), bleed = 16.dp) {
               key("all") {
                 MochiChip(
-                  "全部 · ${s.accounts.size}",
+                  "全部 (${s.accounts.size})",
                   !filterAlertsOnly,
                   { filterAlertsOnly = false }
                 )
@@ -186,7 +186,7 @@ internal fun Accounts(s: HubUiState, vm: HubViewModel, open: (String) -> Unit) {
               if (alertAccountsCount > 0) {
                 key("alerts") {
                   MochiChip(
-                    "告警 · $alertAccountsCount",
+                    "告警 ($alertAccountsCount)",
                     filterAlertsOnly,
                     { filterAlertsOnly = !filterAlertsOnly }
                   )
@@ -654,7 +654,7 @@ internal fun Pricing(s: HubUiState, vm: HubViewModel) {
           .joinToString("，").ifBlank { "全部范围" }
         MochiListRow(
           title = p.model,
-          subtitle = "$scopeText · 输入 $${p.inputPricePerMillion} · 输出 $${p.outputPricePerMillion}",
+          subtitle = "$scopeText，输入 $${p.inputPricePerMillion}，输出 $${p.outputPricePerMillion}",
           leadingStyle = MochiListLeadingStyle.Tile,
           leading = { MochiTileIcon("tag", MochiSemantic.orange(scheme.isDark)) },
           chevron = true,

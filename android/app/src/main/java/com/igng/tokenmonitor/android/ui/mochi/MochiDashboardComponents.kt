@@ -1408,8 +1408,7 @@ internal fun MochiAccountListSkeleton(count: Int = 3, modifier: Modifier = Modif
   }
 }
 
-/** Inline 8-color swatch picker for Mochi theme seed selection with animated ring. */
-@OptIn(ExperimentalLayoutApi::class)
+/** Inline 8-color swatch picker for Mochi theme seed selection: balanced 1×8 or 2×4 grid. */
 @Composable
 internal fun MochiThemeSeedStrip(
   selectedSeed: ThemeSeedId,
@@ -1417,65 +1416,77 @@ internal fun MochiThemeSeedStrip(
   modifier: Modifier = Modifier
 ) {
   val reduce = mochiReduceMotion()
-  FlowRow(
-    modifier = modifier.fillMaxWidth(),
-    horizontalArrangement = Arrangement.spacedBy(4.dp),
-    verticalArrangement = Arrangement.spacedBy(6.dp)
-  ) {
-    ThemeSeedId.entries.forEach { seed ->
-      val swatch = themeSeedSwatch(seed)
-      val active = seed == selectedSeed
-      val checkTint = if (swatch.red * 0.299f + swatch.green * 0.587f + swatch.blue * 0.114f > 0.65f) {
-        Color.Black
-      } else {
-        Color.White
-      }
-      val ringWidth by animateDpAsState(
-        targetValue = if (active) 2.5.dp else 0.dp,
-        animationSpec = if (reduce) snap() else MochiSprings.smooth(300),
-        label = "seedRing"
-      )
-      val dotSize by animateDpAsState(
-        targetValue = if (active) 24.dp else 28.dp,
-        animationSpec = if (reduce) snap() else MochiSprings.smooth(300),
-        label = "seedDot"
-      )
-      Box(
-        modifier = Modifier
-          .size(42.dp)
-          .clip(CircleShape)
-          .clickable(
-            interactionSource = null,
-            indication = mochiPressIndication(),
-            role = Role.RadioButton,
-            onClickLabel = seed.labelZh,
-            onClick = { if (!active) onSelect(seed) }
-          )
-          .semantics {
-            selected = active
-            contentDescription = seed.labelZh
-          },
-        contentAlignment = Alignment.Center
-      ) {
-        Box(
-          modifier = Modifier
-            .size(34.dp)
-            .clip(CircleShape)
-            .then(
-              if (active) Modifier.border(ringWidth, swatch, CircleShape)
-              else Modifier
-            ),
-          contentAlignment = Alignment.Center
+  val seeds = ThemeSeedId.entries
+  BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+    val rows = if (maxWidth >= 296.dp) listOf(seeds) else seeds.chunked(4)
+    Column(
+      modifier = Modifier.fillMaxWidth(),
+      verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+      rows.forEach { rowSeeds ->
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceEvenly,
+          verticalAlignment = Alignment.CenterVertically
         ) {
-          Box(
-            modifier = Modifier
-              .size(dotSize)
-              .clip(CircleShape)
-              .background(swatch),
-            contentAlignment = Alignment.Center
-          ) {
-            if (active) {
-              MochiLucideIcon("check", size = 13.dp, tint = checkTint)
+          rowSeeds.forEach { seed ->
+            val swatch = themeSeedSwatch(seed)
+            val active = seed == selectedSeed
+            val checkTint = if (swatch.red * 0.299f + swatch.green * 0.587f + swatch.blue * 0.114f > 0.65f) {
+              Color.Black
+            } else {
+              Color.White
+            }
+            val ringWidth by animateDpAsState(
+              targetValue = if (active) 2.5.dp else 0.dp,
+              animationSpec = if (reduce) snap() else MochiSprings.smooth(300),
+              label = "seedRing"
+            )
+            val dotSize by animateDpAsState(
+              targetValue = if (active) 23.dp else 28.dp,
+              animationSpec = if (reduce) snap() else MochiSprings.smooth(300),
+              label = "seedDot"
+            )
+            Box(
+              modifier = Modifier
+                .weight(1f)
+                .height(40.dp)
+                .clip(CircleShape)
+                .clickable(
+                  interactionSource = null,
+                  indication = mochiPressIndication(),
+                  role = Role.RadioButton,
+                  onClickLabel = seed.labelZh,
+                  onClick = { if (!active) onSelect(seed) }
+                )
+                .semantics {
+                  selected = active
+                  contentDescription = seed.labelZh
+                },
+              contentAlignment = Alignment.Center
+            ) {
+              Box(
+                modifier = Modifier
+                  .size(33.dp)
+                  .clip(CircleShape)
+                  .then(
+                    if (active) Modifier.border(ringWidth, swatch, CircleShape)
+                    else Modifier
+                  ),
+                contentAlignment = Alignment.Center
+              ) {
+                Box(
+                  modifier = Modifier
+                    .size(dotSize)
+                    .clip(CircleShape)
+                    .background(swatch),
+                  contentAlignment = Alignment.Center
+                ) {
+                  if (active) {
+                    MochiLucideIcon("check", size = 13.dp, tint = checkTint)
+                  }
+                }
+              }
             }
           }
         }

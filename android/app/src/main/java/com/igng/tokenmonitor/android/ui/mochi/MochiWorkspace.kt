@@ -102,9 +102,13 @@ internal fun MochiWorkspace(
           fun open(target: String, from: String? = null) {
             val prefix = target.substringBefore('/')
             val isExplicitRoot = target == "status" ||
-              target in listOf("overview", "analytics", "analytics/tools", "analytics/models", "analytics/trends", "accounts", "devices", "more")
+              target in listOf("overview", "analytics", "analytics/tools", "analytics/models", "analytics/trends", "accounts", "devices", "more", "settings")
             if (isExplicitRoot) {
-              val tab = if (target == "status") "accounts" else prefix
+              val tab = when (target) {
+                "status" -> "accounts"
+                "settings" -> "more"
+                else -> prefix
+              }
               val root = tabs.indexOfFirst { it.first == tab }
               if (root >= 0) {
                 if (nav.canPop) nav.popToRootImmediately()

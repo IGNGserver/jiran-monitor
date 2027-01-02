@@ -196,22 +196,11 @@ internal fun Management(
               .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
           ) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-              Text(
-                "明暗模式",
-                style = MochiTheme.textStyles.body.copy(fontWeight = FontWeight.Medium),
-                color = scheme.onSurface
-              )
-              Text(
-                prefs.themeMode.labelZh,
-                style = MochiTheme.textStyles.footnote,
-                color = scheme.onSurfaceVariant
-              )
-            }
+            Text(
+              "明暗模式",
+              style = MochiTheme.textStyles.body.copy(fontWeight = FontWeight.Medium),
+              color = scheme.onSurface
+            )
             MochiSegmentedControl(
               prefs.themeMode.ordinal,
               { idx ->
