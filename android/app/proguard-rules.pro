@@ -32,6 +32,7 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.openjsse.**
 -dontwarn org.bouncycastle.**
+-dontwarn com.google.errorprone.annotations.**
 
 # App widget providers and action receiver instantiated by the Android framework.
 -keep class com.igng.tokenmonitor.android.widget.*Provider { public <init>(); }
