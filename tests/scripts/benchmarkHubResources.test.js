@@ -29,13 +29,30 @@ test('benchmark fixture is deterministic and contains disjoint device sessions a
 test('benchmark options reject malformed values and expose the fleet matrix', () => {
   assert.deepEqual(parseOptions([]).devices, [1, 5, 20, 50]);
   assert.equal(parseOptions([]).sseEncoding, 'identity');
+  assert.equal(parseOptions([]).mode, 'mixed');
+  assert.equal(parseOptions([]).payload, 'legacy');
+  assert.equal(parseOptions([]).arrival, 'closed');
   assert.equal(parseOptions(['--sse-encoding', 'gzip']).sseEncoding, 'gzip');
   assert.throws(() => parseOptions(['--sse-encoding=br']), /Invalid --sse-encoding/);
   assert.equal(parseOptions(['--duration=0.2', '--sessions', '0']).duration, 0.2);
   for (const args of [['--devices=0'], ['--devices=51'], ['--duration=NaN'], ['--sessions=-1'],
-    ['--sessions=201'], ['--sessions=1.5'], ['--epoch=nope'], ['--output'], ['--typo=1']]) {
+    ['--sessions=201'], ['--sessions=1.5'], ['--epoch=nope'], ['--output'], ['--typo=1'],
+    ['--shared=-1'], ['--shared=2.5'], ['--sessions=3', '--shared=4'], ['--mode=constructor'],
+    ['--payload=unknown'], ['--arrival=unknown'], ['--arrival=fixed', '--interval=0']]) {
     assert.throws(() => parseOptions(args));
   }
+});
+
+test('eight shared keys per device reproduce the 6,000 to 4,824 collision case', () => {
+  const rows = makeFixture({ devices: 50, sessions: 40, shared: 8 });
+  let total = 0, distinct = 0;
+  for (const period of ['today', 'month', 'allTime']) {
+    const keys = rows.flatMap(row => Object.keys(row[period].sessions));
+    total += keys.length;
+    distinct += new Set(keys).size;
+  }
+  assert.equal(total, 6000);
+  assert.equal(distinct, 4824);
 });
 
 test('measured ingests advance archived sessions and coherent period counters without changing the fixture', () => {
@@ -109,6 +126,10 @@ test('isolated HTTP workload measures child resources, minimal ingest, both read
     assert.ok(result.requests.full.meanBodyBytes > result.requests.summary.meanBodyBytes);
     assert.ok(result.requests.ingest.meanBodyBytes < result.requests.summary.meanBodyBytes);
     assert.ok(result.cpuMicroseconds.user > 0);
+    assert.ok(result.cpuMsPerRound > 0 && result.roundsPerSecond > 0);
+    assert.equal(result.load.offered, result.rounds);
+    assert.equal(result.load.skipped, 0);
+    assert.equal(result.upload.full, result.rounds);
     assert.ok(result.memoryBytes.sampledPeak.rss > 0);
     assert.ok(result.eventLoopMs.samples > 0);
     assert.equal(result.repositoryCalls.saveDevice, result.rounds);
@@ -116,6 +137,9 @@ test('isolated HTTP workload measures child resources, minimal ingest, both read
       assert.equal(result.sse[shape].setup.events.snapshot, 1);
       assert.ok(result.sse[shape].events.stats >= 1);
       assert.ok(result.sse[shape].bytes > 0);
+      assert.ok(result.sse[shape].commitToFrameMs.samples > 0);
+      assert.ok(result.sse[shape].commitToFrameMs.p50 >= 0);
+      assert.equal(result.sse[shape].commitToFrameMs.samples + result.sse[shape].unobservedRounds, result.rounds);
       assert.equal(result.sse[shape].encoding, 'identity');
       assert.equal(result.sse[shape].bytes, result.sse[shape].decodedBytes);
       assert.deepEqual(result.sse[shape].errors, []);
@@ -129,6 +153,41 @@ test('isolated HTTP workload measures child resources, minimal ingest, both read
       assert.ok(stream.events.stats >= 1);
       assert.ok(stream.bytes > 0 && stream.bytes < stream.decodedBytes);
       assert.deepEqual(stream.errors, []);
+    }
+  } finally { fs.rmSync(scratch, { recursive: true, force: true }); }
+});
+
+test('selected modes isolate REST, subscription and uploader paths including warm-up', { timeout: 60000 }, async () => {
+  const root = path.resolve(process.env.BUILD_SCRATCH_ROOT || path.join(os.homedir(), '.build'));
+  fs.mkdirSync(root, { recursive: true });
+  const scratch = fs.mkdtempSync(path.join(root, 'hub-workloads-'));
+  try {
+    for (const [mode, read, stream] of [
+      ['slim', 'summary', 'slim'], ['full', 'full', 'full'], ['write', null, null],
+      ['devices', 'devices', 'slim'], ['sessions', 'sessions', 'slim'], ['advanced', 'advanced', 'slim']
+    ]) {
+      const options = parseOptions(['--mode', mode, '--duration=0.1', '--payload=current', '--shared=8',
+        '--sessions=40', '--arrival=fixed', '--interval=10', '--sse-encoding=gzip']);
+      const result = await runScenario({ ...options, output: path.join(scratch, 'result.json') }, 2);
+      assert.deepEqual(Object.keys(result.requests), read ? ['ingest', read] : ['ingest']);
+      assert.deepEqual(Object.keys(result.sse), stream ? ['scope', stream] : ['scope']);
+      assert.equal(result.load.offered, 10);
+      assert.equal(result.load.skipped + result.rounds, result.load.offered);
+      assert.ok(result.load.peakInFlight <= 2);
+      assert.equal(result.upload.setup.full, 2);
+      assert.equal(result.upload.delta, result.rounds);
+      assert.equal(result.upload.full, 0);
+      assert.ok(result.upload.bytes > 0);
+      assert.equal(result.repositoryCalls.saveDevice, result.rounds);
+      if (mode !== 'full') {
+        assert.equal(result.readModel.before.fullBuilds, 0);
+        assert.equal(result.readModel.after.fullBuilds, 0);
+      }
+      if (stream) {
+        assert.equal(result.sse[stream].encoding, 'gzip');
+        assert.ok(result.sse[stream].commitToFrameMs.samples > 0);
+        assert.deepEqual(result.sse[stream].errors, []);
+      }
     }
   } finally { fs.rmSync(scratch, { recursive: true, force: true }); }
 });

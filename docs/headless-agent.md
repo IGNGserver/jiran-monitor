@@ -5,6 +5,22 @@ desktop app's **Connect to a hub** mode and sends the same normalized payload to
 same Docker Compose Hub. It has no window, tray, renderer, or local quota
 account probing.
 
+## Sharing a machine with the desktop
+
+Use the same device ID, Hub destination and shared directory for a connected
+desktop and agent. The agent announces its PID, then waits up to 15 seconds for
+the desktop to drain its pending upload and stop writing archives. This applies
+to a single run too. A mismatch or timeout prevents takeover. Check both
+configurations and let any in-flight scan finish before retrying. Older numeric
+PID files still suppress uploads but cannot identify a destination.
+
+The connected desktop follows the Hub while the agent runs. Closing the panel
+leaves the agent running. When the agent exits the desktop resumes automatically.
+In local mode the panel retains the last cached snapshot and permits explicit
+read-only refreshes and range queries. Without a cached snapshot use Refresh to
+read local tools. Automatic watches and archive writes stay with the agent.
+Dry runs skip the handoff and never claim the archive.
+
 ## Install
 
 Use Node.js 22.13.0 or newer on the machine that owns the tool data. Download

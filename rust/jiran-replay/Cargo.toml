@@ -1,0 +1,19 @@
+[package]
+name = "jiran-replay"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+jiran-usage-core = { path = "../jiran-usage-core" }
+napi = { version = "3", default-features = false, features = ["napi8"] }
+napi-derive = { version = "3", default-features = false, features = ["type-def"] }
+serde_json.workspace = true
+serde.workspace = true
+
+[build-dependencies]
+napi-build = "2"

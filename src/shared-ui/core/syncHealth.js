@@ -58,6 +58,7 @@ export const SYNC_HEALTH_FAILURE_KEYS = Object.freeze({
   idle_timeout: 'settings.sync.failure.idleTimeout',
   stream_offline: 'settings.sync.failure.streamOffline',
   mode_reconcile_failed: 'settings.sync.failure.mode',
+  collector_scope_mismatch: 'settings.sync.failure.collectorScope',
   upload_failed: 'settings.sync.failure.upload',
   sync_failed: 'settings.sync.failure.generic',
   aborted: 'settings.sync.failure.aborted'

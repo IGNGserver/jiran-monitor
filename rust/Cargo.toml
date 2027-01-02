@@ -1,0 +1,17 @@
+[workspace]
+resolver = "2"
+members = ["jiran-usage-core", "jiran-replay"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "MIT"
+
+[workspace.dependencies]
+indexmap = { version = "2", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[profile.release]
+overflow-checks = true

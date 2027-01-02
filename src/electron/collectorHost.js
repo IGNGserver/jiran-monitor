@@ -1,5 +1,7 @@
 'use strict';
 
+const { shareSessionRows } = require('./collectorProjection');
+
 // Utility-process host for the usage collector.
 //
 // The collector (tokscale spawns and JSON parsing, the chokidar watch, and the
@@ -27,8 +29,8 @@
 //                { type: 'result', runtimeId, id, ok, value, error }
 //                { type: 'oneshotResult', id, ok, value, error }
 
-const fs = require('node:fs');
-const { isProcessAlive, parseAgentPidRecord } = require('../shared/agentPidFile');
+const { externalAgentActive } = require('../shared/agentPidFile');
+const { canFlushDesktopArchive } = require('../shared/collectorOwnership');
 
 function serializeError(error) {
   return {
@@ -36,17 +38,6 @@ function serializeError(error) {
     code: error?.code ?? null,
     status: error?.status ?? null
   };
-}
-
-function externalAgentActive(pidPaths, fsApi = fs, kill = process.kill.bind(process)) {
-  for (const pidPath of pidPaths) {
-    try {
-      const record = parseAgentPidRecord(fsApi.readFileSync(pidPath, 'utf8'));
-      if (!record || record.pid === process.pid) continue;
-      if (isProcessAlive(record.pid, kill)) return true;
-    } catch (_) { /* try the next candidate */ }
-  }
-  return false;
 }
 
 function runCollectorHost(port, deps = {}) {
@@ -70,7 +61,7 @@ function runCollectorHost(port, deps = {}) {
     const { createSyncSummaryTransformer } = require('../shared/syncSummary');
     const { resolveFleetTimeZone } = require('../shared/fleetTimeZone');
     hostTransformer = createSyncSummaryTransformer({
-      canWriteSessionUsageArchive: () => !externalAgentActive(pidPaths),
+      canWriteSessionUsageArchive: () => !readOnly && canFlushDesktopArchive(pidPaths),
       writeThrottleMs: 30_000,
       timeZone: () => resolveFleetTimeZone(),
       onArchiveError: (error, operation) => post({ type: 'log', runtimeId: null, message: `[session-archive] ${operation} failed: ${error.message}` })
@@ -84,8 +75,10 @@ function runCollectorHost(port, deps = {}) {
     try { post({ type: 'diagnostics', runtimeId, value: entry.collector.getDiagnostics() }); } catch (_) {}
   }
 
+  let readOnly = false;
   function start(runtimeId, options = {}) {
     stop(runtimeId);
+    readOnly = options.readOnlyArchives === true;
     const { hostSyncTransform, ...collectorOptions } = options;
     let seq = 0;
     const pendingAcks = new Map();
@@ -107,12 +100,13 @@ function runCollectorHost(port, deps = {}) {
         }
         seq += 1;
         pendingAcks.set(seq, resolve);
-        post({ type: 'update', runtimeId, seq, summary: outgoing, reason });
+        post({ type: 'update', runtimeId, seq, summary: shareSessionRows(outgoing), reason });
       }).then((visible) => {
         publishDiagnostics(runtimeId);
         return visible;
       }),
       onPreview: (summary, reason) => {
+        if (!runtimes.has(runtimeId)) return;
         let outgoing = summary;
         if (entry.hostSyncTransform) {
           const transformed = ensureHostTransformer().transform(summary, reason, { progressive: true });
@@ -120,7 +114,7 @@ function runCollectorHost(port, deps = {}) {
             ? { ...transformed, __hostTransformed: true }
             : summary;
         }
-        post({ type: 'preview', runtimeId, summary: outgoing, reason });
+        post({ type: 'preview', runtimeId, summary: shareSessionRows(outgoing), reason });
       },
       onError: (error, reason) => {
         post({ type: 'error', runtimeId, error: serializeError(error), reason: reason ?? null });
@@ -132,7 +126,7 @@ function runCollectorHost(port, deps = {}) {
       },
       logger: (message) => post({ type: 'log', runtimeId, message: String(message) }),
       ...(collectorOptions.dailyHistoryArchiveWriteEnabled === 'unless-external-agent'
-        ? { dailyHistoryArchiveWriteEnabled: () => !externalAgentActive(pidPaths) }
+        ? { dailyHistoryArchiveWriteEnabled: () => runtimes.has(runtimeId) && !readOnly && !externalAgentActive(pidPaths) }
         : {})
     });
     entry.collector = collector;
@@ -167,6 +161,24 @@ function runCollectorHost(port, deps = {}) {
   }
 
   async function oneshot(id, method, args = [], control = {}) {
+    // The port is ordered. By this barrier the preceding stop has detached
+    // every writer, including throttled session writes and late scan results.
+    if (method === 'releaseArchives') {
+      if (runtimes.size) {
+        post({ type: 'oneshotResult', id, ok: false, error: { code: 'collector_busy', message: 'Collector still active' } });
+        return;
+      }
+      // A caller timeout may have settled while its physical scan is still
+      // unwinding. Block the lease transfer until that lane has drained.
+      await require('../shared/serialScanQueue').collectorScanQueue.run(() => true);
+      if (runtimes.size) {
+        post({ type: 'oneshotResult', id, ok: false, error: { code: 'collector_busy', message: 'Collector restarted' } });
+        return;
+      }
+      hostTransformer?.reloadSessionUsageArchive();
+      post({ type: 'oneshotResult', id, ok: true, value: true });
+      return;
+    }
     const fn = Object.prototype.hasOwnProperty.call(oneshots, method) ? oneshots[method] : null;
     if (!fn) {
       post({ type: 'oneshotResult', id, ok: false, error: { message: `unknown collector call ${method}`, code: 'unknown_call' } });

@@ -21,6 +21,7 @@ function parseAgentPidRecord(raw) {
       version: 1,
       pid,
       instanceId: value.instanceId,
+      ...(typeof value.scope === 'string' && /^[a-f0-9]{64}$/.test(value.scope) ? { scope: value.scope } : {}),
       startedAt: typeof value.startedAt === 'string' ? value.startedAt : null
     };
   } catch (_) {
@@ -44,6 +45,32 @@ function ownershipError(code, message, details = {}) {
   return Object.assign(new Error(message), { code, ...details });
 }
 
+function findLiveOwner(paths, { fs: fsApi = fs, pid = process.pid, isAlive = isProcessAlive, strict = false } = {}) {
+  for (const pidPath of paths) {
+    let raw;
+    try { raw = fsApi.readFileSync(pidPath, 'utf8'); }
+    catch (error) {
+      if (error?.code === 'ENOENT') continue;
+      throw error;
+    }
+    const record = parseAgentPidRecord(raw);
+    if (strict && !record) {
+      throw ownershipError('agent_pid_invalid', 'Cannot establish collector ownership', { pidPath });
+    }
+    if (record && record.pid !== pid && isAlive(record.pid)) return { ...record, pidPath };
+  }
+  return null;
+}
+
+function externalAgentActive(paths, fsApi = fs, kill = process.kill.bind(process)) {
+  try {
+    return Boolean(findLiveOwner(paths, { fs: fsApi, isAlive: pid => isProcessAlive(pid, kill) }));
+  } catch (_) {
+    // An unreadable owner file does not grant permission to write.
+    return true;
+  }
+}
+
 function claimAgentPidFile(options = {}) {
   const fsApi = options.fs || fs;
   const primaryPath = options.pidPath || pidFilePath(options);
@@ -52,25 +79,11 @@ function claimAgentPidFile(options = {}) {
   const instanceId = options.instanceId || crypto.randomUUID();
   const startedAt = options.startedAt || new Date().toISOString();
   const alive = options.isAlive || ((candidate) => isProcessAlive(candidate, options.kill));
-  const currentRecord = `${JSON.stringify({ version: 1, pid, instanceId, startedAt })}\n`;
-
-  function liveOwner() {
-    for (const candidate of candidates) {
-      let raw;
-      try { raw = fsApi.readFileSync(candidate, 'utf8'); }
-      catch (error) {
-        if (error?.code === 'ENOENT') continue;
-        throw error;
-      }
-      const record = parseAgentPidRecord(raw);
-      if (!record || record.pid === pid || !alive(record.pid)) continue;
-      return { ...record, pidPath: candidate };
-    }
-    return null;
-  }
+  const scope = options.scope || undefined;
+  const currentRecord = `${JSON.stringify({ version: 1, pid, instanceId, startedAt, scope })}\n`;
 
   function assertNoLiveOwner() {
-    const owner = liveOwner();
+    const owner = findLiveOwner(candidates, { fs: fsApi, pid, isAlive: alive });
     if (owner) {
       throw ownershipError(
         'agent_already_running',
@@ -154,6 +167,8 @@ function claimAgentPidFile(options = {}) {
 
 module.exports = {
   claimAgentPidFile,
+  externalAgentActive,
+  findLiveOwner,
   isProcessAlive,
   parseAgentPidRecord
 };

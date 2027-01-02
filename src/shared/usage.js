@@ -588,6 +588,62 @@ function addSession(period, session) {
   mergeSession(period.sessions[key], normalized);
 }
 
+// Only the read model may take this path. normalizePeriod has already applied
+// aliases, source filters and timestamp rules. A first contribution owns its
+// mutable maps: both a later merge and final display rounding edit them.
+function addNormalizedSession(sessions, key, source) {
+  // A legacy or partial map must still derive identity from the row, never
+  // assign an arbitrary wire key to a plain object.
+  if (typeof source?.costUsd !== 'number' || typeof source.totalTokens !== 'number'
+      || typeof source.messageCount !== 'number' || typeof source.credits !== 'number'
+      || !source.models || !source.modelCosts || !source.modelCredits || !source.providers
+      || !source.client || !source.sessionId || key !== sessionKey(source.client, source.sessionId)
+      || isReasonixSyntheticSession(source)) {
+    addSession({ sessions }, source);
+    return;
+  }
+  if (hasOwn(sessions, key)) {
+    mergeSession(sessions[key], source);
+    return;
+  }
+  const copy = {
+    ...source,
+    models: { ...source.models },
+    modelCosts: { ...source.modelCosts },
+    modelCredits: { ...source.modelCredits },
+    providers: { ...source.providers }
+  };
+  if (!copy.archived) sessionsWithLiveSource.add(copy);
+  sessions[key] = copy;
+}
+
+function roundSession(session) {
+  session.costUsd = Number(session.costUsd.toFixed(6));
+  session.credits = Number(asNumber(session.credits).toFixed(6));
+  for (const [model, cost] of Object.entries(session.modelCosts)) {
+    session.modelCosts[model] = Number(cost.toFixed(6));
+  }
+  for (const [model, credits] of Object.entries(session.modelCredits || {})) {
+    session.modelCredits[model] = Number(credits.toFixed(6));
+  }
+}
+
+// Replaying a subset uses the same device order and rounds exactly once,
+// after the last contribution. Never subtract from an already rounded value.
+function aggregateSessionMaps(maps, keys = null) {
+  const sessions = {};
+  let rows = 0;
+  for (const map of maps) {
+    for (const key of keys ?? Object.keys(map)) {
+      if (keys && !hasOwn(map, key)) continue;
+      addNormalizedSession(sessions, key, map[key]);
+      rows++;
+    }
+  }
+  for (const session of Object.values(sessions)) roundSession(session);
+  return { sessions, rows };
+}
+
 function sessionFromRow(row) {
   const client = detectClient(row);
   if (!client || client === REASONIX_CLIENT || isReasonixSyntheticSession(row)) return null;
@@ -1737,7 +1793,12 @@ function addPeriodInto(target, source, options = {}) {
     for (const [key, project] of Object.entries(source.projects || {})) addProjectInto(target.projects, key, project);
   }
   if (!options.omitSessionDetail && !options.omitAggregateSessions) {
-    for (const session of Object.values(source.sessions)) addSession(target, session);
+    const sessions = source.sessions;
+    if (options.normalized === true) {
+      for (const key of Object.keys(sessions)) addNormalizedSession(target.sessions, key, sessions[key]);
+    } else {
+      for (const session of Object.values(sessions)) addSession(target, session);
+    }
   }
   return target;
 }
@@ -1873,16 +1934,7 @@ function aggregateDevices(devices, staleAfterMs, nowMs = Date.now(), options = {
     for (const project of Object.values(aggregate.periods[periodName].projects)) {
       project.costUsd = Number(project.costUsd.toFixed(6));
     }
-    for (const session of Object.values(aggregate.periods[periodName].sessions)) {
-      session.costUsd = Number(session.costUsd.toFixed(6));
-      session.credits = Number(asNumber(session.credits).toFixed(6));
-      for (const [model, cost] of Object.entries(session.modelCosts)) {
-        session.modelCosts[model] = Number(cost.toFixed(6));
-      }
-      for (const [model, credits] of Object.entries(session.modelCredits || {})) {
-        session.modelCredits[model] = Number(credits.toFixed(6));
-      }
-    }
+    for (const session of Object.values(aggregate.periods[periodName].sessions)) roundSession(session);
   }
   return aggregate;
 }
@@ -2058,6 +2110,8 @@ module.exports = {
   addPeriodInto,
   aggregateDevices,
   aggregateHistory,
+  aggregateSessionMaps,
+  roundSession,
   applyPeriodDelta,
   applyProjectRollups,
   canonicalProjectKey,
@@ -2066,6 +2120,7 @@ module.exports = {
   emptyPeriod,
   extractUsageBundleFromTokscale,
   extractUsageFromTokscale,
+  isPeriodExpired,
   mergeDeviceRecord,
   mergePeriods,
   normalizeClientName,

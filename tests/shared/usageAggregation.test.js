@@ -87,6 +87,38 @@ test('aggregation never modifies shared normalized records, maps or session cost
   assert.deepEqual(lightweight.periods.today.projects, full.periods.today.projects);
 });
 
+test('normalized first rows and collisions preserve archival order, provenance and final rounding', () => {
+  const first = {
+    client: 'codex', sessionId: 'x', totalTokens: 7, credits: 0.0000004, costUsd: 0.0000004,
+    projectId: 'p', startedAt: '2026-06-26T10:00:00Z', lastUsedAt: '2026-06-26T10:01:00Z',
+    models: { M: 7 }, modelCosts: { M: 0.0000004 }, modelCredits: { M: 0.0000004 }, providers: { A: 7 }
+  };
+  const second = {
+    ...first, estimated: true, sourceDeleted: true, projectLabel: 'Work',
+    startedAt: '2026-06-26T09:00:00Z', lastUsedAt: '2026-06-26T10:02:00Z'
+  };
+  for (const pair of [[first, second], [second, first], [second, second]]) {
+    const raw = pair.map((entry, i) => record(String(i), { allTime: {
+      sessions: { x: entry, [`unique-${i}`]: { client: 'claude', totalTokens: 1 } }
+    } }));
+    const expected = aggregateDevices(raw, 600000, NOW);
+    const normalized = freeze(raw.map(normalizeDeviceRecord));
+    const result = aggregateDevices(normalized, 600000, NOW, { normalized: true });
+    assert.deepEqual(withoutClock(result), withoutClock(expected));
+    const merged = result.periods.allTime.sessions['codex:x'];
+    assert.equal(merged.archived === true, pair.every(entry => entry.sourceDeleted));
+    assert.equal(merged.projectLabel, 'Work');
+    assert.equal(merged.credits, 0.000001);
+    assert.equal(merged.modelCosts.m, 0.000001);
+    assert.equal(merged.modelCredits.m, 0.000001);
+    assert.equal(merged.providers.a, 14);
+    const unique = result.periods.allTime.sessions['claude:unique-0'];
+    for (const field of ['models', 'modelCosts', 'modelCredits', 'providers']) {
+      assert.notStrictEqual(unique[field], normalized[0].periods.allTime.sessions['claude:unique-0'][field]);
+    }
+  }
+});
+
 test('normalized lightweight aggregation never reads session detail or renormalizes periods', () => {
   const source = normalizeDeviceRecord(record('a'));
   for (const period of Object.values(source.periods)) {
@@ -96,6 +128,18 @@ test('normalized lightweight aggregation never reads session detail or renormali
   assert.equal(lightweight.periods.today.totalTokens, 100);
   assert.equal(lightweight.periods.today.projects.work.tokens, 100);
   assert.equal(Object.keys(lightweight.periods.today.sessions).length, 0);
+});
+
+test('a partial legacy row in an otherwise normalized period still uses canonical session identity', () => {
+  const source = normalizeDeviceRecord(record('a'));
+  source.periods.today.sessions = {
+    ['__proto__']: { client: 'Codex', sessionId: 'legacy', totalTokens: 7 },
+    hidden: { client: 'reasonix', sessionId: 'local', totalTokens: 3 }
+  };
+  const { sessions } = aggregateDevices([source], 600000, NOW, { normalized: true }).periods.today;
+  assert.deepEqual(Object.keys(sessions), ['codex:legacy']);
+  assert.equal(sessions['codex:legacy'].costUsd, 0);
+  assert.equal(sessions['codex:legacy'].totalTokens, 7);
 });
 
 test('normalized full aggregation folds each session archive once without normalization', () => {

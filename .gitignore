@@ -37,3 +37,4 @@ ios/Jiran/Assets.xcassets/
 ios/Jiran/Branding.json
 ios/Version.xcconfig
 ios/JiranTests/Loopback.json
+/rust/target/

@@ -1,5 +1,8 @@
 # Isolated Hub resource measurements
 
+See [the session and collector replay](usage-replay.md) for the separate
+summary, mixed, ordinary session, advanced query and offline Rust comparisons.
+
 ## Implemented stages and decision
 
 1. **Baseline/correctness:** fixed-seed isolated HTTP/SSE workload and regression

@@ -13,22 +13,38 @@ const { createHash } = require('node:crypto');
 const { performance, monitorEventLoopDelay } = require('node:perf_hooks');
 const { setTimeout: delay } = require('node:timers/promises');
 
+const { createSseFrameSplitter } = require('../src/shared-ui/core/sseFrames.js');
+const { StringDecoder } = require('node:string_decoder');
+
 const ROOT = path.resolve(__dirname, '..');
 const EPOCH = '2026-10-24T12:00:00.000Z';
 
+// Warm exactly the routes in the measured workload. Even a single full stream
+// or warm-up request changes which parts of the read model have to be built.
+const workloads = {
+  mixed: { streams: ['slim', 'full'], reads: { summary: '/api/stats/summary', full: '/api/stats' } },
+  slim: { streams: ['slim'], reads: { summary: '/api/stats/summary' } },
+  full: { streams: ['full'], reads: { full: '/api/stats' } },
+  write: { streams: [], reads: {} },
+  devices: { streams: ['slim'], reads: { devices: '/api/devices' } },
+  sessions: { streams: ['slim'], reads: { sessions: '/api/sessions?period=today' } },
+  advanced: { streams: ['slim'], reads: { advanced: '/api/sessions?period=today&limit=100&client=codex&sort=lastUsedAt' } }
+};
+
 function parseOptions(args) {
   const options = { duration: 10, devices: [1, 5, 20, 50], sessions: 40, seed: 613,
-    interval: 250, source: ROOT, epoch: EPOCH, sseEncoding: 'identity' };
+    interval: 250, source: ROOT, epoch: EPOCH, sseEncoding: 'identity', mode: 'mixed', payload: 'legacy', shared: 0, arrival: 'closed' };
   for (let i = 0; i < args.length; i++) {
     const [flag, inline] = args[i].split('=');
     if (flag === '--help') return { help: true };
-    if (!['--duration', '--devices', '--sessions', '--seed', '--interval', '--source', '--output', '--epoch', '--sse-encoding'].includes(flag)) {
+    if (!['--duration', '--devices', '--sessions', '--seed', '--interval', '--source', '--output', '--epoch',
+      '--sse-encoding', '--mode', '--payload', '--shared', '--arrival'].includes(flag)) {
       throw new Error(`Unknown option: ${flag}`);
     }
     const value = inline ?? args[++i];
     if (!value || value.startsWith('--')) throw new Error(`Missing value: ${flag}`);
     const key = flag === '--sse-encoding' ? 'sseEncoding' : flag.slice(2);
-    options[key] = ['duration', 'sessions', 'seed', 'interval'].includes(key) ? Number(value)
+    options[key] = ['duration', 'sessions', 'seed', 'interval', 'shared'].includes(key) ? Number(value)
       : key === 'devices' ? value.split(',').map(Number) : value;
   }
   for (const [key, min, max] of [['duration', 0.1, 3600], ['sessions', 0, 200], ['seed', 1, 0xffffffff], ['interval', 0, 60000]]) {
@@ -38,6 +54,11 @@ function parseOptions(args) {
   if (!options.devices.length || options.devices.length > 16
     || options.devices.some((n) => !Number.isInteger(n) || n < 1 || n > 50)) throw new Error('Invalid --devices (1..50)');
   if (!['gzip', 'identity'].includes(options.sseEncoding)) throw new Error('Invalid --sse-encoding');
+  if (!Object.hasOwn(workloads, options.mode)) throw new Error('Invalid --mode');
+  if (!['current', 'legacy'].includes(options.payload)) throw new Error('Invalid --payload');
+  if (!Number.isInteger(options.shared) || options.shared < 0 || options.shared > options.sessions) throw new Error('Invalid --shared');
+  if (!['fixed', 'closed'].includes(options.arrival)) throw new Error('Invalid --arrival');
+  if (options.arrival === 'fixed' && options.interval === 0) throw new Error('--arrival fixed requires --interval > 0');
   if (!Number.isFinite(Date.parse(options.epoch))) throw new Error('Invalid --epoch');
   options.source = fs.realpathSync(path.resolve(options.source));
   return options;
@@ -78,7 +99,7 @@ function safeOutputPath(output, scratch = process.env.BUILD_SCRATCH_ROOT || path
   return target;
 }
 
-function makeFixture({ devices = 1, sessions = 40, seed = 613, epoch = EPOCH } = {}) {
+function makeFixture({ devices = 1, sessions = 40, seed = 613, epoch = EPOCH, shared = 0 } = {}) {
   let state = seed >>> 0;
   const random = () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state; };
   return Array.from({ length: devices }, (_, index) => {
@@ -89,7 +110,8 @@ function makeFixture({ devices = 1, sessions = 40, seed = 613, epoch = EPOCH } =
       const totalTokens = 1000 + random() % 9000;
       tokens += totalTokens;
       const lastUsedAt = new Date(Date.parse(epoch) - j * 60000).toISOString();
-      archive[`codex:${deviceId}-${j}`] = { client: 'codex', sessionId: `${deviceId}-${j}`,
+      const sessionId = `${j < shared ? 'shared' : deviceId}-${j}`;
+      archive[`codex:${sessionId}`] = { client: 'codex', sessionId,
         projectId: `project-${j % 5}`, projectLabel: `Synthetic project ${j % 5}`,
         totalTokens, inputTokens: totalTokens - 100, outputTokens: 100, messageCount: 12,
         costUsd: totalTokens / 1e6, models: { 'bench-model': totalTokens }, startedAt: lastUsedAt, lastUsedAt };
@@ -176,13 +198,29 @@ async function worker(options) {
   const { MemoryRepository } = require(path.join(ROOT, 'tests/hub/memory-repository.js'));
   const repository = new MemoryRepository();
   const counted = instrumentRepository(repository);
+  let cpu, resources, beforeMemory, memoryTimer, beforeReads;
+  const workload = workloads[options.mode];
+  if (workload.streams.length) {
+    // The in-memory transaction completes before the Hub invalidates its read
+    // model. Use the same host's monotonic clock in the worker and the driver.
+    const transaction = repository.transaction.bind(repository);
+    repository.transaction = async (work) => {
+      const record = await transaction(work);
+      if (cpu && record?.deviceId && record.updatedAt) {
+        process.send({ type: 'commit', stamp: record.updatedAt, at: monotonicMs() });
+      }
+      return record;
+    };
+  }
   const hub = createHub({ port: 0, host: '127.0.0.1', secret: '', repository, accountsEnabled: false,
     fleetTimeZone: 'UTC', tls: null, ingestRateLimit: 1000000, sseHeartbeatMs: 1000,
     oauthFetch: globalThis.fetch, logger: { error() {}, warn() {}, info() {} } });
   await hub.start();
-  for (const record of makeFixture(options)) await hub.ingest(record, { includeStats: false });
+  // Current clients seed over HTTP to negotiate a separate base per device.
+  if (options.payload === 'legacy') {
+    for (const record of makeFixture(options)) await hub.ingest(record, { includeStats: false });
+  }
   const loop = monitorEventLoopDelay({ resolution: 10 });
-  let cpu, resources, beforeMemory, memoryTimer;
   let peak = {};
   let memorySamples = 0;
   const sampleMemory = () => {
@@ -194,6 +232,7 @@ async function worker(options) {
     try {
       if (message === 'begin') {
         counted.reset();
+        beforeReads = hub.getResourceMetrics?.();
         cpu = process.cpuUsage(); resources = process.resourceUsage(); beforeMemory = process.memoryUsage();
         peak = {}; memorySamples = 0; sampleMemory();
         memoryTimer = setInterval(sampleMemory, 50);
@@ -203,6 +242,7 @@ async function worker(options) {
         clearInterval(memoryTimer); sampleMemory(); loop.disable();
         const afterResources = process.resourceUsage();
         process.send({ type: 'metrics', cpuMicroseconds: process.cpuUsage(cpu),
+          readModel: { before: beforeReads, after: hub.getResourceMetrics?.() },
           memoryBytes: { before: beforeMemory, after: process.memoryUsage(), sampledPeak: peak, samples: memorySamples, intervalMs: 50 },
           resourceUsage: { cumulative: afterResources,
             delta: Object.fromEntries(Object.keys(resources).filter((key) => key !== 'maxRSS').map((key) => [key, afterResources[key] - resources[key]])),
@@ -244,7 +284,8 @@ function request(port, route, payload) {
       let bytes = 0;
       res.on('data', (chunk) => { bytes += chunk.length; });
       res.on('error', reject);
-      res.on('end', () => res.statusCode === 200 ? resolve({ ms: performance.now() - start, bytes })
+      res.on('end', () => res.statusCode === 200 ? resolve({ ms: performance.now() - start, bytes,
+        sent: body ? Buffer.byteLength(body) : 0 })
         : reject(new Error(`${route}: HTTP ${res.statusCode}`)));
     });
     req.setTimeout(30000, () => req.destroy(new Error(`Request timeout: ${route}`)));
@@ -252,12 +293,51 @@ function request(port, route, payload) {
   });
 }
 
+function createUploader(port, format) {
+  const upload = { bytes: 0, full: 0, delta: 0, gzip: 0 };
+  if (format === 'legacy') {
+    return { upload, async send(summary) {
+      const result = await request(port, '/api/ingest', summary);
+      upload.full++;
+      upload.bytes += result.sent;
+      return result;
+    } };
+  }
+  // Keep the harness's production serializer fixed across both --source runs.
+  const { createSessionUploadTracker, createSyncHistoryTracker, postSyncPayload } = require('../src/shared/syncPayload');
+  const devices = new Map();
+  const url = `http://127.0.0.1:${port}/api/ingest`;
+  return { upload, async send(summary) {
+    if (!devices.has(summary.deviceId)) devices.set(summary.deviceId, {
+      historyTracker: createSyncHistoryTracker(), sessionTracker: createSessionUploadTracker()
+    });
+    const start = performance.now();
+    const { response } = await postSyncPayload((target, options) => {
+      upload.bytes += Buffer.byteLength(options.body);
+      upload[target === url ? 'full' : 'delta']++;
+      if (options.headers['content-encoding'] === 'gzip') upload.gzip++;
+      return fetch(target, { ...options, redirect: 'error' });
+    }, url, { summary, ...devices.get(summary.deviceId), headers: { 'content-type': 'application/json', 'accept-encoding': 'identity' } });
+    if (response.status !== 200) throw new Error(`Upload: HTTP ${response.status}`);
+    const bytes = (await response.arrayBuffer()).byteLength;
+    return { ms: performance.now() - start, bytes };
+  } };
+}
+
+function monotonicMs() {
+  return Number(process.hrtime.bigint()) / 1e6;
+}
+
 async function openStream(port, detail, encoding) {
   const stats = { bytes: 0, decodedBytes: 0, frames: 0, events: {}, initialSnapshotMs: null, errors: [] };
+  const received = new Map();
   let req, response, decoder;
   await new Promise((resolve, reject) => {
     const start = performance.now();
-    let pending = '';
+    // Match the desktop's linear framing. Re-scanning a multi-MiB string
+    // after each 16 KiB gunzip chunk creates artificial client backlog.
+    const split = createSseFrameSplitter({ maxChars: 64 * 1024 * 1024 });
+    const text = new StringDecoder('utf8');
     req = http.get({ host: '127.0.0.1', port, headers: { 'accept-encoding': encoding }, path: `/api/stats/stream${detail === 'slim' ? '?detail=slim' : ''}` }, (res) => {
       response = res;
       if (res.statusCode !== 200) { reject(new Error(`SSE HTTP ${res.statusCode}`)); return; }
@@ -270,13 +350,22 @@ async function openStream(port, detail, encoding) {
       }
       (decoder || res).on('data', (chunk) => {
         stats.decodedBytes += chunk.length;
-        pending += chunk.toString('utf8');
-        let boundary;
-        while ((boundary = pending.indexOf('\n\n')) !== -1) {
-          const block = pending.slice(0, boundary); pending = pending.slice(boundary + 2);
+        for (const block of split(text.write(chunk))) {
           const event = /^event: (.+)$/m.exec(block)?.[1];
           if (event) {
             stats.frames++; stats.events[event] = (stats.events[event] || 0) + 1;
+            if (event === 'stats') {
+              // Each rotating ingest gets a unique increasing ISO timestamp.
+              // Only record the first frame showing that version. A coalesced
+              // update has no dedicated frame, so never invent a latency for it.
+              const at = monotonicMs();
+              try {
+                const { stats: document } = JSON.parse(block.slice(block.indexOf('data: ') + 6));
+                for (const { updatedAt } of document.devices) {
+                  if (updatedAt && !received.has(updatedAt)) received.set(updatedAt, at);
+                }
+              } catch (error) { stats.errors.push(error.message); }
+            }
             if (event === 'snapshot' && stats.initialSnapshotMs === null) {
               stats.initialSnapshotMs = performance.now() - start; req.setTimeout(0); resolve();
             }
@@ -288,7 +377,54 @@ async function openStream(port, detail, encoding) {
     req.setTimeout(30000, () => req.destroy(new Error('SSE snapshot timeout')));
     req.on('error', reject);
   });
-  return { stats, close() { decoder?.destroy(); response.destroy(); req.destroy(); } };
+  return { detail, stats, received, close() { decoder?.destroy(); response.destroy(); req.destroy(); } };
+}
+
+// A fixed schedule never starts a second request for a busy device. In
+// particular, two requests must not race the same acknowledged delta base.
+// Count missed slots instead of creating an unbounded queue on a slow Hub.
+async function runLoad(options, devices, start, run) {
+  const end = start + options.duration * 1000;
+  const inFlight = new Map();
+  const roundTimes = [];
+  let offered = 0, skipped = 0, peakInFlight = 0, failed;
+  const fixed = options.arrival === 'fixed';
+  do {
+    let now = performance.now();
+    if (fixed) {
+      const due = start + offered * options.interval;
+      if (due >= end) {
+        if (now < end) await delay(end - now);
+        break;
+      }
+      if (now < due) await delay(due - now);
+      now = performance.now();
+      const missed = Math.floor((Math.min(end, now) - due) / options.interval);
+      if (missed > 0) { skipped += missed; offered += missed; }
+      if (now >= end || failed) break;
+    }
+    const device = offered++ % devices;
+    if (inFlight.has(device)) { skipped++; continue; }
+    const task = run(device, offered)
+      .then(() => roundTimes.push(performance.now() - now))
+      .catch(error => { failed ??= error; })
+      .finally(() => inFlight.delete(device));
+    inFlight.set(device, task);
+    peakInFlight = Math.max(peakInFlight, inFlight.size);
+    if (!fixed) {
+      await task;
+      const remaining = Math.min(now + options.interval, end) - performance.now();
+      if (remaining > 0 && !failed) await delay(remaining);
+    }
+  } while (!failed && performance.now() < end);
+  await Promise.all(inFlight.values());
+  if (failed) throw failed;
+  if (fixed) {
+    const slots = Math.ceil(options.duration * 1000 / options.interval);
+    skipped += slots - offered;
+    offered = slots;
+  }
+  return { offered, skipped, peakInFlight, roundLatencyMs: distribution(roundTimes) };
 }
 
 async function runScenario(options, devices) {
@@ -302,43 +438,71 @@ async function runScenario(options, devices) {
   let stderr = '';
   child.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-8192); });
   const streams = [];
+  const commits = new Map();
+  child.on('message', (message) => {
+    if (message.type === 'commit') commits.set(message.stamp, message.at);
+  });
   try {
     const { port } = await waitMessage(child, 'ready');
-    // Warm the read paths once, then open both stream shapes before measurement.
-    await request(port, '/api/stats/summary'); await request(port, '/api/stats');
-    for (const detail of ['slim', 'full']) streams.push(await openStream(port, detail, options.sseEncoding || 'identity'));
+    const workload = workloads[options.mode];
+    const fixture = makeFixture({ ...options, devices });
+    const { upload, send } = createUploader(port, options.payload);
+    if (options.payload === 'current') {
+      for (const record of fixture) await send(record);
+      upload.setup = { ...upload };
+      upload.bytes = upload.full = upload.delta = upload.gzip = 0;
+    }
+    for (const route of Object.values(workload.reads)) await request(port, route);
+    for (const detail of workload.streams) streams.push(await openStream(port, detail, options.sseEncoding || 'identity'));
     const initialStreams = streams.map(({ stats }) => structuredClone(stats));
     for (const { stats } of streams) { stats.bytes = 0; stats.decodedBytes = 0; stats.frames = 0; stats.events = {}; }
     const beginning = waitMessage(child, 'begin'); child.send('begin'); await beginning;
-    const fixture = makeFixture({ ...options, devices });
-    const samples = { ingest: [], summary: [], full: [] };
-    const bytes = { ingest: 0, summary: 0, full: 0 };
-    let rounds = 0;
+    const requests = Object.fromEntries(['ingest', ...Object.keys(workload.reads)].map(name => [name, { samples: [], bytes: 0 }]));
+    function record(name, result) {
+      requests[name].samples.push(result.ms);
+      requests[name].bytes += result.bytes;
+    }
+    const increments = Array(devices).fill(0);
+    const latest = new Map();
+    const epoch = Date.parse(options.epoch);
     const start = performance.now();
-    do {
-      const roundStart = performance.now();
-      const payload = nextPayload(fixture[rounds % devices], Math.floor(rounds / devices) + 1,
-        new Date(Date.parse(options.epoch) + rounds * 1000).toISOString());
-      for (const [name, route, data] of [['ingest', '/api/ingest', payload], ['summary', '/api/stats/summary'], ['full', '/api/stats']]) {
-        const result = await request(port, route, data);
-        samples[name].push(result.ms); bytes[name] += result.bytes;
-      }
-      rounds++;
-      const remaining = Math.min(options.interval - (performance.now() - roundStart), options.duration * 1000 - (performance.now() - start));
-      if (remaining > 0) await delay(remaining);
-    } while (performance.now() - start < options.duration * 1000);
-    // Drain already-written stream bytes before taking the final Hub sample.
-    await delay(25);
+    const load = await runLoad(options, devices, start, async (device, sequence) => {
+      // Unique stamps never collide with seed rows, even at unpaced rates.
+      const stamp = new Date(epoch + sequence).toISOString();
+      const payload = nextPayload(fixture[device], ++increments[device], stamp);
+      record('ingest', await send(payload));
+      latest.set(device, stamp);
+      for (const [name, route] of Object.entries(workload.reads)) record(name, await request(port, route));
+    });
+    const rounds = load.roundLatencyMs.samples;
+    if (!rounds) throw new Error('No requests completed during the scheduled workload');
+    // Include the publisher's final coalesced frame and decompression. Bound
+    // the drain even when testing a target that never publishes this version.
+    const loadMs = performance.now() - start;
+    const until = performance.now() + 1000;
+    while (streams.some(s => [...latest.values()].some(stamp => !s.received.has(stamp))) && performance.now() < until) {
+      await delay(10);
+    }
     const measuredMs = performance.now() - start;
     const ending = waitMessage(child, 'metrics'); child.send('end');
     const metrics = await ending;
     const { type: _type, ...hubMetrics } = metrics;
-    return { devices, sessionsPerDevicePerPeriod: options.sessions, rounds, measuredMs,
-      ...hubMetrics, cpuOneCorePercent: (metrics.cpuMicroseconds.user + metrics.cpuMicroseconds.system) / (measuredMs * 10),
-      requests: Object.fromEntries(Object.entries(samples).map(([name, values]) => [name,
-        { latencyMs: distribution(values), bodyBytes: bytes[name], meanBodyBytes: bytes[name] / values.length }])),
-      sse: { scope: 'Measured interval only; headers/chunk framing excluded. Snapshot setup reported separately.',
-        slim: { ...streams[0].stats, setup: initialStreams[0] }, full: { ...streams[1].stats, setup: initialStreams[1] } }, stderr };
+    const cpuMs = (metrics.cpuMicroseconds.user + metrics.cpuMicroseconds.system) / 1000;
+    const sse = { scope: 'Body bytes exclude setup and headers. Commit-to-frame pairs transaction completion with the first decoded frame showing the device timestamp.' };
+    for (const [i, { detail, stats, received }] of streams.entries()) {
+      const latency = [];
+      for (const [stamp, at] of received) {
+        if (commits.has(stamp)) latency.push(at - commits.get(stamp));
+      }
+      sse[detail] = { ...stats, setup: initialStreams[i], commitToFrameMs: distribution(latency),
+        unobservedRounds: rounds - latency.length };
+    }
+    return { devices, sessionsPerDevicePerPeriod: options.sessions, rounds, measuredMs, loadMs, load, upload,
+      ...hubMetrics, cpuOneCorePercent: 100 * cpuMs / measuredMs, cpuMsPerRound: cpuMs / rounds,
+      roundsPerSecond: rounds * 1000 / loadMs,
+      requests: Object.fromEntries(Object.entries(requests).map(([name, { samples, bytes }]) => [name,
+        { latencyMs: distribution(samples), bodyBytes: bytes, meanBodyBytes: bytes / samples.length }])),
+      sse, stderr };
   } catch (error) {
     throw new Error(`${error.message}\n${stderr}`, { cause: error });
   } finally {
@@ -354,19 +518,24 @@ async function main(args = process.argv.slice(2)) {
   if (args[0] === '--worker') return worker(JSON.parse(args[1]));
   const options = parseOptions(args);
   if (options.help) {
-    console.log('node scripts/benchmark-hub-resources.js [--source DIR] [--duration SECONDS] [--devices 1,5,20,50] [--sessions 40] [--sse-encoding identity|gzip] [--seed 613] [--interval 250] [--epoch ISO] [--output SCRATCH/file.json]');
+    console.log('node scripts/benchmark-hub-resources.js [--source DIR] [--duration SECONDS] [--devices 1,5,20,50] [--sessions 40] [--shared 0] [--mode mixed|slim|full|write|devices|sessions|advanced] [--payload legacy|current] [--sse-encoding identity|gzip] [--seed 613] [--arrival closed|fixed] [--interval 250] [--epoch ISO] [--output SCRATCH/file.json]');
     return;
   }
   options.output = safeOutputPath(options.output);
   const sourceFiles = ['src/hub/server.js', 'src/hub/repository.js', 'src/shared/usage.js', 'src/shared/http.js'];
-  if (fs.existsSync(path.join(options.source, 'src/hub/sseWriter.js'))) sourceFiles.push('src/hub/sseWriter.js');
+  for (const file of ['src/hub/sseWriter.js', 'src/hub/fleetReadModel.js', 'src/hub/session-query.js', 'src/hub/sessionAggregates.js']) {
+    if (fs.existsSync(path.join(options.source, file))) sourceFiles.push(file);
+  }
+  const harnessFiles = ['scripts/benchmark-hub-resources.js', 'src/shared-ui/core/sseFrames.js', 'tests/hub/memory-repository.js'];
+  if (options.payload === 'current') harnessFiles.push('src/shared/syncPayload.js', 'src/shared/syncSessionDelta.js', 'src/shared/syncHistory.js');
   const result = { schemaVersion: 1, createdAt: new Date().toISOString(), options,
     runtime: { node: process.version, platform: process.platform, arch: process.arch, cpus: os.cpus().length },
-    harnessHashes: Object.fromEntries(['scripts/benchmark-hub-resources.js', 'tests/hub/memory-repository.js']
+    harnessHashes: Object.fromEntries(harnessFiles
       .map((file) => [file, createHash('sha256').update(fs.readFileSync(path.join(ROOT, file))).digest('hex')])),
     sourceHashes: Object.fromEntries(sourceFiles.map((file) => [file, createHash('sha256').update(fs.readFileSync(path.join(options.source, file))).digest('hex')])),
     fixtureHash: createHash('sha256').update(JSON.stringify(makeFixture({ ...options, devices: 50 }))).digest('hex'),
-    scope: 'Real isolated Hub process + deterministic MemoryRepository. No MySQL, providers, TLS, auth or production data. REST requests use identity. Stream bytes are measured before decoding. One rotating-device minimal ingest + summary + full read per closed-loop round; one slim and one full SSE subscriber. CPU excludes driver. Repository counters are method calls, not SQL queries.',
+    workload: workloads[options.mode],
+    scope: 'Real isolated Hub process + deterministic MemoryRepository. No MySQL, providers, TLS, auth or production data. REST responses use identity. One rotating-device minimal ingest followed by the selected reads per completed round. Upload latency includes client serialization. CPU excludes driver. Repository counters are method calls, not SQL queries.',
     scenarios: [] };
   for (const devices of options.devices) {
     result.scenarios.push(await runScenario(options, devices));
