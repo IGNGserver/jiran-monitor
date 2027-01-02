@@ -29,7 +29,7 @@ This is the single source of project guidance, shared by every coding agent (Cla
 
 ## 官方套件开发守则
 
-使用官方套件作为开发标准。计然 macOS 端全局优先使用 Apple 官方 AppKit 或 SwiftUI 组件、系统材质及其默认交互。分段控件、开关、滑杆、旋钮、菜单、日期与筛选弹窗由系统负责绘制、跟踪、松手和动效。不得叠加自绘滑块、模拟折射或重复播放系统动画。保留键盘、VoiceOver 和辅助功能支持。系统版本不支持、控件被遮挡或原生控件无法安全挂载时，保留可操作的共享界面。Android 默认使用 Mochi UI，手机厂商原生模式保留厂商套件的显示和交互。各主题优先采用各自套件的组件、形状和交互，开关和滑杆遵循对应平台规范。其他平台遵循各自的平台规范。
+使用官方套件作为开发标准。计然 macOS 端全局优先使用 Apple 官方 AppKit 或 SwiftUI 组件、系统材质及其默认交互。分段控件、开关、滑杆、旋钮、菜单、日期与筛选弹窗由系统负责绘制、跟踪、松手和动效。不得叠加自绘滑块、模拟折射或重复播放系统动画。保留键盘、VoiceOver 和辅助功能支持。系统版本不支持、控件被遮挡或原生控件无法安全挂载时，保留可操作的共享界面。Android 端统一使用 Mochi UI（已移除多主题切换与旧厂商适配层），开关、导航、图表与弹窗遵循 Mochi 组件规范。其他平台遵循各自的平台规范。
 
 ## macOS 设计守则
 
@@ -242,11 +242,9 @@ The [iOS and iPadOS client](docs/ios-client.md) supports iOS 17+ with one SwiftU
 
 Run `npm run prepare:ios` before opening the Xcode project and `npm run verify:ios` for the structural checks. The `ios` CI job runs the simulator suite against a temporary in-memory Hub, then checks the unsigned archive including its embedded extension. CI and tagged releases use `scripts/build-ios.sh` and the root `VERSION` to produce `Jiran-iOS-<version>.ipa`. Only the tagged release workflow publishes it to Releases.
 
-### Android component styles
+### Android architecture
 
-Keep the requested `component_style` independent of colour mode and seed. Resolve the app, picker and widget palettes through `installedFrontends`. Missing or unavailable selections use `mochi` without rewriting the ID. Group `coui17` and installed `miuix` under 手机厂商原生模式 and retain explicit `m3e` as classic. Mochi owns its window integration, navigation and controls in `ui/mochi`. Share data, actions and route meanings. The following extension rules apply within the classic and manufacturer host. Give each theme its own providers, controls, page layouts, charts and motion through [ThemePresentation](docs/design/android-material.md#component-styles). Keep sibling themes independent. The optional `ThemePages`, `wideNavigation` and `navigationIcon` slots receive presentation inputs and shared actions. Keep toolkit dependencies behind the optional provider. Only debug builds may register test presentations. Keep the style chooser reachable before Hub setup and from every installed style. A pending widget or notification destination outranks the local style handoff. Never move a pricing scope by deleting the previous rule.
-
-The [MIUIX adapter](android/app/src/miuix/INTEGRATION.md) uses the community UI, Preference and Glass modules. A floating bottom bar publishes its measured height through `LocalFloatingNavigationInset`. Keep the final row, comparison actions and messages reachable by applying that inset once. It defaults to zero for a hidden bar, rail or layout that already reserves bar space. Record only the opaque page behind the glass on hardware with runtime shaders.
+The Android client uses **Mochi Compose 0.8.5** exclusively (multi-theme switching, `:coui`, `miuix`, and classic Material 3 Expressive screens were removed). `MainActivity` and `WidgetConfigActivity` configure `mochiEnableEdgeToEdge()` and wrap content in `MochiSurface`; navigation, scaffolds, lists, sheets, and charts live under `ui/mochi`. Only `compose-adaptive` remains for foldable hinge geometry (`FoldSafeArea.kt`). Release builds enable R8 minification and resource shrinking (`isMinifyEnabled = true`, `isShrinkResources = true`) with explicit keep rules in `android/app/proguard-rules.pro`. Legacy `component_style` entries in upgraded SharedPreferences XML are ignored while preserving colour mode, seed, currency, haptics, motion, device filter, and widget settings. `scripts/verify-android-material.js` enforces the Mochi-only boundary and WCAG contrast on retained status/seed tokens. See [Android Mochi design](docs/design/android-mochi.md).
 
 ### Android widgets
 

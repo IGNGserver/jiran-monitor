@@ -304,7 +304,7 @@ jobs:
       - name: Compile the client
         run: |
           chmod +x android/gradlew
-          ./android/gradlew --no-daemon -p android :app:compileDebugKotlin :app:compileDebugUnitTestKotlin :app:assembleDebug :app:assembleDebugAndroidTest
+          ./android/gradlew --no-daemon -p android :app:compileDebugKotlin :app:compileDebugUnitTestKotlin :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest
       - name: Run Android JVM tests
         # `testDebugUnitTest`, not the JUnitCore `runUnitTests` task: the latter exists as a
         # Windows argfile workaround and hard-codes AGP intermediate paths.

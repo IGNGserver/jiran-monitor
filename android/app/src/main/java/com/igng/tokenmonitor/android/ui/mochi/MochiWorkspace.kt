@@ -119,26 +119,6 @@ internal fun MochiWorkspace(
             }
           }
 
-          val handoff = LocalStyleHandoff.current
-          val activeTab = tabs[tabState.selectedIndex].first
-          SideEffect {
-            handoff?.current = when {
-              nav.current.startsWith("drill/") -> when (nav.current.removePrefix("drill/")) {
-                "tools" -> "analytics"
-                "models" -> "analytics/models"
-                "trends" -> "analytics/trends"
-                "devices" -> "devices"
-                "status" -> "status"
-                else -> activeTab
-              }
-              nav.current != "root" -> sharedDestination(nav.current)
-              activeTab == "accounts" && health -> "status"
-              activeTab == "analytics" && analysis == 1 -> "analytics/models"
-              activeTab == "analytics" && analysis == 2 -> "analytics/trends"
-              else -> activeTab
-            }
-          }
-
           val accountsVisible = nav.current == "root" && tabs[tabState.selectedIndex].first == "accounts"
           BackHandler(enabled = accountsVisible && health) { health = false }
 
@@ -254,22 +234,13 @@ internal fun MochiWorkspace(
           }
 
           LaunchedEffect(initial) {
-            val resume = handoff?.resume
-            handoff?.resume = null
-            if (initial == null) {
-              if (resume != null) {
-                val route = sharedDestination(resume)
-                open(com.igng.tokenmonitor.android.ui.core.topDestination(route))
-                open(route)
-              }
-              return@LaunchedEffect
-            }
-            if (initial == "fingerprints" ||
-              (initial.startsWith("account/") && validAccountId(initial.removePrefix("account/")))) {
-              accountRoute(initial)
-            } else if (initial in WIDGET_DESTINATIONS) {
-              if (initial == "settings" || initial == "widgets") tabState.select(tabs.lastIndex)
-              open(initial)
+            val target = initial ?: return@LaunchedEffect
+            if (target == "fingerprints" ||
+              (target.startsWith("account/") && validAccountId(target.removePrefix("account/")))) {
+              accountRoute(target)
+            } else if (target in WIDGET_DESTINATIONS) {
+              if (target == "settings" || target == "widgets") tabState.select(tabs.lastIndex)
+              open(target)
             }
             consumed()
           }

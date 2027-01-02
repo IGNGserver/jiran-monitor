@@ -25,11 +25,7 @@ enum class ThemeSeedId(val storageKey: String, val labelZh: String) {
 }
 
 /**
- * Light / dark choice, independent of the accent seed.  The web and desktop shared
- * UI offers system · light · dark (`settings.theme`); the client previously had only
- * "follow the system", which is why `ThemeSeedId.System` doubled as both a hue and a
- * mode.  Keeping them separate is also what lets a user pin dark while still
- * following the wallpaper accent.
+ * Light / dark choice, independent of the accent seed.
  */
 enum class ThemeMode(val storageKey: String, val labelZh: String) {
   System("system", "跟随系统"),
@@ -60,7 +56,7 @@ enum class HapticsMode(val storageKey: String, val labelZh: String) {
 }
 
 /**
- * Display currency for cost figures.  The Hub's `/api/rates` block supplies the
+ * Display currency for cost figures. The Hub's `/api/rates` block supplies the
  * conversion, so this is a display choice and never a re-pricing of the data — the
  * stored record always stays USD.
  */
@@ -75,10 +71,6 @@ enum class DisplayCurrency(val storageKey: String, val code: String) {
       entries.firstOrNull { it.storageKey == value } ?: Usd
   }
 }
-
-const val MOCHI_STYLE_ID = "mochi"
-const val MATERIAL_STYLE_ID = "m3e"
-const val COUI_STYLE_ID = "coui17"
 
 data class UserPreferences(
   val themeSeed: ThemeSeedId = ThemeSeedId.System,
@@ -98,8 +90,6 @@ data class UserPreferences(
   val widgetRefreshMinutes: Int = 30,
   /** Privacy switch for every widget: hide costs, keep token counts. */
   val widgetHideCost: Boolean = false,
-  /** Requested ID. The installed build resolves availability without discarding the preference. */
-  val componentStyleId: String = MOCHI_STYLE_ID,
   val mochiGlass: Boolean = false
 )
 
@@ -112,7 +102,6 @@ class UserPreferencesStore @Inject constructor(
   val preferences: StateFlow<UserPreferences> = _preferences.asStateFlow()
 
   fun read(): UserPreferences = UserPreferences(
-    componentStyleId = prefs.all[KEY_COMPONENT_STYLE] as? String ?: MOCHI_STYLE_ID,
     mochiGlass = prefs.getBoolean(KEY_MOCHI_GLASS, false),
     themeSeed = ThemeSeedId.fromStorage(prefs.getString(KEY_THEME_SEED, ThemeSeedId.System.storageKey)),
     currency = DisplayCurrency.fromStorage(prefs.getString(KEY_CURRENCY, DisplayCurrency.Usd.storageKey)),
@@ -124,17 +113,6 @@ class UserPreferencesStore @Inject constructor(
     widgetRefreshMinutes = clampWidgetRefreshMinutes(prefs.getInt(KEY_WIDGET_REFRESH_MINUTES, 30)),
     widgetHideCost = prefs.getBoolean(KEY_WIDGET_HIDE_COST, false)
   )
-
-  internal fun claimStyleHint(): Boolean {
-    if (!prefs.contains(KEY_COMPONENT_STYLE) || prefs.getBoolean(KEY_STYLE_HINT, false)) return false
-    prefs.edit().putBoolean(KEY_STYLE_HINT, true).apply()
-    return true
-  }
-
-  fun setComponentStyle(id: String) {
-    prefs.edit().putString(KEY_COMPONENT_STYLE, id).putBoolean(KEY_STYLE_HINT, true).apply()
-    _preferences.value = _preferences.value.copy(componentStyleId = id)
-  }
 
   fun setMochiGlass(enabled: Boolean) {
     prefs.edit().putBoolean(KEY_MOCHI_GLASS, enabled).apply()
@@ -190,14 +168,8 @@ class UserPreferencesStore @Inject constructor(
   }
 
   companion object {
-    // Hilt Activity field injection happens after the point at which window policy is needed.
-    internal fun startupStyle(context: Context): String? =
-      context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).all[KEY_COMPONENT_STYLE] as? String
-
-    private const val KEY_MOCHI_GLASS = "mochi_glass"
     const val PREFS_NAME = "token_monitor_prefs"
-    private const val KEY_STYLE_HINT = "mochi_hint_seen"
-    const val KEY_COMPONENT_STYLE = "component_style"
+    private const val KEY_MOCHI_GLASS = "mochi_glass"
     const val KEY_THEME_SEED = "theme_seed"
     const val KEY_CURRENCY = "display_currency"
     const val KEY_THEME_MODE = "theme_mode"
@@ -213,4 +185,3 @@ class UserPreferencesStore @Inject constructor(
 fun clampHomeLimitAccountCount(value: Int): Int = value.coerceIn(1, 12)
 
 fun clampWidgetRefreshMinutes(value: Int): Int = value.coerceIn(15, 180)
-

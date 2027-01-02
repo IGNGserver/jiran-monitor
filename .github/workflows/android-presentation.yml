@@ -3,18 +3,14 @@ on:
   pull_request:
     paths:
       - 'android/app/build.gradle.kts'
+      - 'android/app/proguard-rules.pro'
       - 'android/app/src/main/java/**/ui/mochi/**'
-      - 'android/app/src/main/java/**/ui/theme/FrontendCatalog.kt'
-      - 'android/app/src/androidTest/**/ManufacturerFrameTest.kt'
-      - 'android/app/src/androidTest/**/StyleShortcutTest.kt'
       - 'android/app/src/androidTest/**/MochiWorkspaceTest.kt'
       - 'android/app/src/androidTest/**/MochiDisplayTest.kt'
-      - 'android/app/src/androidTest/**/ComponentStyleTest.kt'
       - 'android/app/src/androidTest/**/LegacyUpgradeTest.kt'
+      - 'android/app/src/androidTest/**/PresentationFixture.kt'
       - 'scripts/android-emulator.sh'
-      - 'android/app/src/main/res/xml/shortcuts.xml'
       - 'android/app/src/main/java/**/MainActivity.kt'
-      - 'android/app/src/main/java/**/ui/more/ComponentStylePicker.kt'
       - '.github/workflows/android-presentation.yml'
       - 'scripts/android-presentation.sh'
 permissions:
@@ -33,11 +29,6 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          path: baseline
-          ref: ${{ github.event.pull_request.base.sha }}
-          persist-credentials: false
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
           path: legacy
           ref: b696f5c90d7f1c8af4b56ae86c231aaa5e7ef167 # v1.22.0, before Mochi
           persist-credentials: false
@@ -46,7 +37,7 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
-      - name: Compare ColorOS frames and switch between presentations
+      - name: Verify Mochi workspace, captures, and legacy upgrade
         run: bash candidate/scripts/android-presentation.sh
       - name: Save synthetic Mochi screenshots for review
         if: ${{ !cancelled() }}

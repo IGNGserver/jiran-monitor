@@ -5,7 +5,8 @@ import android.content.res.Configuration
 import androidx.compose.ui.graphics.toArgb
 import com.igng.tokenmonitor.android.data.local.ThemeMode
 import com.igng.tokenmonitor.android.data.local.UserPreferences
-import com.igng.tokenmonitor.android.ui.theme.*
+import com.igng.tokenmonitor.android.ui.mochi.WidgetStatusColors
+import com.igng.tokenmonitor.android.ui.mochi.mochiPalette
 
 data class WidgetPalette(
   val isDark: Boolean,
@@ -66,43 +67,32 @@ object WidgetPalettes {
       ThemeMode.Dark -> true
       ThemeMode.System -> systemDark
     }
-    val style = componentStyles.resolve(preferences.componentStyleId)
-    val tokens = if (installedFrontends.resolve(preferences.componentStyleId).isMochi) {
-      val palette = com.igng.tokenmonitor.android.ui.mochi.mochiPalette(context, preferences.themeSeed, dark)
-      // Preserve the existing status/contrast roles, substitute the same Mochi surfaces as the app.
-      staticScheme(preferences.themeSeed, dark).copy(
-        surface = palette.surface, surfaceContainerLow = palette.surfaceContainerLow,
-        onSurface = palette.onSurface, onSurfaceVariant = palette.onSurfaceVariant,
-        primary = palette.primary, onPrimary = palette.onPrimary,
-        primaryContainer = palette.primaryContainer, onPrimaryContainer = palette.onPrimaryContainer,
-        surfaceContainerHighest = palette.surfaceContainerHighest, outlineVariant = palette.outlineVariant,
-        error = palette.error, errorContainer = palette.errorContainer, onErrorContainer = palette.onErrorContainer
-      )
-    } else style.presentation.environment(context, preferences.themeSeed, dark).scheme
+    val palette = mochiPalette(context, preferences.themeSeed, dark)
+    val status = WidgetStatusColors.forMode(dark)
     return WidgetPalette(
       isDark = dark,
-      surfaceTop = tokens.surfaceContainerLow.toArgb(),
-      hairline = tokens.outlineVariant.toArgb(),
-      fg1 = tokens.onSurface.toArgb(),
-      fg2 = tokens.onSurfaceVariant.toArgb(),
-      fg3 = tokens.onSurfaceVariant.toArgb(),
-      fg4 = tokens.onSurfaceVariant.toArgb(),
-      brand = tokens.primary.toArgb(),
-      brandFill = tokens.primary.toArgb(),
-      onBrandFill = tokens.onPrimary.toArgb(),
-      brandTint = tokens.primaryContainer.toArgb(),
-      brandTintFg = tokens.onPrimaryContainer.toArgb(),
-      track = tokens.surfaceContainerHighest.toArgb(),
-      trackInner = tokens.primaryContainer.toArgb(),
-      success = tokens.success.toArgb(),
-      successBg = tokens.successContainer.toArgb(),
-      successOnSubtle = tokens.onSuccessContainer.toArgb(),
-      warning = tokens.warning.toArgb(),
-      warningBg = tokens.warningContainer.toArgb(),
-      warningOnSubtle = tokens.onWarningContainer.toArgb(),
-      danger = tokens.error.toArgb(),
-      dangerBg = tokens.errorContainer.toArgb(),
-      dangerOnSubtle = tokens.onErrorContainer.toArgb()
+      surfaceTop = palette.surfaceContainerLow.toArgb(),
+      hairline = palette.outlineVariant.toArgb(),
+      fg1 = palette.onSurface.toArgb(),
+      fg2 = palette.onSurfaceVariant.toArgb(),
+      fg3 = palette.onSurfaceVariant.toArgb(),
+      fg4 = palette.onSurfaceVariant.toArgb(),
+      brand = palette.primary.toArgb(),
+      brandFill = palette.primary.toArgb(),
+      onBrandFill = palette.onPrimary.toArgb(),
+      brandTint = palette.primaryContainer.toArgb(),
+      brandTintFg = palette.onPrimaryContainer.toArgb(),
+      track = palette.surfaceContainerHighest.toArgb(),
+      trackInner = palette.primaryContainer.toArgb(),
+      success = status.success.toArgb(),
+      successBg = status.successContainer.toArgb(),
+      successOnSubtle = status.onSuccessContainer.toArgb(),
+      warning = status.warning.toArgb(),
+      warningBg = status.warningContainer.toArgb(),
+      warningOnSubtle = status.onWarningContainer.toArgb(),
+      danger = palette.error.toArgb(),
+      dangerBg = palette.errorContainer.toArgb(),
+      dangerOnSubtle = palette.onErrorContainer.toArgb()
     )
   }
 }

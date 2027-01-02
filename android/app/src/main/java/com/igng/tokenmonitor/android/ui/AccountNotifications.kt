@@ -40,7 +40,7 @@ internal object AccountNotifications {
         .putExtra(WidgetIntents.EXTRA_DESTINATION, "account/" + alert.accountId)
       val tap = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
       val notification = NotificationCompat.Builder(context, CHANNEL)
-        .setSmallIcon(R.drawable.ms_warning)
+        .setSmallIcon(R.drawable.ic_notification_warning)
         .setContentTitle(context.getString(R.string.probe_notify_title))
         .setContentText(context.getString(R.string.probe_warning))
         .setContentIntent(tap)

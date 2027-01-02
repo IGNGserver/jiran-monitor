@@ -16,9 +16,6 @@ import com.igng.tokenmonitor.android.data.local.*
 import com.igng.tokenmonitor.android.ui.*
 import com.igng.tokenmonitor.android.ui.core.ManagementCapabilities
 import com.igng.tokenmonitor.android.ui.haptics.*
-import com.igng.tokenmonitor.android.ui.theme.StyleFamily
-import com.igng.tokenmonitor.android.ui.theme.installedFrontends
-import com.igng.tokenmonitor.android.ui.theme.themeSeedSwatch
 import com.igng.tokenmonitor.android.ui.update.openInstallPermissionSettings
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -44,7 +41,6 @@ internal fun Management(
   val haptics = rememberAppHaptics()
   val largeText = LocalDensity.current.fontScale >= 1.3f
   val updateState by updates.state.collectAsStateWithLifecycle()
-  val selectedStyle = installedFrontends.resolve(prefs.componentStyleId)
   var selectedPane by remember { mutableStateOf("appearance") }
 
   fun openSub(route: String, split: Boolean) {
@@ -96,7 +92,7 @@ internal fun Management(
         MochiListSection(header = "显示与交互") {
           MochiListRow(
             "外观",
-            value = "${selectedStyle.shortLabel}（${prefs.themeMode.labelZh}）",
+            value = prefs.themeMode.labelZh,
             leadingStyle = MochiListLeadingStyle.Tile,
             leading = { MochiTileIcon("palette", scheme.primary) },
             chevron = true,
@@ -215,13 +211,12 @@ internal fun SettingsPage(prefs: UserPreferences, vm: PreferencesViewModel, open
   val scheme = MochiTheme.colorScheme
   val haptics = rememberAppHaptics()
   val largeText = LocalDensity.current.fontScale >= 1.3f
-  val selectedStyle = installedFrontends.resolve(prefs.componentStyleId)
   Page("设置", back = back) {
     item {
       MochiListSection(header = "显示") {
         MochiListRow(
           "外观",
-          value = selectedStyle.shortLabel,
+          value = prefs.themeMode.labelZh,
           leadingStyle = MochiListLeadingStyle.Tile,
           leading = { MochiTileIcon("palette", scheme.primary) },
           chevron = true,
@@ -294,49 +289,11 @@ private fun HomeAccountCount(prefs: UserPreferences, vm: PreferencesViewModel, t
 }
 
 @Composable
-internal fun MochiStyleShortcutDialog(select: (String) -> Unit, dismiss: () -> Unit) {
-  val alternatives = installedFrontends.available.filter { !it.isMochi && it.family != StyleFamily.Debug }
-  MochiConfirmationDialog(
-    visible = true,
-    title = stringResource(R.string.style_shortcut),
-    onDismissRequest = dismiss,
-    message = "当前使用 Mochi。切换后，长按桌面图标可再次选择。",
-    actions = (alternatives.map { style ->
-      MochiDialogAction(style.shortLabel, onClick = { select(style.id) })
-    } + MochiDialogAction("取消", MochiDialogActionRole.Cancel)).toImmutableList()
-  )
-}
-
-@Composable
 internal fun Appearance(prefs: UserPreferences, vm: PreferencesViewModel, back: Boolean = true) {
   var glass by remember { mutableStateOf(false) }
   val reveal = LocalReveal.current
-  val selected = installedFrontends.resolve(prefs.componentStyleId)
-  val selectStyle = LocalSelectStyle.current ?: vm::setComponentStyle
   val scheme = MochiTheme.colorScheme
   Page("外观", back = back) {
-    installedFrontends.available.groupBy { it.family }.forEach { (group, entries) ->
-      item(group.name) {
-        MochiListSection(
-          header = group.title,
-          footer = when (group) {
-            StyleFamily.Manufacturer -> "由计然适配。在外观中选择 Mochi 或「切换界面风格」即可返回。"
-            StyleFamily.Classic -> "在外观中选择 Mochi 即可返回。"
-            else -> null
-          }
-        ) {
-          entries.forEach { style ->
-            MochiListRow(
-              style.shortLabel,
-              checked = style == selected,
-              selected = style == selected,
-              role = Role.RadioButton,
-              onClick = { if (prefs.componentStyleId != style.id) selectStyle(style.id) }
-            )
-          }
-        }
-      }
-    }
     item {
       MochiListSection(header = "Mochi 外观") {
         MochiListPickerRow(
@@ -387,18 +344,6 @@ internal fun ConnectionPage(s: ConnectionUiState, vm: ConnectionViewModel, hub: 
   Page(if (configured) "Hub 连接" else "连接$brand", back = back, actions = {
     MochiBarButton("保存", { vm.save(hub::onConnectionChanged) }, enabled = canSubmit, navId = "save")
   }) {
-    if (!configured) item {
-      val choose = LocalChooseStyle.current
-      MochiListSection {
-        MochiListRow(
-          stringResource(R.string.style_shortcut),
-          leadingStyle = MochiListLeadingStyle.Tile,
-          leading = { MochiTileIcon("palette", MochiTheme.colorScheme.primary) },
-          chevron = true,
-          onClick = choose
-        )
-      }
-    }
     item {
       Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Hub 地址", style = MochiTheme.textStyles.subhead)
