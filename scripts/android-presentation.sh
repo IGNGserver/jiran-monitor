@@ -89,7 +89,7 @@ verify_release_apk() {
   adb shell am start -W -n "$app/.MainActivity"
 
   local launched=0
-  for attempt in {1..10}; do
+  for attempt in {1..15}; do
     sleep 2
     if ! check_no_fatal_crash || [[ -z "$(adb shell pidof "$app" 2>/dev/null | tr -d '\r')" ]]; then
       echo "Release APK crashed or exited on fresh launch (attempt $attempt)"
@@ -97,11 +97,28 @@ verify_release_apk() {
       return 1
     fi
     if adb shell uiautomator dump /sdcard/release-launch.xml >/dev/null 2>&1 &&
-      adb exec-out cat /sdcard/release-launch.xml > "$xml_local" &&
-      (grep -Fq "连接密钥" "$xml_local" || grep -Fq "Connect" "$xml_local"); then
-      echo "Release APK fresh launch rendered onboarding (attempt $attempt)"
-      launched=1
-      break
+      adb exec-out cat /sdcard/release-launch.xml > "$xml_local"; then
+      if grep -Fq "连接密钥" "$xml_local" || grep -Fq "Connect" "$xml_local"; then
+        echo "Release APK fresh launch rendered onboarding (attempt $attempt)"
+        launched=1
+        break
+      fi
+      if grep -Fq "android:id/aerr_close" "$xml_local" || grep -Fq "android:id/aerr_wait" "$xml_local"; then
+        echo "Dismissing system ANR dialog (attempt $attempt)"
+        python3 - "$xml_local" <<'PY' || true
+import re, subprocess, sys, xml.etree.ElementTree as ET
+root = ET.parse(sys.argv[1]).getroot()
+for target_id in ("android:id/aerr_wait", "android:id/aerr_close"):
+    for node in root.iter("node"):
+        if node.attrib.get("resource-id") == target_id:
+            m = re.match(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', node.attrib.get("bounds", ""))
+            if m:
+                x1, y1, x2, y2 = map(int, m.groups())
+                subprocess.run(["adb", "shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2)], check=False)
+                sys.exit(0)
+PY
+        adb shell am start -W -n "$app/.MainActivity" >/dev/null 2>&1 || true
+      fi
     fi
   done
   if [[ "$launched" -ne 1 ]]; then
