@@ -76,6 +76,9 @@ function createSyncSummaryTransformer(options = {}) {
     clearWriteTimer();
     if (!pendingWrite || !sessionArchive) return false;
     pendingWrite = false;
+    // Ownership can change after the throttle timer was armed, including
+    // when the utility process flushes on stop during an agent takeover.
+    if (resolveOption(options.canWriteSessionUsageArchive) === false) return false;
     lastWriteAt = Number(nowMs());
     try {
       if (typeof options.writeSessionUsageArchive === 'function') {

@@ -657,7 +657,7 @@ let pendingFingerprintRoute = {
 };
 
 function viewStats() {
-  const spec = detailRequest(state.stats, state.prefs);
+  const spec = detailRequest(state.stats, state.prefs, state.stats?.localSessionRevision && localEvidence(state)?.enabled);
   // A revision bump invalidates the cache key, not the document the user is
   // looking at: render the previous revision of the same scope until the new
   // one lands instead of collapsing the page to a skeleton.
@@ -2438,7 +2438,7 @@ function render({ quiet = false } = {}) {
     // painted page. `detailRevision` / `sessionRevision` move on every ingest, so
     // a background frame routinely invalidates the cache key.
     if (typeof statsDetails !== 'undefined') {
-      const spec = detailRequest(state.stats, state.prefs);
+      const spec = detailRequest(state.stats, state.prefs, state.stats?.localSessionRevision && localEvidence(state)?.enabled);
       if (spec && !statsDetails.get(spec)) {
         void statsDetails.load(spec).then(() => render({ quiet: true }));
       }

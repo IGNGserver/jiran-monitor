@@ -1,6 +1,6 @@
 // A small, memory-only detail cache. A response belongs to the snapshot revision
 // that requested it, never to a later device/period selection or another login.
-export function detailRequest(stats, prefs) {
+export function detailRequest(stats, prefs, needsEvidence = false) {
   if (stats?.detail !== 'summary') return null;
   if (prefs.view === 'accounts') return null;
   if (prefs.view === 'usage' && prefs.usageTab === 'fingerprints') return null;
@@ -15,17 +15,21 @@ export function detailRequest(stats, prefs) {
   // an account refresh or another device cannot invalidate an unchanged document.
   const legacyRevision = () => JSON.stringify([stats.updatedAt, stats.historyRevision, stats.deviceHistoryRevision,
     stats.devices?.map((device) => [device.deviceId, device.updatedAt, device.stale])]);
+  const local = stats.localSessionRevision;
   if (deviceId) {
     const device = stats.devices.find((entry) => entry.deviceId === deviceId);
     const revision = device.detailRevision != null
       ? JSON.stringify([device.detailRevision, device.stale]) : legacyRevision();
-    return { key: `${revision}:device:${deviceId}`, deviceId, path: `/api/devices/${encodeURIComponent(deviceId)}` };
+    return { key: `${revision}:device:${deviceId}`, deviceId, path: `/api/devices/${encodeURIComponent(deviceId)}` + (local ? '?localRevision=' + encodeURIComponent(local) : '') };
   }
-  if (prefs.view === 'usage' && prefs.usageTab === 'sessions' && ['today', 'month', 'allTime'].includes(period)) {
+  const localAnalysis = local && (needsEvidence || prefs.analysisProject || prefs.analysisClient || prefs.analysisModel
+    || (prefs.view === 'usage' && prefs.usageTab === 'models'));
+  if ((localAnalysis || (prefs.view === 'usage' && prefs.usageTab === 'sessions'))
+    && ['today', 'month', 'allTime'].includes(period)) {
     const sessionRevision = typeof stats.sessionRevision === 'object' && stats.sessionRevision !== null
       ? stats.sessionRevision[period] : stats.sessionRevision;
     const revision = sessionRevision != null ? JSON.stringify(sessionRevision) : legacyRevision();
-    return { key: `${revision}:sessions:${period}`, period, path: `/api/sessions?period=${period}` };
+    return { key: `${revision}:sessions:${period}`, period, path: `/api/sessions?period=${period}` + (local ? '&localRevision=' + encodeURIComponent(local) : '') };
   }
   return null;
 }
@@ -35,8 +39,9 @@ export function detailRequest(stats, prefs) {
 // of a scope is what a revision bump keeps painting until its replacement lands.
 function detailScope(spec) {
   if (!spec) return '';
-  if (spec.deviceId) return `device:${spec.deviceId}`;
-  if (spec.period) return `sessions:${spec.period}`;
+  const source = spec.path?.includes('localRevision=') ? 'local' : 'hub';
+  if (spec.deviceId) return `${source}:device:${spec.deviceId}`;
+  if (spec.period) return `${source}:sessions:${spec.period}`;
   return '';
 }
 

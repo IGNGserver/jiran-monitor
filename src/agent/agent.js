@@ -8,6 +8,7 @@ const {
   parseBoolean
 } = require('../shared/config');
 const { claimAgentPidFile } = require('../shared/agentPidFile');
+const { collectorScope, waitForDesktop } = require('../shared/collectorOwnership');
 const { appVersion } = require('../shared/appVersion');
 const { migrateLegacySharedData } = require('../shared/sharedDataMigration');
 const { usageConfigFromSource } = require('../shared/collectorConfig');
@@ -115,7 +116,7 @@ function summaryForSync(summary, reason, meta) {
   return syncSummaryTransformer.transform(summary, reason, meta);
 }
 
-let deviceIdentity = readDeviceIdentity();
+let deviceIdentity;
 const historyTracker = createSyncHistoryTracker();
 const sessionTracker = once ? null : createSessionUploadTracker();
 const compression = dryRun ? null : createAgentCompressionHint(hubUrl);
@@ -170,10 +171,11 @@ async function deliver(summary, context = {}) {
   console.log(`[${new Date().toISOString()}] posted ${summary.deviceId}: today=${summary.today.totalTokens} month=${summary.month.totalTokens} allTime=${summary.allTime.totalTokens}`);
 }
 
-function registerPidFile(getRuntime) {
-  const owner = claimAgentPidFile();
+function registerPidFile(getRuntime, scope) {
+  const owner = claimAgentPidFile({ scope });
   const releaseResources = () => {
-    try { syncSummaryTransformer.stop(); } catch (_) { /* best effort flush */ }
+    try { syncSummaryTransformer.flush(); } catch (_) { /* best effort flush */ }
+    syncSummaryTransformer.stop();
     owner.release();
   };
   const shutdown = createAgentShutdown({
@@ -197,7 +199,11 @@ async function main() {
   // Claim archive ownership before either a one-shot or long-running scan so
   // Electron can yield before its history read-modify-write reaches disk.
   let runtimeHandle = null;
-  if (!dryRun) registerPidFile(() => runtimeHandle);
+  const scope = collectorScope(deviceId, hubUrl);
+  if (!dryRun) registerPidFile(() => runtimeHandle, scope);
+  if (!dryRun) await waitForDesktop(scope);
+  // A desktop upload may have changed the identity while we were waiting.
+  deviceIdentity = readDeviceIdentity();
   const runtimeOptions = {
     envelope: { deviceId, agentVersion: appVersion(), agentRuntime: 'headless-agent' },
     usageOptions,

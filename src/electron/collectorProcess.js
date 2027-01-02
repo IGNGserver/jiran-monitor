@@ -271,6 +271,16 @@ function createCollectorProcess({
     send({ type: 'reloadSessionArchive' });
   }
 
+  async function releaseArchives() {
+    if (!child) return;
+    try {
+      await run('releaseArchives', [], { timeoutMs: 12000 });
+    } catch (error) {
+      // An exited host has no writers left. Never grant ownership on timeout.
+      if (error.code !== 'collector_process_exited' && error.code !== 'collector_process_disposed') throw error;
+    }
+  }
+
   function flushTransform() {
     send({ type: 'flushTransform' });
   }
@@ -295,6 +305,7 @@ function createCollectorProcess({
     createUsageRuntime,
     dispose,
     flushTransform,
+    releaseArchives,
     reloadSessionArchive,
     run,
     get pid() { return child?.pid ?? null; }

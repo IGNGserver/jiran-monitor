@@ -2202,11 +2202,14 @@ const WATCH_IDLE_GAP_CAP_MS = 5 * 1000;
 function startCollector(options) {
   const {
     clients, allTimeSince, commandTimeoutMs, deviceId, agentVersion, agentRuntime,
-    historyIntervalMs = 15 * 60 * 1000, historyEnabled = true, watchEnabled,
+    historyIntervalMs = 15 * 60 * 1000, historyEnabled = true, watchEnabled: requestedWatch,
     watchTriggersCollection = true, intervalRequiresActivity = false,
     wslRefreshIntervalMs = 60 * 1000,
     onUpdate, onPreview, onError, onDiagnosticEvent, logger
   } = options;
+  // A local panel next to a headless owner may still answer an explicit
+  // offline refresh. It must not start a parallel watcher or interval loop.
+  const watchEnabled = requestedWatch && !options.readOnlyArchives;
   // Normalized once, at the edge. These arrive straight from CLI flags and env
   // vars (TOKEN_MONITOR_WATCH_DEBOUNCE_MS, TOKEN_MONITOR_INTERVAL_MS) by way of
   // a bare Number(), so Infinity and past-32-bit values reach us intact — and
@@ -2426,7 +2429,7 @@ function startCollector(options) {
       clearRolloverHistoryRetry();
       return;
     }
-    if (rolloverHistoryRetryTimer || stopped) return;
+    if (rolloverHistoryRetryTimer || stopped || options.readOnlyArchives) return;
     rolloverHistoryRetryTimer = setTimeout(() => {
       rolloverHistoryRetryTimer = null;
       if (stopped || !rolloverHistoryPending) return;
@@ -2446,10 +2449,14 @@ function startCollector(options) {
   }
 
   async function performTickWork(reason, tickOptions = {}) {
+    if (stopped) return false;
     const tickStartedAt = Date.now();
     const collectedAt = collectionDate(options.now);
     const tickTimeZone = resolveTickTimeZone(options);
-    const fleetCalendar = applyFleetTimeZone(tickTimeZone, options);
+    const canWriteArchive = () => !stopped && !options.readOnlyArchives && (typeof options.dailyHistoryArchiveWriteEnabled === 'function'
+      ? options.dailyHistoryArchiveWriteEnabled() !== false
+      : options.dailyHistoryArchiveWriteEnabled !== false);
+    const fleetCalendar = canWriteArchive() ? applyFleetTimeZone(tickTimeZone, options) : { changed: false };
     if (fleetCalendar.changed) {
       // The day boundary moved under every persisted and in-memory day key.
       // Drop them and take a full scan (with history) so the new calendar is
@@ -2507,6 +2514,7 @@ function startCollector(options) {
       }
       const summary = await collectUsageOnce({
         ...options,
+        dailyHistoryArchiveWriteEnabled: canWriteArchive,
         clients,
         allTimeSince,
         commandTimeoutMs,
@@ -2659,7 +2667,7 @@ function startCollector(options) {
           options.logger?.('wsl scan returned no usage; keeping the previous snapshot');
         }
         if (!anyQoderPeriodFailed) lastFullScanAt = Date.now();
-        if (options.anchorPersistenceEnabled !== false) {
+        if (options.anchorPersistenceEnabled !== false && canWriteArchive()) {
           try {
             // Atomic: a concurrent reader at startup must never see a truncated
             // file (readJson would return null and force an expensive full rescan).
@@ -2716,6 +2724,7 @@ function startCollector(options) {
       }
       if (anyQoderPeriodFailed) scheduledWatchNeedsFullScan = true;
       const transformedSummary = await onUpdate?.(summary, reason);
+      if (stopped) return false;
       const visibleSummary = transformedSummary && typeof transformedSummary === 'object'
         ? transformedSummary
         : summary;
@@ -2736,7 +2745,7 @@ function startCollector(options) {
             // the next tick or local-day rollover.
             writeEnabled: !anchored || includeHistory
               || anchor?.dateKey !== visibleDateKey
-              ? options.dailyHistoryArchiveWriteEnabled
+              ? canWriteArchive
               : false
           });
           liveDailyHistoryDays = retainedLive.liveDays || {};
@@ -3125,8 +3134,10 @@ function startCollector(options) {
     };
   }
 
-  setupWatchers();
-  loop();
+  if (!options.readOnlyArchives) {
+    setupWatchers();
+    loop();
+  }
 
   // A rescan of one tool. Was cursor-only because a Cursor sign-in was the only
   // caller; the machinery underneath was always per-client, so the guard was a

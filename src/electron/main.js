@@ -31,6 +31,8 @@ const {
 } = require('../shared/clientTracking');
 const { collectCustomRangeOnce, localTodayKey, lookupModelPricing } = require('../shared/collector');
 const { createDeviceRuntime } = require('../shared/deviceRuntime');
+const { externalAgentActive } = require('../shared/agentPidFile');
+const { canFlushDesktopArchive, collectorScope, observeCollectorOwner } = require('../shared/collectorOwnership');
 const { hubRangePeriod } = require('./hubRangePeriod');
 const { createAccountNotifier } = require('./accountNotifier');
 const { createRequestRouter } = require('./desktopRequestRouter');
@@ -93,6 +95,8 @@ const { createHubCapabilityProjection, mergeAuthorizedCapabilities } = require('
 const linuxAutostart = require('./linuxAutostart');
 const macosAutostart = require('./macosAutostart');
 const { classifyStreamFailure, stableSyncFailureCode } = require('./syncConnection');
+const { createLocalProjection } = require('./collectorProjection');
+const localProjection = createLocalProjection();
 const { composeLocalSyncStats, reattachLocalNativeView } = require('./syncDisplayStats');
 const {
   emptyDesktopSnapshotCache,
@@ -455,6 +459,7 @@ function electronUsageConfig(errorPrefix) {
   });
   return {
     ...base,
+    readOnlyArchives,
     hostSyncTransform: Boolean(collectorRuntimeDeps().createUsageRuntime)
   };
 }
@@ -1013,7 +1018,7 @@ function ensureDeviceIdentityLoaded() {
 }
 
 const syncSummaryTransformer = createSyncSummaryTransformer({
-  canWriteSessionUsageArchive: () => !isExternalAgentActive(),
+  canWriteSessionUsageArchive: () => !readOnlyArchives && canFlushDesktopArchive(AGENT_PID_PATHS),
   writeThrottleMs: 30 * 1000,
   // The archive is keyed by the active fleet calendar; the transformer resolves
   // it per transform so a zone learned from the Hub takes effect without a
@@ -1510,6 +1515,10 @@ let desktopSnapshotCache = null;
 let desktopSnapshotCacheLoaded = false;
 let desktopSnapshotCacheWriteTimer = null;
 const AGENT_PID_PATHS = pidFileCandidates();
+let collectorObserver = null;
+let readOnlyArchives = false;
+let collectorConflict = false;
+let pendingDesktopUpload = null;
 let modeQueue = Promise.resolve();
 let modeGeneration = 0;
 
@@ -1617,16 +1626,40 @@ function safeEffectiveHubConfig() {
 }
 
 function isExternalAgentActive() {
-  for (const agentPidPath of AGENT_PID_PATHS) {
-    try {
-      const raw = fs.readFileSync(agentPidPath, 'utf8').trim();
-      const pid = parseInt(raw, 10);
-      if (!pid || pid === process.pid) continue;
-      process.kill(pid, 0);
-      return true;
-    } catch (_) { /* try the next candidate */ }
-  }
-  return false;
+  return readOnlyArchives || externalAgentActive(AGENT_PID_PATHS);
+}
+
+function superviseCollection(start) {
+  if (settings.collectionPaused) return start();
+  const hubUrl = safeEffectiveHubConfig().url;
+  collectorObserver = observeCollectorOwner({
+    pidPaths: AGENT_PID_PATHS,
+    scope: hubUrl ? collectorScope(electronDeviceEnvelope().deviceId, hubUrl) : undefined,
+    start({ owner, conflict }) {
+      readOnlyArchives = Boolean(owner);
+      collectorConflict = conflict;
+      deviceIdentity = null;
+      start();
+    },
+    stop() {
+      // Stop producing first. The agent may start only after the utility
+      // process and the last in-flight upload have both relinquished state.
+      stopSyncCollector();
+      desktopSyncHistoryTracker.reset();
+      syncSummaryTransformer.flush();
+      syncSummaryTransformer.reloadSessionUsageArchive();
+      customRangeCache.clear();
+      const drain = collectorProcess
+        ? collectorProcess.releaseArchives()
+        : require('../shared/serialScanQueue').collectorScanQueue.run(() => true);
+      return Promise.all([pendingDesktopUpload, drain]);
+    },
+    onError(error) {
+      console.warn(`[collector] handoff failed (${error?.code || 'unknown'})`);
+      updateSyncHealth('local', { state: 'blocked', failureCode: 'mode_reconcile_failed' });
+      publishSyncHealth();
+    }
+  });
 }
 
 async function postToHub(summary, context = {}) {
@@ -1653,6 +1686,7 @@ async function postToHub(summary, context = {}) {
       timeoutMs: HUB_REQUEST_TIMEOUT_MS
     });
   }
+  context.signal?.throwIfAborted();
   const url = `${hubUrl.replace(/\/$/, '')}/api/ingest`;
   const { response } = await postSyncPayload(fetch, url, {
     headers: { 'content-type': 'application/json', ...(secret ? { authorization: `Bearer ${secret}` } : {}) },
@@ -1669,6 +1703,7 @@ async function postToHub(summary, context = {}) {
     error.code = stableSyncFailureCode(error, 'hub_ingest_failed');
     throw error;
   }
+  context.signal?.throwIfAborted();
   if (settings.lastPostedDeviceId !== summary.deviceId || deviceIdentity?.lastPostedDeviceId !== summary.deviceId) {
     settings.lastPostedDeviceId = summary.deviceId;
     deviceIdentity = { version: 1, lastPostedDeviceId: summary.deviceId };
@@ -1724,10 +1759,14 @@ function startSyncCollector(options) {
   // usage, and beforeEnqueue() below refuses every upload in that state. Starting
   // the runtime anyway spawns a second full scan set (tokscale + a chokidar watch
   // over the same trees) whose records are all discarded — measured at roughly
-  // doubling this machine's collector CPU. The gate is read once here; a later
-  // agent start/stop is picked up by the next mode transition or runtime refresh.
+  // doubling this machine's collector CPU. The owner observer re-enters this
+  // branch when an agent starts or exits without disturbing the live stream.
   if (isExternalAgentActive()) {
-    updateSyncHealth('local', { state: 'relay', failureCode: null });
+    updateSyncHealth('local', collectorConflict
+      ? { state: 'blocked', failureCode: 'collector_scope_mismatch' }
+      : { state: 'relay', failureCode: null });
+    lastCollectedDevice = null;
+    localStatsLive = false;
     publishSyncHealth();
     return;
   }
@@ -1743,9 +1782,14 @@ function startSyncCollector(options) {
     flushTimeoutMs: HUB_REQUEST_TIMEOUT_MS,
     upload: async (summary, context) => {
       await startupProbe;
+      context.signal?.throwIfAborted();
+      if (isExternalAgentActive()) throw Object.assign(new Error('External agent active'), { code: 'aborted' });
       updateSyncHealth('upload', { state: 'uploading', failureCode: null, status: null });
       try {
-        const result = await postToHub(summary, context);
+        const request = postToHub(summary, context);
+        pendingDesktopUpload = request.then(() => {}, () => {});
+        const result = await request;
+        context.signal?.throwIfAborted();
         updateSyncHealth('upload', {
           state: 'ok',
           lastSuccessAt: new Date().toISOString(),
@@ -1755,6 +1799,7 @@ function startSyncCollector(options) {
         });
         return result;
       } catch (error) {
+        if (context.signal?.aborted) throw error;
         updateSyncHealth('upload', {
           state: stableSyncFailureCode(error) === 'aborted' ? 'aborted' : 'error',
           lastFailureAt: new Date().toISOString(),
@@ -1766,11 +1811,8 @@ function startSyncCollector(options) {
     },
     onError: (error) => console.log(`[sync-collector] post failed (${stableSyncFailureCode(error)}): ${error.message}`),
     beforeEnqueue: (visibleSummary) => {
-      if (isExternalAgentActive()) {
-        syncSummaryTransformer.reloadSessionUsageArchive();
-        collectorProcess?.reloadSessionArchive?.();
-        return false;
-      }
+      // The ownership handoff drains the last pending archive before reload.
+      if (isExternalAgentActive()) return false;
       lastCollectedDevice = { ...visibleSummary, receivedAt: new Date().toISOString() };
       localStats = isMainWindowHidden() ? null : buildLocalStatsForDevice(lastCollectedDevice);
       localStatsLive = true;
@@ -1810,17 +1852,12 @@ function injectLocalDeviceStatus(stats) {
       if (lastCollectedDevice.wslStatus) device.wslStatus = lastCollectedDevice.wslStatus;
     }
   }
-  // syncPayload drops the unbounded allTime.sessions from uploads (#118), so a hub
-  // aggregate carries no all-time session detail and the TOTAL session view would fall back
-  // to a model list. Rebuild the list — the hub's cross-device month sessions as the
-  // immediate baseline (present on the first frame, before this restart's first local scan),
-  // then this machine's own full all-time sessions once collected (free, in-process). Carry
-  // it as a display-only sibling instead of mutating periods.allTime.sessions: the exporter
-  // writes periods verbatim under a lossless contract, so the export must keep the true
-  // aggregate. The renderer overlays this onto periods.allTime for the session view.
-  // Only sync mode needs this: in local mode periods.allTime.sessions already holds the
-  // full native list, so building the sibling there would just ship the unbounded map twice.
-  if (mode !== 'local' && stats.periods?.allTime) {
+  // Legacy full snapshots keep their display-only session overlay. A Hub
+  // summary must stay small even after the first desktop scan. Its consumer
+  // uses the session list endpoint and never reads this legacy sibling.
+  if (stats.detail === 'summary') {
+    delete stats.allTimeSessionsView;
+  } else if (mode !== 'local' && stats.periods?.allTime) {
     stats.allTimeSessionsView = mergedLocalAllTimeSessions(stats.periods, lastCollectedDevice);
   }
   return stats;
@@ -1914,6 +1951,7 @@ function flushPush() {
         ...payload,
         data: {
           ...payload.data,
+          stats: settings?.hubMode === 'local' ? localProjection.project(latestStats) : latestStats,
           snapshot: desktopSnapshotMeta()
         }
       };
@@ -1960,7 +1998,7 @@ function replayDeferredStatsPush() {
     if (statsPushDeferred && latestStats) {
       mainWindow.webContents.send('stats:push', {
         event: 'stats',
-        data: { type: 'stats', stats: latestStats, at: new Date().toISOString(), snapshot: desktopSnapshotMeta() }
+        data: { type: 'stats', stats: settings?.hubMode === 'local' ? localProjection.project(latestStats) : latestStats, at: new Date().toISOString(), snapshot: desktopSnapshotMeta() }
       });
     }
     mainWindow.webContents.send('stats:push', { event: 'sync-health', data: { health: syncHealthSnapshot() } });
@@ -2074,6 +2112,7 @@ function sendStatus(connected, extra) {
 }
 
 function stopLocalCollector(options = {}) {
+  localProjection.clear();
   if (deviceRuntimeHandle) { try { deviceRuntimeHandle.stop(options); } catch (_) {} }
   deviceRuntimeHandle = null;
   // Keep the last persisted local snapshot available while a new collector is
@@ -2097,8 +2136,9 @@ function startLocalCollector() {
     return;
   }
   mode = 'local';
-  updateSyncHealth('local', { state: 'collecting', failureCode: null });
-  sendStatus(false, { reason: 'collecting' });
+  const state = readOnlyArchives ? 'relay' : 'collecting';
+  updateSyncHealth('local', { state, failureCode: null });
+  sendStatus(false, { reason: state });
   deviceRuntimeHandle = createDeviceRuntime({
     envelope: electronDeviceEnvelope(),
     transformUsage: summaryForSync,
@@ -2567,6 +2607,8 @@ function startMode() {
   // Tear down collectors synchronously so they can't double-run while the
   // async reconciliation below is queued.
   customRangeCache.clear();
+  const released = collectorObserver?.stop();
+  collectorObserver = null;
   stopLocalCollector();
   stopStatsStream();
   stopRestBootstrap();
@@ -2575,7 +2617,8 @@ function startMode() {
   // Serialize the Hub-side work so rapid UI events reconcile in order rather
   // than allowing an in-flight startup to finish against stale settings.
   modeQueue = modeQueue.then(async () => {
-    if (requestedGeneration !== modeGeneration) {
+    await released;
+    if (quitRequested || requestedGeneration !== modeGeneration) {
       return { ok: false, superseded: true, generation: requestedGeneration };
     }
     if (settings.hubMode === 'client') {
@@ -2596,7 +2639,7 @@ function startMode() {
       // socket probe: it verifies the address, transport policy, and saved
       // secret before the first POST /api/ingest is allowed to run.
       const startupProbe = startClientRestBootstrap(requestedGeneration);
-      startSyncCollector({ startupProbe });
+      superviseCollection(() => { startSyncCollector({ startupProbe }); });
       // Start the long-lived stream only after the probe settles. A failed probe
       // still gets a stream retry path, but no read/write channel races the
       // initial connectivity result.
@@ -2617,7 +2660,7 @@ function startMode() {
     } else {
       stopSyncNetworkMonitor();
       invalidateHubCapabilities();
-      startLocalCollector();
+      superviseCollection(startLocalCollector);
       return { ok: true, mode: 'local', generation: requestedGeneration };
     }
   }).catch((err) => {
@@ -2637,6 +2680,8 @@ function stopAll() {
   stopStatsStream();
   stopRestBootstrap();
   stopSyncCollector({ skipCloseWatchers: true });
+  collectorObserver?.stop().catch(() => {});
+  collectorObserver = null;
 }
 
 let quitRequested = false;
@@ -3754,7 +3799,7 @@ function localCapabilitiesForRenderer() {
   const clientMode = settings?.hubMode === 'client';
   const baseCapabilities = {
     stats: true,
-    statsSummary: clientMode && latestHubStats?.detail === 'summary',
+    statsSummary: !clientMode || latestHubStats?.detail === 'summary',
     deviceDetail: true,
     sessionList: true,
     history: true,
@@ -3983,16 +4028,21 @@ async function logoutHub() {
 const transportRequests = createRequestRegistry();
 const desktopRouter = createRequestRouter({
   getSettings: () => settingsForRenderer(),
-  getStats: (options) => fetchStats(options),
+  getStats: async (options) => {
+    const stats = await fetchStats(options);
+    return options.summary && settings?.hubMode === 'local' ? localProjection.project(stats) : stats;
+  },
   getDevice: async (deviceId, requestOptions = {}) => {
     if (settings?.hubMode === 'client') return requestHubRoute(`/api/devices/${encodeURIComponent(deviceId)}`, { signal: requestOptions.signal });
-    const stats = await fetchStats(requestOptions);
+    const revision = requestOptions.query?.get('localRevision');
+    const stats = revision ? localProjection.detail(revision) : await fetchStats(requestOptions);
     return { device: stats.devices?.find((device) => device.deviceId === deviceId) };
   },
   getSessions: async (period, requestOptions = {}) => {
     if (settings?.hubMode === 'client') return requestHubRoute(`/api/sessions?period=${encodeURIComponent(period)}`, { signal: requestOptions.signal });
-    const stats = await fetchStats(requestOptions);
-    const sessions = Object.values(stats.periods?.[period]?.sessions || {});
+    const revision = requestOptions.query?.get('localRevision');
+    const stats = revision ? localProjection.detail(revision) : await fetchStats(requestOptions);
+    const sessions = Object.entries(stats.periods?.[period]?.sessions || {}).map(([key, row]) => ({ ...row, key }));
     return { total: sessions.length, shown: sessions.length, sessions };
   },
   getHistory: (options) => getDashboardHistory(options),

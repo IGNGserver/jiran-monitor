@@ -264,3 +264,27 @@ test('a frame that composes to nothing is not pushed', () => {
   assert.equal(sent.length, 0);
   assert.equal(context.latestStats, null);
 });
+
+test('connected summaries never expand a local all-time archive into each push', () => {
+  const local = { allTime: { sessions: { 'codex:s': { totalTokens: 10 } } } };
+  const ctx = vm.createContext({
+    mode: 'sync', lastCollectedDevice: local,
+    mergedLocalAllTimeSessions: require('../../src/shared/localSessions').mergedLocalAllTimeSessions
+  });
+  vm.runInContext(functionSource('injectLocalDeviceStatus'), ctx);
+  const stats = { devices: [], periods: { allTime: {} } };
+  const slim = ctx.injectLocalDeviceStatus({ ...stats, detail: 'summary', allTimeSessionsView: local.allTime.sessions });
+  assert.equal(Object.hasOwn(slim, 'allTimeSessionsView'), false);
+  assert.deepEqual(ctx.injectLocalDeviceStatus(stats).allTimeSessionsView, local.allTime.sessions);
+});
+
+test('the Electron main process detects a lone live JSON record before enqueueing', () => {
+  const { externalAgentActive } = require('../../src/shared/agentPidFile');
+  const record = JSON.stringify({ version: 1, pid: process.pid + 1, instanceId: 'live' });
+  const ctx = vm.createContext({
+    readOnlyArchives: false, AGENT_PID_PATHS: ['current'],
+    externalAgentActive: paths => externalAgentActive(paths, { readFileSync: () => record }, () => {})
+  });
+  vm.runInContext(functionSource('isExternalAgentActive'), ctx);
+  assert.equal(ctx.isExternalAgentActive(), true);
+});

@@ -2,10 +2,26 @@
 
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const test = require('node:test');
 
 const { createCollectorProcess, serializableOptions } = require('../../src/electron/collectorProcess');
 const { runCollectorHost } = require('../../src/electron/collectorHost');
+
+// fakeFork executes the real host, including archive writes, in this test
+// process. Never let a fixture touch a developer's live desktop/agent state.
+test.beforeEach((t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jiran-collector-host-'));
+  const previous = process.env.TOKEN_MONITOR_SHARED_DIR;
+  process.env.TOKEN_MONITOR_SHARED_DIR = dir;
+  t.after(() => {
+    if (previous === undefined) delete process.env.TOKEN_MONITOR_SHARED_DIR;
+    else process.env.TOKEN_MONITOR_SHARED_DIR = previous;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 async function settle(rounds = 6) { for (let i = 0; i < rounds; i += 1) await tick(); }
@@ -147,6 +163,26 @@ test('stop is synchronous: later host messages for that runtime are ignored', as
   processHandle.dispose();
 });
 
+test('archive release waits for stop and prevents late writes by retired or read-only collectors', async () => {
+  const { startCollector, collectors } = fakeCollectorFactory();
+  const { fork } = fakeFork(startCollector);
+  const handle = createCollectorProcess({ fork, log: () => {} });
+  const options = { dailyHistoryArchiveWriteEnabled: () => true };
+  const first = handle.createUsageRuntime(options);
+  await assert.rejects(handle.releaseArchives(), { code: 'collector_busy' });
+  assert.equal(collectors[0].options.dailyHistoryArchiveWriteEnabled(), true);
+  first.stop();
+  await handle.releaseArchives();
+  assert.ok(collectors[0].stopped);
+  assert.equal(collectors[0].options.dailyHistoryArchiveWriteEnabled(), false);
+  const second = handle.createUsageRuntime({ ...options, readOnlyArchives: true });
+  await settle();
+  assert.equal(collectors[1].options.dailyHistoryArchiveWriteEnabled(), false);
+  second.stop();
+  await handle.releaseArchives();
+  handle.dispose();
+});
+
 test('mode switches reuse one host process; a crash restarts the active runtime after a backoff', async () => {
   const { startCollector, collectors } = fakeCollectorFactory();
   const { fork, forks } = fakeFork(startCollector);
@@ -266,6 +302,8 @@ test('hostSyncTransform runs in the utility process and updateAck strips session
   assert.equal(collectors[0].options.hostSyncTransform, undefined, 'hostSyncTransform is consumed by collectorHost');
   await runtime.tick('watch');
   assert.equal(received.__hostTransformed, true);
+  const archive = path.join(process.env.TOKEN_MONITOR_SHARED_DIR, 'session-usage-archive.json');
+  assert.equal(JSON.parse(fs.readFileSync(archive, 'utf8')).sessions['codex:s1'].periods.today.totalTokens, 120);
   assert.ok(received.today.projects['project a'], 'project rollup computed inside host process');
   assert.equal(collectors[0].lastVisible.today.totalTokens, 120);
   assert.equal(collectors[0].lastVisible.today.sessions, undefined, 'updateAck strips sessions');
