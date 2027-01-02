@@ -64,6 +64,7 @@ const NODE_RUNTIME_SOURCE_FILES = Object.freeze([
   'src/hub/repository.js',
   'src/hub/server.js',
   'src/hub/session-query.js',
+  'src/hub/sessionAggregates.js',
   'src/hub/sessionService.js',
   'src/hub/sseWriter.js',
   'src/hub/static.js',

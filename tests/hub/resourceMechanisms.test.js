@@ -5,7 +5,7 @@ const test = require('node:test');
 const { createFleetReadModel } = require('../../src/hub/fleetReadModel');
 const { createLatestPublisher } = require('../../src/hub/latestPublisher');
 const { createHub } = require('../../src/hub/server');
-const { normalizeDeviceRecord, aggregateHistory } = require('../../src/shared/usage');
+const { normalizeDeviceRecord, aggregateDevices, aggregateHistory } = require('../../src/shared/usage');
 const { historyRevision, deviceHistoryRevision } = require('../../src/shared/history');
 const { computePeriodWindows } = require('../../src/shared/fleetTimeZone');
 const { MemoryRepository } = require('./memory-repository');
@@ -86,6 +86,98 @@ test('a stats snapshot derives usage and history from one record set and one clo
   assert.equal(model.metrics().fullBuilds, 0);
 });
 
+test('one-period reads skip every unrequested archive', async () => {
+  const { model } = readModel([]);
+  const normalized = normalizeDeviceRecord(record());
+  for (const name of ['month', 'allTime']) {
+    Object.defineProperty(normalized.periods[name], 'sessions', {
+      get() { throw new Error('unrequested period'); }
+    });
+  }
+  model.put(normalized, { normalized: true });
+  const { today } = await model.sessions(['today']);
+  assert.equal(today['codex:s1'].totalTokens, 100);
+  assert.strictEqual((await model.sessions(['today'])).today, today);
+  assert.equal(model.sessionMetrics().periodBuilds, 1);
+  assert.equal(model.sessionMetrics().periodHits, 1);
+  assert.equal(model.metrics().historyBuilds, 0);
+  assert.equal(model.metrics().fullBuilds, 0);
+});
+
+test('a read racing a commit cannot consume newer edits using an older device snapshot', async () => {
+  const { model } = readModel([record()]);
+  await model.sessions(['allTime']);
+  const pending = model.sessions(['allTime']);
+  model.put(record('dev-a', 120));
+  await pending;
+  assert.equal((await model.sessions(['allTime'])).allTime['codex:s1'].totalTokens, 120);
+  const snapshot = model.snapshot();
+  model.put(record('dev-a', 140));
+  await snapshot;
+  assert.equal((await model.usage()).periods.allTime.sessions['codex:s1'].totalTokens, 140);
+});
+
+test('incremental replacements replay changed keys in device order and leave old snapshots intact', async () => {
+  const row = (id, value, archived, label) => {
+    const raw = record(id);
+    raw.allTime = { ...raw.allTime, sessions: {
+      shared: { client: 'codex', sessionId: 's1', totalTokens: value, costUsd: value * 0.0000004,
+        archived, projectId: id, projectLabel: label, modelCredits: { m: value * 0.0000004 } },
+      own: { client: 'codex', sessionId: id, totalTokens: 1 }
+    } };
+    return raw;
+  };
+  // Deliberately use a different order from the device list's lexical sort.
+  const initial = [row('z', 1, false, 'first'), row('a', 1, true, 'second')];
+  const { model } = readModel(initial);
+  const before = (await model.sessions(['allTime'])).allTime;
+  assert.equal(before['codex:s1'].costUsd, 0.000001);
+  assert.equal(before['codex:s1'].projectId, 'z');
+  assert.strictEqual((await model.usage()).periods.allTime.sessions, before);
+  const start = model.sessionMetrics();
+  model.put(row('z', 2, true, 'edit'));
+  const replacement = row('z', 5, true, 'latest');
+  model.put(replacement);
+  await model.usage({ summary: true });
+  assert.deepEqual(model.sessionMetrics(), start, 'slim reads never replay pending edits');
+  const after = (await model.usage()).periods.allTime.sessions;
+  const expected = aggregateDevices([replacement, initial[1]], 1000, AT).periods.allTime.sessions;
+  assert.deepEqual(after, expected);
+  assert.equal(after['codex:s1'].archived, true);
+  assert.equal(before['codex:s1'].archived, undefined);
+  assert.equal(before['codex:s1'].totalTokens, 2);
+  assert.strictEqual(after['codex:a'], before['codex:a']);
+  const end = model.sessionMetrics();
+  assert.equal(end.foldedKeys - start.foldedKeys, 1);
+  assert.equal(end.foldedRows - start.foldedRows, 2);
+  assert.equal(end.reusedKeys - start.reusedKeys, 2);
+  assert.equal(end.periodHits - start.periodHits, 2);
+  const removed = row('z', 2, false, 'edit');
+  delete removed.allTime.sessions.shared;
+  model.put(removed);
+  assert.deepEqual((await model.sessions(['allTime'])).allTime,
+    aggregateDevices([removed, initial[1]], 1000, AT).periods.allTime.sessions);
+  model.remove('a');
+  assert.deepEqual(Object.keys((await model.sessions(['allTime'])).allTime), ['codex:z']);
+  model.reset();
+  assert.deepEqual((await model.sessions(['allTime'])).allTime, before, 'cold replay returns the persisted generation');
+});
+
+test('an edit burst exceeding the dirty-key budget falls back to one complete fold', async () => {
+  const raw = record();
+  raw.allTime = { ...raw.allTime, sessions: Object.fromEntries(Array.from({ length: 520 }, (_, i) =>
+    [`s${i}`, { client: 'codex', totalTokens: 1 }])) };
+  const { model } = readModel([raw]);
+  await model.sessions(['allTime']);
+  const next = structuredClone(raw);
+  for (let i = 0; i < 513; i++) next.allTime.sessions[`s${i}`].totalTokens++;
+  model.put(next);
+  const result = await model.sessions(['allTime']);
+  assert.deepEqual(result.allTime, aggregateDevices([next], 1000, AT).periods.allTime.sessions);
+  assert.equal(model.sessionMetrics().foldedKeys, 1040);
+  assert.equal(model.sessionMetrics().reusedKeys, 0);
+});
+
 test('single-device cold reads use the indexed lookup without loading or aggregating the fleet', async () => {
   let indexed = 0;
   const { model, calls } = readModel([], { store: {
@@ -150,8 +242,10 @@ test('calendar expiry invalidates today/month exactly at producer boundaries, no
   const { model } = readModel([raw], { now: () => at, staleAfterMs: 60000 });
   const before = await model.usage();
   assert.equal(before.periods.today.totalTokens, 100);
+  assert.equal((await model.sessions(['today'])).today['codex:s1'].totalTokens, 100);
   assert.equal(await model.nextBoundary(), Date.parse('2026-08-01T00:00:00Z'));
   at += 1000;
+  assert.deepEqual(await model.sessions(['today', 'month']), { today: {}, month: {} });
   const after = await model.usage();
   assert.equal(after.periods.today.totalTokens, 0);
   assert.equal(after.periods.month.totalTokens, 0);

@@ -60,7 +60,7 @@ const { RESERVED_DYNAMIC_KEYS, hasOwn } = require('./usageValues');
 const { createUsageStorage } = require('./usageStorage');
 const { createUsageRangeService, aggregateHistoryRange, emptyUsageRangePayload } = require('./usageRange');
 const { createUsageRoutes } = require('./usageRoutes');
-const { querySessions } = require('./session-query');
+const { parseSessionQuery, queryDeviceSessions } = require('./session-query');
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
 // Node's defaults let a client hold a socket for minutes. JSON bodies have their
@@ -1530,8 +1530,7 @@ function createHub({
       // /api/stats. Returning raw ingest snapshots here exposes top-level
       // today/month/allTime fields, which the Android DTO intentionally does
       // not consume, and lets an old snapshot masquerade as today's usage.
-      const stats = await getStats();
-      return sendJson(res, 200, { devices: stats.devices });
+      return sendJson(res, 200, { devices: await fleet.devices() });
     }
     // One device's full periods, including the session archive and the
     // client×model grain the fleet summary omits. A device detail view needs
@@ -1546,12 +1545,13 @@ function createHub({
     // it for a screen the user may never open. Capped for display, matching the
     // shared UI's session table; the cap is reported rather than implied.
     if (req.method === 'GET' && url.pathname === '/api/sessions') {
-      const stats = await getStats();
       const advanced = ['deviceId', 'client', 'model', 'project', 'q', 'sort', 'order', 'limit', 'cursor']
         .some((key) => url.searchParams.has(key));
       if (advanced) {
         try {
-          return sendJson(res, 200, querySessions(stats, url.searchParams));
+          const query = parseSessionQuery(url.searchParams);
+          const devices = await fleet.sessionDevices(query.filters.deviceId);
+          return sendJson(res, 200, queryDeviceSessions(devices, query));
         } catch (error) {
           return sendJson(res, Number(error.status) || 500, { error: error.code || 'session_query_failed' });
         }
@@ -1560,15 +1560,17 @@ function createHub({
       const periods = requested && PERIODS.includes(requested)
         ? [requested]
         : ['today', 'month', 'allTime'];
-      let rows = [];
+      const byPeriod = await fleet.sessions(periods);
+      const rows = [];
       for (const periodName of periods) {
-        const sessions = stats.periods?.[periodName]?.sessions || {};
-        rows = rows.concat(Object.entries(sessions).filter(([, session]) => Number(session.totalTokens || 0) > 0)
-          .map(([key, session]) => ({ ...session, key, period: periodName })));
+        for (const [key, session] of Object.entries(byPeriod[periodName])) {
+          if (session.totalTokens > 0) rows.push({
+            key, session, period: periodName, at: Date.parse(session.lastUsedAt || session.startedAt || 0)
+          });
+        }
       }
-      rows.sort((left, right) => Date.parse(right.lastUsedAt || right.startedAt || 0) - Date.parse(left.lastUsedAt || left.startedAt || 0)
-        || Number(right.totalTokens || 0) - Number(left.totalTokens || 0));
-      const shown = rows.slice(0, SESSION_LIST_LIMIT);
+      rows.sort((left, right) => right.at - left.at || right.session.totalTokens - left.session.totalTokens);
+      const shown = rows.slice(0, SESSION_LIST_LIMIT).map(({ key, session, period }) => ({ ...session, key, period }));
       return sendJson(res, 200, { total: rows.length, shown: shown.length, sessions: shown });
     }
     if (req.method === 'GET' && url.pathname === '/api/history') {
@@ -2221,6 +2223,7 @@ function createHub({
     getSseClientCount: () => sseClients.size,
     getResourceMetrics: () => ({
       ...fleet.metrics(),
+      sessionReads: fleet.sessionMetrics(),
       publisher: publisher.metrics(),
       responses: jsonResponses.metrics(),
       ...(activePool ? { pool: { ...poolMetrics(activePool), ...(activePool.jiranQueryMetrics || {}) } } : {})

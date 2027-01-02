@@ -27,8 +27,8 @@ function sessions(count, prefix = 'codex', deviceTag = 'd') {
   const out = {};
   for (let i = 0; i < count; i++) {
     const lastUsedAt = new Date(Date.UTC(2026, 6, 18) - i * 60000).toISOString();
-    // Session identity is device-scoped in the aggregate too, so ids must differ
-    // per device or two devices' rows fold into one and the total under-counts.
+    // The basic list folds identical client/session pairs across devices.
+    // Distinct fixture ids keep the cap and pagination tests independent.
     out[`${prefix}:session-${deviceTag}-${i}`] = {
       client: prefix,
       sessionId: `session-${deviceTag}-${i}`,
@@ -224,6 +224,47 @@ test('/api/sessions returns the aggregate list, capped, with the true total', as
     // Scoping to one period filters the list.
     const scoped = await (await fetch(`http://127.0.0.1:${port}/api/sessions?period=today`)).json();
     assert.ok(scoped.sessions.every((row) => row.period === 'today'));
+  } finally {
+    await hub.stop();
+  }
+});
+
+test('device and session routes avoid full stats and preserve both session identities', async () => {
+  const { hub } = createMemoryHub();
+  await hub.start();
+  try {
+    const base = `http://127.0.0.1:${hub.server.address().port}`;
+    const a = payload(1000, { deviceId: 'dev-a', sessionCount: 1 });
+    const b = payload(1000, { deviceId: 'dev-b', sessionCount: 1 });
+    b.allTime.sessions = structuredClone(a.allTime.sessions);
+    await seed(hub, [b, a]);
+    const before = hub.getResourceMetrics();
+    const read = async path => {
+      const response = await fetch(base + path);
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    const scoped = await read('/api/sessions?deviceId=dev-a&limit=1');
+    assert.equal(scoped.total, 1);
+    assert.equal(scoped.sessions[0].deviceId, 'dev-a');
+    const advanced = await read('/api/sessions?limit=100');
+    assert.deepEqual(advanced.sessions.map(row => row.deviceId), ['dev-a', 'dev-b']);
+    const { devices } = await read('/api/devices');
+    assert.deepEqual(devices.map(device => device.deviceId), ['dev-a', 'dev-b']);
+    assert.ok(devices.every(device => device.detailRevision && !('limits' in device)));
+    assert.equal(hub.getResourceMetrics().sessionReads.periodBuilds, before.sessionReads.periodBuilds);
+    const basic = await read('/api/sessions?period=allTime');
+    assert.equal(basic.total, 1);
+    assert.equal(basic.sessions[0].totalTokens, 2000);
+    const after = hub.getResourceMetrics();
+    assert.equal(after.sessionReads.advancedQueries - before.sessionReads.advancedQueries, 2);
+    assert.equal(after.sessionReads.scopedQueries - before.sessionReads.scopedQueries, 1);
+    assert.equal(after.sessionReads.periodBuilds - before.sessionReads.periodBuilds, 1);
+    assert.equal(after.fullBuilds, before.fullBuilds);
+    assert.equal(after.historyBuilds, before.historyBuilds);
+    const full = await read('/api/stats');
+    assert.deepEqual(full.periods.allTime.sessions[basic.sessions[0].key].totalTokens, basic.sessions[0].totalTokens);
+    assert.equal(hub.getResourceMetrics().sessionReads.periodHits - before.sessionReads.periodHits, 1);
   } finally {
     await hub.stop();
   }

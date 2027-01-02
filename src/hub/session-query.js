@@ -11,20 +11,30 @@ function badQuery(code) {
   return error;
 }
 
-function normalizedSessions(stats, period) {
+function matchingSessions(devices, period, filters) {
   const rows = [];
-  for (const device of Array.isArray(stats?.devices) ? stats.devices : []) {
+  const needle = filters.q.toLocaleLowerCase();
+  for (const device of devices) {
     const deviceId = String(device?.deviceId || device?.id || '');
+    if (filters.deviceId && deviceId !== filters.deviceId) continue;
+    const hostname = String(device?.hostname || deviceId);
     const sessions = device?.periods?.[period]?.sessions || {};
     for (const [fallbackKey, session] of Object.entries(sessions)) {
       if (!session || Number(session.totalTokens || 0) <= 0) continue;
       const client = String(session.client || 'unknown');
+      if (filters.client && client !== filters.client) continue;
+      if (filters.model && !Object.prototype.hasOwnProperty.call(session.models || {}, filters.model)) continue;
+      if (filters.project && ![session.projectId, session.projectLabel, session.projectKey, `${deviceId}:${session.projectId}`].includes(filters.project)) continue;
       const sessionId = String(session.sessionId || fallbackKey || '');
+      if (needle && ![
+        client, sessionId, deviceId, hostname, session.projectId, session.projectLabel,
+        ...Object.keys(session.models || {})
+      ].some(value => String(value || '').toLocaleLowerCase().includes(needle))) continue;
       rows.push({
         ...session,
         key: `${deviceId}:${client}:${sessionId}`,
         deviceId,
-        hostname: String(device?.hostname || deviceId),
+        hostname,
         client,
         sessionId
       });
@@ -51,7 +61,7 @@ function cursorOffset(searchParams, signature) {
   }
 }
 
-function querySessions(stats, searchParams) {
+function parseSessionQuery(searchParams) {
   const period = String(searchParams.get('period') || 'allTime');
   if (!['today', 'month', 'allTime'].includes(period)) throw badQuery('invalid_period');
   const sort = String(searchParams.get('sort') || 'lastUsedAt');
@@ -73,18 +83,17 @@ function querySessions(stats, searchParams) {
   for (const [key, value] of Object.entries(filters)) {
     if (value.length > 255) throw badQuery(`invalid_${key}`);
   }
-  const needle = q.toLocaleLowerCase();
-  const filtered = normalizedSessions(stats, period).filter((row) => {
-    if (filters.deviceId && row.deviceId !== filters.deviceId) return false;
-    if (filters.client && row.client !== filters.client) return false;
-    if (filters.model && !Object.prototype.hasOwnProperty.call(row.models || {}, filters.model)) return false;
-    if (filters.project && ![row.projectId, row.projectLabel, row.projectKey, `${row.deviceId}:${row.projectId}`].includes(filters.project)) return false;
-    if (needle && ![
-      row.client, row.sessionId, row.deviceId, row.hostname, row.projectId, row.projectLabel,
-      ...Object.keys(row.models || {})
-    ].some((value) => String(value || '').toLocaleLowerCase().includes(needle))) return false;
-    return true;
-  });
+  const signature = querySignature({ period, filters, sort, order });
+  const offset = cursorOffset(searchParams, signature);
+  return { period, filters, sort, order, limit, signature, offset };
+}
+
+function querySessions(stats, searchParams) {
+  return queryDeviceSessions(Array.isArray(stats?.devices) ? stats.devices : [], parseSessionQuery(searchParams));
+}
+
+function queryDeviceSessions(devices, { period, filters, sort, order, limit, signature, offset }) {
+  const filtered = matchingSessions(devices, period, filters);
   const direction = order === 'asc' ? 1 : -1;
   filtered.sort((left, right) => {
     let comparison;
@@ -95,8 +104,6 @@ function querySessions(stats, searchParams) {
     if (comparison) return comparison * direction;
     return left.key.localeCompare(right.key);
   });
-  const signature = querySignature({ period, filters, sort, order });
-  const offset = cursorOffset(searchParams, signature);
   const sessions = filtered.slice(offset, offset + limit);
   const nextOffset = offset + sessions.length;
   return {
@@ -113,4 +120,4 @@ function querySessions(stats, searchParams) {
   };
 }
 
-module.exports = { querySessions };
+module.exports = { querySessions, parseSessionQuery, queryDeviceSessions };

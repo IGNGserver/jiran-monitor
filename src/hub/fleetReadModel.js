@@ -3,7 +3,8 @@
 const { reconcileCalendarPeriods, rangeHistory } = require('./calendarUsage');
 const { randomBytes } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
-const { PERIODS, aggregateDevices, aggregateHistory, normalizeDeviceRecord, projectDeviceForNow, summarizeStats } = require('../shared/usage');
+const { PERIODS, aggregateDevices, aggregateHistory, isPeriodExpired, normalizeDeviceRecord, projectDeviceForNow, summarizeStats } = require('../shared/usage');
+const { createSessionAggregates } = require('./sessionAggregates');
 const { historyPreview, historyRevision, deviceHistoryRevision } = require('../shared/history');
 const { computePeriodWindows, dayKeyOf } = require('../shared/fleetTimeZone');
 const { staleAfterMsForSyncUpload } = require('../shared/syncUploadInterval');
@@ -26,6 +27,11 @@ function createFleetReadModel({ store, staleAfterMs, timeZone = '', now = Date.n
   let summaryCache = null;
   let historyCache = null;
   const metrics = { fleetReads: 0, normalizedDevices: 0, fullBuilds: 0, summaryBuilds: 0, historyBuilds: 0 };
+  const sessionReads = {
+    periodBuilds: 0, periodHits: 0, reusedKeys: 0, foldedKeys: 0, foldedRows: 0,
+    deviceLists: 0, advancedQueries: 0, scopedQueries: 0
+  };
+  const aggregates = createSessionAggregates(sessionReads);
   const revision = () => `${epoch}-${++sequence}`;
 
   function remember(record, previous) {
@@ -33,7 +39,14 @@ function createFleetReadModel({ store, staleAfterMs, timeZone = '', now = Date.n
       const ms = Date.parse(entry?.updatedAt || entry?.receivedAt || '');
       return Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, name === 'month' ? 7 : 10) : '';
     };
-    const detailChanged = !previous || !isDeepStrictEqual(
+    let sessionsChanged = false;
+    for (const name of PERIODS) {
+      if (!previous || aggregates.changed(name, previous.periods[name].sessions, record.periods[name].sessions)) {
+        sessionVersions[name]++;
+        sessionsChanged = true;
+      }
+    }
+    const detailChanged = sessionsChanged || !isDeepStrictEqual(
       { ...previous, updatedAt: '', receivedAt: '', history: null },
       { ...record, updatedAt: '', receivedAt: '', history: null }
     ) || ['today', 'month'].some((name) => !record.periodWindows?.[name]?.endsAt
@@ -46,9 +59,6 @@ function createFleetReadModel({ store, staleAfterMs, timeZone = '', now = Date.n
     if (detailChanged) {
       usageVersion++;
       fullCache = summaryCache = null;
-    }
-    for (const name of PERIODS) {
-      if (!previous || !isDeepStrictEqual(previous.periods?.[name]?.sessions, record.periods?.[name]?.sessions)) sessionVersions[name]++;
     }
     if (historyChanged) {
       historyVersion++;
@@ -66,6 +76,7 @@ function createFleetReadModel({ store, staleAfterMs, timeZone = '', now = Date.n
   }
 
   function remove(deviceId) {
+    aggregates.clear();
     records?.delete(deviceId);
     // A tombstone also wins over a SELECT that was started before the commit.
     if (!records) pending.set(deviceId, null);
@@ -77,6 +88,7 @@ function createFleetReadModel({ store, staleAfterMs, timeZone = '', now = Date.n
   }
 
   function reset() {
+    aggregates.clear();
     resetVersion++;
     records = null;
     pending.clear();
@@ -89,8 +101,11 @@ function createFleetReadModel({ store, staleAfterMs, timeZone = '', now = Date.n
     // must not create unbounded simultaneous SQL/normalization work.
   }
 
-  async function getRecords() {
-    if (records) return [...records.values()];
+  // Capture rows and consume pending session edits in the same turn. Awaiting
+  // a captured array before folding it would let an intervening put spend
+  // the new generation's dirty keys on the old records.
+  async function readRecords(project) {
+    if (records) return project([...records.values()]);
     if (!loading) {
       const version = resetVersion;
       loading = (async () => {
@@ -113,7 +128,11 @@ function createFleetReadModel({ store, staleAfterMs, timeZone = '', now = Date.n
       })().finally(() => { loading = null; });
     }
     await loading;
-    return getRecords();
+    return readRecords(project);
+  }
+
+  function getRecords() {
+    return readRecords(rows => rows);
   }
 
   function calendarBoundary(rows, at) {
@@ -132,16 +151,16 @@ function createFleetReadModel({ store, staleAfterMs, timeZone = '', now = Date.n
     return boundary;
   }
 
-  async function history(deviceId = '') {
-    const rows = await getRecords();
-    return buildHistory(rows, now(), deviceId);
+  function history(deviceId = '') {
+    return readRecords(rows => buildHistory(rows, now(), deviceId));
   }
 
-  async function calendarRange(range) {
-    const rows = await getRecords();
-    const at = now();
-    const history = buildHistory(rows, at).document;
-    return rangeHistory(history, rows, range, at);
+  function calendarRange(range) {
+    return readRecords(rows => {
+      const at = now();
+      const history = buildHistory(rows, at).document;
+      return rangeHistory(history, rows, range, at);
+    });
   }
 
   function buildHistory(rows, at, deviceId = '') {
@@ -169,9 +188,15 @@ function createFleetReadModel({ store, staleAfterMs, timeZone = '', now = Date.n
   }
 
   function detailToken(record, at) {
-    const view = projectDeviceForNow(record, staleAfterMs, at);
-    const windows = ['today', 'month'].map((name) => view.periods[name] === record.periods[name] ? 1 : 0).join('');
+    const windows = ['today', 'month'].map((name) => isPeriodExpired(record, name, at) ? 0 : 1).join('');
     return `${details.get(record.deviceId)}:${windows}`;
+  }
+
+  function deviceView(record, at) {
+    const view = projectDeviceForNow(record, staleAfterMs, at);
+    delete view.limits;
+    view.detailRevision = detailToken(record, at);
+    return view;
   }
 
   async function device(deviceId) {
@@ -183,28 +208,53 @@ function createFleetReadModel({ store, staleAfterMs, timeZone = '', now = Date.n
       if (records || pending.has(deviceId)) record = records?.get(deviceId) || pending.get(deviceId);
       else if (raw) { put(raw); record = pending.get(deviceId); }
     } else if (!records && typeof store.getActiveDeviceRecord !== 'function') {
-      record = (await getRecords()).find((entry) => entry.deviceId === deviceId);
+      return readRecords(() => records.has(deviceId) ? deviceView(records.get(deviceId), now()) : null);
     }
-    if (!record) return null;
-    const view = projectDeviceForNow(record, staleAfterMs, now());
-    delete view.limits;
-    view.detailRevision = detailToken(record, now());
-    return view;
+    return record ? deviceView(record, now()) : null;
   }
 
-  async function usage({ summary = false } = {}) {
-    const rows = await getRecords();
-    return buildUsage(rows, now(), summary);
+  function devices() {
+    return readRecords(rows => {
+      const at = now();
+      sessionReads.deviceLists++;
+      return rows.map(record => deviceView(record, at)).sort((a, b) => a.deviceId.localeCompare(b.deviceId));
+    });
+  }
+
+  // Advanced queries keep identical session ids on different devices distinct.
+  // A scoped request can use the indexed cold lookup without loading its peers.
+  async function sessionDevices(deviceId) {
+    sessionReads.advancedQueries++;
+    if (!deviceId) return devices();
+    sessionReads.scopedQueries++;
+    const view = await device(deviceId);
+    return view ? [view] : [];
+  }
+
+  function activeWindows(rows, name, at) {
+    return rows.map(record => isPeriodExpired(record, name, at) ? 0 : 1).join('');
+  }
+
+  function sessions(periods) {
+    return readRecords(rows => {
+      const at = now();
+      return Object.fromEntries(periods.map(name => [name, aggregates.read(name, rows, activeWindows(rows, name, at))]));
+    });
+  }
+
+  function usage({ summary = false } = {}) {
+    return readRecords(rows => buildUsage(rows, now(), summary));
   }
 
   function buildUsage(rows, at, summary) {
+    const windows = Object.fromEntries(PERIODS.map(name => [name, activeWindows(rows, name, at)]));
     let cached = summary ? summaryCache : fullCache;
     if (!cached || cached.version !== usageVersion || at >= cached.until) {
       metrics[summary ? 'summaryBuilds' : 'fullBuilds']++;
-      const full = aggregateDevices(rows, staleAfterMs, at, {
-        normalized: true,
-        ...(summary ? { omitAggregateSessions: true } : {})
-      });
+      const full = aggregateDevices(rows, staleAfterMs, at, { normalized: true, omitAggregateSessions: true });
+      if (!summary) {
+        for (const name of PERIODS) full.periods[name].sessions = aggregates.read(name, rows, windows[name]);
+      }
       cached = {
         version: usageVersion,
         until: calendarBoundary(rows, at),
@@ -229,19 +279,16 @@ function createFleetReadModel({ store, staleAfterMs, timeZone = '', now = Date.n
         detailRevision: detailToken(current, at)
       };
     });
-    const sessionRevision = Object.fromEntries(PERIODS.map((name) => {
-      const expired = rows.map((record) => projectDeviceForNow(record, staleAfterMs, at).periods[name] === record.periods[name] ? 1 : 0).join('');
-      return [name, `${epoch}:${sessionVersions[name]}:${expired}`];
-    }));
+    const sessionRevision = Object.fromEntries(PERIODS.map(name => [name, `${epoch}:${sessionVersions[name]}:${windows[name]}`]));
     return { ...cached.stats, updatedAt: new Date(at).toISOString(), devices, sessionRevision };
   }
 
-  async function snapshot({ summary = false } = {}) {
-    const rows = await getRecords();
-    const at = now();
-    // Both projections observe the same immutable records and instant. There is
-    // no await between them at which a committed upload can mix two generations.
-    return { stats: buildUsage(rows, at, summary), history: buildHistory(rows, at) };
+  function snapshot({ summary = false } = {}) {
+    return readRecords(rows => {
+      const at = now();
+      // Both projections observe the same immutable records and instant.
+      return { stats: buildUsage(rows, at, summary), history: buildHistory(rows, at) };
+    });
   }
 
   async function nextBoundary() {
@@ -256,7 +303,8 @@ function createFleetReadModel({ store, staleAfterMs, timeZone = '', now = Date.n
     return boundary;
   }
 
-  return { getRecords, put, remove, reset, history, calendarRange, usage, snapshot, device, nextBoundary,
+  return { getRecords, put, remove, reset, history, calendarRange, usage, snapshot, device, devices, sessions, sessionDevices, nextBoundary,
+    sessionMetrics: () => ({ ...sessionReads }),
     metrics: () => ({ ...metrics }) };
 }
 
